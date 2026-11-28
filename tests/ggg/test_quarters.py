@@ -454,6 +454,31 @@ def test_the_members_vote_the_realms_own_proposal_and_casals_is_asked():
     assert ok("scale_status", fake_chain.ANONYMOUS)["pending"]["member"] == "agora-quarter-2"
 
 
+def test_a_quarter_has_its_capital_redeem_an_invite_code_it_does_not_hold(monkeypatch):
+    """A realm's invite codes are made on its capital, and the join page sends a newcomer to the quarter with the most
+    room. Until 28 Nov 2026 that quarter refused the capital's code ("this invite code is not valid"), so once a realm
+    had grown a quarter its invitations stopped working. The quarter now has the capital redeem it."""
+    quarter(monkeypatch, "north")
+    Realm["1"].open_registration = False
+    fake_chain.state["replies"][(CAPITAL, "quarter_invite_redeem")] = json.dumps({"ok": True, "profile": "member"})
+    out = ok("realm_join", "newcomer", code="ARDENIA-MEMBER", nickname="Nia")
+    assert Member["newcomer"].status == "active" and "member" in out["profiles"]
+    sent = [json.loads(a) for cid, name, a in fake_chain.state["calls"] if (cid, name) == (CAPITAL, "quarter_invite_redeem")]
+    assert [(x["code"], x["user"]) for x in sent] == [("ARDENIA-MEMBER", "newcomer")]
+    fake_chain.state["replies"][(CAPITAL, "quarter_invite_redeem")] = json.dumps(
+        {"ok": False, "error": "this invite code is not valid"})
+    assert "not valid" in denied("realm_join", "late", code="USED-UP") and Member["late"] is None
+    assert "needs an invite code" in denied("realm_join", "nocode")  # no code, no open door: as before
+
+
+def test_the_capital_redeems_its_code_for_a_quarter_once_and_for_no_one_else():
+    capital("north")
+    code = ok("invite_create", "ctl", profile="member", max_uses=1)["invite"]["code"]
+    denied("quarter_invite_redeem", "bob", code=code, user="nia")  # bob is no quarter
+    assert ok("quarter_invite_redeem", "north", code=code, user="nia")["profile"] == "member"
+    assert "not valid" in denied("quarter_invite_redeem", "north", code=code, user="zed")  # its one use is spent
+
+
 def quarter_proposals():
     return [(p.id, p.status) for p in rows(Proposal) if (p.action or {}).get("op") == "quarter_add"]
 

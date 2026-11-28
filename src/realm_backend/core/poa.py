@@ -67,6 +67,7 @@ OWN = {
     "realm_image": ("none", None, None, None),
     "ops_list": ("none", None, None, None),
     "scale_status": ("none", None, None, None),
+    "quarter_invite_redeem": ("none", None, None, None),
     "status": ("none", None, None, None),
     "token_catalog": ("none", None, None, None),
     "codex_releases_found": ("none", None, None, None),

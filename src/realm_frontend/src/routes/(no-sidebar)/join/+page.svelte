@@ -658,7 +658,7 @@
       loading = true;
       console.log(`Joining quarter ${targetQuarterId || '(capital)'}${inviteProfile ? ` as ${inviteProfile}` : ''}`);
       // Register directly on the resolved target quarter (single call). The
-      // invite code is consumed on that quarter, where it lives. The profile
+      // invite code is redeemed there, or by the capital when the quarter does not hold it. The profile
       // is resolved server-side (invite code profile or codex default).
       // A known profile means a client-side test code, which is not a realm invite.
       const nickname = displayName.trim();

@@ -110,6 +110,44 @@ def digest(code):
     return hashlib.sha256(code.strip().upper().encode()).hexdigest()
 
 
+def capitals_code(code):
+    """Whether ``code`` is one this quarter must have its capital redeem: it is not one of its own. A realm's invites
+    are made on its capital, and the join page sends a newcomer to the quarter with the most room, so on a quarter a
+    code it does not hold is the capital's (until 28 Nov 2026 it was refused there, and once a realm had grown a
+    quarter its invitations stopped working)."""
+    from api import quarters
+
+    return bool(code) and Invite[digest(code)] is None and quarters.federated()
+
+
+def redeemed_at_capital(code, principal):
+    """The capital redeems ``code`` for ``principal``, who joins this quarter: it counts the use where the code is
+    kept, so a code's uses are counted once for the whole realm. Returns the profile it gives. A generator."""
+    from api import quarters
+
+    reply = yield from quarters.ask(quarters.capital(), "quarter_invite_redeem", {"code": code, "user": principal})
+    if not reply.get("ok"):
+        raise Fail(reply.get("error") or "the capital did not redeem this invite code")
+    return reply.get("profile") or "member"
+
+
+@op("quarter.sync", secret=("code",))
+def quarter_invite_redeem(c, args):
+    """On the capital, for one of its quarters (the caller): redeem the invite ``code`` for ``user``, who joins that
+    quarter. Counts the use here and returns the ``profile`` the code gives. A code that gives a seat is not redeemed
+    for a quarter: the seat is the capital's, so its holder joins the capital."""
+    from api import quarters
+
+    if quarters.federated():
+        raise Forbidden("only the capital redeems its invite codes")
+    quarters.registered(c.user)
+    inv = redeemable(args["code"], args["user"])
+    if inv.position:
+        raise Fail("this invite code gives a seat: join the realm's capital with it")
+    inv.uses, inv.redeemed_by = inv.uses + 1, inv.redeemed_by + [args["user"]]
+    return {"profile": inv.profile}
+
+
 def redeemable(code, principal):
     inv = Invite[digest(code)]
     if not inv or inv.revoked or inv.uses >= inv.max_uses or (inv.expires_at and chain.now() >= inv.expires_at):
@@ -125,7 +163,11 @@ def seat_line(label, position):
 
 def joining(user, args, grant):
     """What the invite code carries, which joining takes, and that joining is the member's consent to the realm's terms."""
-    inv = redeemable(args["code"], user) if args.get("code") else None
+    code = args.get("code") or ""
+    if capitals_code(code):
+        return [{"label": "Profile you take", "value": "the one the realm's invite code gives"},
+                {"label": "What changes", "value": "You join the realm, which is your consent to its terms"}]
+    inv = redeemable(code, user) if code else None
     lines = [{"label": "Profile you take", "value": quoted(inv.profile)}] if inv else []
     if inv and inv.position:
         lines.append(seat_line("Seat you take", find(Position, inv.position)))
@@ -140,14 +182,19 @@ def realm_join(c, args):
     ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). A member can join again with a code to gain its profile and seat. Returns ``user``, ``status`` and ``profiles``.
     Example: ``{"code": "X7K-29Q"}`` → ``{"user": "bob", "status": "active", "profiles": ["member"]}``."""
     member, realm = Member[c.user], Realm["1"]
-    inv = redeemable(args["code"], c.user) if args.get("code") else None
+    code = args.get("code") or ""
+    at_capital = capitals_code(code)
+    inv = redeemable(code, c.user) if code and not at_capital else None
     if member and member.status != "active":
         raise Forbidden(f"your membership is {member.status}")
     if member and inv is None:
         raise Conflict("you are already a member")
     open_door = realm and (realm.open_registration or build_variant.self_registration(realm))
-    if inv is None and not open_door and not chain.is_controller(c.user):
+    if inv is None and not at_capital and not open_door and not chain.is_controller(c.user):
         raise Fail("this realm needs an invite code to join")
+    profile = None
+    if at_capital:
+        profile = yield from redeemed_at_capital(code, c.user)
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
@@ -155,6 +202,8 @@ def realm_join(c, args):
     if inv:
         give(user, find(UserProfile, inv.profile))
         inv.uses, inv.redeemed_by = inv.uses + 1, inv.redeemed_by + [c.user]
+    elif profile:
+        give(user, find(UserProfile, profile))
     yield from codex.hook("on_user_register", {"user": c.user})
     joined()
     return {"user": c.user, "status": Member[c.user].status, "profiles": [p.id for p in user.profiles]}
