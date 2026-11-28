@@ -1,0 +1,88 @@
+# València, the demo city
+
+The realm the Episode 3 walkthrough films: València under its layered codex (EU > España > Comunitat Valenciana >
+EMSHI > València), with a cast of named people, the data every scene shows, and 300,000 members in quarters the realm
+grows by itself. [`setup.py`](setup.py) sets it up, the same way on a local mundus and on the IC.
+
+```sh
+PY=~/.realms/mundi/venv/bin/python                     # has geister, ic-py and the realms CLI
+realms mundus up demo --no-swarm                       # examples/mundi/demo.json: the five realms, layers, extensions
+$PY examples/demo/valencia/setup.py local              # every step, in order (the quarters take about two hours)
+$PY examples/demo/valencia/setup.py local member       # once the citizen has joined in the browser
+```
+
+On the IC, the realm is minted through the demo portal and launched by its founder first; then:
+
+```sh
+$PY examples/demo/valencia/setup.py ic --backend <id> --frontend <id> --registry <realm registry> \
+    --founder <icp identity> --founder-principal <its principal>
+```
+
+## The steps
+
+| Step | What it does |
+|---|---|
+| `scale` | the short voting window a demo needs; quarters of 10,000 members (`--capacity`), auto-scale on |
+| `outside` | the INE, which Spain's register chapter writes to; one look at the layers above |
+| `cast` | the ten people of the cast and 25 residents join; the founder signs as "City Administration" |
+| `departments` | Economy, Justice and Infrastructure, their profiles and seats |
+| `population` | the quarters, until the realm has 300,000 members (`--goal`); below |
+| `procurement` | an open call with three sealed bids, an awarded one, a cancelled one |
+| `proposals` | four decided proposals and the open "Solar panels" vote, half the members voted |
+| `land` | four use zones and eleven parcels, each assessed for 2025 and 2026 |
+| `money` | the general fund, the 2026 budget and its stages, the IBI billed and partly paid, a contract payment |
+| `justice` | two courts, three cases decided, one appealed |
+| `invites` | a seat and a one-use invite for each person the camera follows, and the join link |
+| `listing` | the realm publishes its numbers to the registry now, not at the next daily look |
+
+`member`, `pay` and `daily` are run on their own: after the citizen has joined, when she pays on camera, and once a
+day until filming. Every step is idempotent and can be run again by name.
+
+## Two targets, one script
+
+Only the signing differs. Locally the founder is geister's key for València's seed (105), the key the mundus minted
+it with. On the IC the founder is an `icp` identity, a delegation from the production key, and its calls go through
+`icp canister call`. Its principal is given, not read: check it with `icp identity list` first.
+
+Everyone else is a key of the **kept key file**, `~/.config/ssc-demo-recording/valencia-keys.json` (mode 600, never
+in git), made at random on first use: the cast, the residents, the citizen's wallet, the secret behind the sealed bids'
+nonces, and the invite codes. So the cast has the same principals on both targets, and nobody who reads this
+repository can act as them (geister's own keys come from a public formula). The courts and judges a run made are kept
+beside it, one file per network.
+
+## The members, and where they live
+
+The **capital** holds the named people only, so its turnout ("about half the members voted") and its lists are
+theirs. The other members are **keyless**: the demo_simulator extension adds them to a quarter in batches of 1,000.
+No key exists for them, so nobody can act as one. Measured on a local network (28 Nov 2026): one message adds 2,000
+members, and 3,000 go over the IC's limit of 40 billion instructions. A batch of 1,000 takes 5.4 s from 4,000 to
+10,000 members, so a quarter fills in about a minute.
+
+The **quarters** are the realm's own:
+
+1. `population` asks for the first one (`quarter_add`), since a capital of 36 people never fills.
+2. A quarter that reaches 90 % reports itself full. The realm files "Add Quarter n", the cast votes it through, and
+   it closes as soon as its outcome is certain.
+3. Casals builds the quarter, and the capital furnishes it with its extensions.
+4. `population` starts the quarter's simulator through the capital (`quarter_extension_call`). A quarter the realm
+   grew has no members and no administrator, so the capital, one of its controllers, is the only principal it answers
+   to.
+5. Once the realm has the quarters it needs (30 for 300,000), auto-scale is turned off. The last quarter takes what is
+   left.
+
+`population` runs before `proposals`: the voting screen lists the newest first, so the city's own topics come above
+the realm's "Add Quarter" proposals.
+
+**The people the camera follows join the capital**, by the link `invites` prints (`/join?quarter=<capital>`). The
+join page sends everyone else to a quarter, and a quarter's members see none of the capital's proposals, tenders or
+courts ([realms-gos#814](https://github.com/smart-social-contracts/realms-gos/issues/814)).
+
+## Not yet done for the IC
+
+- Minting through the demo portal (`request_deployment`, signed by the founder) and the launch.
+- The layers: on a local network the mundus serves the change lists with the network held. The IC needs them on an
+  HTTPS host, and the four realms above València as realms of their own.
+- Cycles: 30 quarters are 30 more canisters. Measure before and after.
+
+The scene data was first written for a València without quarters, in a workspace's own tooling (26 Nov 2026), and
+moved here.

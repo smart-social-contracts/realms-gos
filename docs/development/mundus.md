@@ -57,7 +57,7 @@ commands act on; `--mundus NAME` picks another. Two mundi can run side by side, 
 
 ## The mundus file
 
-`examples/mundi/valencia.json` and `examples/mundi/proof.json` are the two in this repository.
+`examples/mundi/valencia.json`, `proof.json`, `autoscale.json` (a capital that grows its own quarters) and `demo.json` are in this repository. `demo.json` is València as the Episode 3 walkthrough films it: the mundus makes its realms and layers, and [`examples/demo/valencia/setup.py`](../../examples/demo/valencia/README.md) gives it its cast, its scene data and 300,000 members in quarters, the same way on the IC.
 
 | Field | |
 |---|---|

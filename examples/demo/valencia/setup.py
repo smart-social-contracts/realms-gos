@@ -1,0 +1,904 @@
+"""València as the Episode 3 walkthrough films it: one script for a local mundus and for the IC.
+
+    PY=~/.realms/mundi/venv/bin/python          # the mundus' environment: geister, ic-py and the realms CLI
+    $PY examples/demo/valencia/setup.py local [--mundus demo] [step ...]
+    $PY examples/demo/valencia/setup.py ic --backend ID --founder ICP_IDENTITY --founder-principal P --registry ID \
+        [--frontend ID] [step ...]
+    $PY examples/demo/valencia/setup.py TARGET... member [name]   # after the citizen has joined, in the browser
+    $PY examples/demo/valencia/setup.py TARGET... pay [name]      # she pays her waste fee from her wallet
+    $PY examples/demo/valencia/setup.py TARGET... daily           # a little of the city's life, once a day
+
+The realm must exist and have launched with its layered codex: locally ``realms mundus up demo`` makes it
+(examples/mundi/demo.json); on the IC, the demo portal mints it and its founder launches it. Without steps, every step
+of ``STEPS`` runs, in order. Each step is idempotent: what exists already is kept ("exists" answers count as done), so a
+step can run again after a fix, and the whole setup again after a rebuild.
+
+**The two targets differ only in how a call is signed.** Locally the founder is geister's key for València's seed (the
+key the mundus minted it with); on the IC the founder is an ``icp`` identity (a delegation from the production YubiKey),
+whose calls go through ``icp canister call``. Everyone else is a key of the **kept key file**,
+``~/.config/ssc-demo-recording/valencia-keys.json`` (mode 600, never in git): the cast, the residents, the citizen's
+wallet, the nonce secret of the sealed bids and the invite codes, made at random on first use. So the cast has the
+same principals on both targets, and nobody who reads this file can act as them. What a run made that the realm cannot
+list back (its courts and judges) is kept beside it, one file per network.
+
+**Members.** The capital holds the named people only: the founder, the cast, the residents and the people the camera
+follows, so that its turnout and its lists are theirs. The realm's other members, 300,000 by default, are keyless
+members of its quarters, added by the demo_simulator extension (no key exists for them, so nobody can act as one). The
+quarters are the realm's own: ``population`` asks for the first, each quarter reports itself full, the realm proposes
+the next ("Add Quarter n"), the cast votes it through, Casals builds it and the capital furnishes it with its
+extensions; then ``population`` starts the quarter's simulator through the capital (``quarter_extension_call``), the
+only principal a quarter the realm grew answers to. Once the realm has the quarters it needs, auto-scale is turned off.
+
+The people the camera follows join **the capital**, by a join link that names it (``/join?quarter=<capital>``): the join
+page sends everyone else to a quarter, whose members see none of the capital's proposals, tenders or courts
+(realms-gos#814).
+
+Moved here from the workspace's ``.cto/capture-env/seed/seed.py`` (26 Nov 2026), where the scene data was first written
+for a València without quarters.
+"""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import secrets
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REALM = "valencia"
+SEED = 105  # València's seed in the mundus file: its founder's key, locally, and the simulator's names
+UNIT = 10 ** 8  # the realm currency has 8 decimals
+KEPT = Path.home() / ".config" / "ssc-demo-recording"
+GOAL = 300_000  # members of the realm, in all its quarters
+CAPACITY = 10_000  # members a quarter takes
+VOTING_WINDOW = 180  # seconds a proposal stays open: a week cannot pass on a demo
+SIMULATOR = {"batch_size": 1000, "interval_seconds": 2}  # 1,000 per message: 2,000 fit, 3,000 do not (28 Nov, local)
+POLL = 20  # seconds between looks while the quarters grow
+GROWTH_TIMEOUT = 6 * 3600
+
+# Who plays whom. Names are what the realm shows; keys are the kept key file's.
+CAST = {
+    "economy-head": "Laia Ferrer",
+    "procurement-officer": "Marc Sanchis",
+    "evaluator": "Joan Peris",
+    "judge-1": "Empar Llorca",
+    "judge-2": "Vicent Navarro",
+    "appeal-judge": "Rosa Climent",
+    "infra-head": "Pau Ribes",
+    "vendor-a": "Carme Vidal",
+    "vendor-b": "Xavier Molina",
+    "vendor-c": "Neus Pastor",
+}
+
+# The city's other residents, who vote and pay: a mix of Valencian and Castilian names and a few people who moved here.
+# Invented names; none is a public figure.
+RESIDENTS = ["Júlia Martí", "Andreu Bellver", "Carmen Ortega", "Vicenta Sanchis", "Jordi Ferrer", "Lucía Romero",
+             "Ximo Peiró", "Rosa María Gil", "Pere Monzó", "Elena Castillo", "Toni Garrigues", "Maite Lozano",
+             "Salvador Alapont", "Inma Tortosa", "David Herrero", "Clara Mompó", "Miguel Ángel Ruiz", "Nerea Benlloch",
+             "Francesc Llopis", "Paula Navarro", "Sophie Laurent", "Lukas Becker", "Giulia Romano", "Tom Harris",
+             "Marina Soriano"]
+
+DEPARTMENTS = {
+    "Economy": ("Treasury, budget, taxes and procurement",
+                ["treasury.manage", "transfer.create", "org.manage_budget", "tax.assess", "tender.manage",
+                 "bid.evaluate", "realm.data_view"]),
+    "Justice": ("Courts, cases and verdicts",
+                ["dispute.accept", "dispute.reject", "dispute.assign", "dispute.view_all", "evidence.evaluate",
+                 "resolution.draft", "resolution.issue", "resolution.finalize", "resolution.query", "appeal.allow",
+                 "realm.data_view"]),
+    "Infrastructure": ("Land, zones and public works", ["land.assess", "realm.configure", "realm.data_view"]),
+}
+SEAT_TITLES = {"economy-head": "Head of Economy", "procurement-officer": "Procurement officer",
+               "evaluator": "Procurement evaluator", "judge-1": "Judge", "judge-2": "Judge",
+               "appeal-judge": "Appeal judge", "infra-head": "Head of Infrastructure"}
+SEATS = {"economy-head": "Economy", "procurement-officer": "Economy", "evaluator": "Economy", "judge-1": "Justice",
+         "judge-2": "Justice", "appeal-judge": "Justice", "infra-head": "Infrastructure"}
+
+VENDORS = {"vendor-a": ("sol-i-sostre", "Sol i Sostre SL"), "vendor-b": ("teulada-verda", "Teulada Verda SL"),
+           "vendor-c": ("llum-de-barri", "Llum de Barri Coop.")}
+
+
+def log(step: str, what: str, out: dict) -> dict:
+    ok = out.get("ok") or "exists" in str(out.get("error", "")) or "already" in str(out.get("error", ""))
+    print(f"  {step}: {what}: {'ok' if ok else out.get('error')}", flush=True)
+    return out
+
+
+# -- the kept key file
+
+
+class Kept:
+    """``valencia-keys.json``: an Ed25519 key per name, a secret and the invite codes, each made at random the first
+    time it is asked for and kept from then on. Written whole, mode 600, through a file of its own."""
+
+    def __init__(self, path: Path = KEPT / "valencia-keys.json"):
+        self.path = path
+        self.data = json.loads(path.read_text()) if path.exists() else {
+            "about": "València's demo cast (examples/demo/valencia/setup.py): keys, invite codes, the bid secret. "
+                     "Never in git; never shared.", "keys": {}, "invites": {}}
+
+    def _write(self):
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        part = self.path.with_suffix(".part")
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(self.data, indent=1, ensure_ascii=False) + "\n")
+        part.replace(self.path)
+
+    def identity(self, name: str):
+        from ic.identity import Identity
+
+        if name not in self.data["keys"]:
+            self.data["keys"][name] = secrets.token_hex(32)
+            self._write()
+        return Identity(privkey=self.data["keys"][name], type="ed25519")
+
+    def secret(self) -> str:
+        if not self.data.get("secret"):
+            self.data["secret"] = secrets.token_hex(16)
+            self._write()
+        return self.data["secret"]
+
+    def invite(self, role: str, short: bool) -> str:
+        """The invite code for ``role``: a short one the citizen types on camera, a long one for a seat."""
+        if role not in self.data["invites"]:
+            tail = f"2026-{secrets.randbelow(9000) + 1000}" if short else secrets.token_hex(8).upper()
+            self.data["invites"][role] = f"VLC-{tail}"
+            self._write()
+        return self.data["invites"][role]
+
+
+# -- where the realm is
+
+
+def candid_reply(raw: bytes) -> dict:
+    from geister.transport import reply
+
+    return reply(raw)
+
+
+class Local:
+    """València on a local mundus: its founder is geister's key for the realm's seed."""
+
+    def __init__(self, mundus: str):
+        import cbor2
+        import requests
+        from realms.cli.commands import mundus_local, mundus_realms
+
+        m = mundus_local.open_mundus(mundus)
+        record = mundus_realms.load(m, REALM)
+        dr = mundus_realms.platform(m)
+        self.url, self.backend = mundus_realms.network_url(m), record["backend"]
+        self.founder, self.founder_identity = record["founder"], mundus_realms.founder_key(record["seed"])
+        self.registry = dr.bindings(dr.conductor_backend())["realm-registry-backend"]
+        self.frontend_url = record["frontend_url"]
+        # One state per network instance: canister ids repeat on a fresh local network, its root key does not.
+        status = cbor2.loads(requests.get(f"{self.url}/api/v2/status", timeout=10).content)
+        root = bytes(getattr(status, "value", status)["root_key"])
+        self.place = f"local-{hashlib.sha256(root).hexdigest()[:12]}"
+
+    def founder_call(self, transport, op: str, args: dict, read: bool) -> dict:
+        return transport.call(self.founder, op, args, read=read)
+
+
+class IC:
+    """València on the IC: its founder is an ``icp`` identity, so each of its calls is ``icp canister call``."""
+
+    url = "https://icp-api.io"
+
+    def __init__(self, backend: str, identity: str, principal: str, registry: str, frontend: str = ""):
+        # The principal is given, not read from the identity: check it with ``icp identity list`` at the sitting (a
+        # delegation once came out rooted at another key than the one it was made for).
+        self.backend, self.identity, self.founder, self.registry = backend, identity, principal, registry
+        self.frontend_url = f"https://{frontend}.icp0.io" if frontend else ""
+        self.place = f"ic-{backend}"
+
+    @staticmethod
+    def icp(*args) -> str:
+        out = subprocess.run(["icp", *args], capture_output=True, text=True, timeout=600)
+        if out.returncode:
+            raise RuntimeError(f"icp {' '.join(args[:3])}: {(out.stderr or out.stdout).strip()[-500:]}")
+        return out.stdout
+
+    def raw(self, canister: str, method: str, arg: bytes, read: bool) -> bytes:
+        cmd = ["canister", "call", canister, method, arg.hex(), "--args-format", "hex", "-o", "hex", "-n", "ic",
+               "--identity", self.identity]
+        return bytes.fromhex(self.icp(*cmd, *(["--query"] if read else [])).strip().splitlines()[-1].strip())
+
+    def founder_call(self, transport, op: str, args: dict, read: bool) -> dict:
+        from geister.transport import LEDGER_OPS, ledger_reply, ledger_request, payload
+
+        if op in LEDGER_OPS:
+            method, arg = ledger_request(op, args)
+            return ledger_reply(op, self.raw(args["ledger"], method, arg, read))
+        return candid_reply(self.raw(self.backend, "read" if read else "run", payload(op, args), read))
+
+
+class Realm:
+    """Calls to València as one of its people: ``founder``, a cast or resident key, or ``wallet:<principal>``."""
+
+    def __init__(self, where, kept: Kept, goal: int, capacity: int, voting_window: int):
+        from geister.transport import AgentTransport
+
+        self.where, self.kept = where, kept
+        self.goal, self.capacity, self.voting_window = goal, capacity, voting_window
+        self.backend = where.backend
+        self.keys = {}
+        self.transport = AgentTransport(where.url, where.backend, self.keys.__getitem__)
+        if isinstance(where, Local):
+            self.keys[where.founder] = where.founder_identity
+        self.state_file = KEPT / f"valencia-state-{where.place}.json"
+        self.state = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
+
+    def save(self, key: str, value) -> None:
+        """What the setup made that the realm cannot list back (its courts), kept beside the key file."""
+        self.state[key] = value
+        self.state_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.state_file.write_text(json.dumps(self.state, indent=1) + "\n")
+
+    def principal(self, key: str) -> str:
+        if key == "founder":
+            return self.where.founder
+        ident = self.kept.identity(key)
+        self.keys.setdefault(ident.sender().to_str(), ident)  # a wallet's key is made on first use
+        return ident.sender().to_str()
+
+    def call(self, who: str, op: str, args: dict = None, read: bool = False) -> dict:
+        if who == "founder":
+            return self.where.founder_call(self.transport, op, args or {}, read)
+        return self.transport.call(self.principal(who), op, args or {}, read=read)
+
+    def govern(self, step: str, what: str, op: str, args: dict) -> dict:
+        """``op`` as the founder: at once where the root department decides alone, else filed as a proposal, which the
+        cast and the residents vote for."""
+        out = log(step, what, self.call("founder", op, args))
+        if out.get("ok") and out.get("requires_vote"):
+            for key in voters():
+                self.call(key, "proposal_vote", {"proposal": out["proposal"], "choice": "yes"})
+            got = self.call("founder", "proposal_get", {"proposal": out["proposal"]}, read=True).get("proposal", {})
+            print(f"  {step}: {what}: proposal {out['proposal']} {got.get('status')}", flush=True)
+        return out
+
+
+# -- the steps
+
+
+def scale(r: Realm) -> None:
+    """Before anyone joins: the short voting window a demo needs, and quarters of ``capacity`` members, grown by the
+    realm itself. A local network's default capacity is 10, so the cast alone would fill a quarter."""
+    r.govern("scale", f"voting window {r.voting_window} s", "governance_update", {"voting_window": r.voting_window})
+    r.govern("scale", f"quarters of {r.capacity:,}, auto-scale on", "quarter_configure",
+             {"capacity": r.capacity, "auto_scale_enabled": True})
+
+
+def outside(r: Realm) -> None:
+    """The outside bodies València's legislation writes to: Spain's register chapter tells the INE of every new
+    resident (Ley 7/1985 Art. 17.3), and fails each time while the realm does not know it."""
+    log("outside", "INE", r.call("founder", "external_add", {
+        "external": "INE", "name": "Instituto Nacional de Estadística", "kind": "authority", "channel": "manual"}))
+    # The codex viewer reads "Unknown / Last checked —" for each layer above until the realm has looked once.
+    log("outside", "layers above checked", r.call("founder", "codex_check_now"))
+
+
+def cast(r: Realm) -> None:
+    """Every member of the cast and every resident is a member of València; the founder signs as the administration."""
+    log("cast", "City Administration", r.call("founder", "profile_update", {"nickname": "City Administration"}))
+    for key, name in CAST.items():
+        log("cast", name, r.call("founder", "user_add", {"user": r.principal(key), "nickname": name}))
+    for i, name in enumerate(RESIDENTS):
+        log("cast", name, r.call("founder", "user_add", {"user": r.principal(f"resident-{i}"), "nickname": name}))
+
+
+def departments(r: Realm) -> None:
+    """Economy, Justice and Infrastructure under the root, each with a profile its seats get and one seat per person."""
+    for dept, (description, allowed) in DEPARTMENTS.items():
+        log("departments", dept, r.call("founder", "department_create", {"department": dept, "description": description}))
+        profile = f"{dept.lower()}_officer"
+        made = log("departments", profile, r.call("founder", "profile_create", {
+            "profile": profile, "allowed_to": allowed, "description": f"Seats of {dept}"}))
+        if "exists" in str(made.get("error", "")):  # bring an earlier run's profile up to date
+            r.call("founder", "profile_edit", {"profile": profile, "allowed_to": allowed})
+    for key, dept in SEATS.items():
+        position = f"{dept.lower()}-{key}"
+        made = log("departments", position, r.call("founder", "position_create", {
+            "department": dept, "position": position, "title": SEAT_TITLES[key], "profile": f"{dept.lower()}_officer"}))
+        if "exists" in str(made.get("error", "")):
+            r.call("founder", "position_edit", {"position": position, "title": SEAT_TITLES[key]})
+        log("departments", f"{CAST[key]} seated", r.call("founder", "appoint", {"position": position,
+                                                                                "user": r.principal(key)}))
+
+
+# -- the members, in quarters
+
+
+def voters() -> list:
+    return list(CAST) + [f"resident-{i}" for i in range(len(RESIDENTS))]
+
+
+def quarter_proposals(r: Realm) -> list:
+    out = r.call("founder", "proposal_list", {"status": "voting", "count": 100}, read=True).get("proposals", [])
+    return [p for p in out if (p.get("action") or {}).get("op") == "quarter_add" or p["title"].startswith("Add Quarter")]
+
+
+def population(r: Realm) -> None:
+    """The realm grows quarters until it has ``goal`` members: the capital's named people and keyless members in the
+    quarters, ``capacity`` each, the last one taking what is left. It runs until then, looking every POLL seconds; run
+    again, it carries on where the realm stands."""
+    started = dict(r.state.get("simulating", {}))
+    began, last = time.time(), None
+    while time.time() - began < GROWTH_TIMEOUT:
+        rows = r.call("founder", "quarter_directory", read=True)["quarters"]
+        status = r.call("founder", "scale_status", read=True)
+        capital = next(q for q in rows if q.get("capital"))
+        quarters = sorted((q for q in rows if not q.get("capital")), key=lambda q: q["index"])
+        others = r.goal - capital["population"]
+        needed = math.ceil(others / r.capacity)
+        total = sum(q["population"] for q in rows)
+        for i, q in enumerate(quarters):
+            target = min(r.capacity, others - i * r.capacity)
+            if q["status"] != "active" or q["id"] in started or target <= 0:
+                continue
+            out = r.govern("population", f"{q['name']}: simulator on, to {target:,}", "quarter_extension_call", {
+                "quarter": q["id"], "extension": "demo_simulator", "function": "toggle",
+                "args": {"enabled": True, "target": target, "seed": SEED, **SIMULATOR}})
+            if out.get("ok"):
+                started[q["id"]] = target
+                r.save("simulating", started)
+        enough = len(quarters) >= needed
+        if enough and status.get("enabled"):
+            r.govern("population", f"{len(quarters)} quarters: auto-scale off", "quarter_configure",
+                     {"auto_scale_enabled": False})
+        if not quarters and not status.get("in_flight") and not status.get("pending"):
+            # The capital's people are the named ones: it never fills, so the realm is asked for its first quarter.
+            r.govern("population", "the first quarter", "quarter_add", {"name": "Quarter 1"})
+        for p in quarter_proposals(r):  # the realm's own proposal for its next quarter
+            choice = "no" if enough else "yes"
+            for key in voters():
+                r.call(key, "proposal_vote", {"proposal": p["id"], "choice": choice})
+            print(f"  population: {p['id']} {p['title']}: the cast voted {choice}", flush=True)
+        line = (f"{total:,} members of {r.goal:,}; {len(quarters)} of {needed} quarters"
+                + (f"; building {status['pending']['member']}" if status.get("pending") else ""))
+        if line != last:
+            print(f"  population: {line}", flush=True)
+            last = line
+        if enough and total >= r.goal:
+            return
+        time.sleep(POLL)
+    sys.exit(f"population: still {last} after {GROWTH_TIMEOUT // 3600} h")
+
+
+# -- scene 11: procurement
+
+
+def sealed(price: int, nonce: str) -> str:
+    """The commitment a sealed bid carries: sha256 of ``price:nonce`` (api/procurement.seal)."""
+    return "sha256:" + hashlib.sha256(f"{price}:{nonce}".encode()).hexdigest()
+
+
+RUBRIC = {"price": 40_000_000, "quality": 35_000_000, "delivery": 25_000_000}  # 40 / 35 / 25 %, hundred-millionths
+OPEN_CALL = {"title": "Shade canopies for the playgrounds of twelve public schools",
+             "description": "Supply and installation of fixed shade canopies over the playgrounds of twelve public "
+                            "schools, with five years of maintenance.",
+             "kind": "works", "procedure": "open", "estimated_value": 480_000 * UNIT}
+AWARDED_CALL = {"title": "Maintenance of public lighting in Russafa",
+                "description": "Two years of preventive and corrective maintenance of the street lighting of the "
+                               "Russafa quarter.",
+                "kind": "services", "procedure": "open", "estimated_value": 90_000 * UNIT}
+# (price in whole units, marks for price / quality / delivery out of 10)
+OPEN_BIDS = {"vendor-a": 455_000, "vendor-b": 431_000, "vendor-c": 472_500}
+AWARDED_BIDS = {"vendor-a": (86_400, {"price": 7, "quality": 8, "delivery": 7}),
+                "vendor-b": (81_900, {"price": 9, "quality": 7, "delivery": 8}),
+                "vendor-c": (88_750, {"price": 6, "quality": 9, "delivery": 6})}
+DAY = 86_400
+
+
+def find_tender(r: Realm, title: str):
+    """The call with ``title`` that is not cancelled, with its bids, or None."""
+    tenders = r.call("founder", "tender_list", {"count": 500}, read=True).get("tenders", [])
+    found = next((t for t in tenders if t["title"] == title and t["status"] != "cancelled"), None)
+    return found and r.call("founder", "tender_get", {"tender": found["id"]}, read=True)["tender"]
+
+
+def opening(r: Realm, tender: str, key: str, price: int) -> dict:
+    """The price and nonce a vendor's sealed bid commits to: the nonce comes from the kept secret, so a re-run can open
+    the bid and nobody else can."""
+    nonce = hashlib.sha256(f"{r.kept.secret()}:{tender}:{key}".encode()).hexdigest()[:24]
+    return {"price": price * UNIT, "nonce": nonce}
+
+
+def bid(r: Realm, tender: dict, key: str, price: int) -> str:
+    """``key``'s sealed bid on ``tender``, made unless it is there; returns its id."""
+    org, _ = VENDORS[key]
+    made = next((b["id"] for b in tender["bids"] if b["vendor"] == org), None)
+    if made:
+        return made
+    o = opening(r, tender["id"], key, price)
+    out = log("procurement", f"sealed bid of {CAST[key]}", r.call(key, "bid_submit", {
+        "tender": tender["id"], "vendor": org, "payload_ref": f"sealed:{tender['id']}:{org}",
+        "payload_hash": sealed(o["price"], o["nonce"])}))
+    return out.get("bid")
+
+
+def vendors(r: Realm) -> None:
+    """Three companies, each registered by the person who represents it."""
+    log("procurement", "company_representative", r.call("founder", "profile_create", {
+        "profile": "company_representative", "allowed_to": ["organization.add", "organization.edit", "bid.submit"],
+        "description": "People who act for a company"}))
+    for key, (org, name) in VENDORS.items():
+        log("procurement", f"{CAST[key]} represents companies", r.call("founder", "role_assign", {
+            "user": r.principal(key), "profile": "company_representative"}))
+        log("procurement", name, r.call(key, "organization_register", {"organization": org, "description": name,
+                                                                       "kind": "company"}))
+
+
+def call_for(r: Realm, terms: dict, seconds: int) -> dict:
+    """The call with ``terms`` taking bids for ``seconds`` from now, opened by the procurement officer; one that
+    stopped taking bids with none is cancelled and made again."""
+    t = find_tender(r, terms["title"])
+    if t and t["status"] == "open" and not t["bids"] and t["closes_at"] <= time.time():
+        log("procurement", f"{t['id']} closed with no bids", r.call("procurement-officer", "tender_cancel",
+                                                                    {"tender": t["id"]}))
+        t = None
+    if not t:
+        now = int(time.time())
+        made = log("procurement", terms["title"], r.call("procurement-officer", "tender_create", {
+            **terms, "requester": "Economy", "rubric": RUBRIC, "opens_at": now, "closes_at": now + seconds}))
+        log("procurement", "opened", r.call("procurement-officer", "tender_open", {"tender": made["tender"]}))
+        t = find_tender(r, terms["title"])
+    return t
+
+
+def procurement(r: Realm) -> None:
+    """An open call taking sealed bids for three weeks, and a call already awarded, made by three different people:
+    the procurement officer opens it, the evaluator scores, the head of Economy awards."""
+    vendors(r)
+    t = call_for(r, OPEN_CALL, 21 * DAY)
+    for key, price in OPEN_BIDS.items():
+        bid(r, t, key, price)
+    t = call_for(r, AWARDED_CALL, 120)
+    if t["status"] in ("awarded", "contracted"):
+        return
+    bids = {key: bid(r, t, key, price) for key, (price, _) in AWARDED_BIDS.items()}
+    wait = t["closes_at"] + 5 - time.time()
+    if wait > 0:
+        print(f"  procurement: waiting {wait:.0f} s for the call to close", flush=True)
+        time.sleep(wait)
+    if t["status"] == "open":
+        log("procurement", "bids revealed", r.call("procurement-officer", "bids_reveal", {
+            "tender": t["id"],
+            "openings": {b: opening(r, t["id"], key, AWARDED_BIDS[key][0]) for key, b in bids.items()}}))
+    for key, b in bids.items():
+        log("procurement", f"{CAST['evaluator']} scored {CAST[key]}", r.call("evaluator", "bid_score", {
+            "bid": b, "scores": AWARDED_BIDS[key][1]}))
+    log("procurement", "awarded", r.call("economy-head", "tender_award", {"tender": t["id"]}))
+
+
+# -- scene 8: voting. The proposal the camera votes on, open for a month, and others already decided on other topics.
+
+OPEN_PROPOSAL = ("Solar panels on the roofs of public schools",
+                 "Install photovoltaic panels on the roofs of the city's public schools, financed from the 2027 "
+                 "investment budget. The electricity the schools do not use goes to the municipal buildings nearby; "
+                 "the call for offers would follow the city's procurement rules.")
+DECIDED = [  # (title, description, how the cast votes)
+    ("Extend the opening hours of the municipal libraries",
+     "Keep the eleven municipal libraries open until 22:00 on weekdays during the exam periods.", "yes"),
+    ("Pedestrianise the old town on Sunday mornings",
+     "Close the streets of Ciutat Vella to motor traffic on Sundays from 9:00 to 14:00, residents and deliveries "
+     "excepted.", "no"),
+    ("Plant 500 trees along the paths of the Túria gardens",
+     "Plant 500 native trees along the walking and cycling paths of the Túria gardens over the next two winters.",
+     "yes"),
+    ("Free public transport for students under 18",
+     "Make the city buses free for every student under 18 who lives in the city, from the next school year.", "no"),
+]
+MONTH = 30 * DAY
+
+
+def leaning(title: str, key: str, choice: str, abstain: bool = False) -> str:
+    """How ``key`` votes on ``title``: with the outcome ``choice`` about seven times in ten, otherwise against (or, where
+    ``abstain``, sometimes abstaining). Derived from the names, so a re-run votes the same way."""
+    n = int(hashlib.sha256(f"{title}:{key}".encode()).hexdigest(), 16) % 10
+    if n < 7:
+        return choice
+    if abstain and n == 9:
+        return "abstain"
+    return "no" if choice == "yes" else "yes"
+
+
+def proposals(r: Realm) -> None:
+    """The decided proposals first, on the realm's short voting window; then the open one, filed while the window is a
+    month long, and the window set back. A proposal keeps the deadline it was filed with."""
+    filed = {p["title"] for p in r.call("founder", "proposal_list", {"count": 500}, read=True).get("proposals", [])}
+    for title, description, choice in DECIDED:
+        if title in filed:
+            continue
+        made = log("proposals", title, r.call("founder", "proposal_create", {"title": title,
+                                                                          "description": description}))
+        for key in voters():
+            r.call(key, "proposal_vote", {"proposal": made["proposal"], "choice": leaning(title, key, choice)})
+    if OPEN_PROPOSAL[0] not in filed:
+        log("proposals", "a month to vote", r.call("founder", "governance_update", {"voting_window": MONTH}))
+        made = log("proposals", OPEN_PROPOSAL[0], r.call("founder", "proposal_create", {
+            "title": OPEN_PROPOSAL[0], "description": OPEN_PROPOSAL[1]}))
+        for key in voters()[::2]:  # half have voted so far; the vote stays open until its deadline
+            r.call(key, "proposal_vote", {"proposal": made["proposal"],
+                                          "choice": leaning(OPEN_PROPOSAL[0], key, "yes", abstain=True)})
+        log("proposals", "window back", r.call("founder", "governance_update", {"voting_window": r.voting_window}))
+
+
+# -- scene 13: what land may be used for, as zones, and parcels that lie in them, each assessed twice (its history).
+
+ZONES = {"russafa-residencial": ("Russafa: residential", "residential"),
+         "ciutat-vella-comercial": ("Ciutat Vella: commercial", "commercial"),
+         "horta-benimaclet": ("Horta de Benimaclet: agricultural", "agricultural"),
+         "parc-turia": ("Túria gardens: green space", "green")}
+# (owner key or organization, x, y, width, height, kind, zone, assessed value 2025 and 2026 in whole units, area m²)
+PARCELS = [("economy-head", 4, 0, 1, 1, "residential", "russafa-residencial", 182_000, 191_500, 96),
+           ("judge-1", 5, 0, 1, 1, "residential", "russafa-residencial", 214_000, 226_000, 118),
+           ("infra-head", 6, 0, 2, 1, "residential", "russafa-residencial", 305_000, 318_000, 164),
+           ("evaluator", 4, 1, 1, 1, "residential", "russafa-residencial", 168_500, 176_000, 88),
+           ("vendor-a", 5, 1, 2, 2, "commercial", "ciutat-vella-comercial", 640_000, 668_000, 410),
+           ("vendor-b", 7, 1, 1, 1, "commercial", "ciutat-vella-comercial", 255_000, 262_500, 140),
+           ("judge-2", 8, 0, 1, 1, "residential", "russafa-residencial", 199_000, 207_000, 102),
+           ("vendor-c", 8, 1, 2, 1, "commercial", "ciutat-vella-comercial", 390_000, 401_000, 225),
+           ("appeal-judge", 4, 3, 3, 2, "agricultural", "horta-benimaclet", 96_000, 98_500, 6_400),
+           ("procurement-officer", 7, 3, 2, 2, "agricultural", "horta-benimaclet", 71_000, 73_000, 4_100),
+           ("founder", 10, 0, 4, 4, "green", "parc-turia", 0, 0, 52_000)]
+
+
+def land(r: Realm) -> None:
+    """The use zones, then each parcel: registered to its owner, assessed for 2025 and again for 2026 by the head of
+    Infrastructure, and placed in its zone."""
+    for zone, (name, kind) in ZONES.items():
+        log("land", name, r.call("founder", "zone_define", {"zone": zone, "name": name, "kind": kind}))
+    held = {(x["x"], x["y"]) for x in r.call("founder", "land_list", {"count": 500}, read=True).get("lands", [])}
+    for owner, x, y, w, h, kind, zone, v2025, v2026, area in PARCELS:
+        if (x, y) in held:
+            continue
+        made = log("land", f"parcel at {x},{y} for {CAST.get(owner, owner)}", r.call("founder", "land_register", {
+            "owner": r.principal(owner), "x": x, "y": y, "width": w, "height": h, "kind": kind}))
+        parcel = made.get("land")
+        if not parcel:
+            continue
+        for year, value in (("2025", v2025), ("2026", v2026)):
+            log("land", f"{parcel} assessed {year}", r.call("infra-head", "land_assess", {
+                "land": parcel, "value": value * UNIT, "area": area, "reference": f"CAT-{year}-{parcel}",
+                "legislation": "eu/es/tax: valor catastral"}))
+        log("land", f"{parcel} in {zone}", r.call("founder", "land_zone_set", {"land": parcel, "zones": [zone]}))
+
+
+# -- scene 10: the city's money, in DEMO. One general fund owned by Economy; the 2026 budget; the IBI of Spain's tax
+# chapter at a rate inside its range (TRLRHL Art. 72: 0.40-1.10 %, + 0.07 for a capital); bills to the parcel owners,
+# some paid; and the first payment of the Russafa lighting contract, charged to its budget line.
+
+FUND, PERIOD = "GENERAL", "2026"
+BUDGET = [("school_maintenance", "expense", 1_850_000), ("street_lighting", "expense", 920_000),
+          ("parks_and_gardens", "expense", 1_240_000), ("public_transport", "expense", 2_600_000),
+          # the realm books a tax payment under its invoice's reason, "TaxDeclaration:…", for the IBI too
+          ("taxdeclaration", "revenue", 4_100_000), ("invoice", "revenue", 1_350_000)]
+STAGES = {"school_maintenance": (600_000, 410_000), "street_lighting": (180_000, 81_900),
+          "parks_and_gardens": (350_000, 120_000), "public_transport": (900_000, 640_000)}  # reserved, committed
+IBI_RATE = 700_000  # 0.70 %, in hundred-millionths
+TREASURY_CASH = 2_500_000
+PAID = ("economy-head", "judge-1", "infra-head", "vendor-a", "judge-2", "evaluator", "vendor-b")  # paid their IBI
+
+
+def token(r: Realm) -> dict:
+    view = r.call("founder", "treasury_view", read=True)
+    return next(t for t in view.get("tokens", []) if t["id"] == "DEMO")
+
+
+def money(r: Realm) -> None:
+    now = int(time.time())
+    log("money", "general fund", r.call("founder", "fund_create", {"fund": FUND, "name": "General fund",
+                                                                   "department": "Economy"}))
+    log("money", "payments go to it", r.call("founder", "treasury_configure", {"config": {"source_fund": FUND}}))
+    log("money", "fiscal year", r.call("founder", "period_open", {"period": PERIOD, "name": "Fiscal year 2026",
+                                                                  "starts_at": now, "ends_at": now + 365 * DAY}))
+    books = r.call("founder", "budget_view", {"period": PERIOD}, read=True)
+    lines = {b["category"]: b for f in books.get("funds", []) for b in f.get("budgets", [])}
+    if not lines:
+        for category, kind, planned in BUDGET:
+            log("money", f"draft {category}", r.call("economy-head", "budget_draft", {
+                "fund": FUND, "period": PERIOD, "category": category, "kind": kind, "planned": planned * UNIT}))
+        log("money", "budget adopted", r.call("economy-head", "budget_propose", {"period": PERIOD, "fund": FUND}))
+        books = r.call("founder", "budget_view", {"period": PERIOD}, read=True)
+        lines = {b["category"]: b for f in books.get("funds", []) for b in f.get("budgets", [])}
+        for category, (reserved, committed) in STAGES.items():
+            line = lines[category]["id"]
+            log("money", f"{category} reserved", r.call("economy-head", "budget_stage", {
+                "budget": line, "reserve": reserved * UNIT}))
+            log("money", f"{category} committed", r.call("economy-head", "budget_stage", {
+                "budget": line, "reserve": -committed * UNIT, "commit": committed * UNIT}))
+    demo = token(r)
+    held = r.call("founder", "ledger_balance", {"ledger": demo["ledger"], "of": {"owner": r.backend}},
+                  read=True).get("balance", 0)
+    if held < TREASURY_CASH * UNIT:
+        log("money", "treasury cash", r.call("founder", "ledger_mint", {
+            "ledger": demo["ledger"], "to": {"owner": r.backend}, "amount": TREASURY_CASH * UNIT - held}))
+    allocation(r)
+    tax(r)  # the fund holds only what it received: the IBI comes in before the contract is paid from it
+    russafa = find_tender(r, AWARDED_CALL["title"])
+    if russafa and russafa.get("contract") and not r.call("founder", "transfer_list", {"count": 5}, read=True).get(
+            "transfers"):
+        log("money", "Russafa lighting, first instalment", r.call("economy-head", "transfer_create", {
+            "fund": FUND, "to": russafa["winner"] if "-" in str(russafa.get("winner")) else r.principal("vendor-b"),
+            "amount": 10_237 * UNIT, "category": "street_lighting", "contract": russafa["contract"], "committed": True,
+            "description": "Maintenance of public lighting in Russafa: first quarterly instalment"}))
+
+
+SPLIT = {"WORKS": ("Public works fund", "Infrastructure", 30_000_000), "COURTS": ("Courts fund", "Justice", 10_000_000)}
+
+
+def allocation(r: Realm) -> None:
+    """How the city's income is split: a fund for public works and one for the courts, each owned by its department,
+    take 30 % and 10 % of what is paid into the general fund; the rest stays in it. Applied as payments arrive."""
+    for fund, (name, dept, _) in SPLIT.items():
+        log("money", name, r.call("founder", "fund_create", {"fund": fund, "name": name, "department": dept}))
+    view = r.call("founder", "budget_view", read=True)
+    if not any(f.get("rule") for f in view.get("funds", [])):
+        draft = log("money", "allocation drafted", r.call("economy-head", "allocation_rule_draft", {
+            "source_fund": FUND, "rules": [{"fund": fund, "share": share} for fund, (_, _, share) in SPLIT.items()]}))
+        log("money", "allocation adopted", r.call("economy-head", "allocation_rule_propose", {"rule": draft.get("rule")}))
+    log("money", "allocated as payments arrive", r.call("founder", "treasury_configure", {
+        "config": {"source_fund": FUND, "auto_allocate": True}}))
+
+
+def tax(r: Realm) -> None:
+    """The IBI policy, adopted; the parcels' owners billed for 2026; some of them paying."""
+    view = r.call("founder", "tax_policy_view", read=True)
+    if not view.get("policy"):
+        draft = log("money", "IBI drafted", r.call("founder", "tax_policy_draft", {
+            "description": "Impost sobre béns immobles (IBI), on the assessed value of each urban parcel",
+            "taxes": [{"code": "ibi_urban", "kind": "tax", "subject": "Land", "rate": IBI_RATE}],
+            "document": {"text": "Every owner of an urban parcel owes each year 0.70 % of its assessed value, as Spain's "
+                                 "TRLRHL lets a city set it; large families have the bonus of València's own layer.",
+                         "symbol": "DEMO"}}))
+        log("money", "IBI adopted", r.call("founder", "tax_policy_propose", {"policy": draft.get("policy")}))
+    out = log("money", "IBI billed", r.call("economy-head", "tax_assess", {"period": PERIOD}))
+    while out.get("next"):
+        out = r.call("economy-head", "tax_assess", {"period": PERIOD, "from": out["next"]})
+    demo = token(r)
+    for key in PAID:
+        for invoice in r.call(key, "my_invoices", {"count": 20}, read=True).get("invoices", []):
+            if invoice["status"] not in ("pending", "overdue"):
+                continue
+            r.call("founder", "ledger_mint", {"ledger": demo["ledger"], "to": {"owner": r.principal(key)},
+                                              "amount": invoice["amount"] + demo["fee"]})
+            r.call(key, "ledger_transfer", {"ledger": demo["ledger"], "to": invoice["pay_to"],
+                                            "amount": invoice["amount"]})
+            log("money", f"{CAST[key]} paid {invoice['id']}", r.call(key, "invoice_check", {"invoice": invoice["id"]}))
+
+
+# -- scene 12: the city's courts, run by Justice, and cases between residents decided at first instance, one appealed.
+# A case's title is plain text; its description is encrypted in the browser, so these cases (filed by the setup) have
+# none, and the member's own case is filed on screen.
+
+COURTS = {"first": ("Court of First Instance", "first_instance"), "appeal": ("Court of Appeal", "appellate")}
+BENCH = {"judge-1": "first", "judge-2": "first", "appeal-judge": "appeal"}
+CASES = [  # (claimant resident, respondent resident, title, decision, appealed by the losing side)
+    (3, 7, "Water damage from the flat above", "The respondent pays for the repair of the ceiling.", False),
+    (11, 15, "Unpaid rent for a commercial premises", "The respondent pays the three months owed.", True),
+    (18, 2, "Boundary wall between two allotments", "The wall stays; the costs are shared.", False),
+]
+
+
+def courts(r: Realm) -> dict:
+    """{'first': court id, 'appeal': court id}, made unless the setup made them already. The realm lists no courts, so
+    the setup keeps their ids in its own state."""
+    ids = r.state.get("courts", {})
+    for key in ("appeal", "first"):
+        if key in ids:
+            continue
+        name, level = COURTS[key]
+        args = {"name": name, "operator": "Department:Justice", "level": level}
+        if key == "first":
+            args["parent"] = ids["appeal"]
+        ids[key] = log("justice", name, r.call("founder", "court_create", args))["court"]
+        r.save("courts", ids)
+    return ids
+
+
+def justice(r: Realm) -> None:
+    """The bench, then each case taken as far as it should go from wherever it stands, so a re-run finishes a case
+    that an earlier run left half way."""
+    ids = courts(r)
+    judges = r.state.get("judges", {})
+    for key, court in BENCH.items():
+        if key not in judges:
+            judges[key] = log("justice", f"{CAST[key]} sits at the {COURTS[court][0]}", r.call(
+                "founder", "judge_appoint", {"user": r.principal(key), "court": ids[court]})).get("judge")
+            r.save("judges", judges)
+    filed = {d["title"]: d for d in r.call("founder", "dispute_list_all", {"count": 200}, read=True).get("disputes", [])}
+    for claimant, respondent, title, decision, appealed in CASES:
+        claimant, respondent = f"resident-{claimant}", f"resident-{respondent}"
+        dispute = filed.get(title) or r.call("founder", "dispute_get", {"dispute": log("justice", title, r.call(
+            claimant, "dispute_file", {"title": title, "respondent": r.principal(respondent)})).get("dispute")},
+            read=True).get("dispute", {})
+        if dispute.get("status") != "filed":
+            continue  # accepted (or rejected) by an earlier run: its case went on from there
+        case = log("justice", "accepted", r.call("judge-1", "dispute_accept", {
+            "dispute": dispute["id"], "court": ids["first"]})).get("case")
+        log("justice", "assigned", r.call("judge-1", "case_assign", {"case": case, "judge": judges["judge-2"]}))
+        verdict = log("justice", "verdict drafted", r.call("judge-2", "verdict_draft", {
+            "case": case, "decision": decision})).get("verdict")
+        log("justice", "verdict issued", r.call("judge-2", "verdict_issue", {"verdict": verdict}))
+        if appealed:
+            log("justice", "appealed", r.call(respondent, "appeal_file", {"verdict": verdict}))
+
+
+# -- the people the camera follows: identities made in the browser, who join the capital with these invites. The
+# invite seats staff in their department; the citizen joins as a member. Locally, Internet Identity is the test build
+# and asks for a seed index; on the IC the citizen is the demo recording identity (~/.config/ssc-demo-recording).
+
+BROWSER = {  # role: (local II seed index, name, profile, department, seat title)
+    "citizen": (2, "Noelia Giner", "member", "", ""),
+    "economy": (3, "Ricard Mas", "admin", "Economy", "Treasurer"),
+    "justice": (4, "Sílvia Tormo", "member", "Justice", "Court clerk"),
+    "infrastructure": (5, "Òscar Beltran", "member", "Infrastructure", "Planning officer"),
+}
+
+
+def invites(r: Realm) -> None:
+    """A seat and a one-use invite for each person the camera follows, and the join link that keeps them in the
+    capital."""
+    for role, (_, name, profile, dept, title) in BROWSER.items():
+        code = r.kept.invite(role, short=role == "citizen")
+        args = {"code": code, "profile": profile, "max_uses": 1}
+        if dept:
+            position = f"{dept.lower()}-{role}-browser"
+            log("invites", f"{title} seat", r.call("founder", "position_create", {
+                "department": dept, "position": position, "title": title, "profile": f"{dept.lower()}_officer"}))
+            args.update(department=dept, position=position)
+        log("invites", f"{name}: invite kept in {r.kept.path.name}", r.call("founder", "invite_create", args))
+    print(f"  invites: join at {r.where.frontend_url}/join?quarter={r.backend}", flush=True)
+
+
+def joined(r: Realm, name: str) -> str:
+    """The principal of the member called ``name`` (they set it when they joined)."""
+    users = r.call("founder", "user_list", {"count": 500}, read=True).get("users", [])
+    found = [u["id"] for u in users if (u.get("nickname") or "").strip() == name]
+    if len(found) != 1:
+        sys.exit(f"{len(found)} members of the capital are called {name}: join first, once, at the capital")
+    return found[0]
+
+
+def member(r: Realm, name: str = BROWSER["citizen"][1]) -> None:
+    """What the citizen's own screens show, once they have joined: a parcel and its IBI bill, the waste collection fee,
+    some DEMO to pay with, and two messages from the city."""
+    who = joined(r, name)
+    owned = [x for x in r.call("founder", "land_list", {"count": 500}, read=True).get("lands", [])
+             if x["owner"] == f"User:{who}"]
+    if not owned:
+        parcel = log("member", "a flat in Russafa", r.call("founder", "land_register", {
+            "owner": who, "x": 5, "y": 2, "width": 1, "height": 1, "kind": "residential"})).get("land")
+        log("member", "assessed", r.call("infra-head", "land_assess", {
+            "land": parcel, "value": 176_400 * UNIT, "area": 84, "reference": f"CAT-2026-{parcel}",
+            "legislation": "eu/es/tax: valor catastral"}))
+        log("member", "zoned", r.call("founder", "land_zone_set", {"land": parcel, "zones": ["russafa-residencial"]}))
+        log("member", "IBI billed", r.call("economy-head", "tax_assess", {"period": PERIOD}))
+    seeded = r.state.get("members", {}).get(who, {})
+    if not seeded.get("waste_fee"):
+        out = log("member", "waste collection fee", r.call("economy-head", "invoice_create", {
+            "payer": who, "amount": 86 * UNIT, "reason": "Waste collection fee 2026",
+            "items": [{"concept": "Waste collection, one household", "amount": 86 * UNIT}]}))
+        seeded["waste_fee"], seeded["pay_to"] = out.get("invoice"), out.get("pay_to")
+    if not seeded.get("purse"):  # her wallet: the realm has no in-app payment, a member pays from a wallet of their own
+        demo = token(r)
+        log("member", "DEMO in her wallet", r.call("founder", "ledger_mint", {
+            "ledger": demo["ledger"], "to": {"owner": r.principal(f"wallet:{who}")}, "amount": 400 * UNIT}))
+        seeded["purse"] = 400
+    r.save("members", {**r.state.get("members", {}), who: seeded})
+    if seeded.get("messages"):
+        return
+    for sender, title, body in [
+            ("economy-head", "Your IBI bill for 2026",
+             "Your property tax for 2026 is ready in My dashboard. It is 0.70 % of your flat's assessed value."),
+            ("infra-head", "Works in your street",
+             "From 2 December the pavements of your street are renewed; access to the buildings stays open.")]:
+        log("member", title, r.call(sender, "notification_send", {"recipient": f"User:{who}", "title": title,
+                                                                  "body": body}))
+    r.save("members", {**r.state["members"], who: {**seeded, "messages": True}})
+
+
+def pay(r: Realm, name: str = BROWSER["citizen"][1]) -> None:
+    """The member pays her waste collection fee from her own wallet: an ICRC-1 transfer of DEMO to the invoice's
+    account, signed by the wallet's key. The realm marks it paid at the next check of the invoice, which her dashboard's
+    Refresh makes."""
+    who = joined(r, name)
+    seeded = r.state["members"][who]
+    demo = token(r)
+    log("pay", f"{name} pays {seeded['waste_fee']} from her wallet", r.call(f"wallet:{who}", "ledger_transfer", {
+        "ledger": demo["ledger"], "to": seeded["pay_to"], "amount": 86 * UNIT}))
+
+
+# -- scene 3: a little of the city's life each day until filming, so its activity is not one day's spike. At most once
+# a day (``daily``): curated topics only, decided the same day on the short voting window, and a few more votes on
+# the open proposal.
+
+DAILY_TOPICS = [
+    ("Water fountains in the Benimaclet market square", "Install two drinking fountains in the market square.", "yes"),
+    ("Longer opening hours for the Russafa sports centre", "Open the sports centre until 23:00 on weekdays.", "yes"),
+    ("Bicycle parking at every primary school", "Install covered bicycle racks at each public primary school.", "yes"),
+    ("A second weekly market in Ciutat Vella", "Hold a Saturday food market in the old town's main square.", "no"),
+    ("Quiet hours for terraces after 23:00", "Close bar and café terraces at 23:00 from Sunday to Thursday.", "no"),
+    ("Free entry to municipal museums on Sundays", "Make the city's museums free every Sunday morning.", "yes"),
+    ("Restore the benches of the Túria gardens", "Repair or replace the 140 wooden benches along the gardens.", "yes"),
+    ("Online appointments for the civil registry", "Let residents book registry appointments online.", "yes"),
+    ("Shade trees for bus stops without shelter", "Plant a shade tree at each bus stop that has no shelter.", "no"),
+    ("A reading club in every municipal library", "Start a monthly reading club in each library, open to all.", "yes"),
+]
+
+
+def daily(r: Realm) -> None:
+    day = time.strftime("%Y-%m-%d")
+    if r.state.get("daily", {}).get(day):
+        print(f"  daily: {day} done already", flush=True)
+        return
+    done = len(r.state.get("daily", {}))
+    title, description, choice = DAILY_TOPICS[done % len(DAILY_TOPICS)]
+    made = log("daily", title, r.call("founder", "proposal_create", {"title": title, "description": description}))
+    for key in voters():
+        r.call(key, "proposal_vote", {"proposal": made.get("proposal"), "choice": leaning(title, key, choice)})
+    open_one = next((p for p in r.call("founder", "proposal_list", {"status": "voting", "count": 100},
+                                       read=True).get("proposals", []) if p["title"] == OPEN_PROPOSAL[0]), None)
+    if open_one:  # three more residents make up their minds, never all of them: the vote stays open
+        for key in voters()[1::2][done * 3:done * 3 + 3]:
+            r.call(key, "proposal_vote", {"proposal": open_one["id"],
+                                          "choice": leaning(OPEN_PROPOSAL[0], key, "yes", abstain=True)})
+    r.save("daily", {**r.state.get("daily", {}), day: title})
+    listing(r)
+
+
+def listing(r: Realm) -> None:
+    """The portal's globe shows the members the realm last published: at launch, then once a day. Told the registry
+    again, it publishes now (api/listing.py)."""
+    log("listing", "published to the registry", r.call("founder", "realm_register", {"registry": r.where.registry}))
+    numbers = r.call("founder", "realm_numbers", read=True)
+    print(f"  listing: {numbers.get('members', 0):,} members, {numbers.get('proposals', 0)} proposals, "
+          f"{numbers.get('votes', 0)} votes", flush=True)
+
+
+# Population before the proposals: the voting screen lists the newest first, so the city's own topics come above the
+# realm's "Add Quarter" proposals.
+STEPS = {"scale": scale, "outside": outside, "cast": cast, "departments": departments, "population": population,
+         "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
+         "invites": invites, "listing": listing}
+LATER = {"member": member, "pay": pay, "daily": daily}  # not part of the setup: run on their own
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    targets = parser.add_subparsers(dest="target", required=True)
+    local = targets.add_parser("local", help="a local mundus (realms mundus up demo)")
+    local.add_argument("--mundus", default="demo")
+    ic = targets.add_parser("ic", help="the IC: the founder is an icp identity")
+    ic.add_argument("--backend", required=True, help="València's backend canister")
+    ic.add_argument("--frontend", default="", help="its frontend canister, for the join link")
+    ic.add_argument("--founder", required=True, help="the icp identity of València's founder")
+    ic.add_argument("--founder-principal", required=True, help="its principal, as `icp identity list` shows it")
+    ic.add_argument("--registry", required=True, help="the realm registry the portal reads")
+    for p in (local, ic):
+        p.add_argument("--goal", type=int, default=GOAL, help="members of the realm, in all its quarters")
+        p.add_argument("--capacity", type=int, default=CAPACITY, help="members a quarter takes")
+        p.add_argument("--voting-window", type=int, default=VOTING_WINDOW)
+        p.add_argument("steps", nargs="*", help=f"steps: {', '.join(STEPS)}; or one of {', '.join(LATER)} [name]")
+    a = parser.parse_args()
+    where = Local(a.mundus) if a.target == "local" else IC(a.backend, a.founder, a.founder_principal, a.registry, a.frontend)
+    r = Realm(where, Kept(), a.goal, a.capacity, a.voting_window)
+    if a.steps[:1] and a.steps[0] in LATER:
+        LATER[a.steps[0]](r, *a.steps[1:2])
+        return
+    unknown = [s for s in a.steps if s not in STEPS]
+    if unknown:
+        sys.exit(f"unknown steps {unknown}: the steps are {', '.join(STEPS)}")
+    for name in a.steps or list(STEPS):
+        print(f"== {name}", flush=True)
+        STEPS[name](r)
+
+
+if __name__ == "__main__":
+    main()
