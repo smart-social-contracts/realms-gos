@@ -449,6 +449,12 @@ def vendors(r: Realm) -> None:
             "user": r.principal(key), "profile": "company_representative"}))
         log("procurement", name, r.call(key, "organization_register", {"organization": org, "description": name,
                                                                        "kind": "company"}))
+        if not r.state.get("payout", {}).get(org):  # where the realm pays the company: a wallet of its own
+            made = log("procurement", f"{name} is paid in DEMO at its wallet", r.call(key, "payment_account_add", {
+                "organization": org, "network": "ICP", "address": r.principal(f"company:{org}"), "symbol": "DEMO",
+                "label": f"{name} treasury"}))
+            if made.get("ok"):
+                r.save("payout", {**r.state.get("payout", {}), org: made["account"]})
 
 
 def call_for(r: Realm, terms: dict, seconds: int) -> dict:
@@ -639,12 +645,29 @@ def money(r: Realm) -> None:
     allocation(r)
     tax(r)  # the fund holds only what it received: the IBI comes in before the contract is paid from it
     russafa = find_tender(r, AWARDED_CALL["title"])
-    if russafa and russafa.get("contract") and not r.call("founder", "transfer_list", {"count": 5}, read=True).get(
-            "transfers"):
-        log("money", "Russafa lighting, first instalment", r.call("economy-head", "transfer_create", {
-            "fund": FUND, "to": russafa["winner"] if "-" in str(russafa.get("winner")) else r.principal("vendor-b"),
-            "amount": 10_237 * UNIT, "category": "street_lighting", "contract": russafa["contract"], "committed": True,
-            "description": "Maintenance of public lighting in Russafa: first quarterly instalment"}))
+    if russafa and russafa.get("contract"):
+        instalment(r, russafa)
+
+
+def instalment(r: Realm, tender: dict) -> None:
+    """The first payment of the Russafa lighting contract, to the company whose bid won. Until 28 Nov 2026 the setup
+    paid the winning bid's id, which no ledger account answers to: the ledger refused it, and the transfer stayed
+    pending. A pending one (the ledger refused it) is reverted and paid again."""
+    company = next(b["vendor"] for b in tender["bids"] if b["id"] == tender["winner"])
+    paid = [t for t in r.call("founder", "transfer_list", {"count": 50}, read=True).get("transfers", [])
+            if t.get("contract") == tender["contract"]]
+    for t in paid:
+        if t["status"] == "pending":
+            log("money", f"{t['id']} reverted: the ledger refused it", r.call("founder", "transfer_revert", {
+                "transfer": t["id"], "reason": "paid to the bid, not to the company"}))
+    if any(t["status"] not in ("pending", "failed", "cancelled") for t in paid):
+        return
+    # Monthly: 81,900 over two years. A quarter's 10,237 is more than the general fund holds, 60 % of the IBI paid
+    # (8,606: the allocation rule sends 40 % to the works and courts funds as payments arrive).
+    log("money", "Russafa lighting, first instalment", r.call("economy-head", "transfer_create", {
+        "fund": FUND, "to": company, "amount": 3_412 * UNIT, "category": "street_lighting",
+        "contract": tender["contract"], "committed": True,
+        "description": "Maintenance of public lighting in Russafa: first monthly instalment"}))
 
 
 SPLIT = {"WORKS": ("Public works fund", "Infrastructure", 30_000_000), "COURTS": ("Courts fund", "Justice", 10_000_000)}
