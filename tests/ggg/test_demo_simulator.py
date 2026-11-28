@@ -104,6 +104,21 @@ def test_the_schedule_runs_batches_until_the_target_then_adds_nothing():
     assert sim("get_status")["batch_size"] == 4  # a stopped simulator keeps its settings
 
 
+def test_a_controller_who_is_no_member_starts_the_schedule_and_its_batches_run():
+    """A quarter the realm grew has no members and no administrator: its capital, one of its controllers, starts the
+    simulator there (quarter_extension_call), and the task's batches run as the capital. Until 28 Nov 2026 the
+    extension was "not available" to a principal with no profile, controller or not."""
+    installed()
+    assert fake_chain.is_controller("ctl") and not (User["ctl"] and User["ctl"].profiles)
+    assert sim("toggle", who="ctl", enabled=True, batch_size=4, target=20, interval_seconds=3)["running"]
+    for _ in range(10):
+        fake_chain.state["now"] += 3
+        fire_timers()
+        if members() >= 20:
+            break
+    assert members() == 20
+
+
 def test_a_member_is_named_by_the_canister_the_seed_and_the_population_when_added():
     installed()
     sim("update_config", batch_size=3, seed=7, target=30)

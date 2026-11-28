@@ -271,11 +271,12 @@ def extension_uninstall(c, args):
 def extension_call(c, args):
     """Run ``function`` of ``extension``'s backend with ``args`` (its keyword arguments); it can call only its declared
     operations, as you (I-EXT-1). Called by your delegate, it calls them as the delegate for you, so under the grant.
-    The extension must be available to you. Returns ``result``."""
+    The extension must be available to you, or you a controller, who holds every permission: a quarter's capital,
+    the only principal a quarter it grew answers to, is no member there and has no profile. Returns ``result``."""
     ext = find(Extension, args["extension"])
     if not ext.source:
         raise Fail(f"{ext.id} has no backend")
-    if not available(ext, holds(c.user)):
+    if not (chain.is_controller(c.user) or available(ext, holds(c.user))):
         raise Forbidden(f"{ext.id} is not available to you")
     declared = ext.operations
 
