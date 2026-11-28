@@ -78,9 +78,23 @@ class Tree:
                 raise SystemExit(f"{source} has no release {version} in releases.json")
         return found[-1] if found else None
 
+    def has(self, commit: str) -> bool:
+        return subprocess.run(["git", "-C", str(self.root), "cat-file", "-e", f"{commit}^{{commit}}"],
+                              capture_output=True).returncode == 0
+
+    def fetched(self, commit: str) -> None:
+        """``commit`` in the checkout, fetched from its origin if it is not: a submodule is often a shallow clone, which
+        has none of the commits that older releases name (on 28 Nov 2026 a mundus stopped at its layers on eu 1.0.0's)."""
+        if self.has(commit):
+            return
+        subprocess.run(["git", "-C", str(self.root), "fetch", "--quiet", "origin", commit], capture_output=True)
+        if not self.has(commit) and self.git("rev-parse", "--is-shallow-repository").strip() == b"true":
+            self.git("fetch", "--quiet", "--unshallow", "origin")
+
     def file(self, source: str, name: str, commit: str = None) -> bytes:
         """``legislation/<source>/<name>`` at ``commit``, or as the working tree has it."""
         if commit:
+            self.fetched(commit)
             return self.git("show", f"{commit}:legislation/{source}/{name}")
         return (self.root / "legislation" / source / name).read_bytes()
 
