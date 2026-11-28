@@ -219,12 +219,13 @@ def venv() -> Path:
 def requirements(m: Mundus) -> list:
     """What the mundus' Python environment installs, in order: Casals's, GaaS's, then realms-gos's last (the three pin
     different ic-basilisk versions, and the canisters are built with realms-gos's), this CLI, and geister.
-    ``cryptography`` is for scripts/e2e_standalone_realm.py, which each realm's token ledger is made with."""
+    ``cryptography`` is for scripts/e2e_standalone_realm.py, which each realm's token ledger is made with; the CLI's
+    ``listings`` extra (h3) for zones placed on the map (examples/demo/valencia/setup.py)."""
     return [["-r", m.sources["Casals"] / "requirements-dev.txt"],
             ["-r", m.sources["gos-as-a-service"] / "requirements-dev.txt"],
             ["-r", m.realms_dir / "requirements.txt", "ic-py>=1.0.1", "pillow>=10", "pyyaml", "requests",
              "cryptography"],
-            ["-e", m.realms_dir / "cli"],
+            ["-e", f"{m.realms_dir / 'cli'}[listings]"],  # h3: a realm's zones on the globe, as the demo setup places them
             ["-e", m.sources["geister"]]]
 
 

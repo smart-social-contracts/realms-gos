@@ -24,6 +24,7 @@ $PY examples/demo/valencia/setup.py ic --backend <id> --frontend <id> --registry
 |---|---|
 | `scale` | the short voting window a demo needs; quarters of 10,000 members (`--capacity`), auto-scale on |
 | `outside` | the INE, which Spain's register chapter writes to; one look at the layers above |
+| `territory` | the city's 19 districts as zones, one H3 cell each, so the realm lands on the portal's globe ([realms-gos#835](https://github.com/smart-social-contracts/realms-gos/pull/835)); needs `h3`, the CLI's `listings` extra |
 | `cast` | the ten people of the cast and 25 residents join; the founder signs as "City Administration" |
 | `departments` | Economy, Justice and Infrastructure, their profiles and seats |
 | `population` | the quarters, until the realm has 300,000 members (`--goal`); below |

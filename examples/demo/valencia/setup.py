@@ -552,6 +552,37 @@ def proposals(r: Realm) -> None:
         log("proposals", "window back", r.call("founder", "governance_update", {"voting_window": r.voting_window}))
 
 
+# -- the city on the portal's globe: its 19 districts as zones of the realm, one H3 cell each (resolution 8, about 0.7 km²)
+# at the district's centre, approximately. A realm publishes the zones it defined (realms-gos#835), by name, never with
+# a member count.
+
+DISTRICTS = [("Ciutat Vella", 39.4753, -0.3768), ("L'Eixample", 39.4655, -0.3700), ("Extramurs", 39.4710, -0.3880),
+             ("Campanar", 39.4830, -0.4000), ("La Saïdia", 39.4880, -0.3780), ("El Pla del Real", 39.4790, -0.3600),
+             ("L'Olivereta", 39.4690, -0.4050), ("Patraix", 39.4590, -0.3970), ("Jesús", 39.4530, -0.3850),
+             ("Quatre Carreres", 39.4500, -0.3650), ("Poblats Marítims", 39.4610, -0.3290),
+             ("Camins al Grau", 39.4650, -0.3480), ("Algirós", 39.4750, -0.3480), ("Benimaclet", 39.4870, -0.3600),
+             ("Rascanya", 39.4970, -0.3750), ("Benicalap", 39.4960, -0.3970), ("Pobles del Nord", 39.5250, -0.3700),
+             ("Pobles de l'Oest", 39.4800, -0.4250), ("Pobles del Sud", 39.3700, -0.3300)]
+DISTRICT_RESOLUTION = 8
+
+
+def territory(r: Realm) -> None:
+    """Each district a zone of the realm, so that the realm lands on the portal's globe where València is. Two districts
+    whose centres share a cell share it under the first name."""
+    try:
+        import h3
+    except ImportError:
+        sys.exit("territory needs the h3 package: pip install 'realms-gos[listings]'")
+    taken = set()
+    for name, lat, lng in DISTRICTS:
+        cell = h3.latlng_to_cell(lat, lng, DISTRICT_RESOLUTION)
+        if cell in taken:
+            continue
+        taken.add(cell)
+        log("territory", f"{name} ({cell})", r.call("founder", "zone_define", {"zone": cell, "name": name,
+                                                                              "kind": "district"}))
+
+
 # -- scene 13: what land may be used for, as zones, and parcels that lie in them, each assessed twice (its history).
 
 ZONES = {"russafa-residencial": ("Russafa: residential", "residential"),
@@ -904,7 +935,8 @@ def listing(r: Realm) -> None:
 
 # Population before the proposals: the voting screen lists the newest first, so the city's own topics come above the
 # realm's "Add Quarter" proposals.
-STEPS = {"scale": scale, "outside": outside, "cast": cast, "departments": departments, "population": population,
+STEPS = {"scale": scale, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
+         "population": population,
          "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
          "invites": invites, "listing": listing}
 LATER = {"member": member, "pay": pay, "daily": daily}  # not part of the setup: run on their own
