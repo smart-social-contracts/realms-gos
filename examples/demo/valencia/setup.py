@@ -56,7 +56,10 @@ GOAL = 300_000  # members of the realm, in all its quarters
 CAPACITY = 10_000  # members a quarter takes
 VOTING_WINDOW = 180  # seconds a proposal stays open: a week cannot pass on a demo
 SIMULATOR = {"batch_size": 1000, "interval_seconds": 2}  # 1,000 per message: 2,000 fit, 3,000 do not (28 Nov, local)
-POLL = 20  # seconds between looks while the quarters grow
+POLL = 10  # seconds between looks while the quarters grow
+# Seconds an "Add Quarter" proposal stays open while they grow: it passes only at its deadline (a realm-wide vote counts
+# the quarters' members too), and at 180 s that was half of each quarter's 6 to 7 minutes (28 Nov 2026, local).
+GROWTH_WINDOW = 60
 GROWTH_TIMEOUT = 6 * 3600
 
 # Who plays whom. Names are what the realm shows; keys are the kept key file's.
@@ -326,9 +329,20 @@ def quarter_proposals(r: Realm) -> list:
 def population(r: Realm) -> None:
     """The realm grows quarters until it has ``goal`` members: the capital's named people and keyless members in the
     quarters, ``capacity`` each, the last one taking what is left. It runs until then, looking every POLL seconds; run
-    again, it carries on where the realm stands."""
+    again, it carries on where the realm stands. While it runs, a proposal stays open GROWTH_WINDOW seconds; the
+    realm's own window comes back when it ends, however it ends."""
+    r.govern("population", f"voting window {GROWTH_WINDOW} s while the quarters grow", "governance_update",
+             {"voting_window": GROWTH_WINDOW})
+    try:
+        grow(r)
+    finally:
+        r.govern("population", f"voting window back to {r.voting_window} s", "governance_update",
+                 {"voting_window": r.voting_window})
+
+
+def grow(r: Realm) -> None:
     started = dict(r.state.get("simulating", {}))
-    began, last = time.time(), None
+    began, last, voted = time.time(), None, set()
     while time.time() - began < GROWTH_TIMEOUT:
         rows = r.call("founder", "quarter_directory", read=True)["quarters"]
         status = r.call("founder", "scale_status", read=True)
@@ -354,8 +368,11 @@ def population(r: Realm) -> None:
         if not quarters and not status.get("in_flight") and not status.get("pending"):
             # The capital's people are the named ones: it never fills, so the realm is asked for its first quarter.
             r.govern("population", "the first quarter", "quarter_add", {"name": "Quarter 1"})
-        for p in quarter_proposals(r):  # the realm's own proposal for its next quarter
+        for p in quarter_proposals(r):  # the realm's own proposal for its next quarter, voted once
             choice = "no" if enough else "yes"
+            if (p["id"], choice) in voted:
+                continue
+            voted.add((p["id"], choice))
             for key in voters():
                 r.call(key, "proposal_vote", {"proposal": p["id"], "choice": choice})
             print(f"  population: {p['id']} {p['title']}: the cast voted {choice}", flush=True)

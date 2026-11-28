@@ -7,7 +7,7 @@ grows by itself. [`setup.py`](setup.py) sets it up, the same way on a local mund
 ```sh
 PY=~/.realms/mundi/venv/bin/python                     # has geister, ic-py and the realms CLI
 realms mundus up demo --no-swarm                       # examples/mundi/demo.json: the five realms, layers, extensions
-$PY examples/demo/valencia/setup.py local              # every step, in order (the quarters take about two hours)
+$PY examples/demo/valencia/setup.py local              # every step, in order (the quarters take about 1½ hours)
 $PY examples/demo/valencia/setup.py local member       # once the citizen has joined in the browser
 ```
 
@@ -61,8 +61,10 @@ members, and 3,000 go over the IC's limit of 40 billion instructions. A batch of
 The **quarters** are the realm's own:
 
 1. `population` asks for the first one (`quarter_add`), since a capital of 36 people never fills.
-2. A quarter that reaches 90 % reports itself full. The realm files "Add Quarter n", the cast votes it through, and
-   it closes as soon as its outcome is certain.
+2. A quarter that reaches 90 % reports itself full. The realm files "Add Quarter n" and the cast votes for it. It
+   passes at the end of its voting window: a realm-wide vote counts the quarters' members too, so the cast's votes
+   never make its outcome certain sooner. While the quarters grow, `population` keeps the window at 60 s (a quarter
+   then takes about 3½ minutes, against 6 to 7 at 180 s) and gives the realm its own window back at the end.
 3. Casals builds the quarter, and the capital furnishes it with its extensions.
 4. `population` starts the quarter's simulator through the capital (`quarter_extension_call`). A quarter the realm
    grew has no members and no administrator, so the capital, one of its controllers, is the only principal it answers
