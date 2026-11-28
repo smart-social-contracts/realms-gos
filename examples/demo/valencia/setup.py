@@ -167,8 +167,6 @@ class Local:
     """València on a local mundus: its founder is geister's key for the realm's seed."""
 
     def __init__(self, mundus: str):
-        import cbor2
-        import requests
         from realms.cli.commands import mundus_local, mundus_realms
 
         m = mundus_local.open_mundus(mundus)
@@ -178,10 +176,10 @@ class Local:
         self.founder, self.founder_identity = record["founder"], mundus_realms.founder_key(record["seed"])
         self.registry = dr.bindings(dr.conductor_backend())["realm-registry-backend"]
         self.frontend_url = record["frontend_url"]
-        # One state per network instance: canister ids repeat on a fresh local network, its root key does not.
-        status = cbor2.loads(requests.get(f"{self.url}/api/v2/status", timeout=10).content)
-        root = bytes(getattr(status, "value", status)["root_key"])
-        self.place = f"local-{hashlib.sha256(root).hexdigest()[:12]}"
+        # One state per realm: a fresh local network repeats the canister ids and the root key alike (28 Nov 2026: the
+        # setup read the night before's courts and started quarters, and left Quarter 1 empty). The installer's job id
+        # carries the time of the mint.
+        self.place = f"local-{record['job_id']}"
 
     def founder_call(self, transport, op: str, args: dict, read: bool) -> dict:
         return transport.call(self.founder, op, args, read=read)
