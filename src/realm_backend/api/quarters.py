@@ -363,8 +363,20 @@ def want_quarter():
         return
     if emptiest_open() >= scale_at(capacity()):
         r.scale_in_flight, r.scale_requested_at = True, chain.now()
-        filed = proposals.file_replay(filing("quarter_add", {}, proposals.root()), chain.self_id(), chain.self_id())
+        filed = proposals.file_replay(asked_for(), chain.self_id(), chain.self_id())
         set_scaling("request", filed["proposal"])
+
+
+def asked_for():
+    """The proposal the realm files for its next quarter, titled and explained for the members who vote on it. Until
+    28 Nov 2026 it read ``quarter_add {}``, with no description."""
+    n, cap = next_index(), capacity()
+    asked = filing("quarter_add", {}, proposals.root())
+    asked["title"] = f"Add Quarter {n}"
+    asked["description"] = (f"Every quarter of the realm has {scale_at(cap):,} members or more, of the {cap:,} one "
+                            f"quarter takes, so the realm asks for another. Once you accept, Casals builds Quarter {n} "
+                            f"and the realm makes it a quarter, with the capital's extensions; new members then join it.")
+    return asked
 
 
 OPEN = ("draft", "voting", "accepted", "execution_scheduled")
@@ -730,6 +742,25 @@ def quarter_configure(c, args):
         data["federation"] = {**data.get("federation", {}), "sync_every": int(args["sync_every"])}
     r.manifest_data = data
     return {"quarter": view(q, *FIELDS) if q else None, "rule": published_rule()}
+
+
+@op("quarter.configure", governed=proposals.realm_wide, returns="result")
+def quarter_extension_call(c, args):
+    """On the capital, run ``function`` of ``extension`` on its quarter ``quarter`` with ``args``, as the capital, which
+    is a controller of each quarter it grows. A quarter the realm grew by itself has no members and no administrator of
+    its own, so nobody else can start what an extension runs there, such as demo_simulator's schedule. Returns the
+    extension's ``result``; a quarter that refuses fails the call."""
+    if federated():
+        raise Forbidden("only the capital calls the extensions of its quarters")
+    q = find(Quarter, args["quarter"])  # a capital's Quarter rows are its quarters: itself it calls with extension_call
+    try:
+        reply = yield from ask(q.id, "extension_call", {"extension": args["extension"], "function": args["function"],
+                                                        "args": args.get("args") or {}})
+    except Exception as e:  # noqa: BLE001  chain.call raises for a quarter that is down: the call fails, it does not trap
+        raise Unavailable(f"{q.name} ({q.id}) cannot be reached: {e}")
+    if not reply.get("ok"):
+        raise Fail(f"{q.name} ({q.id}) {args['extension']}.{args['function']}: {reply.get('error') or reply}")
+    return {"result": reply.get("result")}
 
 
 @op("quarter.secede", governed=proposals.realm_wide)

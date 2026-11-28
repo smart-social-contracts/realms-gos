@@ -432,7 +432,7 @@ def settle(p, final):
 def file_replay(filing, user, by, grant="", prepared_by=""):
     """File the proposal ``filing`` describes (core.op.filing), to replay its action once accepted."""
     p = new_proposal(filing["title"], user, by, find(Department, filing["department"]), filing["action"], grant=grant,
-                     prepared_by=prepared_by)
+                     prepared_by=prepared_by, description=filing.get("description", ""))
     return {"proposal": p.id, "requires_vote": True}
 
 

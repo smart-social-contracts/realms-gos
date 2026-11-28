@@ -515,7 +515,28 @@ def test_a_join_that_fills_the_capital_makes_the_realm_propose_a_quarter():
     r.network, r.auto_scale_enabled, r.open_registration = "test", True, True
     for n in range(9 - Member.count_by("status", "active")):
         ok("realm_join", f"newcomer-{n}")
-    assert [p.action["op"] for p in rows(Proposal) if p.action] == ["quarter_add"]
+    [asked] = [p for p in rows(Proposal) if p.action]
+    assert asked.action["op"] == "quarter_add"
+    # Titled for the members who vote on it: until 28 Nov 2026 it read "quarter_add {}", with no description.
+    assert asked.title == "Add Quarter 1" and "9 members or more, of the 10 one quarter takes" in asked.description
+
+
+def test_the_capital_runs_an_extension_on_a_quarter_it_grew_and_nobody_else_does():
+    """A quarter the realm grew by itself has no members and no administrator, so nobody could start what an extension
+    runs there (demo_simulator's schedule, which fills it): only the capital, a controller of the quarter, can."""
+    capital("north")
+    fake_chain.state["replies"][("north", "extension_call")] = json.dumps({"ok": True, "result": {"running": True}})
+    out = ok("quarter_extension_call", "ctl", quarter="north", extension="demo_simulator", function="toggle",
+             args={"enabled": True})
+    assert out["result"] == {"running": True}
+    sent = [json.loads(a) for cid, name, a in fake_chain.state["calls"] if (cid, name) == ("north", "extension_call")]
+    assert [{k: x[k] for k in ("extension", "function", "args")} for x in sent] == [
+        {"extension": "demo_simulator", "function": "toggle", "args": {"enabled": True}}]
+    fake_chain.state["replies"][("north", "extension_call")] = json.dumps(
+        {"ok": False, "error": "demo_simulator is not installed"})
+    assert "not installed" in denied("quarter_extension_call", "ctl", quarter="north", extension="demo_simulator",
+                                     function="toggle")
+    denied("quarter_extension_call", "alice", quarter="north", extension="demo_simulator", function="toggle")
 
 
 def test_members_imported_into_a_full_capital_make_the_realm_propose_a_quarter():

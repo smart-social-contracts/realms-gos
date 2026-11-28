@@ -39,6 +39,7 @@ OWN = {
     "shell": ("direct", "admin", None, None),
     "realm_export": ("direct", "admin", None, None),
     "quarter_add": ("direct", "admin", None, None),
+    "quarter_extension_call": ("confirm", "admin", None, None),  # runs an extension in a quarter as the capital
     "invoice_collect": ("direct", "money", None, None),  # moves an invoice's payment into the realm's account, like sweep_resolve
     "invoice_fee_rebook": ("direct", "money", None, None),  # books a fee difference on a fund, and moves the payment
     "orchestration_decide": ("confirm", "admin", None, None),
