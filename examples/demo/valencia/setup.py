@@ -272,12 +272,12 @@ class Realm:
 
 WELCOME = ("Welcome to València, a simulated city on Realms GOS. Everything on this page is public: look around. To "
            "take part, join with an invitation.")
-COLOUR = "#1d4e89"  # the sea in the demo logo
+COLOUR = "#1f1f1f"  # the demo logo's black: demo realms are monochrome (realms-strategy c169d5c)
 
 
 def branding(r: Realm) -> None:
-    """The city's public face: the demo logo (``logo.png``, drawn for this demo from ``logo.svg``: not the city's arms
-    or logo), its colour, the background photo when ``background.jpg`` is here (its licence in the README), and the
+    """The city's public face: the demo logo (``logo.png``, the "VLC" monogram of realms-strategy's
+    my_youtube/demo-video-script/logos: no official insignia), its colour, the background photo when ``background.jpg`` is here (its licence in the README), and the
     welcome message, which says the city is simulated."""
     values = {"primary_color": COLOUR}
     for field, name, mime in (("logo_url", "logo.png", "image/png"), ("background_image_url", "background.jpg",
