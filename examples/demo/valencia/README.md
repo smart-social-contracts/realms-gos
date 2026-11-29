@@ -86,7 +86,10 @@ courts ([realms-gos#814](https://github.com/smart-social-contracts/realms-gos/is
 - Minting through the demo portal (`request_deployment`, signed by the founder) and the launch.
 - The layers: on a local network the mundus serves the change lists with the network held. The IC needs them on an
   HTTPS host, and the four realms above València as realms of their own.
-- Cycles: 30 quarters are 30 more canisters. Measure before and after.
+- Cycles: 30 quarters are 30 more canisters. Measured on the local network, which charges as the IC does (29 Nov
+  2026): a full quarter idles at about 0.01 T cycles a day, the 30 together at 0.26 T; a quarter's simulator
+  schedule left on costs about 25 T a day, 750 T for the 30, which is why `population` turns each off. Filling
+  the quarters themselves (300,000 imports) is not measured yet.
 
 The scene data was first written for a València without quarters, in a workspace's own tooling (26 Nov 2026), and
 moved here.

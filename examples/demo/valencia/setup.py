@@ -311,6 +311,9 @@ def departments(r: Realm) -> None:
             r.call("founder", "position_edit", {"position": position, "title": SEAT_TITLES[key]})
         log("departments", f"{CAST[key]} seated", r.call("founder", "appoint", {"position": position,
                                                                                 "user": r.principal(key)}))
+    # The Zones screen (zone_selector) is installed for administrators only; Infrastructure keeps the zones.
+    r.govern("departments", "Zones for Infrastructure", "extension_set_access",
+             {"extension": "zone_selector", "profiles": ["admin"], "departments": ["Infrastructure"]})
 
 
 # -- the members, in quarters
