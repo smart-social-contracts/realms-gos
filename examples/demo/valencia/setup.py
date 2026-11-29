@@ -38,6 +38,7 @@ for a València without quarters.
 """
 
 import argparse
+import base64
 import hashlib
 import json
 import math
@@ -52,6 +53,7 @@ REALM = "valencia"
 SEED = 105  # València's seed in the mundus file: its founder's key, locally, and the simulator's names
 UNIT = 10 ** 8  # the realm currency has 8 decimals
 KEPT = Path.home() / ".config" / "ssc-demo-recording"
+HERE = Path(__file__).resolve().parent
 GOAL = 300_000  # members of the realm, in all its quarters
 CAPACITY = 10_000  # members a quarter takes
 VOTING_WINDOW = 180  # seconds a proposal stays open: a week cannot pass on a demo
@@ -266,6 +268,25 @@ class Realm:
 
 
 # -- the steps
+
+
+WELCOME = ("Welcome to València, a simulated city on Realms GOS. Everything on this page is public: look around. To "
+           "take part, join with an invitation.")
+COLOUR = "#1d4e89"  # the sea in the demo logo
+
+
+def branding(r: Realm) -> None:
+    """The city's public face: the demo logo (``logo.png``, drawn for this demo from ``logo.svg``: not the city's arms
+    or logo), its colour, the background photo when ``background.jpg`` is here (its licence in the README), and the
+    welcome message, which says the city is simulated."""
+    values = {"primary_color": COLOUR}
+    for field, name, mime in (("logo_url", "logo.png", "image/png"), ("background_image_url", "background.jpg",
+                                                                       "image/jpeg")):
+        if (HERE / name).exists():
+            values[field] = f"data:{mime};base64,{base64.b64encode((HERE / name).read_bytes()).decode()}"
+    shown = ", ".join(n for f, n in (("logo_url", "logo"), ("background_image_url", "photo")) if f in values)
+    r.govern("branding", f"{shown}, colour", "realm_configure_branding", values)
+    r.govern("branding", "welcome message", "realm_configure", {"welcome_message": WELCOME})
 
 
 def scale(r: Realm) -> None:
@@ -960,7 +981,7 @@ def listing(r: Realm) -> None:
 
 # Population before the proposals: the voting screen lists the newest first, so the city's own topics come above the
 # realm's "Add Quarter" proposals.
-STEPS = {"scale": scale, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
+STEPS = {"scale": scale, "branding": branding, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
          "population": population,
          "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
          "invites": invites, "listing": listing}
