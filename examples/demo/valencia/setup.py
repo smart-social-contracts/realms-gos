@@ -822,7 +822,14 @@ def invites(r: Realm) -> None:
             log("invites", f"{title} seat", r.call("founder", "position_create", {
                 "department": dept, "position": position, "title": title, "profile": f"{dept.lower()}_officer"}))
             args.update(department=dept, position=position)
-        log("invites", f"{name}: invite kept in {r.kept.path.name}", r.call("founder", "invite_create", args))
+        made = r.call("founder", "invite_create", args)
+        if "taken" in str(made.get("error", "")):  # made by an earlier run: say whether it can still be used
+            ids = {i["id"]: i for i in r.call("founder", "invite_list", {"count": 500}, read=True).get("invites", [])}
+            kept = ids.get(hashlib.sha256(code.strip().upper().encode()).hexdigest(), {})
+            used = int(kept.get("uses", 0)) >= int(kept.get("max_uses", 1))
+            made = {"ok": not used and not kept.get("revoked"),
+                    "error": "its one use is spent" if used else "revoked"}
+        log("invites", f"{name}: invite kept in {r.kept.path.name}", made)
     print(f"  invites: join at {r.where.frontend_url}/join?quarter={r.backend}", flush=True)
 
 
