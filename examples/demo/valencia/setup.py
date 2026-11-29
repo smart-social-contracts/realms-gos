@@ -339,7 +339,7 @@ def population(r: Realm) -> None:
 
 
 def grow(r: Realm) -> None:
-    started = dict(r.state.get("simulating", {}))
+    started, stopped = dict(r.state.get("simulating", {})), set(r.state.get("simulated", []))
     began, last, voted = time.time(), None, set()
     while time.time() - began < GROWTH_TIMEOUT:
         rows = r.call("founder", "quarter_directory", read=True)["quarters"]
@@ -359,6 +359,14 @@ def grow(r: Realm) -> None:
             if out.get("ok"):
                 started[q["id"]] = target
                 r.save("simulating", started)
+        for q in quarters:  # a full quarter's schedule would go on asking every few seconds, and spend cycles on it
+            if q["id"] in started and q["id"] not in stopped and q["population"] >= started[q["id"]]:
+                out = r.govern("population", f"{q['name']}: full, simulator off", "quarter_extension_call", {
+                    "quarter": q["id"], "extension": "demo_simulator", "function": "toggle",
+                    "args": {"enabled": False}})
+                if out.get("ok"):
+                    stopped.add(q["id"])
+                    r.save("simulated", sorted(stopped))
         enough = len(quarters) >= needed
         if enough and status.get("enabled"):
             r.govern("population", f"{len(quarters)} quarters: auto-scale off", "quarter_configure",

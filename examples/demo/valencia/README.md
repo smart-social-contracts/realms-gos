@@ -69,7 +69,8 @@ The **quarters** are the realm's own:
 3. Casals builds the quarter, and the capital furnishes it with its extensions.
 4. `population` starts the quarter's simulator through the capital (`quarter_extension_call`). A quarter the realm
    grew has no members and no administrator, so the capital, one of its controllers, is the only principal it answers
-   to.
+   to. Once the quarter is full, `population` turns the simulator off again, and the simulator stops itself too: a
+   schedule left on asks every 2 seconds and costs a quarter about 25 T cycles a day (measured below).
 5. Once the realm has the quarters it needs (30 for 300,000), auto-scale is turned off. The last quarter takes what is
    left.
 

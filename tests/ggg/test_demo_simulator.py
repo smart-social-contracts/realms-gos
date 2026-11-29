@@ -83,7 +83,9 @@ def test_a_target_above_the_capacity_and_the_batch_size_are_kept():
     assert sim("run_once")["added"] == 7 and members() == before + 7
 
 
-def test_the_schedule_runs_batches_until_the_target_then_adds_nothing():
+def test_the_schedule_runs_batches_until_the_target_then_stops_itself():
+    """Left on, a full canister's schedule went on asking every few seconds: on a local network the 30 quarters of
+    a demo València froze out of cycles overnight (29 Nov 2026)."""
     installed()
     sim("update_config", batch_size=4, target=25, interval_seconds=3)
     assert sim("toggle", enabled=True)["running"]
@@ -96,12 +98,16 @@ def test_the_schedule_runs_batches_until_the_target_then_adds_nothing():
             break
     assert members() == 25
     fake_chain.state["now"] += 3
-    fire_timers()
+    fire_timers()  # the batch that finds it full
     assert members() == 25
     status = sim("get_status")
-    assert status["running"] and status["population"] == 25 and status["batch_size"] == 4
-    assert not sim("toggle", enabled=False)["running"] and not sim("get_status")["running"]
-    assert sim("get_status")["batch_size"] == 4  # a stopped simulator keeps its settings
+    assert not status["running"] and status["population"] == 25 and status["batch_size"] == 4  # keeps its settings
+    assert all(s.disabled for s in Task["demo_simulator"].schedules)
+    assert sim("toggle", enabled=True, target=30)["running"]  # started again, it goes on to the new target
+    for _ in range(5):
+        fake_chain.state["now"] += 3
+        fire_timers()
+    assert members() == 30 and not sim("get_status")["running"]
 
 
 def test_a_controller_who_is_no_member_starts_the_schedule_and_its_batches_run():
