@@ -87,12 +87,13 @@ RESIDENTS = ["Júlia Martí", "Andreu Bellver", "Carmen Ortega", "Vicenta Sanchi
 DEPARTMENTS = {
     "Economy": ("Treasury, budget, taxes and procurement",
                 ["treasury.manage", "transfer.create", "org.manage_budget", "tax.assess", "tender.manage",
-                 "bid.evaluate", "realm.data_view"]),
+                 "bid.evaluate", "notification.send", "realm.data_view"]),
     "Justice": ("Courts, cases and verdicts",
                 ["dispute.accept", "dispute.reject", "dispute.assign", "dispute.view_all", "evidence.evaluate",
                  "resolution.draft", "resolution.issue", "resolution.finalize", "resolution.query", "appeal.allow",
                  "realm.data_view"]),
-    "Infrastructure": ("Land, zones and public works", ["land.assess", "realm.configure", "realm.data_view"]),
+    "Infrastructure": ("Land, zones and public works",
+                       ["land.assess", "realm.configure", "notification.send", "realm.data_view"]),
 }
 SEAT_TITLES = {"economy-head": "Head of Economy", "procurement-officer": "Procurement officer",
                "evaluator": "Procurement evaluator", "judge-1": "Judge", "judge-2": "Judge",
@@ -857,8 +858,10 @@ def member(r: Realm, name: str = BROWSER["citizen"][1]) -> None:
     owned = [x for x in r.call("founder", "land_list", {"count": 500}, read=True).get("lands", [])
              if x["owner"] == f"User:{who}"]
     if not owned:
-        parcel = log("member", "a flat in Russafa", r.call("founder", "land_register", {
-            "owner": who, "x": 5, "y": 2, "width": 1, "height": 1, "kind": "residential"})).get("land")
+        parcel = log("member", "a flat in Russafa", r.call("founder", "land_register", {  # beside the cast's (PARCELS)
+            "owner": who, "x": 9, "y": 0, "width": 1, "height": 1, "kind": "residential"})).get("land")
+        if not parcel:
+            sys.exit("member: her flat was not registered")
         log("member", "assessed", r.call("infra-head", "land_assess", {
             "land": parcel, "value": 176_400 * UNIT, "area": 84, "reference": f"CAT-2026-{parcel}",
             "legislation": "eu/es/tax: valor catastral"}))
@@ -878,25 +881,31 @@ def member(r: Realm, name: str = BROWSER["citizen"][1]) -> None:
     r.save("members", {**r.state.get("members", {}), who: seeded})
     if seeded.get("messages"):
         return
+    sent = []
     for sender, title, body in [
             ("economy-head", "Your IBI bill for 2026",
              "Your property tax for 2026 is ready in My dashboard. It is 0.70 % of your flat's assessed value."),
             ("infra-head", "Works in your street",
              "From 2 December the pavements of your street are renewed; access to the buildings stays open.")]:
-        log("member", title, r.call(sender, "notification_send", {"recipient": f"User:{who}", "title": title,
-                                                                  "body": body}))
-    r.save("members", {**r.state["members"], who: {**seeded, "messages": True}})
+        sent.append(log("member", title, r.call(sender, "notification_send", {"recipient": f"User:{who}",
+                                                                              "title": title, "body": body})))
+    if all(out.get("ok") for out in sent):
+        r.save("members", {**r.state["members"], who: {**seeded, "messages": True}})
 
 
 def pay(r: Realm, name: str = BROWSER["citizen"][1]) -> None:
     """The member pays her waste collection fee from her own wallet: an ICRC-1 transfer of DEMO to the invoice's
-    account, signed by the wallet's key. The realm marks it paid at the next check of the invoice, which her dashboard's
-    Refresh makes."""
+    account, signed by the wallet's key. Then the realm checks the invoice, as her dashboard's Refresh would, so her
+    dashboard shows it paid beside the IBI bill still open."""
     who = joined(r, name)
     seeded = r.state["members"][who]
     demo = token(r)
-    log("pay", f"{name} pays {seeded['waste_fee']} from her wallet", r.call(f"wallet:{who}", "ledger_transfer", {
-        "ledger": demo["ledger"], "to": seeded["pay_to"], "amount": 86 * UNIT}))
+    status = r.call("founder", "invoice_refresh", {"invoice": seeded["waste_fee"]}).get("invoices", {})
+    if status.get(seeded["waste_fee"]) != "paid":
+        log("pay", f"{name} pays {seeded['waste_fee']} from her wallet", r.call(f"wallet:{who}", "ledger_transfer", {
+            "ledger": demo["ledger"], "to": seeded["pay_to"], "amount": 86 * UNIT}))
+        status = r.call("founder", "invoice_refresh", {"invoice": seeded["waste_fee"]}).get("invoices", {})
+    print(f"  pay: {seeded['waste_fee']} {status.get(seeded['waste_fee'])}", flush=True)
 
 
 # -- scene 3: a little of the city's life each day until filming, so its activity is not one day's spike. At most once
