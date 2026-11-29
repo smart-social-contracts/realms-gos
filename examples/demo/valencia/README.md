@@ -23,7 +23,7 @@ $PY examples/demo/valencia/setup.py ic --backend <id> --frontend <id> --registry
 | Step | What it does |
 |---|---|
 | `scale` | the short voting window a demo needs; quarters of 10,000 members (`--capacity`), auto-scale on |
-| `branding` | the demo logo (`logo.png`, the "VLC" monogram: no official insignia), the colour, a background photo when `background.jpg` is here, and a welcome message that says the city is simulated |
+| `branding` | the demo logo (`logo.png`, the "VLC" monogram: no official insignia), the colour, the background photo `background.jpg` (the City of Arts and Sciences at dusk: the one the staging València realm shows, its `/custom/background.png`, chosen by the user on 29 Nov 2026), and a welcome message that says the city is simulated |
 | `outside` | the INE, which Spain's register chapter writes to; one look at the layers above |
 | `territory` | the city's 19 districts as zones, one H3 cell each, so the realm lands on the portal's globe ([realms-gos#835](https://github.com/smart-social-contracts/realms-gos/pull/835)); needs `h3`, the CLI's `listings` extra |
 | `cast` | the ten people of the cast and 25 residents join; the founder signs as "City Administration" |
