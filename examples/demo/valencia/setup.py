@@ -93,7 +93,7 @@ DEPARTMENTS = {
                  "resolution.draft", "resolution.issue", "resolution.finalize", "resolution.query", "appeal.allow",
                  "realm.data_view"]),
     "Infrastructure": ("Land, zones and public works",
-                       ["land.assess", "realm.configure", "notification.send", "realm.data_view"]),
+                       ["land.assess", "realm.configure", "notification.send", "document.manage", "realm.data_view"]),
 }
 SEAT_TITLES = {"economy-head": "Head of Economy", "procurement-officer": "Procurement officer",
                "evaluator": "Procurement evaluator", "judge-1": "Judge", "judge-2": "Judge",
