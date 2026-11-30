@@ -272,12 +272,12 @@ class Realm:
 
 WELCOME = ("Welcome to València, a simulated city on Realms GOS. Everything on this page is public: look around. To "
            "take part, join with an invitation.")
-COLOUR = "#1f1f1f"  # the demo logo's black: demo realms are monochrome (realms-strategy c169d5c)
+COLOUR = "#1f1f1f"  # a neutral black for the buttons, beside the coat of arms
 
 
 def branding(r: Realm) -> None:
-    """The city's public face: the demo logo (``logo.png``, the "VLC" monogram of realms-strategy's
-    my_youtube/demo-video-script/logos: no official insignia), its colour, the background photo when ``background.jpg`` is here (its licence in the README), and the
+    """The city's public face: the logo (``logo.png``, València's coat of arms as the staging realm shows it, the
+    user's choice of 30 Nov 2026), its colour, the background photo when ``background.jpg`` is here (its licence in the README), and the
     welcome message, which says the city is simulated."""
     values = {"primary_color": COLOUR}
     for field, name, mime in (("logo_url", "logo.png", "image/png"), ("background_image_url", "background.jpg",
@@ -837,7 +837,7 @@ def justice(r: Realm) -> None:
 # and asks for a seed index; on the IC the citizen is the demo recording identity (~/.config/ssc-demo-recording).
 
 BROWSER = {  # role: (local II seed index, name, profile, department, seat title)
-    "citizen": (2, "Noelia Giner", "member", "", ""),
+    "citizen": (6, "Jose Demo", "member", "", ""),  # Noelia Giner (2) until 30 Nov 2026: the user renamed the member
     "economy": (3, "Ricard Mas", "admin", "Economy", "Treasurer"),
     "justice": (4, "Sílvia Tormo", "member", "Justice", "Court clerk"),
     "infrastructure": (5, "Òscar Beltran", "member", "Infrastructure", "Planning officer"),
@@ -848,7 +848,8 @@ def invites(r: Realm) -> None:
     """A seat and a one-use invite for each person the camera follows, and the join link that keeps them in the
     capital."""
     for role, (_, name, profile, dept, title) in BROWSER.items():
-        code = r.kept.invite(role, short=role == "citizen")
+        # The citizen's invite is kept by name: a new person needs a new code (Noelia Giner's was spent on 29 Nov).
+        code = r.kept.invite(name if role == "citizen" else role, short=role == "citizen")
         args = {"code": code, "profile": profile, "max_uses": 1}
         if dept:
             position = f"{dept.lower()}-{role}-browser"
