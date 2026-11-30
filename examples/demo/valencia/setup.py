@@ -880,19 +880,27 @@ def member(r: Realm, name: str = BROWSER["citizen"][1]) -> None:
     """What the citizen's own screens show, once they have joined: a parcel and its IBI bill, the waste collection fee,
     some DEMO to pay with, and two messages from the city."""
     who = joined(r, name)
-    owned = [x for x in r.call("founder", "land_list", {"count": 500}, read=True).get("lands", [])
-             if x["owner"] == f"User:{who}"]
+    lands = r.call("founder", "land_list", {"count": 500}, read=True).get("lands", [])
+    owned = [x for x in lands if x["owner"] == f"User:{who}"]
     if not owned:
-        parcel = log("member", "a flat in Russafa", r.call("founder", "land_register", {  # beside the cast's (PARCELS)
-            "owner": who, "x": 9, "y": 0, "width": 1, "height": 1, "kind": "residential"})).get("land")
+        held = {(x["x"] + dx, x["y"] + dy) for x in lands for dx in range(x["width"]) for dy in range(x["height"])}
+        x, y = next((x, y) for y in (2, 0, 1, 5) for x in range(4, 30) if (x, y) not in held)  # beside the cast's
+        parcel = log("member", "a flat in Russafa", r.call("founder", "land_register", {
+            "owner": who, "x": x, "y": y, "width": 1, "height": 1, "kind": "residential"})).get("land")
         if not parcel:
-            sys.exit("member: her flat was not registered")
+            sys.exit("member: the flat was not registered")
         log("member", "assessed", r.call("infra-head", "land_assess", {
             "land": parcel, "value": 176_400 * UNIT, "area": 84, "reference": f"CAT-2026-{parcel}",
             "legislation": "eu/es/tax: valor catastral"}))
         log("member", "zoned", r.call("founder", "land_zone_set", {"land": parcel, "zones": ["russafa-residencial"]}))
         log("member", "IBI billed", r.call("economy-head", "tax_assess", {"period": PERIOD}))
     seeded = r.state.get("members", {}).get(who, {})
+    # Their picture, when one is kept for them (KEPT/avatars/<name>.jpg, never in git: it may be a real person's face).
+    picture = KEPT / "avatars" / f"{name.lower().replace(' ', '-')}.jpg"
+    if picture.exists() and not seeded.get("avatar"):
+        data = f"data:image/jpeg;base64,{base64.b64encode(picture.read_bytes()).decode()}"
+        if log("member", "picture", r.call("founder", "user_edit", {"user": who, "avatar": data})).get("ok"):
+            seeded["avatar"] = True
     if not seeded.get("waste_fee"):
         out = log("member", "waste collection fee", r.call("economy-head", "invoice_create", {
             "payer": who, "amount": 86 * UNIT, "reason": "Waste collection fee 2026",
@@ -900,7 +908,7 @@ def member(r: Realm, name: str = BROWSER["citizen"][1]) -> None:
         seeded["waste_fee"], seeded["pay_to"] = out.get("invoice"), out.get("pay_to")
     if not seeded.get("purse"):  # her wallet: the realm has no in-app payment, a member pays from a wallet of their own
         demo = token(r)
-        log("member", "DEMO in her wallet", r.call("founder", "ledger_mint", {
+        log("member", "DEMO in their wallet", r.call("founder", "ledger_mint", {
             "ledger": demo["ledger"], "to": {"owner": r.principal(f"wallet:{who}")}, "amount": 400 * UNIT}))
         seeded["purse"] = 400
     r.save("members", {**r.state.get("members", {}), who: seeded})
@@ -919,18 +927,30 @@ def member(r: Realm, name: str = BROWSER["citizen"][1]) -> None:
 
 
 def pay(r: Realm, name: str = BROWSER["citizen"][1]) -> None:
-    """The member pays her waste collection fee from her own wallet: an ICRC-1 transfer of DEMO to the invoice's
-    account, signed by the wallet's key. Then the realm checks the invoice, as her dashboard's Refresh would, so her
-    dashboard shows it paid beside the IBI bill still open."""
+    """The member pays the waste collection fee from their own wallet: an ICRC-1 transfer of DEMO to the invoice's
+    account, signed by the wallet's key, made once (kept as ``transferred``: a check that comes too soon must not pay
+    twice). Then the realm checks the invoice, as the dashboard's Refresh would, until it reads paid, so the dashboard
+    shows it paid beside the IBI bill still open."""
     who = joined(r, name)
     seeded = r.state["members"][who]
-    demo = token(r)
-    status = r.call("founder", "invoice_refresh", {"invoice": seeded["waste_fee"]}).get("invoices", {})
-    if status.get(seeded["waste_fee"]) != "paid":
-        log("pay", f"{name} pays {seeded['waste_fee']} from her wallet", r.call(f"wallet:{who}", "ledger_transfer", {
-            "ledger": demo["ledger"], "to": seeded["pay_to"], "amount": 86 * UNIT}))
-        status = r.call("founder", "invoice_refresh", {"invoice": seeded["waste_fee"]}).get("invoices", {})
-    print(f"  pay: {seeded['waste_fee']} {status.get(seeded['waste_fee'])}", flush=True)
+    fee = seeded["waste_fee"]
+
+    def checked():
+        return r.call("founder", "invoice_refresh", {"invoice": fee}).get("invoices", {}).get(fee)
+
+    status = checked()
+    if status != "paid" and not seeded.get("transferred"):
+        out = log("pay", f"{name} pays {fee} from their wallet", r.call(f"wallet:{who}", "ledger_transfer", {
+            "ledger": token(r)["ledger"], "to": seeded["pay_to"], "amount": 86 * UNIT}))
+        if out.get("ok"):
+            seeded["transferred"] = True
+            r.save("members", {**r.state["members"], who: seeded})
+    for _ in range(12):
+        if status == "paid":
+            break
+        time.sleep(POLL)
+        status = checked()
+    print(f"  pay: {fee} {status}", flush=True)
 
 
 # -- scene 3: a little of the city's life each day until filming, so its activity is not one day's spike. At most once
