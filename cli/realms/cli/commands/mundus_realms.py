@@ -287,6 +287,40 @@ LEDGER_YAML = """\
 """
 
 
+def ledger_here(m, canister: str, symbol: str) -> bool:
+    """Whether this network has ``canister`` as a ledger of ``symbol``. False when it has no such canister, or gives the
+    id to another one: a network made again from nothing hands out the same ids from the start."""
+    from ic.agent import Agent
+    from ic.candid import Types, encode
+    from ic.identity import Identity
+    from geister.transport import patient_client
+
+    try:
+        out = Agent(Identity(anonymous=True), patient_client(network_url(m))).query_raw(
+            canister, "icrc1_symbol", encode([]), [Types.Text])
+    except Exception:  # noqa: BLE001  no such canister, or one with no such method: not this ledger
+        return False
+    return bool(out) and out[0].get("value") == symbol
+
+
+def known_ledgers(m, bank: Path) -> dict:
+    """The ledgers the bank made (``ledgers.json``: realm -> canister), when this network still has every one of them.
+    A network made again from nothing (a crash, a full disk) leaves the mundus' state as it was and has none of the old
+    canisters: the realms then got ids from the dead network, some of them other canisters' now (1 Dec 2026). So when
+    one is missing, the bank's ids and icp's own mapping of them are put aside, beside it, and every ledger is made
+    anew."""
+    ids_file = bank / "ledgers.json"
+    ids = json.loads(ids_file.read_text()) if ids_file.exists() else {}
+    gone = sorted(r for r, canister in ids.items() if not ledger_here(m, canister, currency(m, r)))
+    if not gone:
+        return ids
+    aside = bank.with_name(f"bank-gone-{time.strftime('%Y%m%d-%H%M%S')}")
+    bank.rename(aside)
+    print(f"  bank: this network has no ledger of {', '.join(gone)} any more; the old bank is in {aside}, and the "
+          f"ledgers are made anew", flush=True)
+    return {}
+
+
 def token_ledger(m, name: str) -> str:
     """The realm's own token ledger, made on first use. The product orchestra's ledger is not in test mode, so nobody
     but its owner can mint there, and a simulated member needs an income."""
@@ -295,7 +329,7 @@ def token_ledger(m, name: str) -> str:
 
     bank = m.state / "bank"
     ids_file = bank / "ledgers.json"
-    ids = json.loads(ids_file.read_text()) if ids_file.exists() else {}
+    ids = known_ledgers(m, bank)
     if name in ids:
         return ids[name]
     bank.mkdir(exist_ok=True)

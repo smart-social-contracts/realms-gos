@@ -3,6 +3,8 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from realms.cli.commands import mundus_realms
 
 
@@ -31,3 +33,46 @@ def test_else_the_codex_bills_in_its_own(tmp_path):
 def test_else_gst(tmp_path):
     m = mundus(tmp_path, [{"name": "eu"}])
     assert mundus_realms.currency(m, "eu") == mundus_realms.DEFAULT_CURRENCY
+
+
+# ---- the bank's ledgers after the network was made again (1 Dec 2026)
+
+
+def _bank(tmp_path, ids):
+    bank = tmp_path / "bank"
+    (bank / ".icp" / "data" / "mappings").mkdir(parents=True)
+    (bank / "ledgers.json").write_text(json.dumps(ids))
+    (bank / ".icp" / "data" / "mappings" / "local.ids.json").write_text(json.dumps({"ledger_valencia": "old"}))
+    return bank
+
+
+def test_the_bank_keeps_its_ledgers_while_the_network_has_them(tmp_path, monkeypatch):
+    from realms.cli.commands import mundus_realms as mr
+
+    bank = _bank(tmp_path, {"valencia": "3ydzg", "emshi": "3ehdx"})
+    monkeypatch.setattr(mr, "currency", lambda m, name: "DEMO")
+    asked = []
+    monkeypatch.setattr(mr, "ledger_here", lambda m, canister, symbol: asked.append((canister, symbol)) or True)
+    assert mr.known_ledgers(object(), bank) == {"valencia": "3ydzg", "emshi": "3ehdx"}
+    assert sorted(asked) == [("3ehdx", "DEMO"), ("3ydzg", "DEMO")]
+    assert (bank / "ledgers.json").exists()
+
+
+def test_a_network_made_again_gets_new_ledgers_and_the_old_bank_is_put_aside(tmp_path, monkeypatch):
+    from realms.cli.commands import mundus_realms as mr
+
+    bank = _bank(tmp_path, {"valencia": "3ydzg", "emshi": "3ehdx"})
+    monkeypatch.setattr(mr, "currency", lambda m, name: "DEMO")
+    monkeypatch.setattr(mr, "ledger_here", lambda m, canister, symbol: canister == "3ehdx")
+    assert mr.known_ledgers(object(), bank) == {}
+    assert not bank.exists()
+    (aside,) = tmp_path.glob("bank-gone-*")
+    assert json.loads((aside / "ledgers.json").read_text()) == {"valencia": "3ydzg", "emshi": "3ehdx"}
+    assert (aside / ".icp" / "data" / "mappings" / "local.ids.json").exists()
+
+
+def test_a_bank_with_no_ledgers_yet_asks_nothing(tmp_path, monkeypatch):
+    from realms.cli.commands import mundus_realms as mr
+
+    monkeypatch.setattr(mr, "ledger_here", lambda *a: pytest.fail("asked"))
+    assert mr.known_ledgers(object(), tmp_path / "bank") == {}
