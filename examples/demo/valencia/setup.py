@@ -21,13 +21,16 @@ wallet, the nonce secret of the sealed bids and the invite codes, made at random
 same principals on both targets, and nobody who reads this file can act as them. What a run made that the realm cannot
 list back (its courts and judges) is kept beside it, one file per network.
 
-**Members.** The capital holds the named people only: the founder, the cast, the residents and the people the camera
-follows, so that its turnout and its lists are theirs. The realm's other members, 850,000 by default, are keyless
-members of its quarters, added by the demo_simulator extension (no key exists for them, so nobody can act as one). The
-quarters are the realm's own: ``population`` asks for the first, each quarter reports itself full, the realm proposes
-the next ("Add Quarter n"), the cast votes it through, Casals builds it and the capital furnishes it with its
-extensions; then ``population`` starts the quarter's simulator through the capital (``quarter_extension_call``), the
-only principal a quarter the realm grew answers to. Once the realm has the quarters it needs, auto-scale is turned off.
+**Members.** València shows 850,000 members, the city's population (``--goal``): the head count a demo realm sets
+(``demo_population``, realms-gos#840), which the public page and the portal's globe show as simulated. Behind it are
+rows: the capital holds the named people only (the founder, the cast, the residents and the people the camera follows),
+so that its turnout and its lists are theirs, and three quarters (``--quarters``) of 2,000 (``--capacity``) hold
+keyless members, added by the demo_simulator extension (no key exists for them, so nobody can act as one). The quarters
+are the realm's own: ``population`` asks for the first, each quarter reports itself full, the realm proposes the next
+("Add Quarter n"), the cast votes it through, Casals builds it and the capital furnishes it with its extensions; then
+``population`` starts the quarter's simulator through the capital (``quarter_extension_call``), the only principal a
+quarter the realm grew answers to. Once the realm has its quarters, auto-scale is turned off. The head count needs a
+test build of the realm on a local, test or demo network: a production build refuses it, and ``population`` stops.
 
 The people the camera follows join **the capital**, by a join link that names it (``/join?quarter=<capital>``): the join
 page sends everyone else to a quarter, whose members see none of the capital's proposals, tenders or courts
@@ -41,7 +44,6 @@ import argparse
 import base64
 import hashlib
 import json
-import math
 import os
 import secrets
 import subprocess
@@ -54,8 +56,9 @@ SEED = 105  # València's seed in the mundus file: its founder's key, locally, a
 UNIT = 10 ** 8  # the realm currency has 8 decimals
 KEPT = Path.home() / ".config" / "ssc-demo-recording"
 HERE = Path(__file__).resolve().parent
-GOAL = 850_000  # members of the realm, in all its quarters: the city of València's population (the user, 1 Dec 2026)
-CAPACITY = 10_000  # members a quarter takes
+GOAL = 850_000  # the members the realm shows: the city of València's population (the user, 1 Dec 2026), simulated
+CAPACITY = 2_000  # members a quarter takes: the realm's default on mainnet
+QUARTERS = 3  # quarters of keyless members behind the head count: a few real ones (the user, 1 Dec 2026)
 VOTING_WINDOW = 180  # seconds a proposal stays open: a week cannot pass on a demo
 SIMULATOR = {"batch_size": 1000, "interval_seconds": 2}  # 1,000 per message: 2,000 fit, 3,000 do not (28 Nov, local)
 POLL = 10  # seconds between looks while the quarters grow
@@ -231,11 +234,11 @@ class IC:
 class Realm:
     """Calls to València as one of its people: ``founder``, a cast or resident key, or ``wallet:<principal>``."""
 
-    def __init__(self, where, kept: Kept, goal: int, capacity: int, voting_window: int):
+    def __init__(self, where, kept: Kept, goal: int, capacity: int, voting_window: int, quarters: int = QUARTERS):
         from geister.transport import AgentTransport
 
         self.where, self.kept = where, kept
-        self.goal, self.capacity, self.voting_window = goal, capacity, voting_window
+        self.goal, self.capacity, self.voting_window, self.quarters = goal, capacity, voting_window, quarters
         self.backend = where.backend
         self.keys = {}
         self.transport = AgentTransport(where.url, where.backend, self.keys.__getitem__)
@@ -380,10 +383,15 @@ def quarter_proposals(r: Realm) -> list:
 
 
 def population(r: Realm) -> None:
-    """The realm grows quarters until it has ``goal`` members: the capital's named people and keyless members in the
-    quarters, ``capacity`` each, the last one taking what is left. It runs until then, looking every POLL seconds; run
-    again, it carries on where the realm stands. While it runs, a proposal stays open GROWTH_WINDOW seconds; the
-    realm's own window comes back when it ends, however it ends."""
+    """The realm shows ``goal`` members (its ``demo_population``), and grows ``quarters`` quarters of ``capacity`` keyless
+    members behind it. It runs until they are full, looking every POLL seconds; run again, it carries on where the realm
+    stands. While it runs, a proposal stays open GROWTH_WINDOW seconds; the realm's own window comes back when it ends,
+    however it ends."""
+    shown = r.govern("population", f"{r.goal:,} members shown, simulated", "realm_configure",
+                     {"demo_population": r.goal})
+    if not shown.get("ok"):
+        sys.exit("population: the realm refuses its head count; it needs a test build of the realm, on a local, test or "
+                 "demo network (realms-gos#840)")
     r.govern("population", f"voting window {GROWTH_WINDOW} s while the quarters grow", "governance_update",
              {"voting_window": GROWTH_WINDOW})
     try:
@@ -401,8 +409,8 @@ def grow(r: Realm) -> None:
         status = r.call("founder", "scale_status", read=True)
         capital = next(q for q in rows if q.get("capital"))
         quarters = sorted((q for q in rows if not q.get("capital")), key=lambda q: q["index"])
-        others = r.goal - capital["population"]
-        needed = math.ceil(others / r.capacity)
+        needed = r.quarters
+        others = needed * r.capacity
         total = sum(q["population"] for q in rows)
         for i, q in enumerate(quarters):
             target = min(r.capacity, others - i * r.capacity)
@@ -437,12 +445,13 @@ def grow(r: Realm) -> None:
             for key in voters():
                 r.call(key, "proposal_vote", {"proposal": p["id"], "choice": choice})
             print(f"  population: {p['id']} {p['title']}: the cast voted {choice}", flush=True)
-        line = (f"{total:,} members of {r.goal:,}; {len(quarters)} of {needed} quarters"
+        line = (f"{total:,} members of {capital['population'] + others:,} rows ({r.goal:,} shown); "
+                f"{len(quarters)} of {needed} quarters"
                 + (f"; building {status['pending']['member']}" if status.get("pending") else ""))
         if line != last:
             print(f"  population: {line}", flush=True)
             last = line
-        if enough and total >= r.goal:
+        if enough and total >= capital["population"] + others:
             return
         time.sleep(POLL)
     sys.exit(f"population: still {last} after {GROWTH_TIMEOUT // 3600} h")
@@ -1051,8 +1060,9 @@ def main():
     ic.add_argument("--founder-principal", required=True, help="its principal, as `icp identity list` shows it")
     ic.add_argument("--registry", required=True, help="the realm registry the portal reads")
     for p in (local, ic):
-        p.add_argument("--goal", type=int, default=GOAL, help="members of the realm, in all its quarters")
+        p.add_argument("--goal", type=int, default=GOAL, help="the members the realm shows (its demo_population)")
         p.add_argument("--capacity", type=int, default=CAPACITY, help="members a quarter takes")
+        p.add_argument("--quarters", type=int, default=QUARTERS, help="quarters of keyless members behind the head count")
         p.add_argument("--voting-window", type=int, default=VOTING_WINDOW)
         p.add_argument("--passport-registry", default="" if p is local else PASSPORT_MAINNET,
                        help="ic-passport-proof's registry canister, which València trusts for passports")
@@ -1060,7 +1070,7 @@ def main():
     a = parser.parse_args()
     where = (Local(a.mundus, a.passport_registry) if a.target == "local"
              else IC(a.backend, a.founder, a.founder_principal, a.registry, a.frontend, a.passport_registry))
-    r = Realm(where, Kept(), a.goal, a.capacity, a.voting_window)
+    r = Realm(where, Kept(), a.goal, a.capacity, a.voting_window, a.quarters)
     if a.steps[:1] and a.steps[0] in LATER:
         LATER[a.steps[0]](r, *a.steps[1:2])
         return

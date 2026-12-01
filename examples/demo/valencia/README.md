@@ -1,8 +1,8 @@
 # València, the demo city
 
 The realm the Episode 3 walkthrough films: València under its layered codex (EU > España > Comunitat Valenciana >
-EMSHI > València), with a cast of named people, the data every scene shows, and 850,000 members (the city's population: the user's decision of 1 Dec 2026) in quarters the realm
-grows by itself. [`setup.py`](setup.py) sets it up, the same way on a local mundus and on the IC.
+EMSHI > València), with a cast of named people, the data every scene shows, and 850,000 members (the city's population: the user's decision of 1 Dec 2026), a
+simulated head count over a few real quarters the realm grows by itself. [`setup.py`](setup.py) sets it up, the same way on a local mundus and on the IC.
 
 ```sh
 PY=~/.realms/mundi/venv/bin/python                     # has geister, ic-py and the realms CLI
@@ -22,14 +22,14 @@ $PY examples/demo/valencia/setup.py ic --backend <id> --frontend <id> --registry
 
 | Step | What it does |
 |---|---|
-| `scale` | the short voting window a demo needs; quarters of 10,000 members (`--capacity`), auto-scale on |
+| `scale` | the short voting window a demo needs; quarters of 2,000 members (`--capacity`), auto-scale on |
 | `branding` | the logo (`logo.png`, València's coat of arms as the staging realm shows it: the user's choice), the colour, the background photo `background.jpg` (the City of Arts and Sciences at dusk: the one the staging València realm shows, its `/custom/background.png`, chosen by the user on 29 Nov 2026), and a welcome message that says the city is simulated |
 | `passport` | València trusts ic-passport-proof's registry for passports (`--passport-registry`; on the IC the mainnet registry, which must list València's backend as a requester first): the realm makes each request and checks the answer, with no reviewer. Locally, a test registry from ic-passport-proof's `deploy-test-registry --network <url> --requesters <València's backend>`, and its `answer <registry> <request>` plays the phone with a made-up passport |
 | `outside` | the INE, which Spain's register chapter writes to; one look at the layers above |
 | `territory` | the city's 19 districts as zones, one H3 cell each, so the realm lands on the portal's globe ([realms-gos#835](https://github.com/smart-social-contracts/realms-gos/pull/835)); needs `h3`, the CLI's `listings` extra |
 | `cast` | the ten people of the cast and 25 residents join; the founder signs as "City Administration" |
 | `departments` | Economy, Justice and Infrastructure, their profiles and seats |
-| `population` | the quarters, until the realm has 850,000 members (`--goal`); below |
+| `population` | the head count, 850,000 members (`--goal`), then three quarters of keyless members (`--quarters`); below |
 | `procurement` | an open call with three sealed bids, an awarded one, a cancelled one |
 | `proposals` | four decided proposals and the open "Solar panels" vote, half the members voted |
 | `land` | four use zones and eleven parcels, each assessed for 2025 and 2026 |
@@ -55,11 +55,17 @@ beside it, one file per network.
 
 ## The members, and where they live
 
+València **shows 850,000 members**: its `demo_population`, a head count a demo realm sets
+([realms-gos#840](https://github.com/smart-social-contracts/realms-gos/pull/840)). The public page says "Members
+(simulated)" (public_dashboard 1.4.2), and the portal's globe shows the head count. Only a test build of the realm on a
+local, test or demo network takes it; a production build refuses it, and `population` stops there. Behind it are a few
+thousand rows: 850,000 keyless rows would have been 425 quarters of 2,000, each a canister paid in cycles.
+
 The **capital** holds the named people only, so its turnout ("about half the members voted") and its lists are
 theirs. The other members are **keyless**: the demo_simulator extension adds them to a quarter in batches of 1,000.
 No key exists for them, so nobody can act as one. Measured on a local network (28 Nov 2026): one message adds 2,000
 members, and 3,000 go over the IC's limit of 40 billion instructions. A batch of 1,000 takes 5.4 s from 4,000 to
-10,000 members, so a quarter fills in about a minute.
+10,000 members, so a quarter of 2,000 takes two batches.
 
 The **quarters** are the realm's own:
 
@@ -73,8 +79,7 @@ The **quarters** are the realm's own:
    grew has no members and no administrator, so the capital, one of its controllers, is the only principal it answers
    to. Once the quarter is full, `population` turns the simulator off again, and the simulator stops itself too: a
    schedule left on asks every 2 seconds and costs a quarter about 25 T cycles a day (measured below).
-5. Once the realm has the quarters it needs (85 for 850,000), auto-scale is turned off. The last quarter takes what is
-   left.
+5. Once the realm has its three quarters, about 6,000 members, auto-scale is turned off.
 
 `population` runs before `proposals`: the voting screen lists the newest first, so the city's own topics come above
 the realm's "Add Quarter" proposals.
@@ -88,10 +93,9 @@ courts ([realms-gos#814](https://github.com/smart-social-contracts/realms-gos/is
 - Minting through the demo portal (`request_deployment`, signed by the founder) and the launch.
 - The layers: on a local network the mundus serves the change lists with the network held. The IC needs them on an
   HTTPS host, and the four realms above València as realms of their own.
-- Cycles: 30 quarters are 30 more canisters. Measured on the local network, which charges as the IC does (29 Nov
-  2026): a full quarter idles at about 0.01 T cycles a day, the 30 together at 0.26 T; a quarter's simulator
-  schedule left on costs about 25 T a day, 750 T for the 30, which is why `population` turns each off. Filling
-  the quarters themselves (850,000 imports, 85 quarters) is not measured yet.
+- Cycles: three quarters are three more canisters. Measured on the local network, which charges as the IC does (29
+  Nov 2026): a full quarter idles at about 0.01 T cycles a day; a quarter's simulator schedule left on costs about
+  25 T a day, which is why `population` turns each off. Filling a quarter of 2,000 (two batches) is not measured yet.
 
 The scene data was first written for a València without quarters, in a workspace's own tooling (26 Nov 2026), and
 moved here.
