@@ -289,6 +289,23 @@ def branding(r: Realm) -> None:
     r.govern("branding", "welcome message", "realm_configure", {"welcome_message": WELCOME})
 
 
+# Extensions a realm launched from an older mundus list may still have, which the demo must not offer:
+# passport_verification sends members to RariMe, whose app is gone (Rarimo, 28 Nov 2026). Episode 3's passport scenes
+# use ic-passport-proof instead, which no extension wraps yet.
+RETIRED = ("passport_verification",)
+
+
+def retired(r: Realm) -> None:
+    """Uninstall the extensions in ``RETIRED`` that the realm still has; the mundus no longer lists them."""
+    out = r.call("founder", "extension_list", {"count": 500}, read=True)
+    installed = {e.get("id") for e in out.get("extensions", [])}
+    for name in RETIRED:
+        if name in installed:
+            r.govern("retired", f"{name} uninstalled", "extension_uninstall", {"extension": name})
+        else:
+            print(f"  retired: {name}: not installed", flush=True)
+
+
 def scale(r: Realm) -> None:
     """Before anyone joins: the short voting window a demo needs, and quarters of ``capacity`` members, grown by the
     realm itself. A local network's default capacity is 10, so the cast alone would fill a quarter."""
@@ -1002,7 +1019,7 @@ def listing(r: Realm) -> None:
 
 # Population before the proposals: the voting screen lists the newest first, so the city's own topics come above the
 # realm's "Add Quarter" proposals.
-STEPS = {"scale": scale, "branding": branding, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
+STEPS = {"scale": scale, "branding": branding, "retired": retired, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
          "population": population,
          "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
          "invites": invites, "listing": listing}
