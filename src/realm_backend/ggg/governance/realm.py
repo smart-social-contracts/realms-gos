@@ -54,6 +54,9 @@ class Realm(Row):
     can_test_mode = Boolean(default=False)
     test_mode = Boolean(default=False)
     test_flags = Json({})  # the test_mode_* switches
+    # A demo realm's head count, for a city whose people are no rows: the members it shows instead of the ones it counts,
+    # when more (core.build_variant.population). 0 is none. Only a test build shows it, and only on a demo or test realm.
+    demo_population = Integer(default=0)
     it_team = String(default="")  # the department that reverts a failing codex fast (§10.2): the admins designate it
 
     @classmethod

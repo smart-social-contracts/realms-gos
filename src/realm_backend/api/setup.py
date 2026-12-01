@@ -37,7 +37,7 @@ INSTALL = ("network", "can_test_mode", "founder")
 FIELDS = {
     "realm": ("name", "manifesto", "terms", "welcome_message", "open_registration", "ai_assistant_enabled",
               "quarter_join_mode", "auto_scale_enabled", "timezone", "languages", "journal_signing", "test_mode",
-              "test_flags"),
+              "test_flags", "demo_population"),
     "branding": ("logo_url", "background_image_url", "primary_color"),
     "tokens": ("accounting_currency", "accounting_currency_decimals", "token_canister_id", "nft_canister_id",
                "shared_tokens_json"),
@@ -55,6 +55,8 @@ TEST_FLAG_NAMES = ("ii_bypass", "user_self_registration", "demo_data", "skip_ter
 # frontend compresses an image to 700 KiB (imageDataUrl.ts), which is 955,759 characters in base64 with the
 # "data:image/jpeg;base64," prefix; IMAGE_MAX leaves a little room over that.
 IMAGES = ("logo_url", "background_image_url")
+# The most a demo realm may show as its head count (demo_population): the world's people.
+POPULATION_MAX = 10_000_000_000
 IMAGE_MAX = 960_000
 # The realm's texts a quarter keeps in sync travel whole with every settings push, whose record (a FederationMessage)
 # holds at most 65,536 characters; and the Realm row is read on every message.
@@ -227,7 +229,8 @@ def configurable(values):
 
 def valid_values(values):
     """Refuse a ``timezone`` this release has no zone file for, ``languages`` that are no BCP 47 tags, a
-    ``journal_signing`` that is no mode, a branding image above ``IMAGE_MAX`` and a manifesto or terms above ``TEXT_MAX``."""
+    ``journal_signing`` that is no mode, a branding image above ``IMAGE_MAX``, a manifesto or terms above ``TEXT_MAX`` and a
+    ``demo_population`` that is no whole number from 0 to ``POPULATION_MAX``."""
     if "timezone" in values and not zones.known(values["timezone"]):
         raise Fail(f"timezone must be an IANA name such as Europe/Madrid, or UTC; this release has no zone "
                    f"'{values['timezone']}'")
@@ -242,6 +245,9 @@ def valid_values(values):
     for name in TEXTS:
         if len(values.get(name) or "") > TEXT_MAX:
             raise Fail(f"{name} is above {TEXT_MAX:,} characters")
+    population = values.get("demo_population", 0)
+    if isinstance(population, bool) or not isinstance(population, int) or not 0 <= population <= POPULATION_MAX:
+        raise Fail(f"demo_population is a whole number from 0 to {POPULATION_MAX:,}, not {population!r}")
 
 
 def shell_flags(flags):
@@ -268,6 +274,9 @@ def configure(fields, values):
     if (values.get("test_mode") or any((values.get("test_flags") or {}).values())) \
             and not build_variant.test_flags_allowed(realm.network, realm.can_test_mode):
         raise Fail("test flags need a test build, on a non-production network or with can_test_mode set at install")
+    if values.get("demo_population") and not build_variant.test_flags_allowed(realm.network, realm.can_test_mode):
+        raise Fail("demo_population needs a test build, on a local, test or demo network or with can_test_mode set at "
+                   "install")
     for k, v in values.items():
         if k in CASALS:
             remember("casals", {**realm.manifest_data.get("casals", {}), k: v})
@@ -470,11 +479,12 @@ def realm_configure(c, args):
     ``languages`` (BCP 47 tags, the first the default), ``journal_signing`` (``on_request``, the default, or ``daily``:
     whether the official journal's days are signed when someone asks or each as it closes, which costs the realm a
     threshold signature a day; a change to ``daily`` also signs, once, every day made after the last signed one, a
-    signature for each 31 days), ``test_mode`` and ``test_flags``. Returns ``configured``. The
+    signature for each 31 days), ``test_mode``, ``test_flags`` and ``demo_population`` (the head count a demo realm shows
+    for a city whose people are no rows, api.listing; 0 is none). Returns ``configured``. The
     ``timezone`` is an IANA name such as ``Europe/Madrid`` that this release bundles, or ``UTC``,
     which a realm has until it sets one; the new zone applies from the moment it is set, and nothing stored changes.
-    Test mode and flags need a test build, on a non-production network or with ``can_test_mode`` set at install;
-    a production build refuses them. On a quarter, the settings its capital keeps in sync (api.quarters.SYNCED: the
+    Test mode, test flags and ``demo_population`` need a test build, on a non-production network or with
+    ``can_test_mode`` set at install; a production build refuses them. On a quarter, the settings its capital keeps in sync (api.quarters.SYNCED: the
     name, the manifesto, the terms and the languages here) are refused with Forbidden."""
     return configure(FIELDS["realm"], args)
 

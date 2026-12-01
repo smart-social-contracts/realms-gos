@@ -1,7 +1,9 @@
 """What a realm tells the outside about itself: its counts, and its listing in the realm registries that list it.
 
 ``realm_numbers`` is the realm's own count of its members, proposals and votes. It is public, and the public dashboard
-shows it.
+shows it. A demo realm of a test build may show a head count of its own instead of the members it counts, for a city
+whose people are no rows (``Realm.demo_population``, core.build_variant.population); ``realm_numbers`` then says so
+(``members_simulated``) and gives the count too (``members_counted``). The registry's listing takes the head count.
 
 A realm registry lets only the realm change the figures of its own listing (gos-as-a-service ``publish_listing``), so a realm
 that never publishes leaves the portal showing it as it was made: no members and no logo (realms-gos#736). The realm
@@ -22,7 +24,7 @@ publishes, and what that costs is bounded:
 import json
 
 from api import quarters
-from core import chain
+from core import build_variant, chain
 from core.db import Fail, page
 from core.op import op
 from ggg import Proposal, Realm, Registry, Vote
@@ -37,15 +39,27 @@ KEY = "listing"
 _timer = {"armed": False}
 
 
-def members():
+def counted():
     """The active members of the realm and of its quarters, as ``quarter_directory`` shows them."""
     return sum(int(row["population"]) for row in quarters.directory())
 
 
+def members():
+    """The members the realm shows: the ones it counts, or a demo realm's head count (core.build_variant.population)."""
+    return build_variant.population(Realm["1"], counted())
+
+
 @op(None, read=True, public=True)
 def realm_numbers(c, args):
-    """The realm's counts: its ``members`` (the active ones, in all its quarters), its ``proposals`` and its ``votes``."""
-    return {"members": members(), "proposals": Proposal.count(), "votes": Vote.count()}
+    """The realm's counts: its ``members`` (the active ones, in all its quarters), its ``proposals`` and its ``votes``. A
+    demo realm that shows a head count of its own (``demo_population``) gives it as ``members``, with
+    ``members_simulated`` true and the members it counts as ``members_counted``."""
+    real = counted()
+    shown = build_variant.population(Realm["1"], real)
+    out = {"members": shown, "proposals": Proposal.count(), "votes": Vote.count()}
+    if shown != real:
+        out.update(members_counted=real, members_simulated=True)
+    return out
 
 
 def figures():

@@ -146,10 +146,13 @@ check would pass vacuously. The scan runs in every path that builds a realm wasm
 | | Production | Test |
 |---|---|---|
 | `test_flags_allowed(network, can_test_mode)` | always `False` | `can_test_mode`, or a network in `NON_PRODUCTION_NETWORKS` (`local`, `test`, `demo`); an unset or unknown network is production |
+| `population(realm, counted)`: the members a realm shows (`realm_numbers`, its registry listing) | always `counted` | the realm's `demo_population` when more, where `test_flags_allowed`; it then says `members_simulated` |
 | Test-only symbols in WASM | absent | present |
 
-`realm_configure` (and the `realm` setup step) refuse `test_mode` and any enabled
-`test_flags` unless `test_flags_allowed`. `can_test_mode` is set only by the install
+`realm_configure` (and the `realm` setup step) refuse `test_mode`, any enabled
+`test_flags` and a `demo_population` unless `test_flags_allowed`. `demo_population` is the head count a demo realm
+shows for a city whose people are no rows; unlike the flags it needs no `test_mode`, so it brings none of
+test mode's banners. `can_test_mode` is set only by the install
 step, once, by the realm's host; no endpoint sets it afterwards.
 
 ### Which artifact runs where

@@ -3888,6 +3888,11 @@
     "kind": "property",
     "type": "Json"
    },
+   "demo_population": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "federation_codex": {
     "default": "",
     "kind": "property",
