@@ -15,6 +15,9 @@ from core.pending import quoted
 from core.ratio import ONE, PERCENT
 
 CAPACITY, TEST_CAPACITY, SCALE_AT = 2000, 10, 0.9
+# The networks whose quarters are small by default, so that a test fills one fast. Not a demo's: a demo realm runs on
+# mainnet, where each quarter is a canister paid in cycles, and shows quarters of full size.
+SMALL_QUARTERS = tuple(n for n in TEST_NETWORKS if n != "demo")
 GUEST = ["self.data_view", "realm.data_view"]
 # A full sync (the first of a quarter after it starts) carries the whole directory, so a federation has a fixed most quarters.
 MAX_QUARTERS = 500
@@ -241,7 +244,7 @@ def capacity():
     """The members one quarter takes: the realm's own figure, else its network's default."""
     r = realm()
     return int((r.manifest_data or {}).get("scaling", {}).get("quarter_capacity")
-               or (TEST_CAPACITY if r.network in TEST_NETWORKS else CAPACITY))
+               or (TEST_CAPACITY if r.network in SMALL_QUARTERS else CAPACITY))
 
 
 def scale():
