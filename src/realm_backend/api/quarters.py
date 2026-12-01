@@ -68,11 +68,12 @@ _scale = {"check": True}
 # The settings a capital keeps in sync for its quarters (the last section of this module), sent in messages of
 # SETTINGS_TOPIC, which only the capital sends.
 SYNCED = ("name", "manifesto", "terms", "logo_url", "background_image_url", "primary_color", "accounting_currency",
-          "accounting_currency_decimals", "languages", "status")
+          "accounting_currency_decimals", "languages", "status", "identity_verifiers")
 SYNCED_IMAGES = ("logo_url", "background_image_url")
 SETTINGS_TOPIC = "realm.settings"
 # The operations that set a synced field, as the action of a federal vote: only the capital replays such an action.
-SETTING_OPS = ("realm_configure", "realm_configure_branding", "realm_configure_tokens", "setup_step", "setup_launch")
+SETTING_OPS = ("realm_configure", "realm_configure_branding", "realm_configure_tokens", "realm_configure_trust_policy",
+               "setup_step", "setup_launch")
 # manifest_data key on the capital: the sha256 of each image as it is now, so that a sync does not hash ~1 MB each time.
 DIGESTS = "image_digests"
 

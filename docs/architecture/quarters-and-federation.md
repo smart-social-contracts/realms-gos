@@ -142,10 +142,10 @@ A realm has one face, so its quarters share some settings and keep others
 
 **Kept in sync from the capital.** The capital owns these values and a quarter cannot change them. A
 realm-wide vote changes them on the capital, with the usual operations (`realm_configure`,
-`realm_configure_branding`, `realm_configure_tokens`), and the capital pushes them to every quarter.
-The fields are `Realm.name`, `manifesto`, `terms`, `logo_url`, `background_image_url`, `primary_color`,
-`accounting_currency`, `accounting_currency_decimals`, `languages` and `status` (`SYNCED` in
-[`api/quarters.py`](../../src/realm_backend/api/quarters.py)). The manifesto and the terms text are at
+`realm_configure_branding`, `realm_configure_tokens`, `realm_configure_trust_policy`), and the capital pushes
+them to every quarter. The fields are `Realm.name`, `manifesto`, `terms`, `logo_url`, `background_image_url`,
+`primary_color`, `accounting_currency`, `accounting_currency_decimals`, `languages`, `status` and
+`identity_verifiers` (`SYNCED` in [`api/quarters.py`](../../src/realm_backend/api/quarters.py)). The manifesto and the terms text are at
 most 20,000 characters each: they travel whole with every push, whose record holds 65,536.
 The quarter's label is not the realm's name: it is the `name` under which the capital registered the
 quarter, which the quarter learns with the directory, as it learns its `index`. Only the capital can
@@ -243,6 +243,26 @@ has the new quarter join, gives it the capital's `open_registration`, registers 
   needs, and the quarter takes the capital's stage at once.
 - The quarter stays pending, and `adopt()` looks again every `ADOPT_EVERY` seconds, until the first
   sync and the launch have both succeeded, skipping the steps already done.
+
+## Identity proofs through the capital
+
+A verifier the realm trusts (`identity_verifiers`, [`core/verifiers.py`](../../src/realm_backend/core/verifiers.py))
+gives a person one identifier per requester and scope, and refuses a second answer from the same passport within
+them. If each quarter were its own requester, one passport could make a member in every quarter. So the capital is
+the realm's one requester, and the quarters reach the verifier through it:
+
+1. A member of a quarter submits a proof (`identity_submit` with a trusted issuer and an empty `ref`). The quarter
+   asks its capital, `quarter_identity_request`. The capital makes the request with its own settings of the verifier
+   (scope, mask, minimum age), keeps which quarter it made it for (`VerifierRequest`: the verifier's canister, the
+   request number, the quarter; no person) and passes the verifier's reply back. The quarter keeps the pending identity.
+2. The member scans the request with the phone, and submits the `ref` again. The quarter asks its capital,
+   `quarter_identity_answer`, which reads the verifier's answer for the quarter it made the request for, and for no
+   other, and passes it back unread.
+3. The quarter checks the answer as a realm without quarters does, with the capital as the requester, and keeps the
+   identity, its status and the person's identifier (`Identity.subject`).
+
+Both operations need `quarter.sync`, which a registered quarter's canister holds at its capital, and a quarter refuses
+them: it asks for no one. The verifiers themselves are a synced setting, so a quarter shows the capital's.
 
 ## Time zones in a federation
 

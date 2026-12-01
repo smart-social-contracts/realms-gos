@@ -66,6 +66,9 @@ OWN = {
     "journal_sign": ("none", None, None, None),
     "signature_proof": ("none", None, None, None),
     "realm_image": ("none", None, None, None),
+    # A quarter's canister asks its capital to call an identity verifier for it (core.verifiers): no member's act.
+    "quarter_identity_request": ("none", None, None, None),
+    "quarter_identity_answer": ("none", None, None, None),
     "ops_list": ("none", None, None, None),
     "scale_status": ("none", None, None, None),
     "quarter_invite_redeem": ("none", None, None, None),

@@ -8,8 +8,9 @@ import world
 from core import verifiers
 from core import candid
 from fake_chain import peer
-from ggg import Identity
+from ggg import Identity, Realm, VerifierRequest
 from kit import call, ok
+from sites import Site
 
 REGISTRY = "passport-registry"
 VERIFIER = {"issuer": "ic-passport-proof", "protocol": "ic-passport-proof", "canister": REGISTRY,
@@ -51,7 +52,9 @@ def registry(**answers):
         request = candid.number(arg)
         return answers.get(str(request), result(request, status="Open"))
 
-    return peer(REGISTRY, create_request=create, request_info=lambda arg: info(candid.number(arg)), result=answer)
+    # the requester is whoever calls, as the registry records its caller
+    return peer(REGISTRY, create_request=create, request_info=lambda arg: info(candid.number(arg), fake_chain.SELF),
+                result=answer)
 
 
 def trusting(*verifiers_):
@@ -157,3 +160,64 @@ def test_the_realm_refuses_a_verifier_it_cannot_use(bad, says):
 
 def says_twice():
     return "listed twice"
+
+
+# ---- A realm with quarters: the capital is the realm's one requester, and the quarters keep the identities
+
+def federation():
+    """A capital that trusts the verifier, and two quarters that took its verifiers at their first sync."""
+    capital_site = Site("capital")
+    quarters_ = Site("north", capital_site), Site("south", capital_site)
+    for q in quarters_:
+        capital_site.register(q)
+    with capital_site.here():
+        Realm["1"].identity_verifiers = [VERIFIER]
+    for q in quarters_:
+        assert q.catch_up() == ""
+    return (capital_site, *quarters_)
+
+
+def test_a_quarter_s_member_is_verified_through_the_capital_and_the_identity_stays_in_the_quarter():
+    capital_site, north, south = federation()
+    reg = registry(**{"7": result(7), "8": result(8, nullifier=BOB_PASSPORT)})
+    with north.here():
+        assert Realm["1"].identity_verifiers == [VERIFIER]
+        i, ref = start("alice")
+        assert ref == f"ipp://request?c={REGISTRY}&r=7"
+        # the registry names its caller as the requester: only the capital's call passes the quarter's check
+        out = ok("identity_submit", "alice", kind="passport", issuer="ic-passport-proof", ref=ref)
+        assert (out["status"], Identity[i].subject) == ("verified", ALICE_PASSPORT)
+    with south.here():
+        j, ref = start("bob")
+        assert ok("identity_submit", "bob", kind="passport", issuer="ic-passport-proof", ref=ref)["status"] == "verified"
+    (spec_north, spec_south) = reg.sent("create_request")
+    assert spec_north.split("expires_at_ns")[0] == spec_south.split("expires_at_ns")[0]  # one scope for the realm
+    with capital_site.here():
+        assert (VerifierRequest[f"{REGISTRY}:7"].quarter, VerifierRequest[f"{REGISTRY}:8"].quarter) == ("north", "south")
+        assert not list(verifiers.verified_by("ic-passport-proof"))  # the capital keeps no one's identity
+
+
+def test_only_the_quarter_a_request_was_made_for_reads_its_answer():
+    capital_site, north, south = federation()
+    registry(**{"7": result(7)})
+    with north.here():
+        start("alice")
+    with capital_site.here():
+        asked = {"issuer": "ic-passport-proof", "kind": "passport", "request": 7}
+        assert "not made for quarter south" in call("quarter_identity_answer", "south", **asked)["error"]
+        assert "not made for quarter" in call("quarter_identity_answer", "north", **{**asked, "request": 8})["error"]
+        assert ok("quarter_identity_answer", "north", **asked)["result"]
+        # a member is no quarter: the relay is for the quarters' canisters
+        assert "error" in call("quarter_identity_request", "alice", issuer="ic-passport-proof", kind="passport")
+        assert "trusts no" in call("quarter_identity_request", "north", issuer="ES", kind="passport")["error"]
+    with north.here():  # a quarter asks for no one
+        assert "its capital does" in call("quarter_identity_request", "capital", issuer="ic-passport-proof",
+                                          kind="passport")["error"]
+
+
+def test_a_quarter_keeps_the_capital_s_verifiers_and_cannot_change_them_itself():
+    capital_site, north, _ = federation()
+    with north.here():
+        refused = call("realm_configure_trust_policy", "ctl", identity_verifiers=[])
+        assert "kept in sync from the capital" in refused.get("error", "")
+        assert Realm["1"].identity_verifiers == [VERIFIER]

@@ -356,6 +356,21 @@ def identity_submit(c, args):
     return {"identity": i.id}
 
 
+@op("quarter.sync")
+def quarter_identity_request(c, args):
+    """On a capital, from one of its quarters: make a request at the verifier the realm trusts for ``issuer`` and
+    ``kind``, the capital being the realm's one requester, for a member of that quarter (core.verifiers). Returns the
+    verifier's ``reply``, which the quarter reads."""
+    return verifiers.request_for(c, args)
+
+
+@op("quarter.sync")
+def quarter_identity_answer(c, args):
+    """On a capital, from one of its quarters: the verifier's ``info`` and ``result`` about ``request``, which the
+    capital made for that quarter alone (core.verifiers). The quarter checks them."""
+    return verifiers.answer_for(c, args)
+
+
 def identity_owner(args):
     return {find(Identity, args["identity"]).human.user}
 

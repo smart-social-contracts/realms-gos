@@ -17,3 +17,14 @@ class Identity(Row):
     # The identifier a verifier the realm trusts gives for the person here (a passport's nullifier, hex): one person's
     # among that issuer's verified identities (core.verifiers). Empty for a proof a person reviewed.
     subject = String(default="")
+
+
+class VerifierRequest(Row):
+    """On a capital: a request it made at a verifier for one of its quarters (core.verifiers). The capital is the realm's
+    one requester, so that a person has one identifier in the whole realm; only the quarter it made the request for
+    reads the answer, and the identity is the quarter's. No person, no answer: which quarter asked, nothing more."""
+    __alias__ = "id"
+    id = String()  # "<verifier canister>:<request number>"
+    quarter = String(default="")
+    issuer = String(default="")
+    made_at = Integer(default=0)

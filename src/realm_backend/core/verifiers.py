@@ -22,13 +22,22 @@ the member scans). identity_submit again with that ``ref`` reads the answer: Ver
 identity is verified; failed, expired or superseded, rejected; not answered yet, still pending.
 
 The verifier's identifier for the person (a passport's nullifier) is kept as the identity's ``subject``. Among one
-issuer's verified identities it belongs to one person: another member presenting it is refused (Conflict). A quarter
-checks its own members only.
+issuer's verified identities it belongs to one person: another member presenting it is refused (Conflict).
+
+In a realm with quarters the capital is the one requester, and the quarters reach the verifier through it. The verifier
+gives a person one identifier per requester and scope, and refuses a second answer from the same passport within them:
+with each quarter its own requester, one passport could make a member in every quarter. So a quarter asks its capital
+(quarter_identity_request, quarter_identity_answer), which makes the request with its own verifier settings, keeps which
+quarter it made it for (VerifierRequest) and passes the verifier's replies back unread; only that quarter reads them.
+The identity, its status and its subject stay in the quarter, which checks the answer as a realm on its own does, with
+the capital as the requester. The quarters keep the capital's ``identity_verifiers`` (api.quarters.SYNCED).
 """
 
+import json
+
 from core import build_variant, candid, chain
-from core.db import PAGE_MAX, Conflict, Fail, each, find, next_id, page
-from ggg import Human, Identity, Realm
+from core.db import PAGE_MAX, Conflict, Fail, Forbidden, each, find, next_id, page
+from ggg import Human, Identity, Quarter, Realm, VerifierRequest
 
 PROTOCOLS = ("ic-passport-proof",)
 ENVIRONMENTS = ("production", "test")
@@ -82,13 +91,8 @@ def submit(c, args, v, person):
 
 def ask(c, args, v, person):
     """Make the request at the verifier and keep a pending identity whose ``ref`` is its link."""
-    spec = (f"(record {{ scope = {candid.quote(v['scope'])}; mask = {int(v.get('mask', 0))} : nat8; "
-            f"min_age = {int(v.get('min_age', 0))} : nat8; "
-            f"expires_at_ns = {(chain.now() + REQUEST_SECONDS) * 1_000_000_000} : nat64 }})")
-    reply = yield from called(v, "create_request", spec)
-    ok, err = case(first(reply), "Ok"), case(first(reply), "Err")
-    if not isinstance(ok, int) or isinstance(ok, bool):
-        raise Fail(f"{v['issuer']} refused the request: {err if isinstance(err, str) else reply[:200]}")
+    reply = yield from (relay("quarter_identity_request", v, args["kind"]) if in_quarter() else create(v))
+    ok = made(v, reply)
     i = Identity(id=next_id(Identity, "ID"), human=person(c.user), kind=args["kind"], issuer=v["issuer"],
                  ref=LINK.format(canister=v["canister"], request=ok))
     return {"identity": i.id, "status": i.status, "ref": i.ref}
@@ -100,15 +104,18 @@ def check(c, ref, v, person):
     mine = held(c.user, v, ref)
     if mine is None:
         raise Fail(f"you have no pending {v['issuer']} identity for {ref}: start again with an empty ref")
-    info = first((yield from called(v, "request_info", f"({request} : nat64)")))
-    answer = first((yield from called(v, "result", f"({request} : nat64)")))
+    if in_quarter():
+        replies = yield from relay("quarter_identity_answer", v, find(Identity, mine).kind, request=request)
+    else:
+        replies = yield from read(v, request)
+    info, answer = first(replies[0]), first(replies[1])
     i = find(Identity, mine)  # read again: the calls ended the message
     if i.status != "pending":
         return {"identity": i.id, "status": i.status}
     if not (isinstance(info, dict) and isinstance(answer, dict)):
         raise Fail(f"{v['issuer']} knows no request {request}")
     info, answer = named(info), named(answer)
-    if field(info, "requester") != chain.self_id() or field(info, "scope") != v["scope"]:
+    if field(info, "requester") != requester() or field(info, "scope") != v["scope"]:
         raise Fail(f"request {request} at {v['issuer']} is not one this realm made")
     status = state(field(answer, "status"))
     if status in WAITING:
@@ -134,6 +141,91 @@ def check(c, ref, v, person):
         raise Conflict(f"this {i.kind} already proves the identity of another member of this realm")
     i.status, i.verified_at, i.subject = "verified", chain.now(), subject
     return {"identity": i.id, "status": i.status, "chip_auth": state(field(proof, "chip_auth"))}
+
+
+def create(v):
+    """create_request at ``v``, this realm the requester, for ``REQUEST_SECONDS``: the verifier's reply. A generator."""
+    spec = (f"(record {{ scope = {candid.quote(v['scope'])}; mask = {int(v.get('mask', 0))} : nat8; "
+            f"min_age = {int(v.get('min_age', 0))} : nat8; "
+            f"expires_at_ns = {(chain.now() + REQUEST_SECONDS) * 1_000_000_000} : nat64 }})")
+    return (yield from called(v, "create_request", spec))
+
+
+def made(v, reply):
+    """The request number in ``v``'s reply to create_request; Fail with its error when it made none."""
+    ok, err = case(first(reply), "Ok"), case(first(reply), "Err")
+    if not isinstance(ok, int) or isinstance(ok, bool):
+        raise Fail(f"{v['issuer']} refused the request: {err if isinstance(err, str) else reply[:200]}")
+    return ok
+
+
+def read(v, request):
+    """The verifier's replies to request_info and result for ``request``: [info, result]. A generator."""
+    info = yield from called(v, "request_info", f"({request} : nat64)")
+    answer = yield from called(v, "result", f"({request} : nat64)")
+    return [info, answer]
+
+
+def in_quarter():
+    """Whether this realm is a quarter of a federation (api.quarters.federated, which core does not import)."""
+    realm = Realm["1"]
+    return bool(realm.is_quarter and not realm.is_capital)
+
+
+def requester():
+    """Who asks the verifier for this realm: the capital, which is this realm itself unless it is a quarter."""
+    return Realm["1"].federation_realm_id if in_quarter() else chain.self_id()
+
+
+def relay(name, v, kind, **more):
+    """On a quarter: ask the capital, the realm's requester, to call ``v`` for it with operation ``name``; its reply
+    carries the verifier's own. A generator."""
+    capital = requester()
+    try:
+        text = yield from chain.call_op(capital, name, {"issuer": v["issuer"], "kind": kind, **more})
+        reply = json.loads(text or '{"ok": false, "error": "no reply"}')
+    except Exception as e:  # noqa: BLE001  chain.call raises for a capital that cannot be reached
+        raise Fail(f"the capital {capital}, which asks {v['issuer']} for the realm, cannot be reached: {str(e)[:200]}")
+    if not reply.get("ok"):
+        raise Fail(f"the capital {capital} did not ask {v['issuer']}: {reply.get('error')}")
+    return reply["reply"] if name == "quarter_identity_request" else [reply["info"], reply["result"]]
+
+
+def for_quarter(c, args):
+    """On a capital: the quarter calling and the verifier the realm trusts for its ``issuer`` and ``kind``."""
+    if in_quarter():
+        raise Forbidden("a quarter asks no verifier for another: its capital does, for the whole realm")
+    if Quarter[c.by] is None:
+        raise Forbidden(f"{c.by} is not a registered quarter canister")
+    quarter = c.by
+    v = trusted(args.get("issuer", ""), args.get("kind", ""))
+    if v is None:
+        raise Fail(f"the realm trusts no {args.get('issuer')!r} verifier for {args.get('kind')!r}")
+    return quarter, v
+
+
+def request_for(c, args):
+    """On a capital: make a request at the verifier for quarter ``c.by``, with the capital's settings of it, and keep
+    which quarter it is for. Returns the verifier's ``reply``. A generator."""
+    quarter, v = for_quarter(c, args)
+    reply = yield from create(v)
+    number = made(v, reply)
+    VerifierRequest(id=f"{v['canister']}:{number}", quarter=quarter, issuer=v["issuer"], made_at=chain.now())
+    return {"reply": reply}
+
+
+def answer_for(c, args):
+    """On a capital: the verifier's replies about ``request``, for the quarter it was made for alone. Returns ``info``
+    and ``result``, unread. A generator."""
+    quarter, v = for_quarter(c, args)
+    request = args.get("request")
+    if not isinstance(request, int) or isinstance(request, bool):
+        raise Fail("request is the request's number at the verifier")
+    kept = VerifierRequest[f"{v['canister']}:{request}"]
+    if kept is None or kept.quarter != quarter:
+        raise Forbidden(f"request {request} at {v['issuer']} was not made for quarter {quarter}")
+    info, answer = yield from read(v, request)
+    return {"info": info, "result": answer}
 
 
 def verified_by(issuer):
