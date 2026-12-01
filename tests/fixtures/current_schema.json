@@ -2166,6 +2166,11 @@
     "kind": "property",
     "type": "String"
    },
+   "subject": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "verified_at": {
     "default": 0,
     "kind": "property",
@@ -3912,6 +3917,14 @@
     "default": "1",
     "kind": "property",
     "type": "String"
+   },
+   "identity_verifiers": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
    },
    "installed_version": {
     "default": "",
