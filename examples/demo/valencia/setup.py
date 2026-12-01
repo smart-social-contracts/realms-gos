@@ -22,7 +22,7 @@ same principals on both targets, and nobody who reads this file can act as them.
 list back (its courts and judges) is kept beside it, one file per network.
 
 **Members.** The capital holds the named people only: the founder, the cast, the residents and the people the camera
-follows, so that its turnout and its lists are theirs. The realm's other members, 300,000 by default, are keyless
+follows, so that its turnout and its lists are theirs. The realm's other members, 850,000 by default, are keyless
 members of its quarters, added by the demo_simulator extension (no key exists for them, so nobody can act as one). The
 quarters are the realm's own: ``population`` asks for the first, each quarter reports itself full, the realm proposes
 the next ("Add Quarter n"), the cast votes it through, Casals builds it and the capital furnishes it with its
@@ -54,7 +54,7 @@ SEED = 105  # València's seed in the mundus file: its founder's key, locally, a
 UNIT = 10 ** 8  # the realm currency has 8 decimals
 KEPT = Path.home() / ".config" / "ssc-demo-recording"
 HERE = Path(__file__).resolve().parent
-GOAL = 300_000  # members of the realm, in all its quarters
+GOAL = 850_000  # members of the realm, in all its quarters: the city of València's population (the user, 1 Dec 2026)
 CAPACITY = 10_000  # members a quarter takes
 VOTING_WINDOW = 180  # seconds a proposal stays open: a week cannot pass on a demo
 SIMULATOR = {"batch_size": 1000, "interval_seconds": 2}  # 1,000 per message: 2,000 fit, 3,000 do not (28 Nov, local)

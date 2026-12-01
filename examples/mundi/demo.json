@@ -1,5 +1,5 @@
 {
-  "$comment": "València as the Episode 3 walkthrough films it, locally: its layered codex (EU > España > Comunitat Valenciana > EMSHI > València), every realm in DEMO, a test token, and the extensions every scene opens, demo_simulator among them. No simulated (geister) people and no fixed quarters: examples/demo/valencia/setup.py gives València its cast and scene data and grows its quarters, 300,000 keyless members in all, the same way on this network and on the IC. `realms mundus up demo --no-swarm`, then `~/.realms/mundi/venv/bin/python examples/demo/valencia/setup.py local`. See docs/development/mundus.md for every field.",
+  "$comment": "València as the Episode 3 walkthrough films it, locally: its layered codex (EU > España > Comunitat Valenciana > EMSHI > València), every realm in DEMO, a test token, and the extensions every scene opens, demo_simulator among them. No simulated (geister) people and no fixed quarters: examples/demo/valencia/setup.py gives València its cast and scene data and grows its quarters, 850,000 keyless members in all (the city's population), the same way on this network and on the IC. `realms mundus up demo --no-swarm`, then `~/.realms/mundi/venv/bin/python examples/demo/valencia/setup.py local`. See docs/development/mundus.md for every field.",
   "name": "demo",
   "sources": {
     "gos-as-a-service": "main",

@@ -1,7 +1,7 @@
 # València, the demo city
 
 The realm the Episode 3 walkthrough films: València under its layered codex (EU > España > Comunitat Valenciana >
-EMSHI > València), with a cast of named people, the data every scene shows, and 300,000 members in quarters the realm
+EMSHI > València), with a cast of named people, the data every scene shows, and 850,000 members (the city's population: the user's decision of 1 Dec 2026) in quarters the realm
 grows by itself. [`setup.py`](setup.py) sets it up, the same way on a local mundus and on the IC.
 
 ```sh
@@ -29,7 +29,7 @@ $PY examples/demo/valencia/setup.py ic --backend <id> --frontend <id> --registry
 | `territory` | the city's 19 districts as zones, one H3 cell each, so the realm lands on the portal's globe ([realms-gos#835](https://github.com/smart-social-contracts/realms-gos/pull/835)); needs `h3`, the CLI's `listings` extra |
 | `cast` | the ten people of the cast and 25 residents join; the founder signs as "City Administration" |
 | `departments` | Economy, Justice and Infrastructure, their profiles and seats |
-| `population` | the quarters, until the realm has 300,000 members (`--goal`); below |
+| `population` | the quarters, until the realm has 850,000 members (`--goal`); below |
 | `procurement` | an open call with three sealed bids, an awarded one, a cancelled one |
 | `proposals` | four decided proposals and the open "Solar panels" vote, half the members voted |
 | `land` | four use zones and eleven parcels, each assessed for 2025 and 2026 |
@@ -73,7 +73,7 @@ The **quarters** are the realm's own:
    grew has no members and no administrator, so the capital, one of its controllers, is the only principal it answers
    to. Once the quarter is full, `population` turns the simulator off again, and the simulator stops itself too: a
    schedule left on asks every 2 seconds and costs a quarter about 25 T cycles a day (measured below).
-5. Once the realm has the quarters it needs (30 for 300,000), auto-scale is turned off. The last quarter takes what is
+5. Once the realm has the quarters it needs (85 for 850,000), auto-scale is turned off. The last quarter takes what is
    left.
 
 `population` runs before `proposals`: the voting screen lists the newest first, so the city's own topics come above
@@ -91,7 +91,7 @@ courts ([realms-gos#814](https://github.com/smart-social-contracts/realms-gos/is
 - Cycles: 30 quarters are 30 more canisters. Measured on the local network, which charges as the IC does (29 Nov
   2026): a full quarter idles at about 0.01 T cycles a day, the 30 together at 0.26 T; a quarter's simulator
   schedule left on costs about 25 T a day, 750 T for the 30, which is why `population` turns each off. Filling
-  the quarters themselves (300,000 imports) is not measured yet.
+  the quarters themselves (850,000 imports, 85 quarters) is not measured yet.
 
 The scene data was first written for a València without quarters, in a workspace's own tooling (26 Nov 2026), and
 moved here.
