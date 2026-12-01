@@ -76,3 +76,23 @@ def test_a_bank_with_no_ledgers_yet_asks_nothing(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mr, "ledger_here", lambda *a: pytest.fail("asked"))
     assert mr.known_ledgers(object(), tmp_path / "bank") == {}
+
+
+def test_a_ledger_answers_its_symbol_through_geisters_query(monkeypatch):
+    """ic-py's query_raw refused every reply of the network's client (a frozendict), a real ledger's too; the check
+    reads the answer through geister's query, so a ledger of the symbol is one, and a canister of another is not."""
+    from ic.candid import Types, encode
+    from geister import transport
+    from realms.cli.commands import mundus_realms as mr
+
+    monkeypatch.setattr(mr, "network_url", lambda m: "http://127.0.0.1:1")
+    monkeypatch.setattr(transport.AgentTransport, "_query",
+                        lambda self, agent, canister, method, arg: encode([{"type": Types.Text, "value": "DEMO"}]))
+    assert mr.ledger_here(object(), "3ydzg-ft777-77775-aaatq-cai", "DEMO")
+    assert not mr.ledger_here(object(), "3ydzg-ft777-77775-aaatq-cai", "GST")
+
+    def rejected(self, agent, canister, method, arg):
+        raise RuntimeError("query rejected: Canister 3ydzg-ft777-77775-aaatq-cai not found")
+
+    monkeypatch.setattr(transport.AgentTransport, "_query", rejected)
+    assert not mr.ledger_here(object(), "3ydzg-ft777-77775-aaatq-cai", "DEMO")

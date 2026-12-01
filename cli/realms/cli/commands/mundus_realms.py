@@ -290,14 +290,15 @@ LEDGER_YAML = """\
 def ledger_here(m, canister: str, symbol: str) -> bool:
     """Whether this network has ``canister`` as a ledger of ``symbol``. False when it has no such canister, or gives the
     id to another one: a network made again from nothing hands out the same ids from the start."""
-    from ic.agent import Agent
-    from ic.candid import Types, encode
+    from ic.candid import Types, decode, encode
     from ic.identity import Identity
-    from geister.transport import patient_client
+    from geister.transport import AgentTransport
 
+    # geister's query, not ic-py's query_raw: that one takes only a dict for the reply, and the network's client gives a
+    # frozendict, so it refused every answer, a real ledger's too (1 Dec 2026: the bank went aside once per realm).
+    t = AgentTransport(network_url(m), canister, lambda _anyone: Identity(anonymous=True))
     try:
-        out = Agent(Identity(anonymous=True), patient_client(network_url(m))).query_raw(
-            canister, "icrc1_symbol", encode([]), [Types.Text])
+        out = decode(t._query(t._agent(None), canister, "icrc1_symbol", encode([])), [Types.Text])
     except Exception:  # noqa: BLE001  no such canister, or one with no such method: not this ledger
         return False
     return bool(out) and out[0].get("value") == symbol
