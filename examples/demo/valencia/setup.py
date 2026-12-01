@@ -21,16 +21,15 @@ wallet, the nonce secret of the sealed bids and the invite codes, made at random
 same principals on both targets, and nobody who reads this file can act as them. What a run made that the realm cannot
 list back (its courts and judges) is kept beside it, one file per network.
 
-**Members.** València shows 850,000 members, the city's population (``--goal``): the head count a demo realm sets
-(``demo_population``, realms-gos#840), which the public page and the portal's globe show as simulated. Behind it are
-rows: the capital holds the named people only (the founder, the cast, the residents and the people the camera follows),
-so that its turnout and its lists are theirs, and three quarters (``--quarters``) of 2,000 (``--capacity``) hold
-keyless members, added by the demo_simulator extension (no key exists for them, so nobody can act as one). The quarters
-are the realm's own: ``population`` asks for the first, each quarter reports itself full, the realm proposes the next
+**Members.** València has 850,000 members, the city's population (``--goal``), every one a row (the user, 1 Dec
+2026): the capital holds the named people only (the founder, the cast, the residents and the people the camera
+follows), so that its turnout and its lists are theirs, and 85 quarters (``--quarters``) of 10,000 (``--capacity``)
+hold keyless members, added by the demo_simulator extension (no key exists for them, so nobody can act as one). With
+fewer quarters, the realm shows 850,000 as a simulated head count over the rows it has (``demo_population``,
+realms-gos#840; a test build of the realm only). The quarters are the realm's own: ``population`` asks for the first, each quarter reports itself full, the realm proposes the next
 ("Add Quarter n"), the cast votes it through, Casals builds it and the capital furnishes it with its extensions; then
 ``population`` starts the quarter's simulator through the capital (``quarter_extension_call``), the only principal a
-quarter the realm grew answers to. Once the realm has its quarters, auto-scale is turned off. The head count needs a
-test build of the realm on a local, test or demo network: a production build refuses it, and ``population`` stops.
+quarter the realm grew answers to. Once the realm has its quarters, auto-scale is turned off.
 
 The people the camera follows join **the capital**, by a join link that names it (``/join?quarter=<capital>``): the join
 page sends everyone else to a quarter, whose members see none of the capital's proposals, tenders or courts
@@ -44,6 +43,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import os
 import secrets
 import subprocess
@@ -56,9 +56,9 @@ SEED = 105  # València's seed in the mundus file: its founder's key, locally, a
 UNIT = 10 ** 8  # the realm currency has 8 decimals
 KEPT = Path.home() / ".config" / "ssc-demo-recording"
 HERE = Path(__file__).resolve().parent
-GOAL = 850_000  # the members the realm shows: the city of València's population (the user, 1 Dec 2026), simulated
-CAPACITY = 2_000  # members a quarter takes: the realm's default on mainnet
-QUARTERS = 3  # quarters of keyless members behind the head count: a few real ones (the user, 1 Dec 2026)
+GOAL = 850_000  # members of the realm: the city of València's population (the user, 1 Dec 2026)
+CAPACITY = 10_000  # members a quarter takes
+QUARTERS = 85  # quarters of keyless members: enough for every member to be a row (the user, 1 Dec 2026, evening)
 VOTING_WINDOW = 180  # seconds a proposal stays open: a week cannot pass on a demo
 SIMULATOR = {"batch_size": 1000, "interval_seconds": 2}  # 1,000 per message: 2,000 fit, 3,000 do not (28 Nov, local)
 POLL = 10  # seconds between looks while the quarters grow
@@ -406,16 +406,29 @@ def quarter_proposals(r: Realm) -> list:
     return [p for p in out if (p.get("action") or {}).get("op") == "quarter_add" or p["title"].startswith("Add Quarter")]
 
 
+def rows_wanted(r: Realm, capital: int) -> int:
+    """The keyless members the quarters take: up to ``quarters`` of ``capacity``, and no more than the realm's ``goal``
+    beside the capital's ``capital`` named people."""
+    return max(0, min(r.quarters * r.capacity, r.goal - capital))
+
+
 def population(r: Realm) -> None:
-    """The realm shows ``goal`` members (its ``demo_population``), and grows ``quarters`` quarters of ``capacity`` keyless
-    members behind it. It runs until they are full, looking every POLL seconds; run again, it carries on where the realm
-    stands. While it runs, a proposal stays open GROWTH_WINDOW seconds; the realm's own window comes back when it ends,
-    however it ends."""
-    shown = r.govern("population", f"{r.goal:,} members shown, simulated", "realm_configure",
-                     {"demo_population": r.goal})
-    if not shown.get("ok"):
-        sys.exit("population: the realm refuses its head count; it needs a test build of the realm, on a local, test or "
-                 "demo network (realms-gos#840)")
+    """The realm grows quarters until it has ``goal`` members: the capital's named people and keyless members in the
+    quarters, ``capacity`` each, the last one taking what is left; 85 quarters of 10,000 by default, so every member of
+    the 850,000 is a row (the user, 1 Dec 2026). With fewer quarters than that (``--quarters 3 --capacity 2000``), the
+    realm shows ``goal`` as a simulated head count over the rows it has (``demo_population``, realms-gos#840), which
+    only a test build of the realm takes. It runs until the quarters are full, looking every POLL seconds; run again, it
+    carries on where the realm stands. While it runs, a proposal stays open GROWTH_WINDOW seconds; the realm's own
+    window comes back when it ends, however it ends."""
+    capital = next(q for q in r.call("founder", "quarter_directory", read=True)["quarters"] if q.get("capital"))
+    if capital["population"] + rows_wanted(r, capital["population"]) < r.goal:
+        shown = r.govern("population", f"{r.goal:,} members shown, simulated", "realm_configure",
+                         {"demo_population": r.goal})
+        if not shown.get("ok"):
+            sys.exit("population: the realm refuses its head count; it needs a test build of the realm, on a local, "
+                     "test or demo network (realms-gos#840)")
+    elif r.call("founder", "realm_numbers", read=True).get("members_simulated"):
+        r.govern("population", "no head count: every member is a row", "realm_configure", {"demo_population": 0})
     r.govern("population", f"voting window {GROWTH_WINDOW} s while the quarters grow", "governance_update",
              {"voting_window": GROWTH_WINDOW})
     try:
@@ -433,19 +446,22 @@ def grow(r: Realm) -> None:
         status = r.call("founder", "scale_status", read=True)
         capital = next(q for q in rows if q.get("capital"))
         quarters = sorted((q for q in rows if not q.get("capital")), key=lambda q: q["index"])
-        needed = r.quarters
-        others = needed * r.capacity
+        others = rows_wanted(r, capital["population"])
+        needed = math.ceil(others / r.capacity)
         total = sum(q["population"] for q in rows)
         for i, q in enumerate(quarters):
             target = min(r.capacity, others - i * r.capacity)
-            if q["status"] != "active" or q["id"] in started or target <= 0:
-                continue
+            if q["status"] != "active" or target <= 0 or started.get(q["id"], 0) >= target or q["population"] >= target:
+                continue  # a quarter started for fewer (a smaller --capacity before) is started again, for its new target
             out = r.govern("population", f"{q['name']}: simulator on, to {target:,}", "quarter_extension_call", {
                 "quarter": q["id"], "extension": "demo_simulator", "function": "toggle",
                 "args": {"enabled": True, "target": target, "seed": SEED, **SIMULATOR}})
             if out.get("ok"):
                 started[q["id"]] = target
                 r.save("simulating", started)
+                if q["id"] in stopped:  # stopped at its old target: it is stopped again at the new one
+                    stopped.discard(q["id"])
+                    r.save("simulated", sorted(stopped))
         for q in quarters:  # a full quarter's schedule would go on asking every few seconds, and spend cycles on it
             if q["id"] in started and q["id"] not in stopped and q["population"] >= started[q["id"]]:
                 out = r.govern("population", f"{q['name']}: full, simulator off", "quarter_extension_call", {
@@ -469,8 +485,9 @@ def grow(r: Realm) -> None:
             for key in voters():
                 r.call(key, "proposal_vote", {"proposal": p["id"], "choice": choice})
             print(f"  population: {p['id']} {p['title']}: the cast voted {choice}", flush=True)
-        line = (f"{total:,} members of {capital['population'] + others:,} rows ({r.goal:,} shown); "
-                f"{len(quarters)} of {needed} quarters"
+        line = (f"{total:,} members of {capital['population'] + others:,}"
+                + (f" ({r.goal:,} shown)" if capital["population"] + others < r.goal else "")
+                + f"; {len(quarters)} of {needed} quarters"
                 + (f"; building {status['pending']['member']}" if status.get("pending") else ""))
         if line != last:
             print(f"  population: {line}", flush=True)
