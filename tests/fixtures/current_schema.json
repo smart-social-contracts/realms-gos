@@ -5356,6 +5356,32 @@
   },
   "version": 1
  },
+ "VerifierRequest": {
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "issuer": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "made_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "quarter": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Vote": {
   "fields": {
    "cast_at": {
