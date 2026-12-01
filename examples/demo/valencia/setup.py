@@ -169,8 +169,12 @@ def candid_reply(raw: bytes) -> dict:
 class Local:
     """València on a local mundus: its founder is geister's key for the realm's seed."""
 
-    def __init__(self, mundus: str):
+    passport_environments = ["test"]  # a test registry: made-up passports, which only a test build accepts
+
+    def __init__(self, mundus: str, passport_registry: str = ""):
         from realms.cli.commands import mundus_local, mundus_realms
+
+        self.passport_registry = passport_registry
 
         m = mundus_local.open_mundus(mundus)
         record = mundus_realms.load(m, REALM)
@@ -192,8 +196,11 @@ class IC:
     """València on the IC: its founder is an ``icp`` identity, so each of its calls is ``icp canister call``."""
 
     url = "https://icp-api.io"
+    passport_environments = ["production"]
 
-    def __init__(self, backend: str, identity: str, principal: str, registry: str, frontend: str = ""):
+    def __init__(self, backend: str, identity: str, principal: str, registry: str, frontend: str = "",
+                 passport_registry: str = ""):
+        self.passport_registry = passport_registry
         # The principal is given, not read from the identity: check it with ``icp identity list`` at the sitting (a
         # delegation once came out rooted at another key than the one it was made for).
         self.backend, self.identity, self.founder, self.registry = backend, identity, principal, registry
@@ -289,21 +296,27 @@ def branding(r: Realm) -> None:
     r.govern("branding", "welcome message", "realm_configure", {"welcome_message": WELCOME})
 
 
-# Extensions a realm launched from an older mundus list may still have, which the demo must not offer:
-# passport_verification sends members to RariMe, whose app is gone (Rarimo, 28 Nov 2026). Episode 3's passport scenes
-# use ic-passport-proof instead, which no extension wraps yet.
-RETIRED = ("passport_verification",)
+PASSPORT_ISSUER = "ic-passport-proof"
+# The label the holder's app shows them ("Label: València"). A passport gives one identifier per realm and scope, so
+# it stays fixed for good: a new scope would give every passport a new identifier.
+PASSPORT_SCOPE = "València"
+PASSPORT_MAINNET = "p7rgz-myaaa-aaaac-qhraa-cai"  # ic-passport-proof's registry on the IC
 
 
-def retired(r: Realm) -> None:
-    """Uninstall the extensions in ``RETIRED`` that the realm still has; the mundus no longer lists them."""
-    out = r.call("founder", "extension_list", {"count": 500}, read=True)
-    installed = {e.get("id") for e in out.get("extensions", [])}
-    for name in RETIRED:
-        if name in installed:
-            r.govern("retired", f"{name} uninstalled", "extension_uninstall", {"extension": name})
-        else:
-            print(f"  retired: {name}: not installed", flush=True)
+def passport(r: Realm) -> None:
+    """València verifies passports itself (realms-gos api/verifiers.py, the user's decision of 1 Dec 2026): it trusts
+    ic-passport-proof's registry, makes each request as the requester and checks the answer, with no reviewer. Locally
+    the registry is a test one (``--passport-registry``: made-up passports, its ``test`` environment, which only a
+    test build accepts); on the IC it is the mainnet registry, which must first list València's backend as a requester
+    (the registry's add_requester, the user's call). The page is the passport_verification extension (2.0.0)."""
+    canister = r.where.passport_registry
+    if not canister:
+        print("  passport: no --passport-registry: skipped", flush=True)
+        return
+    verifier = {"issuer": PASSPORT_ISSUER, "protocol": "ic-passport-proof", "canister": canister, "kinds": ["passport"],
+                "scope": PASSPORT_SCOPE, "mask": 2, "min_age": 18, "environments": r.where.passport_environments}
+    r.govern("passport", f"trusts {PASSPORT_ISSUER} at {canister} ({', '.join(verifier['environments'])})",
+             "realm_configure_trust_policy", {"identity_verifiers": [verifier]})
 
 
 def scale(r: Realm) -> None:
@@ -1019,7 +1032,7 @@ def listing(r: Realm) -> None:
 
 # Population before the proposals: the voting screen lists the newest first, so the city's own topics come above the
 # realm's "Add Quarter" proposals.
-STEPS = {"scale": scale, "branding": branding, "retired": retired, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
+STEPS = {"scale": scale, "branding": branding, "passport": passport, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
          "population": population,
          "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
          "invites": invites, "listing": listing}
@@ -1041,9 +1054,12 @@ def main():
         p.add_argument("--goal", type=int, default=GOAL, help="members of the realm, in all its quarters")
         p.add_argument("--capacity", type=int, default=CAPACITY, help="members a quarter takes")
         p.add_argument("--voting-window", type=int, default=VOTING_WINDOW)
+        p.add_argument("--passport-registry", default="" if p is local else PASSPORT_MAINNET,
+                       help="ic-passport-proof's registry canister, which València trusts for passports")
         p.add_argument("steps", nargs="*", help=f"steps: {', '.join(STEPS)}; or one of {', '.join(LATER)} [name]")
     a = parser.parse_args()
-    where = Local(a.mundus) if a.target == "local" else IC(a.backend, a.founder, a.founder_principal, a.registry, a.frontend)
+    where = (Local(a.mundus, a.passport_registry) if a.target == "local"
+             else IC(a.backend, a.founder, a.founder_principal, a.registry, a.frontend, a.passport_registry))
     r = Realm(where, Kept(), a.goal, a.capacity, a.voting_window)
     if a.steps[:1] and a.steps[0] in LATER:
         LATER[a.steps[0]](r, *a.steps[1:2])

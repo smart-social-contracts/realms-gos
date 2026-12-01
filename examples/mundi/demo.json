@@ -72,6 +72,7 @@
         "land_registry",
         "zone_selector",
         "department_docs",
+        "passport_verification",
         "package_manager",
         "notifications",
         "demo_simulator"
