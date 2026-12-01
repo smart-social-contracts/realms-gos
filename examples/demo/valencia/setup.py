@@ -306,6 +306,30 @@ PASSPORT_SCOPE = "València"
 PASSPORT_MAINNET = "p7rgz-myaaa-aaaac-qhraa-cai"  # ic-passport-proof's registry on the IC
 
 
+def wanted_extensions() -> dict:
+    """València's extensions: the list ``examples/mundi/demo.json`` gives it (one list for both targets), each at the
+    version this checkout's extensions submodule has."""
+    mundus = json.loads((HERE.parents[1] / "mundi" / "demo.json").read_text())
+    names = next(realm["extensions"] for realm in mundus["realms"] if realm["name"] == REALM)
+    shelf = HERE.parents[2] / "extensions" / "extensions"
+    return {name: json.loads((shelf / name / "manifest.json").read_text())["version"] for name in names}
+
+
+def extensions(r: Realm) -> None:
+    """Every extension València needs, passport_verification among them (the passport scenes' page), installed at the
+    version the submodule pins, or upgraded to it. Locally ``realms mundus up demo`` installs them already and this
+    checks; on the IC the portal installs only what its form asked for, so this installs the rest. The demo's file
+    registry must have each version (published with the release): the realm refuses one it cannot fetch."""
+    have = {e["id"]: e["version"] for e in
+            r.call("founder", "extension_list", {"count": 500}, read=True).get("extensions", [])}
+    for name, version in wanted_extensions().items():
+        if have.get(name) == version:
+            print(f"  extensions: {name} {version}: ok", flush=True)
+            continue
+        r.govern("extensions", f"{name} {version}" + (f" (was {have[name]})" if name in have else ""),
+                 "extension_install", {"extension": name, "version": version})
+
+
 def passport(r: Realm) -> None:
     """València verifies passports itself (realms-gos api/verifiers.py, the user's decision of 1 Dec 2026): it trusts
     ic-passport-proof's registry, makes each request as the requester and checks the answer, with no reviewer. Locally
@@ -1041,7 +1065,7 @@ def listing(r: Realm) -> None:
 
 # Population before the proposals: the voting screen lists the newest first, so the city's own topics come above the
 # realm's "Add Quarter" proposals.
-STEPS = {"scale": scale, "branding": branding, "passport": passport, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
+STEPS = {"scale": scale, "branding": branding, "extensions": extensions, "passport": passport, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
          "population": population,
          "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
          "invites": invites, "listing": listing}
