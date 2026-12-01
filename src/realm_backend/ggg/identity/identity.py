@@ -14,3 +14,6 @@ class Identity(Row):
     status = String(default="pending")  # pending | verified | rejected
     verified_at = Integer(default=0)
     expires_at = Integer(default=0)
+    # The identifier a verifier the realm trusts gives for the person here (a passport's nullifier, hex): one person's
+    # among that issuer's verified identities (core.verifiers). Empty for a proof a person reviewed.
+    subject = String(default="")

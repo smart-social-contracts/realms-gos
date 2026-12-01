@@ -41,6 +41,7 @@ class Realm(Row):
     trusted_principals = Json([])
     require_marketplace_approval = Boolean(default=True)
     trusted_approvers = Json([])
+    identity_verifiers = Json([])  # the verifiers whose answer verifies an identity without a review (core.verifiers)
     open_registration = Boolean(default=False)
     ai_assistant_enabled = Boolean(default=True)
     logo_url = String(default="")
