@@ -877,12 +877,19 @@ def justice(r: Realm) -> None:
             judges[key] = log("justice", f"{CAST[key]} sits at the {COURTS[court][0]}", r.call(
                 "founder", "judge_appoint", {"user": r.principal(key), "court": ids[court]})).get("judge")
             r.save("judges", judges)
-    filed = {d["title"]: d for d in r.call("founder", "dispute_list_all", {"count": 200}, read=True).get("disputes", [])}
+    # The founder may list every dispute (dispute_list_all) but read only its own (dispute_get: "D-1 is not your
+    # dispute"), so a dispute is found in the list, after it is filed too (1 Dec 2026: the read came back empty, and
+    # every case was skipped).
+    def disputes() -> dict:
+        return {d["title"]: d for d in r.call("founder", "dispute_list_all", {"count": 200}, read=True).get("disputes", [])}
+
+    filed = disputes()
     for claimant, respondent, title, decision, appealed in CASES:
         claimant, respondent = f"resident-{claimant}", f"resident-{respondent}"
-        dispute = filed.get(title) or r.call("founder", "dispute_get", {"dispute": log("justice", title, r.call(
-            claimant, "dispute_file", {"title": title, "respondent": r.principal(respondent)})).get("dispute")},
-            read=True).get("dispute", {})
+        if title not in filed:
+            log("justice", title, r.call(claimant, "dispute_file", {"title": title, "respondent": r.principal(respondent)}))
+            filed = disputes()
+        dispute = filed.get(title, {})
         if dispute.get("status") != "filed":
             continue  # accepted (or rejected) by an earlier run: its case went on from there
         case = log("justice", "accepted", r.call("judge-1", "dispute_accept", {
