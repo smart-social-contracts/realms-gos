@@ -57,9 +57,10 @@ def realm_numbers(c, args):
     """The realm's counts, for anyone: its ``members`` (the active ones, in all its quarters), its ``proposals``,
     ``proposals_open`` (in their vote) and ``votes``; ``active``, the members who acted in the last ACTIVE_DAYS days, and
     ``active_since``, how far back that count reaches (the audit log keeps the latest EVENTS_KEPT events, and a query
-    runs a bounded number of instructions, so a busy realm's reaches less far); its ``departments`` (``name``, ``description``); the ``zones`` it defined, as a registry
-    shows them; its ``tenders_open`` (calls open for bids) and its court ``cases``. The active count comes last: it reads
-    as far back as the instructions the rest left allow (``acted_lately``)."""
+    runs a bounded number of instructions, so a busy realm's reaches less far); its ``departments`` (``name``,
+    ``description``); the ``zones`` it defined, as a registry shows them; its ``tenders_open`` (calls open for bids) and
+    its court ``cases``. The active count comes last: it reads as far back as the instructions the rest left allow
+    (``acted_lately``)."""
     out = {"members": members(), "proposals": Proposal.count(), "votes": Vote.count(),
            "proposals_open": Proposal.count_by("status", "voting"),
            "departments": [{"name": d.id, "description": d.description} for d in every(Department)],
