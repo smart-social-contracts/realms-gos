@@ -3,6 +3,9 @@
 ``realm_numbers`` is the realm's own count of its members, proposals and votes, how many members acted lately, its
 departments, its zones, and its open tenders and court cases. It is public, and the public dashboard shows it: nothing
 in it is personal (a count, a department's name, a zone the realm defined).
+A demo realm of a test build may show a head count of its own instead of the members it counts, for a city
+whose people are no rows (``Realm.demo_population``, core.build_variant.population); ``realm_numbers`` then says so
+(``members_simulated``) and gives the count too (``members_counted``). The registry's listing takes the head count.
 
 A realm registry lets only the realm change the figures of its own listing (gos-as-a-service ``publish_listing``), so a realm
 that never publishes leaves the portal showing it as it was made: no members and no logo (realms-gos#736). The realm
@@ -26,7 +29,7 @@ publishes, and what that costs is bounded:
 import json
 
 from api import assets, quarters
-from core import chain, sandbox
+from core import build_variant, chain, sandbox
 from core.db import Fail, page
 from core.op import EVENTS_KEPT, op
 from ggg import Case, Department, Event, Member, Proposal, Realm, Registry, Tender, Vote
@@ -47,9 +50,14 @@ KEY = "listing"
 _timer = {"armed": False}
 
 
-def members():
+def counted():
     """The active members of the realm and of its quarters, as ``quarter_directory`` shows them."""
     return sum(int(row["population"]) for row in quarters.directory())
+
+
+def members():
+    """The members the realm shows: the ones it counts, or a demo realm's head count (core.build_variant.population)."""
+    return build_variant.population(Realm["1"], counted())
 
 
 @op(None, read=True, public=True)
@@ -59,13 +67,18 @@ def realm_numbers(c, args):
     ``active_since``, how far back that count reaches (the audit log keeps the latest EVENTS_KEPT events, and a query
     runs a bounded number of instructions, so a busy realm's reaches less far); its ``departments`` (``name``,
     ``description``); the ``zones`` it defined, as a registry shows them; its ``tenders_open`` (calls open for bids) and
-    its court ``cases``. The active count comes last: it reads as far back as the instructions the rest left allow
-    (``acted_lately``)."""
-    out = {"members": members(), "proposals": Proposal.count(), "votes": Vote.count(),
+    its court ``cases``. A demo realm that shows a head count of its own (``demo_population``) gives it as ``members``,
+    with ``members_simulated`` true and the members it counts as ``members_counted``. The active count comes last: it
+    reads as far back as the instructions the rest left allow (``acted_lately``)."""
+    real = counted()
+    shown = build_variant.population(Realm["1"], real)
+    out = {"members": shown, "proposals": Proposal.count(), "votes": Vote.count(),
            "proposals_open": Proposal.count_by("status", "voting"),
            "departments": [{"name": d.id, "description": d.description} for d in every(Department)],
            "zones": zones(), "tenders_open": sum(1 for t in every(Tender) if t.status == "open"),
            "cases": Case.count()}
+    if shown != real:
+        out.update(members_counted=real, members_simulated=True)
     out["active"], out["active_since"] = acted_lately()
     return out
 
