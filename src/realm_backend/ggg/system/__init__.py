@@ -1,6 +1,6 @@
 """Users and profiles, invites, departments and positions, extensions, notifications, outside bodies and what is sent to them, the event log and encrypted documents."""
 
-from .user import User
+from .user import User, UserPicture
 from .user_profile import UserProfile
 from .permission import Permission
 from .invite import Invite

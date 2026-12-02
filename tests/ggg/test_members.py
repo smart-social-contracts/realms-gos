@@ -6,12 +6,14 @@ import pytest
 
 from api import members
 from core import auth
+from core import picture
 import fake_chain
 import world
 from core.db import each
 from ggg import (Appointment, Attribute, Delegation, Department, Event, Human, Identity, Invite, Member, Position,
                  Proposal, Realm, User, UserProfile, Zone)
 from kit import call, denied, later, ok
+from test_user_pictures import data_url
 
 DAY = 86400
 
@@ -44,9 +46,9 @@ def test_story_agora_registry():
     ok("user_edit", "dana", user="newbie", nickname="Newbie Clerk")
     assert ok("user_list", "dana")["users"]
     ok("delegation_grant", "alice", delegate="claude-conn", operations=["self.update_public_profile"], expires_in=DAY)
-    ok("profile_update", "claude-conn", avatar="https://agora/alice.png", on_behalf_of="alice")
+    ok("profile_update", "claude-conn", avatar=data_url("face.jpg"), on_behalf_of="alice")
     ok("private_data_update", "alice", private_data="vetkeys:ciphertext")
-    assert User["alice"].avatar == "https://agora/alice.png"
+    assert User["alice"].avatar == picture.reference(data_url("face.jpg"))
     i = ok("identity_submit", "alice", kind="passport", issuer="zkpassport", ref="vault:alice-passport")["identity"]
     ok("identity_review", "dana", identity=i, status="verified")
     assert Identity[i].status == "verified" and Identity[i].verified_at

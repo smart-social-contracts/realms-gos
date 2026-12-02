@@ -25,6 +25,7 @@ INBOX_GROUPS = {"Department": "office", "Organization": "orgs"}
 # the operations Realms GOS adds to GGG's: the tasks, the shell, extensions and the host's and the operator's own.
 OWN = {
     "realm_numbers": ("none", None, None, None),
+    "user_picture": ("direct", "office", None, None),  # a member's picture, which their card names: as user_get is
     "host_registry": ("none", None, None, None),
     "budget_view": ("direct", "see", None, None),
     "contract_list": ("direct", "see", None, None),
