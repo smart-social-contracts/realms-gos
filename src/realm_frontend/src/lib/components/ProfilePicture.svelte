@@ -18,6 +18,7 @@
 	let preview = $state('');
 	let saving = $state(false);
 	let error = $state('');
+	let saved = $state(''); // 'saved' or 'removed' once the realm has confirmed it, for a headless browser to wait on
 	let fileInput: HTMLInputElement | undefined = $state();
 	let loads = 0;
 
@@ -41,6 +42,7 @@
 		input.value = ''; // so that choosing the same file again is noticed
 		if (!file) return;
 		error = '';
+		saved = '';
 		try {
 			preview = await pictureFromFile(file);
 		} catch (e) {
@@ -59,6 +61,7 @@
 			shown = picture || fallbackAvatar(user);
 			hasPicture = Boolean(picture);
 			preview = '';
+			saved = picture ? 'saved' : 'removed';
 			window.dispatchEvent(new CustomEvent('profilePictureUpdated', { detail: { profilePictureUrl: picture } }));
 		} catch (e) {
 			console.error('Could not save the picture:', e);
@@ -87,9 +90,12 @@
 	{@render children?.()}
 </div>
 
-<div class="mt-3 flex flex-wrap items-center gap-2">
+<div
+	class="mt-3 flex flex-wrap items-center gap-2"
+	data-avatar-state={saving ? 'saving' : preview ? 'preview' : saved}
+>
 	{#if preview}
-		<button type="button" class={primary} onclick={() => save(preview)} disabled={saving}>
+		<button type="button" class={primary} onclick={() => save(preview)} disabled={saving} data-avatar-save>
 			{saving ? $_('settings.picture_saving') : $_('settings.picture_save')}
 		</button>
 		<button type="button" class={secondary} onclick={() => (preview = '')} disabled={saving}>
@@ -101,12 +107,12 @@
 			{$_('settings.picture_change')}
 		</button>
 		{#if hasPicture}
-			<button type="button" class={secondary} onclick={() => save('')} disabled={saving}>
+			<button type="button" class={secondary} onclick={() => save('')} disabled={saving} data-avatar-remove>
 				{saving ? $_('settings.picture_saving') : $_('settings.picture_remove')}
 			</button>
 		{/if}
 	{/if}
-	<input bind:this={fileInput} type="file" accept="image/*" class="hidden" onchange={choose} />
+	<input bind:this={fileInput} type="file" accept="image/*" class="hidden" onchange={choose} data-avatar-file />
 </div>
 {#if error}
 	<p class="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>
