@@ -36,6 +36,9 @@ from ggg import Case, Department, Event, Member, Proposal, Realm, Registry, Tend
 
 DAY = 86400
 ACTIVE_DAYS = 30  # "how active" the members are: those who acted in this many days
+# The instructions a message may have run before the active count stops reading the audit log: a billion short of the 5
+# billion a query may run, for the reply. realm_numbers counts the active members last, so the rest of the read is in it.
+ACTIVE_UNTIL = 4_000_000_000
 FIRST = 120  # seconds from the start of the canister to its first look; its id adds up to SPREAD, so that realms do not call together
 SPREAD = 600
 NAME_MAX, LOGO_MAX, ZONE_NAME_MAX = 128, 512, 80  # the longest a registry takes
@@ -61,21 +64,22 @@ def members():
 def realm_numbers(c, args):
     """The realm's counts, for anyone: its ``members`` (the active ones, in all its quarters), its ``proposals``,
     ``proposals_open`` (in their vote) and ``votes``; ``active``, the members who acted in the last ACTIVE_DAYS days, and
-    ``active_since``, how far back that count reaches (the audit log keeps the latest EVENTS_KEPT events, so a busy
-    realm's reaches less far); its ``departments`` (``name``, ``description``); the ``zones`` it defined, as a registry
-    shows them; its ``tenders_open`` (calls open for bids) and its court ``cases``. A demo realm that shows a head count
-    of its own (``demo_population``) gives it as ``members``, with ``members_simulated`` true and the members it counts as
-    ``members_counted``."""
-    active, since = acted_lately()
+    ``active_since``, how far back that count reaches (the audit log keeps the latest EVENTS_KEPT events, and a query
+    runs a bounded number of instructions, so a busy realm's reaches less far); its ``departments`` (``name``,
+    ``description``); the ``zones`` it defined, as a registry shows them; its ``tenders_open`` (calls open for bids) and
+    its court ``cases``. A demo realm that shows a head count of its own (``demo_population``) gives it as ``members``,
+    with ``members_simulated`` true and the members it counts as ``members_counted``. The active count comes last: it
+    reads as far back as the instructions the rest left allow (``acted_lately``)."""
     real = counted()
     shown = build_variant.population(Realm["1"], real)
     out = {"members": shown, "proposals": Proposal.count(), "votes": Vote.count(),
-            "proposals_open": Proposal.count_by("status", "voting"), "active": active, "active_since": since,
-            "departments": [{"name": d.id, "description": d.description} for d in every(Department)],
-            "zones": zones(), "tenders_open": sum(1 for t in every(Tender) if t.status == "open"),
-            "cases": Case.count()}
+           "proposals_open": Proposal.count_by("status", "voting"),
+           "departments": [{"name": d.id, "description": d.description} for d in every(Department)],
+           "zones": zones(), "tenders_open": sum(1 for t in every(Tender) if t.status == "open"),
+           "cases": Case.count()}
     if shown != real:
         out.update(members_counted=real, members_simulated=True)
+    out["active"], out["active_since"] = acted_lately()
     return out
 
 
@@ -88,23 +92,45 @@ def every(cls):
 
 
 def acted_lately():
-    """How many members acted in the last ACTIVE_DAYS days, and since when the audit log tells: the cut-off, or the time
-    of its oldest event when it does not reach that far. A member acted when an operation ran for them (``user``)."""
+    """How many members acted in the last ACTIVE_DAYS days, and since when the count tells: the cut-off, or the time of
+    the oldest event it read when it does not reach that far. A member acted when an operation ran for them (``user``).
+
+    It reads the audit log from the newest event back, and stops at the cut-off, at the end of the log (it keeps
+    EVENTS_KEPT events), or once the message has run ACTIVE_UNTIL instructions: a busy realm's count then reaches less
+    far back, and says so, where the read used to fail. What it reads is bounded per event too: the stored row, not an
+    Event built from it, and each user's membership once (``is_member``). Measured on the local capital of 85 quarters,
+    2 Dec 2026: an Event built from its row costs about 2.1 million instructions, the row alone 0.33 million, and
+    ``Member[user]`` 0.8 million; the 2,000 events read as Events, with a check per event, took 4.7 billion and the
+    whole read ran out of a query's 5 billion."""
     cutoff = chain.now() - ACTIVE_DAYS * DAY
+    db, kind = Event.db(), Event.get_full_type_name()
     newest = Event.max_id()
-    who, since = set(), cutoff
+    seen, active, since = set(), 0, None
     for i in range(newest, max(newest - EVENTS_KEPT, 0), -1):
-        e = Event[str(i)]
-        if e is None:
+        if chain.instructions() > ACTIVE_UNTIL:
+            return active, chain.now() if since is None else since
+        row = db.load(kind, str(i))
+        if row is None:
             continue
-        if e.at < cutoff:
-            break
-        since = e.at
-        if e.user and Member[e.user]:
-            who.add(e.user)
-    else:
-        return len(who), max(since, cutoff)
-    return len(who), cutoff
+        at = int(row.get("at") or 0)
+        if at < cutoff:
+            return active, cutoff
+        since = at
+        user = row.get("user") or ""
+        if user and user not in seen:
+            seen.add(user)
+            active += is_member(user)
+    return active, cutoff if since is None else max(since, cutoff)
+
+
+def is_member(principal):
+    """Whether ``Member[principal]`` finds a member, from the stored keys alone: a row whose id is ``principal``, or one
+    the alias of its ``id`` names. No Member is built."""
+    db, kind = Member.db(), Member.get_full_type_name()
+    if db.load(kind, principal) is not None:
+        return True
+    row_id = db.load(Member._alias_key(), principal)
+    return bool(row_id) and db.load(kind, row_id) is not None
 
 
 def figures():
