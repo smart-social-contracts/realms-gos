@@ -3,7 +3,7 @@
 from .member import Member
 from .attribute import Attribute
 from .human import Human
-from .identity import Identity
+from .identity import Identity, VerifierRequest
 from .organization import Organization
 from .delegation import Delegation, DelegationRequest
 from .pending_action import PendingAction

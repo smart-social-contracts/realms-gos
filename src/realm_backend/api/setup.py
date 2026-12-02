@@ -43,7 +43,7 @@ FIELDS = {
                "shared_tokens_json"),
     "infrastructure": ("frontend_canister_id", "file_registry_canister_id", "marketplace_canister_id",
                        "installer_canister_id", "baton_canister_id", "conductor_canister_id", "casals_stand"),
-    "trust_policy": ("require_marketplace_approval", "trusted_approvers", "trusted_principals"),
+    "trust_policy": ("require_marketplace_approval", "trusted_approvers", "trusted_principals", "identity_verifiers"),
 }
 # The switches a test or demo realm sets through ``test_flags``. The shell reads each as ``test_mode_<name>``, while the CLI,
 # the deployment descriptors and the installer name it without the prefix: a realm kept the name it was given, and the
@@ -242,6 +242,10 @@ def valid_values(values):
     for name in TEXTS:
         if len(values.get(name) or "") > TEXT_MAX:
             raise Fail(f"{name} is above {TEXT_MAX:,} characters")
+    if "identity_verifiers" in values:
+        from core import verifiers
+
+        verifiers.validate(values["identity_verifiers"])
 
 
 def shell_flags(flags):
@@ -507,7 +511,8 @@ def realm_configure_infrastructure(c, args):
 
 @op("realm.configure.trust_policy", governed=launched)
 def realm_configure_trust_policy(c, args):
-    """Which code the realm accepts: ``require_marketplace_approval``, ``trusted_approvers``, ``trusted_principals``."""
+    """Which code the realm accepts: ``require_marketplace_approval``, ``trusted_approvers``, ``trusted_principals``;
+    and whose answer verifies an identity without a review: ``identity_verifiers`` (core.verifiers)."""
     return configure(FIELDS["trust_policy"], args)
 
 

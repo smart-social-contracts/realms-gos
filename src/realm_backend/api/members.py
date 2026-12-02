@@ -12,6 +12,7 @@ from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_b
 from ggg import (Appointment, Attribute, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
                  UserPicture, UserProfile)
 from api import codex
+from core import verifiers
 from core.op import op
 from core.pending import moment, quoted, you_sign
 from api.proposals import day_of, root
@@ -248,12 +249,15 @@ def user_picture(c, args):
 @op("self.data_view", read=True)
 def me(c, args):
     """Your card, permissions and the first page of your delegations each way (``next`` in it continues them with
-    delegation_list), plus your private data when you call it yourself (not as a delegate)."""
+    delegation_list), plus, when you call it yourself (not as a delegate), your private data and your identity
+    proofs: ``identities``, each its ``id``, ``kind``, ``issuer`` and ``status`` (not where the proof is kept)."""
     user = User[c.user]
     out = {"user": card(user) if user else {"id": c.user}, "permissions": sorted(auth.permissions(c.user)),
            "delegations": delegation.mine(c.user)}
     if user and not c.delegated:
         out["private_data"] = user.private_data
+        human = next(each(Human, "user", c.user), None)
+        out["identities"] = [view(i, "id", "kind", "issuer", "status") for i in (human.identities if human else [])]
     return out
 
 
@@ -361,11 +365,31 @@ def person(user):
 def identity_submit(c, args):
     """Submit a proof of who you are for review: ``kind`` (e.g. passport, email, registry), optional ``category`` (a
     subdivision of the kind), ``issuer``, ``expires_at`` and ``ref`` (where the proof is kept). Returns ``identity``,
-    pending until reviewed."""
+    pending until reviewed. An ``issuer`` the realm trusts for the ``kind`` (its ``identity_verifiers``) is asked by
+    the realm itself and needs no review: an empty ``ref`` makes the request, whose link comes back as ``ref``, and
+    the same ``ref`` again reads the answer (core.verifiers)."""
+    verifier = verifiers.trusted(args.get("issuer", ""), args["kind"])
+    if verifier:
+        return verifiers.submit(c, args, verifier, person)  # a generator: the realm calls the verifier
     i = Identity(id=next_id(Identity, "ID"), human=person(c.user), kind=args["kind"],
                  category=args.get("category", ""), issuer=args.get("issuer", ""), ref=args.get("ref", ""),
                  expires_at=int(args.get("expires_at") or 0))
     return {"identity": i.id}
+
+
+@op("quarter.sync")
+def quarter_identity_request(c, args):
+    """On a capital, from one of its quarters: make a request at the verifier the realm trusts for ``issuer`` and
+    ``kind``, the capital being the realm's one requester, for a member of that quarter (core.verifiers). Returns the
+    verifier's ``reply``, which the quarter reads."""
+    return verifiers.request_for(c, args)
+
+
+@op("quarter.sync")
+def quarter_identity_answer(c, args):
+    """On a capital, from one of its quarters: the verifier's ``info`` and ``result`` about ``request``, which the
+    capital made for that quarter alone (core.verifiers). The quarter checks them."""
+    return verifiers.answer_for(c, args)
 
 
 def identity_owner(args):
