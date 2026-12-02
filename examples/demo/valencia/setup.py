@@ -7,6 +7,7 @@
     $PY examples/demo/valencia/setup.py TARGET... member [name]   # after the citizen has joined, in the browser
     $PY examples/demo/valencia/setup.py TARGET... pay [name]      # she pays her waste fee from her wallet
     $PY examples/demo/valencia/setup.py TARGET... daily           # a little of the city's life, once a day
+    $PY examples/demo/valencia/setup.py local swarm [days]        # AI-simulated residents (geister), for its dashboard
 
 The realm must exist and have launched with its layered codex: locally ``realms mundus up demo`` makes it
 (examples/mundi/demo.json); on the IC, the demo portal mints it and its founder launches it. Without steps, every step
@@ -1120,13 +1121,48 @@ def listing(r: Realm) -> None:
           f"{numbers.get('votes', 0)} votes", flush=True)
 
 
+# AI-simulated residents (geister's swarm) as members of València, so that the film can show them at work (the user,
+# 2 Dec 2026: "#42, #43 should be screenshots of geister dashboard ... with agents as users of Valencia realm"). Only the
+# calm personas: they vote, declare, pay and now and then propose, but file no disputes and appeal nothing, so the
+# courts, tenders and lists the camera films stay as the setup made them.
+SWARM_POPULATION = {"compliant": 18, "apathetic": 12}
+SWARM_DAY = 60  # seconds of the wall clock a simulated day lasts
+
+
+def swarm(r: Realm, days: str = "3") -> None:
+    """Run the swarm in València for ``days`` simulated days (``SWARM_DAY`` seconds each), then stop it; its agents stay
+    members. Its config and state are kept beside the key file (``valencia-swarm-<place>``), so a second run goes on
+    where the first stopped, and ``geister swarm dashboard --config <dir>/swarm.yaml --dir <dir>/.swarm`` shows it.
+    The swarm's administration (its invites) is the key of (``SEED``, "founder"), València's founder on a local mundus
+    only: on the IC the founder is a YubiKey, so this step is local until an administrator key is given to it."""
+    import yaml
+
+    if not isinstance(r.where, Local):
+        sys.exit("swarm: the IC needs an administrator key for geister (admin_pem); not yet")
+    home = KEPT / f"valencia-swarm-{r.where.place}"
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    config = home / "swarm.yaml"
+    config.write_text(yaml.safe_dump({"url": r.where.url, "day_seconds": SWARM_DAY, "realms": [
+        {"name": REALM, "canister": r.backend, "seed": SEED, "population": SWARM_POPULATION}]}, sort_keys=False))
+    geister = [str(Path(sys.executable).parent / "geister"), "swarm"]
+    where = ["--config", str(config), "--dir", str(home / ".swarm")]
+    print(f"  swarm: {sum(SWARM_POPULATION.values())} agents for {days} days of {SWARM_DAY} s", flush=True)
+    subprocess.run(geister + ["start"] + where, check=True)
+    try:
+        time.sleep(int(days) * SWARM_DAY)
+    finally:
+        subprocess.run(geister + ["stop"] + where, check=False)
+    print(subprocess.run(geister + ["status"] + where, capture_output=True, text=True).stdout, flush=True)
+    print(f"  swarm: the dashboard: {' '.join(geister)} dashboard {' '.join(where)}", flush=True)
+
+
 # Population before the proposals: the voting screen lists the newest first, so the city's own topics come above the
 # realm's "Add Quarter" proposals.
 STEPS = {"scale": scale, "branding": branding, "extensions": extensions, "passport": passport, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
          "population": population,
          "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
          "invites": invites, "listing": listing}
-LATER = {"member": member, "pay": pay, "daily": daily}  # not part of the setup: run on their own
+LATER = {"member": member, "pay": pay, "daily": daily, "swarm": swarm}  # not part of the setup: run on their own
 
 
 def main():
