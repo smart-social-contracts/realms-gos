@@ -7,7 +7,7 @@ import pytest
 import fake_chain
 import world
 from api import assets, listing, quarters, setup
-from ggg import Member, Quarter, Realm, Registry
+from ggg import Case, Department, Member, Quarter, Realm, Registry
 from core import op
 from kit import call, denied, later, ok
 
@@ -72,8 +72,37 @@ def test_the_realm_counts_its_members_its_proposals_and_its_votes_and_anyone_may
     for voter, choice in (("alice", "yes"), ("bob", "no"), ("dana", "yes")):
         ok("proposal_vote", voter, proposal=first, choice=choice)
     out = call("realm_numbers", fake_chain.ANONYMOUS)
-    assert out == {"ok": True, "members": quarters.population(), "proposals": 2, "votes": 3}
+    assert {k: out[k] for k in ("ok", "members", "proposals", "votes", "proposals_open")} == {
+        "ok": True, "members": quarters.population(), "proposals": 2, "votes": 3, "proposals_open": 2}
     assert out["members"] > 0
+
+
+def test_anyone_sees_who_acted_lately_the_departments_the_zones_and_the_open_calls():
+    """The public dashboard's "how active", departments and key figures (#47 of Episode 3) had nothing to read: a
+    visitor may not list members, departments or zones. These are counts and names, nothing personal."""
+    world.build()
+    ok("proposal_create", "alice", title="Bike lane")
+    later(listing.ACTIVE_DAYS * listing.DAY + 1)  # alice acted before the window
+    market = ok("proposal_create", "bob", title="Market day")["proposal"]
+    ok("proposal_vote", "dana", proposal=market, choice="yes")
+    ok("zone_define", "ctl", zone="8839540a87fffff", name="Russafa", kind="district")
+    out = call("realm_numbers", fake_chain.ANONYMOUS)
+    assert out["active"] == 2  # bob and dana: alice's act is older, and ctl is no member
+    assert out["active_since"] == fake_chain.now() - listing.ACTIVE_DAYS * listing.DAY
+    assert {d["name"] for d in out["departments"]} == {d.id for d in listing.every(Department)} != set()
+    assert out["zones"] == [{"h3_index": "8839540a87fffff", "name": "Russafa"}]
+    assert (out["tenders_open"], out["cases"]) == (0, Case.count())
+
+
+def test_the_activity_count_says_how_far_back_the_audit_log_reaches():
+    """The log keeps the latest EVENTS_KEPT events: a realm whose log starts after the cut-off says so."""
+    world.build()
+    later(listing.ACTIVE_DAYS * listing.DAY + 1)
+    started = fake_chain.now()
+    ok("proposal_create", "bob", title="Market day")
+    out = call("realm_numbers", fake_chain.ANONYMOUS)
+    assert out["active"] == 1
+    assert out["active_since"] >= started - 1 or out["active_since"] == started - listing.ACTIVE_DAYS * listing.DAY
 
 
 def test_the_members_of_a_federation_are_those_of_every_quarter():
