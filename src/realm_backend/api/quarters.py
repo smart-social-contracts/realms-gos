@@ -58,9 +58,12 @@ _synced = {"since_start": False, "at": 0}
 # true, and a change of the capacity or of auto-scaling (``quarter_configure``) sets it again.
 _scale = {"check": True}
 # The settings a capital keeps in sync for its quarters (the last section of this module), sent in messages of
-# SETTINGS_TOPIC, which only the capital sends.
+# SETTINGS_TOPIC, which only the capital sends. ``network`` and ``can_test_mode`` are the capital's install facts, which
+# no vote changes: a quarter runs on its capital's network and as its capital was installed (one that Casals builds is
+# installed with neither), and they choose the threshold key it signs with (core.ic_keys) and whether a test build takes
+# test settings and test proofs from it (build_variant.test_flags_allowed).
 SYNCED = ("name", "manifesto", "terms", "logo_url", "background_image_url", "primary_color", "accounting_currency",
-          "accounting_currency_decimals", "languages", "status", "identity_verifiers")
+          "accounting_currency_decimals", "languages", "status", "identity_verifiers", "network", "can_test_mode")
 SYNCED_IMAGES = ("logo_url", "background_image_url")
 SETTINGS_TOPIC = "realm.settings"
 # The operations that set a synced field, as the action of a federal vote: only the capital replays such an action.

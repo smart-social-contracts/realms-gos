@@ -2,10 +2,13 @@
 registry, played by a scripted peer. Its replies are written as candid_decode writes them without the types: every
 field and case by its number."""
 
+import importlib.util
+from pathlib import Path
+
 import fake_chain
 import pytest
 import world
-from core import verifiers
+from core import ic_keys, verifiers
 from core import candid
 from fake_chain import peer
 from ggg import Identity, Realm, VerifierRequest
@@ -164,14 +167,15 @@ def says_twice():
 
 # ---- A realm with quarters: the capital is the realm's one requester, and the quarters keep the identities
 
-def federation():
-    """A capital that trusts the verifier, and two quarters that took its verifiers at their first sync."""
+def federation(network="", verifier=VERIFIER):
+    """A capital installed on ``network`` that trusts ``verifier``, and two quarters, installed with no network as
+    Casals builds them, that took its settings at their first sync."""
     capital_site = Site("capital")
     quarters_ = Site("north", capital_site), Site("south", capital_site)
     for q in quarters_:
         capital_site.register(q)
     with capital_site.here():
-        Realm["1"].identity_verifiers = [VERIFIER]
+        Realm["1"].identity_verifiers, Realm["1"].network = [verifier], network
     for q in quarters_:
         assert q.catch_up() == ""
     return (capital_site, *quarters_)
@@ -221,3 +225,35 @@ def test_a_quarter_keeps_the_capital_s_verifiers_and_cannot_change_them_itself()
         refused = call("realm_configure_trust_policy", "ctl", identity_verifiers=[])
         assert "kept in sync from the capital" in refused.get("error", "")
         assert Realm["1"].identity_verifiers == [VERIFIER]
+
+
+def variant_test():
+    """The realm as built by ``pack_realm_backend.py --variant test``; the checked-in variant is production."""
+    source = Path(__file__).parents[2] / "scripts" / "build_variants" / "test.py"
+    spec = importlib.util.spec_from_file_location("test_build_variant", source)
+    variant = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(variant)
+    return variant
+
+
+def test_a_quarter_runs_on_its_capital_s_network_where_a_test_build_takes_test_proofs(monkeypatch):
+    """The local València: quarters Casals built, installed with no network, refused a test registry's answer that the
+    capital, on ``local``, takes. A quarter runs on its capital's network, so it takes it too."""
+    monkeypatch.setattr(verifiers, "build_variant", variant_test())
+    capital_site, north, _ = federation("local", {**VERIFIER, "environments": ["production", "test"]})
+    registry(**{"7": result(7, environment="test")})
+    with north.here():
+        assert (Realm["1"].network, Realm["1"].can_test_mode, ic_keys.key_name()) == ("local", False, "dfx_test_key")
+        _, ref = start("alice")
+        assert ok("identity_submit", "alice", kind="passport", issuer="ic-passport-proof", ref=ref)["status"] == "verified"
+
+
+def test_a_quarter_of_a_production_capital_refuses_test_proofs_even_on_a_test_build(monkeypatch):
+    monkeypatch.setattr(verifiers, "build_variant", variant_test())
+    capital_site, north, _ = federation("ic", {**VERIFIER, "environments": ["production", "test"]})
+    registry(**{"7": result(7, environment="test")})
+    with north.here():
+        assert (Realm["1"].network, ic_keys.key_name()) == ("ic", "key_1")
+        _, ref = start("alice")
+        assert "'test' environment" in call("identity_submit", "alice", kind="passport", issuer="ic-passport-proof",
+                                            ref=ref)["error"]
