@@ -12,5 +12,6 @@ from ggg.identity import (Attribute, Delegation, DelegationRequest, Human, Ident
 from ggg.justice import Appeal, Case, Court, Dispute, Judge, Penalty, Verdict
 from ggg.land import Land, Zone
 from ggg.system import (Appointment, Authority, Department, Dispatch, Document, Event, Extension, External, Invite,
-                        KeyEnvelope, Notification, Permission, Position, User, UserProfile)
+                        KeyEnvelope, Notification, Permission, Position, User, UserPicture,
+                        UserProfile)
 from ic_basilisk_toolkit.entities import Call, Task, TaskExecution, TaskSchedule, TaskStep  # noqa: F401

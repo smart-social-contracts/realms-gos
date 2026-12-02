@@ -257,6 +257,11 @@ TOPICS = {"user.arrive": quarters.on_arrive, "quarter.secede": quarters.on_seced
 OWN = propagation.OWN + (quarters.LOCAL_SETTINGS, quarters.SETTINGS_TOPIC)
 
 
+def recorded(topic, body):
+    """``body`` as the record of its message keeps it: a member's move keeps their picture by its reference only."""
+    return quarters.arrival_record(body) if topic == "user.arrive" else body
+
+
 @op("quarter.sync")
 def federation_message(c, args):
     """From a registered quarter: handle ``topic`` with ``body``, and record the checksum of the codex the sender ran,
@@ -271,13 +276,14 @@ def federation_message(c, args):
         replies = {}
         for cid in targets:
             replies[cid] = yield from quarters.ask(cid, "federation_message", {"topic": topic, "body": body})
-        m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=chain.self_id(), body=body,
-                              response=replies, codex=quarters.codex()["id"], compliance=quarters.own_compliance())
+        m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=chain.self_id(),
+                              body=recorded(topic, body), response=replies, codex=quarters.codex()["id"],
+                              compliance=quarters.own_compliance())
         return {"message": m.id, "replies": replies}
     flag, handler = Quarter[c.by].compliance, TOPICS.get(topic)  # read first: a quarter that secedes is forgotten
     out = handler(c, body) if handler else {}
     if isinstance(out, GENERATOR):
         out = yield from out
-    m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=c.by, body=body, response=out,
-                          codex=args.get("codex", ""), compliance=flag)
+    m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=c.by, body=recorded(topic, body),
+                          response=out, codex=args.get("codex", ""), compliance=flag)
     return {"message": m.id, **out}
