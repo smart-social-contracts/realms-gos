@@ -742,16 +742,30 @@ def land(r: Realm) -> None:
 # -- scene 10: the city's money, in DEMO. One general fund owned by Economy; the 2026 budget; the IBI of Spain's tax
 # chapter at a rate inside its range (TRLRHL Art. 72: 0.40-1.10 %, + 0.07 for a capital); bills to the parcel owners,
 # some paid; and the first payment of the Russafa lighting contract, charged to its budget line.
+#
+# The amounts are the city's own order (the user, 2 Dec 2026: "the vault, budget and financial report numbers are not
+# realistic ... too low"; until then the lines were a few million). Ajuntament de València, 2026 budget: 1,250.9 million
+# in all; street cleaning 59.13 million and waste collection 90.78 million; its EMT bus company receives 93.9 million;
+# the IBI on urban property was forecast at 203 million (valencia.es, the approved 2026 budget and its income report,
+# and elperiodic.com, 2026 budget project). School maintenance, public lighting, parks and fees are estimates of the
+# same order, marked so. One DEMO stands for one unit of the city's money, so no currency is named on screen.
 
 FUND, PERIOD = "GENERAL", "2026"
-BUDGET = [("school_maintenance", "expense", 1_850_000), ("street_lighting", "expense", 920_000),
-          ("parks_and_gardens", "expense", 1_240_000), ("public_transport", "expense", 2_600_000),
+BUDGET = [("public_transport", "expense", 93_900_000),      # EMT, the city's contribution
+          ("waste_collection", "expense", 90_780_000),      # street cleaning's collection service
+          ("street_cleaning", "expense", 59_130_000),
+          ("parks_and_gardens", "expense", 42_600_000),     # estimate
+          ("street_lighting", "expense", 18_400_000),       # estimate: energy and maintenance
+          ("school_maintenance", "expense", 14_500_000),    # estimate
           # the realm books a tax payment under its invoice's reason, "TaxDeclaration:…", for the IBI too
-          ("taxdeclaration", "revenue", 4_100_000), ("invoice", "revenue", 1_350_000)]
-STAGES = {"school_maintenance": (600_000, 410_000), "street_lighting": (180_000, 81_900),
-          "parks_and_gardens": (350_000, 120_000), "public_transport": (900_000, 640_000)}  # reserved, committed
+          ("taxdeclaration", "revenue", 203_000_000),
+          ("invoice", "revenue", 74_000_000)]                # fees and charges: estimate
+# Reserved and committed by early December: most of the year's spending is under contract.
+STAGES = {"public_transport": (7_825_000, 78_250_000), "waste_collection": (6_900_000, 75_650_000),
+          "street_cleaning": (4_100_000, 49_270_000), "parks_and_gardens": (5_300_000, 31_900_000),
+          "street_lighting": (1_900_000, 12_300_000), "school_maintenance": (2_400_000, 9_800_000)}
 IBI_RATE = 700_000  # 0.70 %, in hundred-millionths
-TREASURY_CASH = 2_500_000
+TREASURY_CASH = 142_000_000  # the city's cash, about six weeks of its spending
 PAID = ("economy-head", "judge-1", "infra-head", "vendor-a", "judge-2", "evaluator", "vendor-b")  # paid their IBI
 
 
@@ -767,21 +781,7 @@ def money(r: Realm) -> None:
     log("money", "payments go to it", r.call("founder", "treasury_configure", {"config": {"source_fund": FUND}}))
     log("money", "fiscal year", r.call("founder", "period_open", {"period": PERIOD, "name": "Fiscal year 2026",
                                                                   "starts_at": now, "ends_at": now + 365 * DAY}))
-    books = r.call("founder", "budget_view", {"period": PERIOD}, read=True)
-    lines = {b["category"]: b for f in books.get("funds", []) for b in f.get("budgets", [])}
-    if not lines:
-        for category, kind, planned in BUDGET:
-            log("money", f"draft {category}", r.call("economy-head", "budget_draft", {
-                "fund": FUND, "period": PERIOD, "category": category, "kind": kind, "planned": planned * UNIT}))
-        log("money", "budget adopted", r.call("economy-head", "budget_propose", {"period": PERIOD, "fund": FUND}))
-        books = r.call("founder", "budget_view", {"period": PERIOD}, read=True)
-        lines = {b["category"]: b for f in books.get("funds", []) for b in f.get("budgets", [])}
-        for category, (reserved, committed) in STAGES.items():
-            line = lines[category]["id"]
-            log("money", f"{category} reserved", r.call("economy-head", "budget_stage", {
-                "budget": line, "reserve": reserved * UNIT}))
-            log("money", f"{category} committed", r.call("economy-head", "budget_stage", {
-                "budget": line, "reserve": -committed * UNIT, "commit": committed * UNIT}))
+    budget(r)
     demo = token(r)
     held = r.call("founder", "ledger_balance", {"ledger": demo["ledger"], "of": {"owner": r.backend}},
                   read=True).get("balance", 0)
@@ -793,6 +793,40 @@ def money(r: Realm) -> None:
     russafa = find_tender(r, AWARDED_CALL["title"])
     if russafa and russafa.get("contract"):
         instalment(r, russafa)
+
+
+def budget_lines(r: Realm) -> dict:
+    books = r.call("founder", "budget_view", {"period": PERIOD}, read=True)
+    return {b["category"]: b for f in books.get("funds", []) if f["id"] == FUND for b in f.get("budgets", [])}
+
+
+def budget(r: Realm) -> None:
+    """The 2026 budget as ``BUDGET`` and ``STAGES`` have it: lines it lacks are drafted and adopted, a line planned
+    otherwise is amended, and each expense line's reserved and committed money is moved to its stage. So a realm set up
+    with the earlier, smaller figures takes these on a re-run."""
+    lines = budget_lines(r)
+    missing = [(c, k, p) for c, k, p in BUDGET if c not in lines]
+    for category, kind, planned in missing:
+        log("money", f"draft {category}", r.call("economy-head", "budget_draft", {
+            "fund": FUND, "period": PERIOD, "category": category, "kind": kind, "planned": planned * UNIT}))
+    if missing:
+        log("money", "budget adopted", r.call("economy-head", "budget_propose", {"period": PERIOD, "fund": FUND}))
+    for category, _, planned in BUDGET:
+        line = lines.get(category)
+        if line and line["planned"] != planned * UNIT:
+            log("money", f"{category} amended to {planned:,}", r.call("economy-head", "budget_amend", {
+                "budget": line["id"], "planned": planned * UNIT}))
+    lines = budget_lines(r)
+    for category, (reserved, committed) in STAGES.items():
+        line = lines[category]
+        more_committed = committed * UNIT - line["committed"]
+        more_reserved = reserved * UNIT - line["reserved"]
+        if more_reserved + more_committed:  # reserve first what is to be committed, then commit it from the reserve
+            log("money", f"{category} reserved", r.call("economy-head", "budget_stage", {
+                "budget": line["id"], "reserve": more_reserved + more_committed}))
+        if more_committed:
+            log("money", f"{category} committed", r.call("economy-head", "budget_stage", {
+                "budget": line["id"], "reserve": -more_committed, "commit": more_committed}))
 
 
 def instalment(r: Realm, tender: dict) -> None:
@@ -808,8 +842,7 @@ def instalment(r: Realm, tender: dict) -> None:
                 "transfer": t["id"], "reason": "paid to the bid, not to the company"}))
     if any(t["status"] not in ("pending", "failed", "cancelled") for t in paid):
         return
-    # Monthly: 81,900 over two years. A quarter's 10,237 is more than the general fund holds, 60 % of the IBI paid
-    # (8,606: the allocation rule sends 40 % to the works and courts funds as payments arrive).
+    # Monthly: 81,900 over two years, the contract one neighbourhood's lighting is.
     log("money", "Russafa lighting, first instalment", r.call("economy-head", "transfer_create", {
         "fund": FUND, "to": company, "amount": 3_412 * UNIT, "category": "street_lighting",
         "contract": tender["contract"], "committed": True,
