@@ -245,13 +245,13 @@ def valid_values(values):
     for name in TEXTS:
         if len(values.get(name) or "") > TEXT_MAX:
             raise Fail(f"{name} is above {TEXT_MAX:,} characters")
+    population = values.get("demo_population", 0)
+    if isinstance(population, bool) or not isinstance(population, int) or not 0 <= population <= POPULATION_MAX:
+        raise Fail(f"demo_population is a whole number from 0 to {POPULATION_MAX:,}, not {population!r}")
     if "identity_verifiers" in values:
         from core import verifiers
 
         verifiers.validate(values["identity_verifiers"])
-    population = values.get("demo_population", 0)
-    if isinstance(population, bool) or not isinstance(population, int) or not 0 <= population <= POPULATION_MAX:
-        raise Fail(f"demo_population is a whole number from 0 to {POPULATION_MAX:,}, not {population!r}")
 
 
 def shell_flags(flags):
