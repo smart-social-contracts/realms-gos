@@ -7,9 +7,10 @@ from core import it_team
 from api import delegation
 from api import assets, orgs
 from core import language
+from core import picture
 from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, view
 from ggg import (Appointment, Attribute, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
-                 UserProfile)
+                 UserPicture, UserProfile)
 from api import codex
 from core.op import op
 from core.pending import moment, quoted, you_sign
@@ -106,6 +107,59 @@ def apply_choices(user, args):
         assets.move_home(user, args["home_zone"])
 
 
+def new_avatar(user, args):
+    """The ``avatar`` a call gives ``user``, None when it changes nothing; refused before anything is written. It is a
+    picture (a data URL, core.picture), or "" for none. The value the user holds now changes nothing, so a client may send
+    back what it read. Anything else is refused, an address on another site too: every page that showed it would tell
+    that site who is looking."""
+    value = args.get("avatar")
+    if value is None or value == user.avatar:
+        return None
+    if value and not picture.is_data_url(value):
+        raise Fail("avatar is a picture, a data URL of a JPEG, PNG or WebP, or empty for none: a picture on another "
+                   "site would tell that site who looks at it")
+    if value:
+        picture.check(value)
+    return value
+
+
+def set_avatar(user, value):
+    """Keep ``value`` as ``user``'s picture, outside the User row, or remove it ("")."""
+    if value:
+        (UserPicture[user.id] or UserPicture(id=user.id)).data = value
+        user.avatar = picture.reference(value)
+    else:
+        forget_picture(user)
+
+
+def forget_picture(user):
+    if UserPicture[user.id]:
+        UserPicture[user.id].delete()
+    user.avatar = ""
+
+
+def held_picture(user):
+    """``user``'s avatar with the picture itself in place of its reference: what a move to another quarter carries."""
+    kept = UserPicture[user.id] if user.avatar.startswith(picture.REFERENCE) else None
+    return kept.data if kept else user.avatar
+
+
+def carried_picture(user, value):
+    """Keep the avatar a member's move from another quarter carries (``held_picture`` there). A picture is checked as
+    profile_update checks it, and one this realm refuses, stored before pictures were checked, is dropped: the move is
+    never refused for it. An avatar stored as text before pictures were kept, an address, stays as it was."""
+    if picture.is_data_url(value):
+        try:
+            picture.check(value)
+        except Fail:
+            value = ""
+        set_avatar(user, value)
+    else:
+        forget_picture(user)
+        if not value.startswith(picture.REFERENCE):
+            user.avatar = value
+
+
 def digest(code):
     return hashlib.sha256(code.strip().upper().encode()).hexdigest()
 
@@ -176,6 +230,21 @@ def user_list(c, args):
     return {"users": [card(u) for u in rows], "next": nxt}
 
 
+def picture_permission(args):
+    """A member reads their own picture with no permission of their own, as ``ggg_user_get`` answers about oneself;
+    anyone else's needs ``user.view``, as their card does."""
+    return "self.data_view" if args.get("user") == chain.caller() else "user.view"
+
+
+@op("user.view", read=True, perm_for=picture_permission)
+def user_picture(c, args):
+    """The picture of ``user`` (a principal) as ``value``, a data URL, "" when the realm keeps none. A card names a
+    picture by its reference in ``avatar`` (``picture:`` and 12 hex digits of its sha256), so that a list of users
+    carries no picture: a page reads each one here, and the reference changes with the picture."""
+    kept = UserPicture[args["user"]]
+    return {"user": args["user"], "value": kept.data if kept else ""}
+
+
 @op("self.data_view", read=True)
 def me(c, args):
     """Your card, permissions and the first page of your delegations each way (``next`` in it continues them with
@@ -191,10 +260,14 @@ def me(c, args):
 @op("self.update_public_profile", check=check_language, returns="user")
 def profile_update(c, args):
     """Change your public ``nickname`` and ``avatar`` and your ``language`` (a BCP 47 tag); a field you leave out
-    stays as it is. Returns ``user``."""
+    stays as it is. Returns ``user``. ``avatar`` is your picture, a data URL of a JPEG, PNG or WebP of at most 40 KiB and
+    512 pixels a side, or "" to remove it; your card then names it by reference (user_picture)."""
     user = find(User, c.user)
-    user.nickname, user.avatar = args.get("nickname", user.nickname), args.get("avatar", user.avatar)
+    avatar = new_avatar(user, args)
+    user.nickname = args.get("nickname", user.nickname)
     user.language = args.get("language", user.language)
+    if avatar is not None:
+        set_avatar(user, avatar)
     return {"user": user.id}
 
 
@@ -238,13 +311,18 @@ def user_import(c, args):
 
 @op("user.edit", check=check_choices, returns="user")
 def user_edit(c, args):
-    """Edit ``user``'s ``nickname``, ``avatar``, ``home_quarter``, ``language`` (a BCP 47 tag) or ``home_zone`` (a
-    zone of the realm); only the fields given change."""
+    """Edit ``user``'s ``nickname``, ``home_quarter``, ``language`` (a BCP 47 tag) or ``home_zone`` (a zone of the
+    realm), or remove their picture with ``avatar`` ""; only the fields given change. A member sets their own picture
+    (profile_update): whoever edits users may only take one down."""
     user = find(User, args["user"])
-    for field in ("nickname", "avatar", "home_quarter"):
+    if args.get("avatar") not in (None, "", user.avatar):
+        raise Forbidden("a member sets their own picture: user_edit may only remove it, with avatar \"\"")
+    for field in ("nickname", "home_quarter"):
         if field in args:
             setattr(user, field, args[field])
     apply_choices(user, args)
+    if args.get("avatar") == "":
+        forget_picture(user)
     return {"user": user.id}
 
 
@@ -270,6 +348,7 @@ def user_remove(c, args):
     if Member[user.id]:
         Member[user.id].delete()
     assets.leave_home(user)
+    forget_picture(user)
     user.delete()
 
 

@@ -6,6 +6,7 @@
 	import { FingerprintOutline } from 'flowbite-svelte-icons';
 	import { backend, backendReady } from '$lib/canisters';
 	import { must, read, run } from '$lib/realm';
+	import { avatarSource, fallbackAvatar } from '$lib/utils/avatar';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { isAuthenticated, principal } from '$lib/stores/auth';
@@ -46,7 +47,7 @@
 
 	// Public data
 	let nickname = $state('');
-	let avatarUrl = $state('');
+	let avatarSrc = $state('');
 	let publicSaving = $state(false);
 	let publicMessage = $state('');
 
@@ -82,10 +83,6 @@
 		{ key: 'email', label: $_('identities.email'), type: 'email' },
 		{ key: 'phone', label: $_('identities.phone'), type: 'tel' }
 	]);
-
-	const displayAvatar = $derived(
-		avatarUrl?.trim() || `https://api.dicebear.com/9.x/glass/svg?seed=${$principal}`,
-	);
 
 	function signedInPrincipal(): string {
 		const p = (get(principal) as string) || '';
@@ -172,12 +169,14 @@
 		}
 	}
 
+	const readPicture = async (user: string) => (await must(read('user_picture', { user }))).value;
+
 	async function loadPublicData() {
 		try {
 			const me = await read('me');
 			if (me.ok) {
 				nickname = me.user.nickname || '';
-				avatarUrl = me.user.avatar || '';
+				avatarSrc = await avatarSource(me.user.id, me.user.avatar, readPicture);
 			}
 		} catch (err) {
 			console.error('Error loading public data:', err);
@@ -304,12 +303,9 @@
 		publicSaving = true;
 		publicMessage = '';
 		try {
-			const response = await run('profile_update', { nickname: nickname.trim(), avatar: avatarUrl.trim() });
+			const response = await run('profile_update', { nickname: nickname.trim() });
 			if (response.ok) {
 				publicMessage = t('identities.public_updated');
-				window.dispatchEvent(new CustomEvent('profilePictureUpdated', {
-					detail: { profilePictureUrl: avatarUrl.trim() }
-				}));
 			} else {
 				publicMessage = t('identities.public_update_failed');
 			}
@@ -412,16 +408,12 @@
 		{:else}
 			<div class="flex flex-col sm:flex-row gap-6">
 				<div class="flex-shrink-0">
-					<Avatar src={displayAvatar} class="h-24 w-24 rounded-lg" size="none" rounded />
+					<Avatar src={avatarSrc || fallbackAvatar($principal)} class="h-24 w-24 rounded-lg" size="none" rounded />
 				</div>
 				<div class="flex-1 space-y-4">
 					<div>
 						<Label for="nickname" class="mb-2">{$_('identities.nickname')}</Label>
 						<Input id="nickname" bind:value={nickname} placeholder={$_('identities.nickname_placeholder')} />
-					</div>
-					<div>
-						<Label for="avatar-url" class="mb-2">{$_('identities.avatar_url')}</Label>
-						<Input id="avatar-url" bind:value={avatarUrl} placeholder={$_('identities.avatar_placeholder')} />
 					</div>
 				</div>
 			</div>

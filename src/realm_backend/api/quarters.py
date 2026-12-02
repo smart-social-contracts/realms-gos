@@ -4,8 +4,9 @@ import math
 
 from core import chain
 from core import compliance
+from core import picture
 from core import sandbox, sync_log
-from api import assets, proposals
+from api import assets, members, proposals
 from core.db import Conflict, Fail, Forbidden, Unavailable, each, find, next_id, put, view
 from core.ic_keys import TEST_NETWORKS
 from ggg import Forward, GuestUser, LayeredCodex, Member, Quarter, Realm, User, UserProfile, Zone
@@ -777,7 +778,7 @@ def self_change_quarter(c, args):
     moved_at, subject = chain.now(), f"User:{c.user}"
     signature = digest({"subject": subject, "from": here, "to": dest, "moved_at": moved_at})
     reply = yield from ask(dest, "federation_message", {"topic": "user.arrive", "body": {
-        "user": c.user, "nickname": user.nickname, "avatar": user.avatar, "from": here,
+        "user": c.user, "nickname": user.nickname, "avatar": members.held_picture(user), "from": here,
         "moved_at": moved_at, "signature": signature}})
     if not reply.get("ok"):
         raise Fail(f"{dest} refused the move: {reply.get('error')}")
@@ -790,6 +791,8 @@ def self_change_quarter(c, args):
         member.delete()
     if user is not None:
         assets.leave_home(user)
+        # The picture went with the member; a guest here could not remove a copy left behind.
+        members.forget_picture(user)
         user.home_quarter, user.profiles = dest, []
     guest = GuestUser[c.user] or GuestUser(id=c.user)
     guest.home_quarter, guest.permissions = dest, GUEST
@@ -1040,13 +1043,21 @@ def on_arrive(c, body):
     m = Member[who]
     if m and m.status == "banned":
         raise Forbidden(f"{who} is banned here")
-    user = User[who] or User(id=who, nickname=body.get("nickname", ""), avatar=body.get("avatar", ""))
+    user = User[who] or User(id=who, nickname=body.get("nickname", ""))
+    members.carried_picture(user, body.get("avatar", ""))
     user.home_quarter, user.profiles = chain.self_id(), [UserProfile["member"]]
     m = m or Member(id=who, joined_at=chain.now())
     m.status = "active"
     if GuestUser[who]:
         GuestUser[who].delete()
     return {"member": who}
+
+
+def arrival_record(body):
+    """What the record of a ``user.arrive`` keeps of its body: the picture by its reference only, so that a picture the
+    member removes is gone from this realm."""
+    avatar = body.get("avatar", "")
+    return {**body, "avatar": picture.reference(avatar)} if picture.is_data_url(avatar) else body
 
 
 def on_secede(c, body):

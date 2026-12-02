@@ -16,7 +16,8 @@
 	import T from '$lib/components/T.svelte';
 	import { IconBuilding, IconCheck, IconCopy, IconLogin, IconUser } from '@tabler/icons-svelte';
 	import { initBackendWithIdentity, setActiveQuarter } from '$lib/canisters';
-	import { read } from '$lib/realm';
+	import { must, read } from '$lib/realm';
+	import { avatarSource, fallbackAvatar } from '$lib/utils/avatar';
 	import { userStatusFromMe } from '$lib/utils/federatedMembership';
 	import { copyText } from '$lib/clipboard.js';
 	import QuarterSwitcher from '$lib/components/QuarterSwitcher.svelte';
@@ -82,9 +83,10 @@
 		resetAuthSessionRestore();
 		isAuthenticated.set(false);
 		principalText = '';
+		pictureSrc = '';
 		userIdentity.set(null);
 		principal.set('');
-		
+
 		// Reset the entire profile state instead of just clearing profiles array
 		resetProfileState();
 
@@ -107,15 +109,6 @@
 		goto('/join');
 	}
 
-	function generateAvatarUrl(seed, profilePictureUrl) {
-		// Use profile picture URL if available, otherwise fall back to DiceBear
-		if (profilePictureUrl && profilePictureUrl.trim()) {
-			return profilePictureUrl;
-		}
-		// Use glass style for elegant colorful gradients
-		return `https://api.dicebear.com/9.x/glass/svg?seed=${seed}`;
-	}
-	
 	// Cedar profiles and department membership are different kinds of thing.
 	$: profileValues = formatProfileValues($userProfiles);
 	$: departmentValues = formatDepartmentValues($userDepartments);
@@ -125,19 +118,23 @@
 		goto('/settings');
 	}
 
-	let userProfilePictureUrl = '';
+	// What the avatar shows; until the member's card is read, the pattern drawn from their principal.
+	let pictureSrc = '';
+	$: avatarSrc = pictureSrc || fallbackAvatar($principal);
+
+	const readPicture = async (user) => (await must(read('user_picture', { user }))).value;
 
 	async function loadUserProfilePicture() {
 		try {
 			const response = userStatusFromMe(await read('me'));
 			if (response.success) {
 				const userGet = response.data.userGet;
-				userProfilePictureUrl = userGet.avatar || '';
 				applyUserGetRecord(userGet);
+				pictureSrc = await avatarSource(userGet.principal, userGet.avatar, readPicture);
 			}
 		} catch (error) {
 			console.error('Error loading user profile picture:', error);
-			userProfilePictureUrl = '';
+			pictureSrc = '';
 		}
 	}
 
@@ -151,10 +148,10 @@
 		lastQuarterKey = key;
 	}
 
-	// Listen for profile picture updates from settings page
+	// Settings tells when the member saves or removes their picture: the picture itself, '' for none.
 	function handleProfilePictureUpdate(event) {
 		if (event.detail && event.detail.profilePictureUrl !== undefined) {
-			userProfilePictureUrl = event.detail.profilePictureUrl;
+			pictureSrc = event.detail.profilePictureUrl;
 		}
 	}
 
@@ -219,7 +216,7 @@
 			}}
 		>
 		<Avatar 
-			src={generateAvatarUrl($principal, userProfilePictureUrl)} 
+			src={avatarSrc} 
 			tabindex={-1} 
 			title={`Principal: ${$principal}`} 
 			alt=""

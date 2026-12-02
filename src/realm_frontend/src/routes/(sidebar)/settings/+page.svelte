@@ -21,6 +21,7 @@
 	import { formatQuarterLabel } from '$lib/utils/quarterLabels';
 	import { showBridgeAlert, showBridgeNotice } from '$lib/stores/bridge-modal';
 	import LanguageSwitcher from '$lib/components/LanguageSwitcher.svelte';
+	import ProfilePicture from '$lib/components/ProfilePicture.svelte';
 	import { applyResolvedLocale } from '$lib/i18n';
 	import { localeLabel } from '$lib/i18n/realmLocales';
 	import { localeFromPrivateData, userLocale } from '$lib/stores/userLocale';
@@ -32,7 +33,7 @@
 
 	let principal = $state('');
 	let nickname = $state('');
-	let avatarUrl = $state('');
+	let avatar = $state('');
 	let profiles = $state<string[]>([]);
 	let email = $state('');
 	let emailNotificationsEnabled = $state(true);
@@ -60,10 +61,6 @@
 	let membershipError = $state('');
 	let activatingCanisterId = $state('');
 	let registeringCanisterId = $state('');
-
-	const displayAvatar = $derived(
-		avatarUrl?.trim() || `https://api.dicebear.com/9.x/glass/svg?seed=${principal}`
-	);
 
 	const sessionQuarterId = $derived(($activeQuarterId as string | null) || capitalId || '');
 
@@ -130,7 +127,7 @@
 		if (seq !== userStatusSeq) return false;
 		principal = me.user.id;
 		nickname = me.user.nickname || '';
-		avatarUrl = me.user.avatar || '';
+		avatar = me.user.avatar || '';
 		profiles = me.user.profiles || [];
 		try {
 			privateData = JSON.parse(me.private_data || '{}');
@@ -414,27 +411,24 @@
 				<div class="mt-4 text-red-500">{userStatusError}</div>
 			{:else}
 				<div class="mt-4 p-5 bg-gray-50 rounded-lg border border-gray-200 dark:bg-gray-800 dark:border-gray-700">
-					<div class="flex items-center gap-4 mb-4">
-						<img
-							src={displayAvatar}
-							alt="Avatar"
-							class="w-16 h-16 rounded-full object-cover border-2 border-gray-200 dark:border-gray-600"
-						/>
-						<div>
-							<div class="text-lg font-semibold text-gray-900 dark:text-white">
-								{nickname || $_('settings.no_nickname')}
+					<div class="mb-4">
+						<ProfilePicture user={principal} {avatar}>
+							<div>
+								<div class="text-lg font-semibold text-gray-900 dark:text-white">
+									{nickname || $_('settings.no_nickname')}
+								</div>
+								<div class="flex flex-wrap gap-1.5 mt-1">
+									{#each profiles as profile (profile)}
+										<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300 capitalize">
+											{profile}
+										</span>
+									{/each}
+									{#if profiles.length === 0}
+										<span class="text-sm text-gray-500 dark:text-gray-400">{$_('settings.no_profiles')}</span>
+									{/if}
+								</div>
 							</div>
-							<div class="flex flex-wrap gap-1.5 mt-1">
-								{#each profiles as profile (profile)}
-									<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300 capitalize">
-										{profile}
-									</span>
-								{/each}
-								{#if profiles.length === 0}
-									<span class="text-sm text-gray-500 dark:text-gray-400">{$_('settings.no_profiles')}</span>
-								{/if}
-							</div>
-						</div>
+						</ProfilePicture>
 					</div>
 					<div class="pt-3 border-t border-gray-200 dark:border-gray-700">
 						<span class="text-xs font-medium text-gray-500 dark:text-gray-400">{$_('settings.principal')}</span>

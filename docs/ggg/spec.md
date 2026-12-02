@@ -210,6 +210,12 @@ Where the two interfaces cannot say the same thing, the `ggg.did` methods do thi
 - A proposal's `result` is the replayed operation's JSON reply, in `Reply`.
 - A federal vote proposed on a quarter lives on the capital. The quarter replies with what it knows,
   with an empty rule and tally.
+- A `User`'s `avatar` is `picture:` and 12 hex digits of the sha256 of the picture the realm keeps for them, which
+  `user_picture` reads (a list of users carries no picture), or "" for none. `profile_update` takes a picture as a
+  data URL of a JPEG, PNG or WebP of at most 40 KiB and 512 pixels a side, checked by its bytes (an SVG never), or
+  "" to remove it; an address on another site is refused, and the value the user holds is no change. `user_edit`
+  may only remove a picture. A move to another quarter carries the picture, and the message's record keeps only its
+  reference. An avatar stored before the realm kept pictures stays as it was until the member changes it;
 - `ggg_user_get` always answers callers about themselves;
 - `document_get` is public. For a published document it answers anyone with the record of its public copy:
   the title, kind, languages, `public` and `publications`, but not the ciphertext `ref` and `hash` nor the
@@ -294,6 +300,7 @@ Next to the model's fields, the `Realm` row holds:
 | `Task`, `TaskStep`, `TaskSchedule`, `TaskExecution`, `Call` | as in `ic-basilisk-toolkit` | Scheduled and multi-step automation. GGG's `Task` is one of these with a single step and a single schedule (see §1). | Monthly payroll on the 1st; last run succeeded |
 | `Extension` | `id` (name), `version`, `status`, `operations` (Json: the only operations its frontend and backend may call), `manifest` (Json), `source` (its backend, when the manifest sets `backend`), `access` (Json: profiles and departments), `sidebar` (Json) | A feature package with its own frontend and, optionally, backend code. | `voting` 2.1.0, for `[member]`, in the Governance menu |
 | `LayeredCodex` | `id` (`sha256:` and the checksum of its layers, layer paths and chapter checksums), `layers`, `layer_paths`, `chapters` (Json: chapter id → source, version, sha256, vouched_by, route, fetched_at, url, size), `previous` (a codex of either kind), `status` (`pending`, `active`, `inactive`, `reverted`), `activates_at`, `installed_at`, `proposal` | A realm's legislation built from the chapters of several sources ([layered codex](../codices/layered-codex.md) §9.1). Active in place of a `Codex`, never beside one. | `sha256:4be1…`, active, tax path EU → Spain → CV |
+| `UserPicture` | `id` (the member's principal), `data` (the picture, a data URL) | A member's picture, kept out of the `User` row so that a list of users carries no picture (see §1, `avatar`). | Alice's 18 KB WebP |
 | `ChapterSource` | `sha256` (key), `source` | The text of a chapter or calendar, stored once under its checksum; at most 256 KB. | the text of `eu/es/tax` |
 | `SyncSource`, `Follower` | `id` (a realm's capital, or a stand-in record's url), `status` (`requested`, `active`, `ended`), `ended_by`, `ended_at`, `unsent`, `checking`; a sync source also `name` and the record's `checksum`, a follower also `layers`, `compliance`, `population`, `reported_at` | The two sides of a link between realms (§8 of the [layered codex](../codices/layered-codex.md)): `Realm.sync_sources` and GGG's `Follower`. | CV's link to València: `active`; València's last report: compliant |
 | `Release` | `id` (`<source>@<version>`), `source`, `version`, `relayed`, `rank`, `published`, `effective_from`, `commit`, `chapters` (subject matter → sha256), `calendar`, `notes` | One release in the realm's published record: its own, or one it relays from above, as the record that vouches for it lists it. | `eu/es@2.4.0`, relayed, rank 2 |
@@ -349,6 +356,7 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `journal_capital_issue` (on a quarter, the capital's issue of `day`, asked of the capital by an update, because a read cannot call another canister; it changes nothing, so it leaves no audit event and runs no legislation) | `realm.data_view` | delegable | A quarter's journal page shows the capital's issue |
 | `shell` (REPL; calls operations as the caller) | `shell.execute` | delegable | An admin runs `ops.proposal_list({"status": "voting"})` |
 | `status`, `version` | — (public) | read | Thin summaries of `realm_info` |
+| `user_picture` (the picture of `user`, a data URL, "" when the realm keeps none; a member reads their own with no permission of their own, as `ggg_user_get` answers callers about themselves) | `user.view` | read, delegable | Settings shows Alice's picture, which her card names `picture:3f9a0c5e71b2` |
 | `realm_image` | — (public) | read | One branding image (`logo_url` or `background_image_url`): what a quarter reads of its capital's when it changes, one a call, since two may not fit in one reply |
 | `token_catalog` | — (public) | read | The ICRC-1 ledgers this GOS ships with, not the realm's registered tokens |
 | `scale_status` | — (public) | read | Quarter populations against this GOS's auto-scale capacity |

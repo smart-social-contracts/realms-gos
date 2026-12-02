@@ -5235,6 +5235,22 @@
   },
   "version": 1
  },
+ "UserPicture": {
+  "fields": {
+   "data": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "UserProfile": {
   "fields": {
    "allowed_to": {
