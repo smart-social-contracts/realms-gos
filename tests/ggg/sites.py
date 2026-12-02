@@ -43,7 +43,8 @@ class Site:
                 realm.is_quarter, realm.is_capital, realm.federation_realm_id = True, False, capital.cid
                 Quarter(id=capital.cid, name="Capital", index=0, status="active")
                 fake_chain.state["peers"][capital.cid] = Peer(
-                    capital.cid, {name: self.ask_capital(name) for name in ("quarter_sync", "realm_image")})
+                    capital.cid, {name: self.ask_capital(name) for name in ("quarter_sync", "realm_image", "quarter_identity_request",
+                                                              "quarter_identity_answer")})
 
     @contextlib.contextmanager
     def here(self):
