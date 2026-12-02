@@ -105,6 +105,36 @@ def test_the_activity_count_says_how_far_back_the_audit_log_reaches():
     assert out["active_since"] >= started - 1 or out["active_since"] == started - listing.ACTIVE_DAYS * listing.DAY
 
 
+
+def test_a_busy_realm_s_active_count_stops_short_of_a_query_s_limit_and_says_how_far_back_it_reaches(monkeypatch):
+    """A capital of 85 quarters ran out of a query's 5 billion instructions reading its 2,000 latest events, and the
+    public page lost every figure of realm_numbers. The count now stops once the message has run ACTIVE_UNTIL
+    instructions, and ``active_since`` is the time of the oldest event it read."""
+    world.build()  # it writes no event: the log starts at alice's act
+    ok("proposal_create", "alice", title="Bike lane")
+    later(3600)
+    market = ok("proposal_create", "bob", title="Market day")["proposal"]
+    later(3600)
+    ok("proposal_vote", "dana", proposal=market, choice="yes")
+    whole = call("realm_numbers", fake_chain.ANONYMOUS)
+    assert (whole["active"], whole["active_since"]) == (3, fake_chain.now() - 7200)
+    # The stand-in counter adds a million at every read, and the count reads it once an event: one event is read.
+    monkeypatch.setattr(listing, "ACTIVE_UNTIL", 1_000_000)
+    fake_chain.state["instructions"] = 0
+    short = call("realm_numbers", fake_chain.ANONYMOUS)
+    assert short["ok"] and short["departments"] and short["members"] == whole["members"]
+    assert (short["active"], short["active_since"]) == (1, fake_chain.now())  # dana's vote, the newest event
+    fake_chain.state["instructions"] = listing.ACTIVE_UNTIL  # a message that has run its share already reads nothing
+    assert {k: call("realm_numbers", fake_chain.ANONYMOUS)[k] for k in ("active", "active_since")} == {
+        "active": 0, "active_since": fake_chain.now()}
+
+
+def test_the_active_count_finds_a_member_as_member_lookup_does_without_building_one():
+    """``is_member`` reads stored keys only; it finds what ``Member[...]`` finds, by a member's principal or row id."""
+    world.build()
+    for who in ("alice", "bob", "ctl", "nobody", "1", ""):
+        assert listing.is_member(who) == (Member[who] is not None), who
+
 def test_the_members_of_a_federation_are_those_of_every_quarter():
     world.build()
     own = quarters.population()
