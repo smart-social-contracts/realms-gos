@@ -4,10 +4,35 @@ import { avatarSource, fallbackAvatar } from './avatar';
 const ALICE = 'x2u5m-qaaaa-aaaaa-aaaaa-aaaaa-aaaaa-aaaaa-aaaaa-aaaaa-aaaaa-lae';
 const BOB = 'rrkah-fqaaa-aaaaa-aaaaq-cai';
 
+const PREFIX = 'data:image/svg+xml;utf8,';
+
+function svgOf(url: string): string {
+	expect(url.startsWith(PREFIX)).toBe(true);
+	return decodeURIComponent(url.slice(PREFIX.length));
+}
+
 describe('fallbackAvatar', () => {
-	it("is dicebear's glass picture, seeded by the principal, as before", () => {
-		expect(fallbackAvatar(ALICE)).toBe(`https://api.dicebear.com/9.x/glass/svg?seed=${ALICE}`);
+	it('draws the same orb for the same principal and another for another', () => {
+		expect(fallbackAvatar(ALICE)).toBe(fallbackAvatar(ALICE));
 		expect(fallbackAvatar(ALICE)).not.toBe(fallbackAvatar(BOB));
+	});
+
+	it('is drawn here: an SVG that names no other site and runs nothing', () => {
+		for (const seed of [ALICE, BOB, '']) {
+			const svg = svgOf(fallbackAvatar(seed)).replace('xmlns="http://www.w3.org/2000/svg"', '');
+			expect(svg).not.toMatch(/https?:|href|<image|<script|<foreignObject|\son[a-z]+=/i);
+			for (const colour of svg.match(/(?:stop-color|fill)="#[^"]*"/g) ?? []) {
+				expect(colour).toMatch(/="#(?:[0-9a-f]{3}|[0-9a-f]{6})"$/);
+			}
+		}
+	});
+
+	it('puts the satellite at the end of the orbit', () => {
+		for (const seed of [ALICE, BOB, 'a', 'b', 'c']) {
+			const svg = svgOf(fallbackAvatar(seed));
+			const [, x, y] = svg.match(/translate\(([\d.-]+) ([\d.-]+)\)/)!.map(Number);
+			expect(Math.hypot(x - 50, y - 50)).toBeCloseTo(38, 0);
+		}
 	});
 });
 
