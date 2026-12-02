@@ -1119,9 +1119,10 @@ def listing(r: Realm) -> None:
 
 
 # AI-simulated residents (geister's swarm) as members of València, so that the film can show them at work (the user,
-# 2 Dec 2026: "#42, #43 should be screenshots of geister dashboard ... with agents as users of Valencia realm"). Only the
-# calm personas: they vote, declare, pay and now and then propose, but file no disputes and appeal nothing, so the
-# courts, tenders and lists the camera films stay as the setup made them.
+# 2 Dec 2026: "#42, #43 should be screenshots of geister dashboard ... with agents as users of Valencia realm"). Residents
+# only (geister#8): geister's administration invites them and builds nothing of its own (its courts, fund, dues and
+# wages), and their proposals carry no action. Only the calm personas: they vote, declare and now and then ask, but file
+# no disputes and appeal nothing, so the courts, tenders and lists the camera films stay as the setup made them.
 SWARM_POPULATION = {"compliant": 18, "apathetic": 12}
 SWARM_DAY = 60  # seconds of the wall clock a simulated day lasts
 
@@ -1140,7 +1141,8 @@ def swarm(r: Realm, days: str = "3") -> None:
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = home / "swarm.yaml"
     config.write_text(yaml.safe_dump({"url": r.where.url, "day_seconds": SWARM_DAY, "realms": [
-        {"name": REALM, "canister": r.backend, "seed": SEED, "population": SWARM_POPULATION}]}, sort_keys=False))
+        {"name": REALM, "canister": r.backend, "seed": SEED, "population": SWARM_POPULATION,
+         "residents_only": True}]}, sort_keys=False))  # geister#8: they live in València, they do not run it
     geister = [str(Path(sys.executable).parent / "geister")]
     where = ["--config", str(config), "--dir", str(home / ".swarm")]
     print(f"  swarm: {sum(SWARM_POPULATION.values())} agents for {days} days of {SWARM_DAY} s", flush=True)
