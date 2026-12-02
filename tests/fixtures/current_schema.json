@@ -2166,6 +2166,11 @@
     "kind": "property",
     "type": "String"
    },
+   "subject": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "verified_at": {
     "default": 0,
     "kind": "property",
@@ -3918,6 +3923,14 @@
     "kind": "property",
     "type": "String"
    },
+   "identity_verifiers": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
    "installed_version": {
     "default": "",
     "kind": "property",
@@ -5346,6 +5359,32 @@
     "type": "OneToMany"
    }
   },
+  "version": 1
+ },
+ "VerifierRequest": {
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "issuer": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "made_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "quarter": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
   "version": 1
  },
  "Vote": {
