@@ -15,7 +15,10 @@ Each community runs as a **realm**: its members, departments, votes, treasury, l
 licences and courts, held on-chain. Its laws are written as code (**codices**) and its services
 come as **extensions** it can add or remove. Every action, from a click in the web app to a passed
 proposal, goes through the same permission rules and is logged. A large realm splits into
-**quarters** under a capital, and separate realms can link to each other.
+**quarters** under a capital, and separate realms can link to each other. Realms GOS complies with
+the [Generalized Global Governance (GGG)](https://github.com/smart-social-contracts/ggg) standard,
+which describes what a GOS does rather than how, so any GGG-compliant system or tool works with it
+out of the box.
 
 ## Try it
 
