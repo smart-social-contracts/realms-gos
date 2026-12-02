@@ -750,23 +750,26 @@ def land(r: Realm) -> None:
 # the IBI on urban property was forecast at 203 million (valencia.es, the approved 2026 budget and its income report,
 # and elperiodic.com, 2026 budget project). School maintenance, public lighting, parks and fees are estimates of the
 # same order, marked so. One DEMO stands for one unit of the city's money, so no currency is named on screen.
+# GGG takes no amount above 2**53 - 1 base units (a JSON-safe integer): with DEMO's 8 decimals that is 90,071,992 a
+# line, so the EMT's 93.9 million, waste collection's 90.78 and the IBI's 203 stand just under it (AMOUNT_MAX).
 
 FUND, PERIOD = "GENERAL", "2026"
-BUDGET = [("public_transport", "expense", 93_900_000),      # EMT, the city's contribution
-          ("waste_collection", "expense", 90_780_000),      # street cleaning's collection service
+AMOUNT_MAX = (2 ** 53 - 1) // UNIT
+BUDGET = [("public_transport", "expense", 89_900_000),      # EMT, the city's contribution (93.9 M; AMOUNT_MAX)
+          ("waste_collection", "expense", 89_700_000),      # collection (90.78 M; AMOUNT_MAX)
           ("street_cleaning", "expense", 59_130_000),
           ("parks_and_gardens", "expense", 42_600_000),     # estimate
           ("street_lighting", "expense", 18_400_000),       # estimate: energy and maintenance
           ("school_maintenance", "expense", 14_500_000),    # estimate
           # the realm books a tax payment under its invoice's reason, "TaxDeclaration:…", for the IBI too
-          ("taxdeclaration", "revenue", 203_000_000),
+          ("taxdeclaration", "revenue", 89_800_000),        # the IBI (203 M forecast; AMOUNT_MAX)
           ("invoice", "revenue", 74_000_000)]                # fees and charges: estimate
 # Reserved and committed by early December: most of the year's spending is under contract.
-STAGES = {"public_transport": (7_825_000, 78_250_000), "waste_collection": (6_900_000, 75_650_000),
+STAGES = {"public_transport": (7_490_000, 74_900_000), "waste_collection": (6_900_000, 75_650_000),
           "street_cleaning": (4_100_000, 49_270_000), "parks_and_gardens": (5_300_000, 31_900_000),
           "street_lighting": (1_900_000, 12_300_000), "school_maintenance": (2_400_000, 9_800_000)}
 IBI_RATE = 700_000  # 0.70 %, in hundred-millionths
-TREASURY_CASH = 142_000_000  # the city's cash, about six weeks of its spending
+TREASURY_CASH = 86_000_000  # the city's cash, under AMOUNT_MAX like every amount the realm shows
 PAID = ("economy-head", "judge-1", "infra-head", "vendor-a", "judge-2", "evaluator", "vendor-b")  # paid their IBI
 
 
