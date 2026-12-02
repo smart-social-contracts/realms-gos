@@ -6,7 +6,6 @@
 	import { isAuthenticated, userIdentity, principal, testIdentityIndex } from '$lib/stores/auth';
 	import { loadUserProfiles, resetProfileState, applyUserGetRecord, userProfiles, userDepartments, hasJoined } from '$lib/stores/profiles';
 	import { formatProfileValues, formatDepartmentValues } from '$lib/utils/membershipLabels';
-	import { activeQuarterId } from '$lib/stores/quarters';
 	import { goto } from '$app/navigation';
 	import { Avatar, Button } from 'flowbite-svelte';
 	import { onMount } from 'svelte';
@@ -15,8 +14,8 @@
 	import { _ } from 'svelte-i18n';
 	import T from '$lib/components/T.svelte';
 	import { IconBuilding, IconCheck, IconCopy, IconLogin, IconUser } from '@tabler/icons-svelte';
-	import { initBackendWithIdentity, setActiveQuarter } from '$lib/canisters';
-	import { must, read } from '$lib/realm';
+	import { initBackendWithIdentity, quarterBackendStore, setActiveQuarter } from '$lib/canisters';
+	import { must, quarter } from '$lib/realm';
 	import { avatarSource, fallbackAvatar } from '$lib/utils/avatar';
 	import { userStatusFromMe } from '$lib/utils/federatedMembership';
 	import { copyText } from '$lib/clipboard.js';
@@ -84,6 +83,7 @@
 		isAuthenticated.set(false);
 		principalText = '';
 		pictureSrc = '';
+		pictureLoads++; // a load still under way belongs to the member who left
 		userIdentity.set(null);
 		principal.set('');
 
@@ -122,30 +122,33 @@
 	let pictureSrc = '';
 	$: avatarSrc = pictureSrc || fallbackAvatar($principal);
 
-	const readPicture = async (user) => (await must(read('user_picture', { user }))).value;
+	// A member's record and picture are on the quarter they belong to, the active one (the capital when none is).
+	const readPicture = async (user) => (await must(quarter.read('user_picture', { user }))).value;
+	let pictureLoads = 0;
 
 	async function loadUserProfilePicture() {
+		const load = ++pictureLoads; // a load the quarter switched under is dropped
 		try {
-			const response = userStatusFromMe(await read('me'));
-			if (response.success) {
-				const userGet = response.data.userGet;
-				applyUserGetRecord(userGet);
-				pictureSrc = await avatarSource(userGet.principal, userGet.avatar, readPicture);
-			}
+			const response = userStatusFromMe(await quarter.read('me'));
+			if (load !== pictureLoads || !response.success) return;
+			const userGet = response.data.userGet;
+			applyUserGetRecord(userGet);
+			const src = await avatarSource(userGet.principal, userGet.avatar, readPicture);
+			if (load === pictureLoads) pictureSrc = src;
 		} catch (error) {
 			console.error('Error loading user profile picture:', error);
-			pictureSrc = '';
+			if (load === pictureLoads) pictureSrc = '';
 		}
 	}
 
-	// Reload avatar + department membership when this tab's quarter changes.
-	let lastQuarterKey;
+	// Reload the avatar and profiles when this tab's quarter-aware actor changes: the quarter id is set before the
+	// quarter's actor is built (activateMembership), so a reload on the id alone would read the capital.
+	let lastQuarterActor;
 	$: if ($isAuthenticated) {
-		const key = $activeQuarterId ?? '';
-		if (lastQuarterKey !== undefined && lastQuarterKey !== key) {
+		if (lastQuarterActor !== undefined && lastQuarterActor !== $quarterBackendStore) {
 			loadUserProfilePicture();
 		}
-		lastQuarterKey = key;
+		lastQuarterActor = $quarterBackendStore;
 	}
 
 	// Settings tells when the member saves or removes their picture: the picture itself, '' for none.
