@@ -144,9 +144,14 @@ A realm has one face, so its quarters share some settings and keep others
 realm-wide vote changes them on the capital, with the usual operations (`realm_configure`,
 `realm_configure_branding`, `realm_configure_tokens`, `realm_configure_trust_policy`), and the capital pushes
 them to every quarter. The fields are `Realm.name`, `manifesto`, `terms`, `logo_url`, `background_image_url`,
-`primary_color`, `accounting_currency`, `accounting_currency_decimals`, `languages`, `status` and
-`identity_verifiers` (`SYNCED` in [`api/quarters.py`](../../src/realm_backend/api/quarters.py)). The manifesto and the terms text are at
+`primary_color`, `accounting_currency`, `accounting_currency_decimals`, `languages`, `status`,
+`identity_verifiers`, `network` and `can_test_mode` (`SYNCED` in [`api/quarters.py`](../../src/realm_backend/api/quarters.py)). The manifesto and the terms text are at
 most 20,000 characters each: they travel whole with every push, whose record holds 65,536.
+`network` and `can_test_mode` are the capital's install facts, which no vote changes: a quarter runs on its
+capital's network and as its capital was installed. A quarter that Casals builds is installed with neither, and
+until its first sync counts as production. They choose the threshold key the quarter signs with
+([`core/ic_keys.py`](../../src/realm_backend/core/ic_keys.py)), and whether a test build takes test settings and a
+test registry's proofs in it, as it does in its capital.
 The quarter's label is not the realm's name: it is the `name` under which the capital registered the
 quarter, which the quarter learns with the directory, as it learns its `index`. Only the capital can
 rename a quarter's label, with `quarter_configure` and its `name`; the quarter itself cannot. A realm that joins as a quarter takes the capital's identity at its first sync, and its
