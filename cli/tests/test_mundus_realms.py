@@ -81,6 +81,8 @@ def test_a_bank_with_no_ledgers_yet_asks_nothing(tmp_path, monkeypatch):
 def test_a_ledger_answers_its_symbol_through_geisters_query(monkeypatch):
     """ic-py's query_raw refused every reply of the network's client (a frozendict), a real ledger's too; the check
     reads the answer through geister's query, so a ledger of the symbol is one, and a canister of another is not."""
+    pytest.importorskip("ic")  # ic-py and geister are the mundus' (its venv); CI's cli tests run without them
+    pytest.importorskip("geister")
     from ic.candid import Types, encode
     from geister import transport
     from realms.cli.commands import mundus_realms as mr

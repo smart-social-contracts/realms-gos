@@ -3,6 +3,7 @@ backend's source, through extension_call, with the operations its manifest decla
 settings in its own task, fills this canister with keyless members on that task's schedule, and stops at a quarter's
 capacity."""
 
+import base64
 import json
 from pathlib import Path
 
@@ -10,7 +11,6 @@ import fake_chain
 import pytest
 import world
 from ggg import Extension, Member, Task, User
-from ic.principal import Principal
 import runpy
 
 from kit import call, fire_timers, ok
@@ -45,11 +45,18 @@ def members():
     return Member.count_by("status", "active")
 
 
+def principal_bytes(text: str) -> bytes:
+    """The bytes of a principal's text: base32 of a CRC-32 and the bytes, in groups of five. With no ic-py: CI's ggg
+    tests run without it (realms-gos#836's backend check failed on the import)."""
+    letters = text.replace("-", "").upper()
+    return base64.b32decode(letters + "=" * (-len(letters) % 8))[4:]
+
+
 def simulated():
     """The users that are simulated members: a 29-byte principal ending in 0x02 whose bytes start with ``rsim``."""
     def made(uid):
         try:
-            raw = Principal.from_str(uid).bytes
+            raw = principal_bytes(uid)
         except Exception:  # noqa: BLE001  a test world's users are named, not principals
             return False
         return len(raw) == 29 and raw[-1] == 2 and raw[:4] == b"rsim"
