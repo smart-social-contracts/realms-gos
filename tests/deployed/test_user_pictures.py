@@ -46,7 +46,7 @@ def test_a_member_keeps_a_picture_and_reads_it_back(realm, people):
     picture = data_url("face.webp")
     ok(realm, "profile_update", alice, avatar=picture)
     avatar = ok(realm, "me", alice, query=True)["user"]["avatar"]
-    assert avatar.startswith("picture:") and len(avatar) == len("picture:") + 12
+    assert avatar.startswith("picture:") and len(avatar) == len("picture:") + 8
     assert ok(realm, "user_picture", alice, query=True, user=alice)["value"] == picture
     svg = "data:image/svg+xml;base64," + base64.b64encode(b"<svg xmlns='http://www.w3.org/2000/svg'/>").decode()
     # The canister's base64 turns any character into bits: a stray one is refused all the same.

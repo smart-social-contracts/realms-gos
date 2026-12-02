@@ -15,7 +15,7 @@ MAX_BYTES = 40 * 1024
 MAX_SIDE = 512
 LONGEST_PREFIX = len("data:image/jpeg;base64,")
 MAX_TEXT = LONGEST_PREFIX + 4 * -(-MAX_BYTES // 3)
-# What User.avatar holds for a picture the realm keeps: this prefix and 12 hex digits of a fingerprint of the picture
+# What User.avatar holds for a picture the realm keeps: this prefix and 8 hex digits of a fingerprint of the picture
 # (``reference``). A page reads the picture itself with user_picture; a new picture gives a new reference, which tells a
 # browser that its copy is old.
 REFERENCE = "picture:"
@@ -30,8 +30,8 @@ def is_data_url(value):
 def reference(data_url):
     """The reference of the picture ``data_url``. Its fingerprint is Python's own ``hash``, not sha256: the canister's
     hashlib is Python too, and hashing a 30 KB picture with it costs 3.4 billion instructions. A reference only has to
-    tell a picture from the one before it."""
-    return REFERENCE + format(hash(data_url) & 0xFFFFFFFFFFFF, "012x")
+    tell a picture from the one before it. The canister's ``hash`` has 32 bits (wasm32), so CPython's is cut to them."""
+    return REFERENCE + format(hash(data_url) & 0xFFFFFFFF, "08x")
 
 
 def check(data_url):
