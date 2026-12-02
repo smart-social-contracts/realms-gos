@@ -210,7 +210,7 @@ Where the two interfaces cannot say the same thing, the `ggg.did` methods do thi
 - A proposal's `result` is the replayed operation's JSON reply, in `Reply`.
 - A federal vote proposed on a quarter lives on the capital. The quarter replies with what it knows,
   with an empty rule and tally.
-- A `User`'s `avatar` is `picture:` and 12 hex digits of a fingerprint of the picture the realm keeps for them, which
+- A `User`'s `avatar` is `picture:` and 8 hex digits of a fingerprint of the picture the realm keeps for them, which
   `user_picture` reads (a list of users carries no picture), or "" for none. `profile_update` takes a picture as a
   data URL of a JPEG, PNG or WebP of at most 40 KiB and 512 pixels a side, checked by its bytes (an SVG never), or
   "" to remove it; an address on another site is refused, and the value the user holds is no change. `user_edit`
@@ -356,7 +356,7 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `journal_capital_issue` (on a quarter, the capital's issue of `day`, asked of the capital by an update, because a read cannot call another canister; it changes nothing, so it leaves no audit event and runs no legislation) | `realm.data_view` | delegable | A quarter's journal page shows the capital's issue |
 | `shell` (REPL; calls operations as the caller) | `shell.execute` | delegable | An admin runs `ops.proposal_list({"status": "voting"})` |
 | `status`, `version` | — (public) | read | Thin summaries of `realm_info` |
-| `user_picture` (the picture of `user`, a data URL, "" when the realm keeps none; a member reads their own with no permission of their own, as `ggg_user_get` answers callers about themselves) | `user.view` | read, delegable | Settings shows Alice's picture, which her card names `picture:3f9a0c5e71b2` |
+| `user_picture` (the picture of `user`, a data URL, "" when the realm keeps none; a member reads their own with no permission of their own, as `ggg_user_get` answers callers about themselves) | `user.view` | read, delegable | Settings shows Alice's picture, which her card names `picture:64a3d25a` |
 | `realm_image` | — (public) | read | One branding image (`logo_url` or `background_image_url`): what a quarter reads of its capital's when it changes, one a call, since two may not fit in one reply |
 | `token_catalog` | — (public) | read | The ICRC-1 ledgers this GOS ships with, not the realm's registered tokens |
 | `scale_status` | — (public) | read | Quarter populations against this GOS's auto-scale capacity |

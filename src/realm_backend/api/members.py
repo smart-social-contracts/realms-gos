@@ -239,7 +239,7 @@ def picture_permission(args):
 @op("user.view", read=True, perm_for=picture_permission)
 def user_picture(c, args):
     """The picture of ``user`` (a principal) as ``value``, a data URL, "" when the realm keeps none. A card names a
-    picture by its reference in ``avatar`` (``picture:`` and 12 hex digits of its fingerprint), so that a list of users
+    picture by its reference in ``avatar`` (``picture:`` and 8 hex digits of its fingerprint), so that a list of users
     carries no picture: a page reads each one here, and the reference changes with the picture."""
     kept = UserPicture[args["user"]]
     return {"user": args["user"], "value": kept.data if kept else ""}
