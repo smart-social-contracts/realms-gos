@@ -744,32 +744,26 @@ def land(r: Realm) -> None:
 # chapter at a rate inside its range (TRLRHL Art. 72: 0.40-1.10 %, + 0.07 for a capital); bills to the parcel owners,
 # some paid; and the first payment of the Russafa lighting contract, charged to its budget line.
 #
-# The amounts are the city's own order (the user, 2 Dec 2026: "the vault, budget and financial report numbers are not
-# realistic ... too low"; until then the lines were a few million). Ajuntament de València, 2026 budget: 1,250.9 million
-# in all; street cleaning 59.13 million and waste collection 90.78 million; its EMT bus company receives 93.9 million;
-# the IBI on urban property was forecast at 203 million (valencia.es, the approved 2026 budget and its income report,
-# and elperiodic.com, 2026 budget project). School maintenance, public lighting, parks and fees are estimates of the
-# same order, marked so. One DEMO stands for one unit of the city's money, so no currency is named on screen.
-# GGG takes no amount above 2**53 - 1 base units (a JSON-safe integer): with DEMO's 8 decimals that is 90,071,992 a
-# line, so the EMT's 93.9 million, waste collection's 90.78 and the IBI's 203 stand just under it (AMOUNT_MAX).
+# The amounts: the user, 2 Dec 2026, "the vault, budget and financial report numbers are not realistic ... too low ...
+# check on the internet what order they should be". València's 2026 budget is 1,250.9 million (valencia.es; street
+# cleaning 59.13 M, waste collection 90.78 M, the EMT bus company 93.9 M, an IBI forecast of 203 M). GGG takes no amount
+# above 2**53 - 1 base units, neither a line nor a year's planned total (budget_totals): in DEMO, with 8 decimals, that
+# is 90,071,992 a year, so the city's own figures do not fit (refused on the local València, 2 Dec 2026). REAL_2026 holds
+# them for a currency of 6 decimals or fewer, or a GGG that takes larger amounts: the user's decision. Until then the
+# setup keeps the figures that fit.
+REAL_2026 = [("public_transport", "expense", 93_900_000), ("waste_collection", "expense", 90_780_000),
+             ("street_cleaning", "expense", 59_130_000), ("taxdeclaration", "revenue", 203_000_000)]
 
 FUND, PERIOD = "GENERAL", "2026"
 AMOUNT_MAX = (2 ** 53 - 1) // UNIT
-BUDGET = [("public_transport", "expense", 89_900_000),      # EMT, the city's contribution (93.9 M; AMOUNT_MAX)
-          ("waste_collection", "expense", 89_700_000),      # collection (90.78 M; AMOUNT_MAX)
-          ("street_cleaning", "expense", 59_130_000),
-          ("parks_and_gardens", "expense", 42_600_000),     # estimate
-          ("street_lighting", "expense", 18_400_000),       # estimate: energy and maintenance
-          ("school_maintenance", "expense", 14_500_000),    # estimate
+BUDGET = [("school_maintenance", "expense", 1_850_000), ("street_lighting", "expense", 920_000),
+          ("parks_and_gardens", "expense", 1_240_000), ("public_transport", "expense", 2_600_000),
           # the realm books a tax payment under its invoice's reason, "TaxDeclaration:…", for the IBI too
-          ("taxdeclaration", "revenue", 89_800_000),        # the IBI (203 M forecast; AMOUNT_MAX)
-          ("invoice", "revenue", 74_000_000)]                # fees and charges: estimate
-# Reserved and committed by early December: most of the year's spending is under contract.
-STAGES = {"public_transport": (7_490_000, 74_900_000), "waste_collection": (6_900_000, 75_650_000),
-          "street_cleaning": (4_100_000, 49_270_000), "parks_and_gardens": (5_300_000, 31_900_000),
-          "street_lighting": (1_900_000, 12_300_000), "school_maintenance": (2_400_000, 9_800_000)}
+          ("taxdeclaration", "revenue", 4_100_000), ("invoice", "revenue", 1_350_000)]
+STAGES = {"school_maintenance": (600_000, 410_000), "street_lighting": (180_000, 81_900),
+          "parks_and_gardens": (350_000, 120_000), "public_transport": (900_000, 640_000)}  # reserved, committed
 IBI_RATE = 700_000  # 0.70 %, in hundred-millionths
-TREASURY_CASH = 86_000_000  # the city's cash, under AMOUNT_MAX like every amount the realm shows
+TREASURY_CASH = 2_500_000
 PAID = ("economy-head", "judge-1", "infra-head", "vendor-a", "judge-2", "evaluator", "vendor-b")  # paid their IBI
 
 
@@ -1147,16 +1141,35 @@ def swarm(r: Realm, days: str = "3") -> None:
     config = home / "swarm.yaml"
     config.write_text(yaml.safe_dump({"url": r.where.url, "day_seconds": SWARM_DAY, "realms": [
         {"name": REALM, "canister": r.backend, "seed": SEED, "population": SWARM_POPULATION}]}, sort_keys=False))
-    geister = [str(Path(sys.executable).parent / "geister"), "swarm"]
+    geister = [str(Path(sys.executable).parent / "geister")]
     where = ["--config", str(config), "--dir", str(home / ".swarm")]
     print(f"  swarm: {sum(SWARM_POPULATION.values())} agents for {days} days of {SWARM_DAY} s", flush=True)
-    subprocess.run(geister + ["start"] + where, check=True)
+    # An agent's proposal may carry an action (a new voting threshold, a district), which passes within the realm's
+    # voting window of minutes: the first run (2 Dec 2026) defined a "Harbour district" in València. So proposals get a
+    # month while the swarm runs, and what the agents filed is withdrawn before the window comes back.
+    r.govern("swarm", "a month to vote while the swarm runs", "governance_update", {"voting_window": MONTH})
     try:
-        time.sleep(int(days) * SWARM_DAY)
+        subprocess.run(geister + ["swarm", "start"] + where, check=True)
+        try:
+            time.sleep(int(days) * SWARM_DAY)
+        finally:
+            subprocess.run(geister + ["swarm", "stop"] + where, check=False)
+        agents = {}
+        for line in subprocess.run(geister + ["agent", "ls"] + where, capture_output=True, text=True).stdout.splitlines():
+            cols = line.split()
+            if len(cols) >= 4 and cols[0] == REALM:
+                agents[cols[3]] = cols[1]
+        for p in r.call("founder", "proposal_list", {"status": "voting", "count": 100}, read=True).get("proposals", []):
+            if p.get("proposer") in agents:
+                out = subprocess.run(geister + ["agent", "act", agents[p["proposer"]], "proposal_withdraw",
+                                                json.dumps({"proposal": p["id"]})] + where, capture_output=True, text=True)
+                print(f"  swarm: {p['id']} ({p['title']}) withdrawn by {agents[p['proposer']]}: "
+                      f"{'ok' if out.returncode == 0 else out.stderr.strip()[-200:]}", flush=True)
     finally:
-        subprocess.run(geister + ["stop"] + where, check=False)
-    print(subprocess.run(geister + ["status"] + where, capture_output=True, text=True).stdout, flush=True)
-    print(f"  swarm: the dashboard: {' '.join(geister)} dashboard {' '.join(where)}", flush=True)
+        r.govern("swarm", f"voting window back to {r.voting_window} s", "governance_update",
+                 {"voting_window": r.voting_window})
+    print(subprocess.run(geister + ["swarm", "status"] + where, capture_output=True, text=True).stdout, flush=True)
+    print(f"  swarm: the dashboard: {' '.join(geister)} swarm dashboard {' '.join(where)}", flush=True)
 
 
 # Population before the proposals: the voting screen lists the newest first, so the city's own topics come above the
