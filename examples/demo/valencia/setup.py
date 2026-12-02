@@ -982,12 +982,8 @@ def member(r: Realm, name: str = BROWSER["citizen"][1]) -> None:
         log("member", "zoned", r.call("founder", "land_zone_set", {"land": parcel, "zones": ["russafa-residencial"]}))
         log("member", "IBI billed", r.call("economy-head", "tax_assess", {"period": PERIOD}))
     seeded = r.state.get("members", {}).get(who, {})
-    # Their picture, when one is kept for them (KEPT/avatars/<name>.jpg, never in git: it may be a real person's face).
-    picture = KEPT / "avatars" / f"{name.lower().replace(' ', '-')}.jpg"
-    if picture.exists() and not seeded.get("avatar"):
-        data = f"data:image/jpeg;base64,{base64.b64encode(picture.read_bytes()).decode()}"
-        if log("member", "picture", r.call("founder", "user_edit", {"user": who, "avatar": data})).get("ok"):
-            seeded["avatar"] = True
+    # Their picture is theirs to set (realms-gos#842: user_edit only removes one), and this setup cannot sign as them,
+    # an Internet Identity user: the capture sets it in Settings, signed in as them (capture.py ``set_picture``).
     if not seeded.get("waste_fee"):
         out = log("member", "waste collection fee", r.call("economy-head", "invoice_create", {
             "payer": who, "amount": 86 * UNIT, "reason": "Waste collection fee 2026",
