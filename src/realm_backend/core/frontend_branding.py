@@ -23,6 +23,7 @@ from core.candid import quote
 from ggg import Realm
 
 PATHS = {"logo_url": "/custom/logo.png", "background_image_url": "/custom/background.png"}
+B64 = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")
 
 
 def image(value):
@@ -33,8 +34,12 @@ def image(value):
     kind, _, encoding = head.partition(";")
     if encoding != "base64":
         return None
+    # Checked by hand: b64decode(validate=True) needs `re`, which the canister's stdlib does not have (2 Dec 2026, local
+    # València: every image was taken for "not an image" and deleted).
+    if not body or not set(body) <= B64:
+        return None
     try:
-        return kind, base64.b64decode(body, validate=True)
+        return kind, base64.b64decode(body)
     except Exception:  # noqa: BLE001  binascii.Error here, whatever the canister's own base64 raises (api.extensions)
         return None
 

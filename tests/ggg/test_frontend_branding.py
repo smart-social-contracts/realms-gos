@@ -80,7 +80,13 @@ def test_a_realm_without_a_frontend_sets_its_branding_and_calls_nobody():
     assert out["frontend"] == {"/custom/logo.png": "not changed: the realm has no frontend"}
 
 
-def test_only_a_base64_data_url_of_an_image_is_an_image_to_store():
+def test_only_a_base64_data_url_of_an_image_is_an_image_to_store(monkeypatch):
+    # The canister's stdlib has no `re`, which b64decode(validate=True) needs: decoding must not ask for it.
+    import base64 as b64
+
+    plain = b64.b64decode
+    monkeypatch.setattr(b64, "b64decode", lambda s, *a, **k: (_ for _ in ()).throw(ImportError("no re")) if a or k
+                        else plain(s))
     assert frontend_branding.image(LOGO) == ("image/png", PNG)
     for value in ("", "https://x.icp0.io/logo.png", "data:text/html;base64,PGI+", "data:image/svg+xml,<svg/>",
                   "data:image/png;base64,not base64!", "data:image/png;base64"):
