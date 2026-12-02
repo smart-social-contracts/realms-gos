@@ -17,12 +17,12 @@ class User(Row):
 
 
 class UserPicture(Row):
-    """A member's picture, a data URL (core.picture), kept out of the User row: loading a row decodes all of it, at
-    about 3,400 instructions a stored byte, and a picture is up to 54,639 characters where the rest of a user is a few
-    hundred. A list of 500 users would carry every picture and pass a query's instruction limit."""
+    """A member's picture, a data URL (core.picture), kept out of the User row, whose card every list of users carries:
+    100 cards with 30 KB pictures are 4.1 MB of reply, more than a query may answer (3 MiB). A picture is up to 54,639
+    characters where the rest of a user is a few hundred (tests/deployed/test_user_pictures.py measures both)."""
 
     __alias__ = "id"
-    # Rows realm_export returns at most in a page, for the same reason.
+    # Rows realm_export returns at most in a page: 10 pictures are at most 550 KB of its reply.
     export_most = 10
     id = String()  # the member's principal
     data = String(default="")
