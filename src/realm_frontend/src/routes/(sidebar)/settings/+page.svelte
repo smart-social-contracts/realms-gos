@@ -412,7 +412,7 @@
 			{:else}
 				<div class="mt-4 p-5 bg-gray-50 rounded-lg border border-gray-200 dark:bg-gray-800 dark:border-gray-700">
 					<div class="mb-4">
-						<ProfilePicture user={principal} {avatar}>
+						<ProfilePicture user={principal} {avatar} editable={false}>
 							<div>
 								<div class="text-lg font-semibold text-gray-900 dark:text-white">
 									{nickname || $_('settings.no_nickname')}

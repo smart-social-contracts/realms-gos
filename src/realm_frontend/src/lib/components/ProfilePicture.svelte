@@ -7,11 +7,16 @@
 	import { pictureFromFile } from '$lib/utils/pictureFile';
 
 	/**
-	 * The member's own picture, which their card names in ``avatar``, with the controls to change or remove it. A new
-	 * picture is shown as it will be kept before the member saves it with their own profile_update. ``children`` sits
-	 * beside the picture.
+	 * The member's own picture, which their card names in ``avatar``, with the controls to change or remove it unless
+	 * ``editable`` is false. A new picture is shown as it will be kept before the member saves it with their own
+	 * profile_update. ``children`` sits beside the picture.
 	 */
-	let { user, avatar, children }: { user: string; avatar: string; children?: Snippet } = $props();
+	let {
+		user,
+		avatar,
+		editable = true,
+		children
+	}: { user: string; avatar: string; editable?: boolean; children?: Snippet } = $props();
 
 	let shown = $state('');
 	let hasPicture = $state(false);
@@ -90,6 +95,7 @@
 	{@render children?.()}
 </div>
 
+{#if editable}
 <div
 	class="mt-3 flex flex-wrap items-center gap-2"
 	data-avatar-state={saving ? 'saving' : preview ? 'preview' : saved}
@@ -116,4 +122,5 @@
 </div>
 {#if error}
 	<p class="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>
+{/if}
 {/if}

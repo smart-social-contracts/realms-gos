@@ -2,12 +2,12 @@
 	import MetaTag from '../../utils/MetaTag.svelte';
 	import IdentityCard from '../../utils/settings/IdentityCard.svelte';
 	import { imagesPath } from '../../utils/variables';
-	import { Avatar, Button, Card, Heading, Input, Label, P, Spinner, Toggle } from 'flowbite-svelte';
+	import { Button, Card, Heading, Input, Label, P, Spinner, Toggle } from 'flowbite-svelte';
 	import { FingerprintOutline } from 'flowbite-svelte-icons';
-	import { backend, backendReady } from '$lib/canisters';
-	import { must, read, run } from '$lib/realm';
-	import { avatarSource, fallbackAvatar } from '$lib/utils/avatar';
-	import { onMount } from 'svelte';
+	import { backend, backendReady, quarterBackendStore } from '$lib/canisters';
+	import { must, quarter, read, run } from '$lib/realm';
+	import ProfilePicture from '$lib/components/ProfilePicture.svelte';
+	import { onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { isAuthenticated, principal } from '$lib/stores/auth';
 	import { decryptPrivateData } from '$lib/crypto/vetkeys';
@@ -47,7 +47,8 @@
 
 	// Public data
 	let nickname = $state('');
-	let avatarSrc = $state('');
+	let userId = $state('');
+	let avatar = $state('');
 	let publicSaving = $state(false);
 	let publicMessage = $state('');
 
@@ -130,12 +131,11 @@
 			const owner = signedInPrincipal();
 			if (!owner || owner === loadedFor) return;
 			loadedFor = owner;
-			publicDataLoaded = false;
 			privateDataLoaded = false;
 			sharingLoaded = false;
 			encryptionAvailable = null;
 			encryptionError = '';
-			await Promise.all([loadPublicData(), loadPrivateData(), loadSharingStatus()]);
+			await Promise.all([loadPrivateData(), loadSharingStatus()]);
 		}
 
 		void (async () => {
@@ -169,19 +169,27 @@
 		}
 	}
 
-	const readPicture = async (user: string) => (await must(read('user_picture', { user }))).value;
+	// A member's public profile is on their quarter: it is read again whenever this tab's quarter-aware actor changes,
+	// as Settings reads it, and a read the quarter switched under is dropped.
+	let publicLoads = 0;
+	$effect(() => {
+		$quarterBackendStore;
+		untrack(() => void loadPublicData());
+	});
 
 	async function loadPublicData() {
+		const load = ++publicLoads;
 		try {
-			const me = await read('me');
-			if (me.ok) {
+			const me = await quarter.read('me');
+			if (load === publicLoads && me.ok) {
 				nickname = me.user.nickname || '';
-				avatarSrc = await avatarSource(me.user.id, me.user.avatar, readPicture);
+				userId = me.user.id;
+				avatar = me.user.avatar || '';
 			}
 		} catch (err) {
 			console.error('Error loading public data:', err);
 		} finally {
-			publicDataLoaded = true;
+			if (load === publicLoads) publicDataLoaded = true;
 		}
 	}
 
@@ -303,7 +311,7 @@
 		publicSaving = true;
 		publicMessage = '';
 		try {
-			const response = await run('profile_update', { nickname: nickname.trim() });
+			const response = await quarter.run('profile_update', { nickname: nickname.trim() });
 			if (response.ok) {
 				publicMessage = t('identities.public_updated');
 			} else {
@@ -406,17 +414,12 @@
 				<Spinner size="6" />
 			</div>
 		{:else}
-			<div class="flex flex-col sm:flex-row gap-6">
-				<div class="flex-shrink-0">
-					<Avatar src={avatarSrc || fallbackAvatar($principal)} class="h-24 w-24 rounded-lg" size="none" rounded />
+			<ProfilePicture user={userId || $principal} {avatar}>
+				<div class="flex-1">
+					<Label for="nickname" class="mb-2">{$_('identities.nickname')}</Label>
+					<Input id="nickname" bind:value={nickname} placeholder={$_('identities.nickname_placeholder')} />
 				</div>
-				<div class="flex-1 space-y-4">
-					<div>
-						<Label for="nickname" class="mb-2">{$_('identities.nickname')}</Label>
-						<Input id="nickname" bind:value={nickname} placeholder={$_('identities.nickname_placeholder')} />
-					</div>
-				</div>
-			</div>
+			</ProfilePicture>
 			{#if publicMessage}
 				<p class="mt-3 text-sm {publicMessage.includes('success') ? 'text-green-600' : 'text-red-600'}">{publicMessage}</p>
 			{/if}
