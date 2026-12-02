@@ -307,12 +307,16 @@ PASSPORT_MAINNET = "p7rgz-myaaa-aaaac-qhraa-cai"  # ic-passport-proof's registry
 
 
 def wanted_extensions() -> dict:
-    """València's extensions: the list ``examples/mundi/demo.json`` gives it (one list for both targets), each at the
-    version this checkout's extensions submodule has."""
+    """València's extensions: the core ones every realm has (``core-extensions.json``, its pages, the public one
+    included) and the list ``examples/mundi/demo.json`` gives it (one list for both targets), each at the version this
+    checkout's extensions submodule has. The core ones are installed at launch at the newest version the file registry
+    had then, so a newer pin (public_dashboard 1.4.3, 2 Dec 2026) reaches a running realm only through this step."""
+    root = HERE.parents[2]
     mundus = json.loads((HERE.parents[1] / "mundi" / "demo.json").read_text())
-    names = next(realm["extensions"] for realm in mundus["realms"] if realm["name"] == REALM)
-    shelf = HERE.parents[2] / "extensions" / "extensions"
-    return {name: json.loads((shelf / name / "manifest.json").read_text())["version"] for name in names}
+    names = json.loads((root / "core-extensions.json").read_text())["core_extensions"]
+    names += next(realm["extensions"] for realm in mundus["realms"] if realm["name"] == REALM)
+    shelf = root / "extensions" / "extensions"
+    return {name: json.loads((shelf / name / "manifest.json").read_text())["version"] for name in dict.fromkeys(names)}
 
 
 def extensions(r: Realm) -> None:
