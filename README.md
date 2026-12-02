@@ -7,18 +7,15 @@
 
 # Realms GOS
 
-Realms GOS is a Governance Operating System on the
+[Realms GOS](https://realmsgos.org) is a Governance Operating System on the
 [Internet Computer](https://internetcomputer.org), designed for communities, from local to
 global, to run their government and public administration transparently and verifiably.
 
-A **realm** is a canister that holds a community's members, departments, votes, treasury, land,
-licences and courts. Its rules are code (a **codex**), its features are **extensions**, and every
-action is checked by one [Cedar](https://www.cedarpolicy.com) policy set.
-
-Website: [realmsgos.org](https://realmsgos.org)
-
-> **Status:** pre-1.0. The install below takes pre-releases (`--pre`), because the latest stable
-> release predates the API that the documentation describes.
+Each community runs as a **realm**: its members, departments, votes, treasury, land registry,
+licences and courts, held on-chain. Its laws are written as code (**codices**) and its services
+come as **extensions** it can add or remove. Every action, from a click in the web app to a passed
+proposal, goes through the same permission rules and is logged. A large realm splits into
+**quarters** under a capital, and separate realms can link to each other.
 
 ## Try it
 
