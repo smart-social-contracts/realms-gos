@@ -118,7 +118,7 @@
 		goto('/settings');
 	}
 
-	// What the avatar shows; until the member's card is read, the pattern drawn from their principal.
+	// What the avatar shows; until the member's card is read, the default for their principal.
 	let pictureSrc = '';
 	$: avatarSrc = pictureSrc || fallbackAvatar($principal);
 
