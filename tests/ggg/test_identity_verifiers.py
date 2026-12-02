@@ -257,3 +257,11 @@ def test_a_quarter_of_a_production_capital_refuses_test_proofs_even_on_a_test_bu
         _, ref = start("alice")
         assert "'test' environment" in call("identity_submit", "alice", kind="passport", issuer="ic-passport-proof",
                                             ref=ref)["error"]
+
+
+def test_a_realm_stored_before_identity_verifiers_reads_them_as_a_list_not_as_text():
+    """tests/deployed/test_upgrade_chain.py found ``Realm@1.identity_verifiers = '[]'`` on a realm of an earlier build:
+    ic-python-db's default for a Json field a stored row lacks is the field's stored text, which Json encodes again.
+    Realm.migrate gives each such field its default as data."""
+    row = Realm._hydrate("earlier-build", {"name": "Earlier", "__version__": 0})
+    assert (row.identity_verifiers, row.languages) == ([], [])

@@ -62,7 +62,10 @@ class Realm(Row):
 
     @classmethod
     def migrate(cls, obj, from_version, to_version):
-        obj.setdefault("languages", [])  # a Json field a stored row lacks reads as the text of its default
+        # A Json field a stored row lacks reads as the text of its default ("[]", not []): ic-python-db's own default is
+        # the field's stored text, which Json encodes again. Each Json field added to Realm needs its line here.
+        obj.setdefault("languages", [])
+        obj.setdefault("identity_verifiers", [])  # realms-gos#839
         manifest = obj.get("manifest_data") or {}
         rules = manifest.get("governance", {})
         # The old names show a rule still in whole percents.
