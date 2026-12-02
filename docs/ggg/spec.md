@@ -210,7 +210,7 @@ Where the two interfaces cannot say the same thing, the `ggg.did` methods do thi
 - A proposal's `result` is the replayed operation's JSON reply, in `Reply`.
 - A federal vote proposed on a quarter lives on the capital. The quarter replies with what it knows,
   with an empty rule and tally.
-- A `User`'s `avatar` is `picture:` and 12 hex digits of the sha256 of the picture the realm keeps for them, which
+- A `User`'s `avatar` is `picture:` and 12 hex digits of a fingerprint of the picture the realm keeps for them, which
   `user_picture` reads (a list of users carries no picture), or "" for none. `profile_update` takes a picture as a
   data URL of a JPEG, PNG or WebP of at most 40 KiB and 512 pixels a side, checked by its bytes (an SVG never), or
   "" to remove it; an address on another site is refused, and the value the user holds is no change. `user_edit`

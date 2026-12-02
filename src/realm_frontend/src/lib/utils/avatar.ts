@@ -1,7 +1,7 @@
 /**
  * What a member's avatar shows: the picture the realm keeps for them, or a pattern drawn here from their principal.
  *
- * A card names a kept picture by reference (``picture:`` and part of its sha256, core/picture.py), so that a list of
+ * A card names a kept picture by reference (``picture:`` and a fingerprint of it, core/picture.py), so that a list of
  * users carries no picture; ``avatarSource`` reads each one once with ``user_picture``. The pattern needs no network:
  * an avatar service would learn from every page view whose avatar is shown.
  */

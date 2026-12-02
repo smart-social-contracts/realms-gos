@@ -6,20 +6,21 @@ script and links, so it is never a picture. Nor is an image whose header claims 
 a small file can unpack to a huge one, and every member's browser that shows it would.
 """
 import base64
-import hashlib
 
 from core.db import Fail
 
-# A 256-pixel picture is 10 to 25 KB as WebP or JPEG, so 40 KiB leaves room for a PNG. Every read of a picture decodes
-# its row, at about 3,400 instructions a stored byte, and base64 makes 40 KiB into 54,616 characters.
+# A 256-pixel picture is 10 to 25 KB as WebP or JPEG, so 40 KiB leaves room for a PNG; base64 makes it 54,616 characters.
+# The canister's base64 is Python: checking a 30 KB picture costs about 180 million instructions.
 MAX_BYTES = 40 * 1024
 MAX_SIDE = 512
 LONGEST_PREFIX = len("data:image/jpeg;base64,")
 MAX_TEXT = LONGEST_PREFIX + 4 * -(-MAX_BYTES // 3)
-# What User.avatar holds for a picture the realm keeps: this prefix and 12 hex digits of the picture's sha256. A page
-# reads the picture itself with user_picture; a new picture gives a new reference, which tells a browser's copy is old.
+# What User.avatar holds for a picture the realm keeps: this prefix and 12 hex digits of a fingerprint of the picture
+# (``reference``). A page reads the picture itself with user_picture; a new picture gives a new reference, which tells a
+# browser that its copy is old.
 REFERENCE = "picture:"
 JPEG_FRAMES = set(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}  # the start-of-frame markers, which hold the size
+BASE64_DIGITS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
 
 
 def is_data_url(value):
@@ -27,7 +28,10 @@ def is_data_url(value):
 
 
 def reference(data_url):
-    return REFERENCE + hashlib.sha256(data_url.encode()).hexdigest()[:12]
+    """The reference of the picture ``data_url``. Its fingerprint is Python's own ``hash``, not sha256: the canister's
+    hashlib is Python too, and hashing a 30 KB picture with it costs 3.4 billion instructions. A reference only has to
+    tell a picture from the one before it."""
+    return REFERENCE + format(hash(data_url) & 0xFFFFFFFFFFFF, "012x")
 
 
 def check(data_url):
@@ -36,10 +40,7 @@ def check(data_url):
     if len(data_url) > MAX_TEXT:
         raise Fail(f"the picture is above {MAX_BYTES // 1024} KiB: the realm keeps a small picture of 256 pixels")
     declared, _, payload = data_url.partition(",")
-    try:
-        raw = base64.b64decode(payload, validate=True)
-    except Exception:  # noqa: BLE001  binascii.Error here, whatever the canister's own base64 raises
-        raw = b""
+    raw = decoded(payload)
     if not declared.endswith(";base64") or not raw:
         raise Fail("the picture is not a base64 data URL of an image")
     kind = image_type(raw)
@@ -54,6 +55,15 @@ def check(data_url):
         raise Fail(f"the picture's {kind} header gives no size")
     if max(size) > MAX_SIDE:
         raise Fail(f"the picture is {size[0]} by {size[1]} pixels; the realm keeps at most {MAX_SIDE} a side")
+
+
+def decoded(payload):
+    """The bytes ``payload`` encodes, b"" unless it is base64. The canister's base64 takes no ``validate`` and turns any
+    character into bits, so the alphabet and the padding are checked here."""
+    digits = payload.rstrip("=")
+    if not payload or len(payload) % 4 or len(payload) - len(digits) > 2 or not set(digits) <= BASE64_DIGITS:
+        return b""
+    return base64.b64decode(payload)
 
 
 def image_type(raw):

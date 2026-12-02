@@ -56,6 +56,8 @@ REFUSED = {
     "svg declared as png": ("data:image/png;base64," + SVG.partition(",")[2], "no JPEG, PNG or WebP"),
     "not an image": ("data:image/png;base64," + base64.b64encode(b"hello, realm").decode(), "no JPEG, PNG or WebP"),
     "not base64": ("data:image/jpeg;base64,!!!", "not a base64 data URL"),
+    "base64 with a stray character": (data_url("face.jpg")[:-4] + "!!!!", "not a base64 data URL"),
+    "base64 padded too much": (data_url("face.jpg") + "===", "not a base64 data URL"),
     "a type its bytes are not": (data_url("face.jpg", "image/png"), "says it is image/png but its bytes are image/jpeg"),
     "over the cap": (data_url("face.jpg", padding=picture.MAX_BYTES), "above 40 KiB"),
     "too wide": (data_url("wide.png"), "600 by 20 pixels"),
