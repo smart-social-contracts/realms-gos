@@ -183,7 +183,10 @@ def source_dir(spec: dict, repo: str) -> Path:
 
 def fetch_sources(m: Mundus) -> None:
     """Clone each source the mundus file names by ref, and check that ref out (detached: a build tree, not a branch
-    anyone works on). A source the file points at by path is used as it is."""
+    anyone works on). The checkout is forced: a build rewrites tracked files in these clones (gos-as-a-service's
+    ``realm_registry_backend.did``, Casals's ``casals_backend.did``), and a plain checkout then refuses the next ``up``
+    with "Your local changes … would be overwritten". Nobody edits a clone of ``sources/``, so nothing is lost. A source
+    the file points at by path is someone's own checkout, and is used as it is."""
     for repo in REPOS:
         ref = (m.spec.get("sources") or {}).get(repo, "main")
         path = m.sources[repo]
@@ -196,7 +199,7 @@ def fetch_sources(m: Mundus) -> None:
             subprocess.run(["git", "clone", "--quiet", f"{GITHUB}/{repo}.git", str(path)], check=True)
         subprocess.run(["git", "-C", str(path), "fetch", "--quiet", "origin"], check=True)
         target = ref if ref_exists(path, ref) and not ref_exists(path, f"origin/{ref}") else f"origin/{ref}"
-        subprocess.run(["git", "-C", str(path), "checkout", "--quiet", "--detach", target], check=True)
+        subprocess.run(["git", "-C", str(path), "checkout", "--quiet", "--force", "--detach", target], check=True)
         subprocess.run(["git", "-C", str(path), "submodule", "update", "--init", "--recursive", "--quiet"], check=True)
     for sub in ("extensions", "codices", "ggg"):
         if not any((m.realms_dir / sub).iterdir()):
@@ -216,12 +219,13 @@ def venv() -> Path:
 def requirements(m: Mundus) -> list:
     """What the mundus' Python environment installs, in order: Casals's, GaaS's, then realms-gos's last (the three pin
     different ic-basilisk versions, and the canisters are built with realms-gos's), this CLI, and geister.
-    ``cryptography`` is for scripts/e2e_standalone_realm.py, which each realm's token ledger is made with."""
+    ``cryptography`` is for scripts/e2e_standalone_realm.py, which each realm's token ledger is made with; the CLI's
+    ``listings`` extra (h3) for zones placed on the map (examples/demo/valencia/setup.py)."""
     return [["-r", m.sources["Casals"] / "requirements-dev.txt"],
             ["-r", m.sources["gos-as-a-service"] / "requirements-dev.txt"],
             ["-r", m.realms_dir / "requirements.txt", "ic-py>=1.0.1", "pillow>=10", "pyyaml", "requests",
              "cryptography"],
-            ["-e", m.realms_dir / "cli"],
+            ["-e", f"{m.realms_dir / 'cli'}[listings]"],  # h3: a realm's zones on the globe, as the demo setup places them
             ["-e", m.sources["geister"]]]
 
 

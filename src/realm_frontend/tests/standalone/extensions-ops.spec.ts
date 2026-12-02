@@ -246,9 +246,10 @@ const ROWS: Row[] = [
 	{
 		id: 'passport_verification',
 		path: '/extensions/passport_verification',
-		action:
-			'add the extension to the realm, then start the passport check (the realm skips the outside ZK proof for the e2e)',
-		expected: 'the page says verified; the realm holds a passport identity for the founder',
+		action: 'add the extension to the realm, then start the passport check (this realm trusts no passport verifier)',
+		// passport_verification 2.0.0 (ic-passport-proof): a realm asks the passport registry it trusts for a request to
+		// scan. This one trusts none, so the page has nothing to scan and the realm keeps the identity for a review.
+		expected: 'the page says the realm gave no request to scan; the realm keeps a passport identity for the founder',
 		// No codex installs it: a realm that wants ZK passport proofs adds it, as an administrator does here.
 		setup: async () => {
 			const id = 'passport_verification';
@@ -259,9 +260,8 @@ const ROWS: Row[] = [
 		},
 		run: async ({ app }) => {
 			await app.getByRole('button', { name: 'Start' }).click();
-			await expect(app.getByText('Passport Verified Successfully!')).toBeVisible({
-				timeout: 60_000
-			});
+			await expect(app.locator('[data-passport-step="error"]')).toBeVisible({ timeout: 60_000 });
+			await expect(app.getByText('The realm gave no request to scan.')).toBeVisible();
 			await expect
 				.poll(async () => (await rows('Identity')).map((i) => i.kind))
 				.toContain('passport');

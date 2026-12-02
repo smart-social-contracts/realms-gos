@@ -194,6 +194,8 @@ def test_access_sidebar_and_uninstall(registry):
     denied("extension_set_access", "alice", extension="voting", profiles=["member"])
     assert "not available" in call("extension_call", "alice", extension="voting", function="sneak", args={"title": "x"})["error"]
     assert ok("extension_call", "bob", extension="voting", function="sneak", args={"title": "x"})
+    # A controller holds every permission, extensions included: a capital is no member of the quarter it grew.
+    assert ok("extension_call", "ctl", extension="voting", function="sneak", args={"title": "x"})
     shown = {e["id"]: e["available"] for e in ok("extension_list", "alice")["extensions"]}
     assert shown == {"voting": False}
     assert "unknown Department" in call("extension_set_access", "ctl", extension="voting", departments=["Nope"])["error"]
