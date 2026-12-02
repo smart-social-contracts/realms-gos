@@ -326,10 +326,14 @@ def setup_step(c, args):
     The values are the fields of the matching realm_configure operation; install takes network, can_test_mode
     and founder. Returns the setup progress, as setup_state. A tokens step that leaves the realm with a currency
     and a ledger registers the currency as a token (``register_currency``)."""
+    from core import frontend_branding
+
     values = {k: v for k, v in args.items() if k != "step"}
     fee = (yield from ledger_fee(values)) if args["step"] == "tokens" else None
     apply_step(args["step"], values)
     register_currency(fee)
+    if args["step"] == "branding":
+        yield from frontend_branding.publish(values)
     return setup_state(c, {})
 
 
@@ -496,8 +500,14 @@ def realm_configure(c, args):
 @op("realm.configure.branding", governed=launched, check=configurable)
 def realm_configure_branding(c, args):
     """Set any of ``logo_url``, ``background_image_url`` and ``primary_color`` (like ``#1E6B52``). An image is a URL or
-    a data URL of at most 960,000 characters, about 700 KiB. A quarter refuses them: its capital keeps them in sync."""
-    return configure(FIELDS["branding"], args)
+    a data URL of at most 960,000 characters, about 700 KiB. A quarter refuses them: its capital keeps them in sync.
+    The realm's frontend gets the images too, where its tab icon, its loading screen and a portal's realm card read them
+    (core.frontend_branding); ``frontend`` says what it did with each."""
+    from core import frontend_branding
+
+    reply = configure(FIELDS["branding"], args)
+    written = yield from frontend_branding.publish(args)
+    return {**reply, **({"frontend": written} if written else {})}
 
 
 @op("realm.configure.tokens", governed=launched, check=configurable)

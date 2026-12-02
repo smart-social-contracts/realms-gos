@@ -16,8 +16,9 @@ publishes, and what that costs is bounded:
   ones that registry last took. A realm that has not changed makes no call, and a busy one makes one a day to each
   registry. The call costs the realm a few million cycles, and the registry one update. A look reads every zone the realm
   defined, some 1.5 million instructions a zone.
-- Only what the registry takes: the name, the members, the stage and an https logo (the registry refuses any other, and the
-  realm keeps its images as data URLs). ``last_activity_at`` is the time of the last change in those figures, never the
+- Only what the registry takes: the name, the members, the stage and an https logo and background (the registry refuses
+  any other). A realm keeps its images as data URLs, and a portal finds those on the realm's frontend instead
+  (core.frontend_branding). ``last_activity_at`` is the time of the last change in those figures, never the
   clock's, so it is not one of the figures that are compared.
 - The zones the realm defined, which put it on the registry's globe: each one's h3 cell and name, never a member's home
   cell and never how many live in a zone (``zones``).
@@ -41,7 +42,7 @@ ACTIVE_DAYS = 30  # "how active" the members are: those who acted in this many d
 ACTIVE_UNTIL = 4_000_000_000
 FIRST = 120  # seconds from the start of the canister to its first look; its id adds up to SPREAD, so that realms do not call together
 SPREAD = 600
-NAME_MAX, LOGO_MAX, ZONE_NAME_MAX = 128, 512, 80  # the longest a registry takes
+NAME_MAX, LOGO_MAX, ZONE_NAME_MAX = 128, 512, 80  # the longest a registry takes (LOGO_MAX: either image's URL)
 ZONES_MAX = 1000  # the most zones a registry takes: it refuses a listing with more
 HEX = frozenset("0123456789abcdef")
 MAX_REGISTRIES = 10
@@ -137,9 +138,10 @@ def figures():
     """What the realm shows a registry of itself; the registry keeps what is left out."""
     realm = Realm["1"]
     shown = {"name": (realm.name or "")[:NAME_MAX], "users_count": members(), "stage": realm.status, "zones": zones()}
-    logo = realm.logo_url or ""
-    if logo.startswith("https://") and len(logo) <= LOGO_MAX:
-        shown["logo"] = logo
+    for field, key in (("logo_url", "logo"), ("background_image_url", "background")):
+        url = getattr(realm, field) or ""
+        if url.startswith("https://") and len(url) <= LOGO_MAX:
+            shown[key] = url
     return shown
 
 
