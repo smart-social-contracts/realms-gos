@@ -19,7 +19,7 @@ from kit import call, ok
 
 FACTS = pathlib.Path(__file__).resolve().parents[2] / "ggg" / "generated" / "facts.json"
 LONG = 2**63 - 1
-MONEY = 2**53 - 1
+MONEY = 2**128 - 1  # GGG 0.3.1 (ggg#79); the pinned facts.json still says 2**53 - 1
 
 
 def test_the_bounds_are_those_the_fact_schema_gives_each_kind():
@@ -108,7 +108,7 @@ def test_a_periods_count_up_to_a_million_passes():
 
 
 @pytest.mark.parametrize("args", [{"rate": 100 * ONE + 1}, {"amount": MONEY + 1}, {"term": {"count": 5, "unit": "day"},
-                                                                                   "amount": "9007199254740992"}])
+                                                                                   "amount": str(MONEY + 1)}])
 def test_money_and_rates_are_checked_where_they_are_nested_or_written_as_text(args):
     with pytest.raises(Fail):
         ranges.check("loan_create", args)
