@@ -996,7 +996,7 @@ STREETS = ["Carrer de Cuba", "Carrer de Sueca", "Carrer de la Reina", "Avinguda 
            "Carrer de Russafa", "Carrer del Doctor Sumsi", "Avinguda de Blasco Ibáñez", "Carrer de Benimaclet",
            "Carrer de Quart", "Carrer de Cavanilles", "Avinguda de Peris i Valero"]
 DOCKET_SIZE = 240
-STAGES = ("filed",) * 4 + ("accepted",) * 2 + ("decided",) * 3 + ("appealed",)
+DOCKET_STAGES = ("filed",) * 4 + ("accepted",) * 2 + ("decided",) * 3 + ("appealed",)
 
 
 def docket() -> list:
@@ -1008,7 +1008,7 @@ def docket() -> list:
         title, decision = DOCKET[i % len(DOCKET)]
         claimant, respondent = rng.sample(range(len(RESIDENTS)), 2)
         out.append((claimant, respondent, f"{title}, {STREETS[i // len(DOCKET) % len(STREETS)]}", decision,
-                    STAGES[rng.randrange(len(STAGES))]))
+                    DOCKET_STAGES[rng.randrange(len(DOCKET_STAGES))]))
     return out
 
 
