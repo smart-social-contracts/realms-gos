@@ -314,11 +314,20 @@ def build_all(m: Mundus) -> None:
     m.run("realms", "files", "build", cwd=m.realms_dir)
     step("Casals: conductor backend")
     m.run("make", "-C", m.sources["Casals"], "build-backend")
-    step("gos-as-a-service: installer, registry")
+    step("gos-as-a-service: installer, registry (its test build)")
     gaas = m.sources["gos-as-a-service"]
-    for canister in ("realm_installer", "realm_registry_backend"):
-        m.run(sys.executable, "-m", "basilisk", canister, f"src/{canister}/main.py", cwd=gaas,
-              CANISTER_CANDID_PATH=str(gaas / "src" / canister / f"{canister}.did"))
+    m.run(sys.executable, "-m", "basilisk", "realm_installer", "src/realm_installer/main.py", cwd=gaas,
+          CANISTER_CANDID_PATH=str(gaas / "src" / "realm_installer" / "realm_installer.did"))
+    # A local stack runs the registry with can_test_mode and the test sign-in flags, which only the registry's
+    # test build takes (gos-as-a-service AGENTS.md, "Build variants"). A checkout from before the two builds has
+    # no packer and one build that takes them.
+    packer = gaas / "scripts" / "pack_registry_backend.py"
+    if packer.exists():
+        m.run(sys.executable, packer, "--variant", "test", cwd=gaas)
+    else:
+        registry = gaas / "src" / "realm_registry_backend"
+        m.run(sys.executable, "-m", "basilisk", "realm_registry_backend", registry / "main.py", cwd=gaas,
+              CANISTER_CANDID_PATH=str(registry / "realm_registry_backend.did"))
     m.run("npm", "ci", "--legacy-peer-deps", cwd=gaas)
 
 
