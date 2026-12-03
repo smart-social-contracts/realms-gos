@@ -360,6 +360,47 @@ def scale(r: Realm) -> None:
              {"capacity": r.capacity, "auto_scale_enabled": True})
 
 
+# València's barris, district by district (19 districts, 87 barris), the names quarters carry (the user, 3 Dec 2026:
+# quarters should have a name, displayed in the website and the footage). The realm has 85 quarters, so the two
+# smallest barris of Pobles del Nord, Cases de Bàrcena and Mauella, are left out. To check against the city's own list
+# (valencia.es, Oficina d'Estadística, Barris 2026) before the IC demo.
+BARRIS = {
+    "Ciutat Vella": ["la Seu", "la Xerea", "el Carme", "el Pilar", "el Mercat", "Sant Francesc"],
+    "l'Eixample": ["Russafa", "el Pla del Remei", "la Gran Via"],
+    "Extramurs": ["el Botànic", "la Roqueta", "la Petxina", "Arrancapins"],
+    "Campanar": ["Campanar", "les Tendetes", "el Calvari", "Sant Pau"],
+    "la Saïdia": ["Marxalenes", "Morvedre", "Trinitat", "Tormos", "Sant Antoni"],
+    "el Pla del Real": ["Exposició", "Mestalla", "Jaume Roig", "Ciutat Universitària"],
+    "l'Olivereta": ["Nou Moles", "Soternes", "Tres Forques", "la Fontsanta", "la Llum"],
+    "Patraix": ["Patraix", "Sant Isidre", "Vara de Quart", "Safranar", "Favara"],
+    "Jesús": ["la Raïosa", "l'Hort de Senabre", "la Creu Coberta", "Sant Marcel·lí", "Camí Real"],
+    "Quatre Carreres": ["Montolivet", "En Corts", "Malilla", "la Font de Sant Lluís", "Na Rovella", "la Punta",
+                        "Ciutat de les Arts i de les Ciències"],
+    "Poblats Marítims": ["el Grau", "el Cabanyal-el Canyamelar", "la Malva-rosa", "Beteró", "Natzaret"],
+    "Camins al Grau": ["Aiora", "Albors", "la Creu del Grau", "Camí Fondo", "Penya-roja"],
+    "Algirós": ["l'Illa Perduda", "Ciutat Jardí", "l'Amistat", "la Vega Baixa", "la Carrasca"],
+    "Benimaclet": ["Benimaclet", "Camí de Vera"],
+    "Rascanya": ["Orriols", "Torrefiel", "Sant Llorenç"],
+    "Benicalap": ["Benicalap", "Ciutat Fallera"],
+    "Pobles del Nord": ["Benifaraig", "Poble Nou", "Carpesa", "Massarrojos", "Borbotó"],
+    "Pobles de l'Oest": ["Benimàmet", "Beniferri"],
+    "Pobles del Sud": ["el Forn d'Alcedo", "Castellar-l'Oliveral", "Pinedo", "el Saler", "el Palmar", "el Perellonet",
+                       "la Torre", "Faitanar"],
+}
+QUARTER_NAMES = [barri for barris in BARRIS.values() for barri in barris]
+
+
+def quarter_names(r: Realm) -> None:
+    """Each quarter, in the order the realm grew them, named after a barri: one that still has the name it was
+    registered with ("Quarter N") is renamed; one named already is left as it is."""
+    rows = r.call("founder", "quarter_directory", read=True).get("quarters", [])
+    quarters = sorted((q for q in rows if not q.get("capital")), key=lambda q: q["index"])
+    for q, name in zip(quarters, QUARTER_NAMES):
+        if q.get("name") == name or not str(q.get("name", "")).startswith("Quarter "):
+            continue
+        r.govern("quarters", f"{q['name']} is {name}", "quarter_configure", {"quarter": q["id"], "name": name})
+
+
 def outside(r: Realm) -> None:
     """The outside bodies València's legislation writes to: Spain's register chapter tells the INE of every new
     resident (Ley 7/1985 Art. 17.3), and fails each time while the realm does not know it."""
@@ -1287,7 +1328,7 @@ def install_reset(r: Realm, name: str = CAMERA_EXTENSION) -> None:
 
 
 STEPS = {"scale": scale, "branding": branding, "extensions": extensions, "passport": passport, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
-         "population": population,
+         "population": population, "quarter-names": quarter_names,
          "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
          "invites": invites, "listing": listing}
 LATER = {"member": member, "pay": pay, "daily": daily, "swarm": swarm, "install-votes": install_votes,
