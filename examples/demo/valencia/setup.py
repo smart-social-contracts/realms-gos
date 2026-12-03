@@ -855,7 +855,9 @@ def money(r: Realm) -> None:
 # they stand for, totals of many payers and payees, not real accounts. Amounts: what came in or went out in the three
 # quarters, in DEMO, about three quarters of each line's year.
 FLOW_QUARTERS = ("2026-Q1", "2026-Q2", "2026-Q3")
+FLOW_OPENING = ("remanent-2025", "Cash carried over from 2025 (romanent de tresoreria)", "romanent", 330_000_000)
 FLOW_IN = [  # (organization, name, budget line booked under, received in the three quarters)
+    ("recaptacio-ibi", "Property tax (IBI) collected from the city's other parcels", "taxdeclaration", 152_250_000),
     ("govern-espanya", "Government of Spain: the city's share of state taxes", "state_transfers", 384_000_000),
     ("recaptacio-municipal", "Municipal tax office: vehicle, business, works and plusvalía taxes", "other_taxes",
      160_500_000),
@@ -875,13 +877,14 @@ def flows(r: Realm) -> None:
     and checked, and a committed transfer of a third of what went to each FLOW_OUT body; then an interim financial
     report of the period. What an earlier run booked (the setup's own state, ``flows``) is not booked again."""
     demo, done = token(r), set(r.state.get("flows", []))
+    before = set(done)
 
     def booked(key):
         done.add(key)
         r.save("flows", sorted(done))
 
     orgs = {o["id"] for o in r.call("founder", "organization_list", {"count": 500}, read=True).get("organizations", [])}
-    for org, name, *_ in FLOW_IN + FLOW_OUT:
+    for org, name, *_ in [FLOW_OPENING] + FLOW_IN + FLOW_OUT:
         if org in orgs:
             continue
         log("flows", name, r.call("founder", "organization_register", {"organization": org, "description": name,
@@ -889,24 +892,29 @@ def flows(r: Realm) -> None:
         log("flows", f"{org} is paid in DEMO", r.call("founder", "payment_account_add", {
             "organization": org, "network": "ICP", "address": r.principal(f"company:{org}"), "symbol": "DEMO",
             "label": name}))
+    def bill(org, name, reason, amount, key):
+        made = log("flows", name, r.call("economy-head", "invoice_create", {
+            "payer": f"Organization:{org}", "amount": amount, "reason": reason,
+            "items": [{"concept": name, "amount": amount}]}))
+        if not made.get("invoice"):
+            return
+        r.call("founder", "ledger_mint", {"ledger": demo["ledger"], "to": {"owner": r.principal("founder")},
+                                          "amount": amount + demo["fee"]})
+        r.call("founder", "ledger_transfer", {"ledger": demo["ledger"], "to": made["pay_to"], "amount": amount})
+        checked = log("flows", f"{org} paid {made['invoice']}", r.call("founder", "invoice_check", {
+            "invoice": made["invoice"]}))
+        if checked.get("status") == "paid":
+            booked(key)
+
+    org, name, line, total = FLOW_OPENING
+    if f"in:{org}" not in done:  # the year opens with what 2025 left, before its quarters
+        bill(org, name, f"{line.capitalize()}:{org}", total * UNIT, f"in:{org}")
     for quarter in FLOW_QUARTERS:
         for org, name, line, total in FLOW_IN:
             key = f"in:{org}:{quarter}"
             if key in done:
                 continue
-            amount = total // 3 * UNIT
-            made = log("flows", f"{name}, {quarter}", r.call("economy-head", "invoice_create", {
-                "payer": f"Organization:{org}", "amount": amount, "reason": f"{line.capitalize()}:{org}-{quarter}",
-                "items": [{"concept": f"{name}, {quarter}", "amount": amount}]}))
-            if not made.get("invoice"):
-                continue
-            r.call("founder", "ledger_mint", {"ledger": demo["ledger"], "to": {"owner": r.principal("founder")},
-                                              "amount": amount + demo["fee"]})
-            r.call("founder", "ledger_transfer", {"ledger": demo["ledger"], "to": made["pay_to"], "amount": amount})
-            checked = log("flows", f"{org} paid {made['invoice']}", r.call("founder", "invoice_check", {
-                "invoice": made["invoice"]}))
-            if checked.get("status") == "paid":
-                booked(key)
+            bill(org, f"{name}, {quarter}", f"{line.capitalize()}:{org}-{quarter}", total // 3 * UNIT, key)
         for org, name, line, total in FLOW_OUT:
             key = f"out:{org}:{quarter}"
             if key in done:
@@ -916,7 +924,8 @@ def flows(r: Realm) -> None:
                 "description": f"{name}, {quarter}"}))
             if made.get("ok"):
                 booked(key)
-    if "report" not in done:
+    if "report" not in done or done != before:  # a new interim report supersedes the last one
+        done.discard("report")
         made = log("flows", "interim financial report", r.call("economy-head", "report_issue", {
             "period": PERIOD, "kind": "interim"}))
         if made.get("report"):
@@ -977,16 +986,21 @@ def instalment(r: Realm, tender: dict) -> None:
         "description": "Maintenance of public lighting in Russafa: first monthly instalment"}))
 
 
-SPLIT = {"WORKS": ("Public works fund", "Infrastructure", 30_000_000), "COURTS": ("Courts fund", "Justice", 10_000_000)}
+# 8 % and 2 %: at a city's scale the general fund pays almost everything (30 % and 10 % until 3 Dec 2026, when the
+# year's flows came in and the general fund could not pay its own lines)
+SPLIT = {"WORKS": ("Public works fund", "Infrastructure", 8_000_000), "COURTS": ("Courts fund", "Justice", 2_000_000)}
 
 
 def allocation(r: Realm) -> None:
     """How the city's income is split: a fund for public works and one for the courts, each owned by its department,
-    take 30 % and 10 % of what is paid into the general fund; the rest stays in it. Applied as payments arrive."""
+    take 8 % and 2 % of what is paid into the general fund; the rest stays in it. Applied as payments arrive. An
+    adopted rule with other shares is replaced by one with these."""
     for fund, (name, dept, _) in SPLIT.items():
         log("money", name, r.call("founder", "fund_create", {"fund": fund, "name": name, "department": dept}))
     view = r.call("founder", "budget_view", read=True)
-    if not any(f.get("rule") for f in view.get("funds", [])):
+    rules = [f["rule"] for f in view.get("funds", []) if f.get("rule")]
+    shares = {x.get("fund"): x.get("share") for rule in rules if isinstance(rule, dict) for x in rule.get("rules", [])}
+    if not rules or shares != {fund: share for fund, (_, _, share) in SPLIT.items()}:
         draft = log("money", "allocation drafted", r.call("economy-head", "allocation_rule_draft", {
             "source_fund": FUND, "rules": [{"fund": fund, "share": share} for fund, (_, _, share) in SPLIT.items()]}))
         log("money", "allocation adopted", r.call("economy-head", "allocation_rule_propose", {"rule": draft.get("rule")}))
