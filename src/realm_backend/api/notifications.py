@@ -1,6 +1,6 @@
 from core import chain, language, poa
 from core.db import Fail, Forbidden, deref, find, next_id, page_by, ref, view
-from ggg import Delegation, Event, External, Notification, User
+from ggg import Delegation, Event, External, Follower, Notification, Quarter, Realm, SyncSource, User
 from core.op import op, ops
 from api.external import queue
 from api.proposals import appointed
@@ -8,21 +8,50 @@ from api.proposals import appointed
 SHOWN = ("id", "topic", "title", "body", "href", "sender", "at")
 
 
-def notify(recipient, title, body="", href="", topic="", sender="", translations=()):
-    """Leave a notification for ``recipient`` ("User:alice", "Department:Health", "Organization:clinic-b")."""
+def notify(recipient, title, body="", href="", topic="", sender="", translations=(), sent_as=""):
+    """Leave a notification for ``recipient`` ("User:alice", "Department:Health", "Organization:clinic-b"). A notice
+    with no ``sender`` is the realm's own."""
     return Notification(id=next_id(Notification, "N"), recipient=recipient, title=title, body=body, href=href,
-                        topic=topic, sender=sender, at=chain.now(), translations=list(translations)).id
+                        topic=topic, sender=sender, at=chain.now(), translations=list(translations),
+                        sent_as=sent_as).id
 
 
-def sender_card(sender):
-    """Who sent a notice, as its readers see it: the sender's name and the titles of the seats they hold now
-    ("Laia Ferrer", ["Head of Economy"]), or None for a sender the realm has no user for, such as its own canister. A
-    notice is its sender's act towards its readers, so they see who sent it, as on a letter, without ``user.view``."""
-    user = User[sender] if sender else None
-    if not user:
-        return None
-    seats = sorted({a.position.title for a in appointed(sender) if a.position and a.position.title})
-    return {"name": (user.nickname or "").strip(), "seats": seats}
+def seats(user):
+    """The departments and organizations where ``user`` holds a seat, as refs ("Department:Economy")."""
+    return {ref(a.position.department or a.position.organization) for a in appointed(user)}
+
+
+def sender_card(sender, sent_as=""):
+    """Who sent a notice, as its readers see it: ``kind`` and ``name``, by what the realm knows of the sender.
+
+    - ``office``: a member sent it from a seat (notification_send's ``office``): the department's or organization's
+      name, and ``by``, the member's;
+    - ``user``: a member of this realm: their name (nickname) and ``seats``, the titles of the seats they hold now;
+    - ``realm``: the realm itself (its own notices have no sender), the capital of this quarter, or a realm linked to
+      this one (a sync source or a follower), by its name;
+    - ``quarter``: one of this realm's quarters, by its name.
+
+    None for a sender the realm does not know. A notice is its sender's act towards its readers, so they see who sent
+    it, as on a letter, without ``user.view`` (the user, 2 Dec 2026: "the 'from' should have an alias"; 3 Dec: "what if
+    the sender is a department or organization or another realm or quarter?")."""
+    realm = Realm["1"]
+    if not sender or sender == chain.self_id():
+        return {"kind": "realm", "name": realm.name or ""}
+    user = User[sender]
+    if user and sent_as:
+        return {"kind": "office", "name": sent_as.partition(":")[2], "by": (user.nickname or "").strip()}
+    if user:
+        titles = sorted({a.position.title for a in appointed(sender) if a.position and a.position.title})
+        return {"kind": "user", "name": (user.nickname or "").strip(), "seats": titles}
+    quarter = Quarter[sender]
+    if quarter:
+        return {"kind": "quarter", "name": quarter.name or f"Quarter {quarter.index}"}
+    for link in (SyncSource[sender], Follower[sender]):
+        if link:
+            return {"kind": "realm", "name": link.name or ""}
+    if sender == (realm.federation_realm_id or ""):
+        return {"kind": "realm", "name": ""}  # the capital of this quarter, which keeps no name for it
+    return None
 
 
 def in_language(n, tag):
@@ -35,10 +64,10 @@ def addressed_to(c):
     """The recipients whose notifications the caller reads: themselves and where they hold a seat. A delegate reads the
     member's own, and the inbox of an office or organization only when its grant names that one (core.poa.reads_inbox):
     the inboxes of an office belong to the people who hold its seats."""
-    seats = {ref(a.position.department or a.position.organization) for a in appointed(c.user)}
+    held = seats(c.user)
     if c.delegated:
-        return {f"User:{c.user}"} | {r for r in seats if poa.reads_inbox(Delegation[c.grant], r)}
-    return {f"User:{c.user}"} | seats
+        return {f"User:{c.user}"} | {r for r in held if poa.reads_inbox(Delegation[c.grant], r)}
+    return {f"User:{c.user}"} | held
 
 
 def inbox(c, args):
@@ -54,14 +83,14 @@ def notification_list(c, args):
     """The notifications of ``recipient`` (default "User:<you>"; or "Department:<id>", "Organization:<id>" where
     you hold a seat), oldest first, ``count`` at a time (default 100, at most 500) from row ``from`` (default 1);
     ``unread`` keeps only those you have not read. Returns ``notifications`` and ``next`` (null at the end); each
-    notification's ``from`` is its sender's name and seats (sender_card)."""
+    notification's ``from`` says who sent it (sender_card)."""
     rows, nxt = page_by(Notification, "recipient", inbox(c, args), args)
     rows = [n for n in rows if not (args.get("unread") and c.user in n.read_by)]
     reader = User[c.user]
     tag = reader.language if reader else ""
-    cards = {s: sender_card(s) for s in {n.sender for n in rows}}
+    cards = {k: sender_card(*k) for k in {(n.sender, n.sent_as) for n in rows}}
     return {"notifications": [{**view(n, *SHOWN), **in_language(n, tag), "read": c.user in n.read_by,
-                               "from": cards[n.sender]} for n in rows],
+                               "from": cards[(n.sender, n.sent_as)]} for n in rows],
             "next": nxt}
 
 
@@ -104,7 +133,8 @@ def valid_translations(args):
 @op("notification.send", check=valid_translations)
 def notification_send(c, args):
     """Notify ``recipient`` ("User:<id>", "Department:<id>", "Organization:<id>" or "External:<id>") with ``title`` and
-    optional ``body``, ``href`` and ``topic``; you are the sender. ``translations`` (``[{language, title, body}]``) give
+    optional ``body``, ``href`` and ``topic``; you are the sender, and with ``office`` ("Department:<id>" or
+    "Organization:<id>", where you hold a seat) you send it from that seat: its readers see the office, and you. ``translations`` (``[{language, title, body}]``) give
     each reader the notice in their language, else the title and body above. A notice to an outside body is queued as a
     dispatch for an operator to deliver, and a ``body`` that holds personal data must be the id of an encrypted
     Document, never the data. Returns ``notification``, or ``dispatch`` for an outside body."""
@@ -113,8 +143,11 @@ def notification_send(c, args):
         body = {"text": args.get("body", "")}
         return {"dispatch": queue(find(External, key), args.get("topic", ""), args["title"], body).id}
     deref(args["recipient"])
+    office = args.get("office") or ""
+    if office and office not in seats(c.user):
+        raise Forbidden(f"you hold no seat in {office}: a notice goes from an office only from one of yours")
     return {"notification": notify(args["recipient"], args["title"], args.get("body", ""), args.get("href", ""),
-                                   args.get("topic", ""), c.user, args.get("translations") or [])}
+                                   args.get("topic", ""), c.user, args.get("translations") or [], office)}
 
 
 @op("realm.monitor", read=True, returns="events")

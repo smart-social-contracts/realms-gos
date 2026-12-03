@@ -134,6 +134,16 @@ describe('senderName', () => {
 		expect(senderName({ name: '', seats: ['Registrar'] })).toBe('Registrar');
 	});
 
+	it('names an office and who sent it, a realm and a quarter', () => {
+		expect(senderName({ kind: 'office', name: 'Economy', by: 'Laia Ferrer' })).toBe('Economy · Laia Ferrer');
+		expect(senderName({ kind: 'realm', name: 'València' })).toBe('València');
+		expect(senderName({ kind: 'realm', name: '' })).toBe('Realm');
+		expect(senderName({ kind: 'quarter', name: 'Russafa' })).toBe('Russafa');
+		expect(senderName({ kind: 'user', name: 'Laia Ferrer', seats: ['Head of Economy'] })).toBe(
+			'Laia Ferrer · Head of Economy',
+		);
+	});
+
 	it('is empty without a card, so formatSender falls back to the principal', () => {
 		expect(senderName(null)).toBe('');
 		expect(senderName(undefined)).toBe('');
