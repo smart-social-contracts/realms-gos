@@ -461,6 +461,41 @@ def setup_launch(c, args):
     return {"realm": realm.id, "status": realm.status}
 
 
+STAGES = ("alpha", "beta", "production", "deprecation")  # the stages a launched realm moves between (GGG RealmStatus)
+
+
+def stage_check(args):
+    """The check of ``realm_stage_set``, before a voting policy turns it into a proposal: a launched realm that is no
+    quarter, and a stage it can take."""
+    from api import quarters  # it imports this module
+
+    if args.get("stage") not in STAGES:
+        raise Fail(f"stage is one of {', '.join(STAGES)}; terminated is not reached this way")
+    if Realm["1"].status == "setup":
+        raise Conflict("the realm has not launched: setup_launch opens it at alpha")
+    if quarters.federated():
+        raise Forbidden("a quarter takes its capital's stage when it syncs")
+
+
+@op("realm.configure", governed=launched, check=stage_check, returns="realm")
+def realm_stage_set(c, args):
+    """Move the launched realm to ``stage``: ``alpha`` or ``beta`` while it is tried out, ``production`` when it is open
+    to everyone (a portal shows it as Live), ``deprecation`` when it winds down. As its members decide (configuration is
+    governed once the realm has launched). Its quarters take the stage when they sync, the registries it lists with
+    learn it at its next publication, which comes soon, and the codex's ``on_stage_change`` hook runs, as at launch.
+    ``terminated`` is final and not reached this way. Returns ``realm`` and its ``status``."""
+    from api import listing, quarters  # they import this module
+
+    realm = Realm["1"]
+    stage_check(args)
+    if realm.status != args["stage"]:
+        realm.status = args["stage"]
+        quarters.push_settings()
+        listing.publish_soon()
+        yield from codex.hook("on_stage_change", {"stage": realm.status})
+    return {"realm": realm.id, "status": realm.status}
+
+
 def launch_stage():
     """The stage a launch takes: ``alpha``, or on a quarter its capital's, which the quarter learns when it syncs. A
     quarter that has not synced yet, or whose capital is still in setup, cannot launch."""

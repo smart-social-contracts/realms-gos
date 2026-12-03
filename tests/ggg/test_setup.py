@@ -295,3 +295,30 @@ def test_a_realm_configured_with_the_bare_names_has_them_renamed_when_it_starts(
     setup.start()  # nothing left to rename
     assert Realm["1"].test_flags == {"test_mode_ii_bypass": False, "test_mode_user_self_registration": False}
 
+
+
+def test_a_launched_realm_moves_between_stages_as_its_members_decide():
+    """The user, 3 Dec 2026: "yes, add the stage change". A realm opened at alpha stayed there for good: no operation
+    moved it on, and every realm on a portal read Alpha."""
+    from api import listing
+    from ggg import Proposal
+
+    world.build()
+    ok("setup_step", "ctl", step="install", network="local", founder="frank")
+    assert "has not launched" in call("realm_stage_set", "ctl", stage="beta")["error"]
+    ok("setup_step", "frank", step="realm", name="Agora")
+    ok("governance_update", "frank", voting_window=0)
+    ok("setup_launch", "frank")
+
+    def decided(stage):
+        out = ok("realm_stage_set", "ctl", stage=stage)
+        for v in world.PEOPLE if out.get("requires_vote") else ():
+            if Proposal[out["proposal"]].status == "voting":
+                ok("proposal_vote", v, proposal=out["proposal"], choice="yes")
+        return Realm["1"].status
+
+    assert decided("beta") == "beta" and listing.figures()["stage"] == "beta"
+    assert decided("production") == "production" and listing.figures()["stage"] == "production"
+    for bad in ("terminated", "setup", "live", ""):
+        assert "stage is one of" in call("realm_stage_set", "ctl", stage=bad)["error"], bad
+    assert Realm["1"].status == "production"
