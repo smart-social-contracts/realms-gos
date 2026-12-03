@@ -13,6 +13,7 @@ import {
 	isMemberInboxExtension,
 	MEMBER_INBOX_EXTENSION_ID,
 	MEMBER_INBOX_HREF,
+	senderName,
 	type NoticeItem,
 } from './messages';
 
@@ -120,5 +121,22 @@ describe('Messages page is the member inbox', () => {
 		expect(page).toContain('isActionHref');
 		expect(page).not.toContain('Compose');
 		expect(page).not.toContain('handleMarkAsRead(message.id, !message.read)');
+	});
+});
+
+describe('senderName', () => {
+	it('names the sender and the seats they hold, as the realm sends them in from', () => {
+		expect(senderName({ name: 'Laia Ferrer', seats: ['Head of Economy'] })).toBe('Laia Ferrer · Head of Economy');
+		expect(senderName({ name: 'Pau Ribes', seats: ['Head of Infrastructure', 'Judge'] })).toBe(
+			'Pau Ribes · Head of Infrastructure, Judge',
+		);
+		expect(senderName({ name: 'Marina', seats: [] })).toBe('Marina');
+		expect(senderName({ name: '', seats: ['Registrar'] })).toBe('Registrar');
+	});
+
+	it('is empty without a card, so formatSender falls back to the principal', () => {
+		expect(senderName(null)).toBe('');
+		expect(senderName(undefined)).toBe('');
+		expect(formatSender(notice({ sender_name: senderName(null), sender: 'admin' }))).toBe('admin');
 	});
 });

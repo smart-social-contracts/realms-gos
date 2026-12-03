@@ -14,6 +14,17 @@ def notify(recipient, title, body="", href="", topic="", sender="", translations
                         topic=topic, sender=sender, at=chain.now(), translations=list(translations)).id
 
 
+def sender_card(sender):
+    """Who sent a notice, as its readers see it: the sender's name and the titles of the seats they hold now
+    ("Laia Ferrer", ["Head of Economy"]), or None for a sender the realm has no user for, such as its own canister. A
+    notice is its sender's act towards its readers, so they see who sent it, as on a letter, without ``user.view``."""
+    user = User[sender] if sender else None
+    if not user:
+        return None
+    seats = sorted({a.position.title for a in appointed(sender) if a.position and a.position.title})
+    return {"name": (user.nickname or "").strip(), "seats": seats}
+
+
 def in_language(n, tag):
     """``n`` as a reader whose language is ``tag`` reads it: the title and body in their language, when it has one."""
     found = language.pick(n.translations, tag)
@@ -42,12 +53,15 @@ def inbox(c, args):
 def notification_list(c, args):
     """The notifications of ``recipient`` (default "User:<you>"; or "Department:<id>", "Organization:<id>" where
     you hold a seat), oldest first, ``count`` at a time (default 100, at most 500) from row ``from`` (default 1);
-    ``unread`` keeps only those you have not read. Returns ``notifications`` and ``next`` (null at the end)."""
+    ``unread`` keeps only those you have not read. Returns ``notifications`` and ``next`` (null at the end); each
+    notification's ``from`` is its sender's name and seats (sender_card)."""
     rows, nxt = page_by(Notification, "recipient", inbox(c, args), args)
     rows = [n for n in rows if not (args.get("unread") and c.user in n.read_by)]
     reader = User[c.user]
     tag = reader.language if reader else ""
-    return {"notifications": [{**view(n, *SHOWN), **in_language(n, tag), "read": c.user in n.read_by} for n in rows],
+    cards = {s: sender_card(s) for s in {n.sender for n in rows}}
+    return {"notifications": [{**view(n, *SHOWN), **in_language(n, tag), "read": c.user in n.read_by,
+                               "from": cards[n.sender]} for n in rows],
             "next": nxt}
 
 

@@ -47,6 +47,17 @@ export function isActionHref(href: string | undefined | null): boolean {
 	return Boolean(path) && !PLACEHOLDER_HREFS.has(path);
 }
 
+/** The realm's card of a notice's sender (``notification_list``'s ``from``): their name and the seats they hold. */
+export type SenderCard = { name?: string; seats?: string[] } | null | undefined;
+
+/** "Laia Ferrer · Head of Economy": the sender's name, then their seats; empty when the realm gave no card. */
+export function senderName(card: SenderCard): string {
+	if (!card) return '';
+	const name = (card.name || '').trim();
+	const seats = (card.seats || []).map((s) => s.trim()).filter(Boolean).join(', ');
+	return [name, seats].filter(Boolean).join(' · ');
+}
+
 export function formatSender(notice: Pick<NoticeItem, 'sender' | 'sender_name'>): string {
 	const name = (notice.sender_name || '').trim();
 	if (name) return name;
