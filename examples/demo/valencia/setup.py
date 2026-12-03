@@ -841,9 +841,86 @@ def money(r: Realm) -> None:
             "ledger": demo["ledger"], "to": {"owner": r.backend}, "amount": TREASURY_CASH * UNIT - held}))
     allocation(r)
     tax(r)  # the fund holds only what it received: the IBI comes in before the contract is paid from it
+    flows(r)
     russafa = find_tender(r, AWARDED_CALL["title"])
     if russafa and russafa.get("contract"):
         instalment(r, russafa)
+
+
+# The year so far in the books, so that the financial reports show a city's figures (the user, 3 Dec 2026: "The
+# Financial Report figures still are too small"). The reports read the realm's own ledger entries, which come from paid
+# invoices and transfers, so the first three quarters of 2026 are booked as quarterly totals: money in from the bodies
+# that pay the city (an invoice each, its reason naming the budget line it is booked under), money out to the ones it
+# pays (a transfer each, charged to its budget line, within the money committed on it). The bodies are named as what
+# they stand for, totals of many payers and payees, not real accounts. Amounts: what came in or went out in the three
+# quarters, in DEMO, about three quarters of each line's year.
+FLOW_QUARTERS = ("2026-Q1", "2026-Q2", "2026-Q3")
+FLOW_IN = [  # (organization, name, budget line booked under, received in the three quarters)
+    ("govern-espanya", "Government of Spain: the city's share of state taxes", "state_transfers", 384_000_000),
+    ("recaptacio-municipal", "Municipal tax office: vehicle, business, works and plusvalía taxes", "other_taxes",
+     160_500_000),
+    ("taxes-i-preus", "Fees and charges: permits, services and the rest", "invoice", 241_400_000)]
+FLOW_OUT = [  # (organization, name, budget line charged, paid in the three quarters)
+    ("nomina-municipal", "Municipal payroll (7,215 posts)", "staff", 300_000_000),
+    ("serveis-socials", "Social services providers", "social_services", 72_300_000),
+    ("emt-valencia", "EMT València, the bus company", "public_transport", 70_425_000),
+    ("recollida-residus", "Waste collection contract", "waste_collection", 68_085_000),
+    ("neteja-viaria", "Street cleaning contract", "street_cleaning", 44_347_500),
+    ("deute-municipal", "Municipal debt: interest and repayments", "debt_service", 28_500_000),
+    ("proveidors", "Other suppliers", "other_services", 177_000_000)]
+
+
+def flows(r: Realm) -> None:
+    """Each quarter of FLOW_QUARTERS: an invoice to each FLOW_IN body for a third of what it paid, paid on the ledger
+    and checked, and a committed transfer of a third of what went to each FLOW_OUT body; then an interim financial
+    report of the period. What an earlier run booked (the setup's own state, ``flows``) is not booked again."""
+    demo, done = token(r), set(r.state.get("flows", []))
+
+    def booked(key):
+        done.add(key)
+        r.save("flows", sorted(done))
+
+    orgs = {o["id"] for o in r.call("founder", "organization_list", {"count": 500}, read=True).get("organizations", [])}
+    for org, name, *_ in FLOW_IN + FLOW_OUT:
+        if org in orgs:
+            continue
+        log("flows", name, r.call("founder", "organization_register", {"organization": org, "description": name,
+                                                                         "kind": "other"}))
+        log("flows", f"{org} is paid in DEMO", r.call("founder", "payment_account_add", {
+            "organization": org, "network": "ICP", "address": r.principal(f"company:{org}"), "symbol": "DEMO",
+            "label": name}))
+    for quarter in FLOW_QUARTERS:
+        for org, name, line, total in FLOW_IN:
+            key = f"in:{org}:{quarter}"
+            if key in done:
+                continue
+            amount = total // 3 * UNIT
+            made = log("flows", f"{name}, {quarter}", r.call("economy-head", "invoice_create", {
+                "payer": f"Organization:{org}", "amount": amount, "reason": f"{line.capitalize()}:{org}-{quarter}",
+                "items": [{"concept": f"{name}, {quarter}", "amount": amount}]}))
+            if not made.get("invoice"):
+                continue
+            r.call("founder", "ledger_mint", {"ledger": demo["ledger"], "to": {"owner": r.principal("founder")},
+                                              "amount": amount + demo["fee"]})
+            r.call("founder", "ledger_transfer", {"ledger": demo["ledger"], "to": made["pay_to"], "amount": amount})
+            checked = log("flows", f"{org} paid {made['invoice']}", r.call("founder", "invoice_check", {
+                "invoice": made["invoice"]}))
+            if checked.get("status") == "paid":
+                booked(key)
+        for org, name, line, total in FLOW_OUT:
+            key = f"out:{org}:{quarter}"
+            if key in done:
+                continue
+            made = log("flows", f"{name}, {quarter}", r.call("economy-head", "transfer_create", {
+                "fund": FUND, "to": org, "amount": total // 3 * UNIT, "category": line, "committed": True,
+                "description": f"{name}, {quarter}"}))
+            if made.get("ok"):
+                booked(key)
+    if "report" not in done:
+        made = log("flows", "interim financial report", r.call("economy-head", "report_issue", {
+            "period": PERIOD, "kind": "interim"}))
+        if made.get("report"):
+            booked("report")
 
 
 def budget_lines(r: Realm) -> dict:
