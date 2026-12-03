@@ -104,7 +104,7 @@ def test_the_totals_of_a_budget_are_derived_facts_of_the_call():
 
 def test_a_budget_with_a_total_out_of_range_files_nothing():
     setup_finance()
-    draft("ROOT", "property_tax", 2**53 - 1, kind="revenue")
+    draft("ROOT", "property_tax", 2**128 - 1, kind="revenue")
     draft("ROOT", "fees", 1, kind="revenue")
     world.policy(Department["Administration"], 2, 3)
     assert "above the largest amount" in denied("budget_propose", "bob", period="FY2026")
@@ -403,7 +403,7 @@ def test_a_loan_is_from_an_outside_body_the_realm_knows():
 
 def test_the_debt_of_the_realm_stays_an_amount_of_money():
     setup_lending()
-    most = 2**53 - 1
+    most = 2**128 - 1
     borrow(most - 100)
     assert "largest amount of money" in denied("loan_create", "bob", lender="bank-a", amount=101, term=TERM, rate=1,
                                                fund="ROADS")

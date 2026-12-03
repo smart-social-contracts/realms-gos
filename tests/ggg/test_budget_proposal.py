@@ -196,7 +196,7 @@ def test_two_proposals_cannot_carry_the_same_line():
 
 def test_a_proposal_of_a_budget_that_cannot_be_proposed_files_nothing():
     setup_finance()
-    huge, small = draft("ROADS", "capital", 2**53 - 1), draft("ROADS", "upkeep", 1)
+    huge, small = draft("ROADS", "capital", 2**128 - 1), draft("ROADS", "upkeep", 1)
     unknown = {"op": "budget_propose", "args": {"fund": "ROADS", "period": "FY1999"}}
     for action, kind in ((unknown, "not_found"), (roads_budget(years=0), "invalid_argument"),
                          (roads_budget(), "invalid_argument")):  # the last: a total above the largest amount of money
