@@ -360,10 +360,11 @@ def scale(r: Realm) -> None:
              {"capacity": r.capacity, "auto_scale_enabled": True})
 
 
-# València's barris, district by district (19 districts, 87 barris), the names quarters carry (the user, 3 Dec 2026:
-# quarters should have a name, displayed in the website and the footage). The realm has 85 quarters, so the two
-# smallest barris of Pobles del Nord, Cases de Bàrcena and Mauella, are left out. To check against the city's own list
-# (valencia.es, Oficina d'Estadística, Barris 2026) before the IC demo.
+# València's barris, district by district, the names quarters carry (the user, 3 Dec 2026: quarters should have a
+# name, displayed in the website and the footage). Their official names, from the city's statistics office (valencia.es,
+# Barrios2026.zip, the user's yes to download it): 19 districts, 87 barris and the Port (11.0, no residents). The realm
+# has 85 quarters, so the Port and the two smallest barris, Mauella (60 residents on 1 Jan 2025) and les Cases de
+# Bàrcena (395), are left out.
 BARRIS = {
     "Ciutat Vella": ["la Seu", "la Xerea", "el Carme", "el Pilar", "el Mercat", "Sant Francesc"],
     "l'Eixample": ["Russafa", "el Pla del Remei", "la Gran Via"],
@@ -372,13 +373,13 @@ BARRIS = {
     "la Saïdia": ["Marxalenes", "Morvedre", "Trinitat", "Tormos", "Sant Antoni"],
     "el Pla del Real": ["Exposició", "Mestalla", "Jaume Roig", "Ciutat Universitària"],
     "l'Olivereta": ["Nou Moles", "Soternes", "Tres Forques", "la Fontsanta", "la Llum"],
-    "Patraix": ["Patraix", "Sant Isidre", "Vara de Quart", "Safranar", "Favara"],
-    "Jesús": ["la Raïosa", "l'Hort de Senabre", "la Creu Coberta", "Sant Marcel·lí", "Camí Real"],
-    "Quatre Carreres": ["Montolivet", "En Corts", "Malilla", "la Font de Sant Lluís", "Na Rovella", "la Punta",
+    "Patraix": ["Patraix", "Sant Isidre", "Vara de Quart", "el Safranar", "Favara"],
+    "Jesús": ["la Raiosa", "l'Hort de Senabre", "la Creu Coberta", "Sant Marcel·lí", "Camí Real"],
+    "Quatre Carreres": ["Mont-Olivet", "en Corts", "Malilla", "la Fonteta de Sant Lluís", "na Rovella", "la Punta",
                         "Ciutat de les Arts i de les Ciències"],
     "Poblats Marítims": ["el Grau", "el Cabanyal-el Canyamelar", "la Malva-rosa", "Beteró", "Natzaret"],
     "Camins al Grau": ["Aiora", "Albors", "la Creu del Grau", "Camí Fondo", "Penya-roja"],
-    "Algirós": ["l'Illa Perduda", "Ciutat Jardí", "l'Amistat", "la Vega Baixa", "la Carrasca"],
+    "Algirós": ["l'Illa Perduda", "Ciutat Jardí", "l'Amistat", "la Bega Baixa", "la Carrasca"],
     "Benimaclet": ["Benimaclet", "Camí de Vera"],
     "Rascanya": ["Orriols", "Torrefiel", "Sant Llorenç"],
     "Benicalap": ["Benicalap", "Ciutat Fallera"],
