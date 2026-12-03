@@ -9,7 +9,8 @@
 #
 # What it does:
 #   1. builds the realm (test variant: the portal's test mode needs deterministic identities), the extension
-#      bundles, the Casals conductor, and gos-as-a-service's installer, registry and portal,
+#      bundles, the Casals conductor, and gos-as-a-service's installer, registry and portal (the last two in
+#      their test builds),
 #   2. writes a copy of the GaaS sheet whose rows are those builds (scripts/e2e_gaas_sheet.py; casals.json
 #      installs releases everywhere, and the pinned ones do not work with each other or with the slim realm),
 #   3. scripts/local_up.sh --gaas: the product and GaaS orchestras on the local replica,
@@ -49,13 +50,21 @@ if [ "${SKIP_STACK:-0}" != 1 ]; then
   (cd "$REALMS_DIR" && realms files build)
   make -C "$CASALS_DIR" build-backend
 
-  say "Build: the installer, the registry and the portal of gos-as-a-service"
+  say "Build: the installer, the registry and the portal of gos-as-a-service (registry and portal: test builds)"
+  # The portal's test mode needs the test builds of the registry and the portal (gos-as-a-service AGENTS.md,
+  # "Build variants"); a checkout from before the two builds has no packer, one build of each, and ignores
+  # GAAS_BUILD_VARIANT.
   (cd "$GAAS_DIR"
-   for canister in realm_installer realm_registry_backend; do
-     CANISTER_CANDID_PATH="$PWD/src/$canister/$canister.did" python3 -m basilisk "$canister" "src/$canister/main.py"
-   done
+   CANISTER_CANDID_PATH="$PWD/src/realm_installer/realm_installer.did" \
+     python3 -m basilisk realm_installer src/realm_installer/main.py
+   if [ -f scripts/pack_registry_backend.py ]; then
+     python3 scripts/pack_registry_backend.py --variant test
+   else
+     CANISTER_CANDID_PATH="$PWD/src/realm_registry_backend/realm_registry_backend.did" \
+       python3 -m basilisk realm_registry_backend src/realm_registry_backend/main.py
+   fi
    npm ci --legacy-peer-deps
-   npm run build --workspace=realm_registry_frontend)
+   GAAS_BUILD_VARIANT=test npm run build --workspace=realm_registry_frontend)
 
   say "The GaaS sheet with these builds"
   export GAAS_SHEET="$E2E_DIR/casals.local-build.json"

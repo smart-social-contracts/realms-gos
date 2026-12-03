@@ -335,9 +335,11 @@ def build_portal(m: Mundus) -> None:
     """What depends on this mundus' port: the portal, and the GaaS sheet whose realm frontends sign in at the local
     Internet Identity instead of the mainnet one."""
     gaas, r = m.sources["gos-as-a-service"], m.realms_dir
-    step(f"gos-as-a-service: portal, signing in at {m.ii_url()}")
+    step(f"gos-as-a-service: portal (its test build), signing in at {m.ii_url()}")
+    # The local stack signs in with the portal's test identities (ii_bypass), which only the portal's test build
+    # has (gos-as-a-service AGENTS.md, "Build variants"). A portal from before the two builds ignores the variable.
     m.run("npm", "run", "build", "--workspace=realm_registry_frontend", cwd=gaas,
-          VITE_INTERNET_IDENTITY_URL=m.ii_url() + "/")
+          VITE_INTERNET_IDENTITY_URL=m.ii_url() + "/", GAAS_BUILD_VARIANT="test")
     sheet = Path(m.env()["GAAS_SHEET"])
     sheet.parent.mkdir(parents=True, exist_ok=True)
     m.run(sys.executable, r / "scripts" / "e2e_gaas_sheet.py", sheet, REALM_VERSION="e2e",
