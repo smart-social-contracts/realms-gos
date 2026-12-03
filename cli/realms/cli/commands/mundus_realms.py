@@ -187,6 +187,14 @@ def mint(m, name: str) -> None:
     }
     if e.get("codex"):
         manifest["realm"]["codex"] = {"package": e["codex"]}
+    # The conductor pays a realm's canisters (about 7 T each): the cycles a fresh platform starts with ran out at the
+    # thirteenth realm of 24 (3 Dec 2026, the globe's cities as realms). A local network's cycles cost nothing, so it
+    # is brought to the floor before each realm rather than after the lot (``top_up``).
+    from .mundus_held import TRILLION, Network
+
+    added = Network(m.casals_home).fund(dr.conductor_backend())
+    if added:
+        print(f"  {name}: conductor topped up by {added / TRILLION:.1f} T first", flush=True)
     started = time.time()
     raw = Agent(founder, patient_client(network_url(m))).update_raw(
         registry, "request_deployment", encode([{"type": Types.Text, "value": json.dumps(manifest)}]), [Types.Text])
