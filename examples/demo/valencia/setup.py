@@ -46,6 +46,7 @@ import hashlib
 import json
 import math
 import os
+import random
 import secrets
 import subprocess
 import sys
@@ -902,6 +903,62 @@ CASES = [  # (claimant resident, respondent resident, title, decision, appealed 
     (18, 2, "Boundary wall between two allotments", "The wall stays; the costs are shared.", False),
 ]
 
+# The rest of the docket (the user, 3 Dec 2026, reviewing v16: "The Justice extension shows only 3 cases... there
+# should be hundreds"): everyday disputes between residents, each on a street of the city, at the stage a city's courts
+# would have them: 40 % filed and waiting, 20 % accepted and assigned, 30 % decided, 10 % decided and appealed.
+DOCKET = [  # (title, decision)
+    ("Noise from a bar terrace after midnight", "The bar closes its terrace at 23:00 on weekdays."),
+    ("Deposit not returned at the end of a lease", "The landlord returns the deposit, less the cleaning bill."),
+    ("Damage to a parked car in a shared garage", "The respondent pays for the repair."),
+    ("Unpaid invoice for plumbing work", "The respondent pays the invoice within 30 days."),
+    ("Tree roots lifting a neighbour's patio", "The tree stays; its roots are cut back at the respondent's cost."),
+    ("Community fees owed to the building", "The respondent pays the fees owed, in three instalments."),
+    ("Faulty washing machine not replaced by the seller", "The seller replaces the machine."),
+    ("Dog barking at night", "The claim is dismissed: the noise stayed within the limits."),
+    ("Scaffolding left in a shared courtyard", "The scaffolding goes within two weeks."),
+    ("Unpaid wages for a summer job", "The respondent pays the wages owed."),
+    ("Furniture delivered three months late", "The seller refunds a fifth of the price."),
+    ("Leak from a rooftop terrace", "The owner of the terrace pays for the waterproofing."),
+    ("Disputed water meter readings", "The bill is recalculated on the average of the last two years."),
+    ("A parking space sold twice", "The first sale stands; the second buyer is refunded."),
+    ("Venue deposit kept after a cancelled wedding", "Half of the deposit is returned."),
+    ("Kitchen renovation left unfinished", "The builder finishes the work or returns the advance."),
+    ("Bicycle taken from a locked storage room", "The claim is dismissed for lack of evidence."),
+    ("Smoke from a neighbour's barbecue", "Barbecues on the balcony are not allowed by the building's rules."),
+    ("Gym membership not cancelled when asked", "The gym refunds the fees charged after the request."),
+    ("Shared wall cracked by building works", "The respondent repairs the wall."),
+    ("Rent raised above the agreed index", "The rent goes back to the agreed index."),
+    ("Air conditioner dripping onto a balcony below", "The unit gets a drain within a month."),
+    ("Loan between friends not paid back", "The respondent pays the loan back in six months."),
+    ("Car repair that did not fix the fault", "The garage repairs the car again at no cost."),
+    ("Holiday flat not as advertised", "The host refunds two nights."),
+    ("Music lessons paid for and not given", "The respondent refunds the lessons not given."),
+    ("Mirror broken by a moving company", "The company pays for a new mirror."),
+    ("Satellite dish on a listed façade", "The dish moves to the roof."),
+    ("Irrigation turn in an orchard not respected", "The turns are kept as the irrigation community set them."),
+    ("Falla stall blocking a shop entrance", "The stall moves to the side of the entrance."),
+    ("Unpaid bill for a private dinner", "The respondent pays the bill."),
+    ("Second-hand scooter sold with a hidden fault", "The sale is undone and the price returned."),
+]
+STREETS = ["Carrer de Cuba", "Carrer de Sueca", "Carrer de la Reina", "Avinguda del Port", "Carrer de Sant Vicent",
+           "Carrer de Russafa", "Carrer del Doctor Sumsi", "Avinguda de Blasco Ibáñez", "Carrer de Benimaclet",
+           "Carrer de Quart", "Carrer de Cavanilles", "Avinguda de Peris i Valero"]
+DOCKET_SIZE = 240
+STAGES = ("filed",) * 4 + ("accepted",) * 2 + ("decided",) * 3 + ("appealed",)
+
+
+def docket() -> list:
+    """Every case the setup files: CASES (the three the camera opens), then DOCKET_SIZE more, the same on every run.
+    Each is (claimant, respondent, title, decision, stage)."""
+    rng = random.Random(46250)
+    out = [(c, r, title, decision, "appealed" if appealed else "decided") for c, r, title, decision, appealed in CASES]
+    for i in range(DOCKET_SIZE):
+        title, decision = DOCKET[i % len(DOCKET)]
+        claimant, respondent = rng.sample(range(len(RESIDENTS)), 2)
+        out.append((claimant, respondent, f"{title}, {STREETS[i // len(DOCKET) % len(STREETS)]}", decision,
+                    STAGES[rng.randrange(len(STAGES))]))
+    return out
+
 
 def courts(r: Realm) -> dict:
     """{'first': court id, 'appeal': court id}, made unless the setup made them already. The realm lists no courts, so
@@ -930,27 +987,32 @@ def justice(r: Realm) -> None:
                 "founder", "judge_appoint", {"user": r.principal(key), "court": ids[court]})).get("judge")
             r.save("judges", judges)
     # The founder may list every dispute (dispute_list_all) but read only its own (dispute_get: "D-1 is not your
-    # dispute"), so a dispute is found in the list, after it is filed too (1 Dec 2026: the read came back empty, and
-    # every case was skipped).
-    def disputes() -> dict:
-        return {d["title"]: d for d in r.call("founder", "dispute_list_all", {"count": 200}, read=True).get("disputes", [])}
-
-    filed = disputes()
-    for claimant, respondent, title, decision, appealed in CASES:
+    # dispute"), so the disputes are found in the list, read once, page by page; one filed now is known by the id
+    # dispute_file returns.
+    filed, start = {}, None
+    while True:
+        page = r.call("founder", "dispute_list_all", {"count": 500, **({"from": start} if start else {})}, read=True)
+        filed.update({d["title"]: d for d in page.get("disputes", [])})
+        start = page.get("next")
+        if not start:
+            break
+    for claimant, respondent, title, decision, stage in docket():
         claimant, respondent = f"resident-{claimant}", f"resident-{respondent}"
         if title not in filed:
-            log("justice", title, r.call(claimant, "dispute_file", {"title": title, "respondent": r.principal(respondent)}))
-            filed = disputes()
-        dispute = filed.get(title, {})
-        if dispute.get("status") != "filed":
-            continue  # accepted (or rejected) by an earlier run: its case went on from there
+            made = log("justice", title, r.call(claimant, "dispute_file", {"title": title, "respondent": r.principal(respondent)}))
+            filed[title] = {"id": made.get("dispute"), "status": "filed"}
+        dispute = filed[title]
+        if dispute.get("status") != "filed" or stage == "filed" or not dispute.get("id"):
+            continue  # accepted (or rejected) by an earlier run, or left waiting: its case went on from there
         case = log("justice", "accepted", r.call("judge-1", "dispute_accept", {
             "dispute": dispute["id"], "court": ids["first"]})).get("case")
         log("justice", "assigned", r.call("judge-1", "case_assign", {"case": case, "judge": judges["judge-2"]}))
+        if stage == "accepted":
+            continue
         verdict = log("justice", "verdict drafted", r.call("judge-2", "verdict_draft", {
             "case": case, "decision": decision})).get("verdict")
         log("justice", "verdict issued", r.call("judge-2", "verdict_issue", {"verdict": verdict}))
-        if appealed:
+        if stage == "appealed":
             log("justice", "appealed", r.call(respondent, "appeal_file", {"verdict": verdict}))
 
 
