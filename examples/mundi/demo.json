@@ -1,8 +1,8 @@
 {
-  "$comment": "València as the Episode 3 walkthrough films it, locally: its layered codex (EU > España > Comunitat Valenciana > EMSHI > València), every realm in DEMO, a test token, and the extensions every scene opens, demo_simulator among them. No simulated (geister) people and no fixed quarters: examples/demo/valencia/setup.py gives València its cast and scene data and grows its quarters, 850,000 members in all (the city's population: 85 quarters of 10,000 keyless members), the same way on this network and on the IC. `realms mundus up demo --no-swarm`, then `~/.realms/mundi/venv/bin/python examples/demo/valencia/setup.py local`. See docs/development/mundus.md for every field. The globe's other cities are realms too, 19 of them after València (the user, 3 Dec 2026, of listings with no realm behind them: \"why not create actual realms instead??? this seems like cheating\"): each a realm of its own founder (seeds 201-219), its texts from realms-strategy dfinity_demo/setup/world_listings.json, whose world_realms.py then gives each its logo, its photo and its districts as zones.",
+  "$comment": "València as the Episode 3 walkthrough films it, locally: its layered codex (EU > España > Comunitat Valenciana > EMSHI > València), every realm in DEMO, a test token, and the extensions every scene opens, demo_simulator among them. No simulated (geister) people and no fixed quarters: examples/demo/valencia/setup.py gives València its cast and scene data and grows its quarters, 850,000 members in all (the city's population: 85 quarters of 10,000 keyless members), the same way on this network and on the IC. `realms mundus up demo --no-swarm`, then `~/.realms/mundi/venv/bin/python examples/demo/valencia/setup.py local`. See docs/development/mundus.md for every field. The globe's other cities are listing records, not realms: the user, 3 Dec 2026, \"let's keep the cost low and keep them as 'fake realms', just entry records\" (realms-strategy dfinity_demo/setup/world_listings.py publishes them with their photos and logos).",
   "name": "demo",
   "sources": {
-    "gos-as-a-service": "main",
+    "gos-as-a-service": "cco/demo-local",
     "Casals": "main",
     "file-registry": "main",
     "geister": "main"
@@ -77,139 +77,6 @@
         "notifications",
         "demo_simulator"
       ],
-      "currency": "DEMO"
-    },
-    {
-      "name": "lisboa-aberta",
-      "display_name": "Lisboa Aberta",
-      "seed": 201,
-      "manifesto": "Lisboa Aberta is where the city's neighbourhood associations decide together what to do with the budgets they share. Every proposal starts in a street and ends in a public vote, and every euro spent is visible to everyone who lives here.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "reykjavik-saman",
-      "display_name": "Reykjavík Saman",
-      "seed": 202,
-      "manifesto": "A small city that likes to argue in public. Reykjavík Saman gathers residents to draft and vote on proposals for parks, schools and winter services, with every decision recorded where anyone can read it.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "tallinn-koos",
-      "display_name": "Tallinn Koos",
-      "seed": 203,
-      "manifesto": "Tallinn Koos brings housing cooperatives and neighbourhood councils into one place to plan shared spaces, pool repair funds and settle disputes openly, building on a city that already runs much of its life online.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "nairobi-pamoja",
-      "display_name": "Nairobi Pamoja",
-      "seed": 204,
-      "manifesto": "Pamoja means together. Savings groups, market traders and youth clubs use this realm to manage common funds, agree on rules and keep a public record of who decided what, so trust no longer depends on who you know.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "lagos-commons",
-      "display_name": "Lagos Commons",
-      "seed": 205,
-      "manifesto": "Lagos Commons connects the city's estates, markets and tech hubs to fund shared infrastructure, from generators to drainage, with budgets proposed by residents and spending that anyone can follow.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "cape-town-ubuntu",
-      "display_name": "Cape Town Ubuntu",
-      "seed": 206,
-      "manifesto": "I am because we are. Cape Town Ubuntu is a federation of community organisations that share water-saving programmes, food gardens and a mediation service, governed by members across the whole metro.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "sao-paulo-mutirao",
-      "display_name": "São Paulo Mutirão",
-      "seed": 207,
-      "manifesto": "A mutirão is a collective work day. This realm turns that tradition into year-round practice: neighbours propose projects, pledge hours and money, vote on priorities and see every result published.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "buenos-aires-asamblea",
-      "display_name": "Buenos Aires Asamblea",
-      "seed": 208,
-      "manifesto": "Neighbourhood assemblies have met on Buenos Aires street corners for decades. Asamblea gives them a shared memory: proposals, votes, minutes and accounts that stay public long after the meeting ends.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "bogota-minga",
-      "display_name": "Bogotá Minga",
-      "seed": 209,
-      "manifesto": "Minga is the Andean practice of working together for the common good. Bogotá Minga coordinates community kitchens, cycling collectives and cultural centres that pool resources and decide in the open.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "cdmx-tequio",
-      "display_name": "Ciudad de México Tequio",
-      "seed": 210,
-      "manifesto": "Tequio is shared labour owed to the community. In this realm colonias organise earthquake preparedness, water distribution and street markets, with rules agreed by vote and every peso accounted for.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "montreal-ensemble",
-      "display_name": "Montréal Ensemble",
-      "seed": 211,
-      "manifesto": "Montréal Ensemble is where tenant associations, food cooperatives and community gardens share their budgets and their decisions, in French and English, with proposals any resident can bring.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "seattle-cascade",
-      "display_name": "Cascade Commons",
-      "seed": 212,
-      "manifesto": "Cascade Commons is an experiment in running mutual-aid networks with clear rules: members propose, vote and fund shared services, and the books are open to everyone.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "tokyo-yui",
-      "display_name": "Tokyo Yui",
-      "seed": 213,
-      "manifesto": "Yui is the old village custom of helping each other with the harvest. Tokyo Yui brings it to the chōnaikai, the neighbourhood associations, which use the realm to run disaster drills, festivals and shared funds.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "seoul-dure",
-      "display_name": "Seoul Dure",
-      "seed": 214,
-      "manifesto": "Dure were the farming cooperatives of Korean villages. Seoul Dure gathers apartment residents' councils and local businesses to plan shared spaces and decide together how common money is spent.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "taipei-assembly",
-      "display_name": "Taipei Open Assembly",
-      "seed": 215,
-      "manifesto": "Taipei Open Assembly is a civic workshop where residents draft proposals together, test them in public and vote, with every version and every comment kept on the record.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "jakarta-gotong-royong",
-      "display_name": "Jakarta Gotong Royong",
-      "seed": 216,
-      "manifesto": "Gotong royong is mutual cooperation. Kampung associations across Jakarta use this realm to organise flood response, collect and spend shared contributions, and settle disagreements in the open.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "mumbai-shramdaan",
-      "display_name": "Mumbai Shramdaan",
-      "seed": 217,
-      "manifesto": "Shramdaan is the gift of labour. Housing societies and street-vendor unions use Mumbai Shramdaan to plan monsoon repairs, pool savings and vote on how shared resources are used.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "melbourne-commons",
-      "display_name": "Melbourne Commons",
-      "seed": 218,
-      "manifesto": "Melbourne Commons federates community energy projects, tool libraries and repair cafés, which share their decisions and their accounts so that any member can follow where the money goes.",
-      "currency": "DEMO"
-    },
-    {
-      "name": "tamaki-kotahitanga",
-      "display_name": "Tāmaki Kotahitanga",
-      "seed": 219,
-      "manifesto": "Kotahitanga means unity. Community trusts across Tāmaki Makaurau, Auckland, are trying out shared governance here: decisions made by vote, funds held in common, and every step recorded.",
       "currency": "DEMO"
     }
   ]
