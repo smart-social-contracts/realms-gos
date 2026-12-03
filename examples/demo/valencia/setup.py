@@ -746,25 +746,36 @@ def land(r: Realm) -> None:
 # some paid; and the first payment of the Russafa lighting contract, charged to its budget line.
 #
 # The amounts: the user, 2 Dec 2026, "the vault, budget and financial report numbers are not realistic ... too low ...
-# check on the internet what order they should be". València's 2026 budget is 1,250.9 million (valencia.es; street
-# cleaning 59.13 M, waste collection 90.78 M, the EMT bus company 93.9 M, an IBI forecast of 203 M). GGG takes no amount
-# above 2**53 - 1 base units, neither a line nor a year's planned total (budget_totals): in DEMO, with 8 decimals, that
-# is 90,071,992 a year, so the city's own figures do not fit (refused on the local València, 2 Dec 2026). REAL_2026 holds
-# them for a currency of 6 decimals or fewer, or a GGG that takes larger amounts: the user's decision. Until then the
-# setup keeps the figures that fit.
-REAL_2026 = [("public_transport", "expense", 93_900_000), ("waste_collection", "expense", 90_780_000),
-             ("street_cleaning", "expense", 59_130_000), ("taxdeclaration", "revenue", 203_000_000)]
-
+# check on the internet what order they should be"; 3 Dec, "The Financial Report figures still are too small... check
+# realistic figures of Valencia on the internet". València's 2026 budget is 1,250.9 million (valencia.es; elperiodic.com,
+# "La Junta de Gobierno aprueba ... 1.250,9 millones"): staff 400 M for 7,215 posts, social services 134.8 M, the EMT bus
+# company 93.9 M, waste collection 90.78 M, street cleaning 59.13 M, an IBI forecast of 203 M. The other lines are this
+# demo's estimates, so that each side adds up to 1,250.9 M. They fit since GGG 0.3.1 (ggg#79), whose Money goes up to
+# 2**128 - 1 base units, and realms-gos takes them with cco/money-range; before, 2**53 - 1 base units (90,071,992 DEMO)
+# capped a line and a year's total.
 FUND, PERIOD = "GENERAL", "2026"
-AMOUNT_MAX = (2 ** 53 - 1) // UNIT
-BUDGET = [("school_maintenance", "expense", 1_850_000), ("street_lighting", "expense", 920_000),
-          ("parks_and_gardens", "expense", 1_240_000), ("public_transport", "expense", 2_600_000),
+BUDGET = [("staff", "expense", 400_000_000),
+          ("social_services", "expense", 134_822_135),
+          ("public_transport", "expense", 93_900_000),
+          ("waste_collection", "expense", 90_780_000),
+          ("street_cleaning", "expense", 59_130_000),
+          ("parks_and_gardens", "expense", 46_500_000),       # estimate
+          ("school_maintenance", "expense", 24_800_000),      # estimate
+          ("street_lighting", "expense", 21_400_000),         # estimate
+          ("debt_service", "expense", 38_000_000),            # estimate
+          ("other_services", "expense", 341_567_865),         # the rest of the 1,250.9 M
           # the realm books a tax payment under its invoice's reason, "TaxDeclaration:…", for the IBI too
-          ("taxdeclaration", "revenue", 4_100_000), ("invoice", "revenue", 1_350_000)]
-STAGES = {"school_maintenance": (600_000, 410_000), "street_lighting": (180_000, 81_900),
-          "parks_and_gardens": (350_000, 120_000), "public_transport": (900_000, 640_000)}  # reserved, committed
+          ("taxdeclaration", "revenue", 203_000_000),
+          ("state_transfers", "revenue", 512_000_000),        # estimate: the State's and the Generalitat's share
+          ("other_taxes", "revenue", 214_000_000),            # estimate: vehicles, business activity, works, plusvalía
+          ("invoice", "revenue", 321_900_000)]                # estimate: fees, charges and the rest
+STAGES = {"staff": (31_000_000, 334_000_000), "social_services": (18_200_000, 96_400_000),
+          "public_transport": (0, 86_075_000), "waste_collection": (4_100_000, 83_215_000),
+          "street_cleaning": (2_300_000, 54_200_000), "parks_and_gardens": (6_900_000, 31_800_000),
+          "school_maintenance": (5_200_000, 14_600_000), "street_lighting": (1_900_000, 16_300_000),
+          "debt_service": (0, 38_000_000), "other_services": (42_000_000, 236_000_000)}  # reserved, committed
 IBI_RATE = 700_000  # 0.70 %, in hundred-millionths
-TREASURY_CASH = 2_500_000
+TREASURY_CASH = 318_000_000  # estimate: a city of this size holds a few months of spending
 PAID = ("economy-head", "judge-1", "infra-head", "vendor-a", "judge-2", "evaluator", "vendor-b")  # paid their IBI
 
 
