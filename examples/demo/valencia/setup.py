@@ -1176,11 +1176,49 @@ def swarm(r: Realm, days: str = "3") -> None:
 
 # Population before the proposals: the voting screen lists the newest first, so the city's own topics come above the
 # realm's "Add Quarter" proposals.
+CAMERA_EXTENSION = "hello_world"  # #72, the user, 3 Dec 2026: "just install the Hello World extension and run it after
+# intsallation so the viewer see that it works"
+
+
+def install_votes(r: Realm) -> None:
+    """#71-72 on camera: an administrator installs an extension from the Package Manager, which files a proposal; then
+    the cast and the residents vote for every open ``extension_install`` proposal, and this waits until the realm has
+    installed it (at most 3 minutes)."""
+    open_ = [p for p in r.call("founder", "proposal_list", {"status": "voting", "count": 100}, read=True)
+             .get("proposals", []) if (p.get("action") or {}).get("op") == "extension_install"]
+    if not open_:
+        print("  install-votes: no extension_install proposal is open", flush=True)
+        return
+    for p in open_:
+        for key in voters():
+            r.call(key, "proposal_vote", {"proposal": p["id"], "choice": "yes"})
+        got = r.call("founder", "proposal_get", {"proposal": p["id"]}, read=True).get("proposal", {})
+        log("install-votes", f"{p['id']} {p.get('title', '')}", {"ok": True, "status": got.get("status")})
+    end = time.time() + 180
+    while time.time() < end:
+        have = {e["id"] for e in r.call("founder", "extension_list", {"count": 500}, read=True).get("extensions", [])}
+        if CAMERA_EXTENSION in have:
+            print(f"  install-votes: {CAMERA_EXTENSION} installed", flush=True)
+            return
+        time.sleep(5)
+    sys.exit(f"install-votes: {CAMERA_EXTENSION} is not installed after 3 minutes")
+
+
+def install_reset(r: Realm, name: str = CAMERA_EXTENSION) -> None:
+    """Before a retake of #71-72: the camera's extension (or ``name``) uninstalled again (governed, as any uninstall)."""
+    have = {e["id"] for e in r.call("founder", "extension_list", {"count": 500}, read=True).get("extensions", [])}
+    if name not in have:
+        print(f"  install-reset: {name} is not installed", flush=True)
+        return
+    r.govern("install-reset", name, "extension_uninstall", {"extension": name})
+
+
 STEPS = {"scale": scale, "branding": branding, "extensions": extensions, "passport": passport, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
          "population": population,
          "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
          "invites": invites, "listing": listing}
-LATER = {"member": member, "pay": pay, "daily": daily, "swarm": swarm}  # not part of the setup: run on their own
+LATER = {"member": member, "pay": pay, "daily": daily, "swarm": swarm, "install-votes": install_votes,
+         "install-reset": install_reset}  # not part of the setup: run on their own
 
 
 def main():
