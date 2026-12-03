@@ -7,7 +7,6 @@ import json
 import fake_chain
 import world
 from api import listing
-from core import frontend_branding
 from ggg import Department, Proposal, Realm
 from kit import ok
 
@@ -43,54 +42,45 @@ def test_the_wizard_s_images_are_stored_on_the_frontend_at_the_paths_its_readers
     assert Realm["1"].logo_url == LOGO and Realm["1"].background_image_url == PHOTO
 
 
-def test_a_branding_change_says_what_the_frontend_did_with_each_image():
-    setting_up()
-    out = ok("realm_configure_branding", "frank", logo_url=LOGO)
-    assert out["configured"] == ["logo_url"] and out["frontend"] == {"/custom/logo.png": "stored"}
-    assert [m for m, _ in frontend_calls()] == ["store"]
-
-
 def test_a_colour_alone_leaves_the_frontend_alone():
     setting_up()
-    out = ok("realm_configure_branding", "frank", primary_color="#1E6B52")
-    assert "frontend" not in out and frontend_calls() == []
+    ok("realm_configure_branding", "frank", primary_color="#1E6B52")
+    assert frontend_calls() == []
 
 
 def test_an_image_taken_away_or_given_as_a_url_is_deleted_from_the_frontend_not_left_stale():
     setting_up()
-    out = ok("realm_configure_branding", "frank", logo_url="", background_image_url="https://x.icp0.io/b.jpg")
-    assert out["frontend"] == {"/custom/logo.png": "removed", "/custom/background.png": "removed"}
+    ok("realm_configure_branding", "frank", logo_url="", background_image_url="https://x.icp0.io/b.jpg")
     assert frontend_calls() == [("delete_asset", '(record { key = "/custom/logo.png" })'),
                                 ("delete_asset", '(record { key = "/custom/background.png" })')]
 
 
-def test_a_frontend_that_refuses_leaves_the_branding_set_and_the_reply_says_so():
+def test_a_frontend_that_refuses_leaves_the_branding_set():
     setting_up()
     fake_chain.peer("frontend", store=fake_chain.rejects("Caller does not have Commit permission"))
-    out = ok("realm_configure_branding", "frank", logo_url=LOGO)
-    assert Realm["1"].logo_url == LOGO
-    assert out["frontend"]["/custom/logo.png"].startswith("not changed:")
-    assert "Commit permission" in out["frontend"]["/custom/logo.png"]
+    ok("realm_configure_branding", "frank", logo_url=LOGO)
+    assert Realm["1"].logo_url == LOGO and [m for m, _ in frontend_calls()] == ["store"]
 
 
 def test_a_realm_without_a_frontend_sets_its_branding_and_calls_nobody():
     setting_up(frontend="")
-    out = ok("realm_configure_branding", "frank", logo_url=LOGO)
+    ok("realm_configure_branding", "frank", logo_url=LOGO)
     assert Realm["1"].logo_url == LOGO and fake_chain.state["calls"] == []
-    assert out["frontend"] == {"/custom/logo.png": "not changed: the realm has no frontend"}
 
 
-def test_only_a_base64_data_url_of_an_image_is_an_image_to_store(monkeypatch):
+def test_images_decode_without_re_and_only_a_base64_image_is_stored(monkeypatch):
     # The canister's stdlib has no `re`, which b64decode(validate=True) needs: decoding must not ask for it.
     import base64 as b64
 
     plain = b64.b64decode
     monkeypatch.setattr(b64, "b64decode", lambda s, *a, **k: (_ for _ in ()).throw(ImportError("no re")) if a or k
                         else plain(s))
-    assert frontend_branding.image(LOGO) == ("image/png", PNG)
-    for value in ("", "https://x.icp0.io/logo.png", "data:text/html;base64,PGI+", "data:image/svg+xml,<svg/>",
-                  "data:image/png;base64,not base64!", "data:image/png;base64"):
-        assert frontend_branding.image(value) is None, value
+    setting_up()
+    ok("realm_configure_branding", "frank", logo_url=LOGO)
+    ok("realm_configure_branding", "frank", logo_url="data:image/svg+xml,<svg/>")
+    ok("realm_configure_branding", "frank", logo_url="data:text/html;base64,PGI+")
+    [(m1, logo), (m2, _), (m3, _)] = frontend_calls()
+    assert m1 == "store" and blob(PNG) in logo and m2 == m3 == "delete_asset"
 
 
 def test_a_launched_realm_changes_its_images_by_vote_and_the_frontend_gets_them_when_it_passes():

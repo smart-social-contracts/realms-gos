@@ -2,9 +2,9 @@ import base64
 import json
 
 from core import chain
-from core.candid import quote
 from core import sandbox
 from core import surrogates
+from core.frontend import store
 from core.db import JSON_MAX, Fail, Forbidden, Unavailable, find, page, view
 from ggg import Department, Extension, Realm, User, UserProfile
 from core.op import dispatch, on_behalf, op, run
@@ -173,12 +173,9 @@ def publish_frontend(namespace, prefix):
             if not eof and chunks == CHUNKS_MAX:
                 raise Fail(f"{what} comes in more than {CHUNKS_MAX} chunks, the most a file of {FRONTEND_FILE_MAX} "
                            f"bytes takes at {CHUNK_MAX} bytes a chunk")
-        content = data.hex()
-        content = "".join("\\" + content[i:i + 2] for i in range(0, len(content), 2))
         try:
-            yield from chain.call(frontend, "store", f"(record {{ key = {quote(prefix + entry['path'])}; "
-                                  f"content_type = {quote(entry.get('content_type') or 'application/octet-stream')}; "
-                                  f'content_encoding = "identity"; content = blob "{content}"; sha256 = null }})')
+            yield from store(frontend, prefix + entry["path"], entry.get("content_type") or "application/octet-stream",
+                             data)
         except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
             raise Fail(f"the realm's frontend did not store {prefix + entry['path']}: {str(e)[:200]}")
         copied += 1
