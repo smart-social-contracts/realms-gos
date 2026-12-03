@@ -298,12 +298,22 @@ def stack_is_up(m: Mundus) -> bool:
         return False
 
 
+# In the GaaS registry's test build only (gos-as-a-service scripts/build_variants/test.py).
+GAAS_REGISTRY_TEST_MARKER = b"GAAS_REGISTRY_TEST_BUILD"
+
+
 def built(m: Mundus) -> bool:
     r, c, g = m.realms_dir, m.sources["Casals"], m.sources["gos-as-a-service"]
-    return all(p.exists() for p in (
-        r / ".basilisk/realm_backend/realm_backend.wasm", r / "src/realm_frontend/dist/index.html",
-        c / ".basilisk/casals_backend/casals_backend.wasm", g / ".basilisk/realm_installer/realm_installer.wasm",
-        g / "node_modules"))
+    registry = g / ".basilisk/realm_registry_backend/realm_registry_backend.wasm"
+    if not all(p.exists() for p in (
+            r / ".basilisk/realm_backend/realm_backend.wasm", r / "src/realm_frontend/dist/index.html",
+            c / ".basilisk/casals_backend/casals_backend.wasm", g / ".basilisk/realm_installer/realm_installer.wasm",
+            registry, g / "node_modules")):
+        return False
+    # A gaas with two registry builds: a production wasm left in .basilisk (dfx deploy, a plain pack) refuses the
+    # local stack's can_test_mode, so it is not built for this mundus.
+    two_builds = (g / "scripts" / "pack_registry_backend.py").exists()
+    return not two_builds or GAAS_REGISTRY_TEST_MARKER in registry.read_bytes()
 
 
 def build_all(m: Mundus) -> None:
