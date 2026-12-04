@@ -7,6 +7,7 @@
     $PY examples/demo/valencia/setup.py TARGET... member [name]   # after the citizen has joined, in the browser
     $PY examples/demo/valencia/setup.py TARGET... pay [name]      # she pays her waste fee from her wallet
     $PY examples/demo/valencia/setup.py TARGET... daily           # a little of the city's life, once a day
+    $PY examples/demo/valencia/setup.py local swarm [days]        # AI-simulated residents (geister), for its dashboard
 
 The realm must exist and have launched with its layered codex: locally ``realms mundus up demo`` makes it
 (examples/mundi/demo.json); on the IC, the demo portal mints it and its founder launches it. Without steps, every step
@@ -24,12 +25,15 @@ list back (its courts and judges) is kept beside it, one file per network.
 **Members.** València has 850,000 members, the city's population (``--goal``), every one a row (the user, 1 Dec
 2026): the capital holds the named people only (the founder, the cast, the residents and the people the camera
 follows), so that its turnout and its lists are theirs, and 85 quarters (``--quarters``) of 10,000 (``--capacity``)
-hold keyless members, added by the demo_simulator extension (no key exists for them, so nobody can act as one). With
-fewer quarters, the realm shows 850,000 as a simulated head count over the rows it has (``demo_population``,
-realms-gos#840; a test build of the realm only). The quarters are the realm's own: ``population`` asks for the first, each quarter reports itself full, the realm proposes the next
-("Add Quarter n"), the cast votes it through, Casals builds it and the capital furnishes it with its extensions; then
-``population`` starts the quarter's simulator through the capital (``quarter_extension_call``), the only principal a
-quarter the realm grew answers to. Once the realm has its quarters, auto-scale is turned off.
+hold the rest. Each of those is an AI-simulated resident, geister's roster (geister/roster.py, geister#9): member ``i``
+of the quarters is the agent ``resident-<i+1>``, whose key geister makes from ``SEED`` and its name, so the ``swarm``
+step can act as any of them, a few hundred a day (the user, 4 Dec 2026: "go ahead with the 850k agents"). With fewer
+quarters, the realm shows 850,000 as a simulated head count over the rows it has (``demo_population``, realms-gos#840;
+a test build of the realm only). The quarters are the realm's own: ``population`` asks for the first, each quarter
+reports itself full, the realm proposes the next ("Add Quarter n"), the cast votes it through, Casals builds it and the
+capital furnishes it with its extensions; then ``population`` imports the quarter's residents through the capital
+(``quarter_extension_call`` of demo_simulator's ``import_members``, 1,000 per message), the only principal a quarter the
+realm grew answers to. Once the realm has its quarters, auto-scale is turned off.
 
 The people the camera follows join **the capital**, by a join link that names it (``/join?quarter=<capital>``): the join
 page sends everyone else to a quarter, whose members see none of the capital's proposals, tenders or courts
@@ -45,9 +49,11 @@ import hashlib
 import json
 import math
 import os
+import random
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -58,14 +64,20 @@ KEPT = Path.home() / ".config" / "ssc-demo-recording"
 HERE = Path(__file__).resolve().parent
 GOAL = 850_000  # members of the realm: the city of València's population (the user, 1 Dec 2026)
 CAPACITY = 10_000  # members a quarter takes
-QUARTERS = 85  # quarters of keyless members: enough for every member to be a row (the user, 1 Dec 2026, evening)
+QUARTERS = 85  # quarters of residents: enough for every member to be a row (the user, 1 Dec 2026, evening)
 VOTING_WINDOW = 180  # seconds a proposal stays open: a week cannot pass on a demo
-SIMULATOR = {"batch_size": 1000, "interval_seconds": 2}  # 1,000 per message: 2,000 fit, 3,000 do not (28 Nov, local)
+# Residents per message into a quarter: 2,000 fit, 3,000 do not (28 Nov, local). 1,000 keyed ones into a quarter of
+# 9,000 took 4.3 s and 17.5 B cycles (PocketIC, 4 Dec 2026, .cto measure-keyed-import.py in the workspace).
+IMPORT_BATCH = 1000
+# The residents' personas: mostly the calm ones (see SWARM_POPULATION), and 5 % watchful, who go to their quarter's
+# court and sit on its bench (the user, 4 Dec 2026, agreeing to "make 5 % of residents watchful, so disputes and
+# appeals happen")
+ROSTER_MIX = {"compliant": 57, "apathetic": 38, "watchful": 5}
 POLL = 10  # seconds between looks while the quarters grow
 # Seconds an "Add Quarter" proposal stays open while they grow: it passes only at its deadline (a realm-wide vote counts
 # the quarters' members too), and at 180 s that was half of each quarter's 6 to 7 minutes (28 Nov 2026, local).
 GROWTH_WINDOW = 60
-GROWTH_TIMEOUT = 6 * 3600
+GROWTH_TIMEOUT = 10 * 3600  # 85 quarters took 5.5 h (1-2 Dec 2026, local); their residents now come in that loop
 
 # Who plays whom. Names are what the realm shows; keys are the kept key file's.
 CAST = {
@@ -191,8 +203,28 @@ class Local:
         # carries the time of the mint.
         self.place = f"local-{record['job_id']}"
 
+        # The GaaS orchestra's multisig, a controller of every realm canister it built, and the mundus' key, its only
+        # signer here (``offices``)
+        self.multisig, self.signer = dr.bindings(dr.conductor_backend())["multisig"], m.identity
+        self.casals_project = Path(m.env()["CASALS_HOME"]) / "gaas" / "projects" / "gaas.local"
+
     def founder_call(self, transport, op: str, args: dict, read: bool) -> dict:
         return transport.call(self.founder, op, args, read=read)
+
+    def controller_shell(self, canister: str, code: str) -> None:
+        """Run ``code`` in ``canister`` as its controller (basilisk's ``__shell__``), through the multisig, which runs
+        a call it is asked for at once with its one signer."""
+        text = '"' + code.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+        proposal = (f'(variant {{ CallCanister = record {{ canister = principal "{canister}"; method = "__shell__"; '
+                    f'arg_json = {text} }} }}, null)')
+        with tempfile.NamedTemporaryFile("w", suffix=".candid") as f:
+            f.write(proposal)
+            f.flush()
+            out = subprocess.run(["icp", "canister", "call", self.multisig, "propose", "--args-file", f.name,
+                                  "--identity", self.signer, "-e", "local"], cwd=self.casals_project,
+                                 capture_output=True, text=True, timeout=600)
+        if out.returncode:
+            raise RuntimeError(f"the multisig's call to {canister}: {(out.stderr or out.stdout).strip()[-500:]}")
 
 
 class IC:
@@ -358,6 +390,48 @@ def scale(r: Realm) -> None:
              {"capacity": r.capacity, "auto_scale_enabled": True})
 
 
+# València's barris, district by district, the names quarters carry (the user, 3 Dec 2026: quarters should have a
+# name, displayed in the website and the footage). Their official names, from the city's statistics office (valencia.es,
+# Barrios2026.zip, the user's yes to download it): 19 districts, 87 barris and the Port (11.0, no residents). The realm
+# has 85 quarters, so the Port and the two smallest barris, Mauella (60 residents on 1 Jan 2025) and les Cases de
+# Bàrcena (395), are left out.
+BARRIS = {
+    "Ciutat Vella": ["la Seu", "la Xerea", "el Carme", "el Pilar", "el Mercat", "Sant Francesc"],
+    "l'Eixample": ["Russafa", "el Pla del Remei", "la Gran Via"],
+    "Extramurs": ["el Botànic", "la Roqueta", "la Petxina", "Arrancapins"],
+    "Campanar": ["Campanar", "les Tendetes", "el Calvari", "Sant Pau"],
+    "la Saïdia": ["Marxalenes", "Morvedre", "Trinitat", "Tormos", "Sant Antoni"],
+    "el Pla del Real": ["Exposició", "Mestalla", "Jaume Roig", "Ciutat Universitària"],
+    "l'Olivereta": ["Nou Moles", "Soternes", "Tres Forques", "la Fontsanta", "la Llum"],
+    "Patraix": ["Patraix", "Sant Isidre", "Vara de Quart", "el Safranar", "Favara"],
+    "Jesús": ["la Raiosa", "l'Hort de Senabre", "la Creu Coberta", "Sant Marcel·lí", "Camí Real"],
+    "Quatre Carreres": ["Mont-Olivet", "en Corts", "Malilla", "la Fonteta de Sant Lluís", "na Rovella", "la Punta",
+                        "Ciutat de les Arts i de les Ciències"],
+    "Poblats Marítims": ["el Grau", "el Cabanyal-el Canyamelar", "la Malva-rosa", "Beteró", "Natzaret"],
+    "Camins al Grau": ["Aiora", "Albors", "la Creu del Grau", "Camí Fondo", "Penya-roja"],
+    "Algirós": ["l'Illa Perduda", "Ciutat Jardí", "l'Amistat", "la Bega Baixa", "la Carrasca"],
+    "Benimaclet": ["Benimaclet", "Camí de Vera"],
+    "Rascanya": ["Orriols", "Torrefiel", "Sant Llorenç"],
+    "Benicalap": ["Benicalap", "Ciutat Fallera"],
+    "Pobles del Nord": ["Benifaraig", "Poble Nou", "Carpesa", "Massarrojos", "Borbotó"],
+    "Pobles de l'Oest": ["Benimàmet", "Beniferri"],
+    "Pobles del Sud": ["el Forn d'Alcedo", "Castellar-l'Oliveral", "Pinedo", "el Saler", "el Palmar", "el Perellonet",
+                       "la Torre", "Faitanar"],
+}
+QUARTER_NAMES = [barri for barris in BARRIS.values() for barri in barris]
+
+
+def quarter_names(r: Realm) -> None:
+    """Each quarter, in the order the realm grew them, named after a barri: one that still has the name it was
+    registered with ("Quarter N") is renamed; one named already is left as it is."""
+    rows = r.call("founder", "quarter_directory", read=True).get("quarters", [])
+    quarters = sorted((q for q in rows if not q.get("capital")), key=lambda q: q["index"])
+    for q, name in zip(quarters, QUARTER_NAMES):
+        if q.get("name") == name or not str(q.get("name", "")).startswith("Quarter "):
+            continue
+        r.govern("quarters", f"{q['name']} is {name}", "quarter_configure", {"quarter": q["id"], "name": name})
+
+
 def outside(r: Realm) -> None:
     """The outside bodies València's legislation writes to: Spain's register chapter tells the INE of every new
     resident (Ley 7/1985 Art. 17.3), and fails each time while the realm does not know it."""
@@ -411,14 +485,49 @@ def quarter_proposals(r: Realm) -> list:
 
 
 def rows_wanted(r: Realm, capital: int) -> int:
-    """The keyless members the quarters take: up to ``quarters`` of ``capacity``, and no more than the realm's ``goal``
-    beside the capital's ``capital`` named people."""
-    return max(0, min(r.quarters * r.capacity, r.goal - capital))
+    """The residents the quarters take: up to ``quarters`` of ``capacity``, and no more than the realm's ``goal``
+    beside the capital's ``capital`` named people. Counted once and kept: people the camera follows join the capital
+    later, and the residents already in the quarters stay."""
+    if "residents" not in r.state:
+        r.save("residents", max(0, min(r.quarters * r.capacity, r.goal - capital)))
+    return r.state["residents"]
+
+
+def roster(r: Realm):
+    """geister's roster of València's residents: SEED, ``capacity`` per quarter (see the module's docstring)."""
+    from geister.roster import Roster
+
+    return Roster(seed=SEED, size=r.state.get("residents") or r.quarters * r.capacity, per_quarter=r.capacity,
+                  mix=ROSTER_MIX)
+
+
+def fill(r: Realm, k: int, q: dict, target: int) -> bool:
+    """One batch of quarter ``k``'s residents into ``q`` (the ``k``-th by index), up to ``target``: the roster's members
+    ``k * capacity + population`` on. The quarter tells its own population (the capital's directory hears of it only
+    when the quarter reports), so a batch that was refused or timed out is not imported twice. True when it is full."""
+    def run(function: str, args: dict) -> dict:
+        out = r.call("founder", "quarter_extension_call", {"quarter": q["id"], "extension": "demo_simulator",
+                                                           "function": function, "args": args})
+        if out.get("requires_vote"):  # 850 votes would not do: the founder runs it directly while the realm grows
+            sys.exit(f"population: {q['name']}: quarter_extension_call needs a vote ({out.get('proposal')}); the root "
+                     "department must decide directly while the quarters grow")
+        return out
+    status = run("get_status", {})
+    if not status.get("ok"):
+        log("population", f"{q['name']}: its population", status)
+        return False
+    have = int(status["result"]["population"])
+    if have >= target:
+        return True
+    n = min(IMPORT_BATCH, target - have)
+    out = log("population", f"{q['name']}: residents {have + 1:,} to {have + n:,} of {target:,}",
+              run("import_members", {"users": roster(r).members(k * r.capacity + have, n)}))
+    return out.get("ok") and have + n >= target
 
 
 def population(r: Realm) -> None:
-    """The realm grows quarters until it has ``goal`` members: the capital's named people and keyless members in the
-    quarters, ``capacity`` each, the last one taking what is left; 85 quarters of 10,000 by default, so every member of
+    """The realm grows quarters until it has ``goal`` members: the capital's named people and the residents in the
+    quarters (geister's roster), ``capacity`` each, the last one taking what is left; 85 quarters of 10,000 by default, so every member of
     the 850,000 is a row (the user, 1 Dec 2026). With fewer quarters than that (``--quarters 3 --capacity 2000``), the
     realm shows ``goal`` as a simulated head count over the rows it has (``demo_population``, realms-gos#840), which
     only a test build of the realm takes. It runs until the quarters are full, looking every POLL seconds; run again, it
@@ -443,7 +552,7 @@ def population(r: Realm) -> None:
 
 
 def grow(r: Realm) -> None:
-    started, stopped = dict(r.state.get("simulating", {})), set(r.state.get("simulated", []))
+    filled = set(r.state.get("filled", []))
     began, last, voted = time.time(), None, set()
     while time.time() - began < GROWTH_TIMEOUT:
         rows = r.call("founder", "quarter_directory", read=True)["quarters"]
@@ -452,28 +561,18 @@ def grow(r: Realm) -> None:
         quarters = sorted((q for q in rows if not q.get("capital")), key=lambda q: q["index"])
         others = rows_wanted(r, capital["population"])
         needed = math.ceil(others / r.capacity)
-        total = sum(q["population"] for q in rows)
-        for i, q in enumerate(quarters):
-            target = min(r.capacity, others - i * r.capacity)
-            if q["status"] != "active" or target <= 0 or started.get(q["id"], 0) >= target or q["population"] >= target:
-                continue  # a quarter started for fewer (a smaller --capacity before) is started again, for its new target
-            out = r.govern("population", f"{q['name']}: simulator on, to {target:,}", "quarter_extension_call", {
-                "quarter": q["id"], "extension": "demo_simulator", "function": "toggle",
-                "args": {"enabled": True, "target": target, "seed": SEED, **SIMULATOR}})
-            if out.get("ok"):
-                started[q["id"]] = target
-                r.save("simulating", started)
-                if q["id"] in stopped:  # stopped at its old target: it is stopped again at the new one
-                    stopped.discard(q["id"])
-                    r.save("simulated", sorted(stopped))
-        for q in quarters:  # a full quarter's schedule would go on asking every few seconds, and spend cycles on it
-            if q["id"] in started and q["id"] not in stopped and q["population"] >= started[q["id"]]:
-                out = r.govern("population", f"{q['name']}: full, simulator off", "quarter_extension_call", {
-                    "quarter": q["id"], "extension": "demo_simulator", "function": "toggle",
-                    "args": {"enabled": False}})
-                if out.get("ok"):
-                    stopped.add(q["id"])
-                    r.save("simulated", sorted(stopped))
+        busy = False
+        for k, q in enumerate(quarters):  # one batch per quarter per look, so the realm's proposals are voted in time
+            target = min(r.capacity, others - k * r.capacity)
+            if q["status"] != "active" or target <= 0 or q["id"] in filled:
+                continue
+            busy = True
+            if fill(r, k, q, target):
+                filled.add(q["id"])
+                r.save("filled", sorted(filled))
+                print(f"  population: {q['name']}: its {target:,} residents are in", flush=True)
+        total = capital["population"] + sum(min(r.capacity, others - k * r.capacity) if q["id"] in filled
+                                            else q["population"] for k, q in enumerate(quarters))
         enough = len(quarters) >= needed
         if enough and status.get("enabled"):
             r.govern("population", f"{len(quarters)} quarters: auto-scale off", "quarter_configure",
@@ -496,9 +595,10 @@ def grow(r: Realm) -> None:
         if line != last:
             print(f"  population: {line}", flush=True)
             last = line
-        if enough and total >= capital["population"] + others:
+        if enough and len(filled) >= needed:
             return
-        time.sleep(POLL)
+        if not busy:
+            time.sleep(POLL)
     sys.exit(f"population: still {last} after {GROWTH_TIMEOUT // 3600} h")
 
 
@@ -742,16 +842,38 @@ def land(r: Realm) -> None:
 # -- scene 10: the city's money, in DEMO. One general fund owned by Economy; the 2026 budget; the IBI of Spain's tax
 # chapter at a rate inside its range (TRLRHL Art. 72: 0.40-1.10 %, + 0.07 for a capital); bills to the parcel owners,
 # some paid; and the first payment of the Russafa lighting contract, charged to its budget line.
-
+#
+# The amounts: the user, 2 Dec 2026, "the vault, budget and financial report numbers are not realistic ... too low ...
+# check on the internet what order they should be"; 3 Dec, "The Financial Report figures still are too small... check
+# realistic figures of Valencia on the internet". València's 2026 budget is 1,250.9 million (valencia.es; elperiodic.com,
+# "La Junta de Gobierno aprueba ... 1.250,9 millones"): staff 400 M for 7,215 posts, social services 134.8 M, the EMT bus
+# company 93.9 M, waste collection 90.78 M, street cleaning 59.13 M, an IBI forecast of 203 M. The other lines are this
+# demo's estimates, so that each side adds up to 1,250.9 M. They fit since GGG 0.3.1 (ggg#79), whose Money goes up to
+# 2**128 - 1 base units, and realms-gos takes them with cco/money-range; before, 2**53 - 1 base units (90,071,992 DEMO)
+# capped a line and a year's total.
 FUND, PERIOD = "GENERAL", "2026"
-BUDGET = [("school_maintenance", "expense", 1_850_000), ("street_lighting", "expense", 920_000),
-          ("parks_and_gardens", "expense", 1_240_000), ("public_transport", "expense", 2_600_000),
+BUDGET = [("staff", "expense", 400_000_000),
+          ("social_services", "expense", 134_822_135),
+          ("public_transport", "expense", 93_900_000),
+          ("waste_collection", "expense", 90_780_000),
+          ("street_cleaning", "expense", 59_130_000),
+          ("parks_and_gardens", "expense", 46_500_000),       # estimate
+          ("school_maintenance", "expense", 24_800_000),      # estimate
+          ("street_lighting", "expense", 21_400_000),         # estimate
+          ("debt_service", "expense", 38_000_000),            # estimate
+          ("other_services", "expense", 341_567_865),         # the rest of the 1,250.9 M
           # the realm books a tax payment under its invoice's reason, "TaxDeclaration:…", for the IBI too
-          ("taxdeclaration", "revenue", 4_100_000), ("invoice", "revenue", 1_350_000)]
-STAGES = {"school_maintenance": (600_000, 410_000), "street_lighting": (180_000, 81_900),
-          "parks_and_gardens": (350_000, 120_000), "public_transport": (900_000, 640_000)}  # reserved, committed
+          ("taxdeclaration", "revenue", 203_000_000),
+          ("state_transfers", "revenue", 512_000_000),        # estimate: the State's and the Generalitat's share
+          ("other_taxes", "revenue", 214_000_000),            # estimate: vehicles, business activity, works, plusvalía
+          ("invoice", "revenue", 321_900_000)]                # estimate: fees, charges and the rest
+STAGES = {"staff": (31_000_000, 334_000_000), "social_services": (18_200_000, 96_400_000),
+          "public_transport": (0, 86_075_000), "waste_collection": (4_100_000, 83_215_000),
+          "street_cleaning": (2_300_000, 54_200_000), "parks_and_gardens": (6_900_000, 31_800_000),
+          "school_maintenance": (5_200_000, 14_600_000), "street_lighting": (1_900_000, 16_300_000),
+          "debt_service": (0, 38_000_000), "other_services": (42_000_000, 236_000_000)}  # reserved, committed
 IBI_RATE = 700_000  # 0.70 %, in hundred-millionths
-TREASURY_CASH = 2_500_000
+TREASURY_CASH = 318_000_000  # estimate: a city of this size holds a few months of spending
 PAID = ("economy-head", "judge-1", "infra-head", "vendor-a", "judge-2", "evaluator", "vendor-b")  # paid their IBI
 
 
@@ -767,21 +889,7 @@ def money(r: Realm) -> None:
     log("money", "payments go to it", r.call("founder", "treasury_configure", {"config": {"source_fund": FUND}}))
     log("money", "fiscal year", r.call("founder", "period_open", {"period": PERIOD, "name": "Fiscal year 2026",
                                                                   "starts_at": now, "ends_at": now + 365 * DAY}))
-    books = r.call("founder", "budget_view", {"period": PERIOD}, read=True)
-    lines = {b["category"]: b for f in books.get("funds", []) for b in f.get("budgets", [])}
-    if not lines:
-        for category, kind, planned in BUDGET:
-            log("money", f"draft {category}", r.call("economy-head", "budget_draft", {
-                "fund": FUND, "period": PERIOD, "category": category, "kind": kind, "planned": planned * UNIT}))
-        log("money", "budget adopted", r.call("economy-head", "budget_propose", {"period": PERIOD, "fund": FUND}))
-        books = r.call("founder", "budget_view", {"period": PERIOD}, read=True)
-        lines = {b["category"]: b for f in books.get("funds", []) for b in f.get("budgets", [])}
-        for category, (reserved, committed) in STAGES.items():
-            line = lines[category]["id"]
-            log("money", f"{category} reserved", r.call("economy-head", "budget_stage", {
-                "budget": line, "reserve": reserved * UNIT}))
-            log("money", f"{category} committed", r.call("economy-head", "budget_stage", {
-                "budget": line, "reserve": -committed * UNIT, "commit": committed * UNIT}))
+    budget(r)
     demo = token(r)
     held = r.call("founder", "ledger_balance", {"ledger": demo["ledger"], "of": {"owner": r.backend}},
                   read=True).get("balance", 0)
@@ -790,9 +898,129 @@ def money(r: Realm) -> None:
             "ledger": demo["ledger"], "to": {"owner": r.backend}, "amount": TREASURY_CASH * UNIT - held}))
     allocation(r)
     tax(r)  # the fund holds only what it received: the IBI comes in before the contract is paid from it
+    flows(r)
     russafa = find_tender(r, AWARDED_CALL["title"])
     if russafa and russafa.get("contract"):
         instalment(r, russafa)
+
+
+# The year so far in the books, so that the financial reports show a city's figures (the user, 3 Dec 2026: "The
+# Financial Report figures still are too small"). The reports read the realm's own ledger entries, which come from paid
+# invoices and transfers, so the first three quarters of 2026 are booked as quarterly totals: money in from the bodies
+# that pay the city (an invoice each, its reason naming the budget line it is booked under), money out to the ones it
+# pays (a transfer each, charged to its budget line, within the money committed on it). The bodies are named as what
+# they stand for, totals of many payers and payees, not real accounts. Amounts: what came in or went out in the three
+# quarters, in DEMO, about three quarters of each line's year.
+FLOW_QUARTERS = ("2026-Q1", "2026-Q2", "2026-Q3")
+FLOW_OPENING = ("remanent-2025", "Cash carried over from 2025 (romanent de tresoreria)", "romanent", 330_000_000)
+FLOW_IN = [  # (organization, name, budget line booked under, received in the three quarters)
+    ("recaptacio-ibi", "Property tax (IBI) collected from the city's other parcels", "taxdeclaration", 152_250_000),
+    ("govern-espanya", "Government of Spain: the city's share of state taxes", "state_transfers", 384_000_000),
+    ("recaptacio-municipal", "Municipal tax office: vehicle, business, works and plusvalía taxes", "other_taxes",
+     160_500_000),
+    ("taxes-i-preus", "Fees and charges: permits, services and the rest", "invoice", 241_400_000)]
+FLOW_OUT = [  # (organization, name, budget line charged, paid in the three quarters)
+    ("nomina-municipal", "Municipal payroll (7,215 posts)", "staff", 300_000_000),
+    ("serveis-socials", "Social services providers", "social_services", 72_300_000),
+    ("emt-valencia", "EMT València, the bus company", "public_transport", 70_425_000),
+    ("recollida-residus", "Waste collection contract", "waste_collection", 68_085_000),
+    ("neteja-viaria", "Street cleaning contract", "street_cleaning", 44_347_500),
+    ("deute-municipal", "Municipal debt: interest and repayments", "debt_service", 28_500_000),
+    ("proveidors", "Other suppliers", "other_services", 177_000_000)]
+
+
+def flows(r: Realm) -> None:
+    """Each quarter of FLOW_QUARTERS: an invoice to each FLOW_IN body for a third of what it paid, paid on the ledger
+    and checked, and a committed transfer of a third of what went to each FLOW_OUT body; then an interim financial
+    report of the period. What an earlier run booked (the setup's own state, ``flows``) is not booked again."""
+    demo, done = token(r), set(r.state.get("flows", []))
+    before = set(done)
+
+    def booked(key):
+        done.add(key)
+        r.save("flows", sorted(done))
+
+    orgs = {o["id"] for o in r.call("founder", "organization_list", {"count": 500}, read=True).get("organizations", [])}
+    for org, name, *_ in [FLOW_OPENING] + FLOW_IN + FLOW_OUT:
+        if org in orgs:
+            continue
+        log("flows", name, r.call("founder", "organization_register", {"organization": org, "description": name,
+                                                                         "kind": "other"}))
+        log("flows", f"{org} is paid in DEMO", r.call("founder", "payment_account_add", {
+            "organization": org, "network": "ICP", "address": r.principal(f"company:{org}"), "symbol": "DEMO",
+            "label": name}))
+    def bill(org, name, reason, amount, key):
+        made = log("flows", name, r.call("economy-head", "invoice_create", {
+            "payer": f"Organization:{org}", "amount": amount, "reason": reason,
+            "items": [{"concept": name, "amount": amount}]}))
+        if not made.get("invoice"):
+            return
+        r.call("founder", "ledger_mint", {"ledger": demo["ledger"], "to": {"owner": r.principal("founder")},
+                                          "amount": amount + demo["fee"]})
+        r.call("founder", "ledger_transfer", {"ledger": demo["ledger"], "to": made["pay_to"], "amount": amount})
+        checked = log("flows", f"{org} paid {made['invoice']}", r.call("founder", "invoice_check", {
+            "invoice": made["invoice"]}))
+        if checked.get("status") == "paid":
+            booked(key)
+
+    org, name, line, total = FLOW_OPENING
+    if f"in:{org}" not in done:  # the year opens with what 2025 left, before its quarters
+        bill(org, name, f"{line.capitalize()}:{org}", total * UNIT, f"in:{org}")
+    for quarter in FLOW_QUARTERS:
+        for org, name, line, total in FLOW_IN:
+            key = f"in:{org}:{quarter}"
+            if key in done:
+                continue
+            bill(org, f"{name}, {quarter}", f"{line.capitalize()}:{org}-{quarter}", total // 3 * UNIT, key)
+        for org, name, line, total in FLOW_OUT:
+            key = f"out:{org}:{quarter}"
+            if key in done:
+                continue
+            made = log("flows", f"{name}, {quarter}", r.call("economy-head", "transfer_create", {
+                "fund": FUND, "to": org, "amount": total // 3 * UNIT, "category": line, "committed": True,
+                "description": f"{name}, {quarter}"}))
+            if made.get("ok"):
+                booked(key)
+    if "report" not in done or done != before:  # a new interim report supersedes the last one
+        done.discard("report")
+        made = log("flows", "interim financial report", r.call("economy-head", "report_issue", {
+            "period": PERIOD, "kind": "interim"}))
+        if made.get("report"):
+            booked("report")
+
+
+def budget_lines(r: Realm) -> dict:
+    books = r.call("founder", "budget_view", {"period": PERIOD}, read=True)
+    return {b["category"]: b for f in books.get("funds", []) if f["id"] == FUND for b in f.get("budgets", [])}
+
+
+def budget(r: Realm) -> None:
+    """The 2026 budget as ``BUDGET`` and ``STAGES`` have it: lines it lacks are drafted and adopted, a line planned
+    otherwise is amended, and each expense line's reserved and committed money is moved to its stage. So a realm set up
+    with the earlier, smaller figures takes these on a re-run."""
+    lines = budget_lines(r)
+    missing = [(c, k, p) for c, k, p in BUDGET if c not in lines]
+    for category, kind, planned in missing:
+        log("money", f"draft {category}", r.call("economy-head", "budget_draft", {
+            "fund": FUND, "period": PERIOD, "category": category, "kind": kind, "planned": planned * UNIT}))
+    if missing:
+        log("money", "budget adopted", r.call("economy-head", "budget_propose", {"period": PERIOD, "fund": FUND}))
+    for category, _, planned in BUDGET:
+        line = lines.get(category)
+        if line and line["planned"] != planned * UNIT:
+            log("money", f"{category} amended to {planned:,}", r.call("economy-head", "budget_amend", {
+                "budget": line["id"], "planned": planned * UNIT}))
+    lines = budget_lines(r)
+    for category, (reserved, committed) in STAGES.items():
+        line = lines[category]
+        more_committed = committed * UNIT - line["committed"]
+        more_reserved = reserved * UNIT - line["reserved"]
+        if more_reserved + more_committed:  # reserve first what is to be committed, then commit it from the reserve
+            log("money", f"{category} reserved", r.call("economy-head", "budget_stage", {
+                "budget": line["id"], "reserve": more_reserved + more_committed}))
+        if more_committed:
+            log("money", f"{category} committed", r.call("economy-head", "budget_stage", {
+                "budget": line["id"], "reserve": -more_committed, "commit": more_committed}))
 
 
 def instalment(r: Realm, tender: dict) -> None:
@@ -808,24 +1036,28 @@ def instalment(r: Realm, tender: dict) -> None:
                 "transfer": t["id"], "reason": "paid to the bid, not to the company"}))
     if any(t["status"] not in ("pending", "failed", "cancelled") for t in paid):
         return
-    # Monthly: 81,900 over two years. A quarter's 10,237 is more than the general fund holds, 60 % of the IBI paid
-    # (8,606: the allocation rule sends 40 % to the works and courts funds as payments arrive).
+    # Monthly: 81,900 over two years, the contract one neighbourhood's lighting is.
     log("money", "Russafa lighting, first instalment", r.call("economy-head", "transfer_create", {
         "fund": FUND, "to": company, "amount": 3_412 * UNIT, "category": "street_lighting",
         "contract": tender["contract"], "committed": True,
         "description": "Maintenance of public lighting in Russafa: first monthly instalment"}))
 
 
-SPLIT = {"WORKS": ("Public works fund", "Infrastructure", 30_000_000), "COURTS": ("Courts fund", "Justice", 10_000_000)}
+# 8 % and 2 %: at a city's scale the general fund pays almost everything (30 % and 10 % until 3 Dec 2026, when the
+# year's flows came in and the general fund could not pay its own lines)
+SPLIT = {"WORKS": ("Public works fund", "Infrastructure", 8_000_000), "COURTS": ("Courts fund", "Justice", 2_000_000)}
 
 
 def allocation(r: Realm) -> None:
     """How the city's income is split: a fund for public works and one for the courts, each owned by its department,
-    take 30 % and 10 % of what is paid into the general fund; the rest stays in it. Applied as payments arrive."""
+    take 8 % and 2 % of what is paid into the general fund; the rest stays in it. Applied as payments arrive. An
+    adopted rule with other shares is replaced by one with these."""
     for fund, (name, dept, _) in SPLIT.items():
         log("money", name, r.call("founder", "fund_create", {"fund": fund, "name": name, "department": dept}))
     view = r.call("founder", "budget_view", read=True)
-    if not any(f.get("rule") for f in view.get("funds", [])):
+    rules = [f["rule"] for f in view.get("funds", []) if f.get("rule")]
+    shares = {x.get("fund"): x.get("share") for rule in rules if isinstance(rule, dict) for x in rule.get("rules", [])}
+    if not rules or shares != {fund: share for fund, (_, _, share) in SPLIT.items()}:
         draft = log("money", "allocation drafted", r.call("economy-head", "allocation_rule_draft", {
             "source_fund": FUND, "rules": [{"fund": fund, "share": share} for fund, (_, _, share) in SPLIT.items()]}))
         log("money", "allocation adopted", r.call("economy-head", "allocation_rule_propose", {"rule": draft.get("rule")}))
@@ -871,6 +1103,62 @@ CASES = [  # (claimant resident, respondent resident, title, decision, appealed 
     (18, 2, "Boundary wall between two allotments", "The wall stays; the costs are shared.", False),
 ]
 
+# The rest of the docket (the user, 3 Dec 2026, reviewing v16: "The Justice extension shows only 3 cases... there
+# should be hundreds"): everyday disputes between residents, each on a street of the city, at the stage a city's courts
+# would have them: 40 % filed and waiting, 20 % accepted and assigned, 30 % decided, 10 % decided and appealed.
+DOCKET = [  # (title, decision)
+    ("Noise from a bar terrace after midnight", "The bar closes its terrace at 23:00 on weekdays."),
+    ("Deposit not returned at the end of a lease", "The landlord returns the deposit, less the cleaning bill."),
+    ("Damage to a parked car in a shared garage", "The respondent pays for the repair."),
+    ("Unpaid invoice for plumbing work", "The respondent pays the invoice within 30 days."),
+    ("Tree roots lifting a neighbour's patio", "The tree stays; its roots are cut back at the respondent's cost."),
+    ("Community fees owed to the building", "The respondent pays the fees owed, in three instalments."),
+    ("Faulty washing machine not replaced by the seller", "The seller replaces the machine."),
+    ("Dog barking at night", "The claim is dismissed: the noise stayed within the limits."),
+    ("Scaffolding left in a shared courtyard", "The scaffolding goes within two weeks."),
+    ("Unpaid wages for a summer job", "The respondent pays the wages owed."),
+    ("Furniture delivered three months late", "The seller refunds a fifth of the price."),
+    ("Leak from a rooftop terrace", "The owner of the terrace pays for the waterproofing."),
+    ("Disputed water meter readings", "The bill is recalculated on the average of the last two years."),
+    ("A parking space sold twice", "The first sale stands; the second buyer is refunded."),
+    ("Venue deposit kept after a cancelled wedding", "Half of the deposit is returned."),
+    ("Kitchen renovation left unfinished", "The builder finishes the work or returns the advance."),
+    ("Bicycle taken from a locked storage room", "The claim is dismissed for lack of evidence."),
+    ("Smoke from a neighbour's barbecue", "Barbecues on the balcony are not allowed by the building's rules."),
+    ("Gym membership not cancelled when asked", "The gym refunds the fees charged after the request."),
+    ("Shared wall cracked by building works", "The respondent repairs the wall."),
+    ("Rent raised above the agreed index", "The rent goes back to the agreed index."),
+    ("Air conditioner dripping onto a balcony below", "The unit gets a drain within a month."),
+    ("Loan between friends not paid back", "The respondent pays the loan back in six months."),
+    ("Car repair that did not fix the fault", "The garage repairs the car again at no cost."),
+    ("Holiday flat not as advertised", "The host refunds two nights."),
+    ("Music lessons paid for and not given", "The respondent refunds the lessons not given."),
+    ("Mirror broken by a moving company", "The company pays for a new mirror."),
+    ("Satellite dish on a listed façade", "The dish moves to the roof."),
+    ("Irrigation turn in an orchard not respected", "The turns are kept as the irrigation community set them."),
+    ("Falla stall blocking a shop entrance", "The stall moves to the side of the entrance."),
+    ("Unpaid bill for a private dinner", "The respondent pays the bill."),
+    ("Second-hand scooter sold with a hidden fault", "The sale is undone and the price returned."),
+]
+STREETS = ["Carrer de Cuba", "Carrer de Sueca", "Carrer de la Reina", "Avinguda del Port", "Carrer de Sant Vicent",
+           "Carrer de Russafa", "Carrer del Doctor Sumsi", "Avinguda de Blasco Ibáñez", "Carrer de Benimaclet",
+           "Carrer de Quart", "Carrer de Cavanilles", "Avinguda de Peris i Valero"]
+DOCKET_SIZE = 240
+DOCKET_STAGES = ("filed",) * 4 + ("accepted",) * 2 + ("decided",) * 3 + ("appealed",)
+
+
+def docket() -> list:
+    """Every case the setup files: CASES (the three the camera opens), then DOCKET_SIZE more, the same on every run.
+    Each is (claimant, respondent, title, decision, stage)."""
+    rng = random.Random(46250)
+    out = [(c, r, title, decision, "appealed" if appealed else "decided") for c, r, title, decision, appealed in CASES]
+    for i in range(DOCKET_SIZE):
+        title, decision = DOCKET[i % len(DOCKET)]
+        claimant, respondent = rng.sample(range(len(RESIDENTS)), 2)
+        out.append((claimant, respondent, f"{title}, {STREETS[i // len(DOCKET) % len(STREETS)]}", decision,
+                    DOCKET_STAGES[rng.randrange(len(DOCKET_STAGES))]))
+    return out
+
 
 def courts(r: Realm) -> dict:
     """{'first': court id, 'appeal': court id}, made unless the setup made them already. The realm lists no courts, so
@@ -899,27 +1187,32 @@ def justice(r: Realm) -> None:
                 "founder", "judge_appoint", {"user": r.principal(key), "court": ids[court]})).get("judge")
             r.save("judges", judges)
     # The founder may list every dispute (dispute_list_all) but read only its own (dispute_get: "D-1 is not your
-    # dispute"), so a dispute is found in the list, after it is filed too (1 Dec 2026: the read came back empty, and
-    # every case was skipped).
-    def disputes() -> dict:
-        return {d["title"]: d for d in r.call("founder", "dispute_list_all", {"count": 200}, read=True).get("disputes", [])}
-
-    filed = disputes()
-    for claimant, respondent, title, decision, appealed in CASES:
+    # dispute"), so the disputes are found in the list, read once, page by page; one filed now is known by the id
+    # dispute_file returns.
+    filed, start = {}, None
+    while True:
+        page = r.call("founder", "dispute_list_all", {"count": 500, **({"from": start} if start else {})}, read=True)
+        filed.update({d["title"]: d for d in page.get("disputes", [])})
+        start = page.get("next")
+        if not start:
+            break
+    for claimant, respondent, title, decision, stage in docket():
         claimant, respondent = f"resident-{claimant}", f"resident-{respondent}"
         if title not in filed:
-            log("justice", title, r.call(claimant, "dispute_file", {"title": title, "respondent": r.principal(respondent)}))
-            filed = disputes()
-        dispute = filed.get(title, {})
-        if dispute.get("status") != "filed":
-            continue  # accepted (or rejected) by an earlier run: its case went on from there
+            made = log("justice", title, r.call(claimant, "dispute_file", {"title": title, "respondent": r.principal(respondent)}))
+            filed[title] = {"id": made.get("dispute"), "status": "filed"}
+        dispute = filed[title]
+        if dispute.get("status") != "filed" or stage == "filed" or not dispute.get("id"):
+            continue  # accepted (or rejected) by an earlier run, or left waiting: its case went on from there
         case = log("justice", "accepted", r.call("judge-1", "dispute_accept", {
             "dispute": dispute["id"], "court": ids["first"]})).get("case")
         log("justice", "assigned", r.call("judge-1", "case_assign", {"case": case, "judge": judges["judge-2"]}))
+        if stage == "accepted":
+            continue
         verdict = log("justice", "verdict drafted", r.call("judge-2", "verdict_draft", {
             "case": case, "decision": decision})).get("verdict")
         log("justice", "verdict issued", r.call("judge-2", "verdict_issue", {"verdict": verdict}))
-        if appealed:
+        if stage == "appealed":
             log("justice", "appealed", r.call(respondent, "appeal_file", {"verdict": verdict}))
 
 
@@ -1087,13 +1380,161 @@ def listing(r: Realm) -> None:
           f"{numbers.get('votes', 0)} votes", flush=True)
 
 
+# AI-simulated residents (geister's swarm) as members of València, so that the film can show them at work (the user,
+# 2 Dec 2026: "#42, #43 should be screenshots of geister dashboard ... with agents as users of Valencia realm"). Residents
+# only (geister#8): geister's administration invites them and builds nothing of its own (its courts, fund, dues and
+# wages), and their proposals carry no action. Only the calm personas: they vote, declare and now and then ask, but file
+# no disputes and appeal nothing, so the courts, tenders and lists the camera films stay as the setup made them.
+SWARM_POPULATION = {"compliant": 18, "apathetic": 12}
+SWARM_DAY = 60  # seconds of the wall clock a simulated day lasts
+# The quarters' residents in the swarm (geister#9's roster): all of them its agents, this many picked anew each day to act
+# in their quarter, by this many threads (the user, 4 Dec 2026: "the geister footage doesnt show 850k agents ... and
+# actually it should (not running simultaneosly ofc)").
+# 24 quarters at once: each is a canister of its own, and the offices' first days take a few thousand calls (4 Dec 2026)
+SWARM_DAILY, SWARM_WORKERS = 500, 24
+
+
+# Each quarter's office (geister#9's RosterLife, geister.office): one of its residents, the roster's first member there,
+# is the quarter's administrator, so that its residents find an income tax to declare, a desk for licences and
+# petitions, invoices to pay and a court with judges from among them (the user, 4 Dec 2026: "yes, add tax declarations
+# and licences for residents, and paying invoices, and disputes and appeals"). A quarter the realm grew answers only to
+# its controllers, its capital and the GaaS multisig, and no operation of the capital's makes someone a quarter's
+# administrator; so on a local mundus the multisig, whose only signer is the mundus' key, has each quarter run one line
+# in its controller's shell: the admin profile for the clerk. Everything else the clerk does through the realm's
+# operations, in the swarm. A quarter's root department decides alone, so its office needs no vote.
+APPOINT = """from ggg import User, UserProfile
+from api.members import give, has
+u, a = User[{clerk!r}], UserProfile["admin"]
+print("missing" if u is None or a is None else "had" if has(u, a) else (give(u, a) or "given"))
+"""
+
+
+def offices(r: Realm) -> None:
+    """Make the roster's first member of each quarter its administrator, where they are not yet (local only)."""
+    from geister.identity import identity
+    from geister.transport import AgentTransport
+
+    if not isinstance(r.where, Local):
+        sys.exit("offices: on the IC no key of the setup's controls the quarters; not yet")
+    residents = roster(r)
+    rows = sorted((q for q in r.call("founder", "quarter_directory", read=True)["quarters"] if not q.get("capital")),
+                  key=lambda q: q.get("index", 0))
+    for k, q in enumerate(rows):
+        name = residents.name(k * r.capacity)
+        clerk, key = residents.principal(k * r.capacity), identity(SEED, name)
+        as_clerk = AgentTransport(r.where.url, q["id"], lambda _, key=key: key)
+        def admin() -> bool:  # treasury_view needs treasury.view, which only the administration holds in a quarter
+            return bool(as_clerk.call(clerk, "treasury_view", {}, read=True).get("ok"))
+        if admin():
+            continue
+        r.where.controller_shell(q["id"], APPOINT.format(clerk=clerk))
+        if not admin():
+            sys.exit(f"offices: {q['name']}: {name} is not its administrator after the multisig's call")
+        print(f"  offices: {q['name']}: {name} runs its office", flush=True)
+    print(f"  offices: {len(rows)} quarters have one", flush=True)
+
+
+def swarm(r: Realm, days: str = "3") -> None:
+    """Run the swarm in València for ``days`` simulated days (``SWARM_DAY`` seconds each), then stop it; its agents stay
+    members. Its config and state are kept beside the key file (``valencia-swarm-<place>``), so a second run goes on
+    where the first stopped, and ``geister swarm dashboard --config <dir>/swarm.yaml --dir <dir>/.swarm`` shows it.
+    The swarm's administration (its invites) is the key of (``SEED``, "founder"), València's founder on a local mundus
+    only: on the IC the founder is a YubiKey, so this step is local until an administrator key is given to it."""
+    import yaml
+
+    if not isinstance(r.where, Local):
+        sys.exit("swarm: the IC needs an administrator key for geister (admin_pem); not yet")
+    home = KEPT / f"valencia-swarm-{r.where.place}"
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    config = home / "swarm.yaml"
+    residents = roster(r)
+    offices(r)
+    demo = token(r)  # the quarters take the city's currency: their offices register it
+    currency = {"symbol": demo["id"], "ledger": demo["ledger"], "decimals": int(demo.get("decimals", 0)),
+                "fee": int(demo.get("fee", 0))}
+    config.write_text(yaml.safe_dump({"url": r.where.url, "day_seconds": SWARM_DAY, "realms": [
+        {"name": REALM, "canister": r.backend, "seed": SEED, "population": SWARM_POPULATION,
+         "residents_only": True,  # geister#8: they live in València, they do not run it
+         "roster": {"size": residents.size, "per_quarter": residents.per_quarter, "mix": ROSTER_MIX,
+                    "daily": SWARM_DAILY, "workers": SWARM_WORKERS, "offices": {"token": currency}}}]},
+                                     sort_keys=False))
+    geister = [str(Path(sys.executable).parent / "geister")]
+    where = ["--config", str(config), "--dir", str(home / ".swarm")]
+    print(f"  swarm: {sum(SWARM_POPULATION.values())} agents in the capital and {residents.size:,} in the quarters "
+          f"({SWARM_DAILY} a day) for {days} days of {SWARM_DAY} s", flush=True)
+    # An agent's proposal may carry an action (a new voting threshold, a district), which passes within the realm's
+    # voting window of minutes: the first run (2 Dec 2026) defined a "Harbour district" in València. So proposals get a
+    # month while the swarm runs, and what the agents filed is withdrawn before the window comes back.
+    r.govern("swarm", "a month to vote while the swarm runs", "governance_update", {"voting_window": MONTH})
+    try:
+        subprocess.run(geister + ["swarm", "start"] + where, check=True)
+        try:
+            time.sleep(int(days) * SWARM_DAY)
+        finally:
+            subprocess.run(geister + ["swarm", "stop"] + where, check=False)
+        agents = {}
+        for line in subprocess.run(geister + ["agent", "ls"] + where, capture_output=True, text=True).stdout.splitlines():
+            cols = line.split()
+            if len(cols) >= 4 and cols[0] == REALM:
+                agents[cols[3]] = cols[1]
+        for p in r.call("founder", "proposal_list", {"status": "voting", "count": 100}, read=True).get("proposals", []):
+            if p.get("proposer") in agents:
+                out = subprocess.run(geister + ["agent", "act", agents[p["proposer"]], "proposal_withdraw",
+                                                json.dumps({"proposal": p["id"]})] + where, capture_output=True, text=True)
+                print(f"  swarm: {p['id']} ({p['title']}) withdrawn by {agents[p['proposer']]}: "
+                      f"{'ok' if out.returncode == 0 else out.stderr.strip()[-200:]}", flush=True)
+    finally:
+        r.govern("swarm", f"voting window back to {r.voting_window} s", "governance_update",
+                 {"voting_window": r.voting_window})
+    print(subprocess.run(geister + ["swarm", "status"] + where, capture_output=True, text=True).stdout, flush=True)
+    print(f"  swarm: the dashboard: {' '.join(geister)} swarm dashboard {' '.join(where)}", flush=True)
+
+
 # Population before the proposals: the voting screen lists the newest first, so the city's own topics come above the
 # realm's "Add Quarter" proposals.
+CAMERA_EXTENSION = "hello_world"  # #72, the user, 3 Dec 2026: "just install the Hello World extension and run it after
+# intsallation so the viewer see that it works"
+
+
+def install_votes(r: Realm) -> None:
+    """#71-72 on camera: an administrator installs an extension from the Package Manager, which files a proposal; then
+    the cast and the residents vote for every open ``extension_install`` proposal, and this waits until the realm has
+    installed it (at most 3 minutes)."""
+    open_ = [p for p in r.call("founder", "proposal_list", {"status": "voting", "count": 100}, read=True)
+             .get("proposals", []) if (p.get("action") or {}).get("op") == "extension_install"]
+    if not open_:
+        print("  install-votes: no extension_install proposal is open", flush=True)
+        return
+    for p in open_:
+        for key in voters():
+            r.call(key, "proposal_vote", {"proposal": p["id"], "choice": "yes"})
+        got = r.call("founder", "proposal_get", {"proposal": p["id"]}, read=True).get("proposal", {})
+        log("install-votes", f"{p['id']} {p.get('title', '')}", {"ok": True, "status": got.get("status")})
+    end = time.time() + 180
+    while time.time() < end:
+        have = {e["id"] for e in r.call("founder", "extension_list", {"count": 500}, read=True).get("extensions", [])}
+        if CAMERA_EXTENSION in have:
+            print(f"  install-votes: {CAMERA_EXTENSION} installed", flush=True)
+            return
+        time.sleep(5)
+    sys.exit(f"install-votes: {CAMERA_EXTENSION} is not installed after 3 minutes")
+
+
+def install_reset(r: Realm, name: str = CAMERA_EXTENSION) -> None:
+    """Before a retake of #71-72: the camera's extension (or ``name``) uninstalled again (governed, as any uninstall)."""
+    have = {e["id"] for e in r.call("founder", "extension_list", {"count": 500}, read=True).get("extensions", [])}
+    if name not in have:
+        print(f"  install-reset: {name} is not installed", flush=True)
+        return
+    r.govern("install-reset", name, "extension_uninstall", {"extension": name})
+
+
 STEPS = {"scale": scale, "branding": branding, "extensions": extensions, "passport": passport, "outside": outside, "territory": territory, "cast": cast, "departments": departments,
-         "population": population,
+         "population": population, "quarter-names": quarter_names,
          "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
          "invites": invites, "listing": listing}
-LATER = {"member": member, "pay": pay, "daily": daily}  # not part of the setup: run on their own
+LATER = {"member": member, "pay": pay, "daily": daily, "swarm": swarm, "offices": offices,
+         "install-votes": install_votes, "install-reset": install_reset}  # not part of the setup: run on their own
 
 
 def main():

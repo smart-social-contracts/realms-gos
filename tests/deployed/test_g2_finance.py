@@ -280,17 +280,17 @@ def test_a_number_outside_its_range_is_refused_before_anything_is_written(realm,
     ctl = people["ctl"]
     loan = {"lender": "bank-a", "amount": UNIT, "term": {"count": 10, "unit": "year"}, "rate": 1, "fund": "ROADS"}
     loans = ok(realm, "loan_list", ctl, query=True)["loans"]
-    for change in ({"term": {"count": 1_000_001, "unit": "year"}}, {"amount": 2**53}, {"rate": 10_000_000_001}):
+    for change in ({"term": {"count": 1_000_001, "unit": "year"}}, {"amount": 2**128}, {"rate": 10_000_000_001}):
         assert refused(realm, "loan_create", ctl, **{**loan, **change})["kind"] == "invalid_argument", change
     assert ok(realm, "loan_list", ctl, query=True)["loans"] == loans
-    item = {"concept": "x", "amount": 2**53}
+    item = {"concept": "x", "amount": 2**128}
     assert refused(realm, "invoice_item_add", ctl, invoice="INV-2", item=item)["kind"] == "invalid_argument"
 
 
 def test_a_budget_whose_total_is_out_of_range_is_refused_and_files_nothing(realm, people):
     ctl = people["ctl"]
     ok(realm, "period_open", ctl, period="FY2028", starts_at=FY2027["ends_at"], ends_at=FY2027["ends_at"] + 100)
-    for category, planned in (("property_tax", 2**53 - 1), ("fees", 1)):
+    for category, planned in (("property_tax", 2**128 - 1), ("fees", 1)):
         ok(realm, "budget_draft", ctl, fund="ROOT", period="FY2028", category=category, kind="revenue", planned=planned)
     out = refused(realm, "budget_propose", ctl, period="FY2028")
     assert out["kind"] == "invalid_argument" and "largest amount" in out["error"]

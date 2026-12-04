@@ -334,7 +334,6 @@ $: routeIsActive = (path) => {
     column-gap: 0.4rem;
     pointer-events: none;
     transition: opacity 0.2s ease, visibility 0.2s;
-    animation: hero-chrome-appear 0.5s ease-out 2s both;
     text-size-adjust: 100%;
     -webkit-text-size-adjust: 100%;
   }
@@ -357,7 +356,6 @@ $: routeIsActive = (path) => {
     stroke-linejoin: round;
   }
   .hero-chrome.hidden {
-    animation: none;
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -554,13 +552,6 @@ $: routeIsActive = (path) => {
     animation: spin 0.8s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @keyframes hero-chrome-appear {
-    0% { opacity: 0; }
-    to { opacity: 1; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .hero-chrome { animation: hero-chrome-appear 0.01s linear 2s both; }
-  }
   .main {
     max-width: 1200px;
     margin: 0 auto;

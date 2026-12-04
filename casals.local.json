@@ -225,6 +225,19 @@
                       ]
                     }
                   }
+                },
+                {
+                  "$comment": "The operator (each sheet's deployer: prod-identity in production, dev-identity on staging and the demo) administers the marketplace directly; otherwise only its controllers can (add_admin takes a controller).",
+                  "method": "add_admin",
+                  "args": "$principal:operator",
+                  "converged_when": {
+                    "query": "admin_status",
+                    "contains": {
+                      "admins": [
+                        "$principal:operator"
+                      ]
+                    }
+                  }
                 }
               ]
             },

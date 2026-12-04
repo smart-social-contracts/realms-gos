@@ -169,7 +169,7 @@ def test_a_ratio_out_of_range_is_refused_whichever_way_it_comes(realm, people):
     assert "InvalidArgument" in file(realm, alice, threshold=ONE + 1)
     refused = realm.call("governance_update", {"voting_quorum": ONE + 1}, sender=ctl)
     assert not refused["ok"] and refused["kind"] == "invalid_argument"
-    refused = realm.call("transfer_create", {"fund": "ROOT", "to": alice, "amount": 2**53}, sender=ctl)
+    refused = realm.call("transfer_create", {"fund": "ROOT", "to": alice, "amount": 2**128}, sender=ctl)
     assert not refused["ok"] and refused["kind"] == "invalid_argument" and "must be between" in refused["error"]
 
 
