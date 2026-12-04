@@ -149,12 +149,14 @@
       {
         "family": "forum-backend",
         "version": "0.4.0",
-        "source": "release:smart-social-contracts/ic-community-forum@v0.4.0:forum_backend.wasm.gz"
+        "source": "release:smart-social-contracts/ic-community-forum@v0.4.0:forum_backend.wasm.gz",
+        "sha256": "848e3e30bd5f183a1d3a4013faf35dab9e315e470c131c5996bbea35727092b5"
       },
       {
         "family": "forum-images",
         "version": "0.4.0",
-        "source": "release:smart-social-contracts/ic-community-forum@v0.4.0:forum_images.wasm.gz"
+        "source": "release:smart-social-contracts/ic-community-forum@v0.4.0:forum_images.wasm.gz",
+        "sha256": "d1fddaeb0ba56927826900c58abd150310c01e96701d60c6bf6e24ad339f6468"
       }
     ],
     "bundles": [
@@ -175,7 +177,8 @@
       },
       {
         "path": "frontend/forum-pages/main",
-        "source": "release:smart-social-contracts/ic-community-forum@v0.4.0:forum_pages.tar.gz"
+        "source": "release:smart-social-contracts/ic-community-forum@v0.4.0:forum_pages.tar.gz",
+        "sha256": "5466c075e764a89dda8fa326e8bec0e3247a088928f1b4482399342e52660c20"
       }
     ]
   },
