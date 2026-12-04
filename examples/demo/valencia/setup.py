@@ -1390,7 +1390,8 @@ SWARM_DAY = 60  # seconds of the wall clock a simulated day lasts
 # The quarters' residents in the swarm (geister#9's roster): all of them its agents, this many picked anew each day to act
 # in their quarter, by this many threads (the user, 4 Dec 2026: "the geister footage doesnt show 850k agents ... and
 # actually it should (not running simultaneosly ofc)").
-SWARM_DAILY, SWARM_WORKERS = 500, 8
+# 24 quarters at once: each is a canister of its own, and the offices' first days take a few thousand calls (4 Dec 2026)
+SWARM_DAILY, SWARM_WORKERS = 500, 24
 
 
 # Each quarter's office (geister#9's RosterLife, geister.office): one of its residents, the roster's first member there,
