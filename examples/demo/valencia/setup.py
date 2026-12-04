@@ -53,6 +53,7 @@ import random
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -68,7 +69,10 @@ VOTING_WINDOW = 180  # seconds a proposal stays open: a week cannot pass on a de
 # Residents per message into a quarter: 2,000 fit, 3,000 do not (28 Nov, local). 1,000 keyed ones into a quarter of
 # 9,000 took 4.3 s and 17.5 B cycles (PocketIC, 4 Dec 2026, .cto measure-keyed-import.py in the workspace).
 IMPORT_BATCH = 1000
-ROSTER_MIX = {"compliant": 6, "apathetic": 4}  # the residents' personas: the calm ones (see SWARM_POPULATION)
+# The residents' personas: mostly the calm ones (see SWARM_POPULATION), and 5 % watchful, who go to their quarter's
+# court and sit on its bench (the user, 4 Dec 2026, agreeing to "make 5 % of residents watchful, so disputes and
+# appeals happen")
+ROSTER_MIX = {"compliant": 57, "apathetic": 38, "watchful": 5}
 POLL = 10  # seconds between looks while the quarters grow
 # Seconds an "Add Quarter" proposal stays open while they grow: it passes only at its deadline (a realm-wide vote counts
 # the quarters' members too), and at 180 s that was half of each quarter's 6 to 7 minutes (28 Nov 2026, local).
@@ -199,8 +203,28 @@ class Local:
         # carries the time of the mint.
         self.place = f"local-{record['job_id']}"
 
+        # The GaaS orchestra's multisig, a controller of every realm canister it built, and the mundus' key, its only
+        # signer here (``offices``)
+        self.multisig, self.signer = dr.bindings(dr.conductor_backend())["multisig"], m.identity
+        self.casals_project = Path(m.env()["CASALS_HOME"]) / "gaas" / "projects" / "gaas.local"
+
     def founder_call(self, transport, op: str, args: dict, read: bool) -> dict:
         return transport.call(self.founder, op, args, read=read)
+
+    def controller_shell(self, canister: str, code: str) -> None:
+        """Run ``code`` in ``canister`` as its controller (basilisk's ``__shell__``), through the multisig, which runs
+        a call it is asked for at once with its one signer."""
+        text = '"' + code.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+        proposal = (f'(variant {{ CallCanister = record {{ canister = principal "{canister}"; method = "__shell__"; '
+                    f'arg_json = {text} }} }}, null)')
+        with tempfile.NamedTemporaryFile("w", suffix=".candid") as f:
+            f.write(proposal)
+            f.flush()
+            out = subprocess.run(["icp", "canister", "call", self.multisig, "propose", "--args-file", f.name,
+                                  "--identity", self.signer, "-e", "local"], cwd=self.casals_project,
+                                 capture_output=True, text=True, timeout=600)
+        if out.returncode:
+            raise RuntimeError(f"the multisig's call to {canister}: {(out.stderr or out.stdout).strip()[-500:]}")
 
 
 class IC:
@@ -1369,6 +1393,46 @@ SWARM_DAY = 60  # seconds of the wall clock a simulated day lasts
 SWARM_DAILY, SWARM_WORKERS = 500, 8
 
 
+# Each quarter's office (geister#9's RosterLife, geister.office): one of its residents, the roster's first member there,
+# is the quarter's administrator, so that its residents find an income tax to declare, a desk for licences and
+# petitions, invoices to pay and a court with judges from among them (the user, 4 Dec 2026: "yes, add tax declarations
+# and licences for residents, and paying invoices, and disputes and appeals"). A quarter the realm grew answers only to
+# its controllers, its capital and the GaaS multisig, and no operation of the capital's makes someone a quarter's
+# administrator; so on a local mundus the multisig, whose only signer is the mundus' key, has each quarter run one line
+# in its controller's shell: the admin profile for the clerk. Everything else the clerk does through the realm's
+# operations, in the swarm. A quarter's root department decides alone, so its office needs no vote.
+APPOINT = """from ggg import User, UserProfile
+from api.members import give, has
+u, a = User[{clerk!r}], UserProfile["admin"]
+print("missing" if u is None or a is None else "had" if has(u, a) else (give(u, a) or "given"))
+"""
+
+
+def offices(r: Realm) -> None:
+    """Make the roster's first member of each quarter its administrator, where they are not yet (local only)."""
+    from geister.identity import identity
+    from geister.transport import AgentTransport
+
+    if not isinstance(r.where, Local):
+        sys.exit("offices: on the IC no key of the setup's controls the quarters; not yet")
+    residents = roster(r)
+    rows = sorted((q for q in r.call("founder", "quarter_directory", read=True)["quarters"] if not q.get("capital")),
+                  key=lambda q: q.get("index", 0))
+    for k, q in enumerate(rows):
+        name = residents.name(k * r.capacity)
+        clerk, key = residents.principal(k * r.capacity), identity(SEED, name)
+        as_clerk = AgentTransport(r.where.url, q["id"], lambda _, key=key: key)
+        def admin() -> bool:  # treasury_view needs treasury.view, which only the administration holds in a quarter
+            return bool(as_clerk.call(clerk, "treasury_view", {}, read=True).get("ok"))
+        if admin():
+            continue
+        r.where.controller_shell(q["id"], APPOINT.format(clerk=clerk))
+        if not admin():
+            sys.exit(f"offices: {q['name']}: {name} is not its administrator after the multisig's call")
+        print(f"  offices: {q['name']}: {name} runs its office", flush=True)
+    print(f"  offices: {len(rows)} quarters have one", flush=True)
+
+
 def swarm(r: Realm, days: str = "3") -> None:
     """Run the swarm in València for ``days`` simulated days (``SWARM_DAY`` seconds each), then stop it; its agents stay
     members. Its config and state are kept beside the key file (``valencia-swarm-<place>``), so a second run goes on
@@ -1383,11 +1447,16 @@ def swarm(r: Realm, days: str = "3") -> None:
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = home / "swarm.yaml"
     residents = roster(r)
+    offices(r)
+    demo = token(r)  # the quarters take the city's currency: their offices register it
+    currency = {"symbol": demo["id"], "ledger": demo["ledger"], "decimals": int(demo.get("decimals", 0)),
+                "fee": int(demo.get("fee", 0))}
     config.write_text(yaml.safe_dump({"url": r.where.url, "day_seconds": SWARM_DAY, "realms": [
         {"name": REALM, "canister": r.backend, "seed": SEED, "population": SWARM_POPULATION,
          "residents_only": True,  # geister#8: they live in València, they do not run it
          "roster": {"size": residents.size, "per_quarter": residents.per_quarter, "mix": ROSTER_MIX,
-                    "daily": SWARM_DAILY, "workers": SWARM_WORKERS}}]}, sort_keys=False))
+                    "daily": SWARM_DAILY, "workers": SWARM_WORKERS, "offices": {"token": currency}}}]},
+                                     sort_keys=False))
     geister = [str(Path(sys.executable).parent / "geister")]
     where = ["--config", str(config), "--dir", str(home / ".swarm")]
     print(f"  swarm: {sum(SWARM_POPULATION.values())} agents in the capital and {residents.size:,} in the quarters "
@@ -1463,8 +1532,8 @@ STEPS = {"scale": scale, "branding": branding, "extensions": extensions, "passpo
          "population": population, "quarter-names": quarter_names,
          "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
          "invites": invites, "listing": listing}
-LATER = {"member": member, "pay": pay, "daily": daily, "swarm": swarm, "install-votes": install_votes,
-         "install-reset": install_reset}  # not part of the setup: run on their own
+LATER = {"member": member, "pay": pay, "daily": daily, "swarm": swarm, "offices": offices,
+         "install-votes": install_votes, "install-reset": install_reset}  # not part of the setup: run on their own
 
 
 def main():
