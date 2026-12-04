@@ -214,6 +214,21 @@ def test_I_FIN_3_invoice_paid_only_when_ledger_shows_amount():
     assert "needs invoice.refresh" in denied("invoice_refresh", "alice")
 
 
+def test_an_amendment_keeps_the_years_total_an_amount_of_money():
+    # GGG 0.3.1 (ggg#79): Money is at most 2**128 - 1 in any token, and an 8-decimal token's real budgets pass the old
+    # 2**53 - 1: 1 250 M is 1.25e17 smallest units. An amendment may not take the year's total past the range, as
+    # budget_propose may not.
+    setup_finance()
+    big = 1_250_000_000 * 10**8
+    capital, upkeep = draft("ROADS", "capital", big), draft("ROADS", "upkeep", 1)
+    propose()
+    assert Budget[capital].planned == big
+    out = call("budget_amend", "bob", budget=upkeep, planned=treasury.MONEY_MAX - big + 1)
+    assert not out["ok"] and "largest amount of money" in out["error"]
+    assert Budget[upkeep].status == "adopted" and Budget[upkeep].planned == 1
+    assert ok("budget_amend", "bob", budget=upkeep, planned=treasury.MONEY_MAX - big)["amends"] == upkeep
+
+
 def test_I_FIN_4_adopted_budgets_rules_and_policies_are_frozen():
     setup_finance()
     b = draft("ROADS", "capital", 300_000)

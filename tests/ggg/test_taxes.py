@@ -307,8 +307,8 @@ def test_a_codex_that_computes_nothing_leaves_no_invoice(monkeypatch):
 
 @pytest.mark.parametrize("answer", ["five", {"concept": "x", "amount": 5}, [{"concept": "x", "amount": 5.5}],
                                     [{"concept": "", "amount": 5}], [{"concept": "x", "amount": 5, "tip": 1}],
-                                    [{"concept": "x", "amount": -5}], [{"concept": "x", "amount": 2**53}],
-                                    [{"concept": "x", "amount": -2**53 - 1}, {"concept": "y", "amount": 2**53 + 6}]])
+                                    [{"concept": "x", "amount": -5}], [{"concept": "x", "amount": 2**128}],
+                                    [{"concept": "x", "amount": -2**128}, {"concept": "y", "amount": 2**128 + 5}]])
 def test_a_codex_answer_that_is_not_invoice_items_bills_nobody(monkeypatch, answer):
     setup_taxes()
     adopt_policy([RESIDENCE])

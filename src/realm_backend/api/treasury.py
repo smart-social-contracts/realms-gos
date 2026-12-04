@@ -21,7 +21,7 @@ EPOCHS = {"monthly": 30 * 86400, "quarterly": 91 * 86400, "yearly": 365 * 86400}
 REGISTRY = 100  # tokens, and NFT collections, a realm can register: treasury_view lists them all
 REFRESH = 20  # invoices one invoice_refresh checks: one ledger call each, and one more for each it finds paid (collect)
 MIGRATE_PAGE = 500  # transfers one message of the pass after an upgrade reads
-MONEY_MAX = 2**53 - 1  # GGG's Money
+MONEY_MAX = 2**128 - 1  # GGG's Money (0.3.1, ggg#79): any token's smallest units
 FEE = "ledger_fee"  # the category of the ledger's fee on a payment: a cost of paying, not a budgeted one
 IN_FORCE = ("adopted", "extended")  # the statuses of a budget line that caps spending
 ITEM_FIELDS = ("concept", "amount", "quantity", "unit", "legislation")
@@ -1188,6 +1188,18 @@ def refuse_unproposable(args, lines):
             raise Fail(f"the planned {name} of {p.id} is {amount}, above the largest amount of money {MONEY_MAX}")
 
 
+def refuse_total_out_of_range(old, planned):
+    """An amendment that takes the year's planned revenue or expense of its fund past Money's range is refused, as
+    budget_propose refuses such a total."""
+    fund = old.fund.id if old.fund else None
+    others = [b for b in old.period.budgets if b.status in IN_FORCE and b.kind == old.kind and b.slot != old.slot
+              and (b.fund.id if b.fund else None) == fund]
+    total = sum(int(b.planned) for b in others) + planned
+    if total > MONEY_MAX:
+        raise Fail(f"the planned {old.kind} of {old.period.id} would be {total}, above the largest amount of money "
+                   f"{MONEY_MAX}")
+
+
 def fix_lines(args, proposal):
     """Tie the draft lines of a budget_propose call to ``proposal``, the one that carries it, when it is filed: they are
     ``proposed``, the vote decides exactly these, and no other proposal takes them (``Conflict`` when no draft line is
@@ -1300,6 +1312,7 @@ def budget_amend(c, args):
     if old.status != "adopted":
         raise Conflict(f"{old.id} is {old.status}; only an adopted budget can be amended")
     refuse_underfunded(old.slot, int(args["planned"]), f"the amendment of {old.id}")
+    refuse_total_out_of_range(old, int(args["planned"]))
     b = Budget(id=next_id(Budget, "B"), fund=old.fund, period=old.period, category=old.category, slot=old.slot,
                kind=old.kind, planned=int(args["planned"]), proposal=c.proposal)
     supersede(b)

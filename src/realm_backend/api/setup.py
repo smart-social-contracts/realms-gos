@@ -502,12 +502,12 @@ def realm_configure_branding(c, args):
     """Set any of ``logo_url``, ``background_image_url`` and ``primary_color`` (like ``#1E6B52``). An image is a URL or
     a data URL of at most 960,000 characters, about 700 KiB. A quarter refuses them: its capital keeps them in sync.
     The realm's frontend gets the images too, where its tab icon, its loading screen and a portal's realm card read them
-    (core.frontend_branding); ``frontend`` says what it did with each."""
+    (core.frontend_branding)."""
     from core import frontend_branding
 
     reply = configure(FIELDS["branding"], args)
-    written = yield from frontend_branding.publish(args)
-    return {**reply, **({"frontend": written} if written else {})}
+    yield from frontend_branding.publish(args)
+    return reply
 
 
 @op("realm.configure.tokens", governed=launched, check=configurable)
