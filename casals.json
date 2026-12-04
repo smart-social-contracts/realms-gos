@@ -148,14 +148,14 @@
       },
       {
         "family": "forum-backend",
-        "version": "0.4.0",
-        "source": "release:smart-social-contracts/ic-community-forum@v0.4.0:forum_backend.wasm.gz",
-        "sha256": "848e3e30bd5f183a1d3a4013faf35dab9e315e470c131c5996bbea35727092b5"
+        "version": "0.4.1",
+        "source": "release:smart-social-contracts/ic-community-forum@v0.4.1:forum_backend.wasm.gz",
+        "sha256": "17baefb8b617dce35b865cc8c9a9f80affa7d5effa404d2f660504f374e27a91"
       },
       {
         "family": "forum-images",
-        "version": "0.4.0",
-        "source": "release:smart-social-contracts/ic-community-forum@v0.4.0:forum_images.wasm.gz",
+        "version": "0.4.1",
+        "source": "release:smart-social-contracts/ic-community-forum@v0.4.1:forum_images.wasm.gz",
         "sha256": "d1fddaeb0ba56927826900c58abd150310c01e96701d60c6bf6e24ad339f6468"
       }
     ],
@@ -177,8 +177,8 @@
       },
       {
         "path": "frontend/forum-pages/main",
-        "source": "release:smart-social-contracts/ic-community-forum@v0.4.0:forum_pages.tar.gz",
-        "sha256": "5466c075e764a89dda8fa326e8bec0e3247a088928f1b4482399342e52660c20"
+        "source": "release:smart-social-contracts/ic-community-forum@v0.4.1:forum_pages.tar.gz",
+        "sha256": "8fe917ddff5ccebef974570b38e26570117a71cda268778134364f2ee155cab9"
       }
     ]
   },
@@ -404,7 +404,7 @@
               "name": "forum-backend",
               "kind": "backend",
               "mode": "managed",
-              "wasm": "forum-backend@0.4.0",
+              "wasm": "forum-backend@0.4.1",
               "controllers": [
                 "$self",
                 "$multisig"
@@ -419,10 +419,10 @@
                     ],
                     "categories": [
                       {
-                        "slug": "ggg",
-                        "name": "GGG",
+                        "slug": "general",
+                        "name": "General",
                         "position": 0,
-                        "description": "The Generalized Global Governance standard: its domains, records and changes."
+                        "description": "Anything that has no better place yet."
                       },
                       {
                         "slug": "realms-gos",
@@ -437,16 +437,10 @@
                         "description": "Building, using and asking for Realms extensions."
                       },
                       {
-                        "slug": "general",
-                        "name": "General",
+                        "slug": "ggg",
+                        "name": "GGG",
                         "position": 3,
-                        "description": "Anything that has no better place yet."
-                      },
-                      {
-                        "slug": "meta",
-                        "name": "About this forum",
-                        "position": 4,
-                        "description": "How the forum works, and what to change about it."
+                        "description": "The Generalized Global Governance standard: its domains, records and changes."
                       }
                     ],
                     "branding": {
@@ -460,7 +454,7 @@
               "name": "forum-images",
               "kind": "backend",
               "mode": "managed",
-              "wasm": "forum-images@0.4.0",
+              "wasm": "forum-images@0.4.1",
               "controllers": [
                 "$self",
                 "$multisig"
