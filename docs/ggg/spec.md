@@ -127,6 +127,14 @@ same rows.
 - an invoice's `items` are lines with a `concept` and a signed `amount`, optionally a `quantity`, a `unit` and the
   `legislation` that charges it; they sum to the invoice's `amount`, and `invoice_item_add` adds a line to a pending
   invoice. The invoice of a fine or a restitution has one item, named for the kind of penalty;
+- an invoice is paid into the realm's account whose subaccount is the invoice's id (`pay_to`). Once that account holds
+  the amount, the realm books the payment into the treasury's `source_fund`, `ROOT` by default, which setup creates for
+  a new realm and no department owns, and moves what the account holds into the realm's main account, from which every
+  payout is made. The move costs the ledger's fee, so the fund gains the amount less the fee (booked as `ledger_fee`),
+  and an adopted allocation rule splits what it gains. A move the ledger does not make is made at the next check of the
+  invoice, from what its account holds then. While the source fund does not exist, a check refuses with `Unavailable`
+  and the payment waits on the ledger; `realm_monitor` lists it under `problems`, and also counts the payments booked
+  but not yet moved (`Treasury.uncollected`, read in constant time);
 - a budget line is `revenue` or `expense`, a category is one kind within a fund and period (`budget_draft` refuses a
   line of the other kind with `InvalidArgument`), and `budget_propose` takes the draft lines of a period together: those
   of the `fund` it names, which its owner governs under its own policy (the root when no department owns the fund), or
@@ -202,6 +210,12 @@ Where the two interfaces cannot say the same thing, the `ggg.did` methods do thi
 - A proposal's `result` is the replayed operation's JSON reply, in `Reply`.
 - A federal vote proposed on a quarter lives on the capital. The quarter replies with what it knows,
   with an empty rule and tally.
+- A `User`'s `avatar` is `picture:` and 8 hex digits of a fingerprint of the picture the realm keeps for them, which
+  `user_picture` reads (a list of users carries no picture), or "" for none. `profile_update` takes a picture as a
+  data URL of a JPEG, PNG or WebP of at most 40 KiB and 512 pixels a side, checked by its bytes (an SVG never), or
+  "" to remove it; an address on another site is refused, and the value the user holds is no change. `user_edit`
+  may only remove a picture. A move to another quarter carries the picture, and the message's record keeps only its
+  reference. An avatar stored before the realm kept pictures stays as it was until the member changes it;
 - `ggg_user_get` always answers callers about themselves;
 - `document_get` is public. For a published document it answers anyone with the record of its public copy:
   the title, kind, languages, `public` and `publications`, but not the ciphertext `ref` and `hash` nor the
@@ -228,7 +242,10 @@ Realms GOS also differs from the model in what it keeps:
   calls the steps. The host is a controller or the installer the canister was created with, and
   the marketplace, installer and Casals baton canisters go in `extra` as `realms_gos:marketplace`,
   `realms_gos:installer` and `realms_gos:baton`. `host_install`'s `registry` is kept for
-  `realm_register`;
+  `realm_register`, and the realm keeps its listing in that registry up to date: it publishes its name, members,
+  stage and (an https) logo when it launches and from a timer that looks once a day and calls only when one of them
+  changed (`api/listing.py`). `host_registry` is the Realms GOS operation that tells a realm its registry at any
+  time, for a realm made before it did; `realm_numbers` is its public count of members, proposals and votes;
 - a federal vote's title is kept inside its action;
 - calls between realms (a link's notices and reports, and the reads of the check for a cycle) are not bounded-wait:
   basilisk 0.15 has no call with a timeout, so a canister that never answers holds the message of the vote that
@@ -283,6 +300,7 @@ Next to the model's fields, the `Realm` row holds:
 | `Task`, `TaskStep`, `TaskSchedule`, `TaskExecution`, `Call` | as in `ic-basilisk-toolkit` | Scheduled and multi-step automation. GGG's `Task` is one of these with a single step and a single schedule (see §1). | Monthly payroll on the 1st; last run succeeded |
 | `Extension` | `id` (name), `version`, `status`, `operations` (Json: the only operations its frontend and backend may call), `manifest` (Json), `source` (its backend, when the manifest sets `backend`), `access` (Json: profiles and departments), `sidebar` (Json) | A feature package with its own frontend and, optionally, backend code. | `voting` 2.1.0, for `[member]`, in the Governance menu |
 | `LayeredCodex` | `id` (`sha256:` and the checksum of its layers, layer paths and chapter checksums), `layers`, `layer_paths`, `chapters` (Json: chapter id → source, version, sha256, vouched_by, route, fetched_at, url, size), `previous` (a codex of either kind), `status` (`pending`, `active`, `inactive`, `reverted`), `activates_at`, `installed_at`, `proposal` | A realm's legislation built from the chapters of several sources ([layered codex](../codices/layered-codex.md) §9.1). Active in place of a `Codex`, never beside one. | `sha256:4be1…`, active, tax path EU → Spain → CV |
+| `UserPicture` | `id` (the member's principal), `data` (the picture, a data URL) | A member's picture, kept out of the `User` row so that a list of users carries no picture (see §1, `avatar`). | Alice's 18 KB WebP |
 | `ChapterSource` | `sha256` (key), `source` | The text of a chapter or calendar, stored once under its checksum; at most 256 KB. | the text of `eu/es/tax` |
 | `SyncSource`, `Follower` | `id` (a realm's capital, or a stand-in record's url), `status` (`requested`, `active`, `ended`), `ended_by`, `ended_at`, `unsent`, `checking`; a sync source also `name` and the record's `checksum`, a follower also `layers`, `compliance`, `population`, `reported_at` | The two sides of a link between realms (§8 of the [layered codex](../codices/layered-codex.md)): `Realm.sync_sources` and GGG's `Follower`. | CV's link to València: `active`; València's last report: compliant |
 | `Release` | `id` (`<source>@<version>`), `source`, `version`, `relayed`, `rank`, `published`, `effective_from`, `commit`, `chapters` (subject matter → sha256), `calendar`, `notes` | One release in the realm's published record: its own, or one it relays from above, as the record that vouches for it lists it. | `eu/es@2.4.0`, relayed, rank 2 |
@@ -338,10 +356,16 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `journal_capital_issue` (on a quarter, the capital's issue of `day`, asked of the capital by an update, because a read cannot call another canister; it changes nothing, so it leaves no audit event and runs no legislation) | `realm.data_view` | delegable | A quarter's journal page shows the capital's issue |
 | `shell` (REPL; calls operations as the caller) | `shell.execute` | delegable | An admin runs `ops.proposal_list({"status": "voting"})` |
 | `status`, `version` | — (public) | read | Thin summaries of `realm_info` |
+| `quarter_identity_request`, `quarter_identity_answer` (on a capital, for one of its quarters: make a request at an identity verifier the realm trusts, the capital being the realm's one requester, and read its answer for the quarter it was made for alone; the verifier's replies pass back unread, and the quarter keeps the identity) | `quarter.sync` (a registered quarter) | | Quarter 3's member scans a passport request the capital made, and Quarter 3 verifies her |
+| `user_picture` (the picture of `user`, a data URL, "" when the realm keeps none; a member reads their own with no permission of their own, as `ggg_user_get` answers callers about themselves) | `user.view` | read, delegable | Settings shows Alice's picture, which her card names `picture:64a3d25a` |
 | `realm_image` | — (public) | read | One branding image (`logo_url` or `background_image_url`): what a quarter reads of its capital's when it changes, one a call, since two may not fit in one reply |
 | `token_catalog` | — (public) | read | The ICRC-1 ledgers this GOS ships with, not the realm's registered tokens |
 | `scale_status` | — (public) | read | Quarter populations against this GOS's auto-scale capacity |
+| `realm_numbers` | — (public) | read | The realm's own count of its members (every quarter's), proposals and votes: what the public dashboard shows |
+| `host_registry` | `realm.host` (the host only) | | The host names a realm registry that lists the realm, at any time: the realm keeps its listing there up to date and publishes it at once (the installer says it of a new realm, `host_install`'s `registry` does too) |
 | `quarter_add` (on the capital: Casals grows the realm's stand by <stand>-quarter-<n>, then the capital makes that canister a quarter and registers it; filed by the realm itself once a quarter is wanted) | `quarter.register` | governed, delegable | The members vote for a fourth quarter → Casals builds `agora-quarter-4` |
+| `quarter_extension_call` (on the capital: run an extension's function on one of its quarters as the capital, a controller of each quarter it grows, which nobody else administers) | `quarter.configure` | governed, confirm | The setup script starts demo_simulator's schedule on Quarter 4, which fills it |
+| `quarter_invite_redeem` (on the capital, called by one of its quarters: a newcomer the join page sent to that quarter brought a code the quarter does not hold; a code that gives a seat is refused, its holder joins the capital) | `quarter.sync` (a registered quarter) | | Quarter 1 has the capital redeem `ARDENIA-MEMBER` for its newcomer: the use is counted once, on the capital, and the quarter gives the profile the code names |
 | `realm_configure_infrastructure` | `realm.configure.infrastructure` | governed, delegable | Frontend, file-registry, marketplace, installer and Casals baton canister ids |
 | `realm_export` | `db.export` | read, delegable | One page of an entity's rows, as stored, for a backup. An entity with large rows (`ChapterSource`: up to 256 KB each) returns fewer rows than `count` asks for: follow `next` |
 | `codex_install_resume` (an admin resumes the install of a layered codex that an upgrade paused: the step it stopped in runs again, for the change list the vote approved; nothing else can change) | `codex.install` | delegable | After an upgrade in the middle of an install, the admin resumes `J-3` |
@@ -351,6 +375,8 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `codex_views` (the flattened view of every subject matter of the active layered codex: its layer path and a row for each public member of its resolved chapter, with the layers that define it and the legislation each cites; empty when no layered codex is active) | — (public) | read | The codex page shows how `tax` applies in València: Spain's forbid on the IBI cap, València's own bonus |
 | `codex_releases_found` (the releases the checks of the sync sources found, once each, with the sync source whose record listed it and when: what the official journal reports) | — (public) | read | The journal lists arcadia 2.0.0, found on 3 Nov |
 | `db_convert_indexes` | `db.convert` | | After an upgrade from a release before ic-python-db 0.13: converts the index lists saved as one array each, a batch per call, until `done` (a list too long for one call is skipped and named in `refused`); a new realm, or one already converted, does nothing |
+| `invoice_collect` (move the payment of a paid invoice from the invoice's own account into the realm's main account, for an invoice paid before the realm did so itself, which the fund it was booked into pays the ledger's fee for; refused unless the invoice's account still holds what it was paid with, so a payment that is not on the token's ledger is never marked moved) | `treasury.manage` | governed, delegable | Finance moves `INV-7`, paid in October, into the realm's account: the fund pays 0.0001 DOM, and `INV-7` can be paid out |
+| `invoice_fee_rebook` (book on the fund a waiting payment was booked into the `difference` between the ledger fee it was booked with and the token's fee now, which the call names and which must be that change exactly, then move the payment at the new fee, which must be less than the invoice's amount; a payment whose fee changed waits until then; the call names the new `fee` too, so it cannot book a later change of the same size; realm_monitor counts the differences booked in the treasury epoch; no grant reaches it in this release, as it is not in poa.ENABLED) | `treasury.manage` | governed, delegable | The ledger's fee rose from 0.0001 to 0.00012 DOM: Finance votes to book 0.00002 DOM on ROOT, and `INV-9` is moved |
 | `tax_policy_view` | `realm.data_view` | read, delegable | A member reads the tax policy they are taxed under (with its currency), the newest drafts, and their own declarations |
 | `budget_view` | `realm.data_view` | read, delegable | A member sees each fund's balances, allocation rule and, for one fiscal period (default: now), its budgets in force, adopted or extended |
 | `contract_list` (one page of contracts, `from` and `count`, optionally only those with a `status`; each with its parties, value, term, `split`, tender and `lot`, `framework` and mandate) | `realm.data_view` | read, delegable | The contracts page lists `C-9` and the call-off `C-14`; GGG has `contract_get` for one and no list |

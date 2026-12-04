@@ -41,6 +41,7 @@ class Realm(Row):
     trusted_principals = Json([])
     require_marketplace_approval = Boolean(default=True)
     trusted_approvers = Json([])
+    identity_verifiers = Json([])  # the verifiers whose answer verifies an identity without a review (core.verifiers)
     open_registration = Boolean(default=False)
     ai_assistant_enabled = Boolean(default=True)
     logo_url = String(default="")
@@ -54,10 +55,17 @@ class Realm(Row):
     can_test_mode = Boolean(default=False)
     test_mode = Boolean(default=False)
     test_flags = Json({})  # the test_mode_* switches
+    # A demo realm's head count, for a city whose people are no rows: the members it shows instead of the ones it counts,
+    # when more (core.build_variant.population). 0 is none. Only a test build shows it, and only on a demo or test realm.
+    demo_population = Integer(default=0)
     it_team = String(default="")  # the department that reverts a failing codex fast (§10.2): the admins designate it
 
     @classmethod
     def migrate(cls, obj, from_version, to_version):
+        # A Json field a stored row lacks reads as the text of its default ("[]", not []): ic-python-db's own default is
+        # the field's stored text, which Json encodes again. Each Json field added to Realm needs its line here.
+        obj.setdefault("languages", [])
+        obj.setdefault("identity_verifiers", [])  # realms-gos#839
         manifest = obj.get("manifest_data") or {}
         rules = manifest.get("governance", {})
         # The old names show a rule still in whole percents.

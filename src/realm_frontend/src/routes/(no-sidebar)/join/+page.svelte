@@ -658,7 +658,7 @@
       loading = true;
       console.log(`Joining quarter ${targetQuarterId || '(capital)'}${inviteProfile ? ` as ${inviteProfile}` : ''}`);
       // Register directly on the resolved target quarter (single call). The
-      // invite code is consumed on that quarter, where it lives. The profile
+      // invite code is redeemed there, or by the capital when the quarter does not hold it. The profile
       // is resolved server-side (invite code profile or codex default).
       // A known profile means a client-side test code, which is not a realm invite.
       const nickname = displayName.trim();
@@ -717,7 +717,7 @@
   <title>{$_('join.join_title', { values: { name: realmName } })}</title>
 </svelte:head>
 
-<div class="min-h-viewport md:h-viewport grid grid-cols-1 md:grid-cols-2" style="transform: none !important;">
+<div class="min-h-full md:h-full grid grid-cols-1 md:grid-cols-2" style="transform: none !important;">
   <!-- Left Brand Panel with Background Image -->
   <div class={cn('hidden md:flex md:col-start-1 flex-col justify-between relative', coverFailed ? 'text-gray-900' : 'text-white')} style={panelStyle}>
     <!-- Background Image - no overlay, full opacity -->

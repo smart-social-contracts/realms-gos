@@ -33,6 +33,7 @@ def registry(monkeypatch):
 
     def call_text(cid, method, arg=None):
         fake_chain.state["calls"].append((cid, method, arg))
+        fake_chain.end_message()  # as fake_chain's own call_text does
         if method == "get_namespace_approval_icc":
             return json.dumps(approvals.get(arg, {"approved": False, "status": "unapproved"}))
         return json.dumps({"content_b64": base64.b64encode(files[json.loads(arg)["path"]].encode()).decode()})
@@ -66,6 +67,7 @@ def test_a_frontend_only_extension_installs_without_a_backend(registry, monkeypa
     fetched = []
 
     def call_text(cid, method, arg=None):
+        fake_chain.end_message()
         if method == "get_namespace_approval_icc":
             return json.dumps(approvals[arg])
         fetched.append(json.loads(arg)["path"])
@@ -89,6 +91,7 @@ def test_install_copies_the_frontend_files_to_the_realms_frontend(registry, monk
              "frontend/dist/index.js": bundle, "README.md": b"not copied"}
 
     def call_text(cid, method, arg=None):
+        fake_chain.end_message()
         if method == "get_namespace_approval_icc":
             return json.dumps(approvals[arg])
         if method == "list_files":
@@ -191,6 +194,8 @@ def test_access_sidebar_and_uninstall(registry):
     denied("extension_set_access", "alice", extension="voting", profiles=["member"])
     assert "not available" in call("extension_call", "alice", extension="voting", function="sneak", args={"title": "x"})["error"]
     assert ok("extension_call", "bob", extension="voting", function="sneak", args={"title": "x"})
+    # A controller holds every permission, extensions included: a capital is no member of the quarter it grew.
+    assert ok("extension_call", "ctl", extension="voting", function="sneak", args={"title": "x"})
     shown = {e["id"]: e["available"] for e in ok("extension_list", "alice")["extensions"]}
     assert shown == {"voting": False}
     assert "unknown Department" in call("extension_set_access", "ctl", extension="voting", departments=["Nope"])["error"]

@@ -1,12 +1,19 @@
 import hashlib
+import importlib.util
+from pathlib import Path
 
+import pytest
+
+from api import members
 from core import auth
+from core import picture
 import fake_chain
 import world
 from core.db import each
 from ggg import (Appointment, Attribute, Delegation, Department, Event, Human, Identity, Invite, Member, Position,
                  Proposal, Realm, User, UserProfile, Zone)
 from kit import call, denied, later, ok
+from test_user_pictures import data_url
 
 DAY = 86400
 
@@ -39,9 +46,9 @@ def test_story_agora_registry():
     ok("user_edit", "dana", user="newbie", nickname="Newbie Clerk")
     assert ok("user_list", "dana")["users"]
     ok("delegation_grant", "alice", delegate="claude-conn", operations=["self.update_public_profile"], expires_in=DAY)
-    ok("profile_update", "claude-conn", avatar="https://agora/alice.png", on_behalf_of="alice")
+    ok("profile_update", "claude-conn", avatar=data_url("face.jpg"), on_behalf_of="alice")
     ok("private_data_update", "alice", private_data="vetkeys:ciphertext")
-    assert User["alice"].avatar == "https://agora/alice.png"
+    assert User["alice"].avatar == picture.reference(data_url("face.jpg"))
     i = ok("identity_submit", "alice", kind="passport", issuer="zkpassport", ref="vault:alice-passport")["identity"]
     ok("identity_review", "dana", identity=i, status="verified")
     assert Identity[i].status == "verified" and Identity[i].verified_at
@@ -335,3 +342,33 @@ def test_I_PRV_1_exporting_attributes_takes_the_reviewers_permission_too():
     assert [(r["kind"], r["value"]) for r in rows] == [("disability", "33 percent")]
     assert ok("realm_export", "ctl", entity="Attribute")["rows"] == rows
     assert "db.export" in denied("realm_export", "hector", entity="Attribute")
+
+
+@pytest.fixture
+def test_build(monkeypatch):
+    """The realm as built by ``pack_realm_backend.py --variant test``; the checked-in variant is production."""
+    source = Path(__file__).parents[2] / "scripts" / "build_variants" / "test.py"
+    spec = importlib.util.spec_from_file_location("test_build_variant", source)
+    variant = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(variant)
+    monkeypatch.setattr(members, "build_variant", variant)
+
+
+def test_the_self_registration_flag_lets_anyone_join_without_an_invite_only_in_test_mode(test_build):
+    world.build()
+    Realm["1"].open_registration = False
+    flag = {"test_mode_user_self_registration": True}
+    Realm["1"].test_mode, Realm["1"].test_flags = False, flag
+    assert "invite code" in call("realm_join", "zoe")["error"]  # the flag is read only in test mode
+    Realm["1"].test_mode = True
+    assert ok("realm_join", "zoe")["status"] == "active"
+    Realm["1"].test_flags = {"test_mode_user_self_registration": False}
+    assert "invite code" in call("realm_join", "yan")["error"]
+
+
+def test_a_production_build_ignores_the_self_registration_flag_whatever_the_row_says():
+    world.build()
+    Realm["1"].open_registration = False
+    Realm["1"].test_mode, Realm["1"].test_flags = True, {"test_mode_user_self_registration": True}
+    assert "invite code" in call("realm_join", "zoe")["error"]
+

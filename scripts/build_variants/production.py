@@ -12,3 +12,14 @@ BUILD_VARIANT = "production"
 def test_flags_allowed(network, can_test_mode):
     """Whether test mode and test flags may be set: never, in this build."""
     return False
+
+
+def self_registration(realm):
+    """Whether the realm lets anyone join without an invite for a test's sake: never, in this build."""
+    return False
+
+
+def population(realm, counted):
+    """The members the realm shows: the ones it ``counted``, always, in this build. ``demo_population`` is refused here
+    (api.setup.configure) and never read."""
+    return counted

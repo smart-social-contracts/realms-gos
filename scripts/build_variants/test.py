@@ -17,3 +17,16 @@ NON_PRODUCTION_NETWORKS = ("local", "test", "demo")
 def test_flags_allowed(network, can_test_mode):
     """Whether test mode and test flags may be set: on a non-production network, or when the installer allowed it."""
     return bool(can_test_mode) or (network or "").strip().lower() in NON_PRODUCTION_NETWORKS
+
+
+def self_registration(realm):
+    """Whether the ``user_self_registration`` test flag lets anyone join without an invite: only while test mode is on."""
+    return bool(realm.test_mode and (realm.test_flags or {}).get("test_mode_user_self_registration"))
+
+
+def population(realm, counted):
+    """The members the realm shows: its ``demo_population`` (a demo city's people, who are no rows) when that is more than
+    the ones it ``counted``, on a realm where test settings are allowed; else the ones it counted."""
+    if not test_flags_allowed(realm.network, realm.can_test_mode):
+        return counted
+    return max(counted, realm.demo_population or 0)

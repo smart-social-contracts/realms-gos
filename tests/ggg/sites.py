@@ -26,7 +26,7 @@ from kit import ok
 # What a realm's heap holds that its database does not: a fresh heap, as after an upgrade.
 FRESH = ((quarters._synced, {"since_start": False, "at": 0}), (quarters._scale, {"check": True}),
          (quarters._catch_up, {"armed": False}), (assets.census, {"held": None, "generation": 1, "taken": 0}),
-         (sweeps._timer, {"armed": False}))
+         (sweeps._timer, {"armed": False}), (quarters._full_report, {"armed": False}))
 
 
 class Site:
@@ -43,7 +43,8 @@ class Site:
                 realm.is_quarter, realm.is_capital, realm.federation_realm_id = True, False, capital.cid
                 Quarter(id=capital.cid, name="Capital", index=0, status="active")
                 fake_chain.state["peers"][capital.cid] = Peer(
-                    capital.cid, {name: self.ask_capital(name) for name in ("quarter_sync", "realm_image")})
+                    capital.cid, {name: self.ask_capital(name) for name in ("quarter_sync", "realm_image", "quarter_identity_request",
+                                                              "quarter_identity_answer")})
 
     @contextlib.contextmanager
     def here(self):

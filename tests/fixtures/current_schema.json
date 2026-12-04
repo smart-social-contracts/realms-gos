@@ -2166,6 +2166,11 @@
     "kind": "property",
     "type": "String"
    },
+   "subject": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "verified_at": {
     "default": 0,
     "kind": "property",
@@ -3888,6 +3893,11 @@
     "kind": "property",
     "type": "Json"
    },
+   "demo_population": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "federation_codex": {
     "default": "",
     "kind": "property",
@@ -3912,6 +3922,14 @@
     "default": "1",
     "kind": "property",
     "type": "String"
+   },
+   "identity_verifiers": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
    },
    "installed_version": {
     "default": "",
@@ -5143,10 +5161,25 @@
     "kind": "property",
     "type": "Integer"
    },
+   "fee_differences": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "fee_differences_epoch": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "id": {
     "default": "1",
     "kind": "property",
     "type": "String"
+   },
+   "uncollected": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    }
   },
   "relationships": {
@@ -5218,6 +5251,22 @@
     "type": "ManyToMany"
    }
   },
+  "version": 1
+ },
+ "UserPicture": {
+  "fields": {
+   "data": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
   "version": 1
  },
  "UserProfile": {
@@ -5326,6 +5375,32 @@
     "type": "OneToMany"
    }
   },
+  "version": 1
+ },
+ "VerifierRequest": {
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "issuer": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "made_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "quarter": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
   "version": 1
  },
  "Vote": {

@@ -252,8 +252,12 @@ def install_extensions(m, call, codex: str, extra: list) -> list:
     return results
 
 
-def currency(m, codex: str) -> str:
-    """The symbol the codex bills in, from its manifest; GST for a realm without one."""
+def currency(m, name: str) -> str:
+    """The symbol realm ``name`` keeps its accounts in: the mundus file's ``currency``, else the one its codex bills in
+    (its manifest), else GST."""
+    if entry(m, name).get("currency"):
+        return entry(m, name)["currency"]
+    codex = load(m, name)["codex"]
     manifest = m.realms_dir / "codices" / "codices" / codex / "manifest.json"
     symbol = json.loads(manifest.read_text()).get("currency", {}).get("symbol") if codex and manifest.exists() else None
     return symbol or DEFAULT_CURRENCY
@@ -283,23 +287,58 @@ LEDGER_YAML = """\
 """
 
 
+def ledger_here(m, canister: str, symbol: str) -> bool:
+    """Whether this network has ``canister`` as a ledger of ``symbol``. False when it has no such canister, or gives the
+    id to another one: a network made again from nothing hands out the same ids from the start."""
+    from ic.candid import Types, decode, encode
+    from ic.identity import Identity
+    from geister.transport import AgentTransport
+
+    # geister's query, not ic-py's query_raw: that one takes only a dict for the reply, and the network's client gives a
+    # frozendict, so it refused every answer, a real ledger's too (1 Dec 2026: the bank went aside once per realm).
+    t = AgentTransport(network_url(m), canister, lambda _anyone: Identity(anonymous=True))
+    try:
+        out = decode(t._query(t._agent(None), canister, "icrc1_symbol", encode([])), [Types.Text])
+    except Exception:  # noqa: BLE001  no such canister, or one with no such method: not this ledger
+        return False
+    return bool(out) and out[0].get("value") == symbol
+
+
+def known_ledgers(m, bank: Path) -> dict:
+    """The ledgers the bank made (``ledgers.json``: realm -> canister), when this network still has every one of them.
+    A network made again from nothing (a crash, a full disk) leaves the mundus' state as it was and has none of the old
+    canisters: the realms then got ids from the dead network, some of them other canisters' now (1 Dec 2026). So when
+    one is missing, the bank's ids and icp's own mapping of them are put aside, beside it, and every ledger is made
+    anew."""
+    ids_file = bank / "ledgers.json"
+    ids = json.loads(ids_file.read_text()) if ids_file.exists() else {}
+    gone = sorted(r for r, canister in ids.items() if not ledger_here(m, canister, currency(m, r)))
+    if not gone:
+        return ids
+    aside = bank.with_name(f"bank-gone-{time.strftime('%Y%m%d-%H%M%S')}")
+    bank.rename(aside)
+    print(f"  bank: this network has no ledger of {', '.join(gone)} any more; the old bank is in {aside}, and the "
+          f"ledgers are made anew", flush=True)
+    return {}
+
+
 def token_ledger(m, name: str) -> str:
     """The realm's own token ledger, made on first use. The product orchestra's ledger is not in test mode, so nobody
     but its owner can mint there, and a simulated member needs an income."""
     sys.path.insert(0, str(m.realms_dir / "scripts"))
-    import e2e_standalone_realm as standalone  # the ledger's release and its checksum
+    import token_ledger as pinned  # the release of the ledger and its checksum
 
     bank = m.state / "bank"
     ids_file = bank / "ledgers.json"
-    ids = json.loads(ids_file.read_text()) if ids_file.exists() else {}
+    ids = known_ledgers(m, bank)
     if name in ids:
         return ids[name]
     bank.mkdir(exist_ok=True)
-    source = m.realms_dir / standalone.LEDGER_WASM
-    standalone.fetch_ledger_wasm(source)  # downloads it once, and checks its sha256
+    source = m.realms_dir / pinned.LEDGER_WASM
+    pinned.fetch_ledger_wasm(source)  # downloads it once, and checks its sha256
     shutil.copy(source, bank / "ledger.wasm")
     (bank / "icp.yaml").write_text(BANK_YAML.format(url=network_url(m), canisters="".join(
-        LEDGER_YAML.format(realm=r, symbol=currency(m, load(m, r)["codex"])) for r in sorted(set(ids) | {name}))))
+        LEDGER_YAML.format(realm=r, symbol=currency(m, r)) for r in sorted(set(ids) | {name}))))
 
     def icp(*args):
         out = subprocess.run(["icp", *args, "-e", "local", "--identity", m.identity], cwd=bank,
@@ -331,7 +370,7 @@ def launch(m, name: str) -> bool:
     todo = do("setup_state").get("todo") or []
     if "trust_policy" in todo:
         do("setup_step", step="trust_policy", require_marketplace_approval=False)
-    symbol = currency(m, record["codex"])
+    symbol = currency(m, name)
     if "tokens" in todo:
         do("setup_step", step="tokens", accounting_currency=symbol, accounting_currency_decimals=8)
     # A codex bills in its own token (dominion: DOM): unregistered, its hooks fail ("unknown Token 'DOM'").

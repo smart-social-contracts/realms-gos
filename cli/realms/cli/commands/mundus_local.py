@@ -183,7 +183,10 @@ def source_dir(spec: dict, repo: str) -> Path:
 
 def fetch_sources(m: Mundus) -> None:
     """Clone each source the mundus file names by ref, and check that ref out (detached: a build tree, not a branch
-    anyone works on). A source the file points at by path is used as it is."""
+    anyone works on). The checkout is forced: a build rewrites tracked files in these clones (gos-as-a-service's
+    ``realm_registry_backend.did``, Casals's ``casals_backend.did``), and a plain checkout then refuses the next ``up``
+    with "Your local changes … would be overwritten". Nobody edits a clone of ``sources/``, so nothing is lost. A source
+    the file points at by path is someone's own checkout, and is used as it is."""
     for repo in REPOS:
         ref = (m.spec.get("sources") or {}).get(repo, "main")
         path = m.sources[repo]
@@ -196,7 +199,7 @@ def fetch_sources(m: Mundus) -> None:
             subprocess.run(["git", "clone", "--quiet", f"{GITHUB}/{repo}.git", str(path)], check=True)
         subprocess.run(["git", "-C", str(path), "fetch", "--quiet", "origin"], check=True)
         target = ref if ref_exists(path, ref) and not ref_exists(path, f"origin/{ref}") else f"origin/{ref}"
-        subprocess.run(["git", "-C", str(path), "checkout", "--quiet", "--detach", target], check=True)
+        subprocess.run(["git", "-C", str(path), "checkout", "--quiet", "--force", "--detach", target], check=True)
         subprocess.run(["git", "-C", str(path), "submodule", "update", "--init", "--recursive", "--quiet"], check=True)
     for sub in ("extensions", "codices", "ggg"):
         if not any((m.realms_dir / sub).iterdir()):
@@ -215,11 +218,14 @@ def venv() -> Path:
 
 def requirements(m: Mundus) -> list:
     """What the mundus' Python environment installs, in order: Casals's, GaaS's, then realms-gos's last (the three pin
-    different ic-basilisk versions, and the canisters are built with realms-gos's), this CLI, and geister."""
+    different ic-basilisk versions, and the canisters are built with realms-gos's), this CLI, and geister.
+    ``cryptography`` is for scripts/e2e_standalone_realm.py, which each realm's token ledger is made with; the CLI's
+    ``listings`` extra (h3) for zones placed on the map (examples/demo/valencia/setup.py)."""
     return [["-r", m.sources["Casals"] / "requirements-dev.txt"],
             ["-r", m.sources["gos-as-a-service"] / "requirements-dev.txt"],
-            ["-r", m.realms_dir / "requirements.txt", "ic-py>=1.0.1", "pillow>=10", "pyyaml", "requests"],
-            ["-e", m.realms_dir / "cli"],
+            ["-r", m.realms_dir / "requirements.txt", "ic-py>=1.0.1", "pillow>=10", "pyyaml", "requests",
+             "cryptography"],
+            ["-e", f"{m.realms_dir / 'cli'}[listings]"],  # h3: a realm's zones on the globe, as the demo setup places them
             ["-e", m.sources["geister"]]]
 
 
@@ -292,12 +298,22 @@ def stack_is_up(m: Mundus) -> bool:
         return False
 
 
+# In the GaaS registry's test build only (gos-as-a-service scripts/build_variants/test.py).
+GAAS_REGISTRY_TEST_MARKER = b"GAAS_REGISTRY_TEST_BUILD"
+
+
 def built(m: Mundus) -> bool:
     r, c, g = m.realms_dir, m.sources["Casals"], m.sources["gos-as-a-service"]
-    return all(p.exists() for p in (
-        r / ".basilisk/realm_backend/realm_backend.wasm", r / "src/realm_frontend/dist/index.html",
-        c / ".basilisk/casals_backend/casals_backend.wasm", g / ".basilisk/realm_installer/realm_installer.wasm",
-        g / "node_modules"))
+    registry = g / ".basilisk/realm_registry_backend/realm_registry_backend.wasm"
+    if not all(p.exists() for p in (
+            r / ".basilisk/realm_backend/realm_backend.wasm", r / "src/realm_frontend/dist/index.html",
+            c / ".basilisk/casals_backend/casals_backend.wasm", g / ".basilisk/realm_installer/realm_installer.wasm",
+            registry, g / "node_modules")):
+        return False
+    # A gaas with two registry builds: a production wasm left in .basilisk (dfx deploy, a plain pack) refuses the
+    # local stack's can_test_mode, so it is not built for this mundus.
+    two_builds = (g / "scripts" / "pack_registry_backend.py").exists()
+    return not two_builds or GAAS_REGISTRY_TEST_MARKER in registry.read_bytes()
 
 
 def build_all(m: Mundus) -> None:
@@ -308,11 +324,20 @@ def build_all(m: Mundus) -> None:
     m.run("realms", "files", "build", cwd=m.realms_dir)
     step("Casals: conductor backend")
     m.run("make", "-C", m.sources["Casals"], "build-backend")
-    step("gos-as-a-service: installer, registry")
+    step("gos-as-a-service: installer, registry (its test build)")
     gaas = m.sources["gos-as-a-service"]
-    for canister in ("realm_installer", "realm_registry_backend"):
-        m.run(sys.executable, "-m", "basilisk", canister, f"src/{canister}/main.py", cwd=gaas,
-              CANISTER_CANDID_PATH=str(gaas / "src" / canister / f"{canister}.did"))
+    m.run(sys.executable, "-m", "basilisk", "realm_installer", "src/realm_installer/main.py", cwd=gaas,
+          CANISTER_CANDID_PATH=str(gaas / "src" / "realm_installer" / "realm_installer.did"))
+    # A local stack runs the registry with can_test_mode and the test sign-in flags, which only the registry's
+    # test build takes (gos-as-a-service AGENTS.md, "Build variants"). A checkout from before the two builds has
+    # no packer and one build that takes them.
+    packer = gaas / "scripts" / "pack_registry_backend.py"
+    if packer.exists():
+        m.run(sys.executable, packer, "--variant", "test", cwd=gaas)
+    else:
+        registry = gaas / "src" / "realm_registry_backend"
+        m.run(sys.executable, "-m", "basilisk", "realm_registry_backend", registry / "main.py", cwd=gaas,
+              CANISTER_CANDID_PATH=str(registry / "realm_registry_backend.did"))
     m.run("npm", "ci", "--legacy-peer-deps", cwd=gaas)
 
 
@@ -320,9 +345,11 @@ def build_portal(m: Mundus) -> None:
     """What depends on this mundus' port: the portal, and the GaaS sheet whose realm frontends sign in at the local
     Internet Identity instead of the mainnet one."""
     gaas, r = m.sources["gos-as-a-service"], m.realms_dir
-    step(f"gos-as-a-service: portal, signing in at {m.ii_url()}")
+    step(f"gos-as-a-service: portal (its test build), signing in at {m.ii_url()}")
+    # The local stack signs in with the portal's test identities (ii_bypass), which only the portal's test build
+    # has (gos-as-a-service AGENTS.md, "Build variants"). A portal from before the two builds ignores the variable.
     m.run("npm", "run", "build", "--workspace=realm_registry_frontend", cwd=gaas,
-          VITE_INTERNET_IDENTITY_URL=m.ii_url() + "/")
+          VITE_INTERNET_IDENTITY_URL=m.ii_url() + "/", GAAS_BUILD_VARIANT="test")
     sheet = Path(m.env()["GAAS_SHEET"])
     sheet.parent.mkdir(parents=True, exist_ok=True)
     m.run(sys.executable, r / "scripts" / "e2e_gaas_sheet.py", sheet, REALM_VERSION="e2e",

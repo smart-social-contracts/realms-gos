@@ -7,13 +7,24 @@
 
 # Realms GOS
 
-Realms GOS (Governance Operating System) runs communities on the
-[Internet Computer](https://internetcomputer.org). A **realm** is a canister that holds a
-community's members, departments, votes, treasury, land, licences and courts. Its rules are code
-(a **codex**), its features are **extensions**, and every action is checked by one
-[Cedar](https://www.cedarpolicy.com) policy set.
+[Realms GOS](https://realmsgos.org) is a Governance Operating System on the
+[Internet Computer](https://internetcomputer.org), designed for communities, from local to
+global, to run their government and public administration transparently and verifiably.
+
+Each community runs as a **realm**: its members, departments, votes, treasury, land registry,
+licences and courts, held on-chain. Its laws are written as code (**codices**) and its services
+come as **extensions** it can add or remove. Every action, from a click in the web app to a passed
+proposal, goes through the same permission rules and is logged. A large realm splits into
+**quarters** under a capital, and separate realms can link to each other. Realms GOS complies with
+the [Generalized Global Governance (GGG)](https://github.com/smart-social-contracts/ggg) standard,
+which describes what a GOS does rather than how, so any GGG-compliant system or tool works with it
+out of the box.
 
 ## Try it
+
+You need Python 3.8+ with [pipx](https://pipx.pypa.io/), and Node.js 20+ with npm (`realms local`
+installs [icp-cli](https://github.com/dfinity/icp-cli) through npm the first time). The PyPI
+package is `realms-gos`; the package named `realms` is unrelated.
 
 ```bash
 pipx install --pip-args=--pre realms-gos
@@ -36,7 +47,9 @@ All documentation is in [`docs/`](docs/README.md):
 | [Extensions](docs/extensions/README.md) | Build, test and publish an extension |
 | [Codices](docs/codices/README.md) | Build, test and publish a codex |
 | [Deployment](docs/deployment/README.md) | Releases and the product orchestra |
+| [A mundus on your machine](docs/development/mundus.md) | The portal, several linked realms, quarters and simulated people, locally |
 | [Contributing](docs/development/contributing.md) | Rules, layout and [testing](docs/development/testing.md) |
+| [Glossary](docs/glossary.md) | The terms these pages use |
 
 ## Repository
 
@@ -48,7 +61,9 @@ All documentation is in [`docs/`](docs/README.md):
 | [`cli/`](cli) | The `realms` CLI (`realms-gos` on PyPI) |
 | [`packages/`](packages) | npm packages for extension UIs |
 | [`extensions/`](https://github.com/smart-social-contracts/realms-extensions), [`codices/`](https://github.com/smart-social-contracts/realms-codices) | First-party extensions and codices (submodules) |
+| [`ggg/`](https://github.com/smart-social-contracts/ggg) | The GGG standard (submodule) |
 | [`tests/ggg`](tests/ggg) | The backend's tests |
+| [`website/`](website) | The [realmsgos.org](https://realmsgos.org) site |
 
 Realms that people create are deployed by
 [gos-as-a-service](https://github.com/smart-social-contracts/gos-as-a-service); the product

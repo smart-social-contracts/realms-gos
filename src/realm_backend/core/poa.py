@@ -24,6 +24,9 @@ INBOX_GROUPS = {"Department": "office", "Organization": "orgs"}
 # (tier, group, group once the realm has launched, condition under which it asks each time), as in OPERATIONS, for
 # the operations Realms GOS adds to GGG's: the tasks, the shell, extensions and the host's and the operator's own.
 OWN = {
+    "realm_numbers": ("none", None, None, None),
+    "user_picture": ("direct", "office", None, None),  # a member's picture, which their card names: as user_get is
+    "host_registry": ("none", None, None, None),
     "budget_view": ("direct", "see", None, None),
     "contract_list": ("direct", "see", None, None),
     "tax_policy_view": ("direct", "see", None, None),
@@ -37,6 +40,9 @@ OWN = {
     "shell": ("direct", "admin", None, None),
     "realm_export": ("direct", "admin", None, None),
     "quarter_add": ("direct", "admin", None, None),
+    "quarter_extension_call": ("confirm", "admin", None, None),  # runs an extension in a quarter as the capital
+    "invoice_collect": ("direct", "money", None, None),  # moves an invoice's payment into the realm's account, like sweep_resolve
+    "invoice_fee_rebook": ("direct", "money", None, None),  # books a fee difference on a fund, and moves the payment
     "orchestration_decide": ("confirm", "admin", None, None),
     # Resuming an install the realm voted for changes nothing the vote did not approve: as codex_install is.
     "codex_install_resume": ("direct", "setup", "admin", None),
@@ -61,8 +67,12 @@ OWN = {
     "journal_sign": ("none", None, None, None),
     "signature_proof": ("none", None, None, None),
     "realm_image": ("none", None, None, None),
+    # A quarter's canister asks its capital to call an identity verifier for it (core.verifiers): no member's act.
+    "quarter_identity_request": ("none", None, None, None),
+    "quarter_identity_answer": ("none", None, None, None),
     "ops_list": ("none", None, None, None),
     "scale_status": ("none", None, None, None),
+    "quarter_invite_redeem": ("none", None, None, None),
     "status": ("none", None, None, None),
     "token_catalog": ("none", None, None, None),
     "codex_releases_found": ("none", None, None, None),
