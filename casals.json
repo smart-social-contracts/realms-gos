@@ -414,6 +414,9 @@
                   "method": "configure",
                   "args": {
                     "image_store": "$canister:forum-images",
+                    "admins": [
+                      "$principal:operator"
+                    ],
                     "categories": [
                       {
                         "slug": "ggg",
