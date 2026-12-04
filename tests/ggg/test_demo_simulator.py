@@ -148,3 +148,53 @@ def test_only_an_administrator_uses_it_and_it_calls_only_what_it_declares():
     assert "not available to you" in call("extension_call", "bob", extension="demo_simulator",
                                           function="get_status", args={})["error"]
     assert "proposal_create" not in MANIFEST["operations"] and "user_add" not in MANIFEST["operations"]
+
+
+def keyed(n, start=0):
+    """Rows as geister's roster gives them: principals made from public keys (here, made-up 29-byte ones that do not
+    start with ``rsim``), with a first and a last name."""
+    out = []
+    for i in range(start, start + n):
+        raw = b"key" + i.to_bytes(8, "big") + bytes(17) + b"\x02"
+        text = base64.b32encode(fake_crc(raw) + raw).decode().lower().rstrip("=")
+        out.append({"user": "-".join(text[j:j + 5] for j in range(0, len(text), 5)), "nickname": f"Resident {i}"})
+    return out
+
+
+def fake_crc(raw):
+    import zlib
+
+    return zlib.crc32(raw).to_bytes(4, "big")
+
+
+def test_import_members_adds_the_rows_it_is_given_and_tells_the_population():
+    """The user, 4 Dec 2026: València's quarters hold geister's agents, whose keys the swarm holds, so the caller makes
+    the rows (the sandbox cannot make a principal from a public key) and the capital runs this in each quarter."""
+    installed()
+    before = members()
+    out = sim("import_members", who="ctl", users=keyed(4))
+    assert out["added"] == 4 and out["population"] == before + 4 and members() == before + 4
+    assert {User[u["user"]].nickname for u in keyed(4)} == {f"Resident {i}" for i in range(4)}
+    assert not simulated()  # none of them is a keyless member
+    assert sim("get_status")["population"] == before + 4
+
+
+def refusal(users):
+    """What the realm says when import_members refuses ``users``: the call traps, so the message changes nothing."""
+    try:
+        out = call("extension_call", "ada", extension="demo_simulator", function="import_members", args={"users": users})
+    except fake_chain.Trap as e:
+        return str(e)
+    assert not out.get("ok"), out
+    return out.get("error")
+
+
+def test_import_members_adds_nobody_when_one_is_known_or_the_batch_is_too_big():
+    installed()
+    sim("import_members", users=keyed(2))
+    before = members()
+    assert "already known" in refusal(keyed(3, start=1))  # the second is a member already
+    assert "no users" in refusal([])
+    assert "at most 1000" in refusal(keyed(1001))
+    assert "each user is" in refusal([{"nickname": "no principal"}])
+    assert members() == before
