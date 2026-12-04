@@ -25,12 +25,15 @@ list back (its courts and judges) is kept beside it, one file per network.
 **Members.** València has 850,000 members, the city's population (``--goal``), every one a row (the user, 1 Dec
 2026): the capital holds the named people only (the founder, the cast, the residents and the people the camera
 follows), so that its turnout and its lists are theirs, and 85 quarters (``--quarters``) of 10,000 (``--capacity``)
-hold keyless members, added by the demo_simulator extension (no key exists for them, so nobody can act as one). With
-fewer quarters, the realm shows 850,000 as a simulated head count over the rows it has (``demo_population``,
-realms-gos#840; a test build of the realm only). The quarters are the realm's own: ``population`` asks for the first, each quarter reports itself full, the realm proposes the next
-("Add Quarter n"), the cast votes it through, Casals builds it and the capital furnishes it with its extensions; then
-``population`` starts the quarter's simulator through the capital (``quarter_extension_call``), the only principal a
-quarter the realm grew answers to. Once the realm has its quarters, auto-scale is turned off.
+hold the rest. Each of those is an AI-simulated resident, geister's roster (geister/roster.py, geister#9): member ``i``
+of the quarters is the agent ``resident-<i+1>``, whose key geister makes from ``SEED`` and its name, so the ``swarm``
+step can act as any of them, a few hundred a day (the user, 4 Dec 2026: "go ahead with the 850k agents"). With fewer
+quarters, the realm shows 850,000 as a simulated head count over the rows it has (``demo_population``, realms-gos#840;
+a test build of the realm only). The quarters are the realm's own: ``population`` asks for the first, each quarter
+reports itself full, the realm proposes the next ("Add Quarter n"), the cast votes it through, Casals builds it and the
+capital furnishes it with its extensions; then ``population`` imports the quarter's residents through the capital
+(``quarter_extension_call`` of demo_simulator's ``import_members``, 1,000 per message), the only principal a quarter the
+realm grew answers to. Once the realm has its quarters, auto-scale is turned off.
 
 The people the camera follows join **the capital**, by a join link that names it (``/join?quarter=<capital>``): the join
 page sends everyone else to a quarter, whose members see none of the capital's proposals, tenders or courts
@@ -60,14 +63,17 @@ KEPT = Path.home() / ".config" / "ssc-demo-recording"
 HERE = Path(__file__).resolve().parent
 GOAL = 850_000  # members of the realm: the city of València's population (the user, 1 Dec 2026)
 CAPACITY = 10_000  # members a quarter takes
-QUARTERS = 85  # quarters of keyless members: enough for every member to be a row (the user, 1 Dec 2026, evening)
+QUARTERS = 85  # quarters of residents: enough for every member to be a row (the user, 1 Dec 2026, evening)
 VOTING_WINDOW = 180  # seconds a proposal stays open: a week cannot pass on a demo
-SIMULATOR = {"batch_size": 1000, "interval_seconds": 2}  # 1,000 per message: 2,000 fit, 3,000 do not (28 Nov, local)
+# Residents per message into a quarter: 2,000 fit, 3,000 do not (28 Nov, local). 1,000 keyed ones into a quarter of
+# 9,000 took 4.3 s and 17.5 B cycles (PocketIC, 4 Dec 2026, .cto measure-keyed-import.py in the workspace).
+IMPORT_BATCH = 1000
+ROSTER_MIX = {"compliant": 6, "apathetic": 4}  # the residents' personas: the calm ones (see SWARM_POPULATION)
 POLL = 10  # seconds between looks while the quarters grow
 # Seconds an "Add Quarter" proposal stays open while they grow: it passes only at its deadline (a realm-wide vote counts
 # the quarters' members too), and at 180 s that was half of each quarter's 6 to 7 minutes (28 Nov 2026, local).
 GROWTH_WINDOW = 60
-GROWTH_TIMEOUT = 6 * 3600
+GROWTH_TIMEOUT = 10 * 3600  # 85 quarters took 5.5 h (1-2 Dec 2026, local); their residents now come in that loop
 
 # Who plays whom. Names are what the realm shows; keys are the kept key file's.
 CAST = {
@@ -455,14 +461,49 @@ def quarter_proposals(r: Realm) -> list:
 
 
 def rows_wanted(r: Realm, capital: int) -> int:
-    """The keyless members the quarters take: up to ``quarters`` of ``capacity``, and no more than the realm's ``goal``
-    beside the capital's ``capital`` named people."""
-    return max(0, min(r.quarters * r.capacity, r.goal - capital))
+    """The residents the quarters take: up to ``quarters`` of ``capacity``, and no more than the realm's ``goal``
+    beside the capital's ``capital`` named people. Counted once and kept: people the camera follows join the capital
+    later, and the residents already in the quarters stay."""
+    if "residents" not in r.state:
+        r.save("residents", max(0, min(r.quarters * r.capacity, r.goal - capital)))
+    return r.state["residents"]
+
+
+def roster(r: Realm):
+    """geister's roster of València's residents: SEED, ``capacity`` per quarter (see the module's docstring)."""
+    from geister.roster import Roster
+
+    return Roster(seed=SEED, size=r.state.get("residents") or r.quarters * r.capacity, per_quarter=r.capacity,
+                  mix=ROSTER_MIX)
+
+
+def fill(r: Realm, k: int, q: dict, target: int) -> bool:
+    """One batch of quarter ``k``'s residents into ``q`` (the ``k``-th by index), up to ``target``: the roster's members
+    ``k * capacity + population`` on. The quarter tells its own population (the capital's directory hears of it only
+    when the quarter reports), so a batch that was refused or timed out is not imported twice. True when it is full."""
+    def run(function: str, args: dict) -> dict:
+        out = r.call("founder", "quarter_extension_call", {"quarter": q["id"], "extension": "demo_simulator",
+                                                           "function": function, "args": args})
+        if out.get("requires_vote"):  # 850 votes would not do: the founder runs it directly while the realm grows
+            sys.exit(f"population: {q['name']}: quarter_extension_call needs a vote ({out.get('proposal')}); the root "
+                     "department must decide directly while the quarters grow")
+        return out
+    status = run("get_status", {})
+    if not status.get("ok"):
+        log("population", f"{q['name']}: its population", status)
+        return False
+    have = int(status["result"]["population"])
+    if have >= target:
+        return True
+    n = min(IMPORT_BATCH, target - have)
+    out = log("population", f"{q['name']}: residents {have + 1:,} to {have + n:,} of {target:,}",
+              run("import_members", {"users": roster(r).members(k * r.capacity + have, n)}))
+    return out.get("ok") and have + n >= target
 
 
 def population(r: Realm) -> None:
-    """The realm grows quarters until it has ``goal`` members: the capital's named people and keyless members in the
-    quarters, ``capacity`` each, the last one taking what is left; 85 quarters of 10,000 by default, so every member of
+    """The realm grows quarters until it has ``goal`` members: the capital's named people and the residents in the
+    quarters (geister's roster), ``capacity`` each, the last one taking what is left; 85 quarters of 10,000 by default, so every member of
     the 850,000 is a row (the user, 1 Dec 2026). With fewer quarters than that (``--quarters 3 --capacity 2000``), the
     realm shows ``goal`` as a simulated head count over the rows it has (``demo_population``, realms-gos#840), which
     only a test build of the realm takes. It runs until the quarters are full, looking every POLL seconds; run again, it
@@ -487,7 +528,7 @@ def population(r: Realm) -> None:
 
 
 def grow(r: Realm) -> None:
-    started, stopped = dict(r.state.get("simulating", {})), set(r.state.get("simulated", []))
+    filled = set(r.state.get("filled", []))
     began, last, voted = time.time(), None, set()
     while time.time() - began < GROWTH_TIMEOUT:
         rows = r.call("founder", "quarter_directory", read=True)["quarters"]
@@ -496,28 +537,18 @@ def grow(r: Realm) -> None:
         quarters = sorted((q for q in rows if not q.get("capital")), key=lambda q: q["index"])
         others = rows_wanted(r, capital["population"])
         needed = math.ceil(others / r.capacity)
-        total = sum(q["population"] for q in rows)
-        for i, q in enumerate(quarters):
-            target = min(r.capacity, others - i * r.capacity)
-            if q["status"] != "active" or target <= 0 or started.get(q["id"], 0) >= target or q["population"] >= target:
-                continue  # a quarter started for fewer (a smaller --capacity before) is started again, for its new target
-            out = r.govern("population", f"{q['name']}: simulator on, to {target:,}", "quarter_extension_call", {
-                "quarter": q["id"], "extension": "demo_simulator", "function": "toggle",
-                "args": {"enabled": True, "target": target, "seed": SEED, **SIMULATOR}})
-            if out.get("ok"):
-                started[q["id"]] = target
-                r.save("simulating", started)
-                if q["id"] in stopped:  # stopped at its old target: it is stopped again at the new one
-                    stopped.discard(q["id"])
-                    r.save("simulated", sorted(stopped))
-        for q in quarters:  # a full quarter's schedule would go on asking every few seconds, and spend cycles on it
-            if q["id"] in started and q["id"] not in stopped and q["population"] >= started[q["id"]]:
-                out = r.govern("population", f"{q['name']}: full, simulator off", "quarter_extension_call", {
-                    "quarter": q["id"], "extension": "demo_simulator", "function": "toggle",
-                    "args": {"enabled": False}})
-                if out.get("ok"):
-                    stopped.add(q["id"])
-                    r.save("simulated", sorted(stopped))
+        busy = False
+        for k, q in enumerate(quarters):  # one batch per quarter per look, so the realm's proposals are voted in time
+            target = min(r.capacity, others - k * r.capacity)
+            if q["status"] != "active" or target <= 0 or q["id"] in filled:
+                continue
+            busy = True
+            if fill(r, k, q, target):
+                filled.add(q["id"])
+                r.save("filled", sorted(filled))
+                print(f"  population: {q['name']}: its {target:,} residents are in", flush=True)
+        total = capital["population"] + sum(min(r.capacity, others - k * r.capacity) if q["id"] in filled
+                                            else q["population"] for k, q in enumerate(quarters))
         enough = len(quarters) >= needed
         if enough and status.get("enabled"):
             r.govern("population", f"{len(quarters)} quarters: auto-scale off", "quarter_configure",
@@ -540,9 +571,10 @@ def grow(r: Realm) -> None:
         if line != last:
             print(f"  population: {line}", flush=True)
             last = line
-        if enough and total >= capital["population"] + others:
+        if enough and len(filled) >= needed:
             return
-        time.sleep(POLL)
+        if not busy:
+            time.sleep(POLL)
     sys.exit(f"population: still {last} after {GROWTH_TIMEOUT // 3600} h")
 
 
@@ -1331,6 +1363,10 @@ def listing(r: Realm) -> None:
 # no disputes and appeal nothing, so the courts, tenders and lists the camera films stay as the setup made them.
 SWARM_POPULATION = {"compliant": 18, "apathetic": 12}
 SWARM_DAY = 60  # seconds of the wall clock a simulated day lasts
+# The quarters' residents in the swarm (geister#9's roster): all of them its agents, this many picked anew each day to act
+# in their quarter, by this many threads (the user, 4 Dec 2026: "the geister footage doesnt show 850k agents ... and
+# actually it should (not running simultaneosly ofc)").
+SWARM_DAILY, SWARM_WORKERS = 500, 8
 
 
 def swarm(r: Realm, days: str = "3") -> None:
@@ -1346,12 +1382,16 @@ def swarm(r: Realm, days: str = "3") -> None:
     home = KEPT / f"valencia-swarm-{r.where.place}"
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     config = home / "swarm.yaml"
+    residents = roster(r)
     config.write_text(yaml.safe_dump({"url": r.where.url, "day_seconds": SWARM_DAY, "realms": [
         {"name": REALM, "canister": r.backend, "seed": SEED, "population": SWARM_POPULATION,
-         "residents_only": True}]}, sort_keys=False))  # geister#8: they live in València, they do not run it
+         "residents_only": True,  # geister#8: they live in València, they do not run it
+         "roster": {"size": residents.size, "per_quarter": residents.per_quarter, "mix": ROSTER_MIX,
+                    "daily": SWARM_DAILY, "workers": SWARM_WORKERS}}]}, sort_keys=False))
     geister = [str(Path(sys.executable).parent / "geister")]
     where = ["--config", str(config), "--dir", str(home / ".swarm")]
-    print(f"  swarm: {sum(SWARM_POPULATION.values())} agents for {days} days of {SWARM_DAY} s", flush=True)
+    print(f"  swarm: {sum(SWARM_POPULATION.values())} agents in the capital and {residents.size:,} in the quarters "
+          f"({SWARM_DAILY} a day) for {days} days of {SWARM_DAY} s", flush=True)
     # An agent's proposal may carry an action (a new voting threshold, a district), which passes within the realm's
     # voting window of minutes: the first run (2 Dec 2026) defined a "Harbour district" in València. So proposals get a
     # month while the swarm runs, and what the agents filed is withdrawn before the window comes back.
