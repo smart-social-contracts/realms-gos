@@ -1,7 +1,9 @@
 import fake_chain
 import world
+from world import seat
 from core import op
-from ggg import Delegation, Event, Notification
+from api.notifications import notify
+from ggg import Delegation, Event, Follower, Notification, Quarter, Realm, SyncSource, User
 from kit import call, denied, ok
 
 
@@ -112,3 +114,46 @@ def test_ops_list_is_public_and_complete():
                                             "delegable": True, "governed": False, "signing": False, "public": False,
                                             "doc": by_name["notification_list"]["doc"]}
     assert "``recipient``" in by_name["notification_list"]["doc"] and by_name["ops_list"]["public"]
+
+
+def test_a_notice_says_who_sent_it_by_name_and_seat():
+    """The user, 2 Dec 2026, reviewing the demo: "the 'from' should have an alias". A reader sees the sender's name and
+    the seats they hold, without user.view; a sender the realm has no user for has none."""
+    depts = world.build()
+    seat("civil-registry.notices", "dana", depts["Civil Registry"], "notification.send", title="Registrar")
+    User["dana"].nickname = "Dana Puig"
+    ok("notification_send", "dana", recipient="User:alice", title="Your certificate is ready")
+    ok("notification_send", "ctl", recipient="User:alice", title="P-7 passed")
+    got = {n["title"]: n["from"] for n in ok("notification_list", "alice")["notifications"]}
+    assert got["Your certificate is ready"] == {"kind": "user", "name": "Dana Puig", "seats": ["Registrar", "head"]}
+    assert got["P-7 passed"] is None     # ctl, the controller, is no user of the realm
+
+
+def test_a_notice_from_an_office_names_the_office_and_who_sent_it_and_only_from_a_seat_one_holds():
+    """The user, 3 Dec 2026: "what if the sender is a department or organization or another realm or quarter?"."""
+    depts = world.build()
+    seat("civil-registry.notices", "dana", depts["Civil Registry"], "notification.send", title="Registrar")
+    User["dana"].nickname = "Dana Puig"
+    ok("notification_send", "dana", recipient="User:alice", title="Office closed Friday",
+       office="Department:Civil Registry")
+    assert "no seat in Department:Justice" in call("notification_send", "dana", recipient="User:alice", title="x",
+                                                   office="Department:Justice")["error"]
+    [n] = ok("notification_list", "alice")["notifications"]
+    assert n["from"] == {"kind": "office", "name": "Civil Registry", "by": "Dana Puig"}
+
+
+def test_the_realm_a_quarter_and_a_linked_realm_are_named_as_senders():
+    world.build()
+    Realm["1"].name = "Agora"
+    notify("User:alice", "Your bill is ready")  # the realm's own notice: no sender
+    Quarter(id="qqqqq-cai", name="Russafa", index=3)
+    SyncSource(id="sssss-cai", name="Comunitat Valenciana", status="active")
+    Follower(id="fffff-cai", name="Russafa Youth Council", status="active")
+    for sender in ("qqqqq-cai", "sssss-cai", "fffff-cai", "zzzzz-cai"):
+        notify("User:alice", f"from {sender}", sender=sender)
+    got = {n["title"]: n["from"] for n in ok("notification_list", "alice")["notifications"]}
+    assert got["Your bill is ready"] == {"kind": "realm", "name": "Agora"}
+    assert got["from qqqqq-cai"] == {"kind": "quarter", "name": "Russafa"}
+    assert got["from sssss-cai"] == {"kind": "realm", "name": "Comunitat Valenciana"}
+    assert got["from fffff-cai"] == {"kind": "realm", "name": "Russafa Youth Council"}
+    assert got["from zzzzz-cai"] is None  # a canister the realm does not know

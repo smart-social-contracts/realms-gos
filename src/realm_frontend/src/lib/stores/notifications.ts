@@ -3,6 +3,7 @@ import { read, run, must, RealmError } from '$lib/realm';
 import { settleAuthSession } from '$lib/auth.js';
 import { isAuthenticated } from '$lib/stores/auth.js';
 import { singleFlight } from '../utils/singleFlight';
+import { senderName } from '../utils/messages';
 
 export interface NotificationItem {
     id: string;
@@ -46,6 +47,7 @@ async function fetchNotifications(): Promise<NotificationItem[]> {
                 timestamp_ms: n.at * 1000,
                 read: n.read,
                 sender: n.sender,
+                sender_name: senderName(n.from),
                 href: n.href
             });
         }

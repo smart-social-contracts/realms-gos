@@ -3128,6 +3128,11 @@
     "kind": "property",
     "type": "String"
    },
+   "sent_as": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "title": {
     "default": "",
     "kind": "property",
@@ -3154,7 +3159,7 @@
   },
   "has_migrate": true,
   "relationships": {},
-  "version": 2
+  "version": 3
  },
  "Organization": {
   "fields": {
