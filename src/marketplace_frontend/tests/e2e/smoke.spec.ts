@@ -113,6 +113,13 @@ test.describe('marketplace_frontend smoke', () => {
     );
     await page.goto('/about');
     await expect(nav.getByRole('link', { name: 'Forum' })).toHaveAttribute('href', 'https://forum.realmsgos.org');
+
+    // The landing page has its own buttons over the hero; the forum is one of them.
+    await page.goto('/');
+    await expect(page.locator('.hero-chrome').getByRole('link', { name: 'Forum' })).toHaveAttribute(
+      'href',
+      'https://forum.realmsgos.org'
+    );
   });
 
   test('extensions page renders search input, sort dropdown, and verified-only filter', async ({ page }) => {

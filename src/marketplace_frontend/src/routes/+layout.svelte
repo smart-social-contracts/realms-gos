@@ -85,6 +85,12 @@ $: routeIsActive = (path) => {
     <a class="hero-chrome-btn hero-chrome-about" href="/about">
       <span class="hero-chrome-label">{$_('landing.what_is_this')}</span>
     </a>
+    {#if CONFIG.forum_url}
+      <a class="hero-chrome-btn" href={CONFIG.forum_url} title={$_('nav.forum')}>
+        <i class="ti ti-messages" aria-hidden="true"></i>
+        <span class="hero-chrome-label">{$_('nav.forum')}</span>
+      </a>
+    {/if}
     {#if $isAuthenticated && $principalStore}
       <a class="hero-chrome-btn" href="/my-purchases" aria-label={$_('nav.my_purchases')} title={$principalStore.toText()}>
         <span class="hero-chrome-label">{shortPrincipal($principalStore.toText())}</span>
@@ -319,7 +325,11 @@ $: routeIsActive = (path) => {
     max-width: 100svw;
     padding: 0 0.65rem;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    /* "What is this?" takes the free space; the buttons after it (the forum's only when
+       there is one) each get a column of their own width. */
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
     align-items: center;
     column-gap: 0.4rem;
     pointer-events: none;
