@@ -250,9 +250,14 @@ class IC:
         return out.stdout
 
     def raw(self, canister: str, method: str, arg: bytes, read: bool) -> bytes:
-        cmd = ["canister", "call", canister, method, arg.hex(), "--args-format", "hex", "-o", "hex", "-n", "ic",
-               "--identity", self.identity]
-        return bytes.fromhex(self.icp(*cmd, *(["--query"] if read else [])).strip().splitlines()[-1].strip())
+        # The argument goes in a file: a batch of 1,000 residents as hex is past the kernel's limit on one command
+        # line ("Argument list too long", 5 Dec 2026, the first quarter on the IC).
+        with tempfile.NamedTemporaryFile("w", suffix=".hex") as f:
+            f.write(arg.hex())
+            f.flush()
+            cmd = ["canister", "call", canister, method, "--args-file", f.name, "--args-format", "hex", "-o", "hex",
+                   "-n", "ic", "--identity", self.identity]
+            return bytes.fromhex(self.icp(*cmd, *(["--query"] if read else [])).strip().splitlines()[-1].strip())
 
     def founder_call(self, transport, op: str, args: dict, read: bool) -> dict:
         from geister.transport import LEDGER_OPS, ledger_reply, ledger_request, payload
