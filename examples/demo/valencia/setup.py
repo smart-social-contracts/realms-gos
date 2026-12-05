@@ -597,6 +597,12 @@ def grow(r: Realm) -> None:
         if not quarters and not status.get("in_flight") and not status.get("pending"):
             # The capital's people are the named ones: it never fills, so the realm is asked for its first quarter.
             r.govern("population", "the first quarter", "quarter_add", {"name": "Quarter 1"})
+        elif (not enough and status.get("enabled") and status.get("wanted") and not status.get("in_flight")
+              and not status.get("pending") and not quarter_proposals(r)):
+            # The realm asks for its next quarter itself, but only when a quarter or a new member reports in: a full
+            # quarter that has gone quiet (auto-scale turned back on after it filled) never does. Ask for it here.
+            r.govern("population", f"Quarter {len(quarters) + 1}", "quarter_add",
+                     {"name": f"Quarter {len(quarters) + 1}"})
         for p in quarter_proposals(r):  # the realm's own proposal for its next quarter, voted once
             choice = "no" if enough else "yes"
             if (p["id"], choice) in voted:
