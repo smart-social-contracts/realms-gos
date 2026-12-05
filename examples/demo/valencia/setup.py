@@ -320,6 +320,11 @@ class Realm:
 WELCOME = ("Welcome to València, a simulated city on Realms GOS. Everything on this page is public: look around. To "
            "take part, join with an invitation.")
 COLOUR = "#1f1f1f"  # a neutral black for the buttons, beside the coat of arms
+# On the IC the layers are realms of the demo portal: EU, Spain and the Comunitat Valenciana, the four layers the video
+# names, and no EMSHI (the user, 5 Dec 2026: "yes drop EMSHI"), so the manifesto names those. A local mundus keeps the
+# mundus file's, which has EMSHI.
+IC_MANIFESTO = ("The city of València. Its ordinances sit on the legislation of the EU, Spain and the Comunitat "
+                "Valenciana, and its members live in quarters that the realm grows as it fills.")
 
 
 def branding(r: Realm) -> None:
@@ -334,6 +339,8 @@ def branding(r: Realm) -> None:
     shown = ", ".join(n for f, n in (("logo_url", "logo"), ("background_image_url", "photo")) if f in values)
     r.govern("branding", f"{shown}, colour", "realm_configure_branding", values)
     r.govern("branding", "welcome message", "realm_configure", {"welcome_message": WELCOME})
+    if isinstance(r.where, IC):
+        r.govern("branding", "manifesto", "realm_configure", {"manifesto": IC_MANIFESTO})
 
 
 PASSPORT_ISSUER = "ic-passport-proof"
