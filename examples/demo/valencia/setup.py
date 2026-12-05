@@ -589,6 +589,11 @@ def grow(r: Realm) -> None:
         if enough and status.get("enabled"):
             r.govern("population", f"{len(quarters)} quarters: auto-scale off", "quarter_configure",
                      {"auto_scale_enabled": False})
+        elif not enough and quarters and not status.get("enabled"):
+            # A run for fewer quarters turned it off (on the IC, 5 Dec 2026: one quarter measured first, then 85):
+            # without it the realm never proposes the next quarter, and this loop waits for nothing.
+            r.govern("population", f"{len(quarters)} of {needed} quarters: auto-scale on", "quarter_configure",
+                     {"auto_scale_enabled": True})
         if not quarters and not status.get("in_flight") and not status.get("pending"):
             # The capital's people are the named ones: it never fills, so the realm is asked for its first quarter.
             r.govern("population", "the first quarter", "quarter_add", {"name": "Quarter 1"})
