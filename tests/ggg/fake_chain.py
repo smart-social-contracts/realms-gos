@@ -13,6 +13,7 @@ from collections import namedtuple
 from ic_python_db import Database
 
 from core import surrogates
+from core.candid import quote
 
 ANONYMOUS = "2vxsx-fae"
 SELF = "realm"
@@ -64,7 +65,89 @@ def candid_encode(text):
 
 
 def candid_decode(data):
-    return data[4:].decode()
+    """Candid text for ``data``: the text ``candid_encode`` stands in with, or, for a real binary message (what the
+    realm encodes with its types, ggg_api.to_binary), the text the IC writes for it: fields by number, no types."""
+    body = data[4:]
+    try:
+        text = body.decode()
+    except UnicodeDecodeError:
+        text = ""
+    return text if text.startswith("(") else Binary(data).text()
+
+
+class Binary:
+    """A binary Candid message, read by the types it declares. Its principals are the test world's names, whose
+    bytes are their letters (mirror.FakePrincipal)."""
+
+    OPT, VEC, RECORD, VARIANT, NULL, NAT8 = -18, -19, -20, -21, -1, -5
+    FIXED = {-5: 1, -6: 2, -7: 4, -8: 8, -9: 1, -10: 2, -11: 4, -12: 8}
+
+    def __init__(self, data):
+        assert data[:4] == b"DIDL", "not a Candid message"
+        self.data, self.pos = data, 4
+        self.table = [self.entry() for _ in range(self.unsigned())]
+
+    def take(self, n):
+        assert self.pos + n <= len(self.data), "the Candid message ends early"
+        self.pos += n
+        return self.data[self.pos - n:self.pos]
+
+    def unsigned(self):
+        n = shift = 0
+        while True:
+            byte = self.take(1)[0]
+            n |= (byte & 0x7F) << shift
+            shift += 7
+            if not byte & 0x80:
+                return n
+
+    def signed(self):
+        n = shift = 0
+        while True:
+            byte = self.take(1)[0]
+            n |= (byte & 0x7F) << shift
+            shift += 7
+            if not byte & 0x80:
+                return n - (1 << shift) if byte & 0x40 else n
+
+    def entry(self):
+        kind = self.signed()
+        if kind in (self.OPT, self.VEC):
+            return kind, self.signed()
+        return kind, [(self.unsigned(), self.signed()) for _ in range(self.unsigned())]
+
+    def text(self):
+        types = [self.signed() for _ in range(self.unsigned())]
+        out = "(" + ", ".join(self.value(t) for t in types) + ")"
+        assert self.pos == len(self.data), "bytes left after the Candid message's values"
+        return out
+
+    def value(self, t):
+        if t >= 0:
+            kind, inner = self.table[t]
+            if kind == self.OPT:
+                return "opt " + self.value(inner) if self.take(1) == b"\x01" else "null"
+            if kind == self.VEC and inner == self.NAT8:
+                return 'blob "' + "".join(f"\\{b:02x}" for b in self.take(self.unsigned())) + '"'
+            if kind == self.VEC:
+                return "vec { " + "; ".join(self.value(inner) for _ in range(self.unsigned())) + " }"
+            if kind == self.RECORD:
+                return "record { " + "; ".join(f"{i} = {self.value(ft)}" for i, ft in inner) + " }"
+            i, ft = inner[self.unsigned()]
+            return f"variant {{ {i} }}" if ft == self.NULL else f"variant {{ {i} = {self.value(ft)} }}"
+        if t in (self.NULL, -16):
+            return "null"
+        if t == -2:
+            return "true" if self.take(1) == b"\x01" else "false"
+        if t == -15:
+            return quote(self.take(self.unsigned()).decode())
+        if t == -24:
+            self.take(1)
+            return "principal " + quote(self.take(self.unsigned()).decode())
+        if t in self.FIXED:
+            n = int.from_bytes(self.take(self.FIXED[t]), "little", signed=t <= -9)
+            return f"({n} : nat64)" if t == -8 else str(n)
+        return str(self.unsigned() if t == -3 else self.signed())
 
 
 def cycles():
