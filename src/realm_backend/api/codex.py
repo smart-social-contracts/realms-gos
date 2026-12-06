@@ -1,6 +1,6 @@
 import json
 
-from core import chain, journal
+from core import auth, chain, journal
 from core import change_list
 from core import it_team
 from core import layered_codex as store
@@ -559,7 +559,12 @@ def codex_views(c, args):
     return {"views": legislation.views()}
 
 
-@op("realm.data_view", read=True)
+# codex_status's fields for the IT admin team, as a caller without realm.data_view gets them: empty.
+OPERATIONS = {"problem": {}, "failures": {}, "job": None, "it_team": "", "journal_failure": None,
+              "signing_failures": {}, "sync_sources": []}
+
+
+@op("realm.data_view", read=True, public=True)
 def codex_status(c, args):
     """The active codex, whether it is healthy (a legacy codex: its last hook succeeded; a layered codex: no chapter's
     method is failing, see ``failures``: per chapter and method, the count, the last error and when), its hooks and
@@ -578,7 +583,11 @@ def codex_status(c, args):
     releases ``installable`` from it (``step_back`` marks one older than the release the realm runs: the source went
     back to it) and the ``notes`` on the layers the realm runs and the record does not list (``{source, kind, runs,
     lists}``, ``kind`` ``unlisted`` or ``went_back``, §11.6); ``check`` the
-    ``interval`` of the checks, in hours, and when the next is ``due`` (0 before the realm's first sync source)."""
+    ``interval`` of the checks, in hours, and when the next is ``due`` (0 before the realm's first sync source).
+
+    The codex is public, as the laws it carries are. What the IT admin team reads (``OPERATIONS``: failures, the install
+    job, the journal's and signing's failures, the sync checks) is for callers with ``realm.data_view``; anyone else gets
+    those fields empty."""
     from api import sync_checks  # it imports the install task, which imports this module
 
     codex, problem = active(), Realm["1"].codex_install_state or {}
@@ -588,12 +597,13 @@ def codex_status(c, args):
     rows, nxt = history(args)
     waiting, newest = pending(), latest(InstallJob, 1)
     job = store.live_job() or (newest[0] if newest else None)
-    return {"codex": shown(codex) if codex else None, "healthy": codex is not None and not problem and not failures,
-            "problem": problem, "failures": failures, "hooks": (legacy_codex.manifest or {}).get("hooks", []) if legacy_codex else [],
-            "config": config(legacy_codex) if legacy_codex else {},
-            "history": [view(x, "id", "version", "status", "installed_at") for x in rows], "next": nxt,
-            "pending": shown(waiting) if waiting else None,
-            "job": view(job, *JOB_SHOWN) if job else None, "it_team": it_team.department_id(),
-            "journal_failure": journal.failure(), "signing_failures": signing.failures(),
-            "sync_sources": sync_checks.found(),
-            "check": sync_checks.schedule_view()}
+    status = {"codex": shown(codex) if codex else None, "healthy": codex is not None and not problem and not failures,
+              "problem": problem, "failures": failures, "hooks": (legacy_codex.manifest or {}).get("hooks", []) if legacy_codex else [],
+              "config": config(legacy_codex) if legacy_codex else {},
+              "history": [view(x, "id", "version", "status", "installed_at") for x in rows], "next": nxt,
+              "pending": shown(waiting) if waiting else None,
+              "job": view(job, *JOB_SHOWN) if job else None, "it_team": it_team.department_id(),
+              "journal_failure": journal.failure(), "signing_failures": signing.failures(),
+              "sync_sources": sync_checks.found(),
+              "check": sync_checks.schedule_view()}
+    return status if auth.sees_members_view(c.user) else {**status, **OPERATIONS}

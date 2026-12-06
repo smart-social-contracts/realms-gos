@@ -31,6 +31,18 @@ def test_realm_wide_vote_passes_after_deadline():
     assert ok("proposal_finalize", "ctl", proposal=p)["status"] == "accepted"
 
 
+
+def test_anyone_reads_a_proposal_and_its_tally_but_only_members_read_who_voted_how():
+    world.build()
+    p = ok("proposal_create", "alice", title="Bike lane on Main St")["proposal"]
+    vote_all(p, "yes", "alice", "bob")
+    member, anyone = ok("proposal_get", "dana", proposal=p), ok("proposal_get", fake_chain.ANONYMOUS, proposal=p)
+    assert anyone["proposal"] == member["proposal"] and anyone["tally"] == member["tally"]
+    assert {v["voter"] for v in member["votes"]} == {"alice", "bob"}
+    assert (anyone["votes"], anyone["next"]) == ([], None)
+    assert [q["id"] for q in ok("proposal_list", fake_chain.ANONYMOUS)["proposals"]] == [p]
+    assert ok("proposal_linked_from", fake_chain.ANONYMOUS, proposal=p)["links"] == []
+
 def test_vote_is_replaced_until_deadline_then_closed():
     world.build()
     p = ok("proposal_create", "alice", title="x")["proposal"]

@@ -166,6 +166,10 @@ same rows.
 - `codex_activate` makes the pending layered codex, named by its id (its checksum), the active one at once and keeps
   the codex it replaces as `previous`; `codex_status` shows the pending one as `pending`. An `at` in the future is
   refused until activations can be scheduled;
+- the model's public reads of proposals and the codex give a caller without `realm.data_view` (anyone not a member, signed
+  in or not) the public part only: `proposal_get` without its votes, and `codex_status` without what Realms GOS adds
+  for the IT admin team (`problem`, `failures`, `job`, `it_team`, `journal_failure`, `signing_failures`,
+  `sync_sources`), which are empty;
 - vetKD public keys, transport keys, wrapped keys and private data are hex text where `ggg.did` has
   `blob`;
 - a dispatch's outcome is `{"Confirmed": {"at", "receipt"}}` or `{"Failed": reason}`; its status is `queued`,

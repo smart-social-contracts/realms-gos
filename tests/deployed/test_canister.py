@@ -21,7 +21,7 @@ def refused(realm, op, who, query=False, **args):
 def test_story(realm, people):
     ctl, founder, alice, bob, claude = (people[k] for k in ("ctl", "founder", "alice", "bob", "claude-conn"))
     assert ok(realm, "status", None, query=True)["status"] == "setup"
-    assert "sign in" in refused(realm, "proposal_list", None, query=True)
+    assert ok(realm, "proposal_list", None, query=True)["proposals"] == []  # proposals are public reads (GGG)
 
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=False)
