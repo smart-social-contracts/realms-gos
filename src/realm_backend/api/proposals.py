@@ -720,7 +720,7 @@ def proposal_set_tags(c, args):
     return {"proposal": p.id}
 
 
-@op("realm.data_view", read=True, returns="links")
+@op("realm.data_view", read=True, public=True, returns="links")
 def proposal_linked_from(c, args):
     """The links of other proposals to ``proposal``, oldest first, ``count`` at a time (default 100, at most 500) from
     row ``from`` (default 1): ``links`` (the ``kind`` and the ``proposal`` that carries it; ``replaces`` there reads
@@ -840,10 +840,12 @@ def proposal_run_scheduled(c, args):
     return {"proposal": p.id, "status": p.status, "result": p.result}
 
 
-@op("realm.data_view", read=True)
+@op("realm.data_view", read=True, public=True)
 def proposal_get(c, args):
     """The proposal ``proposal`` with its current tally, the number of eligible voters and its votes, ``count`` at a
-    time (default 100, at most 500) from row ``from`` (default 1); ``next`` continues the votes (null at the end). One
+    time (default 100, at most 500) from row ``from`` (default 1); ``next`` continues the votes (null at the end).
+    Proposals are public, as a realm's laws are: anyone reads one and its tally. Who voted how is the members' own: a
+    caller without ``realm.data_view`` gets no votes. One
     whose action installs a release of a layer the realm runs also has ``release_change``: how that release stands
     against the one the realm runs, ``step_back`` true when it was published earlier and installing it takes the realm
     back (api.sync_checks.release_change, §11.6)."""
@@ -851,7 +853,7 @@ def proposal_get(c, args):
 
     p = find(Proposal, args["proposal"])
     tally, size, _ = count(p)
-    votes, nxt = page_by(Vote, "proposal_id", p.id, args)
+    votes, nxt = page_by(Vote, "proposal_id", p.id, args) if auth.sees_members_view(c.user) else ([], None)
     shown = {"proposal": view(p), "tally": tally, "eligible": size,
              "votes": [view(v, "voter", "choice", "cast_by") for v in votes], "next": nxt}
     change = sync_checks.release_change(p.action)
@@ -893,11 +895,11 @@ def listed_by_tags(tags, status, args):
     return [Proposal.load(str(i)) for i in ids[:count]], ids[count] if len(ids) > count else cursor
 
 
-@op("realm.data_view", read=True, returns="proposals")
+@op("realm.data_view", read=True, public=True, returns="proposals")
 def proposal_list(c, args):
-    """Proposals (id, title, status, deadline, effective_at, proposer, tags), or only those with ``status`` (e.g.
-    voting) and carrying at least one of ``tags`` (at most 16, compared exactly), ``count`` at a time (default 100, at
-    most 500) from row ``from`` (default 1). Returns ``proposals`` and ``next`` (null at the end). A page by ``tags``
+    """Proposals, which are public (id, title, status, deadline, effective_at, proposer, tags), or only those with
+    ``status`` (e.g. voting) and carrying at least one of ``tags`` (at most 16, compared exactly), ``count`` at a time
+    (default 100, at most 500) from row ``from`` (default 1). Returns ``proposals`` and ``next`` (null at the end). A page by ``tags``
     is full unless it is the last, however few proposals carry them, and ``next`` is the id of the next proposal that
     matches; but with a ``status`` too, a call that has spent about 2,000 index reads (an id counts once for each tag
     it is read from or checked in) stops: its page is short, even empty, and ``next`` is the id after the last it

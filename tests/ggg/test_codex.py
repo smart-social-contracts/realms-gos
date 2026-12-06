@@ -5,6 +5,7 @@ import pathlib
 import pytest
 
 import ggg_api
+import ggg_methods as g
 from api import codex
 from core import layered_codex as store
 import fake_chain
@@ -117,7 +118,19 @@ def test_permissions():
     ok("codex_install", "ctl", manifest=manifest(), source=SOURCE)
     assert "codex.uninstall" in denied("codex_uninstall", "bob")
     assert "codex.revert" in denied("codex_revert", "bob")
-    assert "sign in" in denied("codex_status", fake_chain.ANONYMOUS)
+
+
+def test_anyone_reads_the_codex_but_only_members_read_its_failures():
+    """The codex carries the realm's laws, which are public; what the IT admin team reads about it is the members'."""
+    build()
+    ok("codex_install", "ctl", manifest=manifest(), source=SOURCE)
+    Realm["1"].codex_install_state = {"codex": ok("codex_status", "alice")["codex"]["id"], "error": "a hook failed"}
+    member, anyone = ok("codex_status", "alice"), ok("codex_status", fake_chain.ANONYMOUS)
+    assert anyone["codex"] == member["codex"] and anyone["history"] == member["history"]
+    assert member["problem"]["error"] == "a hook failed"
+    assert {key: anyone[key] for key in codex.OPERATIONS} == codex.OPERATIONS
+    fake_chain.state["caller"] = fake_chain.ANONYMOUS
+    assert g.ggg_codex_status({"cursor": None, "limit": None, "on_behalf_of": None})["Ok"]["checksum"] == member["codex"]["id"]
 
 
 def test_upgrade_and_revert_to_previous():

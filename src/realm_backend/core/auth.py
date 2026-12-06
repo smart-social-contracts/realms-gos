@@ -136,6 +136,12 @@ def permissions(principal):
     return held
 
 
+def sees_members_view(principal):
+    """Whether ``principal`` reads what the realm shows its members beyond what it publishes (``realm.data_view``): who
+    voted how on a proposal, and the codex's failures and install jobs."""
+    return bool({"all", "realm.data_view"} & permissions(principal))
+
+
 def seats(principal):
     """The active appointments of ``principal`` that give them permissions: not those of a suspended or dissolved
     organization."""
