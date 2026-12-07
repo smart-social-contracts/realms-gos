@@ -10,21 +10,15 @@ npm install
 npx playwright install
 ```
 
-2. Deploy the realm (from project root):
+2. Run a realm (from project root), for example on this machine:
 ```bash
-realms realm deploy
+realms local start
+realms local status    # prints the realm frontend's URL
 ```
 
-3. Run E2E tests:
-
-**Option A: Use the convenience script (recommended)**
+3. Run E2E tests against its frontend:
 ```bash
-./run-e2e-tests.sh
-```
-
-**Option B: Set environment variable manually**
-```bash
-export PLAYWRIGHT_BASE_URL="http://$(dfx canister id realm_frontend).localhost:8000/"
+export PLAYWRIGHT_BASE_URL="<the realm frontend's URL>"
 npm run test:e2e
 ```
 
@@ -77,15 +71,12 @@ Since Internet Identity requires external services, we mock:
 ## Running Tests
 
 ```bash
-# Quick run with convenience script (auto-detects canister ID)
-./run-e2e-tests.sh
+# The realm frontend to test (`realms local status` prints it for a local realm)
+export PLAYWRIGHT_BASE_URL="<the realm frontend's URL>"
+npm run test:e2e
 
 # Run specific test file
-./run-e2e-tests.sh specs/workflows.spec.ts
-
-# Or set the base URL manually and use npm scripts
-export PLAYWRIGHT_BASE_URL="http://$(dfx canister id realm_frontend).localhost:8000/"
-npm run test:e2e
+npx playwright test specs/workflows.spec.ts
 
 # Run with UI mode for debugging
 npm run test:e2e:ui

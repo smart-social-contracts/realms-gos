@@ -3,7 +3,7 @@
 The on-chain end-to-end ``deploy_realm`` / ``get_deploy_status`` / ``list_deploys``
 API has been removed.  Full realm deploys go through
 ``realm_registry`` → ``enqueue_deployment`` and the dfx-based deploy worker.
-Use ``realms registry deploy`` / ``realm deploy status`` for the queue, or
+Use ``realms registry realm deploy-realm`` / ``deploy-status`` for the queue, or
 ``realms wasm install`` for WASM-only from the file registry.
 """
 

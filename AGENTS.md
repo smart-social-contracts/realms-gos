@@ -92,9 +92,6 @@ below is what the phases do, for a single step.
 | A new realm on a live GOS | `realms new spec.json --gaas-config <gaas new --output-file>` |
 | Registry / wizard UI (`gos.earth`) | [gos-as-a-service](https://github.com/smart-social-contracts/gos-as-a-service): its own `casals.json` + `casals up` |
 
-`realms deploy --folder <realm>` is the dfx path for a generated realm on a local
-replica only.
-
 ### Release candidates
 
 A `vX.Y.Z-rcN` release is a build you expect to ship as `vX.Y.Z` unchanged.
@@ -210,16 +207,8 @@ in the realm registry is done by the installer when it finishes a job.
 
 ## Local Development
 
-```bash
-# Frontend-only (fast)
-scripts/deploy_local_dev.sh -s .realms/realm_* -f
-
-# Clean frontend rebuild (CSS/style changes)
-scripts/deploy_local_dev.sh -s .realms/realm_* -f -c
-
-# Backend
-scripts/deploy_local_dev.sh -s .realms/realm_* -b
-```
+`realms local start` runs a realm, a file registry and the web UI on this machine (`realms local status`
+gives the URLs); `realms mundus up` runs several linked realms ([docs/development/mundus.md](docs/development/mundus.md)).
 
 Runtime extension bundles load dynamically — no full frontend redeploy needed, only file_registry upload + install.
 
@@ -890,8 +879,8 @@ until updated manually or re-provisioned.
   use [direct runtime install](#direct-runtime-install-no-file-registry-no-casals-installer)
   — never a homemade mundus YAML. **Registry/installer:** fetch prebuilt artifacts from
   gos-as-a-service (`scripts/fetch_gos_artifacts.py`) — **building registry from
-  source in this repo is no longer possible**. **Other infra:** `scripts/infra_dev_deploy.sh`
-  or `publish_build.py` for file_registry, marketplace, dashboard. **Extensions:**
+  source in this repo is no longer possible**. **Other infra:** `publish_build.py`
+  for file_registry, marketplace, dashboard. **Extensions:**
   `realms files publish` to publish bundles into the file registry.
 - **Visually verify every UI change before reporting back.** After deploying a frontend or extension change, open the page in the browser and confirm the result matches the requirements. Do not report completion until you have checked the deployed page yourself. If the visual check reveals issues, fix and redeploy in a loop until the result is correct.
 - **Do not commit, create a branch, or open a PR unless the user explicitly

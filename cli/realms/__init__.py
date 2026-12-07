@@ -3,20 +3,18 @@ Realms GOS - Governance Operating System SDK and CLI
 
 Usage:
     # SDK (for workstation-side Python scripts/agents)
-    from realms import realm, mundus, registry
-    
-    await realm.create(deploy=True)
-    await realm.call("join_realm", '("admin")', folder="...")
+    from realms import realm, registry
+
+    await realm.call("realm_join", {"code": "X7K-29Q"}, realm="Dominion", network="staging")
     invoices = await realm.db.get("Invoice", folder="...")
 
     # CLI
-    $ realms realm create --deploy
-    $ realms realm call join_realm '("admin")' -f .realms/realm_X
+    $ realms local start
+    $ realms realm call Dominion status --network staging
 """
 
 from . import realm as realm
-from . import mundus as mundus
 from . import registry as registry
 
 __version__ = "0.8.1"
-__all__ = ["realm", "mundus", "registry", "__version__"]
+__all__ = ["realm", "registry", "__version__"]

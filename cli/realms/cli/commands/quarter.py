@@ -1,16 +1,12 @@
 """Quarter management commands for realms."""
 
-import json
 import sys
-from pathlib import Path
 from typing import Optional
 
 import typer
 from rich.console import Console
 from rich.table import Table
 
-from .create import create_command
-from .deploy import _deploy_realm_internal
 from ..realm_api import call_op
 from ..utils import (
     console,
@@ -33,130 +29,6 @@ def _quarters(canister_id: str, network: str) -> list:
     """The quarters in ``canister_id``'s federation directory, without the realm itself."""
     reply = _call_op(canister_id, "quarter_directory", None, network, read=True)
     return [q for q in reply["quarters"] if q["id"] != canister_id]
-
-
-def quarter_create_command(
-    realm_ref: str,
-    quarter_name: str,
-    network: str,
-    identity: Optional[str],
-    mode: str,
-    output_dir: str,
-    deploy: bool,
-    manifest: Optional[str],
-    bare: bool,
-    plain_logs: bool,
-    capital: bool = False,
-) -> None:
-    """Create a new quarter backend and register it with the parent realm."""
-
-    console.print(f"[bold cyan]📦 Creating Quarter: {quarter_name}[/bold cyan]\n")
-
-    # Resolve parent realm canister ID
-    effective_network, _ = get_effective_network_and_canister(network, None, quiet=True)
-    try:
-        parent_canister_id, parent_name = resolve_realm_ref_to_canister_id(
-            realm_ref, effective_network
-        )
-    except ValueError as e:
-        console.print(f"[red]❌ {e}[/red]")
-        raise typer.Exit(1)
-
-    console.print(f"  Parent realm: [cyan]{parent_name}[/cyan] ({parent_canister_id})")
-    console.print(f"  Network: [dim]{effective_network}[/dim]\n")
-
-    # Step 1: Create the quarter realm using the standard create flow
-    console.print("[bold]Step 1/3:[/bold] Creating quarter backend...\n")
-    create_command(
-        output_dir=output_dir,
-        realm_name=quarter_name,
-        manifest=manifest,
-        random=False,
-        members=None,
-        organizations=None,
-        transactions=None,
-        disputes=None,
-        seed=None,
-        network=network,
-        deploy=deploy,
-        identity=identity,
-        mode=mode,
-        bare=bare,
-        plain_logs=plain_logs,
-    )
-
-    if not deploy:
-        console.print("\n[yellow]⚠️  Quarter created but not deployed (--deploy not set).[/yellow]")
-        console.print("[dim]Deploy the quarter first, then register it with the parent realm manually.[/dim]")
-        return
-
-    # Step 2: Find the deployed quarter's canister ID
-    # The most recently created realm directory contains the deployment info
-    console.print("\n[bold]Step 2/3:[/bold] Detecting quarter canister ID...\n")
-    quarter_canister_id = None
-    output_path = Path(output_dir)
-    if output_path.exists():
-        realm_dirs = sorted(output_path.glob("realm_*"), key=lambda p: p.stat().st_mtime)
-        if realm_dirs:
-            latest = realm_dirs[-1]
-            deployment_json = latest / "deployment.json"
-            canister_ids_json = latest / ".dfx" / effective_network / "canister_ids.json"
-
-            # Try deployment.json first
-            if deployment_json.exists():
-                try:
-                    with open(deployment_json) as f:
-                        dep = json.load(f)
-                    quarter_canister_id = dep.get("realm_backend", {}).get("canister_id")
-                except Exception:
-                    pass
-
-            # Fallback to canister_ids.json
-            if not quarter_canister_id and canister_ids_json.exists():
-                try:
-                    with open(canister_ids_json) as f:
-                        cids = json.load(f)
-                    for name, info in cids.items():
-                        if "backend" in name:
-                            quarter_canister_id = info.get(effective_network)
-                            break
-                except Exception:
-                    pass
-
-    if not quarter_canister_id:
-        console.print("[yellow]⚠️  Could not auto-detect quarter canister ID.[/yellow]")
-        console.print("[dim]Register manually: realms realm quarter register <realm> --canister-id <id> --quarter-name <name>[/dim]")
-        return
-
-    console.print(f"  Quarter canister ID: [green]{quarter_canister_id}[/green]\n")
-
-    # Step 3: Configure quarter and register with parent
-    console.print("[bold]Step 3/3:[/bold] Registering quarter with parent realm...\n")
-    try:
-        # Configure the quarter's own realm entity
-        _call_op(quarter_canister_id, "quarter_join_federation", {"capital": parent_canister_id}, effective_network)
-        console.print(f"  ✅ Quarter configured (parent: {parent_canister_id})")
-
-        if capital:
-            console.print(
-                "  [yellow]⚠️  --capital is not supported by this realm version: "
-                "the capital is the realm its quarters register with.[/yellow]"
-            )
-
-        # Register quarter on parent realm
-        _call_op(
-            parent_canister_id,
-            "quarter_register",
-            {"quarter": quarter_canister_id, "name": quarter_name},
-            effective_network,
-        )
-        console.print(f"  ✅ Quarter registered on parent realm")
-    except RuntimeError as e:
-        console.print(f"[red]❌ Registration failed: {e}[/red]")
-        console.print("[dim]You can retry with: realms realm quarter register ...[/dim]")
-        raise typer.Exit(1)
-
-    console.print(f"\n[green]✅ Quarter '{quarter_name}' created and registered successfully![/green]")
 
 
 def quarter_register_command(
@@ -226,7 +98,7 @@ def quarter_list_command(
 
     if not quarters:
         console.print("[dim]No quarters registered. This realm runs as a single backend.[/dim]")
-        console.print(f"\n[dim]💡 Create a quarter: realms realm quarter create {realm_ref} --quarter-name <name> --deploy[/dim]")
+        console.print("\n[dim]💡 The realm adds a quarter with its quarter_add operation, through a realm-wide proposal[/dim]")
         return
 
     table = Table(show_header=True, header_style="bold cyan")
