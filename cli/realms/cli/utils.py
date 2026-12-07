@@ -59,23 +59,6 @@ def sanitize_name(name: str) -> str:
     return name
 
 
-def generate_output_dir_name(prefix: str, name: Optional[str] = None) -> str:
-    """Generate output directory name with timestamp.
-    
-    Args:
-        prefix: Prefix (e.g., 'realm', 'registry', 'mundus')
-        name: Optional name to include
-        
-    Returns:
-        Directory name in format: prefix_Name_YYYYMMDD_HHMMSS or prefix_YYYYMMDD_HHMMSS
-    """
-    timestamp = generate_timestamp()
-    if name:
-        sanitized_name = sanitize_name(name)
-        return f"{prefix}_{sanitized_name}_{timestamp}"
-    return f"{prefix}_{timestamp}"
-
-
 # Global log directory for the current session
 _session_log_dir: Optional[Path] = None
 
@@ -289,58 +272,6 @@ def truncate_command_for_logging(command: List[str], max_arg_length: int = 100) 
         else:
             formatted_parts.append(arg)
     return ' '.join(formatted_parts)
-
-
-def get_scripts_path() -> Path:
-    """
-    Get scripts path - auto-detect repo mode vs pip-installed mode.
-    
-    Priority:
-    1. ./scripts (repo mode - local development)
-    2. ../scripts (repo mode - running from cli subfolder)
-    3. Package bundled scripts (pip-installed mode)
-    4. /srv/realms/scripts (server deployment)
-    
-    Returns:
-        Path to scripts directory
-    """
-    # 1. Check for local repo scripts
-    local_scripts = Path.cwd() / "scripts"
-    if local_scripts.exists() and (local_scripts / "deploy_canisters.sh").exists():
-        return local_scripts
-    
-    # 2. Check parent directory (running from cli subfolder)
-    parent_scripts = Path.cwd().parent / "scripts"
-    if parent_scripts.exists() and (parent_scripts / "deploy_canisters.sh").exists():
-        return parent_scripts
-    
-    # 3. Check for bundled scripts in pip package
-    package_scripts = Path(__file__).parent.parent / "scripts"  # cli -> realms -> scripts
-    if package_scripts.exists() and (package_scripts / "deploy_canisters.sh").exists():
-        return package_scripts
-    
-    # 4. Server deployment path
-    server_scripts = Path("/srv/realms/scripts")
-    if server_scripts.exists() and (server_scripts / "deploy_canisters.sh").exists():
-        return server_scripts
-    
-    raise FileNotFoundError("Could not find scripts directory")
-
-
-def is_repo_mode() -> bool:
-    """Check if running in repo mode (full realms repository checkout).
-    
-    Repo mode is detected by checking for multiple repo-specific files,
-    not just a scripts directory (which could exist in deployments too).
-    This ensures standalone pip-installed CLI doesn't incorrectly enter repo mode.
-    """
-    cwd = Path.cwd()
-    # Must have ALL of these to be considered repo mode
-    repo_markers = [
-        cwd / "scripts" / "realm_generator.py",
-        cwd / "dfx.template.json",  # Only exists in repo root, not in deployments
-    ]
-    return all(marker.exists() for marker in repo_markers)
 
 
 def find_python_310() -> Optional[str]:
@@ -620,67 +551,6 @@ def run_command(
         raise
 
 
-def run_command_with_progress(
-    command: List[str],
-    cwd: Optional[str] = None,
-    env: Optional[Dict[str, str]] = None,
-    progress: Optional[DeploymentProgress] = None,
-    logger: Optional[logging.Logger] = None,
-    use_project_venv: bool = False,
-) -> subprocess.CompletedProcess:
-    """Run command and stream output to progress display.
-    
-    Args:
-        command: Command to run as list of strings
-        cwd: Working directory
-        env: Environment variables
-        progress: DeploymentProgress instance for live updates
-        logger: Logger for file logging
-        use_project_venv: Whether to use project virtual environment
-    
-    Returns:
-        CompletedProcess with return code and captured output
-    """
-    # Use project venv environment if requested (quiet mode when using progress display)
-    if use_project_venv and cwd:
-        project_dir = Path(cwd)
-        quiet_mode = progress is not None
-        if not env:
-            env = get_project_python_env(project_dir, quiet=quiet_mode, progress=progress)
-        else:
-            project_env = get_project_python_env(project_dir, quiet=quiet_mode, progress=progress)
-            project_env.update(env)
-            env = project_env
-    
-    process = subprocess.Popen(
-        command,
-        cwd=cwd,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
-        universal_newlines=True,
-    )
-    
-    stdout_lines = []
-    for line in process.stdout:
-        line = line.rstrip()
-        if line:
-            stdout_lines.append(line)
-            if logger:
-                logger.info(line)
-            if progress:
-                progress.add_log_line(line)
-    
-    returncode = process.wait()
-    return subprocess.CompletedProcess(
-        command, returncode, 
-        stdout='\n'.join(stdout_lines), 
-        stderr=''
-    )
-
-
 def check_dependencies() -> bool:
     """Check if required dependencies are available."""
     required_tools = ["dfx", "npm", "python3"]
@@ -733,10 +603,8 @@ def get_project_root() -> Path:
     """Get the project root directory."""
     current_path = Path.cwd()
 
-    # Look for dfx.template.json or pyproject.toml to identify project root
+    # The repo root holds pyproject.toml and cli/
     while current_path != current_path.parent:
-        if (current_path / "dfx.template.json").exists():
-            return current_path
         if (current_path / "pyproject.toml").exists() and (current_path / "cli").exists():
             return current_path
         current_path = current_path.parent
@@ -1177,42 +1045,6 @@ def list_realm_folders(base_dir: Optional[str] = None) -> List[Dict[str, Any]]:
     return realms
 
 
-def resolve_realm_by_id(realm_id: str, base_dir: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """Resolve a realm by ID (name or index number).
-    
-    Args:
-        realm_id: Either a realm folder name or a 1-based index number
-        base_dir: Base directory to search for realms
-        
-    Returns:
-        Realm info dict if found, None otherwise
-    """
-    realms = list_realm_folders(base_dir)
-    
-    if not realms:
-        return None
-    
-    # Try as index first (1-based)
-    try:
-        index = int(realm_id) - 1
-        if 0 <= index < len(realms):
-            return realms[index]
-    except ValueError:
-        pass
-    
-    # Try as name
-    for realm in realms:
-        if realm["name"] == realm_id:
-            return realm
-    
-    # Try partial match
-    for realm in realms:
-        if realm_id in realm["name"]:
-            return realm
-    
-    return None
-
-
 def resolve_realm_details(
     realm_name: str,
     registry_network: Optional[str] = None,
@@ -1322,204 +1154,12 @@ def get_effective_network_and_canister(
     return effective_network, effective_canister
 
 
-def get_canister_urls(
-    working_dir: Path,
-    network: str = "local"
-) -> Dict[str, Dict[str, str]]:
-    """Extract canister IDs and URLs from a deployment directory.
-    
-    Args:
-        working_dir: Directory containing dfx.json and .dfx directory
-        network: Network name (local, staging, ic, etc.)
-        
-    Returns:
-        Dictionary mapping canister names to their IDs and URLs
-    """
-    import subprocess
-    
-    canisters = {}
-    working_dir = Path(working_dir).absolute()
-    
-    # Read dfx.json to get list of canisters
-    dfx_json_path = working_dir / "dfx.json"
-    if not dfx_json_path.exists():
-        return canisters
-    
-    try:
-        with open(dfx_json_path, 'r') as f:
-            dfx_config = json.load(f)
-        
-        canister_names = dfx_config.get("canisters", {}).keys()
-        
-        # Determine port for local network (default 4943)
-        port = 4943
-        if network == "local":
-            try:
-                result = subprocess.run(
-                    ["dfx", "info", "webserver-port"],
-                    capture_output=True, text=True, timeout=5, cwd=working_dir
-                )
-                if result.returncode == 0 and result.stdout.strip():
-                    port = int(result.stdout.strip())
-            except:
-                pass  # Use default 4943
-        
-        # Get canister IDs and construct URLs
-        for canister_name in canister_names:
-            try:
-                id_result = subprocess.run(
-                    ["dfx", "canister", "id", canister_name],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                    cwd=working_dir
-                )
-                
-                if id_result.returncode == 0:
-                    canister_id = id_result.stdout.strip()
-                    
-                    # Determine URL based on network - prefer CANISTER_ID.localhost format
-                    canister_info = {"id": canister_id}
-                    
-                    if network == "local":
-                        # Use CANISTER_ID.localhost:PORT format for all canisters
-                        canister_info["url"] = f"http://{canister_id}.localhost:{port}/"
-                    elif network in ["staging", "ic", "mainnet"]:
-                        if "frontend" in canister_name:
-                            canister_info["url"] = f"https://{canister_id}.icp0.io/"
-                        else:
-                            # For backends on IC, use Candid UI
-                            canister_info["url"] = f"https://{IC_CANDID_UI}.icp0.io/?id={canister_id}"
-                    
-                    canisters[canister_name] = canister_info
-                    
-            except Exception:
-                # Skip canisters we can't get IDs for
-                pass
-    
-    except Exception:
-        pass
-    
-    return canisters
-
-
-def display_canister_urls_json(
-    working_dir: Path,
-    network: str = "local",
-    title: str = "Deployed Canisters"
-) -> None:
-    """Display canister deployment summary with appropriate URLs.
-    
-    Shows the path to canister_ids.json and for each canister:
-    - Backend canisters: ID + Candid viewer URL
-    - Frontend canisters: ID + direct canister URL
-    
-    Args:
-        working_dir: Directory containing the deployed canisters
-        network: Network name
-        title: Title to display above the summary
-    """
-    canisters = get_canister_urls(working_dir, network)
-    
-    if not canisters:
-        return
-    
-    console.print(f"\n[bold cyan]📋 {title}[/bold cyan]")
-    
-    # Show path to canister_ids.json
-    canister_ids_path = Path(working_dir).absolute() / "canister_ids.json"
-    if canister_ids_path.exists():
-        console.print(f"[dim]   Canister IDs: {canister_ids_path}[/dim]")
-    
-    # Determine Candid UI canister ID for local networks
-    candid_ui_id = None
-    if network == "local":
-        try:
-            result = subprocess.run(
-                ["dfx", "canister", "id", "__Candid_UI"],
-                capture_output=True, text=True, timeout=5, cwd=working_dir
-            )
-            if result.returncode == 0:
-                candid_ui_id = result.stdout.strip()
-        except Exception:
-            pass
-    
-    # Determine port for local network
-    port = 8000
-    if network == "local":
-        try:
-            result = subprocess.run(
-                ["dfx", "info", "webserver-port"],
-                capture_output=True, text=True, timeout=5, cwd=working_dir
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                port = int(result.stdout.strip())
-        except Exception:
-            pass
-    
-    console.print("")
-    for name, info in canisters.items():
-        canister_id = info.get("id", "")
-        is_frontend = "frontend" in name
-        
-        # Build the appropriate URL
-        if is_frontend:
-            if network == "local":
-                url = f"http://{canister_id}.localhost:{port}/"
-            elif network in ["staging", "ic", "mainnet"]:
-                url = f"https://{canister_id}.icp0.io/"
-            else:
-                url = info.get("url", "")
-        else:
-            # Backend canister: use Candid viewer URL
-            if network == "local" and candid_ui_id:
-                url = f"http://127.0.0.1:{port}/?canisterId={candid_ui_id}&id={canister_id}"
-            elif network in ["staging", "ic", "mainnet"]:
-                url = f"https://{IC_CANDID_UI}.icp0.io/?id={canister_id}"
-            else:
-                url = info.get("url", "")
-        
-        console.print(f"   [bold]{name}[/bold]")
-        console.print(f"      [dim]ID:[/dim]  {canister_id}")
-        if url:
-            console.print(f"      [dim]URL:[/dim] {url}")
-    
-    console.print("")
-
-
 def get_registry_canister_id(network: str = "local") -> str:
-    """Get the registry canister ID for a given network.
-    
-    Reads from dfx.json remote.id section for non-local networks.
-    For local network, returns the canister name (dfx will resolve it).
-    
-    Args:
-        network: Network name (local, staging, ic)
-        
-    Returns:
-        Canister ID or name for the registry backend
+    """The registry to call when no canister id was given: the canister name ``realm_registry_backend``.
+
+    dfx resolves that name only where a project declares and deployed it; on a live network, pass the
+    registry's canister id instead.
     """
-    if network == "local":
-        return "realm_registry_backend"
-    
-    # Try to read from dfx.json
-    project_root = get_project_root()
-    dfx_json_path = project_root / "dfx.json"
-    
-    if dfx_json_path.exists():
-        try:
-            with open(dfx_json_path, "r") as f:
-                dfx_config = json.load(f)
-            
-            registry_config = dfx_config.get("canisters", {}).get("realm_registry_backend", {})
-            remote_ids = registry_config.get("remote", {}).get("id", {})
-            
-            if network in remote_ids:
-                return remote_ids[network]
-        except (json.JSONDecodeError, IOError):
-            pass
-    
-    # Fallback to canister name (may fail if not deployed locally)
     return "realm_registry_backend"
 
 
