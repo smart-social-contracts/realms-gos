@@ -137,8 +137,8 @@ casals -e production --identity <id> upgrade casals.json --content <namespace>  
 
 #### Realms of the releases up to v0.8.0-rc3
 
-Every release of realms-gos up to `v0.8.0-rc3` runs the realm backend that this one replaced on 25 October 2026 (it is
-kept in `legacy/realm_backend`): the same entity names over the same stable memory, with other fields, other types and
+Every release of realms-gos up to `v0.8.0-rc3` runs the realm backend that this one replaced on 25 October 2026 (its code
+is `src/realm_backend` at the tag `v0.8.0-rc3`): the same entity names over the same stable memory, with other fields, other types and
 other versions, behind another API. This backend cannot read their rows, and nothing converts them: **the realms of
 those releases are end of life.** `v0.8.0-rc3` is the last build of that backend, and it gets no fixes.
 

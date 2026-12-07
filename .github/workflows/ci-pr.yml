@@ -5,9 +5,6 @@
 # install-mundus, verify-mundus) run sequentially in the same job
 # because the local replica is ephemeral — canister ids minted in one
 # job don't exist in the next.
-#
-# For staging / ic the same four stages run as separate reusable
-# workflows (see ci-main.yml) since the canisters are long-lived.
 
 name: CI (PR)
 
