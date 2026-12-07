@@ -1006,7 +1006,6 @@ await target.locator("text=Advanced").first.click()
 
 ## Further Reading
 
-- [`.AGENTS/realms-deployment-paths.svg`](.AGENTS/realms-deployment-paths.svg) — Deployment decision tree (Casals, mundus, extensions, release)
 - `AGENTS.md` — Agent/operator guide (deploy paths, fast iteration)
 - [Cursor Cloud specific instructions](#cursor-cloud-specific-instructions) — named env (Environment2) vs Task `environment: cloud`, plaintext PEM, `icp` replica flags, Playwright Chrome path
 - [`docs/README.md`](docs/README.md) — The documentation: architecture, GGG, extensions, codices, testing

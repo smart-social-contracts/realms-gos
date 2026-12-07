@@ -69,20 +69,4 @@ describe("marketplace about copy", () => {
     assert.equal(loadLocale("en.json").landing.cta_what, "What is it?");
     assert.equal(loadLocale("en.json").landing.cta_browse, "Browse marketplace");
   });
-
-  it("English about copy matches the website landing strings", () => {
-    const about = loadLocale("en.json").about;
-    const website = JSON.parse(
-      readFileSync(join(here, "../../../../website/src/locales/en.json"), "utf-8"),
-    );
-    assert.equal(about.hero.title, website.hero.title);
-    assert.equal(about.mission.description, website.mission.description);
-    assert.equal(about.principles.transparency.description, website.principles.transparency.description);
-    assert.equal(about.features.aiGovernors.description, website.features.aiGovernors.description);
-    assert.deepEqual(about.forPeople.identity.features, website.forPeople.identity.features);
-    assert.deepEqual(
-      about.forInstitutions.governments.benefits,
-      website.forInstitutions.governments.benefits,
-    );
-  });
 });
