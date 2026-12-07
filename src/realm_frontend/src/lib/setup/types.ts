@@ -136,20 +136,3 @@ export interface SetupLaunchResult {
 	launch?: SetupLaunchState;
 	error?: string;
 }
-
-export interface SetupBackendActor {
-	get_setup_state: () => Promise<string>;
-	get_available_codices_cached?: () => Promise<string>;
-	list_available_codices: () => Promise<string>;
-	setup_fleet: (json: string) => Promise<string>;
-	setup_install_codex: (json: string) => Promise<string>;
-	setup_configure_token: (json: string) => Promise<string>;
-	setup_set_branding: (json: string) => Promise<string>;
-	complete_setup: () => Promise<string>;
-	setup_save_draft: (json: string) => Promise<string>;
-	setup_apply_draft_token: () => Promise<string>;
-	get_setup_draft_asset: (kind: string) => Promise<string>;
-	get_setup_launch_status: () => Promise<string>;
-	setup_launch: () => Promise<string>;
-	get_runtime_flags?: () => Promise<string>;
-}

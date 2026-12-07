@@ -47,7 +47,7 @@ realms/
 ├── src/realm_frontend/               # Main SvelteKit frontend
 ├── src/realm_backend/                # Python canister backend
 ├── .github/workflows/
-│   ├── ci-pr.yml / ci-main.yml       # Lint, unit, `casals up` e2e on a local replica (realms-e2e.yml)
+│   ├── ci-pr.yml                     # Lint, unit, `casals up` e2e on a local replica (realms-e2e.yml)
 │   └── release.yml                   # Version bump, GitHub release, PyPI; optional publish to the production file_registry
 ├── (casals is NOT a submodule — clone smart-social-contracts/casals separately for its CLI; platform provisioner of gos-as-a-service)
 ├── casals.json, casals.local.json    # The product orchestra (marketplace, file registry, token, NFT, demo realm) for production, for local — `casals up`

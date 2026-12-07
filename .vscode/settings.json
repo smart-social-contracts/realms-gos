@@ -14,7 +14,6 @@
     "python.formatting.provider": "black",
     "python.analysis.autoSearchPaths": true,
     "python.analysis.diagnosticMode": "workspace",
-    "python.analysis.stubPath": "./typings",
     "python.analysis.packageIndexDepths": [
         {
             "name": "basilisk",

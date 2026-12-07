@@ -73,9 +73,8 @@ def _query_canister_cycles(canister_id: str, network: str, cwd: str = ".") -> Op
 def _inject_version_placeholders(folder_path: Path, logger) -> None:
     """Replace version/commit/dependency placeholders in source files before build.
 
-    This mirrors the sed replacements done in ci-main.yml so that local
-    deployments via ``realms deploy`` also get correct version info baked
-    into the canister WASM.
+    Local deployments via ``realms deploy`` thus get correct version info
+    baked into the canister WASM.
     """
     # --- Gather values -------------------------------------------------------
     # Git commit hash & datetime (from the realms project root)

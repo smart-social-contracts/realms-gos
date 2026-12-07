@@ -84,7 +84,7 @@ def main():
 """
 
 
-# The realms the releases built, v0.1.1 to v0.8.0-rc3, run the realm backend this one replaced (legacy/realm_backend),
+# The realms the releases built, v0.1.1 to v0.8.0-rc3, run the realm backend this one replaced (tag v0.8.0-rc3),
 # over the same stable memory but with other fields, types and versions, so nothing here can read their rows or convert
 # them: they are end of life (docs/deployment/README.md, "Realms of the releases up to v0.8.0-rc3"). Every build of this
 # backend writes its Realm row at install, with an ``id`` field (its alias, "1"). The releases tell themselves apart by
