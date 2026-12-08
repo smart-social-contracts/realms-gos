@@ -63,7 +63,6 @@ All documentation is in [`docs/`](docs/README.md):
 | [`extensions/`](https://github.com/smart-social-contracts/realms-extensions), [`codices/`](https://github.com/smart-social-contracts/realms-codices) | First-party extensions and codices (submodules) |
 | [`ggg/`](https://github.com/smart-social-contracts/ggg) | The GGG standard (submodule) |
 | [`tests/ggg`](tests/ggg) | The backend's tests |
-| [`website/`](website) | The [realmsgos.org](https://realmsgos.org) site |
 
 Realms that people create are deployed by
 [gos-as-a-service](https://github.com/smart-social-contracts/gos-as-a-service); the product
