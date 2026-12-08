@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { PRIVACY_URL, REPORT_URL, TERMS_URL, legalLinks, readCollapsed, showsDemoNotice, writeCollapsed } from './demo-notice.ts';
+import {
+	PRIVACY_URL,
+	REPORT_URL,
+	TERMS_URL,
+	hideForSession,
+	legalLinks,
+	readCollapsed,
+	readHiddenForSession,
+	showsDemoNotice,
+	writeCollapsed,
+} from './demo-notice.ts';
 
 function memoryStorage(): Storage {
 	const items = new Map<string, string>();
@@ -73,6 +83,37 @@ describe('demo notice collapse', () => {
 		};
 		assert.equal(readCollapsed(blocked), false);
 		assert.doesNotThrow(() => writeCollapsed(blocked, true));
+	});
+});
+
+describe('demo notice hidden for the visit', () => {
+	it('shows until hidden, stays hidden in that session, and is back in a new one', () => {
+		const session = memoryStorage();
+		assert.equal(readHiddenForSession(() => session), false);
+		hideForSession(() => session);
+		assert.equal(readHiddenForSession(() => session), true);
+		assert.equal(readHiddenForSession(() => memoryStorage()), false, 'a new tab or visit shows it again');
+	});
+
+	it('does not share its key with the collapse, so a collapse never hides it', () => {
+		const storage = memoryStorage();
+		writeCollapsed(() => storage, true);
+		assert.equal(readHiddenForSession(() => storage), false);
+	});
+
+	it('stays shown when storage is blocked', () => {
+		const blocked = () => {
+			throw new Error('SecurityError');
+		};
+		assert.equal(readHiddenForSession(blocked), false);
+		assert.doesNotThrow(() => hideForSession(blocked));
+	});
+
+	it('is kept in sessionStorage only, never in localStorage', () => {
+		const component = readFileSync(new URL('./components/DemoNotice.svelte', import.meta.url), 'utf8');
+		assert.match(component, /readHiddenForSession\(\(\) => sessionStorage\)/);
+		assert.match(component, /hideForSession\(\(\) => sessionStorage\)/);
+		assert.doesNotMatch(component, /HiddenForSession\(\(\) => localStorage\)|hideForSession\(\(\) => localStorage\)/);
 	});
 });
 

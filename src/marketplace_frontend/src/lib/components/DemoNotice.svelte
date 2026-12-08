@@ -1,11 +1,21 @@
 <script lang="ts">
-  // The demo notice the CLFO requires on every page. It collapses to one line and never goes away: this is not
-  // the test-mode banner, and it has no close button on purpose.
+  // The demo notice the CLFO requires on every page. It collapses to one line, and that is remembered. It can also
+  // be hidden, but only until the tab is closed: it is back on the next visit, so it never disappears for good.
   import { onMount } from 'svelte';
   import { _ } from 'svelte-i18n';
-  import { PRIVACY_URL, REPORT_URL, TERMS_URL, readCollapsed, writeCollapsed } from '$lib/demo-notice';
+  import {
+    PRIVACY_URL,
+    REPORT_URL,
+    TERMS_URL,
+    hideForSession,
+    readCollapsed,
+    readHiddenForSession,
+    writeCollapsed,
+  } from '$lib/demo-notice';
 
   let collapsed = false;
+  // The layout mounts the notice in the browser only, so this is read before the first paint: no flash on reload.
+  let hidden = readHiddenForSession(() => sessionStorage);
 
   onMount(() => {
     collapsed = readCollapsed(() => localStorage);
@@ -15,26 +25,44 @@
     collapsed = !collapsed;
     writeCollapsed(() => localStorage, collapsed);
   }
+
+  function hide() {
+    hidden = true;
+    hideForSession(() => sessionStorage);
+  }
 </script>
 
-<aside class="demo-notice" class:collapsed aria-labelledby="demo-notice-title">
-  <div class="inner">
-    <p class="text">
-      <strong id="demo-notice-title">{$_('demo_notice.title')}</strong>
-      {#if !collapsed}<span class="body">{$_('demo_notice.body')}</span>{/if}
-    </p>
-    <p class="links">
-      <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{$_('demo_notice.privacy')}</a>
-      <span aria-hidden="true">·</span>
-      <a href={TERMS_URL} target="_blank" rel="noreferrer">{$_('demo_notice.terms')}</a>
-      <span aria-hidden="true">·</span>
-      <a href={REPORT_URL}>{$_('demo_notice.report')}</a>
-    </p>
-    <button type="button" class="toggle" aria-expanded={!collapsed} on:click={toggle}>
-      {collapsed ? $_('demo_notice.expand') : $_('demo_notice.collapse')}
-    </button>
-  </div>
-</aside>
+{#if !hidden}
+  <aside class="demo-notice" class:collapsed aria-labelledby="demo-notice-title">
+    <div class="inner">
+      <p class="text">
+        <strong id="demo-notice-title">{$_('demo_notice.title')}</strong>
+        {#if !collapsed}<span class="body">{$_('demo_notice.body')}</span>{/if}
+      </p>
+      <p class="links">
+        <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{$_('demo_notice.privacy')}</a>
+        <span aria-hidden="true">·</span>
+        <a href={TERMS_URL} target="_blank" rel="noreferrer">{$_('demo_notice.terms')}</a>
+        <span aria-hidden="true">·</span>
+        <a href={REPORT_URL}>{$_('demo_notice.report')}</a>
+      </p>
+      <button type="button" class="toggle" aria-expanded={!collapsed} on:click={toggle}>
+        {collapsed ? $_('demo_notice.expand') : $_('demo_notice.collapse')}
+      </button>
+      <button
+        type="button"
+        class="hide"
+        aria-label={$_('demo_notice.close')}
+        title={$_('demo_notice.close')}
+        on:click={hide}
+      >
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+  </aside>
+{/if}
 
 <style>
   /* Sticky at the end of the page: always on screen, and it never covers the footer. */
@@ -85,6 +113,23 @@
     white-space: nowrap;
   }
   .toggle:hover {
+    background: #ffffff1a;
+  }
+  .hide {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.3rem;
+    border: 1px solid #ffffff80;
+    border-radius: 999px;
+    background: none;
+    color: #ffffff;
+  }
+  .hide svg,
+  .hide path {
+    pointer-events: none;
+  }
+  .hide:hover {
     background: #ffffff1a;
   }
   @media (max-width: 760px) {

@@ -1,7 +1,7 @@
 /**
  * The demo notice (CLFO requirement 1): on every page outside production, with Privacy, Terms and Report links;
  * the footer links the legal pages everywhere, production's own on production.
- * It may collapse; it must never disappear for good. The spec runs on localhost, which is not production, except
+ * It may collapse, and be hidden until the tab is closed; it must never disappear for good. The spec runs on localhost, which is not production, except
  * the one test that serves the build under production's host name.
  */
 
@@ -36,8 +36,8 @@ test.describe('demo notice', () => {
   test('collapses, and comes back collapsed after a reload and on the next page', async ({ page }) => {
     await page.goto('/extensions');
     const n = notice(page);
-    // Its only control is the collapse toggle: there is nothing that closes it.
-    await expect(n.getByRole('button')).toHaveCount(1);
+    // The collapse toggle and the button that hides it for the visit.
+    await expect(n.getByRole('button')).toHaveCount(2);
 
     await n.getByRole('button', { name: 'Hide details' }).click();
     await expect(n.getByText(BODY)).toHaveCount(0);
@@ -56,6 +56,24 @@ test.describe('demo notice', () => {
     await expect(notice(page).getByText(BODY)).toBeVisible();
   });
 
+  test('hides for the visit: gone after a reload and on the next page, back in a new tab', async ({ page, context }) => {
+    await page.goto('/extensions');
+    await notice(page).getByRole('button', { name: 'Hide this notice until you close the tab' }).click();
+    await expect(page.locator('.demo-notice')).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.locator('.footer-card').getByRole('link', { name: 'Privacy' })).toBeVisible();
+    await expect(page.locator('.demo-notice')).toHaveCount(0);
+    await page.goto('/codices');
+    await expect(page.locator('.footer-card').getByRole('link', { name: 'Privacy' })).toBeVisible();
+    await expect(page.locator('.demo-notice')).toHaveCount(0);
+
+    const tab = await context.newPage();
+    await tab.goto('/extensions');
+    await expect(notice(tab)).toBeVisible();
+    await expect(notice(tab).getByText(BODY)).toBeVisible();
+  });
+
   test('no stored value hides it', async ({ page }) => {
     await page.goto('/extensions');
     // Whatever a visitor's storage holds — junk in the collapse key, or the keys with which the realm's and the
@@ -64,6 +82,8 @@ test.describe('demo notice', () => {
       localStorage.setItem('marketplaceDemoNoticeCollapsed', 'dismissed');
       localStorage.setItem('demo_banner_dismissed', 'true');
       localStorage.setItem('gos_test_mode_banner_dismissed', 'true');
+      // Hiding is kept in sessionStorage only: the same key in localStorage must not hide it for good.
+      localStorage.setItem('marketplaceDemoNoticeHidden', '1');
     });
     await page.reload();
     await expect(notice(page)).toBeVisible();

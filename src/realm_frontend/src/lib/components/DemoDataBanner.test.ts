@@ -19,6 +19,7 @@ import DemoDataBanner from './DemoDataBanner.svelte';
 beforeEach(() => {
 	bootI18n();
 	localStorage.clear();
+	sessionStorage.clear();
 	demoNotice.set(true);
 	portal.embedded = false;
 });
@@ -51,9 +52,8 @@ describe('the demo banner of a realm with simulated data', () => {
 		expect(banner()).toBeNull();
 	});
 
-	it('folds to one line that keeps the notice and the links, and never goes away', async () => {
+	it('folds to one line that keeps the notice and the links', async () => {
 		render(DemoDataBanner);
-		expect(screen.queryByRole('button', { name: /dismiss|close/i })).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: 'Hide details' }));
 		expect(banner()?.textContent).toContain('Demo with simulated data.');
 		expect(banner()?.textContent).not.toContain('play money');
@@ -68,5 +68,25 @@ describe('the demo banner of a realm with simulated data', () => {
 		render(DemoDataBanner);
 		expect(banner()?.textContent).toContain('Demo with simulated data.');
 		expect(screen.getByRole('button', { name: 'Show details' })).toBeTruthy();
+	});
+
+	it('can be hidden completely, and stays hidden on the next page of the same visit', async () => {
+		render(DemoDataBanner);
+		await fireEvent.click(screen.getByRole('button', { name: 'Hide this notice until you close the tab' }));
+		expect(banner()).toBeNull();
+		expect(sessionStorage.getItem('demo_data_banner_hidden')).toBe('1');
+		cleanup();
+		render(DemoDataBanner);
+		expect(banner()).toBeNull();
+	});
+
+	it('is back on the next visit: hiding is never kept for good', async () => {
+		render(DemoDataBanner);
+		await fireEvent.click(screen.getByRole('button', { name: 'Hide this notice until you close the tab' }));
+		expect(localStorage.getItem('demo_data_banner_hidden')).toBeNull();
+		cleanup();
+		sessionStorage.clear(); // a new tab or a new visit
+		render(DemoDataBanner);
+		expect(banner()?.textContent).toContain('Demo with simulated data.');
 	});
 });
