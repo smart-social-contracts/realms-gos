@@ -1,96 +1,157 @@
-# publish-extension-packages.yml — stage @realmsgos/extension-* for npm @next (experimental).
+# publish-extension-packages.yml — the only way @realmsgos/extension-bridge, extension-ui and
+# create-extension reach npm. Nothing is published from a laptop.
 #
-# The workflow only stages each version (npm stage publish). It goes public once a maintainer
-# approves it with 2FA: npmjs.com → Staged Packages, or `npm stage approve <stage-id>`.
+# Every version is staged (npm stage publish) with provenance, and goes public only once a
+# maintainer approves it with 2FA: npmjs.com → Staged Packages, or `npm stage approve <stage-id>`.
 #
-# Auth (pick one; Trusted Publishing preferred):
-# 1. npm Trusted Publishing (OIDC, keyless — no stored token):
-#    - On npmjs.com, for each package (@realmsgos/extension-bridge, @realmsgos/extension-ui),
-#      add Trusted Publisher: GitHub Actions, repo smart-social-contracts/realms-gos,
-#      workflow filename publish-extension-packages.yml. Staging is always allowed;
-#      "Allow npm publish" can stay off.
-#    - This workflow requests id-token: write; npm (11.15.0 or later) uses OIDC automatically.
-# 2. Fallback — repository secret NPM_TOKEN:
-#    - Long-lived automation token written via npm config set (never echoed).
-#    - Used when Trusted Publishing is not configured; OIDC is still attempted first.
+# - Stable (@latest): merge a version PR that bumps packages/<package>/package.json, then tag the
+#   merge commit <package>-vX.Y.Z and push the tag:
+#     git tag extension-bridge-v0.3.0 <merge commit> && git push origin extension-bridge-v0.3.0
+#   scripts/check_package_tag.py refuses a tag that is not that version at a commit on main.
+#   These tags do not start with v, so they never start release.yml.
+# - Experimental (@next): every push to main that touches a package, or a run by hand on main,
+#   stages <version>-next.<run number> of all three.
+#
+# Auth: npm Trusted Publishing (OIDC) only. There is no npm token in the repository, and this
+# workflow reads none. Each package needs, once, on npmjs.com → the package → Settings → Trusted
+# Publisher → GitHub Actions: smart-social-contracts / realms-gos / publish-extension-packages.yml,
+# environment npm, with only staged publishing allowed ("Allow npm publish" off), so that no run can
+# make a version public by itself. The repository's environment npm admits only main and the
+# <package>-v* tags, so a run on any other branch or tag gets no npm token.
+#
+# packages/README.md has the full how-to.
 
-name: Publish extension packages (@next)
+name: Publish extension packages
 
 on:
   push:
     branches: [main]
+    # GitHub ignores paths for a tag push: a package tag always runs.
     paths:
       - 'packages/extension-bridge/**'
       - 'packages/extension-ui/**'
+      - 'packages/create-extension/**'
+    tags:
+      - 'extension-bridge-v*'
+      - 'extension-ui-v*'
+      - 'create-extension-v*'
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
 
+# One group per branch or tag: two package tags pushed together both run, where one shared
+# group would cancel the first one waiting.
 concurrency:
-  group: publish-extension-packages
+  group: publish-extension-packages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  publish:
+  # What to stage: for a tag, the one package it names as @latest, once the tag is checked;
+  # otherwise all three as @next.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.plan.outputs.packages }}
+      dist_tag: ${{ steps.plan.outputs.dist_tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: github.ref_type == 'tag'
+        with:
+          # The tag check needs the history and origin/main.
+          fetch-depth: 0
+
+      - name: The tag is the package's version, at a commit on main
+        if: github.ref_type == 'tag'
+        run: |
+          python3 scripts/check_package_tag.py "$GITHUB_REF_NAME"
+          # The script checked the commit the tag names now; the build uses the commit that was
+          # pushed, which the provenance names. A tag moved since would make them differ.
+          if [ "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_REF_NAME no longer names $GITHUB_SHA, the commit pushed: push the tag again"
+            exit 1
+          fi
+
+      - name: Plan
+        id: plan
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # extension-bridge-v0.3.0 → extension-bridge
+            echo "packages=[\"${GITHUB_REF_NAME%-v*}\"]" >> "$GITHUB_OUTPUT"
+            echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
+          else
+            echo 'packages=["extension-bridge", "extension-ui", "create-extension"]' >> "$GITHUB_OUTPUT"
+            echo "dist_tag=next" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Builds and packs each package. It has no npm token: the install scripts of the dependencies
+  # run here, never next to one.
+  build:
+    needs: plan
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        package_dir:
-          - extension-bridge
-          - extension-ui
+        package: ${{ fromJSON(needs.plan.outputs.packages) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The commit pushed, which the plan job checked; not whatever the tag names by now.
+          ref: ${{ github.sha }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build
+        run: npm run build -w "@realmsgos/${{ matrix.package }}"
+
+      - name: Set the experimental version
+        if: needs.plan.outputs.dist_tag == 'next'
+        working-directory: packages/${{ matrix.package }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")-next.${GITHUB_RUN_NUMBER}"
+          npm version "$VERSION" --no-git-tag-version
+
+      - name: Pack
+        working-directory: packages/${{ matrix.package }}
+        run: npm pack --pack-destination "$RUNNER_TEMP/pack"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-${{ matrix.package }}
+          path: ${{ runner.temp }}/pack/*.tgz
+          if-no-files-found: error
+
+  # Stages each packed tarball. The only job that can get an npm token, and it runs nothing from
+  # the repository.
+  stage:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    strategy:
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.packages) }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
+      # npm stage needs npm 11.15.0 or later. An exact version, since this job holds the token.
+      - name: Install npm 11.21.3
+        run: npm install -g npm@11.21.3
 
-      - name: Build package
-        run: npm run build -w @realmsgos/${{ matrix.package_dir }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-${{ matrix.package }}
+          path: ${{ runner.temp }}/pack
 
-      - name: Resolve package name and experimental version
-        id: meta
-        run: |
-          PKG_DIR="packages/${{ matrix.package_dir }}"
-          BASE=$(node -p "require('./${PKG_DIR}/package.json').version")
-          EXP="${BASE}-next.${{ github.run_number }}"
-          NAME=$(node -p "require('./${PKG_DIR}/package.json').name")
-          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
-          echo "version=${EXP}" >> "$GITHUB_OUTPUT"
-          echo "Package: ${NAME}@${EXP}"
-
-      - name: Skip if version already published (idempotent)
-        id: skip
-        run: |
-          if npm view "${{ steps.meta.outputs.name }}@${{ steps.meta.outputs.version }}" version >/dev/null 2>&1; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "skip: ${{ steps.meta.outputs.name }}@${{ steps.meta.outputs.version }} is already published"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Upgrade npm (npm stage needs 11.15.0 or later)
-        if: ${{ steps.skip.outputs.skip != 'true' }}
-        run: npm install -g npm@^11.15.0
-
-      - name: Configure npm auth (NPM_TOKEN fallback)
-        if: ${{ steps.skip.outputs.skip != 'true' }}
+      - name: Stage as @${{ needs.plan.outputs.dist_tag }}, to approve on npmjs.com
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -n "${NPM_TOKEN:-}" ]; then
-            npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
-          fi
-
-      - name: Stage for npm (@next), to approve on npmjs.com
-        if: ${{ steps.skip.outputs.skip != 'true' }}
-        working-directory: packages/${{ matrix.package_dir }}
-        run: |
-          npm version "${{ steps.meta.outputs.version }}" --no-git-tag-version
-          npm stage publish --access public --tag next --provenance
+          DIST_TAG: ${{ needs.plan.outputs.dist_tag }}
+        run: npm stage publish "$RUNNER_TEMP"/pack/*.tgz --access public --tag "$DIST_TAG" --provenance
