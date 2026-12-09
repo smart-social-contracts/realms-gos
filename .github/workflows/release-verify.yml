@@ -25,17 +25,17 @@ jobs:
       fingerprint: 6B7B038DEB77849F1F615E67CA38831314D6AA09
       revert_on_failure: ${{ github.event_name == 'release' }}
 
+  # PyPI Trusted Publishing: PyPI takes this job's OIDC token instead of a
+  # password. Its publisher for realms-gos names this repo, this workflow and the
+  # environment `pypi`, which GitHub lets only a v* tag or main deploy to.
   pypi:
     needs: verify
     runs-on: ubuntu-latest
+    environment: pypi
     permissions:
       contents: read
+      id-token: write
     steps:
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.10'
-
       # Only the CLI's files: release.yml names them realms_gos-*, and no other
       # asset starts so (the realm's frontends are *.tar.gz too).
       - name: Download the verified CLI files
@@ -47,14 +47,12 @@ jobs:
             -p 'realms_gos-*.whl' -p 'realms_gos-*.tar.gz'
           ls -l dist
 
+      # Checks the metadata (twine check) before it uploads, and attests each file.
       - name: Publish the CLI to PyPI
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: |
-          pip install twine
-          twine check dist/*
-          twine upload --skip-existing dist/*
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3 (release/v1)
+        with:
+          packages-dir: dist/
+          skip-existing: true
 
   # A fresh VM installs exactly this version from PyPI and runs the developer
   # journey (devenv/). Informational: the release is already out.
