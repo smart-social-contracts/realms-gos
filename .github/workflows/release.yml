@@ -265,7 +265,7 @@ jobs:
           python -m build cli/ --outdir cli-dist
           version="${RELEASE_TAG#v}"
           expected="realms_gos-${version}-py3-none-any.whl realms_gos-${version}.tar.gz"
-          built=$(cd cli-dist && ls | LC_ALL=C sort | xargs)
+          built=$(cd cli-dist && printf '%s\n' * | LC_ALL=C sort | xargs)
           if [ "$built" != "$expected" ]; then
             echo "::error::The CLI build made '$built', not '$expected': release-verify.yml downloads realms_gos-*.whl and realms_gos-*.tar.gz"
             exit 1
