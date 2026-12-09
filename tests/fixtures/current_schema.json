@@ -4117,6 +4117,11 @@
     "kind": "property",
     "type": "Json"
    },
+   "unlisted": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
+   },
    "welcome_message": {
     "default": "",
     "kind": "property",

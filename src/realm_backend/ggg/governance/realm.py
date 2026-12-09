@@ -58,6 +58,10 @@ class Realm(Row):
     # A demo realm's head count, for a city whose people are no rows: the members it shows instead of the ones it counts,
     # when more (core.build_variant.population). 0 is none. Only a test build shows it, and only on a demo or test realm.
     demo_population = Integer(default=0)
+    # Unlisted: the registries that list the realm keep it off their directory and their globe (api.listing). Not
+    # private: anyone with its address still reaches it. Set at deploy (the portal's "Unlisted" box) or with
+    # realm_configure, which the realm's policy governs after launch.
+    unlisted = Boolean(default=False)
     it_team = String(default="")  # the department that reverts a failing codex fast (§10.2): the admins designate it
 
     @classmethod

@@ -37,7 +37,7 @@ INSTALL = ("network", "can_test_mode", "founder")
 FIELDS = {
     "realm": ("name", "manifesto", "terms", "welcome_message", "open_registration", "ai_assistant_enabled",
               "quarter_join_mode", "auto_scale_enabled", "timezone", "languages", "journal_signing", "test_mode",
-              "test_flags", "demo_population"),
+              "test_flags", "demo_population", "unlisted"),
     "branding": ("logo_url", "background_image_url", "primary_color"),
     "tokens": ("accounting_currency", "accounting_currency_decimals", "token_canister_id", "nft_canister_id",
                "shared_tokens_json"),
@@ -171,8 +171,9 @@ def version(c, args):
 @op(None, read=True, public=True)
 def realm_info(c, args):
     """The realm's public profile: name, manifesto, terms, welcome message, status, branding, accounting currency and
-    its decimals, whether registration is open and whether it is a capital, its network, time zone and languages, and
-    its test mode and test flags, and its ``sync_sources``: the realms it takes legislation from, each with the status
+    its decimals, whether registration is open and whether it is a capital, whether it is ``unlisted`` (off its
+    registries' directory and globe), its network, time zone and languages, and its test mode and test flags, and its
+    ``sync_sources``: the realms it takes legislation from, each with the status
     of its link. ``official_timezone`` is the zone of the realm's official time: its own, or on a quarter its
     capital's as of the last sync (``timezone`` is the quarter's own)."""
     from api import links, quarters
@@ -181,7 +182,7 @@ def realm_info(c, args):
     return {"realm": {**view(realm, "name", "manifesto", "terms", "welcome_message", "status", "logo_url",
                              "background_image_url", "primary_color", "accounting_currency",
                              "accounting_currency_decimals", "open_registration", "is_capital", "network", "timezone",
-                             "languages", "journal_signing", "test_mode", "test_flags"),
+                             "languages", "journal_signing", "test_mode", "test_flags", "unlisted"),
                       "official_timezone": quarters.official_timezone()} if realm else {},
             "sync_sources": [links.source_view(s) for s in links.sources()]}
 
@@ -229,8 +230,9 @@ def configurable(values):
 
 def valid_values(values):
     """Refuse a ``timezone`` this release has no zone file for, ``languages`` that are no BCP 47 tags, a
-    ``journal_signing`` that is no mode, a branding image above ``IMAGE_MAX``, a manifesto or terms above ``TEXT_MAX`` and a
-    ``demo_population`` that is no whole number from 0 to ``POPULATION_MAX``."""
+    ``journal_signing`` that is no mode, a branding image above ``IMAGE_MAX``, a manifesto or terms above ``TEXT_MAX``, a
+    ``demo_population`` that is no whole number from 0 to ``POPULATION_MAX``, and an ``unlisted`` that is not true or
+    false, or set on a quarter, which has no listing of its own."""
     if "timezone" in values and not zones.known(values["timezone"]):
         raise Fail(f"timezone must be an IANA name such as Europe/Madrid, or UTC; this release has no zone "
                    f"'{values['timezone']}'")
@@ -252,6 +254,13 @@ def valid_values(values):
         from core import verifiers
 
         verifiers.validate(values["identity_verifiers"])
+    if "unlisted" in values:
+        from api import quarters  # it imports this module
+
+        if not isinstance(values["unlisted"], bool):
+            raise Fail(f"unlisted is true or false, not {values['unlisted']!r}")
+        if quarters.federated():
+            raise Forbidden(f"a quarter is listed through its capital {quarters.capital()}: the realm is unlisted there")
 
 
 def shell_flags(flags):
@@ -292,6 +301,10 @@ def configure(fields, values):
     quarters.forget_digests(values)
     if set(values) & set(quarters.SYNCED):
         quarters.push_settings()
+    if "unlisted" in values:
+        from api import listing  # it imports this module
+
+        listing.publish_soon()  # the registries take it now, not at the next daily look
     return {"configured": sorted(values)}
 
 
@@ -488,7 +501,9 @@ def realm_configure(c, args):
     whether the official journal's days are signed when someone asks or each as it closes, which costs the realm a
     threshold signature a day; a change to ``daily`` also signs, once, every day made after the last signed one, a
     signature for each 31 days), ``test_mode``, ``test_flags`` and ``demo_population`` (the head count a demo realm shows
-    for a city whose people are no rows, api.listing; 0 is none). Returns ``configured``. The
+    for a city whose people are no rows, api.listing; 0 is none) and ``unlisted`` (true keeps the realm off the
+    directory and the globe of the registries that list it, api.listing; it stays reachable by its address; a quarter
+    refuses it, as its capital is the listing). Returns ``configured``. The
     ``timezone`` is an IANA name such as ``Europe/Madrid`` that this release bundles, or ``UTC``,
     which a realm has until it sets one; the new zone applies from the moment it is set, and nothing stored changes.
     Test mode, test flags and ``demo_population`` need a test build, on a non-production network or with
