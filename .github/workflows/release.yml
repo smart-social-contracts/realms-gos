@@ -260,9 +260,21 @@ jobs:
       # checksum file covers them; release-verify.yml uploads exactly these files
       # to PyPI once the signature checks out. It downloads them by the names
       # checked here, realms_gos-*, which no other asset starts with.
+      # The CLI packs what cli/realms links to (src/, scripts/, the submodules) with package data "*",
+      # so built in this tree it would take in the frontends' node_modules, .svelte-kit and dist, and the
+      # submodules' contents: v0.8.2's first draft did, a 34.7 MB wheel. It is built from `git archive`
+      # of the commit instead: the tracked files without submodules, what PyPI got up to 0.8.1.
       - name: Build the CLI
         run: |
-          python -m build cli/ --outdir cli-dist
+          tree="$RUNNER_TEMP/cli-tree"
+          mkdir "$tree"
+          git archive HEAD | tar -x -C "$tree"
+          python -m build "$tree/cli" --outdir cli-dist
+          leaked=$({ unzip -Z1 cli-dist/*.whl; tar -tzf cli-dist/*.tar.gz; } | grep -E '/(node_modules|\.svelte-kit)/' || true)
+          if [ -n "$leaked" ]; then
+            echo "::error::The CLI build packed build outputs, e.g. $(echo "$leaked" | sed -n 1p)"
+            exit 1
+          fi
           # The version as setuptools writes it in file names: v0.8.2-rc1 builds 0.8.2rc1.
           version=$(python -c 'import sys; from packaging.version import Version; print(Version(sys.argv[1]))' "${RELEASE_TAG#v}")
           expected="realms_gos-${version}-py3-none-any.whl realms_gos-${version}.tar.gz"
