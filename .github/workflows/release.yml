@@ -2,8 +2,8 @@ name: Create Release
 
 # A release starts from a tag on main, and this workflow never pushes to a branch.
 # The version is set by an ordinary PR (version.txt, cli/pyproject.toml,
-# cli/realms/__init__.py) that passes the required checks; once it is merged, tag
-# the merge commit and push the tag:
+# cli/realms/__init__.py, and the summary in .github/release-notes/<tag>.md) that
+# passes the required checks; once it is merged, tag the merge commit and push it:
 #   git tag v0.8.2 <merge commit> && git push origin v0.8.2
 # The tag runs this workflow, which builds the assets onto a draft release. The draft
 # is published once its checksum file is signed (smart-social-contracts/.github
@@ -41,11 +41,24 @@ env:
   # The tag pushed, or the one named on a run by hand.
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
+# One run per tag at a time: a run by hand during the tag's own run waits, then finds
+# its draft, rather than making a second one.
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
+# Only the release job writes.
+permissions:
+  contents: read
+
 jobs:
   # First, before anything is built: the tag must be the version on main.
   tag:
     name: The tag is the version on main
     runs-on: ubuntu-latest
+    outputs:
+      # The commit checked here. The later jobs build it, not whatever the tag names
+      # by then: a tag can be moved.
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -55,6 +68,10 @@ jobs:
 
       - name: Every version file says the tag, at a commit on main
         run: python3 scripts/check_release_tag.py "$RELEASE_TAG"
+
+      - name: The commit checked
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   # The release job needs this one, so a stale tz database stops the workflow before
   # anything is built or a release created.
@@ -68,7 +85,7 @@ jobs:
         if: ${{ inputs.cli_only != true && inputs.allow_stale_tzdata != true }}
         uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ needs.tag.outputs.sha }}
 
       - name: Compare with the tz database IANA has published
         if: ${{ inputs.cli_only != true && inputs.allow_stale_tzdata != true }}
@@ -87,7 +104,7 @@ jobs:
           echo "✅ The realm bundles tz database $bundled"
 
   release:
-    needs: tzdata
+    needs: [tag, tzdata]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -97,7 +114,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ needs.tag.outputs.sha }}
           fetch-depth: 0
           submodules: recursive
 
@@ -350,6 +367,19 @@ jobs:
           twine upload dist/*
           echo "✅ CLI published to PyPI: $RELEASE_TAG"
 
+      # The version PR adds the release's summary as .github/release-notes/<tag>.md.
+      # Named by the tag, so an older release's notes are never taken by mistake.
+      - name: Find the release notes
+        if: ${{ inputs.cli_only != true }}
+        id: notes
+        run: |
+          notes=".github/release-notes/${RELEASE_TAG}.md"
+          if [ -f "$notes" ]; then
+            echo "path=$notes" >> "$GITHUB_OUTPUT"
+          else
+            echo "No $notes: the draft has no summary"
+          fi
+
       - name: Create GitHub Release
         if: ${{ inputs.cli_only != true }}
         id: create_release
@@ -357,6 +387,7 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: Release ${{ env.RELEASE_TAG }}
+          body_path: ${{ steps.notes.outputs.path }}
           # Stays a draft until the checksum file is signed with the release key
           # (smart-social-contracts/.github scripts/sign-release.sh).
           draft: true

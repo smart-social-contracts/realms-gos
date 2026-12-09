@@ -15,10 +15,11 @@ All three install **release artifacts**, not the checkout.
 A release starts from a tag on main. Nothing writes to main but a merged PR, so the version goes in like any change:
 
 1. **First, when IANA has published a new tz database** (the release fails if it has), run
-   `python3 scripts/build_zones.py --release <version>` and commit the result: every release bundles the time zones
-   of the realm (`src/realm_backend/zonedata`).
-2. A version PR sets the version in `version.txt`, `cli/pyproject.toml` and `cli/realms/__init__.py`. Merge it on
-   green.
+   `python3 scripts/build_zones.py --release <version>` and commit the result in the version PR: every release
+   bundles the time zones of the realm (`src/realm_backend/zonedata`).
+2. A version PR sets the version in `version.txt`, `cli/pyproject.toml` and `cli/realms/__init__.py`, and adds the
+   release's summary as `.github/release-notes/<tag>.md` (the draft's text; without it the draft has none). Merge it
+   on green.
 3. Tag the merge commit and push the tag: `git tag v0.8.2 <merge commit> && git push origin v0.8.2`.
 4. The tag runs the *Create Release* workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml)).
    It refuses a tag that is not the version in all three files, or not on main
@@ -31,8 +32,9 @@ A release starts from a tag on main. Nothing writes to main but a merged PR, so 
 
 The workflow can also be run by hand on a tag already pushed, for what a tag cannot say: `allow_stale_tzdata` to
 release over a stale tz database, `cli_only` to publish the CLI alone, and `publish_to_registry` to publish the realm
-to the production file registry as well. A run that makes a draft refuses a tag that has one: delete the tag's
-unsigned draft first.
+to the production file registry as well. By then the tag push has already started a full run: a `cli_only` run
+publishes the CLI beside the draft that run makes. A run that makes a draft refuses a tag that has one: delete the
+tag's unsigned draft first.
 
 | Asset | Built by |
 |---|---|
