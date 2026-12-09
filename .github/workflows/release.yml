@@ -263,7 +263,8 @@ jobs:
       - name: Build the CLI
         run: |
           python -m build cli/ --outdir cli-dist
-          version="${RELEASE_TAG#v}"
+          # The version as setuptools writes it in file names: v0.8.2-rc1 builds 0.8.2rc1.
+          version=$(python -c 'import sys; from packaging.version import Version; print(Version(sys.argv[1]))' "${RELEASE_TAG#v}")
           expected="realms_gos-${version}-py3-none-any.whl realms_gos-${version}.tar.gz"
           built=$(cd cli-dist && printf '%s\n' * | LC_ALL=C sort | xargs)
           if [ "$built" != "$expected" ]; then

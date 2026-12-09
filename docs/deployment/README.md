@@ -30,16 +30,20 @@ A release starts from a tag on main. Nothing writes to main but a merged PR, so 
    [smart-social-contracts/.github](https://github.com/smart-social-contracts/.github)), which publishes it. PyPI
    follows by itself: [`release-verify.yml`](../../.github/workflows/release-verify.yml) checks the signature and
    every asset against the checksum file, then uploads the CLI's wheel and sdist, the signed files themselves, to
-   PyPI by Trusted Publishing (no password; each file goes with a signed attestation). Nothing else uploads the CLI. If that upload
-   fails, run *Verify release signature* by hand with the tag: it checks the release again and uploads what PyPI does
-   not have yet.
+   PyPI by Trusted Publishing (no password; each file goes with a signed attestation). If that upload fails, run
+   *Verify release signature* by hand with the tag: it checks the release again and uploads what PyPI does not have
+   yet.
 
-The upload needs two things set up once, outside the repository. A fork or a new repository sets up its own:
+The upload rests on a one-off setup outside the repository. A fork or a new repository does its own:
 
 - On PyPI, a Trusted Publisher for the `realms-gos` project (Manage → Publishing): owner `smart-social-contracts`,
   repository `realms-gos`, workflow `release-verify.yml`, environment `pypi`.
 - On GitHub, an environment `pypi` (Settings → Environments) whose deployment rules allow tags `v*` and the branch
   `main`: a release runs on its tag, a run by hand on main.
+- Immutable releases on (Settings → General → Releases). The signature check and the upload download the release
+  separately; only an immutable release guarantees that PyPI gets the bytes that were checked.
+- No PyPI password anywhere: the `PYPI_API_TOKEN` secret deleted and its token revoked on PyPI. With it gone, this
+  workflow is the repository's only way to PyPI.
 
 The workflow can also be run by hand on a tag already pushed, for what a tag cannot say: `allow_stale_tzdata` to
 release over a stale tz database, and `publish_to_registry` to publish the realm to the production file registry as
