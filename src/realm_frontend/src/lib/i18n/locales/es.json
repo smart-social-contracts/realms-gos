@@ -233,6 +233,7 @@
     "report": "Denunciar contenido",
     "collapse": "Ocultar detalles",
     "expand": "Mostrar detalles",
+    "close": "Ocultar este aviso hasta cerrar la pestaña",
     "join_statement": "Esto es una demo. Tus votos y propuestas son visibles para los demás miembros y se borran en el próximo reinicio."
   },
   "categories": {
