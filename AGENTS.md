@@ -48,7 +48,7 @@ realms/
 ├── src/realm_backend/                # Python canister backend
 ├── .github/workflows/
 │   ├── ci-pr.yml                     # Lint, unit, `casals up` e2e on a local replica (realms-e2e.yml)
-│   └── release.yml                   # Version bump, GitHub release, PyPI; optional publish to the production file_registry
+│   └── release.yml                   # On a v* tag: draft GitHub release (PyPI once it is signed); optional publish to the production file_registry
 ├── (casals is NOT a submodule — clone smart-social-contracts/casals separately for its CLI; platform provisioner of gos-as-a-service)
 ├── casals.json, casals.local.json    # The product orchestra (marketplace, file registry, token, NFT, demo realm) for production, for local — `casals up`
 ├── canister_ids.json                 # Operator inventory of live ids, written by `casals export` (never a source of truth in code)

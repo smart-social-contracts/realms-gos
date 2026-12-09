@@ -12,10 +12,27 @@ All three install **release artifacts**, not the checkout.
 
 ## Releases
 
-The *Create Release* workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml),
-run by hand: patch, minor or major) builds and attaches to a GitHub release. **First, when IANA has published a new
-tz database** (the workflow fails if it has), run `python3 scripts/build_zones.py --release <version>` and commit the
-result: every release bundles the time zones of the realm (`src/realm_backend/zonedata`).
+A release starts from a tag on main. Nothing writes to main but a merged PR, so the version goes in like any change:
+
+1. **First, when IANA has published a new tz database** (the release fails if it has), run
+   `python3 scripts/build_zones.py --release <version>` and commit the result: every release bundles the time zones
+   of the realm (`src/realm_backend/zonedata`).
+2. A version PR sets the version in `version.txt`, `cli/pyproject.toml` and `cli/realms/__init__.py`. Merge it on
+   green.
+3. Tag the merge commit and push the tag: `git tag v0.8.2 <merge commit> && git push origin v0.8.2`.
+4. The tag runs the *Create Release* workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml)).
+   It refuses a tag that is not the version in all three files, or not on main
+   ([`scripts/check_release_tag.py`](../../scripts/check_release_tag.py)), then builds and attaches the assets below to
+   a draft release.
+5. The release key signs the draft's checksum file
+   (`scripts/sign-release.sh smart-social-contracts/realms-gos v0.8.2` in
+   [smart-social-contracts/.github](https://github.com/smart-social-contracts/.github)), which publishes it;
+   `release-verify.yml` then checks the signature and publishes the CLI to PyPI.
+
+The workflow can also be run by hand on a tag already pushed, for what a tag cannot say: `allow_stale_tzdata` to
+release over a stale tz database, `cli_only` to publish the CLI alone, and `publish_to_registry` to publish the realm
+to the production file registry as well. A run that makes a draft refuses a tag that has one: delete the tag's
+unsigned draft first.
 
 | Asset | Built by |
 |---|---|
