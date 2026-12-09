@@ -64,6 +64,17 @@ def test_passes_when_the_package_says_the_version_on_main(repo: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
+def test_reads_the_tagged_commit_not_the_latest(repo: Path) -> None:
+    commit_package(repo, "extension-bridge", "0.3.0")
+    git(repo, "tag", "extension-bridge-v0.3.0")
+    commit_package(repo, "extension-bridge", "0.3.1")
+    merge_to_main(repo)
+
+    result = check(repo, "extension-bridge-v0.3.0")
+
+    assert result.returncode == 0, result.stderr
+
+
 def test_refuses_a_version_the_package_does_not_say(repo: Path) -> None:
     git(repo, "tag", "extension-bridge-v0.3.0")
 

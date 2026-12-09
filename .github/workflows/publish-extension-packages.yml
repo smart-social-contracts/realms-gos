@@ -61,16 +61,11 @@ jobs:
           # The tag check needs the history and origin/main.
           fetch-depth: 0
 
+      # Checkout sets the local tag to the commit pushed, even if the tag has moved since, so the
+      # script checks the very commit the build uses. A moved tag starts a run of its own.
       - name: The tag is the package's version, at a commit on main
         if: github.ref_type == 'tag'
-        run: |
-          python3 scripts/check_package_tag.py "$GITHUB_REF_NAME"
-          # The script checked the commit the tag names now; the build uses the commit that was
-          # pushed, which the provenance names. A tag moved since would make them differ.
-          if [ "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" != "$GITHUB_SHA" ]; then
-            echo "::error::$GITHUB_REF_NAME no longer names $GITHUB_SHA, the commit pushed: push the tag again"
-            exit 1
-          fi
+        run: python3 scripts/check_package_tag.py "$GITHUB_REF_NAME"
 
       - name: Plan
         id: plan
@@ -117,7 +112,10 @@ jobs:
 
       - name: Pack
         working-directory: packages/${{ matrix.package }}
-        run: npm pack --pack-destination "$RUNNER_TEMP/pack"
+        # npm pack does not create the destination.
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --pack-destination "$RUNNER_TEMP/pack"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
