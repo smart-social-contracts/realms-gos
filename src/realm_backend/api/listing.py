@@ -16,8 +16,8 @@ publishes, and what that costs is bounded:
   ones that registry last took. A realm that has not changed makes no call, and a busy one makes one a day to each
   registry. The call costs the realm a few million cycles, and the registry one update. A look reads every zone the realm
   defined, some 1.5 million instructions a zone.
-- Only what the registry takes: the name, the members, the stage and an https logo and background (the registry refuses
-  any other). A realm keeps its images as data URLs, and a portal finds those on the realm's frontend instead
+- Only what the registry takes: the name, the members, the stage, whether the realm is ``unlisted`` (kept off the
+  registry's directory and globe, Realm.unlisted) and an https logo and background (the registry refuses any other). A realm keeps its images as data URLs, and a portal finds those on the realm's frontend instead
   (core.frontend_branding). ``last_activity_at`` is the time of the last change in those figures, never the
   clock's, so it is not one of the figures that are compared.
 - The zones the realm defined, which put it on the registry's globe: each one's h3 cell and name, never a member's home
@@ -135,9 +135,11 @@ def is_member(principal):
 
 
 def figures():
-    """What the realm shows a registry of itself; the registry keeps what is left out."""
+    """What the realm shows a registry of itself; the registry keeps what is left out. ``unlisted`` asks the registry to
+    keep the realm off its directory and its globe; it is always sent, so a realm listed again says so."""
     realm = Realm["1"]
-    shown = {"name": (realm.name or "")[:NAME_MAX], "users_count": members(), "stage": realm.status, "zones": zones()}
+    shown = {"name": (realm.name or "")[:NAME_MAX], "users_count": members(), "stage": realm.status, "zones": zones(),
+             "unlisted": bool(realm.unlisted)}
     for field, key in (("logo_url", "logo"), ("background_image_url", "background")):
         url = getattr(realm, field) or ""
         if url.startswith("https://") and len(url) <= LOGO_MAX:

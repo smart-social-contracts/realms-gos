@@ -62,9 +62,9 @@ ONE = 100 * PERCENT
 # by row, and checked one by one against what the seed set.
 CONVERTED = {"Realm": ("manifest_data",), "Department": ("policy",),
              "Proposal": ("quorum_percent", "quorum", "threshold", "threshold_of", "tally")}
-# The many-to-many sides this release's export leaves out (``Row.unlisted``): the other side lists the same links, and
+# The many-to-many sides this release's export leaves out (``Row.unexported``): the other side lists the same links, and
 # is compared like any other field (a User's profiles).
-UNLISTED = {"UserProfile": ("users",), "Permission": ("users",), "Judge": ("cases",)}
+UNEXPORTED = {"UserProfile": ("users",), "Permission": ("users",), "Judge": ("cases",)}
 # What members read, as lists: several go through the index lists ic-python-db 0.12 saved, which db_convert_indexes
 # converts after the upgrade. Each must list what it listed before, as it did.
 LISTS = (("proposal_list", "alice", {"status": "voting"}), ("user_list", "ctl", {}), ("department_list", "alice", {}),
@@ -174,7 +174,7 @@ def test_a_realm_of_an_earlier_build_upgraded_before_keeps_every_row(wasm_of, pe
         assert not changed, (op, changed)
     for entity, rows in before.items():
         assert len(after[entity]) >= len(rows), f"{entity}: {len(rows)} rows before, {len(after[entity])} after"
-        skipped = CONVERTED.get(entity, ()) + UNLISTED.get(entity, ())
+        skipped = CONVERTED.get(entity, ()) + UNEXPORTED.get(entity, ())
         for old, new in zip(rows, after[entity]):
             changed = lost({k: v for k, v in old.items() if k not in skipped}, new)
             assert not changed, (entity, changed)

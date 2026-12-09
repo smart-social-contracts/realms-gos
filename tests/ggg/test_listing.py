@@ -7,7 +7,7 @@ import pytest
 import fake_chain
 import world
 from api import assets, listing, quarters, setup
-from ggg import Case, Department, Member, Quarter, Realm, Registry
+from ggg import Case, Department, Member, Proposal, Quarter, Realm, Registry
 from core import op
 from kit import call, denied, later, ok
 
@@ -150,7 +150,7 @@ def test_a_realm_told_its_registry_publishes_what_it_holds(registry):
     host_says()
     (first,) = sent(registry)
     assert first == {"name": "Agora", "users_count": quarters.population(), "stage": "alpha", "zones": [],
-                     "last_activity_at": fake_chain.now()}
+                     "unlisted": False, "last_activity_at": fake_chain.now()}
     assert Registry[REGISTRY].principal_id == REGISTRY
     told = listing.kept()[REGISTRY]
     assert {k: told["sent"][k] for k in ("name", "users_count", "stage")} == {
@@ -375,3 +375,80 @@ def test_each_look_arms_the_next_before_it_publishes(registry):
     listing.arm(1)
     fire(lambda timer: timer[1] is listing.look)  # the look publishes to a registry that is down, which it survives
     assert [secs for secs, cb in fake_chain.state["timers"] if cb is listing.look] == [listing.DAY]
+
+
+# ---- unlisted: off the registry's directory and globe, still reachable by its address
+
+def launched_by_frank():
+    world.build()
+    ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+    ok("setup_step", "frank", step="realm", name="Agora")
+    ok("setup_launch", "frank")
+    publish_now()
+
+
+def test_a_realm_unlisted_at_deploy_publishes_it_at_launch():
+    """The installer's setup step, as the portal's "Unlisted" box asks: the realm says so from its first listing."""
+    world.build()
+    ok("setup_step", "ctl", step="realm", name="Agora")
+    ok("setup_step", "ctl", step="realm", unlisted=True)  # a step of its own: an older release refuses only it
+    taken = fake_chain.peer(REGISTRY, listing_publish=TAKEN)
+    ok("host_registry", "ctl", registry=REGISTRY)
+    publish_now()
+    ok("setup_launch", "ctl")
+    publish_now()
+    (first,) = sent(taken)
+    assert first["unlisted"] is True and first["stage"] == "alpha"
+
+
+def test_the_admins_unlist_the_realm_and_the_registry_is_told_at_once_not_at_the_next_look(registry):
+    host_says()
+    ok("realm_configure", "ctl", unlisted=True)
+    assert Realm["1"].unlisted is True
+    publish_now()
+    first, second = sent(registry)
+    assert (first["unlisted"], second["unlisted"]) == (False, True)
+    ok("realm_configure", "ctl", unlisted=False)
+    publish_now()
+    assert sent(registry)[-1]["unlisted"] is False
+    next_look()
+    assert len(sent(registry)) == 3  # nothing changed since: the look makes no call
+
+
+def test_under_a_voting_policy_unlisting_is_a_proposal_the_members_decide():
+    """As every realm setting: the realm's policy (its codex) says whether the admins act or the members vote."""
+    launched_by_frank()
+    taken = fake_chain.peer(REGISTRY, listing_publish=TAKEN)
+    host_says()
+    ok("governance_update", "ctl", voting_window=0)  # a proposal closes when its outcome is certain
+    world.policy(Department["Administration"], 2, 3)
+    filed = ok("realm_configure", "ctl", unlisted=True)
+    assert filed["requires_vote"] and Realm["1"].unlisted is False
+    publish_now()
+    assert [row["unlisted"] for row in sent(taken)] == [False]
+    for voter in world.PEOPLE:
+        if Proposal[filed["proposal"]].status != "voting":
+            break
+        ok("proposal_vote", voter, proposal=filed["proposal"], choice="yes")
+    assert Realm["1"].unlisted is True
+    publish_now()
+    assert sent(taken)[-1]["unlisted"] is True
+
+
+@pytest.mark.parametrize("wrong", ["yes", 1, None])
+def test_unlisted_is_true_or_false(registry, wrong):
+    out = call("realm_configure", "ctl", unlisted=wrong)
+    assert not out["ok"] and out["kind"] == "invalid_argument", out
+    assert Realm["1"].unlisted is False
+
+
+def test_a_quarter_has_no_listing_of_its_own_to_unlist(registry, monkeypatch):
+    monkeypatch.setattr(quarters, "federated", lambda: True)
+    out = call("realm_configure", "ctl", unlisted=True)
+    assert not out["ok"] and "capital" in out["error"], out
+    assert Realm["1"].unlisted is False
+
+
+def test_anyone_may_read_whether_the_realm_is_unlisted(registry):
+    ok("realm_configure", "ctl", unlisted=True)
+    assert ok("realm_info", "alice")["realm"]["unlisted"] is True

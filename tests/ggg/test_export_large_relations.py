@@ -62,13 +62,13 @@ def test_a_judge_with_more_cases_than_a_call_can_load_is_exported_without_them()
     assert exported("Case", "K5")["judges"] == ["J1"]
 
 
-def test_a_row_with_no_unlisted_side_serializes_as_ic_python_db_does():
+def test_a_row_with_no_unexported_side_serializes_as_ic_python_db_does():
     world.build()
     user = User["alice"]
     assert user.serialize() == Entity.serialize(user) and user.serialize()["profiles"] == ["member"]
 
 
-def test_a_small_row_serializes_as_ic_python_db_does_minus_the_unlisted_side():
+def test_a_small_row_serializes_as_ic_python_db_does_minus_the_unexported_side():
     """Only that side differs: the fields, the links to one row and the other many-to-many sides are the same."""
     world.build()
     permission = Permission(id="proposal.vote", description="vote")

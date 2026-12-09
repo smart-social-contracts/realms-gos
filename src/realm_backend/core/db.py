@@ -21,8 +21,8 @@ class Row(Entity):
 
     # Many-to-many sides left out of serialize() and so of view() and the export: they can hold as many rows as the
     # realm has members, and ic-python-db refuses to serialize a relation of more than MAX_UNPAGED rows. The other side
-    # lists the same links (a User lists its profiles).
-    unlisted = ()
+    # lists the same links (a User lists its profiles). (Named apart from any field: Realm.unlisted is a setting.)
+    unexported = ()
 
     def __init__(self, **kw):
         super().__init__(**kw)
@@ -33,13 +33,13 @@ class Row(Entity):
                     self.db().field_index_add(self._type, name, str(value), self._id)
 
     def serialize(self):
-        """What Entity.serialize gives, without the many-to-many sides in ``unlisted``."""
-        if not self.unlisted:
+        """What Entity.serialize gives, without the many-to-many sides in ``unexported``."""
+        if not self.unexported:
             return super().serialize()
         data = self._serialize_base()
         for cls in reversed(type(self).__mro__):
             for name, prop in vars(cls).items():
-                if name.startswith("_") or name in self.unlisted:
+                if name.startswith("_") or name in self.unexported:
                     continue
                 if isinstance(prop, (ManyToOne, OneToOne)):
                     ref = self.__dict__.get(f"_rel_{name}")
