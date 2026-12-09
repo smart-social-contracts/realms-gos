@@ -150,7 +150,7 @@ def test_a_realm_told_its_registry_publishes_what_it_holds(registry):
     host_says()
     (first,) = sent(registry)
     assert first == {"name": "Agora", "users_count": quarters.population(), "stage": "alpha", "zones": [],
-                     "unlisted": False, "last_activity_at": fake_chain.now()}
+                     "last_activity_at": fake_chain.now()}
     assert Registry[REGISTRY].principal_id == REGISTRY
     told = listing.kept()[REGISTRY]
     assert {k: told["sent"][k] for k in ("name", "users_count", "stage")} == {
@@ -406,13 +406,48 @@ def test_the_admins_unlist_the_realm_and_the_registry_is_told_at_once_not_at_the
     ok("realm_configure", "ctl", unlisted=True)
     assert Realm["1"].unlisted is True
     publish_now()
-    first, second = sent(registry)
-    assert (first["unlisted"], second["unlisted"]) == (False, True)
+    assert [row.get("unlisted") for row in sent(registry)] == [None, True]
+
+
+def test_a_realm_listed_again_tells_its_registry_false_once(registry):
+    """A registry that took true must be told false, or the realm stays off its directory after its members listed it
+    again; and only once, as any figure that does not change."""
+    host_says()
+    ok("realm_configure", "ctl", unlisted=True)
+    publish_now()
     ok("realm_configure", "ctl", unlisted=False)
     publish_now()
-    assert sent(registry)[-1]["unlisted"] is False
     next_look()
-    assert len(sent(registry)) == 3  # nothing changed since: the look makes no call
+    next_look()
+    assert [row.get("unlisted") for row in sent(registry)] == [None, True, False]
+
+
+def test_a_realm_never_unlisted_never_sends_unlisted_and_its_registry_keeps_what_it_holds(registry):
+    """What the registry holds may be what its installer registered and the realm never knew (below)."""
+    host_says()
+    ok("invite_create", "dana", profile="member", code="X-3", max_uses=1)
+    ok("realm_join", "zoe", code="X-3")
+    next_look()
+    assert len(sent(registry)) == 2 and not any("unlisted" in row for row in sent(registry))
+
+
+def test_a_realm_upgraded_from_a_release_without_unlisted_is_not_listed_by_its_looks(registry):
+    """v0.8.1 and earlier refuse the installer's unlisted step, and the registry registers the realm unlisted all the
+    same (gos-as-a-service#145). Upgraded onto this release, the realm holds false and what it last sent has no
+    ``unlisted``: neither its first look, with nothing new to say, nor one that tells a new member may send that false,
+    which would put the realm on the directory and the globe with no vote."""
+    host_says()
+    as_v081 = {k: v for k, v in listing.kept()[REGISTRY]["sent"].items() if k != "unlisted"}
+    listing.keep(REGISTRY, sent=as_v081)  # what v0.8.1 kept of the listing it sent
+    fake_chain.state["timers"].clear()  # the upgrade: no timer and an empty heap
+    listing._timer["armed"] = False
+    setup.start()
+    fire(lambda timer: timer[1] is listing.look)  # the first look, minutes after the start
+    assert len(sent(registry)) == 1
+    ok("invite_create", "dana", profile="member", code="X-4", max_uses=1)
+    ok("realm_join", "zoe", code="X-4")
+    next_look()
+    assert len(sent(registry)) == 2 and "unlisted" not in sent(registry)[-1]
 
 
 def test_under_a_voting_policy_unlisting_is_a_proposal_the_members_decide():
@@ -425,7 +460,7 @@ def test_under_a_voting_policy_unlisting_is_a_proposal_the_members_decide():
     filed = ok("realm_configure", "ctl", unlisted=True)
     assert filed["requires_vote"] and Realm["1"].unlisted is False
     publish_now()
-    assert [row["unlisted"] for row in sent(taken)] == [False]
+    assert [row.get("unlisted") for row in sent(taken)] == [None]
     for voter in world.PEOPLE:
         if Proposal[filed["proposal"]].status != "voting":
             break
