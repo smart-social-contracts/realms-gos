@@ -13,7 +13,7 @@ import { join } from 'path';
 
 /**
  * Build-time values injected into the bundle via Vite defines.
- * Reads version.txt (written by release.yml) and the git HEAD.
+ * Reads version.txt (set by the version PR of each release) and the git HEAD.
  *
  * @param {string} repoRoot absolute path to the repo root
  */
