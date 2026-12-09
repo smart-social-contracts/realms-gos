@@ -5,16 +5,17 @@ name: Create Release
 # cli/realms/__init__.py, and the summary in .github/release-notes/<tag>.md) that
 # passes the required checks; once it is merged, tag the merge commit and push it:
 #   git tag v0.8.2 <merge commit> && git push origin v0.8.2
-# The tag runs this workflow, which builds the assets onto a draft release. The draft
-# is published once its checksum file is signed (smart-social-contracts/.github
-# scripts/sign-release.sh), and release-verify.yml then publishes the CLI to PyPI.
+# The tag runs this workflow, which builds the assets, the CLI's wheel and sdist
+# among them, onto a draft release. The draft is published once its checksum file
+# is signed (smart-social-contracts/.github scripts/sign-release.sh), and
+# release-verify.yml then uploads those signed CLI files to PyPI.
 
 on:
   push:
     tags:
       - 'v*'
   # The release of a tag already pushed, with an option a tag push cannot carry: to
-  # release over a stale tz database, the CLI alone, or to the file_registry too.
+  # release over a stale tz database, or to the file_registry too.
   workflow_dispatch:
     inputs:
       tag:
@@ -23,11 +24,6 @@ on:
         type: string
       publish_to_registry:
         description: 'Also publish the realm artifacts to the production file_registry (canister_ids.json; the CI key must be a registry publisher)'
-        required: false
-        type: boolean
-        default: false
-      cli_only:
-        description: 'Publish the CLI to PyPI only — skip WASM/frontend builds, GitHub release assets, and file_registry'
         required: false
         type: boolean
         default: false
@@ -79,16 +75,16 @@ jobs:
     name: The realm bundles the latest tz database
     needs: tag
     runs-on: ubuntu-latest
-    # Its steps are skipped for a CLI-only release and when stale data is allowed: the job still succeeds.
+    # Its steps are skipped when stale data is allowed: the job still succeeds.
     steps:
       - name: Checkout code
-        if: ${{ inputs.cli_only != true && inputs.allow_stale_tzdata != true }}
+        if: ${{ inputs.allow_stale_tzdata != true }}
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.tag.outputs.sha }}
 
       - name: Compare with the tz database IANA has published
-        if: ${{ inputs.cli_only != true && inputs.allow_stale_tzdata != true }}
+        if: ${{ inputs.allow_stale_tzdata != true }}
         run: |
           set -o pipefail
           bundled=$(python3 -c "import sys; sys.path.insert(0, 'src/realm_backend'); import zonedata; print(zonedata.VERSION)")
@@ -124,7 +120,6 @@ jobs:
           python-version: '3.10'
 
       - name: Set up Node.js
-        if: ${{ inputs.cli_only != true }}
         uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -133,13 +128,11 @@ jobs:
       # scripts/pack_realm_backend.py --gzip embeds candid:service metadata with
       # ic-wasm (scripts/embed_candid_metadata.py); same install as realms-e2e.yml.
       - name: Install ic-wasm
-        if: ${{ inputs.cli_only != true }}
         run: |
           npm install -g @icp-sdk/ic-wasm@1.0.0
           ic-wasm --version
 
       - name: Install dfx
-        if: ${{ inputs.cli_only != true }}
         run: |
           DFX_VERSION=0.32.0
           curl -fsSL "https://github.com/dfinity/sdk/releases/download/${DFX_VERSION}/dfx-${DFX_VERSION}-x86_64-linux.tar.gz" -o /tmp/dfx.tar.gz
@@ -151,13 +144,11 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install build twine
-          if [ "${{ inputs.cli_only }}" != "true" ]; then
-            pip install -r requirements.txt
-            pip install -e cli/
-          fi
+          pip install -r requirements.txt
+          pip install -e cli/
 
       - name: Configure dfx identity (Casals CI key)
-        if: ${{ inputs.publish_to_registry == true && inputs.cli_only != true }}
+        if: ${{ inputs.publish_to_registry == true }}
         env:
           CASALS_CI_PEM: ${{ secrets.CASALS_CI_PEM }}
           IC_IDENTITY_PEM: ${{ secrets.IC_IDENTITY_PEM }}
@@ -175,9 +166,7 @@ jobs:
           echo "DFX_WARNING=-mainnet_plaintext_identity" >> "$GITHUB_ENV"
           echo "release identity principal: $(dfx identity get-principal)"
 
-      # A CLI-only run creates no release, so the tag's own run may already have made its draft.
       - name: Check if release already exists
-        if: ${{ inputs.cli_only != true }}
         run: |
           TAG="$RELEASE_TAG"
           if gh release view "$TAG" &>/dev/null; then
@@ -198,7 +187,6 @@ jobs:
       # scripts/stamp_build.py, run by the Python that builds it so the
       # dependency versions are the packed ones.
       - name: Build backend WASM
-        if: ${{ inputs.cli_only != true }}
         run: |
           python3 scripts/pack_realm_backend.py --variant production --version "$RELEASE_TAG" --gzip
           mv .basilisk/realm_backend/realm_backend.wasm.gz ./realm_backend.wasm.gz
@@ -218,7 +206,6 @@ jobs:
           echo "✅ Marketplace WASM built ($(stat -c%s marketplace_backend.wasm.gz) bytes)"
 
       - name: Generate Candid declarations
-        if: ${{ inputs.cli_only != true }}
         run: |
           mkdir -p src/realm_frontend/src/lib/declarations
           cp -r src/declarations/realm_backend src/realm_frontend/src/lib/declarations/realm_backend
@@ -226,7 +213,6 @@ jobs:
           echo "✅ Candid declarations copied, DID file ready"
 
       - name: Build frontend
-        if: ${{ inputs.cli_only != true }}
         run: |
           # Workspace install from the repo root (same recipe as realms-e2e.yml):
           # installing inside src/realm_frontend hoists @sveltejs/kit to the root
@@ -254,7 +240,6 @@ jobs:
           echo "✅ Marketplace bundle built ($(stat -c%s marketplace_frontend.tar.gz) bytes)"
 
       - name: Fetch token wasm
-        if: ${{ inputs.cli_only != true }}
         run: |
           # Neither is built here, and a release asset can be replaced under its tag, so each download must have
           # the sha256 pinned below or the release stops. The realm token is ic-python-token v0.6.0, the build of
@@ -271,11 +256,26 @@ jobs:
           # -n: no name or time in the archive, so the same wasm always gives the same .gz
           gzip -nkf nft_backend.wasm
 
+      # The CLI's wheel and sdist are release assets like the wasms, so the signed
+      # checksum file covers them; release-verify.yml uploads exactly these files
+      # to PyPI once the signature checks out. It downloads them by the names
+      # checked here, realms_gos-*, which no other asset starts with.
+      - name: Build the CLI
+        run: |
+          python -m build cli/ --outdir cli-dist
+          version="${RELEASE_TAG#v}"
+          expected="realms_gos-${version}-py3-none-any.whl realms_gos-${version}.tar.gz"
+          built=$(cd cli-dist && ls | LC_ALL=C sort | xargs)
+          if [ "$built" != "$expected" ]; then
+            echo "::error::The CLI build made '$built', not '$expected': release-verify.yml downloads realms_gos-*.whl and realms_gos-*.tar.gz"
+            exit 1
+          fi
+          twine check cli-dist/*
+
       # The tag is already in the download URL. The filename carries it too, so a
       # downloaded copy is identifiable: realm-backend-v0.6.0.wasm.gz. v0.6.0 and
       # older releases keep the unversioned names they were published with.
       - name: Stamp the release version on artifact names
-        if: ${{ inputs.cli_only != true }}
         run: |
           stamp() {
             local src="$1"
@@ -302,7 +302,6 @@ jobs:
           done
 
       - name: Compute release asset checksums
-        if: ${{ inputs.cli_only != true }}
         run: |
           stamp() {
             local src="$1"
@@ -321,6 +320,7 @@ jobs:
             f="$(stamp "$src")"
             [ -f "$f" ] && sha256sum "$f" >> "$CHECKSUMS"
           done
+          (cd cli-dist && sha256sum realms_gos-*) >> "$CHECKSUMS"
           cat "$CHECKSUMS"
           RELEASE_TAG="$RELEASE_TAG" python3 - << 'PY' >> "$CHECKSUMS"
           import gzip, hashlib, json, os, pathlib
@@ -346,31 +346,9 @@ jobs:
           echo "Backend checksum: ${BACKEND_HASH}"
           echo "Frontend tarball checksum: ${FRONTEND_HASH}"
 
-      # A CLI-only run has no release assets to sign, so it publishes the CLI
-      # here. Full releases publish it from release-verify.yml once the
-      # signed release is published.
-      - name: Build and publish CLI to PyPI (CLI only)
-        if: ${{ inputs.cli_only == true }}
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: |
-          cd cli
-          PYPROJECT_VERSION=$(grep -Po '^version = "\K[^"]*' pyproject.toml)
-          INIT_VERSION=$(grep -Po '(?<=__version__ = ")[^"]*' realms/__init__.py)
-          if [ "$PYPROJECT_VERSION" != "$INIT_VERSION" ]; then
-            echo "ERROR: Version mismatch between pyproject.toml and __init__.py"
-            exit 1
-          fi
-          python -m build
-          twine check dist/*
-          twine upload dist/*
-          echo "✅ CLI published to PyPI: $RELEASE_TAG"
-
       # The version PR adds the release's summary as .github/release-notes/<tag>.md.
       # Named by the tag, so an older release's notes are never taken by mistake.
       - name: Find the release notes
-        if: ${{ inputs.cli_only != true }}
         id: notes
         run: |
           notes=".github/release-notes/${RELEASE_TAG}.md"
@@ -381,7 +359,6 @@ jobs:
           fi
 
       - name: Create GitHub Release
-        if: ${{ inputs.cli_only != true }}
         id: create_release
         uses: softprops/action-gh-release@v2
         with:
@@ -403,13 +380,14 @@ jobs:
             marketplace-backend-${{ env.RELEASE_TAG }}.wasm.gz
             marketplace-frontend-${{ env.RELEASE_TAG }}.tar.gz
             marketplace-frontend-${{ env.RELEASE_TAG }}.manifest.json
+            cli-dist/realms_gos-*
             checksums-${{ env.RELEASE_TAG }}.txt
 
       # Publish the release artifacts to the production file_registry (the
       # installer serves realms from it). The registry id is the operator
       # inventory's (canister_ids.json, written by `casals export`).
       - name: Publish to file_registry — production
-        if: ${{ inputs.publish_to_registry == true && inputs.cli_only != true }}
+        if: ${{ inputs.publish_to_registry == true }}
         run: |
           python3 scripts/publish_build.py \
             --environment production \
@@ -422,14 +400,9 @@ jobs:
         run: |
           echo "═══════════════════════════════════════════════════════"
           echo " Release $RELEASE_TAG complete"
-          if [ "${{ inputs.cli_only }}" = "true" ]; then
-            echo " PyPI:   https://pypi.org/project/realms-gos/${RELEASE_TAG#v}/"
-            echo " scope: CLI / PyPI only"
-          else
-            echo " Draft:  ${{ steps.create_release.outputs.url }}"
-            echo " Sign and publish: sign-release.sh ${{ github.repository }} $RELEASE_TAG"
-            echo " PyPI follows from release-verify.yml once the signature checks out."
-          fi
+          echo " Draft:  ${{ steps.create_release.outputs.url }}"
+          echo " Sign and publish: sign-release.sh ${{ github.repository }} $RELEASE_TAG"
+          echo " PyPI follows from release-verify.yml once the signature checks out."
           if [ "${{ inputs.publish_to_registry }}" = "true" ]; then
             echo " file_registry: published to production"
           fi

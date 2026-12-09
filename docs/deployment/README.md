@@ -27,14 +27,16 @@ A release starts from a tag on main. Nothing writes to main but a merged PR, so 
    a draft release.
 5. The release key signs the draft's checksum file
    (`scripts/sign-release.sh smart-social-contracts/realms-gos v0.8.2` in
-   [smart-social-contracts/.github](https://github.com/smart-social-contracts/.github)), which publishes it;
-   `release-verify.yml` then checks the signature and publishes the CLI to PyPI.
+   [smart-social-contracts/.github](https://github.com/smart-social-contracts/.github)), which publishes it. PyPI
+   follows by itself: [`release-verify.yml`](../../.github/workflows/release-verify.yml) checks the signature and
+   every asset against the checksum file, then uploads the CLI's wheel and sdist, the signed files themselves, to
+   PyPI. Nothing else uploads the CLI. If that upload fails, run *Verify release signature* by hand with the tag: it
+   checks the release again and uploads what PyPI does not have yet.
 
 The workflow can also be run by hand on a tag already pushed, for what a tag cannot say: `allow_stale_tzdata` to
-release over a stale tz database, `cli_only` to publish the CLI alone, and `publish_to_registry` to publish the realm
-to the production file registry as well. By then the tag push has already started a full run: a `cli_only` run
-publishes the CLI beside the draft that run makes. A run that makes a draft refuses a tag that has one: delete the
-tag's unsigned draft first.
+release over a stale tz database, and `publish_to_registry` to publish the realm to the production file registry as
+well. By then the tag push has already started a full run, and a run that makes a draft refuses a tag that has one:
+delete the tag's unsigned draft first.
 
 | Asset | Built by |
 |---|---|
@@ -44,6 +46,7 @@ tag's unsigned draft first.
 | `marketplace-backend-…`, `marketplace-frontend-…` | Basilisk, `npm run build` |
 | `token-backend-…` | Copied from [ic-python-token](https://github.com/smart-social-contracts/ic-python-token) |
 | `nft-backend-…` | Copied from [ic-tokens](https://github.com/smart-social-contracts/ic-tokens) |
+| `realms_gos-<version>-py3-none-any.whl`, `realms_gos-<version>.tar.gz` | `python -m build cli/`: the CLI, as PyPI gets it |
 | `checksums-<tag>.txt` | SHA-256 of the above; `realms local` checks downloads against it |
 
 To build the realm by hand:

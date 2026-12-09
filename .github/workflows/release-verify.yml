@@ -1,5 +1,11 @@
 name: Verify release signature
 
+# Runs when a signed draft is published (sign-release.sh publishes it). The
+# checksum file must carry a valid signature by the release key, and every
+# asset must match it; only then are the CLI's wheel and sdist among those exact
+# files uploaded to PyPI. Run by hand with a tag, it checks that release again
+# and uploads what PyPI does not have yet: for a release whose upload failed.
+
 on:
   release:
     types: [published]
@@ -21,11 +27,34 @@ jobs:
 
   pypi:
     needs: verify
-    if: ${{ github.event_name == 'release' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-    uses: ./.github/workflows/publish-pypi.yml
-    secrets: inherit
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      # Only the CLI's files: release.yml names them realms_gos-*, and no other
+      # asset starts so (the realm's frontends are *.tar.gz too).
+      - name: Download the verified CLI files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D dist \
+            -p 'realms_gos-*.whl' -p 'realms_gos-*.tar.gz'
+          ls -l dist
+
+      - name: Publish the CLI to PyPI
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          pip install twine
+          twine check dist/*
+          twine upload --skip-existing dist/*
 
   # A fresh VM installs exactly this version from PyPI and runs the developer
   # journey (devenv/). Informational: the release is already out.
@@ -36,4 +65,4 @@ jobs:
     uses: ./.github/workflows/devenv.yml
     with:
       cli_source: pypi
-      cli_version: ${{ github.event.release.tag_name }}
+      cli_version: ${{ github.event.release.tag_name || inputs.tag }}
