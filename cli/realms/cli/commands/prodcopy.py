@@ -158,7 +158,7 @@ def module_sha256(path: Path) -> str:
 
 def _local_status(net: local_mod.LocalNetwork, canister_id: str) -> dict:
     proc = subprocess.run(["icp", "canister", "status", canister_id, "--public", "--json",
-                           "-n", net.url, "-k", "fetch"], capture_output=True, text=True, timeout=60)
+                           "-n", net.url, "-k", "fetch", "--identity", "anonymous"], capture_output=True, text=True, timeout=60)
     if proc.returncode != 0:
         raise RuntimeError(f"icp canister status {canister_id}: {proc.stderr.strip()[-300:]}")
     return json.loads(proc.stdout)

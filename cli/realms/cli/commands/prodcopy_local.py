@@ -41,6 +41,7 @@ PROD_ENV = "production"
 DEFAULT_HOME = Path("~/.casals-prodcopy").expanduser()
 PRODUCTION_HOME = Path("~/.casals").expanduser()
 DEFAULT_PORT = 8460
+LOCAL_IDENTITY = "local-dev"  # the identity `casals up --local` makes and funds; the copy's deployer
 LOCAL_BUDGET_TC = 200  # per orchestra: the local deployer holds 1000 TC for all three
 ORCHESTRA_REF = re.compile(r"\$orchestra:([^/\"]+)/")
 CANISTER_ID = re.compile(r"\b[a-z0-9]{5}-[a-z0-9]{5}-[a-z0-9]{5}-[a-z0-9]{5}-cai\b")
@@ -121,6 +122,7 @@ def plan_orchestra(orchestra: dict, family_fallbacks: dict[str, dict]) -> Orches
         raise ValueError(f"sheet {sheet['name']!r} has no {PROD_ENV} environment")
     envs[LOCAL_ENV] = local_environment(envs[PROD_ENV])
     sheet["environments"] = {PROD_ENV: envs[PROD_ENV], LOCAL_ENV: envs[LOCAL_ENV]}
+    resolve_conductor_aliases(plan, envs[LOCAL_ENV].get("principals") or {})
 
     wasm_keys = sheet_wasm_keys(sheet)
     chosen: dict[int, dict] = {}  # id(registry row) → the artifact it must install
@@ -158,6 +160,23 @@ def plan_orchestra(orchestra: dict, family_fallbacks: dict[str, dict]) -> Orches
         plan.fetches.append(fetch)
         row["source"] = f"local:{fetch.file}"
     return plan
+
+
+def resolve_conductor_aliases(plan: OrchestraPlan, principals: dict) -> None:
+    """Casals v0.7.1 hands the conductor's own canisters to their controllers without resolving a ``$principal:``
+    alias (`casals up` fails at its last step with "invalid value '$principal:operator'"). The copy writes what the
+    alias names instead (casals's store: ``$principal:operator``, which is ``$deployer``), as prod's controllers
+    show it resolved."""
+    for key, block in (plan.sheet.get("conductor") or {}).items():
+        if not isinstance(block, dict):
+            continue
+        controllers = block.get("controllers") or []
+        resolved = [principals.get(c.removeprefix("$principal:"), c) if c.startswith("$principal:") else c
+                    for c in controllers]
+        if resolved != controllers:
+            block["controllers"] = list(dict.fromkeys(resolved))
+            plan.notes.append(f"conductor {key}: controllers {controllers} written as {block['controllers']} "
+                              "(Casals v0.7.1 does not resolve $principal: there)")
 
 
 def family_fallbacks(manifest: dict) -> dict[str, dict]:
@@ -257,8 +276,9 @@ def compare(manifest: dict, copy_state: dict[str, dict]) -> list[dict]:
 
     ``match``: the same module hash. ``same-artifact``: the same release asset, installed
     gzipped on one side and raw on the other. ``unreproducible``: no published artifact
-    runs prod's module (the manifest says so), so the copy cannot match. ``differs`` and
-    ``missing`` fail the comparison."""
+    runs prod's module (the manifest says so), so the copy cannot match: a from-source
+    build, or the asset canister icp-cli fetches from dfinity/sdk's latest release when a
+    conductor's frontend is created. ``differs`` and ``missing`` fail the comparison."""
     rows = []
     for orchestra in manifest["orchestras"]:
         state = copy_state.get(orchestra["name"]) or {"canisters": {}}
@@ -274,7 +294,7 @@ def compare(manifest: dict, copy_state: dict[str, dict]) -> list[dict]:
                 row["result"] = "match"
             elif c["artifact"] and mine["module_hash"] in (c["artifact"]["module_sha256"], c["artifact"]["gzip_sha256"]):
                 row["result"] = "same-artifact"
-            elif c["artifact"] is None and c["drift"] != "no-pin":
+            elif c["artifact"] is None:
                 row["result"] = "unreproducible"
             else:
                 row["result"] = "differs"
@@ -303,6 +323,7 @@ class LocalNetwork:
     home: Path = DEFAULT_HOME
     port: int = DEFAULT_PORT
     casals: str = "casals"
+    identity: str = LOCAL_IDENTITY
 
     def env(self) -> dict:
         return {**os.environ, "CASALS_HOME": str(self.home), "CASALS_REPLICA_PORT": str(self.port)}
@@ -312,7 +333,7 @@ class LocalNetwork:
         return f"http://localhost:{self.port}"
 
     def casals_run(self, sheet_path: Path, *args: str, capture: bool = False) -> subprocess.CompletedProcess:
-        cmd = [self.casals, "-e", LOCAL_ENV, *args[:1], str(sheet_path), *args[1:]]
+        cmd = [self.casals, "-e", LOCAL_ENV, "--identity", self.identity, *args[:1], str(sheet_path), *args[1:]]
         return subprocess.run(cmd, cwd=sheet_path.parent, env=self.env(), text=True,
                               capture_output=capture, check=False)
 

@@ -203,6 +203,14 @@ class TestPlan:
         assert env["marketplace_host"] == "" and "monitor" not in env
         assert env["cycles"]["budget_tc"] == local.LOCAL_BUDGET_TC
 
+    def test_a_principal_alias_on_the_conductor_is_written_out(self, manifest):
+        aliased = copy.deepcopy(manifest)
+        sheet = aliased["orchestras"][0]["sheet"]["document"]
+        sheet["conductor"]["store"]["controllers"] = ["$self", "$principal:operator", "$deployer"]
+        gaas = {p.name: p for p in local.plan_copy(aliased)}["gaas"]
+        assert gaas.sheet["conductor"]["store"]["controllers"] == ["$self", "$deployer"]  # operator is $deployer
+        assert any("does not resolve $principal:" in n for n in gaas.notes)
+
     def test_a_referenced_orchestra_comes_up_first(self, manifest):
         # gaas's environment names $orchestra:realms-product/marketplace-backend.
         assert [p.name for p in local.plan_copy(manifest)] == ["realms-product", "gaas"]
@@ -301,6 +309,15 @@ class TestCompare:
         rows = local.compare(manifest, state)
         assert next(r for r in rows if r["canister"] == "realm-installer")["controllers"].startswith("differs")
         assert local.comparison_failed(rows)
+
+    def test_the_asset_canister_icp_cli_ships_is_unreproducible(self, manifest):
+        # A conductor's frontend runs the asset canister icp-cli fetched as dfinity/sdk's latest release then.
+        state = _copy_of(manifest)
+        state["gaas"]["canisters"]["casals-frontend"]["module_hash"] = "9" * 64
+        rows = local.compare(manifest, state)
+        assert next(r for r in rows if r["orchestra"] == "gaas" and r["canister"] == "casals-frontend")["result"] \
+            == "unreproducible"
+        assert not local.comparison_failed(rows) and local.comparison_failed(rows, strict=True)
 
     def test_an_unreproducible_module_fails_only_when_strict(self, manifest):
         lost = copy.deepcopy(manifest)
