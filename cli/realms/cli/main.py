@@ -18,6 +18,7 @@ from .commands.installer import installer_health_command
 from .commands.legislation import legislation_app
 from .commands.marketplace import marketplace_call_command
 from .commands.mundus import mundus_deploy_descriptor_command
+from .commands.prodcopy import prodcopy_app
 from .commands.files import (
     files_build_command,
     files_publish_assistant_command,
@@ -638,6 +639,7 @@ def status(
 # Create mundus subcommand group
 mundus_app = typer.Typer(name="mundus", help="A mundus: several realms, deployed (deploy) or on this machine (up)")
 app.add_typer(mundus_app, name="mundus", rich_help_panel="Lifecycle")
+app.add_typer(prodcopy_app, name="prodcopy", rich_help_panel="Lifecycle")
 
 
 @mundus_app.command("deploy")
