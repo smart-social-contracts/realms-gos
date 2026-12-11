@@ -149,6 +149,23 @@ class TestReplies:
 # ── apply --to local: refusals and plan ──────────────────────────────────────
 
 
+class TestRunningCasals:
+    def test_casals_finds_the_sheet_from_a_relative_workdir(self, tmp_path, monkeypatch):
+        # casals runs in the sheet's directory; a sheet it cannot find there leaves it no orchestra name
+        (tmp_path / "workdir" / "gaas").mkdir(parents=True)
+        (tmp_path / "workdir" / "gaas" / "casals.json").write_text("{}")
+        monkeypatch.chdir(tmp_path)
+        seen = {}
+
+        def run(cmd, cwd, **_):
+            seen["sheet"] = Path(cwd) / cmd[cmd.index("show") + 1]
+            return None
+
+        monkeypatch.setattr(local.subprocess, "run", run)
+        local.LocalNetwork().casals_run(Path("workdir") / "gaas" / "casals.json", "show", "--json")
+        assert seen["sheet"].is_file()
+
+
 class TestRefusals:
     @pytest.mark.parametrize("target", ["staging", "production", "ic", "demo", ""])
     def test_only_local(self, target):

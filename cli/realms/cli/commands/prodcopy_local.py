@@ -333,6 +333,8 @@ class LocalNetwork:
         return f"http://localhost:{self.port}"
 
     def casals_run(self, sheet_path: Path, *args: str, capture: bool = False) -> subprocess.CompletedProcess:
+        # absolute: casals runs in the sheet's directory and names the orchestra from the sheet it finds there
+        sheet_path = sheet_path.resolve()
         cmd = [self.casals, "-e", LOCAL_ENV, "--identity", self.identity, *args[:1], str(sheet_path), *args[1:]]
         return subprocess.run(cmd, cwd=sheet_path.parent, env=self.env(), text=True,
                               capture_output=capture, check=False)
