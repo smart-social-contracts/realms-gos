@@ -95,8 +95,8 @@
       {
         "family": "casals-backend",
         "version": "main",
-        "source": "release:smart-social-contracts/Casals@v0.7.0:casals_backend.wasm.gz",
-        "sha256": "122722ea253d45502ff13fb79e0b5e02c57bb7c5d1e578ee734c0987171cef3a"
+        "source": "release:smart-social-contracts/Casals@v0.7.1:casals_backend.wasm.gz",
+        "sha256": "497f13f45d24427e7f9f7d22bc8b819c825a3a73623b5edc0b0001ea0380ca35"
       },
       {
         "family": "certified-assets",
