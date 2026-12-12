@@ -39,7 +39,7 @@
       "wasm": "casals-frontend",
       "kind": "frontend",
       "mode": "managed",
-      "content": "frontend/casals-ui/main",
+      "content": "frontend/casals-ui/0.7.0",
       "files": {
         "/.well-known/casals.json": "{\"orchestra\":\"realms-product\",\"conductor\":\"$self\"}\n"
       },
@@ -100,7 +100,7 @@
     "wasms": [
       {
         "family": "casals-backend",
-        "version": "main",
+        "version": "0.7.1",
         "source": "release:smart-social-contracts/Casals@v0.7.1:casals_backend.wasm.gz",
         "sha256": "497f13f45d24427e7f9f7d22bc8b819c825a3a73623b5edc0b0001ea0380ca35"
       },
@@ -124,13 +124,13 @@
       },
       {
         "family": "file-registry",
-        "version": "main",
+        "version": "0.1.2",
         "source": "release:smart-social-contracts/file-registry@v0.1.2:file_registry.wasm.gz",
         "sha256": "9e6d85c8bf4695b38c3ae63b62a2636d54c5849073cc97e98e95415e8d1a7d21"
       },
       {
         "family": "marketplace-backend",
-        "version": "main",
+        "version": "0.7.0",
         "source": "release:smart-social-contracts/realms-gos@v0.7.0:marketplace-backend-v0.7.0.wasm.gz",
         "sha256": "bd16ee7e3ef9ec7e988b9d81cf4430d880f9439f7019652744f137dc84fc4c7e"
       },
@@ -149,17 +149,17 @@
     ],
     "bundles": [
       {
-        "path": "frontend/marketplace-assets/main",
+        "path": "frontend/marketplace-assets/0.7.0",
         "source": "release:smart-social-contracts/realms-gos@v0.7.0:marketplace-frontend-v0.7.0.tar.gz",
         "sha256": "268eb829fc67b67600d9eb64414bcab11a2cc590b122a4c8a39161a76dd9bbe6"
       },
       {
-        "path": "frontend/file-registry-assets/main",
+        "path": "frontend/file-registry-assets/0.1.2",
         "source": "release:smart-social-contracts/file-registry@v0.1.2:file_registry_frontend.tar.gz",
         "sha256": "2cfa18a7337d888a9a5f36811bce2447d5685279f900a176ad661bf86f54a55c"
       },
       {
-        "path": "frontend/casals-ui/main",
+        "path": "frontend/casals-ui/0.7.0",
         "source": "release:smart-social-contracts/Casals@v0.7.0:casals_frontend.tar.gz",
         "sha256": "394c6325e24139ebace527d0e9347e14700822609a07d29821b3a17d2714a330"
       }
@@ -177,7 +177,7 @@
               "name": "marketplace-backend",
               "kind": "backend",
               "mode": "managed",
-              "wasm": "marketplace-backend@main",
+              "wasm": "marketplace-backend@0.7.0",
               "controllers": [
                 "$self",
                 "$multisig"
@@ -262,7 +262,7 @@
                 "$self",
                 "$multisig"
               ],
-              "content": "frontend/marketplace-assets/main",
+              "content": "frontend/marketplace-assets/0.7.0",
               "files": {
                 "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"marketplace_backend\": \"$stand.backend\", \"file_registry\": \"$canister:fleet-file-registry\"};\n"
               },
@@ -284,7 +284,7 @@
               "public": true,
               "kind": "backend",
               "mode": "managed",
-              "wasm": "file-registry@main",
+              "wasm": "file-registry@0.1.2",
               "controllers": [
                 "$self",
                 "$multisig"
@@ -346,7 +346,7 @@
                 "$self",
                 "$multisig"
               ],
-              "content": "frontend/file-registry-assets/main",
+              "content": "frontend/file-registry-assets/0.1.2",
               "files": {
                 "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"file_registry\": \"$canister:fleet-file-registry\"};\n"
               },
