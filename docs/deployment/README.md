@@ -56,8 +56,8 @@ delete the tag's unsigned draft first.
 | `realm-backend-test-<tag>.wasm.gz` | `scripts/pack_realm_backend.py --variant test`: for local, and test or demo realms that need test flags and deterministic identities |
 | `realm-frontend-<tag>.tar.gz` | `npm run build` in `src/realm_frontend`, packed with `casals bundle` |
 | `marketplace-backend-…`, `marketplace-frontend-…` | Basilisk, `npm run build` |
-| `token-backend-…` | Copied from [ic-python-token](https://github.com/smart-social-contracts/ic-python-token) |
-| `nft-backend-…` | Copied from [ic-tokens](https://github.com/smart-social-contracts/ic-tokens) |
+| `token-backend-v0.6.0.wasm.gz` | Copied from that release of [ic-python-token](https://github.com/smart-social-contracts/ic-python-token): its version, not ours (up to v0.8.2 it had our tag) |
+| `nft-backend-v0.1.0.wasm.gz` | Copied from that release of [ic-tokens](https://github.com/smart-social-contracts/ic-tokens), likewise |
 | `realms_gos-<version>-py3-none-any.whl`, `realms_gos-<version>.tar.gz` | `python -m build cli/`: the CLI, as PyPI gets it |
 | `checksums-<tag>.txt` | SHA-256 of the above; `realms local` checks downloads against it |
 

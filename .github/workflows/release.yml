@@ -36,6 +36,10 @@ on:
 env:
   # The tag pushed, or the one named on a run by hand.
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  # The two ledgers are not built here. These releases of ic-python-token and ic-tokens are attached, under their
+  # own versions: token-backend-v0.6.0.wasm.gz.
+  TOKEN_RELEASE: v0.6.0
+  NFT_RELEASE: v0.1.0
 
 # One run per tag at a time: a run by hand during the tag's own run waits, then finds
 # its draft, rather than making a second one.
@@ -245,9 +249,9 @@ jobs:
           # the sha256 pinned below or the release stops. The realm token is ic-python-token v0.6.0, the build of
           # 1 Nov that main has fetched since #453 (its release is unsigned; module 4944db4e...). The NFT is still
           # ic-tokens v0.1.0: the bytes v0.8.0-rc3's signed checksums list as its module.
-          curl -fsSL "https://github.com/smart-social-contracts/ic-python-token/releases/download/v0.6.0/token_backend.wasm.gz" \
+          curl -fsSL "https://github.com/smart-social-contracts/ic-python-token/releases/download/${TOKEN_RELEASE}/token_backend.wasm.gz" \
             -o token_backend.wasm.gz
-          curl -fsSL "https://github.com/smart-social-contracts/ic-tokens/releases/download/v0.1.0/nft_backend.wasm" \
+          curl -fsSL "https://github.com/smart-social-contracts/ic-tokens/releases/download/${NFT_RELEASE}/nft_backend.wasm" \
             -o nft_backend.wasm
           sha256sum -c - <<'SUMS'
           8a7723ad8a2ff61993d730a2bbd149b40725d4cf564e7e9ba142c84baca1cbc2  token_backend.wasm.gz
@@ -255,6 +259,8 @@ jobs:
           SUMS
           # -n: no name or time in the archive, so the same wasm always gives the same .gz
           gzip -nkf nft_backend.wasm
+          mv token_backend.wasm.gz "token-backend-${TOKEN_RELEASE}.wasm.gz"
+          mv nft_backend.wasm.gz "nft-backend-${NFT_RELEASE}.wasm.gz"
 
       # The CLI's wheel and sdist are release assets like the wasms, so the signed
       # checksum file covers them; release-verify.yml uploads exactly these files
@@ -287,7 +293,8 @@ jobs:
 
       # The tag is already in the download URL. The filename carries it too, so a
       # downloaded copy is identifiable: realm-backend-v0.6.0.wasm.gz. v0.6.0 and
-      # older releases keep the unversioned names they were published with.
+      # older releases keep the unversioned names they were published with. The two
+      # ledgers already have their own version in the name, not this release's.
       - name: Stamp the release version on artifact names
         run: |
           stamp() {
@@ -307,9 +314,7 @@ jobs:
             realm_frontend.manifest.json \
             marketplace_backend.wasm.gz \
             marketplace_frontend.tar.gz \
-            marketplace_frontend.manifest.json \
-            token_backend.wasm.gz \
-            nft_backend.wasm.gz
+            marketplace_frontend.manifest.json
           do
             stamp "$src"
           done
@@ -328,11 +333,11 @@ jobs:
           for src in realm_backend.wasm.gz realm_backend_test.wasm.gz realm_backend.did realm_frontend.tar.gz \
                      realm_frontend.manifest.json \
                      marketplace_backend.wasm.gz marketplace_frontend.tar.gz \
-                     marketplace_frontend.manifest.json \
-                     token_backend.wasm.gz nft_backend.wasm.gz; do
+                     marketplace_frontend.manifest.json; do
             f="$(stamp "$src")"
             [ -f "$f" ] && sha256sum "$f" >> "$CHECKSUMS"
           done
+          sha256sum "token-backend-${TOKEN_RELEASE}.wasm.gz" "nft-backend-${NFT_RELEASE}.wasm.gz" >> "$CHECKSUMS"
           (cd cli-dist && sha256sum realms_gos-*) >> "$CHECKSUMS"
           cat "$CHECKSUMS"
           RELEASE_TAG="$RELEASE_TAG" python3 - << 'PY' >> "$CHECKSUMS"
@@ -349,8 +354,9 @@ jobs:
               man = json.load(open(published.replace(".tar.gz", ".manifest.json")))
               print(f"{man['bundle_sha256']}  {published} (bundle)")
           print("# module sha256 (decompressed wasm; pin this on registry.wasms)")
-          for name in ("realm_backend.wasm.gz", "realm_backend_test.wasm.gz", "marketplace_backend.wasm.gz", "token_backend.wasm.gz", "nft_backend.wasm.gz"):
-              published = stamped(name)
+          wasms = [stamped(n) for n in ("realm_backend.wasm.gz", "realm_backend_test.wasm.gz", "marketplace_backend.wasm.gz")]
+          wasms += [f"token-backend-{os.environ['TOKEN_RELEASE']}.wasm.gz", f"nft-backend-{os.environ['NFT_RELEASE']}.wasm.gz"]
+          for published in wasms:
               data = gzip.decompress(pathlib.Path(published).read_bytes())
               print(f"{hashlib.sha256(data).hexdigest()}  {published} (module)")
           PY
@@ -388,8 +394,8 @@ jobs:
             realm-backend-${{ env.RELEASE_TAG }}.did
             realm-frontend-${{ env.RELEASE_TAG }}.tar.gz
             realm-frontend-${{ env.RELEASE_TAG }}.manifest.json
-            token-backend-${{ env.RELEASE_TAG }}.wasm.gz
-            nft-backend-${{ env.RELEASE_TAG }}.wasm.gz
+            token-backend-${{ env.TOKEN_RELEASE }}.wasm.gz
+            nft-backend-${{ env.NFT_RELEASE }}.wasm.gz
             marketplace-backend-${{ env.RELEASE_TAG }}.wasm.gz
             marketplace-frontend-${{ env.RELEASE_TAG }}.tar.gz
             marketplace-frontend-${{ env.RELEASE_TAG }}.manifest.json
