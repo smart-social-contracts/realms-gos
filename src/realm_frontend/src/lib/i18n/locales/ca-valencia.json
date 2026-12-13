@@ -308,6 +308,21 @@
     "mark_read": "Marcar com a llegit",
     "mark_unread": "Marcar com a no llegit"
   },
+  "quarter_search": {
+    "title": "Buscant el teu quarter",
+    "progress": "{asked} de {total} quarters consultats",
+    "why": "No hi ha una llista central de qui viu on, així que el teu navegador pregunta a cada quarter. Recordarà la resposta per a la pròxima vegada.",
+    "know_it": "Saps quin és el teu quarter? Indica'l i estalvia't l'espera.",
+    "placeholder": "Nom o número",
+    "check": "Comprovar",
+    "asking": "Preguntant a {quarter}…",
+    "not_there": "{quarter} no et coneix.",
+    "no_answer": "{quarter} no ha respost. Torna-ho a provar d'ací a un moment.",
+    "no_such": "Cap quarter es diu «{typed}».",
+    "several": "Hi ha més d'un quarter que encaixa: {names}. Escriu el nom complet.",
+    "waiting_for_portal": "Obtenint la teua sessió del portal…",
+    "not_sure": "{count} quarters no han respost, així que no sabem si eres membre d'algun d'ells. Si ho eres, indica el teu quarter en lloc d'unir-te una altra vegada."
+  },
   "join": {
     "welcome_to": "Benvingut a {name}",
     "step_sign_in": "Iniciar sessió",

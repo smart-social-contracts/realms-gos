@@ -308,6 +308,21 @@
     "mark_read": "标为已读",
     "mark_unread": "标为未读"
   },
+  "quarter_search": {
+    "title": "正在查找您的辖区",
+    "progress": "已询问 {asked} / {total} 个辖区",
+    "why": "没有记录谁住在哪里的中央名单，因此您的浏览器会逐一询问每个辖区，并记住答案供下次使用。",
+    "know_it": "知道自己的辖区？填写后即可跳过等待。",
+    "placeholder": "名称或编号",
+    "check": "查询",
+    "asking": "正在询问{quarter}…",
+    "not_there": "{quarter}没有您的记录。",
+    "no_answer": "{quarter}没有回应，请稍后重试。",
+    "no_such": "没有名为“{typed}”的辖区。",
+    "several": "有多个辖区符合：{names}。请输入完整名称。",
+    "waiting_for_portal": "正在从门户获取您的会话…",
+    "not_sure": "{count} 个辖区没有回应，因此无法确定您是否是其成员。如果是，请填写您的辖区，不要重新加入。"
+  },
   "join": {
     "welcome_to": "欢迎来到 {name}",
     "step_sign_in": "登录",

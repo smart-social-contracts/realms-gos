@@ -185,8 +185,6 @@ async function hydrateTestAuthStores(identity) {
   try {
     const { initBackendWithIdentity } = await import('$lib/canisters.js');
     await initBackendWithIdentity(identity);
-    const { loadUserProfiles } = await import('$lib/stores/profiles.js');
-    await loadUserProfiles();
   } catch (e) {
     console.warn('[TEST MODE] backend init deferred:', e);
   }
@@ -479,28 +477,40 @@ export async function isAuthenticated() {
   return client.isAuthenticated();
 }
 
+/** Who is signed in. */
+let identityPromise = null;
+/** Who is signed in, and which quarter is theirs. */
 let restorePromise = null;
 let settlePromise = null;
 
 /** Reset so a later call re-checks IC session (e.g. after logout). */
 export function resetAuthSessionRestore() {
+  identityPromise = null;
   restorePromise = null;
   settlePromise = null;
 }
 
 /**
- * Restore the session and, inside the portal, wait for a delegation the portal already has
- * (without asking the visitor to sign in), so later calls are not made anonymously.
+ * Wait until it is known who is visiting. Inside the portal that is a session the portal already has (the visitor is
+ * not asked to sign in), so later calls are not made anonymously. It does not wait for the visitor's quarter: finding
+ * that one can take a while (settleAuthSession waits for both).
  */
-export function settleAuthSession() {
+export function settleIdentity() {
   if (!settlePromise) {
     settlePromise = (async () => {
-      await restoreAuthSession();
+      await restoreIdentity();
       if (!isEmbeddedInPortal() || getPortalDelegationIdentity()) return;
       const { waitForPortalDelegation } = await import('$lib/portal-bridge.ts');
-      if (await waitForPortalDelegation({ timeoutMs: 15_000, interactive: false })) {
-        restorePromise = null;
-        await restoreAuthSession();
+      const { waitingForPortal } = await import('$lib/stores/quarterSearch');
+      waitingForPortal.set(true);
+      try {
+        if (await waitForPortalDelegation({ timeoutMs: 15_000, interactive: false })) {
+          identityPromise = null;
+          restorePromise = null;
+          await restoreIdentity();
+        }
+      } finally {
+        waitingForPortal.set(false);
       }
     })().catch((error) => {
       settlePromise = null;
@@ -510,13 +520,30 @@ export function settleAuthSession() {
   return settlePromise;
 }
 
+/** Wait until it is known who is visiting and which quarter is theirs, so later calls go to the right canister. */
+export async function settleAuthSession() {
+  await settleIdentity();
+  await restoreAuthSession();
+}
+
 /**
  * Restore auth from the IC AuthClient (shared across tabs) and hydrate app stores.
  * Safe to call from multiple components; runs once until reset.
  */
 export async function restoreAuthSession() {
   if (!restorePromise) {
-    restorePromise = _restoreAuthSession().catch((error) => {
+    restorePromise = (async () => {
+      const session = await restoreIdentity();
+      if (session.authenticated) {
+        try {
+          const { loadUserProfiles } = await import('$lib/stores/profiles.js');
+          await loadUserProfiles();
+        } catch (e) {
+          console.warn('[auth] profile load deferred:', e);
+        }
+      }
+      return session;
+    })().catch((error) => {
       restorePromise = null;
       throw error;
     });
@@ -524,7 +551,17 @@ export async function restoreAuthSession() {
   return restorePromise;
 }
 
-async function _restoreAuthSession() {
+function restoreIdentity() {
+  if (!identityPromise) {
+    identityPromise = _restoreIdentity().catch((error) => {
+      identityPromise = null;
+      throw error;
+    });
+  }
+  return identityPromise;
+}
+
+async function _restoreIdentity() {
   const restorePortal = async () => {
     if (!isEmbeddedInPortal()) return null;
     const portalId = getPortalDelegationIdentity();
@@ -544,8 +581,6 @@ async function _restoreAuthSession() {
     try {
       const { initBackendWithIdentity } = await import('$lib/canisters.js');
       await initBackendWithIdentity(portalId);
-      const { loadUserProfiles } = await import('$lib/stores/profiles.js');
-      await loadUserProfiles();
     } catch (e) {
       console.warn('[portal] backend init deferred:', e);
     }
@@ -585,13 +620,6 @@ async function _restoreAuthSession() {
 
   const { initBackendWithIdentity } = await import('$lib/canisters.js');
   await initBackendWithIdentity();
-
-  try {
-    const { loadUserProfiles } = await import('$lib/stores/profiles.js');
-    await loadUserProfiles();
-  } catch (e) {
-    console.warn('[auth] profile load deferred:', e);
-  }
 
   return { authenticated: true, principal: principalText };
 }

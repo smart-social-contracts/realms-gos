@@ -308,6 +308,21 @@
     "mark_read": "Mark read",
     "mark_unread": "Mark unread"
   },
+  "quarter_search": {
+    "title": "Looking for your quarter",
+    "progress": "{asked} of {total} quarters asked",
+    "why": "There is no central list of who lives where, so your browser asks each quarter. It remembers the answer for next time.",
+    "know_it": "Know your quarter? Name it and skip the wait.",
+    "placeholder": "Name or number",
+    "check": "Check",
+    "asking": "Asking {quarter}…",
+    "not_there": "{quarter} does not know you.",
+    "no_answer": "{quarter} did not answer. Try again in a moment.",
+    "no_such": "No quarter is called “{typed}”.",
+    "several": "More than one quarter fits: {names}. Type the whole name.",
+    "waiting_for_portal": "Getting your session from the portal…",
+    "not_sure": "{count} quarters did not answer, so we can't tell whether you are a member there. If you are, name your quarter instead of joining again."
+  },
   "join": {
     "welcome_to": "Welcome to {name}",
     "step_sign_in": "Sign In",

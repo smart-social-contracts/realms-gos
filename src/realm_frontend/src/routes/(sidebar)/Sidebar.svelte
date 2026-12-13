@@ -22,6 +22,8 @@
 	} from '$lib/utils/sidebar-active';
 	import { IconLogin, IconLayoutDashboard } from '@tabler/icons-svelte';
 	import SidebarFold from './SidebarFold.svelte';
+	import QuarterSearch from '$lib/components/QuarterSearch.svelte';
+	import { quarterSearch } from '$lib/stores/quarterSearch';
 	// @ts-ignore
 	import { backend, quarterBackendStore } from '$lib/canisters';
 
@@ -37,6 +39,8 @@
 		'sidebar-nav-active bg-gray-200 text-gray-900 font-medium hover:bg-gray-200 hover:text-gray-900 dark:bg-[var(--color-gray-700)] dark:hover:bg-[var(--color-gray-600)]';
 
 	$: navPathname = $page.url.pathname;
+	// A public page is already open while the visitor's quarter is searched for, so the menu says what it waits for.
+	$: onPublicPage = navPathname.includes('/extensions/public_dashboard');
 	$: navSearch = $page.url.search;
 	$: showMeSection = shouldShowMeSection($isAuthenticated, $userProfiles);
 	$: sidebarCategories = visibleSidebarCategories($sidebarConfig?.categories, $userProfiles);
@@ -346,7 +350,9 @@
 							</SidebarFold>
 						</div>
 						{/if}
-						{#if $profilesLoading || $sidebarLoading}
+						{#if $quarterSearch.looking && onPublicPage}
+							<QuarterSearch compact />
+						{:else if $profilesLoading || $sidebarLoading}
 							<div class="py-4 flex items-center justify-center">
 								<div class="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-900"></div>
 							</div>
@@ -513,7 +519,9 @@
 			{/if}
 
 			<!-- Loading State -->
-			{#if $profilesLoading || $sidebarLoading}
+			{#if $quarterSearch.looking && onPublicPage}
+				<QuarterSearch compact />
+			{:else if $profilesLoading || $sidebarLoading}
 				<div class="py-4 flex items-center justify-center">
 					<div class="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-900"></div>
 				</div>

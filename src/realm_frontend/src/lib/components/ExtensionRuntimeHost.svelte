@@ -56,12 +56,17 @@
 	import { extensionLoadingMessage } from '$lib/utils/breadcrumb';
 	import { createHostContext } from '$lib/host-bridge';
 	import { settleAuthSession } from '$lib/auth';
+	import { quarterSearch, waitingForPortal, whenLooking } from '$lib/stores/quarterSearch';
+	import QuarterSearch from '$lib/components/QuarterSearch.svelte';
 
 	export let extensionId: string;
 
+	/** Pages anyone may read: they open on the realm itself when the visitor's quarter has to be searched for. */
+	const PUBLIC_EXTENSIONS = new Set(['public_dashboard']);
 	const FULL_BLEED_EXTENSIONS = new Set(['codex_viewer', 'zone_selector', 'land_registry']);
 
 	let mountPoint: HTMLDivElement | undefined;
+	let settling = false;
 	let status: 'loading' | 'ready' | 'error' | 'access_denied' | 'sdk_mismatch' = 'loading';
 	let errorMsg = '';
 	let errorRetryable = false;
@@ -286,6 +291,17 @@
 		throw new Error('mount point not ready');
 	}
 
+	async function settleSession(id: string): Promise<void> {
+		settling = true;
+		const looking = whenLooking();
+		try {
+			await Promise.race([settleAuthSession(), ...(PUBLIC_EXTENSIONS.has(id) ? [looking.started] : [])]);
+		} finally {
+			looking.cancel();
+			settling = false;
+		}
+	}
+
 	async function loadRuntimeExtension(id: string, freshManifests = false): Promise<void> {
 		cleanupMounted();
 		status = 'loading';
@@ -296,7 +312,7 @@
 
 		try {
 			// A deep link mounts before the portal session is restored: the manifest read would be anonymous.
-			await settleAuthSession();
+			await settleSession(id);
 			let manifest: Awaited<ReturnType<typeof getExtensionManifestWithRetry>>;
 			[version, manifest] = await Promise.all([
 				getInstalledExtensionVersion(id, { fresh: freshManifests }),
@@ -420,7 +436,11 @@
 </script>
 
 <div class="{extensionHostClass} {status === 'loading' ? 'extension-host-loading' : ''}">
-	{#if status === 'loading'}
+	{#if status === 'loading' && settling && $quarterSearch.looking}
+		<div class="extension-loading flex items-center justify-center">
+			<QuarterSearch />
+		</div>
+	{:else if status === 'loading'}
 		<div class="extension-loading flex items-center justify-center gap-2 text-gray-500" role="status">
 			<svg
 				class="animate-spin h-5 w-5 text-gray-500"
@@ -442,7 +462,7 @@
 					d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
 				></path>
 			</svg>
-			<span class="text-sm">{loadingMessage}</span>
+			<span class="text-sm">{settling && $waitingForPortal ? $_('quarter_search.waiting_for_portal') : loadingMessage}</span>
 		</div>
 	{:else if status === 'access_denied'}
 		<AccessDenied operation={accessDeniedOperation} onRetry={() => loadRuntimeExtension(extensionId)} />

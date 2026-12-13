@@ -95,12 +95,16 @@ There is no quantized, system-level reputation. Reputation is whatever a subject
 
 ### Returning users (discovery ladder)
 
-There is **no central principal→quarter index**. Location is recovered from:
+There is **no central principal→quarter index**, and there must not be one: no canister, the capital included, holds a list of who lives where. Location is recovered at the edge, from:
 
-1. Client-carried `localStorage.home_quarter` (fast path)
-2. Federated broadcast: probe each known quarter with `get_my_user_status()`
-3. Manual "Find my quarter" on `/join` (same broadcast)
-4. Optional: user-entered quarter catalog `index` (capital = 0)
+1. Client-carried `localStorage.home_quarter` (fast path: one question to one quarter)
+2. Federated broadcast: the browser asks each known quarter `me`, several at a time, and stops at the first that knows the caller
+3. The person: while the broadcast runs, the page says how many quarters it has asked and lets them name theirs (its name, number or canister id), which is then asked first
+4. Manual "Find my quarter" on `/join` (the same broadcast)
+
+Inside the portal a quarter can only be asked as the visitor once the portal has verified that it belongs to the realm. The portal hands over the session in stages: at once for the capital and the remembered or named quarter, then wider as it verifies the others (`whenPortalCovers` in `portal-bridge.ts`). The broadcast asks each quarter as soon as it is cleared. A quarter that could not be asked is not a "no": the join page says so before anyone joins a second time.
+
+A page that anyone may read (the public dashboard) does not wait for the broadcast.
 
 Before any **new** registration on `/join`, the app must run the federated probe so a returning member is never accidentally registered on a second quarter.
 
