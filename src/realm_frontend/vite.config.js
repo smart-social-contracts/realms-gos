@@ -5,6 +5,7 @@ import environment from 'vite-plugin-environment';
 import dotenv from 'dotenv';
 import { execSync } from 'child_process';
 import { readFileSync } from 'fs';
+import { fileSizeLimit, manualChunks } from './scripts/chunks.mjs';
 
 dotenv.config({ path: '../../.env' });
 
@@ -45,16 +46,7 @@ export default defineConfig(({ command }) => {
   return {
   build: {
     emptyOutDir: true,
-    rollupOptions: {
-      // Comment out external dependencies for development
-      // external: [
-      //   '@dfinity/agent',
-      //   '@dfinity/principal',
-      //   '@dfinity/auth-client',
-      //   '@dfinity/identity',
-      //   '@dfinity/candid'
-      // ]
-    },
+    rollupOptions: { output: { manualChunks } },
     // Minimize build output
     minify: true,
     reportCompressedSize: false,
@@ -85,7 +77,9 @@ export default defineConfig(({ command }) => {
     sveltekit(),
     environment("all", { prefix: "CANISTER_" }),
     environment("all", { prefix: "DFX_" }),
+    fileSizeLimit(),
   ],
+  worker: { format: 'es' },
   resolve: {
     alias: [
       {

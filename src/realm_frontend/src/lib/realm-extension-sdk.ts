@@ -277,6 +277,8 @@ export interface RealmExtensionContext {
 		AccessDenied: import('svelte').Component<{ operation?: string }>;
 		/** Returns the denied operation name, or null if the error is not access-denied. */
 		accessDeniedOperation: (error: unknown) => string | null;
+		/** The code editor (Monaco, with Python and JSON), which the realm's website serves: an extension ships none. */
+		loadMonaco: () => Promise<typeof import('monaco-editor')>;
 		/** Read-only Monaco code editor (Visual Studio light theme, Python by default). */
 		MonacoEditor: import('svelte').Component<{
 			code?: string;
