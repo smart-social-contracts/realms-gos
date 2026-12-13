@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+# v0.7.0 is the last release with the names below; later ones carry the tag: realm-installer-<tag>.wasm.gz.
 GOS_RELEASE = "v0.3.2"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
