@@ -269,6 +269,18 @@ the realm's one requester, and the quarters reach the verifier through it:
 Both operations need `quarter.sync`, which a registered quarter's canister holds at its capital, and a quarter refuses
 them: it asks for no one. The verifiers themselves are a synced setting, so a quarter shows the capital's.
 
+## Registration letters through the capital
+
+A registration letter ([`core/letters.py`](../../src/realm_backend/core/letters.py)) carries the code of an invite that
+also verifies who joins with it, as a person of the realm's census. One census record must make one member of the whole
+realm, so the capital makes every letter (`identity_invite_create`, which a quarter refuses) and keeps, for each record,
+the letter in force and who joined with one (`CensusRecord`, under a fingerprint of the record).
+
+A newcomer who brings the code to a quarter is redeemed as with any code of the capital's (`quarter_invite_redeem`). The
+reply also carries the fingerprint, and the quarter keeps the verified identity: kind `registry`, issued by the capital,
+with the fingerprint as its `Identity.subject`. It goes with the member when they move to another quarter
+(`user.arrive`), since a letter cannot be used again there. Neither the audit log nor the record of the message keeps it.
+
 ## Time zones in a federation
 
 Quarters can lie in different time zones, and each is a full realm with its own `Realm.timezone`. The zone is

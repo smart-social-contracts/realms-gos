@@ -7,10 +7,11 @@ from core import it_team
 from api import delegation
 from api import assets, orgs
 from core import language
+from core import letters
 from core import picture
 from core import randomness
 from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, view
-from ggg import (Appointment, Attribute, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
+from ggg import (Appointment, Attribute, CensusRecord, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
                  UserPicture, UserProfile)
 from api import codex
 from core import verifiers
@@ -178,20 +179,22 @@ def capitals_code(code):
 
 def redeemed_at_capital(code, principal):
     """The capital redeems ``code`` for ``principal``, who joins this quarter: it counts the use where the code is
-    kept, so a code's uses are counted once for the whole realm. Returns the profile it gives. A generator."""
+    kept, so a code's uses are counted once for the whole realm. Returns the profile it gives and the census record it
+    verifies, "" for an ordinary invite. A generator."""
     from api import quarters
 
     reply = yield from quarters.ask(quarters.capital(), "quarter_invite_redeem", {"code": code, "user": principal})
     if not reply.get("ok"):
         raise Fail(reply.get("error") or "the capital did not redeem this invite code")
-    return reply.get("profile") or "member"
+    return reply.get("profile") or "member", reply.get("census") or ""
 
 
-@op("quarter.sync", secret=("code",))
+@op("quarter.sync", secret=("code", "census"))
 def quarter_invite_redeem(c, args):
     """On the capital, for one of its quarters (the caller): redeem the invite ``code`` for ``user``, who joins that
-    quarter. Counts the use here and returns the ``profile`` the code gives. A code that gives a seat is not redeemed
-    for a quarter: the seat is the capital's, so its holder joins the capital."""
+    quarter. Counts the use here and returns the ``profile`` the code gives and, for a registration letter, the
+    ``census`` record it verifies (core.letters). A code that gives a seat is not redeemed for a quarter: the seat is
+    the capital's, so its holder joins the capital."""
     from api import quarters
 
     if quarters.federated():
@@ -200,8 +203,7 @@ def quarter_invite_redeem(c, args):
     inv = redeemable(args["code"], args["user"])
     if inv.position:
         raise Fail("this invite code gives a seat: join the realm's capital with it")
-    inv.uses, inv.redeemed_by = inv.uses + 1, inv.redeemed_by + [args["user"]]
-    return {"profile": inv.profile}
+    return {"profile": inv.profile, "census": redeem(inv, args["user"], c.user)}
 
 
 def redeemable(code, principal):
@@ -210,7 +212,14 @@ def redeemable(code, principal):
         raise Fail("this invite code is not valid")
     if principal in inv.redeemed_by:
         raise Conflict("you already used this invite")
+    letters.check(inv, principal)
     return inv
+
+
+def redeem(inv, principal, quarter):
+    """Count ``principal``'s use of ``inv`` to join ``quarter``. Returns the census record it verifies, "" for none."""
+    inv.uses, inv.redeemed_by = inv.uses + 1, inv.redeemed_by + [principal]
+    return letters.take(inv, principal, quarter)
 
 
 def seat_line(label, position):
@@ -227,6 +236,8 @@ def joining(user, args, grant):
     lines = [{"label": "Profile you take", "value": quoted(inv.profile)}] if inv else []
     if inv and inv.position:
         lines.append(seat_line("Seat you take", find(Position, inv.position)))
+    if inv and letters.of(inv):
+        lines.append({"label": "What it verifies", "value": "that you are the person the realm's letter was sent to"})
     taken = " with the profile and seat of the code" if inv else ""
     return lines + [{"label": "What changes", "value": f"You join the realm{taken}, which is your consent to its terms"}]
 
@@ -235,7 +246,8 @@ def joining(user, args, grant):
 def realm_join(c, args):
     """Join with an invite ``code`` (needed unless registration is open, or a test build's ``user_self_registration``
     flag is on) and an optional ``nickname``,
-    ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). A member can join again with a code to gain its profile and seat. Returns ``user``, ``status`` and ``profiles``.
+    ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). A member can join again with a code to gain its
+    profile and seat. The code of a registration letter also verifies who they are (core.letters). Returns ``user``, ``status`` and ``profiles``.
     Example: ``{"code": "X7K-29Q"}`` → ``{"user": "bob", "status": "active", "profiles": ["member"]}``."""
     member, realm = Member[c.user], Realm["1"]
     code = args.get("code") or ""
@@ -248,18 +260,20 @@ def realm_join(c, args):
     open_door = realm and (realm.open_registration or build_variant.self_registration(realm))
     if inv is None and not at_capital and not open_door and not chain.is_controller(c.user):
         raise Fail("this realm needs an invite code to join")
-    profile = None
+    profile, record = None, ""
     if at_capital:
-        profile = yield from redeemed_at_capital(code, c.user)
+        profile, record = yield from redeemed_at_capital(code, c.user)
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
     apply_choices(user, args)
     if inv:
         give(user, find(UserProfile, inv.profile))
-        inv.uses, inv.redeemed_by = inv.uses + 1, inv.redeemed_by + [c.user]
+        record = redeem(inv, c.user, chain.self_id())
     elif profile:
         give(user, find(UserProfile, profile))
+    if record:
+        letters.verify(c.user, record)
     yield from codex.hook("on_user_register", {"user": c.user})
     joined()
     return {"user": c.user, "status": Member[c.user].status, "profiles": [p.id for p in user.profiles]}
@@ -571,6 +585,51 @@ def invite_create(c, args):
            max_uses=int(args.get("max_uses", 1)), expires_at=invite_expiry(args), created_by=c.user)
     # Shown once, nested so the audit log never keeps it.
     return {"invite": {"id": digest(code), "code": code}}
+
+
+def never_by_vote(args, proposal):
+    raise Fail("an official makes a registration letter in person: no proposal carries one, where its census record "
+               "would be public")
+
+
+@op("identity.review", signing=True, secret=("record",), fixes=never_by_vote, title="Make a registration letter")
+def identity_invite_create(c, args):
+    """Make the code of a registration letter: a one-use invite to the ``member`` profile that also verifies who joins
+    with it, as the person of ``record``, your census's own id for them (core.letters). You vouch for them, so it takes
+    identity.review and invite.manage, and no agent or delegate can do it. While an earlier letter of the record still
+    works it is refused, unless ``replace`` is true, which cancels that one; once a member joined with one it always is.
+    ``expires_at`` or ``expires_in`` seconds (default 15 days). Only on the
+    realm's capital. Returns ``invite`` with its ``id``, ``code`` and ``expires_at``; the code is shown only this once,
+    and the realm keeps only a fingerprint of the record."""
+    from api import quarters
+
+    if c.origin != "user":
+        raise Forbidden("an official makes a registration letter in person: not from another operation")
+    if quarters.federated():
+        raise Forbidden("the realm's capital makes its registration letters: switch to the capital")
+    letters.normal(args["record"])
+    code = yield from randomness.code()
+    yield from letters.draw_key()
+    within(c, ["invite.manage", *(find(UserProfile, "member").allowed_to or [])])
+    expires = invite_expiry(args) or chain.now() + letters.LASTS
+    if expires <= chain.now():
+        raise Fail("the letter would lapse before it is sent")
+    record = letters.fingerprint(args["record"])
+    letters.refuse_second(record, args.get("replace") is True)
+    invite = Invite(id=digest(code), expires_at=expires, created_by=c.user)
+    letters.issue(record, invite.id)
+    return {"invite": {"id": invite.id, "code": code, "expires_at": expires}}
+
+
+@op("identity.review", read=True)
+def census_record_get(c, args):
+    """What became of the registration letter of ``record``, your census's own id of a person: ``status`` (none,
+    waiting, lapsed, cancelled or joined), its ``invite`` and, once joined, the ``user`` and the ``quarter`` they joined.
+    This is how an office finds the account behind a stolen letter. Only on the realm's capital."""
+    kept = CensusRecord[letters.fingerprint(args["record"])] if letters.has_key() else None
+    if kept is None:
+        return {"status": "none", "invite": "", "user": "", "quarter": ""}
+    return {"status": letters.status(kept), "invite": kept.invite, "user": kept.user or "", "quarter": kept.quarter}
 
 
 @op("invite.manage", returns="invite")

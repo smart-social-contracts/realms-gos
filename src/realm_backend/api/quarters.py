@@ -4,6 +4,7 @@ import math
 
 from core import chain
 from core import compliance
+from core import letters
 from core import picture
 from core import sandbox, sync_log
 from api import assets, members, proposals
@@ -932,7 +933,7 @@ def self_change_quarter(c, args):
     signature = digest({"subject": subject, "from": here, "to": dest, "moved_at": moved_at})
     reply = yield from ask(dest, "federation_message", {"topic": "user.arrive", "body": {
         "user": c.user, "nickname": user.nickname, "avatar": members.held_picture(user), "from": here,
-        "moved_at": moved_at, "signature": signature}})
+        "moved_at": moved_at, "signature": signature}, "census": letters.carried(c.user)})
     if not reply.get("ok"):
         raise Fail(f"{dest} refused the move: {reply.get('error')}")
     f = Forward(id=next_id(Forward, "FWD"), subject=subject, origin=here, destination=dest, moved_at=moved_at,
@@ -1204,6 +1205,8 @@ def on_arrive(c, body):
     m.status = "active"
     if GuestUser[who]:
         GuestUser[who].delete()
+    if body.get("census"):
+        letters.verify(who, **body["census"])
     return {"member": who}
 
 

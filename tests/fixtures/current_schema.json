@@ -598,6 +598,32 @@
   },
   "version": 1
  },
+ "CensusRecord": {
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "invite": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "quarter": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "user": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "ChapterSource": {
   "fields": {
    "sha256": {
@@ -4146,6 +4172,22 @@
    }
   },
   "version": 2
+ },
+ "RealmSecret": {
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "value": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
  },
  "Registry": {
   "fields": {

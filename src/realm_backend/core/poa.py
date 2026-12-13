@@ -73,6 +73,10 @@ OWN = {
     "ops_list": ("none", None, None, None),
     "scale_status": ("none", None, None, None),
     "quarter_invite_redeem": ("none", None, None, None),
+    # An official vouches for a person of the census, and looks one up. Theirs alone: a pending action that a delegate
+    # prepared would keep the person's census id in clear.
+    "identity_invite_create": ("none", None, None, None),
+    "census_record_get": ("none", None, None, None),
     "status": ("none", None, None, None),
     "token_catalog": ("none", None, None, None),
     "codex_releases_found": ("none", None, None, None),

@@ -262,10 +262,11 @@ def recorded(topic, body):
     return quarters.arrival_record(body) if topic == "user.arrive" else body
 
 
-@op("quarter.sync")
+@op("quarter.sync", secret=("census",))
 def federation_message(c, args):
     """From a registered quarter: handle ``topic`` with ``body``, and record the checksum of the codex the sender ran,
-    the ``codex`` it carries, and its flag. From a local holder of quarter.sync: send it out, to quarter ``to`` or by
+    the ``codex`` it carries, and its flag. A ``user.arrive`` also carries the arriving member's ``census`` record
+    (core.letters), which neither the audit log nor the record of the message keeps. From a local holder of quarter.sync: send it out, to quarter ``to`` or by
     default to every active quarter."""
     topic, body = args["topic"], args.get("body", {})
     if Quarter[c.by] is None:
@@ -281,7 +282,7 @@ def federation_message(c, args):
                               compliance=quarters.own_compliance())
         return {"message": m.id, "replies": replies}
     flag, handler = Quarter[c.by].compliance, TOPICS.get(topic)  # read first: a quarter that secedes is forgotten
-    out = handler(c, body) if handler else {}
+    out = handler(c, {**body, "census": args.get("census")} if topic == "user.arrive" else body) if handler else {}
     if isinstance(out, GENERATOR):
         out = yield from out
     m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=c.by, body=recorded(topic, body),
