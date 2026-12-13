@@ -641,7 +641,7 @@ def realm_export(c, args):
     large returns fewer rows than ``count`` asks for: follow ``next``, never compute ``from``. Exporting ``Attribute``
     takes attribute.review as well, since its rows hold personal data in clear."""
     cls = getattr(ggg, args["entity"], None)
-    if not (isinstance(cls, type) and issubclass(cls, Entity)):
+    if not (isinstance(cls, type) and issubclass(cls, Entity)) or cls is ggg.RealmSecret:
         raise Fail(f"unknown entity '{args['entity']}'")
     reader = READERS.get(args["entity"])
     if reader and not {"all", reader} & auth.permissions(c.user):
