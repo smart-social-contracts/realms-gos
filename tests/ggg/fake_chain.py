@@ -7,6 +7,7 @@ Calls to other canisters are answered by a scripted peer (``peer``), or, for a c
 Each of these ends the realm's message, as it does in a canister (``end_message``).
 """
 
+import hashlib
 import json
 from collections import namedtuple
 
@@ -250,8 +251,18 @@ def send(cid, method, recorded, given, default):
 
 def call(cid, method, candid="()", cycles=0):
     state["attached"].append((cid, method, cycles))
-    return send(cid, method, candid, candid, "()")
+    return send(cid, method, candid, candid, raw_rand() if (cid, method) == ("aaaaa-aa", "raw_rand") else "()")
     yield
+
+
+def raw_rand():
+    """The management canister's randomness: 32 bytes, different at every call, the same in every run of a test."""
+    state["drawn"] = state.get("drawn", 0) + 1
+    return blob(hashlib.sha256(f"raw_rand {state['drawn']}".encode()).digest())
+
+
+def blob(data):
+    return '(blob "' + "".join(f"\\{b:02x}" for b in data) + '")'
 
 
 def call_text(cid, method, arg=None):

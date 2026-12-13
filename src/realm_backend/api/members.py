@@ -8,6 +8,7 @@ from api import delegation
 from api import assets, orgs
 from core import language
 from core import picture
+from core import randomness
 from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, view
 from ggg import (Appointment, Attribute, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
                  UserPicture, UserProfile)
@@ -528,11 +529,6 @@ def attribute_list(c, args):
     return {"attributes": [view(a) for a in rows if args.get("kind") in (None, a.kind)], "next": nxt}
 
 
-def fresh_code(c):
-    h = hashlib.sha256(f"{chain.self_id()}:{chain.now()}:{Invite.max_id()}:{c.by}".encode()).hexdigest().upper()
-    return f"{h[:4]}-{h[4:8]}-{h[8:12]}"
-
-
 def inviting(user, args, grant):
     """What an invite that carries a profile or a seat lets whoever holds its code take."""
     profile = find(UserProfile, args.get("profile") or "member")
@@ -559,15 +555,16 @@ def invite_expiry(args):
 @op("invite.manage", secret=("code",), summary=inviting, title="Create an invite that carries a profile or a seat")
 def invite_create(c, args):
     """Create an invite to ``profile`` (default member) and optionally seat ``position`` of ``department``, only with
-    permissions you hold: ``code`` (default generated), ``max_uses`` (default 1), ``expires_at`` or ``expires_in``
-    seconds (default never). Returns ``invite`` with its ``id`` and ``code``; the code is shown only this once."""
+    permissions you hold: ``code`` (default a random one), ``max_uses`` (default 1), ``expires_at`` or ``expires_in``
+    seconds (default never). Returns ``invite`` with its ``id`` and ``code``; the code is shown only this once. The shell
+    and an extension's backend cannot wait for a random code: they give their own."""
+    code = (args.get("code") or (yield from randomness.code())).strip().upper()
     profile = find(UserProfile, args.get("profile") or "member")
     pos = find(Position, args["position"]) if args.get("position") else None
     department = args.get("department") or (pos.department.id if pos and pos.department else "")
     if pos and (pos.department is None or pos.department.id != department):
         raise Fail(f"{pos.id} is not a seat of {department or 'a department'}")
     within(c, (profile.allowed_to or []) + (pos.profile.allowed_to if pos and pos.profile else []))
-    code = (args.get("code") or fresh_code(c)).strip().upper()
     if Invite[digest(code)]:
         raise Conflict("this code is taken")
     Invite(id=digest(code), profile=profile.id, department=department, position=pos.id if pos else "",
