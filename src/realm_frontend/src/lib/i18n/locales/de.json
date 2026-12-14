@@ -308,6 +308,21 @@
     "mark_read": "Als gelesen markieren",
     "mark_unread": "Als ungelesen markieren"
   },
+  "quarter_search": {
+    "title": "Dein Viertel wird gesucht",
+    "progress": "{asked} von {total} Vierteln gefragt",
+    "why": "Es gibt keine zentrale Liste, wer wo wohnt. Deshalb fragt dein Browser jedes Viertel und merkt sich die Antwort für das nächste Mal.",
+    "know_it": "Du kennst dein Viertel? Nenne es und spare dir die Wartezeit.",
+    "placeholder": "Name oder Nummer",
+    "check": "Prüfen",
+    "asking": "{quarter} wird gefragt…",
+    "not_there": "{quarter} kennt dich nicht.",
+    "no_answer": "{quarter} hat nicht geantwortet. Versuche es gleich noch einmal.",
+    "no_such": "Kein Viertel heißt „{typed}“.",
+    "several": "Mehrere Viertel passen: {names}. Gib den ganzen Namen ein.",
+    "waiting_for_portal": "Deine Sitzung wird vom Portal geholt…",
+    "not_sure": "{count} Viertel haben nicht geantwortet. Wir wissen deshalb nicht, ob du dort Mitglied bist. Falls ja, nenne dein Viertel, statt noch einmal beizutreten."
+  },
   "join": {
     "welcome_to": "Willkommen bei {name}",
     "step_sign_in": "Anmelden",
