@@ -1,14 +1,14 @@
 /**
  * The demo notice (CLFO requirement 1): on every page outside production, with Privacy, Terms and Report links;
  * the footer links the legal pages everywhere, production's own on production.
- * It may collapse, and be hidden until the tab is closed; it must never disappear for good. The spec runs on localhost, which is not production, except
+ * Its one button hides all of it until the tab is closed; it must never disappear for good. The spec runs on localhost, which is not production, except
  * the one test that serves the build under production's host name.
  */
 
 import { expect, test, type Page } from '@playwright/test';
 
 const notice = (page: Page) => page.getByRole('complementary', { name: 'Demo with simulated data.' });
-const BODY = /València here is a simulated city/;
+const BODY = /Nothing here is a real public service/;
 
 test.describe('demo notice', () => {
   for (const path of ['/', '/extensions', '/codices', '/about', '/upload']) {
@@ -33,33 +33,15 @@ test.describe('demo notice', () => {
     await expect(footer.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', 'https://demo.gos.earth/terms');
   });
 
-  test('collapses, and comes back collapsed after a reload and on the next page', async ({ page }) => {
-    await page.goto('/extensions');
-    const n = notice(page);
-    // The collapse toggle and the button that hides it for the visit.
-    await expect(n.getByRole('button')).toHaveCount(2);
-
-    await n.getByRole('button', { name: 'Hide details' }).click();
-    await expect(n.getByText(BODY)).toHaveCount(0);
-    await expect(n).toBeVisible();
-    await expect(n.getByRole('link', { name: 'Privacy' })).toBeVisible();
-    await expect(n.getByRole('link', { name: 'Terms' })).toBeVisible();
-    await expect(n.getByRole('link', { name: 'Report content' })).toBeVisible();
-
-    await page.reload();
-    await expect(notice(page)).toBeVisible();
-    await expect(notice(page).getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false');
-
-    await page.goto('/codices');
-    await expect(notice(page)).toBeVisible();
-    await notice(page).getByRole('button', { name: 'Show details' }).click();
-    await expect(notice(page).getByText(BODY)).toBeVisible();
-  });
-
   test('hides for the visit: gone after a reload and on the next page, back in a new tab', async ({ page, context }) => {
     await page.goto('/extensions');
-    await notice(page).getByRole('button', { name: 'Hide this notice until you close the tab' }).click();
+    const n = notice(page);
+    // One button, and it takes the whole notice away: no line, no links, nothing left at the foot of the page.
+    await expect(n.getByRole('button')).toHaveCount(1);
+    await expect(n.getByRole('button', { name: 'Hide' })).toHaveAttribute('title', 'Hide this notice until you close the tab');
+    await n.getByRole('button', { name: 'Hide' }).click();
     await expect(page.locator('.demo-notice')).toHaveCount(0);
+    await expect(page.getByText('Demo with simulated data.')).toHaveCount(0);
 
     await page.reload();
     await expect(page.locator('.footer-card').getByRole('link', { name: 'Privacy' })).toBeVisible();
@@ -76,8 +58,8 @@ test.describe('demo notice', () => {
 
   test('no stored value hides it', async ({ page }) => {
     await page.goto('/extensions');
-    // Whatever a visitor's storage holds — junk in the collapse key, or the keys with which the realm's and the
-    // portal's test-mode banners dismiss themselves for good — the notice still renders.
+    // Whatever a visitor's storage holds — the key of the old collapse toggle, or the keys with which the realm's and
+    // the portal's test-mode banners dismiss themselves for good — the notice still renders.
     await page.evaluate(() => {
       localStorage.setItem('marketplaceDemoNoticeCollapsed', 'dismissed');
       localStorage.setItem('demo_banner_dismissed', 'true');
@@ -109,7 +91,8 @@ test.describe('demo notice', () => {
     await page.goto('/extensions?locale=es');
     const n = page.getByRole('complementary', { name: 'Demo con datos simulados.' });
     await expect(n).toBeVisible();
-    await expect(n.getByText(/Aquí València es una ciudad simulada/)).toBeVisible();
+    await expect(n.getByText(/Nada de lo que hay aquí es un servicio público real/)).toBeVisible();
+    await expect(n.getByRole('button', { name: 'Ocultar' })).toBeVisible();
     await expect(n.getByRole('link', { name: 'Privacidad' })).toBeVisible();
     await expect(n.getByRole('link', { name: 'Condiciones' })).toBeVisible();
     await expect(n.getByRole('link', { name: 'Denunciar contenido' })).toBeVisible();
