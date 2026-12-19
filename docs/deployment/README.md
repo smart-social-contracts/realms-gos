@@ -294,12 +294,16 @@ For each host, `apply` makes sure the zone holds:
 | `TXT _canister-id.<host>` | the frontend canister id |
 | `CNAME _acme-challenge.<host>` | `_acme-challenge.<host>.icp2.io` |
 
-An apex host (the host equals the zone) cannot be a CNAME at Infomaniak, so it gets `A 212.71.124.188`
-instead: the one address every IC gateway name (`icp1.io`, `icp0.io`, `ic0.app`, `boundary.dfinity.network`)
-resolves to (`dig +short A icp1.io`). Until 25 Nov 2026 it also wrote `A 195.5.171.242`; that address accepts no
-connection on any port, so a browser that tried it first stalled for 30 to 45 seconds before falling back. A
-zone that still holds it needs it deleted by hand in the manager; `apply` reports it ("left other value(s)
-alone") and never deletes. A record that holds a stale value (a re-minted canister id, say) is updated in
+An apex host (the host equals the zone) cannot be a CNAME at Infomaniak, so it gets two A records,
+`185.63.149.247` and `85.232.245.174`: the addresses every IC gateway name (`icp1.io`, `icp0.io`,
+`boundary.dfinity.network`) resolved to on 16 Dec 2026 (`dig +short A icp1.io`), both of which serve HTTPS. The set
+has moved twice. The tool once wrote `195.5.171.242`, which accepted no connection on any port, so a browser that
+tried it first stalled for 30 to 45 seconds before falling back; and until 16 Dec 2026 it wrote the single address
+`212.71.124.188`, which stopped accepting connections between 14 and 16 Dec. Run `dig` again before changing
+`APEX_ADDRESSES` in `cli/realms/cli/infomaniak.py`. A zone that still holds an old address on its apex has it
+rewritten in place to a missing new one, and `apply` reports the change (`212.71.124.188 -> 185.63.149.247`). Once
+both new addresses are there, any further address on the apex is reported ("left other value(s) alone") and has to
+be deleted by hand in the manager. A record that holds a stale value (a re-minted canister id, say) is updated in
 place. Nothing is ever deleted: Infomaniak records carry no owner, so any other record on the same name is
 left alone and reported, and a stray second `_canister-id` TXT has to be removed by hand in the manager
 (the IC rejects a domain with two).

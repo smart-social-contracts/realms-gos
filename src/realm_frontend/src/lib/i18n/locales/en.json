@@ -231,9 +231,8 @@
     "privacy": "Privacy",
     "terms": "Terms",
     "report": "Report content",
-    "collapse": "Hide details",
-    "expand": "Show details",
-    "close": "Hide this notice until you close the tab",
+    "hide": "Hide",
+    "hide_hint": "Hide this notice until you close the tab",
     "join_statement": "This is a demo. Your votes and proposals are visible to other members and are deleted at the next reset."
   },
   "categories": {

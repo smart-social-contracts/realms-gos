@@ -52,27 +52,32 @@ describe('the demo banner of a realm with simulated data', () => {
 		expect(banner()).toBeNull();
 	});
 
-	it('folds to one line that keeps the notice and the links', async () => {
+	it('has one button, Hide, and nothing folds it to a line any more', () => {
 		render(DemoDataBanner);
-		await fireEvent.click(screen.getByRole('button', { name: 'Hide details' }));
-		expect(banner()?.textContent).toContain('Demo with simulated data.');
-		expect(banner()?.textContent).not.toContain('play money');
-		expect(screen.getByRole('link', { name: 'Privacy' })).toBeTruthy();
-		expect(screen.getByRole('button', { name: 'Show details' }).getAttribute('aria-expanded')).toBe('false');
+		const buttons = screen.getAllByRole('button');
+		expect(buttons).toHaveLength(1);
+		expect(screen.getByRole('button', { name: 'Hide', exact: true }).getAttribute('title')).toBe(
+			'Hide this notice until you close the tab'
+		);
+		expect(banner()?.textContent).toContain('play money');
 	});
 
-	it('remembers that it was folded, and is still there on the next page', async () => {
-		render(DemoDataBanner);
-		await fireEvent.click(screen.getByRole('button', { name: 'Hide details' }));
-		cleanup();
-		render(DemoDataBanner);
-		expect(banner()?.textContent).toContain('Demo with simulated data.');
-		expect(screen.getByRole('button', { name: 'Show details' })).toBeTruthy();
+	it('is in Spanish for a Spanish visitor, its button too', async () => {
+		const { addMessages, locale } = await import('svelte-i18n');
+		const es = await import('$lib/i18n/locales/es.json');
+		addMessages('es', es.default);
+		locale.set('es');
+		try {
+			render(DemoDataBanner);
+			expect(screen.getByRole('button', { name: 'Ocultar', exact: true })).toBeTruthy();
+		} finally {
+			locale.set('en');
+		}
 	});
 
-	it('can be hidden completely, and stays hidden on the next page of the same visit', async () => {
+	it('Hide removes all of it, and it stays hidden on the next page of the same visit', async () => {
 		render(DemoDataBanner);
-		await fireEvent.click(screen.getByRole('button', { name: 'Hide this notice until you close the tab' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Hide', exact: true }));
 		expect(banner()).toBeNull();
 		expect(sessionStorage.getItem('demo_data_banner_hidden')).toBe('1');
 		cleanup();
@@ -82,7 +87,7 @@ describe('the demo banner of a realm with simulated data', () => {
 
 	it('is back on the next visit: hiding is never kept for good', async () => {
 		render(DemoDataBanner);
-		await fireEvent.click(screen.getByRole('button', { name: 'Hide this notice until you close the tab' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Hide', exact: true }));
 		expect(localStorage.getItem('demo_data_banner_hidden')).toBeNull();
 		cleanup();
 		sessionStorage.clear(); // a new tab or a new visit
