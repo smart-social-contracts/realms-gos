@@ -30,29 +30,14 @@ export function legalLinks(hostname: string): { privacy: string; terms: string }
 		: { privacy: PRIVACY_URL, terms: TERMS_URL };
 }
 
-// Collapsed is kept for good (localStorage). Hidden is kept only until the tab is closed (sessionStorage): the notice
-// is back on the next visit, so it never disappears for good.
-const COLLAPSED_KEY = 'marketplaceDemoNoticeCollapsed';
+// Hidden is kept only until the tab is closed (sessionStorage): the notice is back on the next visit, so it never
+// disappears for good.
 const HIDDEN_KEY = 'marketplaceDemoNoticeHidden';
 
-/** `storage` is a getter because reading `localStorage` itself throws where site data is blocked. */
-export function readCollapsed(storage: () => Pick<Storage, 'getItem'>): boolean {
-	try {
-		return storage().getItem(COLLAPSED_KEY) === '1';
-	} catch {
-		return false;
-	}
-}
-
-export function writeCollapsed(storage: () => Pick<Storage, 'setItem'>, collapsed: boolean): void {
-	try {
-		storage().setItem(COLLAPSED_KEY, collapsed ? '1' : '0');
-	} catch {
-		/* the choice lasts for this page only */
-	}
-}
-
-/** Give it `sessionStorage`, never `localStorage`: hiding lasts for the visit only. */
+/**
+ * Give it `sessionStorage`, never `localStorage`: hiding lasts for the visit only. `storage` is a getter because
+ * reading `sessionStorage` itself throws where site data is blocked.
+ */
 export function readHiddenForSession(storage: () => Pick<Storage, 'getItem'>): boolean {
 	try {
 		return storage().getItem(HIDDEN_KEY) === '1';
