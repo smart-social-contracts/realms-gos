@@ -107,8 +107,8 @@ describe('demo notice copy', () => {
 		assert.equal(en.title, 'Demo with simulated data.');
 		assert.equal(
 			en.body,
-			'Nothing here is a real public service, and all tokens are play money with no value. Anything you enter is ' +
-				"public and is deleted at the next reset. Please don't enter real personal data."
+			'Nothing here is a real public service, and all prices and tokens are play money with no value. Anything ' +
+				"you enter is public and is deleted at the next reset. Please don't enter real personal data."
 		);
 		assert.deepEqual([en.privacy, en.terms, en.report], ['Privacy', 'Terms', 'Report content']);
 		assert.deepEqual([en.hide, en.hide_hint], ['Hide', 'Hide this notice until you close the tab']);
@@ -119,15 +119,15 @@ describe('demo notice copy', () => {
 		assert.equal(es.title, 'Demo con datos simulados.');
 		assert.equal(
 			es.body,
-			'Nada de lo que hay aquí es un servicio público real, y todos los tokens son dinero de juego sin valor. Todo ' +
-				'lo que introduzcas es público y se borra en el próximo reinicio. Por favor, no introduzcas datos ' +
-				'personales reales.'
+			'Nada de lo que hay aquí es un servicio público real, y todos los precios y tokens son dinero de juego sin ' +
+				'valor. Todo lo que introduzcas es público y se borra en el próximo reinicio. Por favor, no introduzcas ' +
+				'datos personales reales.'
 		);
 		assert.deepEqual([es.privacy, es.terms, es.report], ['Privacidad', 'Condiciones', 'Denunciar contenido']);
 		assert.deepEqual([es.hide, es.hide_hint], ['Ocultar', 'Ocultar este aviso hasta cerrar la pestaña']);
 	});
 
-	it('names no city or currency in any language', () => {
+	it('never says València, city, ciudad, Ayuntamiento, EUR or € in any locale', () => {
 		for (const name of ['en', 'es', 'de', 'fr', 'it', 'zh-CN']) {
 			const notice = JSON.stringify(locale(name) ?? {});
 			assert.doesNotMatch(notice, /Val[eè]ncia|\bcity\b|ciudad|Ayuntamiento|\bEUR\b|€/i, name);

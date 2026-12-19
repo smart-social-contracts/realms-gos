@@ -38,8 +38,8 @@ test.describe('demo notice', () => {
     const n = notice(page);
     // One button, and it takes the whole notice away: no line, no links, nothing left at the foot of the page.
     await expect(n.getByRole('button')).toHaveCount(1);
-    await expect(n.getByRole('button', { name: 'Hide' })).toHaveAttribute('title', 'Hide this notice until you close the tab');
-    await n.getByRole('button', { name: 'Hide' }).click();
+    await expect(n.getByRole('button', { name: 'Hide', exact: true })).toHaveAttribute('title', 'Hide this notice until you close the tab');
+    await n.getByRole('button', { name: 'Hide', exact: true }).click();
     await expect(page.locator('.demo-notice')).toHaveCount(0);
     await expect(page.getByText('Demo with simulated data.')).toHaveCount(0);
 
@@ -92,7 +92,7 @@ test.describe('demo notice', () => {
     const n = page.getByRole('complementary', { name: 'Demo con datos simulados.' });
     await expect(n).toBeVisible();
     await expect(n.getByText(/Nada de lo que hay aquí es un servicio público real/)).toBeVisible();
-    await expect(n.getByRole('button', { name: 'Ocultar' })).toBeVisible();
+    await expect(n.getByRole('button', { name: 'Ocultar', exact: true })).toBeVisible();
     await expect(n.getByRole('link', { name: 'Privacidad' })).toBeVisible();
     await expect(n.getByRole('link', { name: 'Condiciones' })).toBeVisible();
     await expect(n.getByRole('link', { name: 'Denunciar contenido' })).toBeVisible();
