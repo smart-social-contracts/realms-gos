@@ -1515,8 +1515,10 @@ def swarm(r: Realm, days: str = "3") -> None:
 
 # Population before the proposals: the voting screen lists the newest first, so the city's own topics come above the
 # realm's "Add Quarter" proposals.
-CAMERA_EXTENSION = "hello_world"  # #72, the user, 3 Dec 2026: "just install the Hello World extension and run it after
-# intsallation so the viewer see that it works"
+# #71-72 on camera. The user, 3 Dec 2026: "just install the Hello World extension and run it after intsallation so the
+# viewer see that it works"; a viewer found Hello World too abstract, so on 20 Dec 2026 the user chose the Official
+# Journal (a default extension: install-reset uninstalls it off camera first). CAMERA_EXTENSION=hello_world for the old take.
+CAMERA_EXTENSION = os.environ.get("CAMERA_EXTENSION", "journal")
 
 
 def install_votes(r: Realm) -> None:
