@@ -80,8 +80,9 @@ def test_story_alice_gives_her_address_proves_it_and_gets_a_notice_as_its_title_
     later(60)
     n = email_notice("alice", "Your vote on P-3 is open", body="The whole text of P-3", href="/proposal/P-3")
     (notice,) = deliver()["notices"]
-    assert notice == {"notice": n, "member": "alice", "for_senders": ct("senders:1:alice@example.org"), "epoch": 1,
-                      "title": "Your vote on P-3 is open", "link": "/proposal/P-3"}
+    assert notice == {"notice": n, "seq": int(Notification[n]._id), "member": "alice", "epoch": 1,
+                      "for_senders": ct("senders:1:alice@example.org"), "title": "Your vote on P-3 is open",
+                      "link": "/proposal/P-3"}
     assert deliver()["notices"] == []  # dealt with: the senders' cursor moved past it
 
 
@@ -219,6 +220,16 @@ def test_the_queue_gives_at_most_a_hundred_notices_and_the_rest_next_time(agora)
         email_notice("alice", f"Notice {i}")
     assert len(deliver()["notices"]) == 100
     assert [m["title"] for m in deliver()["notices"]] == [f"Notice {i}" for i in range(100, 130)]
+
+
+def test_a_sender_that_could_not_send_a_notice_yet_gets_it_again(agora):
+    verified()
+    later(1)
+    for i in range(3):
+        email_notice("alice", f"Notice {i}")
+    first, second, _ = ok("email_queue", SENDER)["notices"]
+    ok("email_done", SENDER, notices_until=first["seq"])  # the second could not be sent: the mail server was down
+    assert [m["title"] for m in ok("email_queue", SENDER)["notices"]] == ["Notice 1", "Notice 2"]
 
 
 def test_an_address_that_bounces_gets_no_more_mail_until_it_is_given_again(agora):
@@ -420,8 +431,8 @@ def test_the_capitals_notices_to_a_member_of_a_quarter_name_the_quarter_that_kee
     n = email_notice("zoe", "Read already")
     Notification[n].read_by = ["zoe"]
     (notice,) = deliver()["notices"]
-    assert notice == {"notice": notice["notice"], "member": "zoe", "title": "Your vote on P-9 is open",
-                      "link": "/proposal/P-9", "quarter": "south", "at": fake_chain.now()}
+    assert notice == {"notice": notice["notice"], "seq": notice["seq"], "member": "zoe", "quarter": "south",
+                      "at": fake_chain.now(), "title": "Your vote on P-9 is open", "link": "/proposal/P-9"}
 
 
 def test_a_quarter_gives_the_senders_the_addresses_of_its_members_that_take_mail(monkeypatch):

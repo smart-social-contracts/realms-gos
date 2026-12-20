@@ -343,7 +343,7 @@ def notice_mail(n, topics):
         return None
     user = User[member]
     title = (in_language(n, user.language if user else "").get("title") or n.title)[:TITLE_MAX]
-    mail = {"notice": n.id, "member": member, "title": title, "link": link(n.href)}
+    mail = {"notice": n.id, "seq": int(n._id), "member": member, "title": title, "link": link(n.href)}
     row = MemberEmail[member]
     if row is None and home_elsewhere(member):
         return {**mail, "quarter": home_elsewhere(member), "at": n.at}
@@ -402,8 +402,8 @@ def email_queue(c, args):
     """For an Email sender: what to mail. ``items``: verification codes (``kind`` code: draw a code, mail it, report
     its hash), test mails (``test``), each with the member's address (``for_senders``, ``epoch``), and join links
     (``join``: ``ciphertext`` holds the recipient and a code, mailed only if it is ``invite``'s); ``notices``: the
-    notices to mail, each with its ``title`` in the member's language and its ``link``, a path in the realm, and
-    ``until``, to report once they are dealt with; ``rewrap``: addresses encrypted for an earlier epoch, to encrypt
+    notices to mail, each with its ``title`` in the member's language, its ``link``, a path in the realm, and its
+    ``seq``, and ``until``, to report once they are dealt with (or the ``seq`` before one that could not be sent yet); ``rewrap``: addresses encrypted for an earlier epoch, to encrypt
     for ``epoch`` again; ``realm``: its ``name`` and ``frontend`` canister; on a capital, its ``quarters``, which keep
     their members' addresses and are asked the same. ``members``, optional: the members of the capital's notices kept
     here, whose ``addresses`` the reply gives."""
