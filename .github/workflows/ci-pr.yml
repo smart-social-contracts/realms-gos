@@ -125,7 +125,8 @@ jobs:
             src/lib/portal-bridge.assistant-prompt.test.ts \
             src/lib/components/DemoDataBanner.test.ts \
             src/lib/own-code.test.ts \
-            src/lib/crypto/memberEmail.test.ts
+            src/lib/crypto/memberEmail.test.ts \
+            src/lib/components/MemberEmail.test.ts
 
   # The packed realm wasms on PocketIC: basilisk stubs typing and struct inside a
   # canister, so only the built artifact shows how the production and the test

@@ -15,7 +15,8 @@ function canisterKey() {
 	for (const b of bytes) sk = (sk << 8n) | BigInt(b);
 	sk = (sk % (bls12_381.params.r - 1n)) + 1n;
 	const dpk = new DerivedPublicKey(bls12_381.G2.ProjectivePoint.BASE.multiply(sk));
-	const vetKey = (identity: Uint8Array) => new VetKey(augmentedHashToG1(dpk, identity).multiply(sk));
+	const vetKey = (identity: Uint8Array) =>
+		new VetKey(augmentedHashToG1(dpk, identity).multiply(sk));
 	return { dpk, vetKey };
 }
 
@@ -46,8 +47,14 @@ describe('a member email address', () => {
 
 	it('is trimmed and lower-cased, and refused when it is no address', () => {
 		expect(normalizeAddress('  Alice@Example.ORG ')).toBe('alice@example.org');
-		for (const wrong of ['', 'alice', 'alice@example', 'a b@example.org', 'alice@example.org\r\nBcc: x@example.org',
-			`${'a'.repeat(250)}@example.org`]) {
+		for (const wrong of [
+			'',
+			'alice',
+			'alice@example',
+			'a b@example.org',
+			'alice@example.org\r\nBcc: x@example.org',
+			`${'a'.repeat(250)}@example.org`
+		]) {
 			expect(normalizeAddress(wrong)).toBeNull();
 		}
 	});

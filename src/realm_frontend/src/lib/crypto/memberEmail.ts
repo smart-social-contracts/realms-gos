@@ -9,7 +9,13 @@
  *
  * The plaintext is the address as UTF-8, with no framing: the sending program decrypts it the same way.
  */
-import { DerivedPublicKey, IbeCiphertext, IbeIdentity, IbeSeed, type VetKey } from '@dfinity/vetkeys';
+import {
+	DerivedPublicKey,
+	IbeCiphertext,
+	IbeIdentity,
+	IbeSeed,
+	type VetKey
+} from '@dfinity/vetkeys';
 import { bytesToHex, hexToBytes, identityBytesFor } from './sharing';
 
 /** The longest address mail can be sent to (RFC 5321 path limit). */
@@ -30,11 +36,23 @@ export function sendersIdentity(epoch: number): Uint8Array {
 
 function encryptFor(dpk: DerivedPublicKey, identity: Uint8Array, text: string): string {
 	const message = new TextEncoder().encode(text);
-	return bytesToHex(IbeCiphertext.encrypt(dpk, IbeIdentity.fromBytes(identity), message, IbeSeed.random()).serialize());
+	return bytesToHex(
+		IbeCiphertext.encrypt(
+			dpk,
+			IbeIdentity.fromBytes(identity),
+			message,
+			IbeSeed.random()
+		).serialize()
+	);
 }
 
 /** The two ciphertexts ``email_set`` takes for ``address``. */
-export function encryptAddress(dpk: DerivedPublicKey, epoch: number, myPrincipal: string, address: string) {
+export function encryptAddress(
+	dpk: DerivedPublicKey,
+	epoch: number,
+	myPrincipal: string,
+	address: string
+) {
 	return {
 		for_senders: encryptFor(dpk, sendersIdentity(epoch), address),
 		own_copy: encryptFor(dpk, identityBytesFor(myPrincipal), address)
@@ -43,5 +61,7 @@ export function encryptAddress(dpk: DerivedPublicKey, epoch: number, myPrincipal
 
 /** The address in ``ciphertext`` (hex), opened with the vetKey of the identity it was encrypted for. */
 export function openAddress(vetKey: VetKey, ciphertext: string): string {
-	return new TextDecoder().decode(IbeCiphertext.deserialize(hexToBytes(ciphertext)).decrypt(vetKey));
+	return new TextDecoder().decode(
+		IbeCiphertext.deserialize(hexToBytes(ciphertext)).decrypt(vetKey)
+	);
 }
