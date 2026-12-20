@@ -7,9 +7,9 @@ import json
 import fake_chain
 import pytest
 import world
-from api import email, quarters
+from api import quarters
 from core import op
-from ggg import Department, EmailOut, EmailState, Event, Invite, MemberEmail, Notification, Realm
+from ggg import Department, EmailOut, EmailState, Event, GuestUser, Invite, MemberEmail, Notification, Realm
 from kit import call, denied, later, ok, rows
 from test_quarters import CAPITAL, capital, quarter
 
@@ -149,11 +149,11 @@ def test_an_address_is_given_only_as_ciphertexts_for_the_current_epoch(agora):
 
 def test_a_member_turns_mail_off_and_deletes_the_address(agora):
     verified()
+    assert "true or false" in denied("email_enable", "alice", enabled="no")
     assert not ok("email_enable", "alice", enabled=False)["email"]["enabled"]
     email_notice("alice", "Quiet")
     assert deliver()["notices"] == []
     ok("email_enable", "alice", enabled=True)
-    ok("email_test", "ctl") if False else None
     give("alice", "alice@example.net")  # a code waits for the new address
     assert ok("email_delete", "alice") == {"ok": True, "deleted": True}
     assert MemberEmail["alice"] is None and rows(EmailOut) == []
@@ -234,8 +234,10 @@ def test_an_address_that_bounces_gets_no_more_mail_until_it_is_given_again(agora
     q = ok("email_queue", SENDER)
     ok("email_done", SENDER, items=[{"item": q["items"][0]["item"], "status": "bounced"}])
     assert ok("email_status", "alice")["email"]["code"] == "" and MemberEmail["alice"].bounced
-    assert "status is sent or bounced" in denied("email_done", SENDER, items=[{"item": give("alice") and
-                                                                                 rows(EmailOut)[0].id, "status": "x"}])
+    give("alice")
+    (item,) = rows(EmailOut)
+    assert "status is sent or bounced" in denied("email_done", SENDER, items=[{"item": item.id, "status": "x"}])
+    assert "code_hash" in denied("email_done", SENDER, items=[{"item": item.id, "status": "sent"}])
 
 
 def test_the_admin_test_mail_goes_only_to_the_admins_own_verified_address(agora):
@@ -256,7 +258,7 @@ def test_the_admin_test_mail_goes_only_to_the_admins_own_verified_address(agora)
 
 def test_join_links_are_capped_at_fifty_a_day(agora):
     code = ok("invite_create", "dana", code="AGORA-WELCOME", max_uses=100)["invite"]["code"]
-    invite = email.hashlib.sha256(code.encode()).hexdigest()
+    invite = hashlib.sha256(code.encode()).hexdigest()
     join = {"invite": invite, "ciphertext": ct('{"to": "zoe@example.org", "code": "AGORA-WELCOME"}'), "epoch": 1}
     assert "needs invite.manage" in denied("email_invite_send", "alice", **join)
     for _ in range(50):
@@ -296,8 +298,9 @@ def test_the_senders_operations_refuse_all_controllers_delegates_and_members(ago
     refused_everywhere("bob")
     world.seat("civil-registry.mailer", "carla", agora["Civil Registry"], "email.deliver")  # nor does a seat
     refused_everywhere("carla")
+    vetkd_answers()
     for name, args in SENDERS_OPS:  # and the sender itself is answered
-        assert call(name, SENDER, **args)["ok"] or name == "email_sender_key", name
+        assert call(name, SENDER, **args)["ok"], name
 
 
 def test_a_sender_that_holds_all_is_refused(agora):
@@ -316,9 +319,13 @@ def test_the_replay_of_a_proposal_the_shell_and_a_codex_do_not_reach_the_senders
     assert "email.deliver" in auth.permissions(SENDER) and "all" not in auth.permissions(SENDER)
 
 
-def test_the_senders_key_is_derived_for_their_identity_of_an_epoch(agora):
+def vetkd_answers():
     fake_chain.state["replies"][("aaaaa-aa", "vetkd_public_key")] = '(record { 1 = blob "\\01\\02" })'
     fake_chain.state["replies"][("aaaaa-aa", "vetkd_derive_key")] = '(record { 2_345 = blob "\\0a\\ff" })'
+
+
+def test_the_senders_key_is_derived_for_their_identity_of_an_epoch(agora):
+    vetkd_answers()
     out = ok("email_sender_key", SENDER, transport_public_key="beef")
     assert (out["encrypted_key"], out["public_key"], out["epoch"]) == ("0aff", "0102", 1)
     sent = fake_chain.state["calls"][-1][2]
@@ -402,6 +409,44 @@ def test_a_quarter_takes_the_senders_from_its_capital_and_refuses_its_own(monkey
     assert "quarters" not in ok("email_queue", SENDER)
     give("alice", epoch=3)
     assert ok("email_queue", SENDER)["items"][0]["epoch"] == 3
+
+
+def test_the_capitals_notices_to_a_member_of_a_quarter_name_the_quarter_that_keeps_the_address(monkeypatch):
+    capital("south")
+    senders(SENDER)
+    GuestUser(id="zoe", home_quarter="south")
+    email_notice("zoe", "Your vote on P-9 is open", href="/proposal/P-9")
+    email_notice("nobody-here", "Not mailed: kept nowhere")
+    n = email_notice("zoe", "Read already")
+    Notification[n].read_by = ["zoe"]
+    (notice,) = deliver()["notices"]
+    assert notice == {"notice": notice["notice"], "member": "zoe", "title": "Your vote on P-9 is open",
+                      "link": "/proposal/P-9", "quarter": "south", "at": fake_chain.now()}
+
+
+def test_a_quarter_gives_the_senders_the_addresses_of_its_members_that_take_mail(monkeypatch):
+    quarter(monkeypatch, "south")
+    senders_here = [{"principal": SENDER, "name": "Mail", "since": 5}]
+    ok("federation_message", CAPITAL, topic=quarters.SETTINGS_TOPIC, body={"email_senders": senders_here})
+    verified()
+    give("bob", "bob@example.org")  # not verified
+    verified("carla", "carla@example.org")
+    ok("email_enable", "carla", enabled=False)
+    q = ok("email_queue", SENDER, members=["alice", "bob", "carla", "zoe"])
+    assert q["addresses"] == [{"member": "alice", "for_senders": ct("senders:1:alice@example.org"), "epoch": 1,
+                               "verified_at": fake_chain.now()}]
+    assert "at most 100 principals" in denied("email_queue", SENDER, members=["alice"] * 101)
+
+
+def test_a_report_of_the_senders_is_applied_whole_or_not_at_all(agora):
+    give("alice")
+    (item,) = rows(EmailOut)
+    good = [{"item": item.id, "status": "sent", "code_hash": hashed(item.id)}]
+    assert "notices_until" in denied("email_done", SENDER, items=good, notices_until="12")
+    assert "rewrapped" in denied("email_done", SENDER, items=good, rewrapped=[{"member": "alice", "for_senders": "x"}])
+    assert "rewrapped" in denied("email_done", SENDER, items=good, rewrapped=["alice"])
+    assert rows(EmailOut) == [item] and MemberEmail["alice"].code_hash == ""
+    assert ok("email_done", SENDER, items=good + [{"item": "MAIL-404", "status": "sent"}]) == {"ok": True, "done": 1}
 
 
 def test_a_realm_that_never_set_email_reads_its_defaults():

@@ -23,7 +23,7 @@ import hashlib
 
 from core import auth, chain, email_senders
 from core.db import Conflict, Fail, Forbidden, NotFound, Unavailable, each, next_id, put
-from ggg import EmailOut, EmailState, Invite, Member, MemberEmail, Notification, Quarter, Realm, User
+from ggg import EmailOut, EmailState, GuestUser, Invite, Member, MemberEmail, Notification, Quarter, Realm, User
 from core.op import op
 from api import crypto, quarters
 from api.notifications import in_language
@@ -185,7 +185,7 @@ def email_verify(c, args):
         raise Conflict("[email_code_expired] the code expired: ask for another")
     if row.tries_left <= 0:
         raise Conflict("[email_too_many_attempts] too many tries: ask for another code")
-    typed = str(args["code"]).strip()
+    typed = str(args.get("code") or "").strip()
     if hashlib.sha256(f"{row.code_item}:{typed}".encode()).hexdigest() != row.code_hash:
         row.tries_left = row.tries_left - 1  # kept: the refusal below writes nothing else
         raise Fail("[email_code_incorrect] that is not the code mailed to this address")
@@ -275,6 +275,7 @@ def email_configure(c, args):
         values["email_topics"] = args["topics"]
     if put(r, **values):
         quarters.push_settings()
+    state()  # the senders' notice cursor starts here, for the capital's notices to members kept on its quarters
     return {"senders": r.email_senders, "epoch": r.email_epoch, "topics": r.email_topics}
 
 
@@ -321,20 +322,44 @@ def link(href):
     return href if href.startswith("/") and not href.startswith("//") and "\\" not in href else INBOX
 
 
+def takes_mail(row):
+    return bool(row and row.verified_at and row.enabled and not row.bounced)
+
+
+def home_elsewhere(member):
+    """The quarter that keeps ``member`` and their address, when it is not this canister."""
+    guest = GuestUser[member]
+    home = guest.home_quarter if guest else ""
+    return home if home and home != chain.self_id() else ""
+
+
 def notice_mail(n, topics):
     """The mail of notice ``n``, or None when it is not mailed: it is not addressed to one member, its topic is not
-    mailed, or the member has no verified address that takes mail, or read it already."""
+    mailed, the member read it already, or has no verified address that takes mail. A member kept on another quarter
+    has their address there: the mail names that ``quarter`` and the notice's time, ``at``, and the sender asks the
+    quarter for the address (email_queue's ``members``)."""
     kind, _, member = n.recipient.partition(":")
-    if kind != "User" or not mails_topic(n.topic, topics):
-        return None
-    row = MemberEmail[member]
-    if not (row and row.verified_at and row.enabled and not row.bounced) or n.at < row.verified_at \
-            or member in n.read_by:
+    if kind != "User" or not mails_topic(n.topic, topics) or member in n.read_by:
         return None
     user = User[member]
-    title = in_language(n, user.language if user else "").get("title") or n.title
-    return {"notice": n.id, "member": member, "for_senders": row.for_senders, "epoch": row.epoch,
-            "title": title[:TITLE_MAX], "link": link(n.href)}
+    title = (in_language(n, user.language if user else "").get("title") or n.title)[:TITLE_MAX]
+    mail = {"notice": n.id, "member": member, "title": title, "link": link(n.href)}
+    row = MemberEmail[member]
+    if row is None and home_elsewhere(member):
+        return {**mail, "quarter": home_elsewhere(member), "at": n.at}
+    if not takes_mail(row) or n.at < row.verified_at:
+        return None
+    return {**mail, "for_senders": row.for_senders, "epoch": row.epoch}
+
+
+def addresses(members):
+    """The addresses that take mail of ``members`` kept here, for the notices their capital keeps: each with its
+    ``verified_at``, before which no notice is mailed to it."""
+    if not isinstance(members, list) or len(members) > QUEUE:
+        raise Fail(f"members is a list of at most {QUEUE} principals")
+    rows = [MemberEmail[str(m)] for m in members]
+    return [{"member": r.id, "for_senders": r.for_senders, "epoch": r.epoch, "verified_at": r.verified_at}
+            for r in rows if takes_mail(r)]
 
 
 def notices():
@@ -380,13 +405,15 @@ def email_queue(c, args):
     notices to mail, each with its ``title`` in the member's language and its ``link``, a path in the realm, and
     ``until``, to report once they are dealt with; ``rewrap``: addresses encrypted for an earlier epoch, to encrypt
     for ``epoch`` again; ``realm``: its ``name`` and ``frontend`` canister; on a capital, its ``quarters``, which keep
-    their members' addresses and are asked the same."""
+    their members' addresses and are asked the same. ``members``, optional: the members of the capital's notices kept
+    here, whose ``addresses`` the reply gives."""
     sender_only(c)
     r = realm()
     items = [item_mail(i) for i in EmailOut.load_some(1, QUEUE)]
     mails, until = notices()
     out = {"epoch": r.email_epoch, "items": items, "notices": mails, "until": until, "rewrap": rewraps(),
-           "realm": {"name": r.name, "frontend": r.frontend_canister_id}}
+           "realm": {"name": r.name, "frontend": r.frontend_canister_id},
+           "addresses": addresses(args.get("members") or [])}
     if not quarters.federated():
         out["quarters"] = [q.id for q in each(Quarter, "status", "active")]
     return out
@@ -421,11 +448,21 @@ def bounced(member):
         put(row, bounced=True, code_item="", code_hash="", code_expires=0, tries_left=0)
 
 
-def rewrapped(entry):
+def rewrapped(args):
+    """The ``rewrapped`` entries of email_done, refused whole if one of them is malformed, as ``items``."""
+    entries = args.get("rewrapped") or []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise Fail("each rewrapped entry is {member, epoch, for_senders}")
+        hex_text(entry.get("for_senders"), "rewrapped for_senders")
+    return entries
+
+
+def rewrap(entry):
     """A sender encrypted ``entry``'s address for the current epoch again: kept if the row is still as it read it."""
     row = MemberEmail[str(entry.get("member") or "")]
     if row is not None and row.epoch == entry.get("epoch") and row.epoch < realm().email_epoch:
-        put(row, for_senders=hex_text(entry.get("for_senders"), "for_senders"), epoch=realm().email_epoch)
+        put(row, for_senders=entry["for_senders"], epoch=realm().email_epoch)
 
 
 @op(email_senders.PERMISSION, secret=("items", "rewrapped"))
@@ -437,7 +474,9 @@ def email_done(c, args):
     ``member``'s address encrypted for the current epoch again (``for_senders``), from the ``epoch`` the queue gave.
     A mail it does not name waits for the next call. Returns ``done``."""
     sender_only(c)
-    dealt = results(args)
+    dealt, entries, until = results(args), rewrapped(args), args.get("notices_until")
+    if until is not None and (isinstance(until, bool) or not isinstance(until, int)):
+        raise Fail("notices_until is the queue's until")
     for item, result in dealt:
         if result["status"] == "sent":
             sent(item, result)
@@ -446,11 +485,11 @@ def email_done(c, args):
         item.delete()
     for member in args.get("bounced") or []:
         bounced(str(member))
-    for entry in args.get("rewrapped") or []:
-        rewrapped(entry)
-    if args.get("notices_until") is not None:
+    for entry in entries:
+        rewrap(entry)
+    if until is not None:
         s = state()
-        s.notices_after = max(s.notices_after, min(int(args["notices_until"]), Notification.max_id()))
+        s.notices_after = max(s.notices_after, min(until, Notification.max_id()))
     return {"done": len(dealt)}
 
 
