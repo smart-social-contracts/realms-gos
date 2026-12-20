@@ -5,7 +5,7 @@
   "environments": {
     "demo": {
       "network": "ic",
-      "$comment": "Demo on mainnet, and not production. Operator is prod-identity (YubiKey), through an icp delegation from it. Hosts are demo.realmsgos.org and casals.demo.realmsgos.org.",
+      "$comment": "Demo on mainnet, and not production. Operator is dev-identity (the dev YubiKey, principal 62e75), through an icp delegation from it limited to the demo's canisters; since 20 Dec 2026 the production key holds no role on the demo. Hosts are demo.realmsgos.org and casals.demo.realmsgos.org.",
       "dns": {
         "provider": "infomaniak",
         "zone": "realmsgos.org",
