@@ -73,7 +73,8 @@ _scale = {"check": True}
 # installed with neither), and they choose the threshold key it signs with (core.ic_keys) and whether a test build takes
 # test settings and test proofs from it (build_variant.test_flags_allowed).
 SYNCED = ("name", "manifesto", "terms", "logo_url", "background_image_url", "primary_color", "accounting_currency",
-          "accounting_currency_decimals", "languages", "status", "identity_verifiers", "network", "can_test_mode")
+          "accounting_currency_decimals", "languages", "status", "identity_verifiers", "network", "can_test_mode",
+          "email_senders", "email_epoch", "email_topics")
 SYNCED_IMAGES = ("logo_url", "background_image_url")
 SETTINGS_TOPIC = "realm.settings"
 # The operations that set a synced field, as the action of a federal vote: only the capital replays such an action.
@@ -947,6 +948,10 @@ def self_change_quarter(c, args):
         assets.leave_home(user)
         # The picture went with the member; a guest here could not remove a copy left behind.
         members.forget_picture(user)
+        # The address is encrypted with this canister's key, which the destination's is not: it is given again there.
+        from api import email  # it imports this module
+
+        email.forget(c.user)
         user.home_quarter, user.profiles = dest, []
     guest = GuestUser[c.user] or GuestUser(id=c.user)
     guest.home_quarter, guest.permissions = dest, GUEST

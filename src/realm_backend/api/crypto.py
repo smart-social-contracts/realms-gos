@@ -67,12 +67,27 @@ def revoke(scope, principals):
     return sorted(principals)
 
 
+def public_key():
+    """This canister's vetKD public key, as hex. A generator."""
+    reply = yield from chain.call(MGMT, "vetkd_public_key", f'(record {{ canister_id = null; context = blob '
+                                  f'"{blob(CONTEXT)}"; key_id = {key_id()} }})', 26_000_000_000)
+    return blob_hex(reply)
+
+
+def vetkey(identity, transport_public_key):
+    """The vetKey of ``identity`` (bytes), encrypted to ``transport_public_key`` (hex), as hex. The operation that
+    calls this decides whose key it hands out: a member's own principal, or a key only its callers may hold. A
+    generator."""
+    reply = yield from chain.call(MGMT, "vetkd_derive_key", f'(record {{ input = blob "{blob(identity.hex())}"; '
+                                  f'context = blob "{blob(CONTEXT)}"; key_id = {key_id()}; transport_public_key = '
+                                  f'blob "{blob(transport_public_key)}" }})', 54_000_000_000)
+    return blob_hex(reply)
+
+
 @op("self.data_manage", returns="public_key")
 def crypto_public_key(c, args):
     """The realm's vetKD public key: wrap a scope's key for any principal with it (IBE, identity = principal)."""
-    reply = yield from chain.call(MGMT, "vetkd_public_key", f'(record {{ canister_id = null; context = blob '
-                                  f'"{blob(CONTEXT)}"; key_id = {key_id()} }})', 26_000_000_000)
-    return {"public_key": blob_hex(reply)}
+    return {"public_key": (yield from public_key())}
 
 
 def deriving(user, args, grant):
@@ -89,10 +104,7 @@ def deriving(user, args, grant):
     summary=deriving, title="Hand over a copy of your key")
 def crypto_derive_key(c, args):
     """Your vetKey, encrypted to ``transport_public_key`` (hex). It opens only what was wrapped for you."""
-    reply = yield from chain.call(MGMT, "vetkd_derive_key", f'(record {{ input = blob "{blob(c.user.encode().hex())}"; '
-                                  f'context = blob "{blob(CONTEXT)}"; key_id = {key_id()}; transport_public_key = '
-                                  f'blob "{blob(args["transport_public_key"])}" }})', 54_000_000_000)
-    return {"encrypted_key": blob_hex(reply)}
+    return {"encrypted_key": (yield from vetkey(c.user.encode(), args["transport_public_key"]))}
 
 
 def granting(user, args, grant):
