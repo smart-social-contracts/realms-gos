@@ -19,7 +19,7 @@ async function freshBridge() {
 const delivered = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** The portal's side: hand over a port, then answer the realm's delegation requests as `visitor`. */
-async function portal() {
+async function portal(bridge: () => Awaited<ReturnType<typeof freshBridge>>) {
 	const channel = new MessageChannel();
 	const sent: Array<Record<string, any>> = [];
 	channel.port1.onmessage = (event) => sent.push(event.data);
@@ -42,7 +42,13 @@ async function portal() {
 				type: 'auth:delegation',
 				payload: { delegation: chain.toJSON(), backendCanisterId: 'realm', expiresAt: expiration.getTime() }
 			});
-			await delivered();
+			// Until the realm holds this chain: one macrotask is not always enough under a parallel run.
+			const expected = JSON.stringify(chain.toJSON());
+			for (let tick = 0; tick < 50; tick++) {
+				await delivered();
+				const held = bridge().getPortalDelegationIdentity();
+				if (held && JSON.stringify(held.getDelegation().toJSON()) === expected) break;
+			}
 			return chain;
 		}
 	};
@@ -76,7 +82,7 @@ describe('a renewed portal delegation', () => {
 	it('is what the identity actors already hold signs with', async () => {
 		const bridge = await freshBridge();
 		const dispose = bridge.initPortalBridge();
-		const host = await portal();
+		const host = await portal(() => bridge);
 		const visitor = Ed25519KeyIdentity.generate();
 
 		const first = await host.deliver(visitor, 5);
@@ -96,7 +102,7 @@ describe('a renewed portal delegation', () => {
 	it('for another principal is a new identity, announced again', async () => {
 		const bridge = await freshBridge();
 		const dispose = bridge.initPortalBridge();
-		const host = await portal();
+		const host = await portal(() => bridge);
 
 		await host.deliver(Ed25519KeyIdentity.generate(), 5);
 		const before = bridge.getPortalDelegationIdentity();

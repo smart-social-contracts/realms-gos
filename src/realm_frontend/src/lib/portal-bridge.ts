@@ -535,7 +535,7 @@ export function requestSilentAuthProbe() {
  * `portal:auth-pending` (host has no session) settles a silent probe (`interactive: false`) with null,
  * not an interactive wait. `interactive: false` only probes for a session the portal already has.
  * @param {{ timeoutMs?: number, interactive?: boolean }} [opts]
- * @returns {Promise<DelegationIdentity | null>}
+ * @returns {Promise<PortalIdentity | null>}
  */
 export function waitForPortalDelegation({
   timeoutMs = 300_000,
@@ -546,7 +546,7 @@ export function waitForPortalDelegation({
 
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (value: DelegationIdentity | null) => {
+    const finish = (value: PortalIdentity | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
