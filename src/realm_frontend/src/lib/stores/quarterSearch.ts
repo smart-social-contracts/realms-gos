@@ -1,10 +1,10 @@
 /**
- * What the app is doing while it finds the visitor's quarter, so the page can say it instead of showing a bare spinner.
+ * What the sign-in step shows while it looks for the visitor's quarter, instead of a bare spinner.
  *
- * No canister keeps a list of who lives in which quarter (docs/project/quarters-design.md), so a browser that does not
- * remember the visitor's quarter asks each one. In a city with many quarters that takes a while.
+ * No canister keeps a list of who lives in which quarter (docs/project/quarters-design.md), so a visitor who does not
+ * know theirs has the browser ask each one. In a city with many quarters that takes a while.
  */
-import { get, writable } from 'svelte/store';
+import { writable } from 'svelte/store';
 
 /** A row of quarter_directory. */
 export interface QuarterRef {
@@ -15,7 +15,7 @@ export interface QuarterRef {
 }
 
 export interface QuarterSearch {
-	/** The quarters are being asked, one after another. False for the single question to a remembered quarter. */
+	/** The quarters are being asked, one after another. */
 	looking: boolean;
 	asked: number;
 	total: number;
@@ -29,28 +29,22 @@ export const quarterSearch = writable<QuarterSearch>(IDLE);
 /** The portal has been asked for its session and has not answered yet. */
 export const waitingForPortal = writable(false);
 
-export function startQuarterSearch(quarters: QuarterRef[], asked = 0): void {
-	quarterSearch.set({ looking: true, asked, total: quarters.length, quarters });
+/** The realm's quarters, for the visitor who wants to name theirs. */
+export function knownQuarters(quarters: QuarterRef[]): void {
+	quarterSearch.update((s) => ({ ...s, quarters }));
+}
+
+export function startQuarterSearch(quarters: QuarterRef[]): void {
+	quarterSearch.set({ looking: true, asked: 0, total: quarters.length, quarters });
 }
 
 export function quarterAsked(): void {
 	quarterSearch.update((s) => (s.looking ? { ...s, asked: Math.min(s.asked + 1, s.total) } : s));
 }
 
-/** The search is over. The list of quarters stays, for the visitor who wants to name theirs. */
+/** The search is over. The list of quarters stays. */
 export function endQuarterSearch(): void {
 	quarterSearch.update((s) => ({ ...IDLE, quarters: s.quarters }));
-}
-
-/** Resolves when the quarters start being asked one after another (which a page anyone may read need not wait for). */
-export function whenLooking(): { started: Promise<void>; cancel: () => void } {
-	let unsubscribe = () => {};
-	const started = new Promise<void>((resolve) => {
-		unsubscribe = quarterSearch.subscribe((s) => {
-			if (s.looking) resolve();
-		});
-	});
-	return { started, cancel: () => unsubscribe() };
 }
 
 const plain = (text: string) =>
@@ -81,8 +75,4 @@ export function quartersNamed(text: string, quarters: QuarterRef[]): QuarterRef[
 	const starts = quarters.filter((q) => plain(q.name || '').startsWith(wanted));
 	if (starts.length) return starts;
 	return quarters.filter((q) => plain(q.name || '').includes(wanted));
-}
-
-export function currentQuarters(): QuarterRef[] {
-	return get(quarterSearch).quarters;
 }

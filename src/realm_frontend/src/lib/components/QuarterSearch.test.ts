@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { tryQuarter } = vi.hoisted(() => ({ tryQuarter: vi.fn() }));
 vi.mock('$lib/utils/federatedMembership', () => ({ tryQuarter }));
 
 import { bootI18n } from '$lib/i18n/boot';
-import { quarterSearch, startQuarterSearch, type QuarterRef } from '$lib/stores/quarterSearch';
+import { saveOnDevice } from '$lib/homeQuarter';
+import { endQuarterSearch, quarterAsked, quarterSearch, startQuarterSearch, type QuarterRef } from '$lib/stores/quarterSearch';
 import QuarterSearch from './QuarterSearch.svelte';
 
 const quarter = (index: number, name: string): QuarterRef => ({ id: `id-${index}`, index, name, is_capital: index === 0 });
@@ -15,14 +17,16 @@ const CITY = [quarter(0, 'Ciutat Vella'), quarter(1, 'Russafa'), quarter(2, 'San
 beforeEach(() => {
 	bootI18n();
 	tryQuarter.mockReset();
-	startQuarterSearch(CITY, 1);
+	saveOnDevice.set(true);
+	startQuarterSearch(CITY);
+	quarterAsked();
 });
 afterEach(() => cleanup());
 
 const text = () => screen.getByTestId('quarter-search').textContent ?? '';
 async function name(quarterName: string) {
 	await fireEvent.input(screen.getByPlaceholderText('Name or number'), { target: { value: quarterName } });
-	await fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+	await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 	await new Promise((r) => setTimeout(r, 0));
 }
 
@@ -68,9 +72,25 @@ describe('the search for the visitor’s quarter', () => {
 		expect(tryQuarter).not.toHaveBeenCalled();
 	});
 
-	it('can show only the question', () => {
-		render(QuarterSearch, { looking: false });
+	it('before a search: the question, "save" ticked, and the way to have every quarter asked', async () => {
+		endQuarterSearch();
+		const onsearch = vi.fn();
+		render(QuarterSearch, { onsearch });
 		expect(text()).not.toContain('Looking for your quarter');
 		expect(screen.getByPlaceholderText('Name or number')).toBeTruthy();
+		const save = screen.getByRole('checkbox', { name: 'Save my quarter on this device' }) as HTMLInputElement;
+		expect(save.checked).toBe(true);
+		await fireEvent.click(save);
+		expect(get(saveOnDevice)).toBe(false);
+		await fireEvent.click(screen.getByRole('button', { name: /I don't know it/ }));
+		expect(onsearch).toHaveBeenCalledOnce();
+		expect(tryQuarter).not.toHaveBeenCalled();
+	});
+
+	it('does not offer a second search while one runs, nor to name a quarter when all are asked anyway', () => {
+		render(QuarterSearch, { onsearch: vi.fn(), naming: false });
+		expect(screen.queryByRole('button')).toBeNull();
+		expect(screen.queryByRole('checkbox')).toBeNull();
+		expect(text()).toContain('1 of 4 quarters asked');
 	});
 });

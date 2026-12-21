@@ -5,6 +5,7 @@ import type { Readable } from 'svelte/store';
 // Add type assertions for imports from JavaScript files
 // @ts-ignore
 import { isAuthenticated, principal } from './auth';
+import { homeQuarter } from '$lib/homeQuarter';
 
 // Type for backend response
 interface BackendResponse {
@@ -128,26 +129,24 @@ export function setProfilesForTesting(profiles: string[], departments: string[] 
 let inFlight: { who: unknown; done: Promise<void> } | null = null;
 
 /**
- * Centralized function to load user profiles. Several parts of the app ask for them when a session arrives;
- * they share one search for the member's quarter.
- *
- * `reuseRecent`: accept that a search a moment ago found the visitor in no quarter, instead of asking them all again.
+ * Centralized function to load user profiles. Several parts of the app ask for them when a session arrives; they share
+ * one question to the visitor's quarter. It never searches for the quarter: see `recognizeVisitor`.
  */
-export function loadUserProfiles({ reuseRecent = false }: { reuseRecent?: boolean } = {}): Promise<void> {
+export function loadUserProfiles(): Promise<void> {
     // Skip if not authenticated
     if (!get(isAuthenticated)) {
         return Promise.resolve();
     }
     const who = get(principal as Readable<unknown>);
     if (inFlight && inFlight.who === who) return inFlight.done;
-    const done = findUserProfiles(reuseRecent).finally(() => {
+    const done = findUserProfiles().finally(() => {
         if (inFlight?.done === done) inFlight = null;
     });
     inFlight = { who, done };
     return done;
 }
 
-async function findUserProfiles(reuseRecent: boolean): Promise<void> {
+async function findUserProfiles(): Promise<void> {
     const who = get(principal as Readable<unknown>);
 
     // Set loading state
@@ -158,46 +157,18 @@ async function findUserProfiles(reuseRecent: boolean): Promise<void> {
     }));
     
     try {
-        const { probeFederatedMembership, verifyAssignedQuarter, activateMembership } =
-            await import('$lib/utils/federatedMembership');
-        const { primary: found, capitalId } = await probeFederatedMembership({
-            activate: true,
-            cache: true,
-            stopAtCachedHit: true,
-            stopAtFirstHit: true,
-            reuseRecent,
-        });
-        // Signed out, or in as someone else, meanwhile: their own search fills the store.
+        const { recognizeVisitor } = await import('$lib/utils/federatedMembership');
+        const membership = await recognizeVisitor();
+        // Signed out, or in as someone else, meanwhile: their own question fills the store.
         if (get(principal as Readable<unknown>) !== who) return;
 
-        let primary = found;
-        if (found) {
-            const assigned = await verifyAssignedQuarter(found);
-            if (assigned) {
-                await activateMembership(assigned, capitalId, { cache: true });
-                primary = assigned;
-            }
-        }
-
-        if (primary) {
-            const userGet = primary.response?.data?.userGet;
-            const profiles = primary.profiles || userGet?.profiles || [];
-            const departments = Array.isArray(userGet?.departments) ? userGet.departments : [];
-            profileState.update(state => ({
-                ...state,
-                profiles,
-                departments,
-                loading: false
-            }));
-            console.log('User profiles loaded via federated probe:', profiles, 'departments:', departments, 'quarter:', primary.canisterId);
-        } else {
-            profileState.update(state => ({
-                ...state,
-                profiles: [],
-                departments: [],
-                loading: false
-            }));
-        }
+        const departments = membership?.response?.data?.userGet?.departments;
+        profileState.update(state => ({
+            ...state,
+            profiles: membership?.profiles ?? [],
+            departments: Array.isArray(departments) ? departments : [],
+            loading: false
+        }));
     } catch (e: unknown) {
         const errorMessage = e instanceof Error ? e.message : 'Unknown error loading profiles';
         console.error("Error loading user profiles:", e);
@@ -206,5 +177,6 @@ async function findUserProfiles(reuseRecent: boolean): Promise<void> {
             loading: false,
             error: errorMessage
         }));
+        homeQuarter.set({ status: 'needed' });
     }
 }

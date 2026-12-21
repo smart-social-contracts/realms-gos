@@ -1,15 +1,27 @@
 /**
  * Federated membership probe (issue #156).
  *
- * There is no central principal→quarter index. A returning user's quarter is
- * recovered by probing known canisters with read('me'). Shared by
- * the profiles store (login auto-route) and /join (prevent accidental
- * double-registration).
+ * There is no central principal→quarter index: a canister says only whether it knows the caller, with read('me').
+ *
+ * - `recognizeVisitor`: what every page does when a session arrives. One question: to the quarter this browser
+ *   remembers, or to the realm itself when it remembers none.
+ * - `tryQuarter` and `searchQuarters`: the sign-in step (/join) only. The quarter the visitor names, or each quarter in
+ *   turn, which also keeps a returning member from registering twice.
  */
 import { get } from 'svelte/store';
 import type { Readable } from 'svelte/store';
 import type { Reply } from '$lib/realm';
 import type { QuarterRef } from '$lib/stores/quarterSearch';
+import {
+	forgetQuarter,
+	homeQuarter,
+	likelyQuarter,
+	rememberNoQuarter,
+	rememberQuarter,
+	rememberedQuarter,
+	saveOnDevice
+} from '$lib/homeQuarter';
+import { formatQuarterLabel } from './quarterLabels';
 
 const TRY_TIMEOUT_MS = 20_000;
 
@@ -45,14 +57,14 @@ export type MembershipHit = {
 	profiles: string[];
 };
 
-export type ProbeResult = {
-	/** First hit (preferred: valid cache, else first federated match). */
-	primary: MembershipHit | null;
-	/** The quarters where the caller has profiles: all of them, or those known when the search stopped. */
+export type SearchResult = {
+	/** The quarters that know the caller: all of them, or the first when the search stopped there. */
 	hits: MembershipHit[];
 	capitalId: string;
-	/** When no quarter recognized the caller: how many could not be asked, so "not a member" is not certain. */
+	/** How many could not be asked. When no quarter knew the caller, "not a member" is then not certain. */
 	unanswered: number;
+	/** The caller named their quarter before the search came to it (`tryQuarter`). */
+	named: boolean;
 };
 
 export function hasMembership(r: any): boolean {
@@ -69,52 +81,29 @@ function profilesOf(r: any): string[] {
 	return (r?.data?.userGet?.profiles || []) as string[];
 }
 
-/**
- * Choose which membership to activate when several exist.
- * Prefers a still-valid localStorage cache; otherwise the first hit.
- */
-export function pickPrimaryHit(
-	hits: MembershipHit[],
-	cachedCanisterId: string = ''
-): MembershipHit | null {
-	if (!hits.length) return null;
-	if (cachedCanisterId) {
-		const cached = hits.find((h) => h.canisterId === cachedCanisterId);
-		if (cached) return cached;
-	}
-	return hits[0];
-}
-
-/**
- * Activate a membership hit for this browser session (actor + optional cache).
- */
-export async function activateMembership(
-	hit: MembershipHit,
-	capitalId: string,
-	options?: { cache?: boolean }
-): Promise<void> {
-	const cache = options?.cache !== false;
+/** The app talks to this canister from now on. */
+async function routeTo(hit: MembershipHit, capitalId: string): Promise<void> {
 	// @ts-ignore
 	const { setActiveQuarter } = await import('$lib/canisters');
 	// @ts-ignore
 	const { activeQuarterId } = await import('$lib/stores/quarters');
+	const inCapital = !hit.canisterId || hit.isCapital || hit.canisterId === capitalId;
+	const quarter = inCapital ? null : hit.canisterId;
+	activeQuarterId.set(quarter);
+	await setActiveQuarter(quarter);
+}
 
-	const cid = hit.canisterId;
-	if (cid && !hit.isCapital && cid !== capitalId) {
-		activeQuarterId.set(cid);
-		await setActiveQuarter(cid);
-		if (cache && typeof localStorage !== 'undefined') {
-			localStorage.setItem('home_quarter', cid);
-		}
-	} else {
-		activeQuarterId.set(null);
-		await setActiveQuarter(null);
-		if (cache && typeof localStorage !== 'undefined') {
-			// Capital members cache the capital too, so reloads stop at one call.
-			if (capitalId) localStorage.setItem('home_quarter', capitalId);
-			else localStorage.removeItem('home_quarter');
-		}
-	}
+/** Make this the quarter of the person signed in: the app talks to it, and the browser remembers it as they chose. */
+export async function activateMembership(hit: MembershipHit, capitalId: string): Promise<void> {
+	await routeTo(hit, capitalId);
+	await rememberQuarter(await caller(), hit.canisterId || capitalId, get(saveOnDevice));
+	homeQuarter.set({ status: 'known' });
+}
+
+async function caller(): Promise<string> {
+	// @ts-ignore
+	const { principal } = await import('$lib/stores/auth.js');
+	return String(get(principal as Readable<string>) || '');
 }
 
 /**
@@ -164,8 +153,6 @@ export function concurrencyLimit(limit: number): <T>(fn: () => Promise<T>) => Pr
 }
 
 const PROBE_CONCURRENCY = 24;
-/** How long "a member of no quarter" is not checked again by a caller that accepts it (`reuseRecent`). */
-const RECENT_MISS_MS = 60_000;
 
 type Federation = {
 	capitalId: string;
@@ -177,6 +164,7 @@ type Federation = {
 
 /** What a quarter answers to "am I a member here?"; 'unanswered' when it could not be asked. */
 export type QuarterAnswer = 'member' | 'stranger' | 'unanswered';
+type Answer = MembershipHit | 'stranger' | 'unanswered';
 
 async function readFederation(): Promise<Federation> {
 	const { read, must } = await import('$lib/realm');
@@ -208,7 +196,7 @@ async function readFederation(): Promise<Federation> {
 async function askQuarter(
 	q: { id: string; is_capital?: boolean },
 	{ capitalId, selfId, read, createQuarterActor }: Federation
-): Promise<MembershipHit | 'stranger' | 'unanswered'> {
+): Promise<Answer> {
 	const cid = q.id || '';
 	try {
 		const reply: Reply =
@@ -229,139 +217,123 @@ async function askQuarter(
 	}
 }
 
-const isHit = (answer: MembershipHit | 'stranger' | 'unanswered'): answer is MembershipHit =>
-	typeof answer !== 'string';
-
-/** The search the app waits for, when one is running: a quarter the person names can end it. */
-let running: { federation: Federation; found: (hit: MembershipHit) => void } | null = null;
-let recentMiss: { principal: string; at: number; result: ProbeResult } | null = null;
-
-/** Forget that the caller was found in no quarter (they may have joined one since). */
-export function forgetRecentMiss(): void {
-	recentMiss = null;
-}
+const isHit = (answer: Answer): answer is MembershipHit => typeof answer !== 'string';
 
 /**
- * Probe capital + every quarter from quarter_directory for the caller's membership.
- * Prefers a valid localStorage home_quarter cache when it still recognizes the caller.
- *
- * `stopAtCachedHit`: when the cached home quarter still recognizes the caller,
- * return it without probing the other canisters (boot/login only needs the
- * primary; a realm can have dozens of quarters).
- * `stopAtFirstHit`: return as soon as any quarter recognizes the caller. This is the search the
- * app waits for, so it reports its progress in the `quarterSearch` store.
- * `reuseRecent`: accept that a search a moment ago found the caller in no quarter.
+ * Who is this, as a member? Asks one canister: the quarter this browser remembers for them, or the realm itself when it
+ * remembers none. The `homeQuarter` store then says whether the sign-in step has to ask which quarter is theirs.
+ * Returns the membership, now active, or null.
  */
-export async function probeFederatedMembership(options?: {
-	activate?: boolean;
-	cache?: boolean;
-	stopAtCachedHit?: boolean;
-	stopAtFirstHit?: boolean;
-	reuseRecent?: boolean;
-}): Promise<ProbeResult> {
-	const activate = options?.activate !== false;
-	const cache = options?.cache !== false;
-	const stopAtCachedHit = options?.stopAtCachedHit === true;
-	const stopAtFirstHit = options?.stopAtFirstHit === true;
+export async function recognizeVisitor(): Promise<MembershipHit | null> {
+	const who = await caller();
+	homeQuarter.set({ status: 'checking' });
+	const { whenPortalCovers, requestQuarterFirst } = await import('$lib/portal-bridge');
+	const { knownQuarters } = await import('$lib/stores/quarterSearch');
+	const [federation, remembered] = await Promise.all([readFederation(), rememberedQuarter(who)]);
+	const { quarters, capitalId } = federation;
+	knownQuarters(quarters);
 
-	// @ts-ignore
-	const { principal } = await import('$lib/stores/auth.js');
-	const who = String(get(principal as Readable<string>) || '');
-	if (options?.reuseRecent && recentMiss?.principal === who && Date.now() - recentMiss.at < RECENT_MISS_MS) {
-		return recentMiss.result;
+	const asked: QuarterRef = remembered
+		? (quarters.find((q) => q.id === remembered) ?? { id: remembered, is_capital: false, index: -1, name: '' })
+		: quarters[0];
+	if (remembered && remembered !== likelyQuarter()) requestQuarterFirst(remembered);
+	const answer = (await whenPortalCovers(asked.id, TRY_TIMEOUT_MS)) ? await askQuarter(asked, federation) : 'unanswered';
+	if ((await caller()) !== who) return null; // someone else now: their own question sets the store
+	if ((await rememberedQuarter(who)) !== remembered) return recognizeVisitor(); // they named it meanwhile
+
+	if (isHit(answer)) {
+		const hit = (await verifyAssignedQuarter(answer)) ?? answer;
+		if ((await caller()) !== who) return null;
+		await routeTo(hit, capitalId);
+		if (remembered) await rememberQuarter(who, hit.canisterId);
+		homeQuarter.set({ status: 'known' });
+		return hit;
 	}
+	if (remembered) {
+		if (answer === 'stranger') await forgetQuarter(who);
+		const why = answer === 'stranger' ? 'left' : 'silent';
+		homeQuarter.set({ status: 'needed', problem: { quarter: formatQuarterLabel(asked), why } });
+	} else {
+		homeQuarter.set({ status: remembered === '' || quarters.length < 2 ? 'none' : 'needed' });
+	}
+	return null;
+}
+
+/** The search, while one is running: the person can end it by naming their quarter. */
+let running: { federation: Federation; end: () => void } | null = null;
+
+/**
+ * Ask each quarter in turn whether it knows the caller. Only the sign-in step does this: in a city with many quarters
+ * it takes a while, and the `quarterSearch` store says how far it is. Stops at the first that does, which becomes the
+ * caller's quarter, or (`all`) asks every one and leaves the choice to them.
+ */
+export async function searchQuarters({ all = false } = {}): Promise<SearchResult> {
+	const who = await caller();
 	const { whenPortalCovers } = await import('$lib/portal-bridge');
 	const { startQuarterSearch, quarterAsked, endQuarterSearch } = await import('$lib/stores/quarterSearch');
-
 	const federation = await readFederation();
 	const { capitalId, quarters } = federation;
-	const cached =
-		typeof localStorage !== 'undefined' ? localStorage.getItem('home_quarter') || '' : '';
 
-	// Prefer probing the cached quarter first so we short-circuit when possible.
-	const ordered: QuarterRef[] = [...quarters];
-	if (cached) {
-		const idx = ordered.findIndex((q) => q.id === cached);
-		if (idx > 0) {
-			const [pref] = ordered.splice(idx, 1);
-			ordered.unshift(pref);
-		} else if (idx < 0) {
-			ordered.unshift({ id: cached, is_capital: false, index: -1, name: '' });
+	const answers = new Map<string, Answer>();
+	const limited = concurrencyLimit(PROBE_CONCURRENCY);
+	let over = false;
+	let named = false;
+	let stop = () => {};
+	const stopped = new Promise<void>((resolve) => (stop = resolve));
+	const search = {
+		federation,
+		end: () => {
+			named = true;
+			stop();
+		}
+	};
+	running = search;
+	startQuarterSearch(quarters);
+	const everyone = Promise.all(
+		quarters.map(async (q) => {
+			// The portal clears a realm's quarters for use one by one: ask each as soon as it is.
+			const covered = await whenPortalCovers(q.id);
+			if (over) return;
+			const answer = covered
+				? await limited(async () => (over ? 'unanswered' : askQuarter(q, federation)))
+				: 'unanswered';
+			if (over) return;
+			quarterAsked();
+			answers.set(q.id, answer);
+			if (isHit(answer) && !all) stop();
+		})
+	);
+	await Promise.race([everyone, stopped]);
+	over = true;
+	if (running === search) running = null;
+	endQuarterSearch();
+
+	const hits = quarters.map((q) => answers.get(q.id)).filter((a): a is MembershipHit => !!a && isHit(a));
+	const unanswered = [...answers.values()].filter((a) => a === 'unanswered').length;
+	// When they named it, `tryQuarter` settles them in. They may also have signed out, or in as someone else.
+	if (!all && !named && (await caller()) === who) {
+		if (hits.length) {
+			await activateMembership(hits[0], capitalId);
+		} else {
+			if (!unanswered) await rememberNoQuarter(who);
+			homeQuarter.set({ status: 'none' });
 		}
 	}
-
-	const answers = new Map<string, MembershipHit | 'stranger' | 'unanswered'>();
-	let remaining = ordered;
-	if (stopAtCachedHit && cached && ordered[0]?.id === cached) {
-		const answer = (await whenPortalCovers(cached)) ? await askQuarter(ordered[0], federation) : 'unanswered';
-		answers.set(cached, answer);
-		remaining = isHit(answer) ? [] : ordered.slice(1);
-	}
-
-	if (remaining.length) {
-		const limited = concurrencyLimit(PROBE_CONCURRENCY);
-		let over = false;
-		let found: (hit: MembershipHit) => void = () => {};
-		const firstHit = new Promise<void>((resolve) => {
-			found = (hit) => {
-				answers.set(hit.canisterId, hit);
-				resolve();
-			};
-		});
-		const search = { federation, found };
-		const shown = stopAtFirstHit && ordered.length > 1;
-		if (stopAtFirstHit) running = search;
-		if (shown) startQuarterSearch(quarters, ordered.length - remaining.length);
-		const everyone = Promise.all(
-			remaining.map(async (q) => {
-				// The portal clears a realm's quarters for use one by one: ask each as soon as it is.
-				const covered = await whenPortalCovers(q.id);
-				if (over) return;
-				const answer = covered
-					? await limited(async () => (over ? 'unanswered' : askQuarter(q, federation)))
-					: 'unanswered';
-				if (over) return;
-				if (shown) quarterAsked();
-				if (isHit(answer) && stopAtFirstHit) found(answer);
-				else answers.set(q.id, answer);
-			})
-		);
-		await (stopAtFirstHit ? Promise.race([everyone, firstHit]) : everyone);
-		over = true;
-		if (running === search) running = null;
-		if (shown) endQuarterSearch();
-	}
-
-	const hits = ordered
-		.map((q) => answers.get(q.id || capitalId) ?? answers.get(q.id))
-		.filter((a): a is MembershipHit => a !== undefined && isHit(a));
-	const unanswered = hits.length ? 0 : [...answers.values()].filter((a) => a === 'unanswered').length;
-	const primary = pickPrimaryHit(hits, cached);
-	const result: ProbeResult = { primary, hits, capitalId, unanswered };
-	recentMiss = !primary && stopAtFirstHit ? { principal: who, at: Date.now(), result } : null;
-
-	// The visitor may have signed out, or in as someone else, while the quarters were asked.
-	if (primary && activate && String(get(principal as Readable<string>) || '') === who) {
-		await activateMembership(primary, capitalId, { cache });
-	}
-
-	return result;
+	return { hits, capitalId, unanswered, named };
 }
 
-/**
- * Ask the quarter a person says is theirs, before the ones still to be asked. When it knows them it becomes their
- * active quarter, and the search the app waits for ends there.
- */
+/** Ask the quarter a person says is theirs. When it knows them it becomes their quarter, and a running search ends. */
 export async function tryQuarter(q: QuarterRef): Promise<QuarterAnswer> {
 	const { requestQuarterFirst, whenPortalCovers } = await import('$lib/portal-bridge');
+	const who = await caller();
 	const search = running;
 	const federation = search?.federation ?? (await readFederation());
 	requestQuarterFirst(q.id);
 	if (!(await whenPortalCovers(q.id, TRY_TIMEOUT_MS))) return 'unanswered';
 	const answer = await askQuarter(q, federation);
 	if (!isHit(answer)) return answer;
-	forgetRecentMiss();
-	if (search && running === search) search.found(answer);
-	else await activateMembership(answer, federation.capitalId, { cache: true });
+	if ((await caller()) !== who) return 'unanswered';
+	search?.end();
+	await activateMembership(answer, federation.capitalId);
 	return 'member';
 }

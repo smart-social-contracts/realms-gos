@@ -3,6 +3,7 @@
  */
 import { DelegationIdentity, DelegationChain, Ed25519KeyIdentity } from '@dfinity/identity';
 import { portalLoginHref, markPortalSigningIn } from '$lib/portal-redirect-path.ts';
+import { likelyQuarter } from '$lib/homeQuarter';
 import type { AssistantPromptContext } from '$lib/host-bridge';
 
 /** A question for the portal's assistant, with the text it is about. */
@@ -236,14 +237,6 @@ export function requestQuarterFirst(canisterId: string) {
   requestDelegation(false);
 }
 
-function rememberedQuarter() {
-  try {
-    return localStorage.getItem('home_quarter') || '';
-  } catch {
-    return '';
-  }
-}
-
 function scheduleRefresh() {
   if (refreshTimer) {
     clearTimeout(refreshTimer);
@@ -325,7 +318,7 @@ function requestDelegation(interactive = false) {
       interactive,
       // The delegation may come in stages (whenPortalCovers): first for the capital and this quarter.
       staged: true,
-      quarter: quarterFirst || rememberedQuarter()
+      quarter: quarterFirst || likelyQuarter()
     }
   });
 }

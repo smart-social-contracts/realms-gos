@@ -1,0 +1,136 @@
+// @vitest-environment jsdom
+import { get } from 'svelte/store';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+let home: typeof import('./homeQuarter');
+/** What a reload does: the module starts again, the browser's storage stays. */
+const reload = async () => {
+	vi.resetModules();
+	home = await import('./homeQuarter');
+};
+
+beforeEach(async () => {
+	vi.restoreAllMocks();
+	localStorage.clear();
+	sessionStorage.clear();
+	await reload();
+});
+
+describe('the quarter a browser remembers', () => {
+	it('is there after a reload and after signing out, when saved on the device', async () => {
+		await home.rememberQuarter('ana', 'q43', true);
+		await reload();
+		expect(home.likelyQuarter()).toBe('q43');
+		home.signedOut();
+		await reload();
+		expect(await home.rememberedQuarter('ana')).toBe('q43');
+	});
+
+	it('not saved on the device, it lasts until the visitor signs out', async () => {
+		await home.rememberQuarter('ana', 'q43', false);
+		await reload();
+		expect(await home.rememberedQuarter('ana')).toBe('q43');
+		expect(localStorage.getItem('home_quarter')).not.toContain('q43');
+		home.signedOut();
+		expect(await home.rememberedQuarter('ana')).toBeNull();
+		expect(sessionStorage.getItem('home_quarter')).toBeNull();
+	});
+
+	it('unticking "save" also removes what the device had', async () => {
+		await home.rememberQuarter('ana', 'q43', true);
+		await home.rememberQuarter('ana', 'q43', false);
+		home.signedOut();
+		await reload();
+		expect(await home.rememberedQuarter('ana')).toBeNull();
+	});
+
+	it('stays where it was when it is only renewed', async () => {
+		await home.rememberQuarter('ana', 'q43', true);
+		await home.rememberQuarter('ana', 'q44');
+		home.signedOut();
+		expect(await home.rememberedQuarter('ana')).toBe('q44');
+		await home.rememberQuarter('berta', 'q7', false);
+		await home.rememberQuarter('berta', 'q8');
+		expect(await home.rememberedQuarter('berta')).toBe('q8');
+		home.signedOut();
+		expect(await home.rememberedQuarter('berta')).toBeNull();
+	});
+
+	it('is each person’s own, written down without their principal', async () => {
+		await home.rememberQuarter('ana-principal', 'q43', true);
+		home.signedOut();
+		expect(await home.rememberedQuarter('berta-principal')).toBeNull();
+		await home.rememberQuarter('berta-principal', 'q7', true);
+		home.signedOut();
+		await reload();
+		expect(await home.rememberedQuarter('ana-principal')).toBe('q43');
+		expect(await home.rememberedQuarter('berta-principal')).toBe('q7');
+		expect(home.likelyQuarter()).toBe('q7');
+		expect(localStorage.getItem('home_quarter')).not.toMatch(/ana|berta/);
+	});
+
+	it('keeps the last ten people', async () => {
+		for (let i = 0; i < 12; i++) await home.rememberQuarter(`p${i}`, `q${i}`, true);
+		home.signedOut();
+		expect(await home.rememberedQuarter('p11')).toBe('q11');
+		expect(await home.rememberedQuarter('p2')).toBe('q2');
+		expect(await home.rememberedQuarter('p1')).toBeNull();
+	});
+
+	it('remembers for the tab that nobody knows them, and forgets a quarter they left', async () => {
+		await home.rememberNoQuarter('ana');
+		await reload();
+		expect(await home.rememberedQuarter('ana')).toBe('');
+		home.signedOut();
+		await home.rememberQuarter('ana', 'q43', true);
+		await home.forgetQuarter('ana');
+		await reload();
+		expect(await home.rememberedQuarter('ana')).toBeNull();
+	});
+
+	it('works within the page when storage is blocked, and ignores what it cannot read', async () => {
+		localStorage.setItem('home_quarter', 'ryjl3-tyaaa-aaaaa-aaaba-cai'); // as earlier versions kept it
+		expect(home.likelyQuarter()).toBe('');
+		expect(await home.rememberedQuarter('ana')).toBeNull();
+		const blocked = () => {
+			throw new DOMException('blocked', 'SecurityError');
+		};
+		vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+		vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+		vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(blocked);
+		await home.rememberQuarter('ana', 'q43', true);
+		expect(await home.rememberedQuarter('ana')).toBe('q43');
+		home.signedOut();
+		expect(await home.rememberedQuarter('ana')).toBeNull();
+	});
+
+	it('signing out leaves nothing decided for the next visitor', async () => {
+		home.homeQuarter.set({ status: 'known' });
+		home.saveOnDevice.set(false);
+		home.signedOut();
+		expect(get(home.homeQuarter)).toEqual({ status: 'checking' });
+		expect(get(home.saveOnDevice)).toBe(true);
+	});
+});
+
+describe('the way to the sign-in step and back', () => {
+	it('public pages never lead there', () => {
+		for (const path of ['/', '/dashboard', '/extensions/public_dashboard', '/extensions/public_dashboard/map'])
+			expect(home.isPublicPage(path), path).toBe(true);
+		for (const path of ['/settings', '/extensions/member_dashboard', '/extensions/public_dashboard_2', '/proposal/1'])
+			expect(home.isPublicPage(path), path).toBe(false);
+	});
+
+	it('comes back to the page it left', () => {
+		const back = (href: string) => home.pageToReturnTo(new URL(href, 'https://realm.invalid').search);
+		expect(back(home.signInStepHref('/extensions/voting?proposal=P-1&x=ü#a'))).toBe('/extensions/voting?proposal=P-1&x=ü#a');
+		expect(home.signInStepHref()).toBe('/join');
+		expect(back(home.signInStepHref('/settings', { all: true }))).toBe('/settings');
+	});
+
+	it('goes nowhere but to a page of this realm', () => {
+		for (const next of ['https://evil.example', '//evil.example', '/\\evil.example', '\\\\evil.example', 'javascript:alert(1)', '/\t/evil.example', '/join', '/join?next=/settings', ''])
+			expect(home.pageToReturnTo(`?next=${encodeURIComponent(next)}`), next).toBe('');
+		expect(home.pageToReturnTo('?next=/joiners')).toBe('/joiners');
+	});
+});

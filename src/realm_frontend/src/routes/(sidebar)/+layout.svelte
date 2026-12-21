@@ -19,6 +19,8 @@
 	import { hostActionEvents, documentFocus } from '$lib/host-bridge';
 	import { sidebarConfig } from '$lib/stores/sidebar';
 	import { resolveHomePath } from '$lib/utils/home-path';
+	import { homeQuarter, isPublicPage, signInStepHref } from '$lib/homeQuarter';
+	import { portalSharePathFromUrl } from '$lib/portal-redirect-path.ts';
 	import {
 		portalFocusPush,
 		portalAssistantOpen,
@@ -99,6 +101,14 @@
 		!$isAuthenticated && $page.url.pathname.includes('/extensions/public_dashboard');
 
 	$: hideDesktopSidebar = initialized ? drawerHidden : isAnonymousLanding;
+
+	// A member page is about the visitor's quarter. When this browser does not know which one that is, the sign-in step
+	// asks, and then comes back here.
+	$: askWhichQuarter =
+		$isAuthenticated && $homeQuarter.status === 'needed' && !isPublicPage($page.url.pathname);
+	$: if (browser && askWhichQuarter) {
+		void goto(signInStepHref(portalSharePathFromUrl($page.url)), { replaceState: true });
+	}
 
 	onMount(() => {
 		if (browser) {
@@ -311,7 +321,9 @@
 							? ''
 							: 'px-4 lg:px-6'}"
 				>
-					<slot />
+					{#if !askWhichQuarter}
+						<slot />
+					{/if}
 					{#if !isFullBleedExtension}
 						<Footer />
 					{/if}

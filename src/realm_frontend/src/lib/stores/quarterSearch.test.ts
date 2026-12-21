@@ -2,11 +2,11 @@ import { get } from 'svelte/store';
 import { describe, expect, it } from 'vitest';
 import {
 	endQuarterSearch,
+	knownQuarters,
 	quarterAsked,
 	quarterSearch,
 	quartersNamed,
 	startQuarterSearch,
-	whenLooking,
 	type QuarterRef
 } from './quarterSearch';
 
@@ -57,8 +57,8 @@ describe('quartersNamed', () => {
 
 describe('quarterSearch', () => {
 	it('counts up to the total and keeps the list when it ends', () => {
-		startQuarterSearch(CITY, 1);
-		expect(get(quarterSearch)).toMatchObject({ looking: true, asked: 1, total: 8 });
+		startQuarterSearch(CITY);
+		expect(get(quarterSearch)).toMatchObject({ looking: true, asked: 0, total: 8 });
 		for (let i = 0; i < 10; i++) quarterAsked();
 		expect(get(quarterSearch).asked).toBe(8);
 		endQuarterSearch();
@@ -68,15 +68,13 @@ describe('quarterSearch', () => {
 		expect(get(quarterSearch).asked).toBe(0);
 	});
 
-	it('whenLooking resolves when a search starts', async () => {
-		let started = false;
-		const looking = whenLooking();
-		void looking.started.then(() => (started = true));
-		await Promise.resolve();
-		expect(started).toBe(false);
+	it('knows the quarters before any search, and a search keeps its count when they are read again', () => {
+		knownQuarters(CITY.slice(0, 2));
+		expect(get(quarterSearch)).toMatchObject({ looking: false, total: 0 });
+		expect(get(quarterSearch).quarters).toHaveLength(2);
 		startQuarterSearch(CITY);
-		await looking.started;
-		looking.cancel();
-		endQuarterSearch();
+		quarterAsked();
+		knownQuarters(CITY);
+		expect(get(quarterSearch)).toMatchObject({ looking: true, asked: 1, total: 8 });
 	});
 });

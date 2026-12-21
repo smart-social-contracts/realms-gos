@@ -4,18 +4,15 @@
 	import { Heading } from 'flowbite-svelte';
 	import MetaTag from '../../utils/MetaTag.svelte';
 	import { _ } from 'svelte-i18n';
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	// @ts-ignore
 	import { createQuarterActor, quarterBackendStore } from '$lib/canisters.js';
 	import { must, on, quarter, type Reply } from '$lib/realm';
 	import { profilesLoading } from '$lib/stores/profiles';
 	import { realmInfo } from '$lib/stores/realmInfo';
 	import { activeQuarterId } from '$lib/stores/quarters';
-	import {
-		probeFederatedMembership,
-		activateMembership,
-		type MembershipHit
-	} from '$lib/utils/federatedMembership';
+	import { tryQuarter } from '$lib/utils/federatedMembership';
+	import { signInStepHref } from '$lib/homeQuarter';
 	import { formatQuarterLabel } from '$lib/utils/quarterLabels';
 	import { showBridgeAlert, showBridgeNotice } from '$lib/stores/bridge-modal';
 	import LanguageSwitcher from '$lib/components/LanguageSwitcher.svelte';
@@ -40,28 +37,16 @@
 	let selectedLocale = $state('');
 	let savingLocale = $state(false);
 
-	/** Federated membership probe (issue #156). */
-	let membershipHits = $state<MembershipHit[]>([]);
-	let capitalId = $state('');
-	let loadingMembership = $state(true);
-	let membershipError = $state('');
-	let activatingCanisterId = $state('');
 	let registeringCanisterId = $state('');
 
-	const sessionQuarterId = $derived(($activeQuarterId as string | null) || capitalId || '');
-
-	const showFederationUi = $derived(
-		$realmInfo.quarters.length > 1 || membershipHits.length > 1
-	);
-
-	const membershipIds = $derived(new Set(membershipHits.map((h) => h.canisterId)));
+	// The quarter in use. A member of several finds the others through the sign-in step, the only place that asks each
+	// quarter in turn.
+	const capitalId = $derived($realmInfo.quarters.find((q: any) => q.is_capital)?.canister_id ?? '');
+	const sessionQuarterId = $derived(($activeQuarterId as string | null) || capitalId);
 
 	const registerTargets = $derived(
 		($realmInfo.quarters || []).filter(
-			(q) =>
-				q.status === 'active' &&
-				q.canister_id &&
-				!membershipIds.has(q.canister_id)
+			(q) => q.status === 'active' && q.canister_id && q.canister_id !== sessionQuarterId
 		)
 	);
 
@@ -74,22 +59,6 @@
 		if (q) return formatQuarterLabel(q as any);
 		if (capitalId && canisterId === capitalId) return $_('settings.quarter_capital');
 		return canisterId || $_('settings.quarter_unknown');
-	}
-
-	function isSessionActive(hit: MembershipHit): boolean {
-		const cid = hit.canisterId || '';
-		if (hit.isCapital || (capitalId && cid === capitalId)) {
-			return !$activeQuarterId || $activeQuarterId === capitalId;
-		}
-		return $activeQuarterId === cid;
-	}
-
-	/** Primary profile for deliberate multi-registration: prefer admin, else member. */
-	function primaryJoinProfile(): string {
-		if (profiles.includes('admin')) return 'admin';
-		if (profiles.includes('member')) return 'member';
-		if (profiles.includes('developer')) return 'developer';
-		return profiles[0] || 'member';
 	}
 
 	function isInviteRequiredError(message: string): boolean {
@@ -142,7 +111,7 @@
 	}
 
 	// On reload the capital answers first; members live on their home quarter,
-	// which activates once the membership probe finishes. Re-read the user
+	// which activates once it has recognized them. Re-read the user
 	// record whenever the quarter-aware actor swaps.
 	$effect(() => {
 		$quarterBackendStore;
@@ -183,43 +152,15 @@
 		}
 	}
 
-	async function refreshMembershipProbe() {
-		const result = await probeFederatedMembership({ activate: false, cache: false });
-		membershipHits = result.hits;
-		capitalId = result.capitalId || '';
-		return result;
-	}
-
-	async function handleActivate(hit: MembershipHit) {
-		if (isSessionActive(hit) || activatingCanisterId) return;
-		activatingCanisterId = hit.canisterId;
-		try {
-			await activateMembership(hit, capitalId, { cache: true });
-			void showBridgeNotice({
-				title: $_('settings.quarter_switched_title'),
-				body: $_('settings.quarter_switched_body', { values: { label: labelForCanister(hit.canisterId) } }),
-			});
-			try {
-				await loadUserStatus();
-			} catch (e: any) {
-				// Session switched; status refresh is best-effort.
-				console.warn('User status refresh after activate failed:', e);
-			}
-		} catch (e: any) {
-			void showBridgeAlert({ body: e.message || 'Failed to switch active quarter.' });
-		} finally {
-			activatingCanisterId = '';
-		}
-	}
-
 	async function handleRegister(canisterId: string) {
 		if (!canisterId || registeringCanisterId) return;
 		registeringCanisterId = canisterId;
 		try {
-			const profile = primaryJoinProfile();
 			const actor = await createQuarterActor(canisterId);
 			const response: Reply = await on(actor).run('realm_join');
-			if (!response.ok) {
+			// Registering where one belongs already just makes that quarter the one in use.
+			const alreadyMember = !response.ok && /already a member/i.test(response.error || '');
+			if (!response.ok && !alreadyMember) {
 				const err = response.error || 'Failed to register in this quarter.';
 				if (isInviteRequiredError(err)) {
 					void showBridgeAlert({
@@ -232,22 +173,12 @@
 				return;
 			}
 
-			const result = await refreshMembershipProbe();
-			const hit =
-				result.hits.find((h) => h.canisterId === canisterId) ||
-				({
-					canisterId,
-					isCapital: !!(capitalId && canisterId === capitalId),
-					response,
-					profiles: [profile]
-				} as MembershipHit);
-
-			await activateMembership(hit, result.capitalId || capitalId, { cache: true });
+			const meta = quarterMeta(canisterId) as any;
+			await tryQuarter({ id: canisterId, index: Number(meta?.index ?? -1), name: meta?.name ?? '', is_capital: !!meta?.is_capital });
+			const notice = alreadyMember ? 'settings.quarter_switched' : 'settings.quarter_registered';
 			void showBridgeNotice({
-				title: $_('settings.quarter_registered_title'),
-				body: $_('settings.quarter_registered_body', {
-					values: { label: labelForCanister(canisterId) }
-				}),
+				title: $_(`${notice}_title`),
+				body: $_(`${notice}_body`, { values: { label: labelForCanister(canisterId) } })
 			});
 			try {
 				await loadUserStatus();
@@ -268,20 +199,6 @@
 			registeringCanisterId = '';
 		}
 	}
-
-	onMount(async () => {
-		await Promise.all([
-			(async () => {
-				try {
-					await refreshMembershipProbe();
-				} catch (e: any) {
-					membershipError = e.message || 'Failed to probe quarter memberships.';
-				} finally {
-					loadingMembership = false;
-				}
-			})()
-		]);
-	});
 </script>
 
 <MetaTag {path} {description} {title} {subtitle} />
@@ -377,7 +294,7 @@
 		</div>
 
 		<!-- Multi-quarter membership (issue #156) -->
-		{#if showFederationUi}
+		{#if $realmInfo.quarters.length > 1}
 		<div class="col-span-full mt-6">
 			<Heading tag="h2" class="text-lg font-semibold text-gray-900 dark:text-white mb-3">
 				{$_('settings.quarter_title', { default: 'Quarters' })}
@@ -392,46 +309,18 @@
 					{$_('settings.quarter_switch_help')}
 				</p>
 
-				{#if loadingMembership}
-					<div class="mt-3 text-sm text-gray-500">{$_('settings.quarter_checking')}</div>
-				{:else if membershipError}
-					<div class="mt-3 text-sm text-red-600 dark:text-red-400">{membershipError}</div>
-				{:else if membershipHits.length === 0}
-					<div class="mt-3 text-sm text-gray-500">{$_('settings.quarter_no_memberships')}</div>
-				{:else}
-					<ul class="mt-3 space-y-2">
-						{#each membershipHits as hit (hit.canisterId)}
-							<li class="flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-700">
-								<div class="min-w-0">
-									<div class="text-sm font-medium text-gray-900 dark:text-white">
-										{labelForCanister(hit.canisterId)}
-									</div>
-									<div class="text-xs text-gray-500 dark:text-gray-400 font-mono break-all">
-										{hit.canisterId}
-									</div>
-									{#if hit.profiles?.length}
-										<div class="mt-0.5 text-xs text-gray-500 dark:text-gray-400 capitalize">
-											{hit.profiles.join(', ')}
-										</div>
-									{/if}
-								</div>
-								{#if isSessionActive(hit)}
-									<span class="text-xs font-medium text-green-700 dark:text-green-400">{$_('settings.quarter_in_use')}</span>
-								{:else}
-									<button
-										type="button"
-										onclick={() => handleActivate(hit)}
-										disabled={!!activatingCanisterId}
-										class="px-3 py-1.5 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-									>
-										{activatingCanisterId === hit.canisterId ? $_('settings.quarter_switching') : $_('settings.quarter_use_this')}
-									</button>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				{/if}
-
+				<div class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded border border-gray-200 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-700">
+					<div class="min-w-0">
+						<div class="text-sm font-medium text-gray-900 dark:text-white">{labelForCanister(sessionQuarterId)}</div>
+						<div class="text-xs text-gray-500 dark:text-gray-400 font-mono break-all">{sessionQuarterId}</div>
+					</div>
+					<a
+						href={signInStepHref(path, { all: true })}
+						class="px-3 py-1.5 text-sm font-medium text-gray-800 bg-white border border-gray-300 rounded-lg hover:bg-gray-100 dark:bg-gray-600 dark:text-white dark:border-gray-500 dark:hover:bg-gray-500"
+					>
+						{$_('settings.quarter_find_others')}
+					</a>
+				</div>
 			</div>
 
 			<!-- 2. Deliberate register in another quarter -->
@@ -443,9 +332,7 @@
 					{$_('settings.quarter_register_help')}
 				</p>
 
-				{#if loadingMembership}
-					<div class="mt-3 text-sm text-gray-500">{$_('settings.quarter_loading_available')}</div>
-				{:else if registerTargets.length === 0}
+				{#if registerTargets.length === 0}
 					<div class="mt-3 text-sm text-gray-500">
 						{$_('settings.quarter_all_joined')}
 					</div>

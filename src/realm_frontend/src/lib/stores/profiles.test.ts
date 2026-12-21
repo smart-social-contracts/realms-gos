@@ -1,63 +1,59 @@
 import { get, type Writable } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { probe } = vi.hoisted(() => ({ probe: vi.fn() }));
-vi.mock('$lib/utils/federatedMembership', () => ({
-	probeFederatedMembership: probe,
-	verifyAssignedQuarter: async () => null,
-	activateMembership: async () => {}
-}));
+const { recognize } = vi.hoisted(() => ({ recognize: vi.fn() }));
+vi.mock('$lib/utils/federatedMembership', () => ({ recognizeVisitor: recognize }));
 vi.mock('./auth', async () => {
 	const { writable } = await import('svelte/store');
 	return { isAuthenticated: writable(true), principal: writable('ana') };
 });
 
+import { homeQuarter } from '$lib/homeQuarter';
 import { isAuthenticated, principal as principalStore } from './auth';
 import { loadUserProfiles, profilesLoading, resetProfileState, userProfiles } from './profiles';
 
 const principal = principalStore as unknown as Writable<string>;
 const signedIn = isAuthenticated as unknown as Writable<boolean>;
-const member = (profile: string) => ({ primary: { canisterId: 'q1', profiles: [profile], response: {} }, hits: [], capitalId: 'cap' });
+const member = (profile: string) => ({ canisterId: 'q1', isCapital: false, profiles: [profile], response: {} });
 
-/** A search that ends when told to. */
-function search() {
+/** A question answered when told to. */
+function question() {
 	let end!: (result: unknown) => void;
-	probe.mockImplementationOnce(() => new Promise((resolve) => (end = resolve)));
+	recognize.mockImplementationOnce(() => new Promise((resolve) => (end = resolve)));
 	return (result: unknown) => end(result);
 }
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe('loadUserProfiles', () => {
 	beforeEach(() => {
-		probe.mockReset();
+		recognize.mockReset();
 		signedIn.set(true);
 		principal.set('ana');
 		resetProfileState();
 	});
 
-	it('everyone who asks while a search runs shares it, and a later caller starts a new one', async () => {
-		const end = search();
+	it('everyone who asks at the same time shares one question, and a later caller asks again', async () => {
+		const end = question();
 		const all = Promise.all([loadUserProfiles(), loadUserProfiles(), loadUserProfiles()]);
 		await settle();
-		expect(probe).toHaveBeenCalledOnce();
+		expect(recognize).toHaveBeenCalledOnce();
 		expect(get(profilesLoading)).toBe(true);
 		end(member('member'));
 		await all;
 		expect(get(userProfiles)).toEqual(['member']);
 		expect(get(profilesLoading)).toBe(false);
-		probe.mockResolvedValueOnce(member('admin'));
-		await loadUserProfiles({ reuseRecent: true });
-		expect(probe).toHaveBeenCalledTimes(2);
-		expect(probe.mock.calls.map((call) => call[0].reuseRecent)).toEqual([false, true]);
+		recognize.mockResolvedValueOnce(member('admin'));
+		await loadUserProfiles();
+		expect(recognize).toHaveBeenCalledTimes(2);
 		expect(get(userProfiles)).toEqual(['admin']);
 	});
 
-	it('the answer to a search of someone who left does not reach who signed in since', async () => {
-		const endAna = search();
+	it('the answer about someone who left does not reach who signed in since', async () => {
+		const endAna = question();
 		const ana = loadUserProfiles();
 		await settle();
 		principal.set('berta');
-		const endBerta = search();
+		const endBerta = question();
 		const berta = loadUserProfiles();
 		await settle();
 		endBerta(member('member'));
@@ -71,6 +67,19 @@ describe('loadUserProfiles', () => {
 	it('asks nobody for a visitor who is not signed in', async () => {
 		signedIn.set(false);
 		await loadUserProfiles();
-		expect(probe).not.toHaveBeenCalled();
+		expect(recognize).not.toHaveBeenCalled();
+	});
+
+	it('a visitor no quarter recognized has no profiles, and a failure leaves the sign-in step to ask', async () => {
+		recognize.mockResolvedValueOnce(member('member'));
+		await loadUserProfiles();
+		recognize.mockResolvedValueOnce(null);
+		await loadUserProfiles();
+		expect(get(userProfiles)).toEqual([]);
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		recognize.mockRejectedValueOnce(new Error('offline'));
+		await loadUserProfiles();
+		expect(get(profilesLoading)).toBe(false);
+		expect(get(homeQuarter).status).toBe('needed');
 	});
 });

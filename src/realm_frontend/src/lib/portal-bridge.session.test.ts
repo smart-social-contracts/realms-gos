@@ -55,7 +55,7 @@ afterEach(() => {
 describe('the session the portal hands over in stages', () => {
 	it('asks for it in stages, with the remembered quarter first', async () => {
 		expect(requests()[0]).toMatchObject({ staged: true, quarter: '', interactive: false });
-		localStorage.setItem('home_quarter', Q1);
+		localStorage.setItem('home_quarter', JSON.stringify([['someone', Q1]]));
 		bridge.requestSilentAuthProbe();
 		await settle();
 		expect(requests().at(-1)).toMatchObject({ staged: true, quarter: Q1 });
