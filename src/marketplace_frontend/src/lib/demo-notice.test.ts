@@ -7,10 +7,8 @@ import {
 	TERMS_URL,
 	hideForSession,
 	legalLinks,
-	readCollapsed,
 	readHiddenForSession,
 	showsDemoNotice,
-	writeCollapsed,
 } from './demo-notice.ts';
 
 function memoryStorage(): Storage {
@@ -67,25 +65,6 @@ describe('footer legal links', () => {
 	});
 });
 
-describe('demo notice collapse', () => {
-	it('starts expanded and remembers a collapse', () => {
-		const storage = memoryStorage();
-		assert.equal(readCollapsed(() => storage), false);
-		writeCollapsed(() => storage, true);
-		assert.equal(readCollapsed(() => storage), true);
-		writeCollapsed(() => storage, false);
-		assert.equal(readCollapsed(() => storage), false);
-	});
-
-	it('stays expanded when storage is blocked', () => {
-		const blocked = () => {
-			throw new Error('SecurityError');
-		};
-		assert.equal(readCollapsed(blocked), false);
-		assert.doesNotThrow(() => writeCollapsed(blocked, true));
-	});
-});
-
 describe('demo notice hidden for the visit', () => {
 	it('shows until hidden, stays hidden in that session, and is back in a new one', () => {
 		const session = memoryStorage();
@@ -93,12 +72,6 @@ describe('demo notice hidden for the visit', () => {
 		hideForSession(() => session);
 		assert.equal(readHiddenForSession(() => session), true);
 		assert.equal(readHiddenForSession(() => memoryStorage()), false, 'a new tab or visit shows it again');
-	});
-
-	it('does not share its key with the collapse, so a collapse never hides it', () => {
-		const storage = memoryStorage();
-		writeCollapsed(() => storage, true);
-		assert.equal(readHiddenForSession(() => storage), false);
 	});
 
 	it('stays shown when storage is blocked', () => {
@@ -115,34 +88,49 @@ describe('demo notice hidden for the visit', () => {
 		assert.match(component, /hideForSession\(\(\) => sessionStorage\)/);
 		assert.doesNotMatch(component, /HiddenForSession\(\(\) => localStorage\)|hideForSession\(\(\) => localStorage\)/);
 	});
+
+	it('has one button, and it hides the whole notice: nothing folds it to a line any more', () => {
+		const component = readFileSync(new URL('./components/DemoNotice.svelte', import.meta.url), 'utf8');
+		assert.equal(component.match(/<button\b/g)?.length, 1);
+		assert.match(component, /<button[^>]*on:click=\{hide\}/);
+		assert.doesNotMatch(component, /collapse|localStorage/);
+	});
 });
 
 describe('demo notice copy', () => {
 	const locale = (name: string) =>
 		JSON.parse(readFileSync(new URL(`./i18n/locales/${name}.json`, import.meta.url), 'utf8')).demo_notice;
 
-	// The CLFO's text (.ceo/clfo/launch/demo-environment.md, "Banner"), word for word.
-	it('is the CLFO banner in English', () => {
+	// The marketplace belongs to no city, so its notice names none (user, 19 Dec 2026), and it quotes no currency.
+	it('is in English, naming no city and no currency', () => {
 		const en = locale('en');
 		assert.equal(en.title, 'Demo with simulated data.');
 		assert.equal(
 			en.body,
-			'València here is a simulated city, not a service of the City of València. Amounts in EUR and all tokens ' +
-				"are play money with no value. Anything you enter is public and is deleted at the next reset. Please don't " +
-				'enter real personal data.'
+			'Nothing here is a real public service, and all prices and tokens are play money with no value. Anything ' +
+				"you enter is public and is deleted at the next reset. Please don't enter real personal data."
 		);
 		assert.deepEqual([en.privacy, en.terms, en.report], ['Privacy', 'Terms', 'Report content']);
+		assert.deepEqual([en.hide, en.hide_hint], ['Hide', 'Hide this notice until you close the tab']);
 	});
 
-	it('is the CLFO banner in Spanish', () => {
+	it('is in Spanish, naming no city and no currency', () => {
 		const es = locale('es');
 		assert.equal(es.title, 'Demo con datos simulados.');
 		assert.equal(
 			es.body,
-			'Aquí València es una ciudad simulada, no un servicio del Ayuntamiento de València. Los importes en EUR y ' +
-				'todos los tokens son dinero de juego sin valor. Todo lo que introduzcas es público y se borra en el ' +
-				'próximo reinicio. Por favor, no introduzcas datos personales reales.'
+			'Nada de lo que hay aquí es un servicio público real, y todos los precios y tokens son dinero de juego sin ' +
+				'valor. Todo lo que introduzcas es público y se borra en el próximo reinicio. Por favor, no introduzcas ' +
+				'datos personales reales.'
 		);
 		assert.deepEqual([es.privacy, es.terms, es.report], ['Privacidad', 'Condiciones', 'Denunciar contenido']);
+		assert.deepEqual([es.hide, es.hide_hint], ['Ocultar', 'Ocultar este aviso hasta cerrar la pestaña']);
+	});
+
+	it('never says València, city, ciudad, Ayuntamiento, EUR or € in any locale', () => {
+		for (const name of ['en', 'es', 'de', 'fr', 'it', 'zh-CN']) {
+			const notice = JSON.stringify(locale(name) ?? {});
+			assert.doesNotMatch(notice, /Val[eè]ncia|\bcity\b|ciudad|Ayuntamiento|\bEUR\b|€/i, name);
+		}
 	});
 });

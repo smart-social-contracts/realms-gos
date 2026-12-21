@@ -36,6 +36,8 @@ def test_story(realm, people):
     assert ok(realm, "realm_info", None, query=True)["realm"]["status"] == "alpha"
 
     code = ok(realm, "invite_create", ctl, max_uses=5)["invite"]["code"]
+    other = ok(realm, "invite_create", ctl, max_uses=5)["invite"]["code"]
+    assert len(code) == len(other) == len("XXXX-XXXX-XXXX-XXXX") and code != other  # drawn by raw_rand (core.randomness)
     assert "invite" in refused(realm, "realm_join", bob)
     ok(realm, "realm_join", alice, code=code)
     ok(realm, "realm_join", bob, code=code)

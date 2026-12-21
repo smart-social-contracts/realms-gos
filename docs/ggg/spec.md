@@ -295,7 +295,10 @@ Next to the model's fields, the `Realm` row holds:
 - `ai_assistant_enabled`;
 - `terms`, the realm's terms text (at most 20,000 characters, as is the `manifesto`), which `realm_configure` sets
   and `realm_info` shows; a capital keeps it in sync for its quarters with the rest of its identity;
-- test flags: `can_test_mode`, `test_mode` and the `test_mode_*` switches.
+- test flags: `can_test_mode`, `test_mode` and the `test_mode_*` switches;
+- member email: `email_senders` (the Email senders, each a `principal`, the `name` members see and `since`),
+  `email_epoch` (the epoch of the senders' key, raised when a sender is removed) and `email_topics` (the notice topics
+  mailed, `*` for all), which a capital keeps in sync for its quarters.
 
 ## 3. Entities Realms GOS adds
 
@@ -310,6 +313,9 @@ Next to the model's fields, the `Realm` row holds:
 | `Release` | `id` (`<source>@<version>`), `source`, `version`, `relayed`, `rank`, `published`, `effective_from`, `commit`, `chapters` (subject matter → sha256), `calendar`, `notes` | One release in the realm's published record: its own, or one it relays from above, as the record that vouches for it lists it. | `eu/es@2.4.0`, relayed, rank 2 |
 | `InstallJob` | `id`, `proposal`, `change_list` (`{url, checksum}`), `step`, `staged`, `status` (`running`, `paused`, `failed`, `done`), `error`, `started_at`, `finished_at` | One install of a layered codex. At most one job is `running` or `paused`. | `J-1`, running, fetching chapters |
 | `JournalEntry` | `id`, `day` (the local day on the capital's clock, `YYYY-MM-DD`), `at` (seconds, UTC), `kind` (`codex_installed`, `codex_reverted`; `not_recorded` when one of them could not be), `details` (Json: only the fields the journal extension's personal-data rules allow; for `not_recorded`, the kind and the codices' ids) | One report of the official journal, appended when the realm learns of it and never changed; an issue is the entries of one day, so a past issue does not change when the realm changes its zone, and no entry is stamped into a day already signed. A quarter records none. | `E-1`, `codex_installed`, on `2026-11-09` |
+| `MemberEmail` | `id` (the member's principal), `for_senders` and `own_copy` (vetKeys IBE ciphertexts of the address, in hex: one for the identity `email-senders:<epoch>`, one for the member), `epoch`, `verified_at`, `enabled`, `bounced`, `code_item`, `code_hash`, `code_expires`, `tries_left`, `asked_day`, `asked` | A member's email address, kept on the canister that keeps the member and only encrypted: the Email senders open one copy, the member the other. `code_hash` is the hash of the code a sender mailed; the realm never holds the code. `realm_export` refuses these rows. | Alice's address, verified on 20 Dec, mail on |
+| `EmailOut` | `id`, `kind` (`code`, `test`, `join`), `member`, `ciphertext` and `epoch` (a join link's recipient and code, encrypted for the senders), `invite`, `at` | A mail waiting for the Email senders, other than a notice; deleted once a sender reports it. | `MAIL-4`, the code for Alice's new address |
+| `EmailState` | `id` (`1`), `notices_after`, `day`, `joins`, `tests`, `keys` | How far the senders have read this canister's notifications, and its daily counts of join links, test mails and senders' keys. | The senders have dealt with the notifications up to the 812th |
 | `SignedDocument` | `id` (`<kind>:<subject>`), `code` (the verification code, `XXXX-XXXX-XXXX-XXXX`), `canonical` (the document as signed: JSON with its kind, realm canister id, subject, body, the previous document's digest and the key), `digest` (SHA-256 of it), `root` (of the batch's Merkle tree), `path` (from the digest to the root), `signature` (Ed25519, of the root) | A document of any kind signed by the realm's canister with the IC's threshold Schnorr key for the kind (`realms:<kind>`), stored once and never changed (docs/codices/journal-signature.md). The official journal's issues are the first kind. | `journal:2026-11-09` |
 
 Extensions are callers of their own (see the model's "Callers"): an extension calls operations
@@ -369,7 +375,9 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `host_registry` | `realm.host` (the host only) | | The host names a realm registry that lists the realm, at any time: the realm keeps its listing there up to date and publishes it at once (the installer says it of a new realm, `host_install`'s `registry` does too) |
 | `quarter_add` (on the capital: Casals grows the realm's stand by <stand>-quarter-<n>, then the capital makes that canister a quarter and registers it; filed by the realm itself once a quarter is wanted) | `quarter.register` | governed, delegable | The members vote for a fourth quarter → Casals builds `agora-quarter-4` |
 | `quarter_extension_call` (on the capital: run an extension's function on one of its quarters as the capital, a controller of each quarter it grows, which nobody else administers) | `quarter.configure` | governed, confirm | The setup script starts demo_simulator's schedule on Quarter 4, which fills it |
-| `quarter_invite_redeem` (on the capital, called by one of its quarters: a newcomer the join page sent to that quarter brought a code the quarter does not hold; a code that gives a seat is refused, its holder joins the capital) | `quarter.sync` (a registered quarter) | | Quarter 1 has the capital redeem `ARDENIA-MEMBER` for its newcomer: the use is counted once, on the capital, and the quarter gives the profile the code names |
+| `quarter_invite_redeem` (on the capital, called by one of its quarters: a newcomer the join page sent to that quarter brought a code the quarter does not hold; a code that gives a seat is refused, its holder joins the capital; the code of a registration letter also returns the fingerprint of the census record it verifies) | `quarter.sync` (a registered quarter) | | Quarter 1 has the capital redeem `ARDENIA-MEMBER` for its newcomer: the use is counted once, on the capital, and the quarter gives the profile the code names |
+| `identity_invite_create` (on the capital: the code of a registration letter for `record`, the census's own id of a person; whoever joins with it gets a verified identity of kind `registry`; it also takes `invite.manage`; an earlier letter that still works is cancelled only with `replace`, and once a member joined with one there are no more; the realm keeps only a fingerprint of the record) | `identity.review` | signing | Dana, of the Civil Registry, makes the letter of census record `C-1042`; Zoe joins with its code and is verified |
+| `census_record_get` (on the capital: what became of the letter of `record`, and the account that joined with it) | `identity.review` | read | Maria's letter was stolen: the Civil Registry finds the account that used it |
 | `realm_configure_infrastructure` | `realm.configure.infrastructure` | governed, delegable | Frontend, file-registry, marketplace, installer and Casals baton canister ids |
 | `realm_export` | `db.export` | read, delegable | One page of an entity's rows, as stored, for a backup. An entity with large rows (`ChapterSource`: up to 256 KB each) returns fewer rows than `count` asks for: follow `next` |
 | `codex_install_resume` (an admin resumes the install of a layered codex that an upgrade paused: the step it stopped in runs again, for the change list the vote approved; nothing else can change) | `codex.install` | delegable | After an upgrade in the middle of an install, the admin resumes `J-3` |
@@ -384,9 +392,17 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `tax_policy_view` | `realm.data_view` | read, delegable | A member reads the tax policy they are taxed under (with its currency), the newest drafts, and their own declarations |
 | `budget_view` | `realm.data_view` | read, delegable | A member sees each fund's balances, allocation rule and, for one fiscal period (default: now), its budgets in force, adopted or extended |
 | `contract_list` (one page of contracts, `from` and `count`, optionally only those with a `status`; each with its parties, value, term, `split`, tender and `lot`, `framework` and mandate) | `realm.data_view` | read, delegable | The contracts page lists `C-9` and the call-off `C-14`; GGG has `contract_get` for one and no list |
+| `email_status` (who can read members' addresses, the Email senders, each with its name and since when; the epoch a new address is encrypted for; the topics mailed; and the caller's own address as only they can open it, whether it is verified, on or bounced, and whether a code waits; never the senders' copy, never a code) | `self.data_view` | read | Before she types her address, Alice reads that the realm's sending program can read it, since 20 Dec 2026 |
+| `email_set`, `email_verify`, `email_enable`, `email_delete` (a member's own address, on the canister that keeps them: two vetKeys ciphertexts, one for the identity `email-senders:<epoch>` and one for the member, never the address; setting it asks a sender to mail a code, at most 5 a day; the sender draws the code and reports only its hash, which the code typed must match within 15 minutes and 5 tries; mail on or off; deleting removes both copies and the mail waiting for them) | `self.data_manage` | | Alice gives her address, types the code that arrived, and later turns mail off |
+| `email_configure` (the Email senders, at most 5 principals that are no member, controller or installer of the realm, each with the name members see; and the notice topics mailed, `*` for all; removing a sender raises the epoch, and the senders encrypt the earlier addresses again; a capital keeps both in sync for its quarters, which refuse it) | `realm.configure.trust_policy` | governed | The realm votes to name the sending program of gos.earth its Email sender |
+| `email_test` (a test mail with the senders' fixed text, only to the caller's own verified address; 5 a day) | `realm.configure` | | An admin checks that mail arrives |
+| `email_invite_send` (a join link with the senders' fixed text: an invite that can still be used, and its recipient and code encrypted for the senders, who mail it only if the code is the invite's; 50 a day) | `invite.manage` | | Bob, of the Civil Registry, mails Zoe her invitation |
+| `email_queue` (for an Email sender, calling for itself: the codes, test mails and join links to send, with the addresses encrypted for the senders; the notices to mail, as a title and a link into the realm; the addresses to encrypt again for the current epoch; on a capital, its quarters) | `email.deliver` | read | The sending program reads what Quarter 2 has to mail |
+| `email_done`, `email_sender_key` (for an Email sender, calling for itself: what became of each mail, with a mailed code's hash, and the addresses encrypted again; the senders' vetKey of an epoch, encrypted to a transport key, with the canister's vetKD public key, 20 a day) | `email.deliver` | | The sending program reports Alice's code as sent, and fetches Quarter 2's key once |
 
 Permissions these add: `extension.install`, `extension.uninstall`, `extension.call`, `task.create`, `task.edit`, `task.delete`, `task.run`, `task.view`,
-`orchestration.approve`, `shell.execute`, `it_team.set`, `codex.revert_fast` (held by the seat holders of the IT admin team). (`task.schedule` is the model's; `task.cancel` is no longer used: `task_cancel`
+`orchestration.approve`, `shell.execute`, `it_team.set`, `codex.revert_fast` (held by the seat holders of the IT admin team),
+`email.deliver` (held by the Email senders alone: `all` does not cover it, and no profile, seat or grant gives it). (`task.schedule` is the model's; `task.cancel` is no longer used: `task_cancel`
 needs `task.schedule`, and `task_list` needs `realm.monitor`.)
 
 ## 6. Invariants Realms GOS adds
@@ -395,6 +411,10 @@ needs `task.schedule`, and `task_list` needs `realm.monitor`.)
   at install.
 - I-EXT-1: An extension can call only the operations its manifest declares, always as the calling
   user, never with more permissions than that user.
+- I-EML-1: A member's email address is kept only encrypted, for the member and for the Email senders. Only an Email
+  sender, calling for itself, reads the mail queue or fetches the senders' key: not a holder of `all`, a controller,
+  a delegate, a codex or an extension. No reply or notice holds a verification code, and no operation takes a
+  recipient, a subject or a text of a mail.
 
 ## 7. History
 

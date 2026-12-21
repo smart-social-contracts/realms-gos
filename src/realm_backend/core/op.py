@@ -11,7 +11,7 @@ from core import surrogates
 from core.db import Fail, Forbidden, bounded
 
 OPS = {}
-MODULES = ("actions", "assets", "codex", "crypto", "delegation", "extensions", "external", "federation", "installs",
+MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "extensions", "external", "federation", "installs",
            "journal", "justice", "licenses", "links", "listing", "members", "notifications", "orgs", "procurement", "propagation",
            "proposals", "quarters", "requests", "setup", "signing", "sweeps", "sync_checks", "tasks", "taxes", "treasury")
 SECRET = {"code", "private_data", "payload", "ciphertext"}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
-	import loader from '@monaco-editor/loader';
 	import type * as Monaco from 'monaco-editor';
+	import { loadMonaco } from '$lib/load-monaco';
 	import { DEFAULT_MONACO_THEME, DEFAULT_MONACO_LANGUAGE } from './monaco-theme';
 
 	let {
@@ -23,17 +23,13 @@
 	let monacoApi: typeof Monaco | undefined = $state();
 	let loadError = $state('');
 
-	const MONACO_VERSION = '0.52.2';
-	const MONACO_VS = `https://unpkg.com/monaco-editor@${MONACO_VERSION}/min/vs`;
-
 	onMount(() => {
 		let disposed = false;
 
 		(async () => {
 			if (!container) return;
 			try {
-				loader.config({ paths: { vs: MONACO_VS } });
-				const monaco = await loader.init();
+				const monaco = await loadMonaco();
 				if (disposed || !container) return;
 
 				monacoApi = monaco;

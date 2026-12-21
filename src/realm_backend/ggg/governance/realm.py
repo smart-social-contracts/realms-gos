@@ -63,6 +63,11 @@ class Realm(Row):
     # realm_configure, which the realm's policy governs after launch.
     unlisted = Boolean(default=False)
     it_team = String(default="")  # the department that reverts a failing codex fast (§10.2): the admins designate it
+    # Member email (api.email): the principals that send it, [{principal, name, since}], each alone able to read members'
+    # addresses; the epoch of the senders' key, one more at each removal; the notice topics mailed ("*": all of them).
+    email_senders = Json([])
+    email_epoch = Integer(default=1)
+    email_topics = Json(["*"])
 
     @classmethod
     def migrate(cls, obj, from_version, to_version):
@@ -70,6 +75,8 @@ class Realm(Row):
         # the field's stored text, which Json encodes again. Each Json field added to Realm needs its line here.
         obj.setdefault("languages", [])
         obj.setdefault("identity_verifiers", [])  # realms-gos#839
+        obj.setdefault("email_senders", [])  # realms-gos#893
+        obj.setdefault("email_topics", ["*"])
         manifest = obj.get("manifest_data") or {}
         rules = manifest.get("governance", {})
         # The old names show a rule still in whole percents.
