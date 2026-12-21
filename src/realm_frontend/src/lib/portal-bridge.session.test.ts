@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { DelegationChain, Ed25519KeyIdentity, Ed25519PublicKey } from '@dfinity/identity';
-import { Principal } from '@dfinity/principal';
+import { DelegationChain, Ed25519KeyIdentity, Ed25519PublicKey } from '@icp-sdk/core/identity';
+import { Principal } from '@icp-sdk/core/principal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The portal's end: what the realm sent, and a way to answer with a delegation. */
