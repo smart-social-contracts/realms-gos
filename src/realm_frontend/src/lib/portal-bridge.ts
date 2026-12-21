@@ -1,7 +1,8 @@
 /**
  * Federation portal iframe bridge (realm frontend side).
  */
-import { DelegationIdentity, DelegationChain, Ed25519KeyIdentity } from '@dfinity/identity';
+import { DelegationIdentity, DelegationChain, Ed25519KeyIdentity } from '@icp-sdk/core/identity';
+import { SignIdentity, type HttpAgentRequest } from '@icp-sdk/core/agent';
 import { portalLoginHref, markPortalSigningIn } from '$lib/portal-redirect-path.ts';
 import type { AssistantPromptContext } from '$lib/host-bridge';
 
@@ -35,7 +36,46 @@ let pendingPortalLogin: { returnPath: string } | null = null;
 let pendingPortalLogout = false;
 let uiReadySent: boolean = false;
 let sessionIdentity: Ed25519KeyIdentity | null = null;
-let delegationIdentity: DelegationIdentity | null = null;
+let delegationIdentity: PortalIdentity | null = null;
+
+/**
+ * The visitor as the portal delegates them: one object per principal, whose delegation is replaced when the portal
+ * renews it. Actors and agents keep the identity they were built with, and a delegation extends the portal's own,
+ * which Internet Identity gives five minutes (@icp-sdk/auth v11): an identity frozen at the first delegation would
+ * stop working five minutes later in every actor built with it. This one signs with the latest delegation.
+ */
+export class PortalIdentity extends SignIdentity {
+  #current: DelegationIdentity;
+
+  constructor(current: DelegationIdentity) {
+    super();
+    this.#current = current;
+  }
+
+  /** Sign with `next` from now on. It must be the same principal: a new principal is a new identity. */
+  renew(next: DelegationIdentity) {
+    if (next.getPrincipal().toText() !== this.getPrincipal().toText()) {
+      throw new Error('a renewed delegation must be for the same principal');
+    }
+    this.#current = next;
+  }
+
+  getDelegation() {
+    return this.#current.getDelegation();
+  }
+
+  getPublicKey() {
+    return this.#current.getPublicKey();
+  }
+
+  sign(blob: Uint8Array) {
+    return this.#current.sign(blob);
+  }
+
+  transformRequest(request: HttpAgentRequest) {
+    return this.#current.transformRequest(request);
+  }
+}
 let delegationExpiresAt: number | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -161,14 +201,14 @@ async function applyDelegation(payload: {
   // After a reload inside the frame the portal may still answer the document that was here before.
   if (!signedFor(chain, session)) return;
   const next = DelegationIdentity.fromDelegation(session, chain);
-  // Silent auth probes re-deliver a freshly signed delegation for the SAME
-  // principal every few seconds. Absorb it (fresher expiry) but don't
-  // re-dispatch portal:auth — each dispatch makes listeners reset and
-  // re-restore session state, visible as a periodic UI flicker on /join.
+  // Silent auth probes, and the portal keeping an open embed fresh, re-deliver a freshly signed delegation for the
+  // SAME principal. Absorb it into the identity every actor already holds, but don't re-dispatch portal:auth — each
+  // dispatch makes listeners reset and re-restore session state, visible as a periodic UI flicker on /join.
   const unchanged =
     !!delegationIdentity &&
     delegationIdentity.getPrincipal().toText() === next.getPrincipal().toText();
-  delegationIdentity = next;
+  if (unchanged) delegationIdentity!.renew(next);
+  else delegationIdentity = new PortalIdentity(next);
   delegationExpiresAt = payload.expiresAt || null;
   setCoverage(
     payload.quarters
@@ -584,7 +624,7 @@ export function requestSilentAuthProbe() {
  * `portal:auth-pending` (host has no session) settles a silent probe (`interactive: false`) with null,
  * not an interactive wait. `interactive: false` only probes for a session the portal already has.
  * @param {{ timeoutMs?: number, interactive?: boolean }} [opts]
- * @returns {Promise<DelegationIdentity | null>}
+ * @returns {Promise<PortalIdentity | null>}
  */
 export function waitForPortalDelegation({
   timeoutMs = 300_000,
@@ -595,7 +635,7 @@ export function waitForPortalDelegation({
 
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (value: DelegationIdentity | null) => {
+    const finish = (value: PortalIdentity | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
