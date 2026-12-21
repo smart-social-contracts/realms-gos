@@ -125,6 +125,14 @@ jobs:
             src/lib/portal-bridge.assistant-prompt.test.ts \
             src/lib/portal-bridge.renewal.test.ts \
             src/lib/realm.test.ts \
+            src/lib/components/QuarterSearch.test.ts \
+            src/lib/homeQuarter.test.ts \
+            src/lib/portal-bridge.session.test.ts \
+            src/lib/portal-bridge.ui-ready.test.ts \
+            src/lib/stores/profiles.test.ts \
+            src/lib/stores/quarterSearch.test.ts \
+            src/lib/utils/federatedMembership.probe.test.ts \
+            src/lib/utils/federatedMembership.test.ts \
             src/lib/components/DemoDataBanner.test.ts \
             src/lib/own-code.test.ts \
             src/lib/crypto/memberEmail.test.ts \
