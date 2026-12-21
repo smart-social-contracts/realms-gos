@@ -88,8 +88,29 @@ describe('the quarter a browser remembers', () => {
 		expect(await home.rememberedQuarter('ana')).toBeNull();
 	});
 
-	it('works within the page when storage is blocked, and ignores what it cannot read', async () => {
+	it('what a browser kept before 0.8.3 is nobody’s, is the likely quarter, and goes when it is dropped or replaced', async () => {
 		localStorage.setItem('home_quarter', 'ryjl3-tyaaa-aaaaa-aaaba-cai'); // as earlier versions kept it
+		expect(await home.rememberedQuarter('ana')).toBeNull();
+		expect(home.earlierQuarter()).toBe('ryjl3-tyaaa-aaaaa-aaaba-cai');
+		expect(home.likelyQuarter()).toBe('ryjl3-tyaaa-aaaaa-aaaba-cai');
+		home.dropEarlierQuarter();
+		expect(localStorage.getItem('home_quarter')).toBeNull();
+		expect(home.likelyQuarter()).toBe('');
+
+		localStorage.setItem('home_quarter', 'ryjl3-tyaaa-aaaaa-aaaba-cai');
+		await home.rememberQuarter('ana', 'q43', true);
+		expect(home.earlierQuarter()).toBe('');
+		home.dropEarlierQuarter();
+		expect(await home.rememberedQuarter('ana'), 'dropping it leaves what is stored now').toBe('q43');
+
+		for (const junk of ['', 'null', '{"a":1}', '["x"]', 'not a canister']) {
+			localStorage.setItem('home_quarter', junk);
+			expect(home.earlierQuarter(), junk).toBe('');
+		}
+	});
+
+	it('works within the page when storage is blocked, and ignores what it cannot read', async () => {
+		localStorage.setItem('home_quarter', '{not json');
 		expect(home.likelyQuarter()).toBe('');
 		expect(await home.rememberedQuarter('ana')).toBeNull();
 		const blocked = () => {

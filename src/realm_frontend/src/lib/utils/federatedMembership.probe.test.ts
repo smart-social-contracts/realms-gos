@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const member = { ok: true, user: { id: 'p', profiles: ['member'] } };
 const stranger = { ok: false, error: 'not a user of this realm' };
 
-const { probed, setActiveQuarter, members, portal, gates, down, remembered, likely, city } = vi.hoisted(() => ({
+const { probed, setActiveQuarter, members, portal, gates, down, remembered, likely, city, earlier } = vi.hoisted(() => ({
 	probed: [] as string[],
 	setActiveQuarter: vi.fn(async () => {}),
 	members: new Set<string>(),
@@ -15,6 +15,8 @@ const { probed, setActiveQuarter, members, portal, gates, down, remembered, like
 	remembered: new Map<string, { quarter: string; onDevice?: boolean }>(),
 	likely: { quarter: '' },
 	city: { size: 4 },
+	/** What a browser kept before 0.8.3: one bare quarter id, nobody's in particular. */
+	earlier: { quarter: '' },
 }));
 
 async function me(id: string) {
@@ -70,6 +72,8 @@ vi.mock('$lib/homeQuarter', async (original) => {
 		rememberQuarter: async (who: string, quarter: string, onDevice?: boolean) => void remembered.set(who, { quarter, onDevice }),
 		rememberNoQuarter: async (who: string) => void remembered.set(who, { quarter: '' }),
 		forgetQuarter: async (who: string) => void remembered.delete(who),
+		earlierQuarter: () => earlier.quarter,
+		dropEarlierQuarter: () => void (earlier.quarter = ''),
 	};
 });
 vi.mock('$lib/stores/quarters', async () => {
@@ -96,6 +100,7 @@ beforeEach(() => {
 	down.clear();
 	remembered.clear();
 	likely.quarter = '';
+	earlier.quarter = '';
 	city.size = 4;
 	setActiveQuarter.mockClear();
 	saveOnDevice.set(true);
@@ -170,6 +175,43 @@ describe('recognizeVisitor: what every page does', () => {
 		likely.quarter = 'q1';
 		await recognizeVisitor();
 		expect(portal.asked).toEqual(['q2']);
+	});
+
+	it('after the upgrade, the quarter the browser kept before is tried once and becomes theirs on this device', async () => {
+		members.add('q2');
+		earlier.quarter = 'q2';
+		expect((await recognizeVisitor())?.canisterId).toBe('q2');
+		expect(probed).toEqual(['q2']);
+		expect(remembered.get('visitor')).toEqual({ quarter: 'q2', onDevice: true });
+		expect(earlier.quarter, 'gone: it is theirs now').toBe('');
+		expect(get(homeQuarter)).toEqual({ status: 'known' });
+	});
+
+	it('after the upgrade, a kept quarter that does not know them goes, and nothing says they left it', async () => {
+		members.add('q2');
+		earlier.quarter = 'q1'; // someone else's, perhaps: whoever signed in last
+		expect(await recognizeVisitor()).toBeNull();
+		expect(probed).toEqual(['q1']);
+		expect(get(homeQuarter)).toEqual({ status: 'needed' });
+		expect(earlier.quarter).toBe('');
+		expect(remembered.has('visitor')).toBe(false);
+
+		earlier.quarter = 'q1';
+		down.add('q1');
+		expect(await recognizeVisitor()).toBeNull();
+		expect(get(homeQuarter)).toEqual({ status: 'needed' });
+		expect(earlier.quarter, 'tried once, even when it was silent').toBe('');
+		await recognizeVisitor();
+		expect(probed).toEqual(['q1', 'q1', 'cap']);
+	});
+
+	it('the kept quarter is not tried for someone this browser already knows', async () => {
+		members.add('q2');
+		remembered.set('visitor', { quarter: 'q2', onDevice: true });
+		earlier.quarter = 'q1';
+		await recognizeVisitor();
+		expect(probed).toEqual(['q2']);
+		expect(earlier.quarter, 'left for the next person').toBe('q1');
 	});
 
 	it('an answer about someone who left decides nothing', async () => {

@@ -74,6 +74,24 @@ function deviceEntries(): Entry[] {
 	return Array.isArray(entries) ? entries.filter(isEntry) : [];
 }
 
+/**
+ * The quarter a browser kept before 0.8.3: one bare canister id, for whoever signed in last. It is tried once, for the
+ * first person who signs in after the upgrade (recognizeVisitor): it becomes theirs when that quarter knows them, and
+ * goes either way. '' when there is none.
+ */
+export function earlierQuarter(): string {
+	try {
+		const value = device().getItem(KEY) ?? '';
+		return /^[a-z2-7]{5}(-[a-z2-7]{1,5})+$/.test(value) ? value : '';
+	} catch {
+		return '';
+	}
+}
+
+export function dropEarlierQuarter(): void {
+	if (earlierQuarter()) write(device, null);
+}
+
 /** '' where the browser has no Web Crypto (a page that is not served securely): then nothing is saved on the device. */
 async function tagOf(principal: string): Promise<string> {
 	if (!globalThis.crypto?.subtle) return '';
@@ -93,7 +111,7 @@ export async function rememberedQuarter(principal: string): Promise<string | nul
  * it is asked about a visitor only when it is the one remembered for them.
  */
 export function likelyQuarter(): string {
-	return (current ?? tabEntry() ?? deviceEntries()[0])?.[1] ?? '';
+	return (current ?? tabEntry() ?? deviceEntries()[0])?.[1] ?? earlierQuarter();
 }
 
 /** Put `quarter` (null for nothing) in place of what was remembered for this person, on the device or for this tab. */

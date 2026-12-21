@@ -13,6 +13,8 @@ import type { Readable } from 'svelte/store';
 import type { Reply } from '$lib/realm';
 import type { QuarterRef } from '$lib/stores/quarterSearch';
 import {
+	dropEarlierQuarter,
+	earlierQuarter,
 	forgetQuarter,
 	homeQuarter,
 	likelyQuarter,
@@ -229,9 +231,12 @@ export async function recognizeVisitor(): Promise<MembershipHit | null> {
 	homeQuarter.set({ status: 'checking' });
 	const { whenPortalCovers, requestQuarterFirst } = await import('$lib/portal-bridge');
 	const { knownQuarters } = await import('$lib/stores/quarterSearch');
-	const [federation, remembered] = await Promise.all([readFederation(), rememberedQuarter(who)]);
+	const [federation, mine] = await Promise.all([readFederation(), rememberedQuarter(who)]);
 	const { quarters, capitalId } = federation;
 	knownQuarters(quarters);
+	// Before 0.8.3 the browser kept one quarter, for whoever signed in last: the first person after the upgrade tries it.
+	const earlier = mine === null ? earlierQuarter() : '';
+	const remembered = mine ?? (earlier || null);
 
 	const asked: QuarterRef = remembered
 		? (quarters.find((q) => q.id === remembered) ?? { id: remembered, is_capital: false, index: -1, name: '' })
@@ -239,22 +244,23 @@ export async function recognizeVisitor(): Promise<MembershipHit | null> {
 	if (remembered && remembered !== likelyQuarter()) requestQuarterFirst(remembered);
 	const answer = (await whenPortalCovers(asked.id, TRY_TIMEOUT_MS)) ? await askQuarter(asked, federation) : 'unanswered';
 	if ((await caller()) !== who) return null; // someone else now: their own question sets the store
-	if ((await rememberedQuarter(who)) !== remembered) return recognizeVisitor(); // they named it meanwhile
+	if ((await rememberedQuarter(who)) !== mine) return recognizeVisitor(); // they named it meanwhile
+	if (earlier) dropEarlierQuarter();
 
 	if (isHit(answer)) {
 		const hit = (await verifyAssignedQuarter(answer)) ?? answer;
 		if ((await caller()) !== who) return null;
 		await routeTo(hit, capitalId);
-		if (remembered) await rememberQuarter(who, hit.canisterId);
+		if (remembered) await rememberQuarter(who, hit.canisterId, earlier ? true : undefined);
 		homeQuarter.set({ status: 'known' });
 		return hit;
 	}
-	if (remembered) {
+	if (remembered && !earlier) {
 		if (answer === 'stranger') await forgetQuarter(who);
 		const why = answer === 'stranger' ? 'left' : 'silent';
 		homeQuarter.set({ status: 'needed', problem: { quarter: formatQuarterLabel(asked), why } });
 	} else {
-		homeQuarter.set({ status: remembered === '' || quarters.length < 2 ? 'none' : 'needed' });
+		homeQuarter.set({ status: mine === '' || quarters.length < 2 ? 'none' : 'needed' });
 	}
 	return null;
 }
