@@ -1,0 +1,29 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Questions, ideas and discussion about Realms GOS: the platform, realms, codices and extensions.
+        Found a security problem? Please don't post it here: report it privately, as explained in
+        [Reporting a vulnerability](https://github.com/smart-social-contracts/.github/blob/main/profile/README.md#reporting-a-vulnerability).
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Tell us what you want to achieve, in your own words.
+    validations:
+      required: true
+  - type: input
+    id: realm-or-extension
+    attributes:
+      label: Which realm or extension? (optional)
+      description: A realm's address, or an extension's name.
+      placeholder: https://gos.earth/r/your-realm
+    validations:
+      required: false
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Anything that helps, such as what you tried, what you saw, screenshots or links.
+    validations:
+      required: false
