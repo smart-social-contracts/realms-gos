@@ -41,8 +41,7 @@ declarations
 
 # ── Logs / test artifacts ───────────────────────────────────────────────────
 *.log
-logs/*
-!logs/.gitkeep
+logs/
 integration-test-logs/
 playwright-report/
 test-results/

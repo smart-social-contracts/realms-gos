@@ -1,10 +1,10 @@
 """A realm that holds taxes, budgets and invoices in the form of the last release keeps them across an upgrade to GGG's
 G2 finance (realms-gos#547), and the new finance works on the real wasm.
 
-The upgrade is from the previous release's own wasm, named by ``REALM_PREVIOUS_WASM`` (skipped when unset), or from this
-release's, whose rows are written back through the controller's ``__shell__`` as the last release saved them, which CI can
-always build. An entity migrates when it is read from storage, and only an upgrade, which empties the canister's heap,
-makes the next read come from there.
+The upgrade is from the earlier build's own wasm, named by ``REALM_PREVIOUS_BUILD_WASM`` (skipped when unset), or from
+this release's, whose rows are written back through the controller's ``__shell__`` as the last release saved them, which
+CI can always build. An entity migrates when it is read from storage, and only an upgrade, which empties the canister's
+heap, makes the next read come from there.
 """
 
 import json
@@ -14,19 +14,20 @@ import mock_ledger
 import pytest
 from pic import Canister
 
-PREVIOUS = os.environ.get("REALM_PREVIOUS_WASM")
+PREVIOUS = os.environ.get("REALM_PREVIOUS_BUILD_WASM")
 
 BASIS_POINT = 10_000
 UNIT = 10**8  # one token of the realm's currency, which has 8 decimals: a cent is 10**6 of the smallest unit
 FY2026 = {"period": "FY2026", "starts_at": 1_767_225_600, "ends_at": 1_798_761_600}
 FY2027 = {"period": "FY2027", "starts_at": 1_798_761_600, "ends_at": 1_830_297_600}
 
-# The taxes as the last release held them in the policy's document.
+# The taxes as the earlier build held them in the policy's document (TaxPolicy version 1): its rates in basis points
+# under rate_bp, which is what that build's tax_policy_draft takes. 150 basis points are 1_500_000 hundred-millionths.
 OLD_DOCUMENT = {"symbol": "DOM", "taxes": [
-    {"code": "ibi", "base": "land_area", "method": "proportional", "rate": 1_500_000, "unit_value": UNIT, "due_days": 60},
+    {"code": "ibi", "base": "land_area", "method": "proportional", "rate_bp": 150, "unit_value": UNIT, "due_days": 60},
     {"code": "residence", "base": "flat", "method": "fixed", "amount": 5 * 10**6},
     {"code": "turnover", "base": "declared", "method": "progressive",
-     "brackets": [{"up_to": 1_000 * UNIT, "rate": 200 * BASIS_POINT}, {"up_to": None, "rate": 300 * BASIS_POINT}]}]}
+     "brackets": [{"up_to": 1_000 * UNIT, "rate_bp": 200}, {"up_to": None, "rate_bp": 300}]}]}
 # The versions the entities are saved at, where this release moved them on.
 VERSION = {"TaxPolicy": 3, "Budget": 2, "Invoice": 2}
 # The same taxes as this release holds them.
@@ -134,7 +135,7 @@ def seed_current(realm, ctl, alice):
 
 
 @pytest.fixture(scope="module", params=[
-    pytest.param("previous", marks=pytest.mark.skipif(not PREVIOUS, reason="REALM_PREVIOUS_WASM names no wasm")),
+    pytest.param("previous", marks=pytest.mark.skipif(not PREVIOUS, reason="REALM_PREVIOUS_BUILD_WASM names no wasm")),
     "rewritten"])
 def realm(request, wasm_of, people):
     """A realm with an adopted tax policy, two budget lines, two invoices and a parcel, in the form of the last release,
@@ -149,7 +150,8 @@ def realm(request, wasm_of, people):
     ok(realm, "setup_launch", founder)
     ok(realm, "token_register", ctl, symbol="DOM", ledger=people["installer"], decimals=8, fee=10_000)
     ok(realm, "realm_join", alice)
-    ok(realm, "fund_create", ctl, fund="ROOT")
+    if request.param == "previous":
+        ok(realm, "fund_create", ctl, fund="ROOT")  # a new realm of this release has it from setup
     ok(realm, "fund_create", ctl, fund="ROADS")
     ok(realm, "period_open", ctl, **FY2026)
     ok(realm, "period_open", ctl, **FY2027)
@@ -278,17 +280,17 @@ def test_a_number_outside_its_range_is_refused_before_anything_is_written(realm,
     ctl = people["ctl"]
     loan = {"lender": "bank-a", "amount": UNIT, "term": {"count": 10, "unit": "year"}, "rate": 1, "fund": "ROADS"}
     loans = ok(realm, "loan_list", ctl, query=True)["loans"]
-    for change in ({"term": {"count": 1_000_001, "unit": "year"}}, {"amount": 2**53}, {"rate": 10_000_000_001}):
+    for change in ({"term": {"count": 1_000_001, "unit": "year"}}, {"amount": 2**128}, {"rate": 10_000_000_001}):
         assert refused(realm, "loan_create", ctl, **{**loan, **change})["kind"] == "invalid_argument", change
     assert ok(realm, "loan_list", ctl, query=True)["loans"] == loans
-    item = {"concept": "x", "amount": 2**53}
+    item = {"concept": "x", "amount": 2**128}
     assert refused(realm, "invoice_item_add", ctl, invoice="INV-2", item=item)["kind"] == "invalid_argument"
 
 
 def test_a_budget_whose_total_is_out_of_range_is_refused_and_files_nothing(realm, people):
     ctl = people["ctl"]
     ok(realm, "period_open", ctl, period="FY2028", starts_at=FY2027["ends_at"], ends_at=FY2027["ends_at"] + 100)
-    for category, planned in (("property_tax", 2**53 - 1), ("fees", 1)):
+    for category, planned in (("property_tax", 2**128 - 1), ("fees", 1)):
         ok(realm, "budget_draft", ctl, fund="ROOT", period="FY2028", category=category, kind="revenue", planned=planned)
     out = refused(realm, "budget_propose", ctl, period="FY2028")
     assert out["kind"] == "invalid_argument" and "largest amount" in out["error"]

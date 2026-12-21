@@ -6,12 +6,14 @@ import pytest
 
 from api import members
 from core import auth
+from core import picture
 import fake_chain
 import world
 from core.db import each
 from ggg import (Appointment, Attribute, Delegation, Department, Event, Human, Identity, Invite, Member, Position,
                  Proposal, Realm, User, UserProfile, Zone)
 from kit import call, denied, later, ok
+from test_user_pictures import data_url
 
 DAY = 86400
 
@@ -44,9 +46,9 @@ def test_story_agora_registry():
     ok("user_edit", "dana", user="newbie", nickname="Newbie Clerk")
     assert ok("user_list", "dana")["users"]
     ok("delegation_grant", "alice", delegate="claude-conn", operations=["self.update_public_profile"], expires_in=DAY)
-    ok("profile_update", "claude-conn", avatar="https://agora/alice.png", on_behalf_of="alice")
+    ok("profile_update", "claude-conn", avatar=data_url("face.jpg"), on_behalf_of="alice")
     ok("private_data_update", "alice", private_data="vetkeys:ciphertext")
-    assert User["alice"].avatar == "https://agora/alice.png"
+    assert User["alice"].avatar == picture.reference(data_url("face.jpg"))
     i = ok("identity_submit", "alice", kind="passport", issuer="zkpassport", ref="vault:alice-passport")["identity"]
     ok("identity_review", "dana", identity=i, status="verified")
     assert Identity[i].status == "verified" and Identity[i].verified_at
@@ -157,6 +159,35 @@ def test_user_admin_ops_and_auth():
     ok("role_revoke", "ctl", user="bob", profile="member")
     assert "does not have" in denied("role_revoke", "ctl", user="bob", profile="member")
     assert "does not handle" in denied("user_add", "ctl", user="q", department="Justice")
+
+
+RAW_RAND = ("aaaaa-aa", "raw_rand")
+
+
+def test_a_generated_code_is_the_ic_s_randomness_and_nothing_the_realm_or_its_members_know():
+    world.build()
+    fake_chain.state["replies"][RAW_RAND] = fake_chain.blob(bytes(range(32)))
+    first = code_of(ok("invite_create", "dana"))
+    assert first == "0123-4567-89AB-CDEF"
+    assert "taken" in denied("invite_create", "dana")  # the same randomness again is the same code
+    ok("invite_revoke", "dana", invite=hashlib.sha256(first.encode()).hexdigest())
+    Invite[hashlib.sha256(first.encode()).hexdigest()].delete()
+    later(DAY)
+    assert code_of(ok("invite_create", "ctl", max_uses=3)) == first  # another time, number and creator change nothing
+    del fake_chain.state["replies"][RAW_RAND]
+    codes = {code_of(ok("invite_create", "dana")) for _ in range(20)}
+    assert len(codes) == 20 and all(len(c.replace("-", "")) == 16 for c in codes)
+
+
+def test_without_randomness_no_code_is_made_and_a_code_given_needs_none():
+    world.build()
+    for reply in ("()", fake_chain.blob(b"short"), '("not a blob")'):
+        fake_chain.state["replies"][RAW_RAND] = reply
+        assert "no randomness" in denied("invite_create", "dana")
+    assert Invite.count() == 0
+    before = len(fake_chain.state["calls"])
+    assert code_of(ok("invite_create", "dana", code="my-own-code")) == "MY-OWN-CODE"
+    assert len(fake_chain.state["calls"]) == before
 
 
 def test_invites_are_listed_a_page_at_a_time():

@@ -8,7 +8,7 @@ from api import quarters, sweeps, treasury
 from ggg import FiscalPeriod, LedgerEntry, Quarter, Realm, Sweep
 from kit import call, direct, fire_timers, later, ok
 from test_quarters import CAPITAL
-from test_treasury import LEDGER, finish, ledger_ok, receive, setup_finance, start, suspended
+from test_treasury import LEDGER, finish, ledger_ok, payouts, receive, setup_finance, start, suspended
 
 RULE = {"fund": "ROOT", "symbol": "REALM", "into": "ROADS", "keep": 100}
 TO = {"owner": CAPITAL, "subaccount": None}
@@ -25,8 +25,9 @@ def timer_not_armed():
 
 
 def transfers():
-    """The arguments of every transfer the quarter sent to the ledger."""
-    return [c[2] for c in fake_chain.state["calls"] if c[:2] == ICRC1]
+    """The arguments of every sweep the quarter sent to the ledger: the transfers from its main account, since a payment's
+    collection leaves the invoice's (treasury.collect)."""
+    return [c[2] for c in payouts() if c[:2] == ICRC1]
 
 
 def held():
@@ -278,8 +279,6 @@ def test_a_sweep_the_ledger_never_applied_is_resolved_as_failed(monkeypatch):
     assert call("sweep_resolve", "ctl", sweep="SW-404")["kind"] == "not_found"
 
 
-@pytest.mark.xfail(strict=True, reason="realms-gos#766: attempt re-checks the sweep it read before the ledger call, "
-                                       "which cannot see the other call's booking: the sweep is booked twice")
 def test_two_calls_at_once_record_one_sweep_and_book_it_once(monkeypatch):
     north(monkeypatch)
     monkeypatch.setattr(fake_chain, "call", suspended)

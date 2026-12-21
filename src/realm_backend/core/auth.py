@@ -1,4 +1,4 @@
-from core import chain, forbids, it_team, poa
+from core import chain, email_senders, forbids, it_team, poa
 from core.db import Fail, Forbidden, each
 
 CONTEXT = {"op": "String", "permission": "String", "user": "String", "signer": "String", "origin": "String",
@@ -10,16 +10,20 @@ SCHEMA = """namespace Realm {
   action call appliesTo { principal: [User], resource: [Realm], context: { %s } };
 }""" % ", ".join(f"{k}: {v}" for k, v in CONTEXT.items())
 
-# Every operation's Cedar action is ``in`` ``call`` (§9.4), so the permits and guardrails cover it too.
+# Every operation's Cedar action is ``in`` ``call`` (§9.4), so the permits and guardrails cover it too. ``all`` covers
+# every permission but the Email senders' (core.email_senders.PERMISSION).
 POLICIES = """
 permit (principal, action in Realm::Action::"call", resource) when { context.public };
 permit (principal, action in Realm::Action::"call", resource)
-  when { principal.permissions.contains("all") || principal.permissions.contains(context.permission) };
+  when { (principal.permissions.contains("all") && context.permission != "email.deliver")
+         || principal.permissions.contains(context.permission) };
 permit (principal, action in Realm::Action::"call", resource)
   when { context.origin == "codex" && context.declared.contains(context.op) };
 """
 
-# The realm's non-negotiable rules. A forbid beats every permit; nothing at runtime can change them.
+# The realm's non-negotiable rules. A forbid beats every permit; nothing at runtime can change them. The last: the Email
+# senders' permission serves an Email sender calling for itself, never a holder of ``all``, a delegate, a codex, an
+# extension, the shell or a task (core.email_senders).
 GUARDRAILS = """
 forbid (principal, action, resource) when { context.signing && context.signer_agent };
 forbid (principal, action, resource) when { context.delegated && context.signing };
@@ -30,6 +34,9 @@ forbid (principal, action, resource)
 forbid (principal, action, resource) when { principal.banned && !context.read };
 forbid (principal, action, resource)
   when { (context.origin == "extension" || context.origin == "codex") && !context.declared.contains(context.op) };
+forbid (principal, action, resource)
+  when { context.permission == "email.deliver"
+         && (principal.permissions.contains("all") || context.origin != "user" || context.delegated) };
 """
 
 
@@ -133,7 +140,16 @@ def permissions(principal):
     held |= {"link.sync"} if Follower[principal] or SyncSource[principal] else set()  # the capitals of its links
     for a in seats(principal):
         held |= seat_permissions(a)
+    held.discard(email_senders.PERMISSION)  # whatever grants it: only the senders list does
+    if email_senders.listed(principal):
+        held.add(email_senders.PERMISSION)
     return held
+
+
+def sees_members_view(principal):
+    """Whether ``principal`` reads what the realm shows its members beyond what it publishes (``realm.data_view``): who
+    voted how on a proposal, and the codex's failures and install jobs."""
+    return bool({"all", "realm.data_view"} & permissions(principal))
 
 
 def seats(principal):

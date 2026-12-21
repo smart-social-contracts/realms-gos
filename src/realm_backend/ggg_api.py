@@ -313,8 +313,7 @@ def call_record(op, args):
     if op not in METHODS:
         return {"method": op, "arg": json.dumps(args, sort_keys=True).encode()}
     arg_t = METHODS[op][0]
-    text = f"({to_candid(ggg_args(op, args), arg_t)})" if arg_t else "()"
-    return {"method": f"ggg_{op}", "arg": chain.candid_encode(text)}
+    return {"method": f"ggg_{op}", "arg": to_binary(ggg_args(op, args) if arg_t else None, arg_t)}
 
 
 def scope(row, key):
@@ -339,7 +338,7 @@ def encoded(op, args, out):
     if op not in METHODS:
         return json.dumps(out, sort_keys=True).encode()
     ok_t = fields(METHODS[op][1])["Ok"]
-    return chain.candid_encode(f"({to_candid(ok_value(op, args, out, ok_t), ok_t)})")
+    return to_binary(ok_value(op, args, out, ok_t), ok_t)
 
 
 class Shown:
@@ -481,6 +480,119 @@ def to_candid(v, t):
         return 'blob "' + "".join(f"\\{b:02x}" for b in v) + '"'
     return "null" if t == "null" else f"({v} : {t})"
 
+
+
+# ---- GGG to binary Candid
+
+
+PRIMITIVE_CODES = {"null": -1, "bool": -2, "nat": -3, "int": -4, "nat8": -5, "nat16": -6, "nat32": -7, "nat64": -8,
+                   "int8": -9, "int16": -10, "int32": -11, "int64": -12, "text": -15, "reserved": -16, "principal": -24}
+FIXED_SIZE = {"nat8": 1, "nat16": 2, "nat32": 4, "nat64": 8, "int8": 1, "int16": 2, "int32": 4, "int64": 8}
+OPT, VEC, RECORD, VARIANT = -18, -19, -20, -21
+
+
+def to_binary(v, t):
+    """``v``, a GGG value of type ``t`` (no type: no argument), as a binary Candid message typed by ``t`` itself.
+
+    Not Candid text through ``chain.candid_encode``: the IC encodes text by inferring each value's type, so a list takes
+    its first element's type and a variant inferred from one case has that case alone. Every element of a list of
+    variants then reads as the first element's case: all of a proposal's votes as the first voter's choice."""
+    types = BinaryTypes()
+    codes = [types.code(t)] if t else []
+    body = types.value(v, t) if t else b""
+    return (b"DIDL" + leb128(len(types.entries)) + b"".join(types.entries) + leb128(len(codes))
+            + b"".join(sleb128(c) for c in codes) + body)
+
+
+class BinaryTypes:
+    """The type table of one binary Candid message, built as its values are written. A named type has one entry,
+    which may refer to itself."""
+
+    def __init__(self):
+        self.entries, self.index = [], {}
+
+    def code(self, t):
+        k, detail = kind(t)
+        if k == "time":
+            return PRIMITIVE_CODES["nat64"]
+        if k == "prim" and t != "blob":
+            return PRIMITIVE_CODES[t]
+        if t not in self.index:
+            self.index[t] = len(self.entries)  # before its contents, which may name it
+            self.entries.append(b"")
+            self.entries[self.index[t]] = self.entry(t, k, detail)
+        return self.index[t]
+
+    def entry(self, t, k, detail):
+        if t == "blob":
+            return sleb128(VEC) + sleb128(PRIMITIVE_CODES["nat8"])
+        if k in ("opt", "vec"):
+            return sleb128(OPT if k == "opt" else VEC) + sleb128(self.code(detail))
+        cases = layout(t)
+        return (sleb128(VARIANT if k == "variant" else RECORD) + leb128(len(cases))
+                + b"".join(leb128(i) + sleb128(self.code(ft)) for i, _, ft in cases))
+
+    def value(self, v, t):
+        k, detail = kind(t)
+        if k == "time":
+            return int(v).to_bytes(8, "little")
+        if k == "opt":
+            return b"\x00" if v is None else b"\x01" + self.value(v, detail)
+        if k == "vec":
+            return leb128(len(v)) + b"".join(self.value(x, detail) for x in v)
+        if k == "variant":
+            case, payload = next(iter(v.items()))
+            cases = layout(t)
+            index = [name for _, name, _ in cases].index(case)
+            return leb128(index) + self.value(payload, cases[index][2])
+        if k in ("record", "tuple"):
+            return b"".join(self.value(v[name], ft) for _, name, ft in layout(t))
+        return primitive(v, t)
+
+
+def layout(t):
+    """A record's, tuple's or variant's ``(id, key, type)`` in the order of their ids, as Candid lays them out: a named
+    field's id is the hash of its name, a tuple's its position."""
+    k, detail = kind(t)
+    if k == "tuple":
+        return [(i, i, ft) for i, ft in enumerate(detail)]
+    return sorted((idl_hash(name), name, ft) for name, ft in fields(t).items())
+
+
+def primitive(v, t):
+    if t in ("null", "reserved"):
+        return b""
+    if t == "bool":
+        return b"\x01" if v else b"\x00"
+    if t == "text":
+        raw = str(v).encode()
+        return leb128(len(raw)) + raw
+    if t == "blob":
+        return leb128(len(v)) + bytes(v)
+    if t == "principal":
+        raw = Principal.from_str(v.to_str() if hasattr(v, "to_str") else str(v)).bytes
+        return b"\x01" + leb128(len(raw)) + raw
+    if t in FIXED_SIZE:
+        return int(v).to_bytes(FIXED_SIZE[t], "little", signed=t.startswith("int"))
+    return leb128(int(v)) if t == "nat" else sleb128(int(v))
+
+
+def leb128(n):
+    out = bytearray()
+    while True:
+        byte, n = n & 0x7F, n >> 7
+        if not n:
+            return bytes(out + bytes([byte]))
+        out.append(byte | 0x80)
+
+
+def sleb128(n):
+    out = bytearray()
+    while True:
+        byte, n = n & 0x7F, n >> 7
+        if (n == 0 and not byte & 0x40) or (n == -1 and byte & 0x40):
+            return bytes(out + bytes([byte]))
+        out.append(byte | 0x80)
 
 def from_candid(v, t):
     """A parsed candid value (core.candid.Reader) as a GGG value of type ``t``; BadArgument if it is not one."""

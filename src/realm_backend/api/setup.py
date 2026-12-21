@@ -7,8 +7,8 @@ from core import sandbox
 from api import tasks
 from core.db import CONVERT_IDS, PAGE_MAX, Conflict, Fail, Forbidden, Unavailable, convert_legacy_indexes, page, view
 from api.extensions import trust
-from ggg import Calendar, Department, Event, Member, Realm, Registry, Treasury, User, UserProfile
-from ic_python_db import Entity
+from ggg import Calendar, Department, Event, Fund, Member, Realm, Registry, Treasury, User, UserProfile
+from ic_python_db import Database, Entity
 from api import codex, installs
 from core.op import call, op, ops
 from core.pending import quoted, without_secrets
@@ -37,13 +37,13 @@ INSTALL = ("network", "can_test_mode", "founder")
 FIELDS = {
     "realm": ("name", "manifesto", "terms", "welcome_message", "open_registration", "ai_assistant_enabled",
               "quarter_join_mode", "auto_scale_enabled", "timezone", "languages", "journal_signing", "test_mode",
-              "test_flags"),
+              "test_flags", "demo_population", "unlisted"),
     "branding": ("logo_url", "background_image_url", "primary_color"),
     "tokens": ("accounting_currency", "accounting_currency_decimals", "token_canister_id", "nft_canister_id",
                "shared_tokens_json"),
     "infrastructure": ("frontend_canister_id", "file_registry_canister_id", "marketplace_canister_id",
                        "installer_canister_id", "baton_canister_id", "conductor_canister_id", "casals_stand"),
-    "trust_policy": ("require_marketplace_approval", "trusted_approvers", "trusted_principals"),
+    "trust_policy": ("require_marketplace_approval", "trusted_approvers", "trusted_principals", "identity_verifiers"),
 }
 # The switches a test or demo realm sets through ``test_flags``. The shell reads each as ``test_mode_<name>``, while the CLI,
 # the deployment descriptors and the installer name it without the prefix: a realm kept the name it was given, and the
@@ -55,6 +55,8 @@ TEST_FLAG_NAMES = ("ii_bypass", "user_self_registration", "demo_data", "skip_ter
 # frontend compresses an image to 700 KiB (imageDataUrl.ts), which is 955,759 characters in base64 with the
 # "data:image/jpeg;base64," prefix; IMAGE_MAX leaves a little room over that.
 IMAGES = ("logo_url", "background_image_url")
+# The most a demo realm may show as its head count (demo_population): the world's people.
+POPULATION_MAX = 10_000_000_000
 IMAGE_MAX = 960_000
 # The realm's texts a quarter keeps in sync travel whole with every settings push, whose record (a FederationMessage)
 # holds at most 65,536 characters; and the Realm row is read on every message.
@@ -82,6 +84,27 @@ def main():
 """
 
 
+# The realms the releases built, v0.1.1 to v0.8.0-rc3, run the realm backend this one replaced (tag v0.8.0-rc3),
+# over the same stable memory but with other fields, types and versions, so nothing here can read their rows or convert
+# them: they are end of life (docs/deployment/README.md, "Realms of the releases up to v0.8.0-rc3"). Every build of this
+# backend writes its Realm row at install, with an ``id`` field (its alias, "1"). The releases tell themselves apart by
+# lacking it: from v0.3.5 this backend reads their Realm row, which has no ``id``; before, it reads none of their rows,
+# so it finds no Realm row at all, and would otherwise start a new realm over theirs.
+RELEASE_REALM = (
+    "Upgrade refused, and nothing was changed: the realm keeps the release it runs and all of its data. It holds no "
+    "realm of this backend: a realm of a release tagged v0.8.0-rc3 or earlier cannot be upgraded to this release, "
+    "which replaced their data model. See \"Realms of the releases up to v0.8.0-rc3\" in docs/deployment/README.md of "
+    "smart-social-contracts/realms-gos.")
+
+
+def refuse_release_realm():
+    """Trap the upgrade of a canister that holds no realm of this backend, before anything reads its rows: the replica
+    rolls the upgrade back, and the canister keeps its wasm and its memory. ``post_upgrade`` calls it first."""
+    stored = Database.get_instance().load("Realm", "1")  # the raw row: no migrate() runs on it
+    if stored is None or "id" not in stored:
+        chain.trap(RELEASE_REALM)
+
+
 def start(installer=""):
     """Boot the realm. ``installer``, the init argument, is the GaaS installer canister: it keeps admin rights
     after the stand hands off its controllers, so it can finish setup. Recorded once."""
@@ -93,6 +116,10 @@ def start(installer=""):
         # a new database holds no list saved the old way, and no leg that predates its index
         realm.manifest_data = {INDEX_CONVERSION: {"done": True}, LEG_INDEX: True}
         Department(id="Administration", is_root=True, description="The realm's root department")
+        # The fund the treasury's default source_fund names, which books every invoice payment: without it a new realm
+        # could bill a member and not book the payment (realms-gos#740). No department owns it, so the root governs it
+        # (treasury.owner_of), and a codex may still give Administration a fund of its own.
+        Fund(id=realm.treasury.config["source_fund"], name="General fund")
     installer = (installer or "").strip()
     if installer and not Realm["1"].installer_canister_id:
         Realm["1"].installer_canister_id = installer
@@ -115,9 +142,10 @@ def start(installer=""):
     legislation.warm()  # the active layered codex's sandbox is gone after an upgrade, and a query could not keep one
     installs.pause_after_upgrade()
     tasks.rearm()
-    from api import links, proposals, quarters, sync_checks, treasury
+    from api import links, listing, proposals, quarters, sync_checks, treasury
 
     links.resume()
+    listing.resume()
     proposals.resume()
     proposals.relist_tags()
     quarters.resume()
@@ -143,8 +171,9 @@ def version(c, args):
 @op(None, read=True, public=True)
 def realm_info(c, args):
     """The realm's public profile: name, manifesto, terms, welcome message, status, branding, accounting currency and
-    its decimals, whether registration is open and whether it is a capital, its network, time zone and languages, and
-    its test mode and test flags, and its ``sync_sources``: the realms it takes legislation from, each with the status
+    its decimals, whether registration is open and whether it is a capital, whether it is ``unlisted`` (off its
+    registries' directory and globe), its network, time zone and languages, and its test mode and test flags, and its
+    ``sync_sources``: the realms it takes legislation from, each with the status
     of its link. ``official_timezone`` is the zone of the realm's official time: its own, or on a quarter its
     capital's as of the last sync (``timezone`` is the quarter's own)."""
     from api import links, quarters
@@ -153,7 +182,7 @@ def realm_info(c, args):
     return {"realm": {**view(realm, "name", "manifesto", "terms", "welcome_message", "status", "logo_url",
                              "background_image_url", "primary_color", "accounting_currency",
                              "accounting_currency_decimals", "open_registration", "is_capital", "network", "timezone",
-                             "languages", "journal_signing", "test_mode", "test_flags"),
+                             "languages", "journal_signing", "test_mode", "test_flags", "unlisted"),
                       "official_timezone": quarters.official_timezone()} if realm else {},
             "sync_sources": [links.source_view(s) for s in links.sources()]}
 
@@ -201,7 +230,9 @@ def configurable(values):
 
 def valid_values(values):
     """Refuse a ``timezone`` this release has no zone file for, ``languages`` that are no BCP 47 tags, a
-    ``journal_signing`` that is no mode, a branding image above ``IMAGE_MAX`` and a manifesto or terms above ``TEXT_MAX``."""
+    ``journal_signing`` that is no mode, a branding image above ``IMAGE_MAX``, a manifesto or terms above ``TEXT_MAX``, a
+    ``demo_population`` that is no whole number from 0 to ``POPULATION_MAX``, and an ``unlisted`` that is not true or
+    false, or set on a quarter, which has no listing of its own."""
     if "timezone" in values and not zones.known(values["timezone"]):
         raise Fail(f"timezone must be an IANA name such as Europe/Madrid, or UTC; this release has no zone "
                    f"'{values['timezone']}'")
@@ -216,6 +247,20 @@ def valid_values(values):
     for name in TEXTS:
         if len(values.get(name) or "") > TEXT_MAX:
             raise Fail(f"{name} is above {TEXT_MAX:,} characters")
+    population = values.get("demo_population", 0)
+    if isinstance(population, bool) or not isinstance(population, int) or not 0 <= population <= POPULATION_MAX:
+        raise Fail(f"demo_population is a whole number from 0 to {POPULATION_MAX:,}, not {population!r}")
+    if "identity_verifiers" in values:
+        from core import verifiers
+
+        verifiers.validate(values["identity_verifiers"])
+    if "unlisted" in values:
+        from api import quarters  # it imports this module
+
+        if not isinstance(values["unlisted"], bool):
+            raise Fail(f"unlisted is true or false, not {values['unlisted']!r}")
+        if quarters.federated():
+            raise Forbidden(f"a quarter is listed through its capital {quarters.capital()}: the realm is unlisted there")
 
 
 def shell_flags(flags):
@@ -242,6 +287,9 @@ def configure(fields, values):
     if (values.get("test_mode") or any((values.get("test_flags") or {}).values())) \
             and not build_variant.test_flags_allowed(realm.network, realm.can_test_mode):
         raise Fail("test flags need a test build, on a non-production network or with can_test_mode set at install")
+    if values.get("demo_population") and not build_variant.test_flags_allowed(realm.network, realm.can_test_mode):
+        raise Fail("demo_population needs a test build, on a local, test or demo network or with can_test_mode set at "
+                   "install")
     for k, v in values.items():
         if k in CASALS:
             remember("casals", {**realm.manifest_data.get("casals", {}), k: v})
@@ -253,6 +301,10 @@ def configure(fields, values):
     quarters.forget_digests(values)
     if set(values) & set(quarters.SYNCED):
         quarters.push_settings()
+    if "unlisted" in values:
+        from api import listing  # it imports this module
+
+        listing.publish_soon()  # the registries take it now, not at the next daily look
     return {"configured": sorted(values)}
 
 
@@ -287,10 +339,14 @@ def setup_step(c, args):
     The values are the fields of the matching realm_configure operation; install takes network, can_test_mode
     and founder. Returns the setup progress, as setup_state. A tokens step that leaves the realm with a currency
     and a ledger registers the currency as a token (``register_currency``)."""
+    from core import frontend_branding
+
     values = {k: v for k, v in args.items() if k != "step"}
     fee = (yield from ledger_fee(values)) if args["step"] == "tokens" else None
     apply_step(args["step"], values)
     register_currency(fee)
+    if args["step"] == "branding":
+        yield from frontend_branding.publish(values)
     return setup_state(c, {})
 
 
@@ -362,12 +418,28 @@ HOSTED = {"frontend": "frontend_canister_id", "file_registry": "file_registry_ca
 @op("realm.host")
 def host_install(c, args):
     """The host's install, once and before anything else: the ``founder``, the ``network``, the ``registry`` that
-    lists the realm (kept for realm_register) and whether ``test_mode`` may be turned on. Returns the setup
-    progress, as setup_state."""
+    lists the realm (kept for realm_register, and the realm keeps its listing there up to date, api.listing) and
+    whether ``test_mode`` may be turned on. Returns the setup progress, as setup_state."""
+    from api import listing
+
     hosted(c)
     values = {"founder": args["founder"], "network": args["network"], "can_test_mode": bool(args.get("test_mode"))}
     apply_step("install", values, **({"registry": args["registry"]} if args.get("registry") else {}))
+    if args.get("registry"):
+        listing.join(args["registry"])  # the registry that lists the realm also takes its figures, once it has launched
     return setup_state(c, {})
+
+
+@op("realm.host")
+def host_registry(c, args):
+    """The host's word, at any time, of the ``registry`` (a canister id) that lists the realm: from now on the realm keeps its
+    listing there up to date, and publishes it at once if it has launched (api.listing). For a realm that was made before it
+    did; the installer says it of a new one. Returns ``registry``."""
+    from api import listing
+
+    hosted(c)
+    listing.join(args["registry"])
+    return {"registry": args["registry"]}
 
 
 @op("realm.host")
@@ -387,7 +459,7 @@ def host_infrastructure(c, args):
 def setup_launch(c, args):
     """Open the realm (status ``alpha``; a quarter takes its capital's stage). The founder's setup rights end;
     configuration is governed from now on. Returns ``realm`` and its ``status``."""
-    from api import quarters  # it imports this module
+    from api import listing, quarters  # they import this module
 
     realm, d = Realm["1"], draft()
     if realm.status != "setup":
@@ -401,6 +473,7 @@ def setup_launch(c, args):
     realm.status = stage
     remember("setup", {**d, "launched_at": chain.now()})
     quarters.push_settings()
+    listing.publish_soon()
     yield from codex.hook("on_stage_change", {"stage": stage})
     return {"realm": realm.id, "status": realm.status}
 
@@ -427,11 +500,14 @@ def realm_configure(c, args):
     ``languages`` (BCP 47 tags, the first the default), ``journal_signing`` (``on_request``, the default, or ``daily``:
     whether the official journal's days are signed when someone asks or each as it closes, which costs the realm a
     threshold signature a day; a change to ``daily`` also signs, once, every day made after the last signed one, a
-    signature for each 31 days), ``test_mode`` and ``test_flags``. Returns ``configured``. The
+    signature for each 31 days), ``test_mode``, ``test_flags`` and ``demo_population`` (the head count a demo realm shows
+    for a city whose people are no rows, api.listing; 0 is none) and ``unlisted`` (true keeps the realm off the
+    directory and the globe of the registries that list it, api.listing; it stays reachable by its address; a quarter
+    refuses it, as its capital is the listing). Returns ``configured``. The
     ``timezone`` is an IANA name such as ``Europe/Madrid`` that this release bundles, or ``UTC``,
     which a realm has until it sets one; the new zone applies from the moment it is set, and nothing stored changes.
-    Test mode and flags need a test build, on a non-production network or with ``can_test_mode`` set at install;
-    a production build refuses them. On a quarter, the settings its capital keeps in sync (api.quarters.SYNCED: the
+    Test mode, test flags and ``demo_population`` need a test build, on a non-production network or with
+    ``can_test_mode`` set at install; a production build refuses them. On a quarter, the settings its capital keeps in sync (api.quarters.SYNCED: the
     name, the manifesto, the terms and the languages here) are refused with Forbidden."""
     return configure(FIELDS["realm"], args)
 
@@ -439,8 +515,14 @@ def realm_configure(c, args):
 @op("realm.configure.branding", governed=launched, check=configurable)
 def realm_configure_branding(c, args):
     """Set any of ``logo_url``, ``background_image_url`` and ``primary_color`` (like ``#1E6B52``). An image is a URL or
-    a data URL of at most 960,000 characters, about 700 KiB. A quarter refuses them: its capital keeps them in sync."""
-    return configure(FIELDS["branding"], args)
+    a data URL of at most 960,000 characters, about 700 KiB. A quarter refuses them: its capital keeps them in sync.
+    The realm's frontend gets the images too, where its tab icon, its loading screen and a portal's realm card read them
+    (core.frontend_branding)."""
+    from core import frontend_branding
+
+    reply = configure(FIELDS["branding"], args)
+    yield from frontend_branding.publish(args)
+    return reply
 
 
 @op("realm.configure.tokens", governed=launched, check=configurable)
@@ -464,7 +546,8 @@ def realm_configure_infrastructure(c, args):
 
 @op("realm.configure.trust_policy", governed=launched)
 def realm_configure_trust_policy(c, args):
-    """Which code the realm accepts: ``require_marketplace_approval``, ``trusted_approvers``, ``trusted_principals``."""
+    """Which code the realm accepts: ``require_marketplace_approval``, ``trusted_approvers``, ``trusted_principals``;
+    and whose answer verifies an identity without a review: ``identity_verifiers`` (core.verifiers)."""
     return configure(FIELDS["trust_policy"], args)
 
 
@@ -474,7 +557,10 @@ def text(value):
 
 @op("realm.register", governed=launched, returns="registry")
 def realm_register(c, args):
-    """List the realm in a realm registry: ``registry`` (canister id), optional ``url`` and ``backend_url``."""
+    """List the realm in a realm registry: ``registry`` (canister id), optional ``url`` and ``backend_url``. The realm then
+    keeps its listing there up to date (api.listing)."""
+    from api import listing
+
     realm = Realm["1"]
     ids = "|".join((realm.frontend_canister_id, realm.token_canister_id, realm.nft_canister_id))
     fields = (realm.name, args.get("url", ""), "", args.get("backend_url", ""), ids)
@@ -482,6 +568,7 @@ def realm_register(c, args):
     if "Err" in reply:
         raise Fail(f"the registry refused: {reply}")
     Registry[args["registry"]] or Registry(id=args["registry"], principal_id=args["registry"], description=realm.name)
+    listing.publish_soon()
     return {"registry": args["registry"]}
 
 
@@ -533,11 +620,15 @@ def orchestration_decide(c, args):
 @op("realm.monitor", read=True)
 def realm_monitor(c, args):
     """Health figures: status, running and installed versions, cycles, stable ``memory`` in bytes, counts of
-    operations, events and rows per entity, and the last accepted ``upgrade``."""
+    operations, events and rows per entity, the last accepted ``upgrade``, and the ``problems`` of its settings, in
+    words: what they keep the realm from doing, such as booking a payment."""
+    from api import treasury
+
     realm = Realm["1"]
     return {"status": realm.status, "version": VERSION, "installed_version": realm.installed_version or VERSION,
             "cycles": chain.cycles(), "memory": chain.memory(), "operations": len(ops()), "events": Event.max_id(),
-            "rows": {n: getattr(ggg, n).count() for n in COUNTED}, "upgrade": realm.manifest_data.get("upgrade", {})}
+            "rows": {n: getattr(ggg, n).count() for n in COUNTED}, "upgrade": realm.manifest_data.get("upgrade", {}),
+            "problems": treasury.problems()}
 
 
 # Entities whose rows hold personal data in clear: exporting them takes their readers' permission too (I-PRV-1).
@@ -548,9 +639,10 @@ READERS = {"Attribute": "attribute.review"}
 def realm_export(c, args):
     """One page of an entity's rows (``entity``, ``from``, ``count``); ``next`` continues it. An entity whose rows are
     large returns fewer rows than ``count`` asks for: follow ``next``, never compute ``from``. Exporting ``Attribute``
-    takes attribute.review as well, since its rows hold personal data in clear."""
+    takes attribute.review as well, since its rows hold personal data in clear. ``RealmSecret`` and ``MemberEmail``
+    are never exported: one holds the realm's own keys, the other the hashes of codes that prove an address."""
     cls = getattr(ggg, args["entity"], None)
-    if not (isinstance(cls, type) and issubclass(cls, Entity)):
+    if not (isinstance(cls, type) and issubclass(cls, Entity)) or cls in (ggg.RealmSecret, ggg.MemberEmail):
         raise Fail(f"unknown entity '{args['entity']}'")
     reader = READERS.get(args["entity"])
     if reader and not {"all", reader} & auth.permissions(c.user):

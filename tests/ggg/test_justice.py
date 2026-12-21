@@ -256,6 +256,24 @@ def test_I_JUS_3_granted_appeal_replaces_the_verdict():
     assert Case[case].status == "verdict_issued"
 
 
+def test_a_verdict_shows_the_appeal_against_it_and_how_it_ended():
+    """The justice screen read "Appeals are not listed in this version" (29 Nov 2026): no reply carried them."""
+    a = agora()
+    case, v = trial(a, "bob", "Department:Infrastructure", "Permit refused")
+
+    def shown(verdict):
+        return next(x for x in ok("resolution_query", "ctl", text="Permit refused")["verdicts"] if x["id"] == verdict)
+
+    assert shown(v)["appeals"] == [] and shown(v)["case_status"] == Case[case].status
+    ap = ok("appeal_file", "carla", verdict=v)["appeal"]
+    assert shown(v)["case_status"] == "appealed"
+    assert [(x["id"], x["status"], bool(x["court"])) for x in shown(v)["appeals"]] == [(ap, "filed", True)]
+    new = ok("appeal_decide", "ruth", appeal=ap, granted=True, decision="Refusal stands")["verdict"]
+    old = shown(v)
+    assert old["status"] == "overturned" and old["appeals"][0]["status"] == "granted"
+    assert old["appeals"][0]["new_verdict"] == new and shown(new)["appeals"] == []
+
+
 def test_I_JUS_4_penalty_waits_for_final_verdict():
     a = agora()
     case, v = trial(a, "alice", "mallory", "Spam", [{"target": "mallory", "amount": 500, "symbol": "REALM"}])

@@ -35,6 +35,11 @@ DELEGATION = ROOT / "ggg" / "delegation.json"
 DELEGATION_OUT = ROOT / "src" / "realm_backend" / "ggg_delegation.py"
 CEDAR_FACTS = ROOT / "src" / "realm_backend" / "ggg_facts.py"
 NS = 1_000_000_000  # GGG has times in nanoseconds, where Realms GOS' operations take seconds
+# GGG 0.3.1 (ggg#79): Money is at most 2^128 - 1 smallest units in any token, SignedMoney the same either way. The
+# pinned facts.json (0.2.0) still says 2^53 - 1, which is 90 million in an 8-decimal token: its money facts take this.
+MONEY_MAX = 2**128 - 1
+# Cedar compares a Long as a 64-bit integer, so a forbid reads Money only up to this (92 billion in an 8-decimal token).
+LONG_MAX = 2**63 - 1
 # Where Realms GOS shapes an operation's JSON arguments otherwise than ggg.did does (ggg_api.ARGS, UNFIX):
 FLAT = {"department_set_policy": "policy"}  # a record whose fields are arguments of their own,
 WRAPPED = {"treasury_configure": "config"}  # arguments kept under one key,
@@ -213,6 +218,8 @@ def bounds(fact):
     A time or a duration is bounded in seconds. Not checked: a derived fact, which is no argument, and a number
     inside a variant (but FLAT_CASES), which Realms GOS writes in its own shape (ggg_api.UNFIX)."""
     if "min" in fact and "derived" not in fact:
+        if fact.get("kind") == "money":
+            return (-MONEY_MAX if int(fact["min"]) < 0 else 0), MONEY_MAX
         scale = NS if fact.get("kind") in ("timestamp", "duration") else 1
         return int(fact["min"]) // scale, int(fact["max"]) // scale
     if "fields" in fact:
@@ -277,6 +284,8 @@ def cedar_fact(fact):
         entry = {"type": "Record"}
     elif kind in LONGS:
         entry = {"type": "Long", "min": int(fact["min"]), "max": int(fact["max"])}
+        if fact.get("kind") == "money":  # GGG 0.3.1's Money, as far as a Cedar Long reaches
+            entry.update(min=-LONG_MAX if entry["min"] < 0 else 0, max=LONG_MAX)
     elif kind == "vec" and fact["element"]["type"] in ("text", "principal"):
         entry = {"type": "Set<String>"}
     else:

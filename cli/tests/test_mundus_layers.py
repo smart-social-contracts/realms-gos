@@ -59,6 +59,16 @@ def test_a_release_is_its_files_at_its_commit_and_the_newest_is_the_default(tree
         tree.release("eu", "9.9.9")
 
 
+def test_a_release_is_read_in_a_shallow_clone_whose_commit_it_fetches_first(tree, git, tmp_path):
+    """A submodule is often a shallow clone: it had none of the commits older releases name, and a mundus stopped at
+    its layers (28 Nov 2026). The commit is fetched from the clone's origin first."""
+    shallow = tmp_path / "shallow"
+    git(tmp_path, "clone", "-q", "--depth", "1", f"file://{tree.root}", str(shallow))
+    old = tree.release("eu", "1.0.0")
+    assert not Tree(shallow).has(old["commit"])
+    assert Tree(shallow).file("eu", "data_protection.py", old["commit"]) == b"# 1.0.0\n"
+
+
 def test_a_release_whose_files_differ_from_its_checksums_is_refused(tree):
     wrong = {**tree.release("eu", "1.0.0"), "source": "eu", "chapters": {"data_protection": sha(b"other")}}
     with pytest.raises(SystemExit, match="is not the file release 1.0.0 lists"):

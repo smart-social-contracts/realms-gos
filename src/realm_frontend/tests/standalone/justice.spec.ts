@@ -528,13 +528,15 @@ test('a party appeals the verdict and the court above grants it', async ({ page 
 	});
 	expect((await row<Case>('Case', penaltyCase)).status).toBe('verdict_issued');
 
-	// The page lists the verdicts of the case; it has no page of appeals in this version.
+	// The page lists the verdicts of the case and, since justice_litigation 0.6.1, its appeals (realms-gos#837): the
+	// appeal's decision repeats the new verdict's, so the verdict is looked for as written.
 	const { app, close } = await justiceOf(page, founder());
 	try {
 		await openDispute(app, penaltyTitle);
-		await expect(app.getByText('For the defendant')).toBeVisible();
+		await expect(app.getByText('For the defendant', { exact: true })).toBeVisible();
 		await expect(app.getByText('Overturned')).toBeVisible();
-		await expect(app.getByText('Appeals are not listed in this version.')).toBeVisible();
+		await expect(app.getByText(new RegExp(`^Against ${penaltyVerdict}\\b`))).toBeVisible();
+		await expect(app.getByText(`Replaced by verdict ${decided.new_verdict}`)).toBeVisible();
 		await snap(page, 'overturned');
 	} finally {
 		await close();

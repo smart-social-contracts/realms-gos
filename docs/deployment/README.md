@@ -12,10 +12,43 @@ All three install **release artifacts**, not the checkout.
 
 ## Releases
 
-The *Create Release* workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml),
-run by hand: patch, minor or major) builds and attaches to a GitHub release. **First, when IANA has published a new
-tz database** (the workflow fails if it has), run `python3 scripts/build_zones.py --release <version>` and commit the
-result: every release bundles the time zones of the realm (`src/realm_backend/zonedata`).
+A release starts from a tag on main. Nothing writes to main but a merged PR, so the version goes in like any change:
+
+1. **First, when IANA has published a new tz database** (the release fails if it has), run
+   `python3 scripts/build_zones.py --release <version>` and commit the result in the version PR: every release
+   bundles the time zones of the realm (`src/realm_backend/zonedata`).
+2. A version PR sets the version in `version.txt`, `cli/pyproject.toml` and `cli/realms/__init__.py`, and adds the
+   release's summary as `.github/release-notes/<tag>.md` (the draft's text; without it the draft has none). Merge it
+   on green.
+3. Tag the merge commit and push the tag: `git tag v0.8.2 <merge commit> && git push origin v0.8.2`.
+4. The tag runs the *Create Release* workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml)).
+   It refuses a tag that is not the version in all three files, or not on main
+   ([`scripts/check_release_tag.py`](../../scripts/check_release_tag.py)), then builds and attaches the assets below to
+   a draft release.
+5. The release key signs the draft's checksum file
+   (`scripts/sign-release.sh smart-social-contracts/realms-gos v0.8.2` in
+   [smart-social-contracts/.github](https://github.com/smart-social-contracts/.github)), which publishes it. PyPI
+   follows by itself: [`release-verify.yml`](../../.github/workflows/release-verify.yml) checks the signature and
+   every asset against the checksum file, then uploads the CLI's wheel and sdist, the signed files themselves, to
+   PyPI by Trusted Publishing (no password; each file goes with a signed attestation). If that upload fails, run
+   *Verify release signature* by hand with the tag: it checks the release again and uploads what PyPI does not have
+   yet.
+
+The upload rests on a one-off setup outside the repository. A fork or a new repository does its own:
+
+- On PyPI, a Trusted Publisher for the `realms-gos` project (Manage → Publishing): owner `smart-social-contracts`,
+  repository `realms-gos`, workflow `release-verify.yml`, environment `pypi`.
+- On GitHub, an environment `pypi` (Settings → Environments) whose deployment rules allow tags `v*` and the branch
+  `main`: a release runs on its tag, a run by hand on main.
+- Immutable releases on (Settings → General → Releases). The signature check and the upload download the release
+  separately; only an immutable release guarantees that PyPI gets the bytes that were checked.
+- No PyPI password anywhere: the `PYPI_API_TOKEN` secret deleted and its token revoked on PyPI. With it gone, this
+  workflow is the repository's only way to PyPI.
+
+The workflow can also be run by hand on a tag already pushed, for what a tag cannot say: `allow_stale_tzdata` to
+release over a stale tz database, and `publish_to_registry` to publish the realm to the production file registry as
+well. By then the tag push has already started a full run, and a run that makes a draft refuses a tag that has one:
+delete the tag's unsigned draft first.
 
 | Asset | Built by |
 |---|---|
@@ -23,8 +56,9 @@ result: every release bundles the time zones of the realm (`src/realm_backend/zo
 | `realm-backend-test-<tag>.wasm.gz` | `scripts/pack_realm_backend.py --variant test`: for local, and test or demo realms that need test flags and deterministic identities |
 | `realm-frontend-<tag>.tar.gz` | `npm run build` in `src/realm_frontend`, packed with `casals bundle` |
 | `marketplace-backend-…`, `marketplace-frontend-…` | Basilisk, `npm run build` |
-| `token-backend-…` | Copied from [ic-python-token](https://github.com/smart-social-contracts/ic-python-token) |
-| `nft-backend-…` | Copied from [ic-tokens](https://github.com/smart-social-contracts/ic-tokens) |
+| `token-backend-v0.6.0.wasm.gz` | Copied from that release of [ic-python-token](https://github.com/smart-social-contracts/ic-python-token): its version, not ours (up to v0.8.2 it had our tag) |
+| `nft-backend-v0.1.0.wasm.gz` | Copied from that release of [ic-tokens](https://github.com/smart-social-contracts/ic-tokens), likewise |
+| `realms_gos-<version>-py3-none-any.whl`, `realms_gos-<version>.tar.gz` | `python -m build cli/`: the CLI, as PyPI gets it |
 | `checksums-<tag>.txt` | SHA-256 of the above; `realms local` checks downloads against it |
 
 To build the realm by hand:
@@ -135,6 +169,30 @@ casals -e production --identity <id> upgrade casals.json --wasm <family>        
 casals -e production --identity <id> upgrade casals.json --content <namespace>    # a frontend bundle
 ```
 
+#### Realms of the releases up to v0.8.0-rc3
+
+Every release of realms-gos up to `v0.8.0-rc3` runs the realm backend that this one replaced on 25 October 2026 (its code
+is `src/realm_backend` at the tag `v0.8.0-rc3`): the same entity names over the same stable memory, with other fields, other types and
+other versions, behind another API. This backend cannot read their rows, and nothing converts them: **the realms of
+those releases are end of life.** `v0.8.0-rc3` is the last build of that backend, and it gets no fixes.
+
+- **Their upgrade is refused** before any of their rows is read. `post_upgrade` traps with "Upgrade refused, and
+  nothing was changed: the realm keeps the release it runs and all of its data. …", the replica rolls the upgrade
+  back, and the realm is as it was before the attempt (one that was stopped for the upgrade stays stopped until it is
+  started again).
+- **The way on is a new realm** on a current release, which the members join and where the realm's records are entered
+  again. Nothing imports an old realm's data.
+- **Why there is no migration:** it would have to convert some fifty entity types whose fields, types and meanings
+  differ, and move the realm, its quarters, its frontend and its extensions to a new API, a new federation protocol and
+  a new codex model in one step, by a route nothing tests. When this was decided (November 2026), no production realm
+  ran such a release.
+- **How a realm is told apart:** every build of this backend writes a `Realm` row with an `id` field when it is
+  installed. A release's realm has a `Realm` row without one (v0.3.5 and later), or none that this backend can read
+  (the releases before, whose stable memory it reads as empty). Both are refused: without the second rule, such a realm
+  would be started over as a new, empty one. The wasm of every release that publishes one (39 of 44 tags) was
+  installed and upgraded to this backend: each was refused, and kept its module and its `Realm` row unchanged.
+  `tests/deployed/test_upgrade_chain.py` does the same for `REALM_PREVIOUS_RELEASE`.
+
 #### After an upgrade from ic-python-db 0.12
 
 A realm backend built with ic-python-db 0.12 or earlier saved each index list (the members with a status, the votes of
@@ -236,8 +294,16 @@ For each host, `apply` makes sure the zone holds:
 | `TXT _canister-id.<host>` | the frontend canister id |
 | `CNAME _acme-challenge.<host>` | `_acme-challenge.<host>.icp2.io` |
 
-An apex host (the host equals the zone) cannot be a CNAME at Infomaniak, so it gets `A 195.5.171.242` and
-`A 212.71.124.188` instead. A record that holds a stale value (a re-minted canister id, say) is updated in
+An apex host (the host equals the zone) cannot be a CNAME at Infomaniak, so it gets two A records,
+`185.63.149.247` and `85.232.245.174`: the addresses every IC gateway name (`icp1.io`, `icp0.io`,
+`boundary.dfinity.network`) resolved to on 16 Dec 2026 (`dig +short A icp1.io`), both of which serve HTTPS. The set
+has moved twice. The tool once wrote `195.5.171.242`, which accepted no connection on any port, so a browser that
+tried it first stalled for 30 to 45 seconds before falling back; and until 16 Dec 2026 it wrote the single address
+`212.71.124.188`, which stopped accepting connections between 14 and 16 Dec. Run `dig` again before changing
+`APEX_ADDRESSES` in `cli/realms/cli/infomaniak.py`. A zone that still holds an old address on its apex has it
+rewritten in place to a missing new one, and `apply` reports the change (`212.71.124.188 -> 185.63.149.247`). Once
+both new addresses are there, any further address on the apex is reported ("left other value(s) alone") and has to
+be deleted by hand in the manager. A record that holds a stale value (a re-minted canister id, say) is updated in
 place. Nothing is ever deleted: Infomaniak records carry no owner, so any other record on the same name is
 left alone and reported, and a stray second `_canister-id` TXT has to be removed by hand in the manager
 (the IC rejects a domain with two).

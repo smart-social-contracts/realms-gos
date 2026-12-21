@@ -7,7 +7,7 @@ repo, and is never logged. It needs the ``dns:read`` and ``dns:write`` scopes.
 
 Two things differ from Cloudflare:
 
-* An apex cannot be a CNAME, so it gets the A records of the ``icp1.io``
+* An apex cannot be a CNAME, so it gets the A record of the ``icp1.io``
   gateway instead.
 * This module never deletes. Infomaniak records carry no owner, so there is no
   telling which ones this tool made; a record that holds a stale value is
@@ -32,8 +32,14 @@ DEFAULT_TOKEN_ENV = "INFOMANIAK_API_TOKEN"
 # The API refuses a TTL below 60 seconds.
 DEFAULT_TTL = 60
 
-# The addresses behind icp1.io, for a host that cannot be a CNAME.
-APEX_ADDRESSES = ("195.5.171.242", "212.71.124.188")
+# The addresses behind icp1.io, for a host that cannot be a CNAME. Every IC gateway name
+# (icp1.io, icp0.io, boundary.dfinity.network) resolves to these two (`dig +short A icp1.io`,
+# 16 Dec 2026), and HTTPS to gos.earth answers through either. The set has moved twice now:
+# this tool once wrote 195.5.171.242, which accepted no connection on any port (a browser that
+# tried it first waited 30 to 45 seconds), and until 16 Dec 2026 the single address
+# 212.71.124.188, which stopped accepting connections between 14 and 16 Dec. Run `dig` again
+# before changing it.
+APEX_ADDRESSES = ("185.63.149.247", "85.232.245.174")
 
 APEX_SOURCE = "."
 

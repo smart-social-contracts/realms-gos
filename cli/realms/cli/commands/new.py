@@ -10,7 +10,7 @@ No CLI ``setup_step`` install / infrastructure: the installer does those.
 Realms GitHub release. No credits, no installer, not listed on any GaaS portal.
 
 Do not confuse with ``realms mundus deploy-new`` (GitHub artifact URLs into an
-existing descriptor) or ``realms realm create`` (local ``.realms/`` scaffold).
+existing descriptor).
 """
 
 from __future__ import annotations
