@@ -8,7 +8,7 @@
     "dev": "vite dev",
     "dev-dummy": "VITE_DEV_DUMMY_MODE=true vite dev --port 3001",
     "prebuild": "node scripts/sync-declarations.mjs && svelte-kit sync",
-    "build": "vite build",
+    "build": "NODE_OPTIONS=\"$NODE_OPTIONS --max-old-space-size=4096\" vite build",
     "postbuild": "node scripts/write-version-file.js",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "format": "prettier --write \"src/**/*.{json,js,jsx,ts,tsx,css,scss}\"",
