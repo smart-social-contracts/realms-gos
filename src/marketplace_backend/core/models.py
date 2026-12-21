@@ -355,20 +355,42 @@ def newest_first(entity_cls, cursor: int, count: int, keep: Callable) -> Tuple[l
     return found, max(entity_id, 0)
 
 
+# ---------------------------------------------------------------------------
+# Index backfills, run by post_upgrade
+# ---------------------------------------------------------------------------
+#
+# Releases up to v0.7.0 keep no principal index and no sorted index, and one
+# of them can run again after a newer release has filled the indexes: a
+# downgrade, as on staging on 11 Dec 2026 (v0.8.0-rc3 back to v0.7.0). What
+# it writes then is missing from the indexes. So no backfill trusts a marker
+# that says "done once": each upgrade checks what may have been written since.
+
+# Markers of the releases from v0.8.0-rc3 to v0.8.3-rc1, which backfilled once
+# and then trusted them. Removed, so that one of those releases, run again,
+# backfills again too, instead of trusting a marker this code no longer keeps.
 _RANKING_BACKFILL_KEY = "marketplace_ranking_index_v1"
+_INDEX_BACKFILL_KEY = "marketplace_principal_index_v1"
+
+# Per table, the id up to which every row is in its principal index.
+_PRINCIPAL_INDEXED_UPTO = "marketplace_principal_indexed_upto:{}"
+
+
+def _drop_marker(key: str) -> None:
+    db = Database.get_instance()
+    if db.load("_system", key) is not None:  # some storages refuse to remove a missing key
+        db.delete("_system", key)
 
 
 def backfill_ranking_indexes() -> None:
-    """Put listings written before the rankings were sorted indexes into them.
+    """Rebuild the rankings' sorted indexes from every listing.
 
-    Runs once (a marker in ``_system`` records it). Counters still None are
-    set to 0, which is how the rankings always counted them; a listing with
-    a None counter would otherwise be left out of the index. Called from
-    post_upgrade.
+    On every upgrade: an older release adds listings and changes their
+    installs and likes without the sorted indexes, and a listing it changed
+    would keep its old place. Listings are a catalogue (39 on production), so
+    reading them all costs little. Counters still None are set to 0, which
+    is how the rankings always counted them; a listing with a None counter
+    would otherwise be left out of the index.
     """
-    db = Database.get_instance()
-    if db.load("_system", _RANKING_BACKFILL_KEY):
-        return
     for entity_cls in (ExtensionListingEntity, CodexListingEntity, AssistantListingEntity):
         cursor = 1
         while cursor is not None:
@@ -381,23 +403,28 @@ def backfill_ranking_indexes() -> None:
         cursor = 1
         while cursor is not None:
             cursor = entity_cls.rebuild_sorted_index(from_id=cursor)
-    db.save("_system", _RANKING_BACKFILL_KEY, "1")
-
-
-_INDEX_BACKFILL_KEY = "marketplace_principal_index_v1"
+    _drop_marker(_RANKING_BACKFILL_KEY)
 
 
 def backfill_principal_indexes() -> None:
-    """Index purchases and likes written before their principal was indexed.
+    """Index every purchase and like that its principal index misses.
 
-    Runs once (a marker in ``_system`` records it); later rows are indexed as
-    they are written. Called from post_upgrade.
+    An older release writes these rows without indexing them, after a
+    downgrade too. So the record kept here is not "done" but the id up to
+    which a table is indexed, and every upgrade indexes the rows above it,
+    whoever wrote them. That covers every row: ids come from one counter per
+    table that only grows (``_system``'s ``<Type>_id``, in ic-python-db 0.12
+    as in 0.16), so a row written after the record has a higher id, and every
+    row at or below it was indexed when the record was made. Rows this code wrote since the last
+    upgrade are indexed again, which changes nothing: an upgrade costs the
+    rows written since the one before.
     """
     db = Database.get_instance()
-    if db.load("_system", _INDEX_BACKFILL_KEY):
-        return
     for entity_cls, field in ((PurchaseEntity, "realm_principal"), (LikeEntity, "principal")):
-        cursor = 1
+        key = _PRINCIPAL_INDEXED_UPTO.format(entity_cls.__name__)
+        upto = entity_cls.max_id()
+        cursor = int(db.load("_system", key) or 0) + 1
         while cursor is not None:
             cursor = entity_cls.rebuild_field_index(field, from_id=cursor)
-    db.save("_system", _INDEX_BACKFILL_KEY, "1")
+        db.save("_system", key, str(upto))
+    _drop_marker(_INDEX_BACKFILL_KEY)
