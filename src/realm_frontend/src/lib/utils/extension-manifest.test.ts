@@ -32,7 +32,7 @@ const DASHBOARD_PAGE = {
 	next: null,
 };
 
-describe('fetchExtensionManifests', () => {
+describe('fetchInstalledExtensions', () => {
 	beforeEach(async () => {
 		vi.useFakeTimers();
 		const { clearExtensionManifestCache } = await import('./extension-manifest');
@@ -54,15 +54,15 @@ describe('fetchExtensionManifests', () => {
 			.mockResolvedValueOnce(DASHBOARD_PAGE);
 
 		const {
-			fetchExtensionManifests: fetchManifests,
+			fetchInstalledExtensions,
 			getExtensionManifest,
 			clearExtensionManifestCache,
 		} = await import('./extension-manifest');
 
-		const first = fetchManifests();
+		const first = fetchInstalledExtensions();
 		await vi.advanceTimersByTimeAsync(1000);
 		await expect(first).resolves.toMatchObject({
-			member_dashboard: { runtime: 'sandboxed' },
+			member_dashboard: { version: '1.0.0' },
 		});
 		expect(realmRead).toHaveBeenCalledTimes(2);
 
@@ -81,17 +81,42 @@ describe('fetchExtensionManifests', () => {
 			.mockRejectedValueOnce(new Error('fail 2'))
 			.mockRejectedValueOnce(new Error('fail 3'));
 
-		const exhausted = fetchManifests();
+		const exhausted = fetchInstalledExtensions();
 		await vi.advanceTimersByTimeAsync(4000);
 		await expect(exhausted).resolves.toEqual({});
 		expect(realmRead).toHaveBeenCalledTimes(5);
 
 		realmRead.mockResolvedValueOnce(DASHBOARD_PAGE);
-		const recovered = fetchManifests();
+		const recovered = fetchInstalledExtensions();
 		await expect(recovered).resolves.toMatchObject({
-			member_dashboard: { runtime: 'sandboxed' },
+			member_dashboard: { version: '1.0.0' },
 		});
 		expect(realmRead).toHaveBeenCalledTimes(6);
+	});
+});
+
+describe('getExtensionManifest', () => {
+	it('fetches the published manifest of the extension asked for, once, and of no other', async () => {
+		const { clearExtensionManifestCache, getExtensionManifest, getInstalledExtensionVersion } = await import(
+			'./extension-manifest'
+		);
+		clearExtensionManifestCache();
+		realmRead.mockReset();
+		publishedManifest.mockReset();
+		publishedManifest.mockImplementation(async (_registry: string, id: string) => ({ name: id, runtime: 'sandboxed' }));
+		realmRead.mockResolvedValue({
+			ok: true,
+			extensions: ['voting', 'vault', 'journal'].map((id) => ({ id, version: '1.0.0', sidebar: {}, access: {} })),
+			next: null,
+		});
+		await getInstalledExtensionVersion('vault');
+		expect(publishedManifest).not.toHaveBeenCalled();
+		const [first, second] = await Promise.all([getExtensionManifest('vault'), getExtensionManifest('vault')]);
+		expect(first).toMatchObject({ id: 'vault', runtime: 'sandboxed', version: '1.0.0' });
+		expect(second).toEqual(first);
+		expect(publishedManifest.mock.calls.map((call) => call[1])).toEqual(['vault']);
+		await expect(getExtensionManifest('missing')).resolves.toBeNull();
+		clearExtensionManifestCache();
 	});
 });
 
