@@ -21,7 +21,9 @@
   import { cn } from '$lib/theme/utilities';
   import { REALM_DEFAULT_MARK, resolveRealmMarkSrc } from '$lib/branding/realmMark';
   import { formatQuarterLabel } from '$lib/utils/quarterLabels';
-  import { probeFederatedMembership, activateMembership } from '$lib/utils/federatedMembership';
+  import { probeFederatedMembership, activateMembership, forgetRecentMiss } from '$lib/utils/federatedMembership';
+  import { quarterSearch, waitingForPortal } from '$lib/stores/quarterSearch';
+  import QuarterSearch from '$lib/components/QuarterSearch.svelte';
   import {
     listTestIdentities,
     shortPrincipal,
@@ -52,6 +54,8 @@
   /** @type {import('$lib/utils/federatedMembership').MembershipHit[]} */
   let membershipHits = [];
   let probeCapitalId = '';
+  /** Quarters that did not answer when none knew the visitor: they may be a member of one of them. */
+  let quartersUnanswered = 0;
   let selectedActivationId = '';
   let agreement = false;
   let error = '';
@@ -227,10 +231,15 @@
     if (membershipProbePromise) return membershipProbePromise;
     membershipProbePromise = (async () => {
       try {
-        const { primary, hits, capitalId: probedCapital } = await probeFederatedMembership({
+        // loadUserProfiles has just searched: its answer is taken, the quarters are not all asked again.
+        const { primary, hits, capitalId: probedCapital, unanswered } = await probeFederatedMembership({
           activate: true,
           cache: true,
+          stopAtCachedHit: true,
+          stopAtFirstHit: true,
+          reuseRecent: true,
         });
+        quartersUnanswered = unanswered;
         userHasJoined = !!primary;
         membershipHits = hits || [];
         probeCapitalId = probedCapital || capitalId || '';
@@ -247,6 +256,15 @@
       }
     })();
     return membershipProbePromise;
+  }
+
+  /** The visitor named their quarter, and it knows them. */
+  async function enterAsMember() {
+    userHasJoined = true;
+    membershipProbed = true;
+    quartersUnanswered = 0;
+    await loadUserProfiles();
+    await goto(resolve('/extensions/member_dashboard'));
   }
 
   /** Activate the selected membership for this session, then enter the app. */
@@ -288,7 +306,8 @@
     if (targetQuarterId) {
       await selectQuarter(targetQuarterId, identity);
     }
-    await loadUserProfiles();
+    // Opening the page restored the session, which searched already.
+    await loadUserProfiles({ reuseRecent: true });
     if (inviteCode) {
       await validateInvite();
     }
@@ -550,7 +569,13 @@
         return;
       }
 
-      const { primary } = await probeFederatedMembership({ activate: true, cache: true });
+      const { primary } = await probeFederatedMembership({
+        activate: true,
+        cache: true,
+        stopAtCachedHit: true,
+        stopAtFirstHit: true,
+        reuseRecent: true,
+      });
       if (primary) {
         userHasJoined = true;
         membershipProbed = true;
@@ -685,6 +710,7 @@
         // Guest) and the memoized session restore would keep serving it to the
         // dashboard after navigation. Refresh both now that we're a member.
         resetAuthSessionRestore();
+        forgetRecentMiss();
         await loadUserProfiles();
         currentStep = 'success';
       } else {
@@ -824,6 +850,13 @@
         </div>
       {/if}
 
+      {#if quartersUnanswered > 0 && (currentStep === 'terms' || currentStep === 'profile')}
+        <div class="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-sm">
+          <p class="mb-3">{$_('quarter_search.not_sure', { values: { count: quartersUnanswered } })}</p>
+          <QuarterSearch looking={false} onfound={enterAsMember} />
+        </div>
+      {/if}
+
       {#if inviteChecking}
         <div class="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-xl text-blue-700 text-sm flex items-center gap-2">
           <Spinner size="4" color="blue" />
@@ -841,8 +874,13 @@
             <h2 class="text-2xl font-bold text-gray-900 mb-2">
               {portalHandoffIsSignOut && !finishingSignIn ? $_('join.signing_out') : $_('join.signing_in')}
             </h2>
-            <p class="text-gray-500">{$_('join.signing_in_hint')}</p>
+            <p class="text-gray-500">
+              {$waitingForPortal && !portalHandoffIsSignOut ? $_('quarter_search.waiting_for_portal') : $_('join.signing_in_hint')}
+            </p>
           </div>
+          {#if $quarterSearch.looking}
+            <QuarterSearch />
+          {/if}
         </div>
       {:else if currentStep === 'auth'}
         <div class="bg-white rounded-2xl shadow-xl p-5 md:p-8 border border-gray-100">
