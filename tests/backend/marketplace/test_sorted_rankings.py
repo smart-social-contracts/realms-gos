@@ -103,6 +103,30 @@ def test_backfill_indexes_listings_written_before_the_sorted_indexes(as_caller):
 
     assert _ids(rank_api.top_extensions_by_downloads(10)) == ["old-b", "old-a"]
     assert models.ExtensionListingEntity["old-a"].likes == 0
-    # Runs once: a second call finds the marker and changes nothing
+    # A second call changes nothing
     models.backfill_ranking_indexes()
     assert len([k for k in storage.keys() if k.startswith("_si:ExtensionListingEntity:installs,likes:d|")]) == 2
+
+
+def test_listings_an_older_release_changed_after_a_downgrade_are_ranked(as_caller):
+    """v0.7.0 keeps no sorted index. Run again after a release that built them
+    (staging, 11 Dec 2026), it adds listings and changes installs and likes
+    without them; the next upgrade must rank them as they are."""
+    _publish("steady", installs=5)
+    _publish("climber", installs=1)
+    models.backfill_ranking_indexes()  # the release that built them
+    assert _ids(rank_api.top_extensions_by_downloads(10)) == ["steady", "climber"]
+
+    # Downgraded: counters and listings change, the sorted indexes do not
+    climber = models.ExtensionListingEntity["climber"]
+    climber.__dict__["_prop_installs"] = 9
+    climber._save()
+    newcomer = _publish("newcomer", installs=7)
+    db = Database.get_instance()
+    for index in ("installs,likes", "likes,installs"):
+        db.sorted_index_set("ExtensionListingEntity", index, newcomer._id, None)
+    assert _ids(rank_api.top_extensions_by_downloads(10)) == ["steady", "climber"]
+
+    models.backfill_ranking_indexes()  # the upgrade
+
+    assert _ids(rank_api.top_extensions_by_downloads(10)) == ["climber", "newcomer", "steady"]

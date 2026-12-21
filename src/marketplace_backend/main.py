@@ -1530,24 +1530,27 @@ def buy_assistant(assistant_id: text) -> GenericResult:
 def has_purchased_extension(realm: text, extension_id: text) -> bool:
     try:
         return bool(has_purchased_extension_impl(realm, extension_id))
-    except Exception:
-        return False
+    except Exception as e:
+        logger.error(f"has_purchased_extension: {e}\n{traceback.format_exc()}")
+        raise  # traps: "no" would be an answer, and a wrong one
 
 
 @query
 def has_purchased_codex(realm: text, codex_id: text) -> bool:
     try:
         return bool(has_purchased_codex_impl(realm, codex_id))
-    except Exception:
-        return False
+    except Exception as e:
+        logger.error(f"has_purchased_codex: {e}\n{traceback.format_exc()}")
+        raise  # traps: "no" would be an answer, and a wrong one
 
 
 @query
 def has_purchased_assistant(realm: text, assistant_id: text) -> bool:
     try:
         return bool(has_purchased_assistant_impl(realm, assistant_id))
-    except Exception:
-        return False
+    except Exception as e:
+        logger.error(f"has_purchased_assistant: {e}\n{traceback.format_exc()}")
+        raise  # traps: "no" would be an answer, and a wrong one
 
 
 @query
@@ -1598,8 +1601,9 @@ def unlike_item(item_kind: text, item_id: text) -> GenericResult:
 def has_liked(principal: text, item_kind: text, item_id: text) -> bool:
     try:
         return bool(has_liked_impl(principal, item_kind, item_id))
-    except Exception:
-        return False
+    except Exception as e:
+        logger.error(f"has_liked: {e}\n{traceback.format_exc()}")
+        raise  # traps: "no" would be an answer, and a wrong one
 
 
 @query
