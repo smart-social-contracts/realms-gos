@@ -610,6 +610,7 @@
   "version": 1
  },
  "CensusRecord": {
+  "alias": "id",
   "fields": {
    "id": {
     "has_default": false,
@@ -1391,6 +1392,7 @@
   "version": 1
  },
  "EmailOut": {
+  "alias": "id",
   "fields": {
    "at": {
     "default": 0,
@@ -1432,6 +1434,7 @@
   "version": 1
  },
  "EmailState": {
+  "alias": "id",
   "fields": {
    "day": {
     "default": 0,
@@ -3197,6 +3200,7 @@
   "version": 1
  },
  "MemberEmail": {
+  "alias": "id",
   "fields": {
    "asked": {
     "default": 0,
@@ -4407,6 +4411,7 @@
   "version": 2
  },
  "RealmSecret": {
+  "alias": "id",
   "fields": {
    "id": {
     "has_default": false,
@@ -5560,6 +5565,7 @@
   "version": 1
  },
  "UserPicture": {
+  "alias": "id",
   "fields": {
    "data": {
     "default": "",
@@ -5686,6 +5692,7 @@
   "version": 1
  },
  "VerifierRequest": {
+  "alias": "id",
   "fields": {
    "id": {
     "has_default": false,
