@@ -378,7 +378,9 @@ export function initPortalBridge() {
       pendingAssistantOpen = false;
       post({ type: 'assistant:open' });
     }
-    if (pendingUiReady && !uiReadySent) {
+    // The host opens a new channel for every hello and closes the one before: a ui:ready still on its way there is
+    // lost, and the host's splash would cover a ready page until its fallback. Say it again on each new channel.
+    if (pendingUiReady || uiReadySent) {
       uiReadySent = true;
       pendingUiReady = false;
       post({ type: 'ui:ready' });
