@@ -320,6 +320,21 @@
     "mark_read": "Marquer comme lu",
     "mark_unread": "Marquer comme non lu"
   },
+  "quarter_search": {
+    "title": "Recherche de votre quartier",
+    "progress": "{asked} quartiers interrogés sur {total}",
+    "why": "Il n'existe pas de liste centrale de qui habite où : votre navigateur interroge donc chaque quartier. Il retiendra la réponse pour la prochaine fois.",
+    "know_it": "Vous connaissez votre quartier ? Indiquez-le pour ne pas attendre.",
+    "placeholder": "Nom ou numéro",
+    "check": "Vérifier",
+    "asking": "Interrogation de {quarter}…",
+    "not_there": "{quarter} ne vous connaît pas.",
+    "no_answer": "{quarter} n'a pas répondu. Réessayez dans un instant.",
+    "no_such": "Aucun quartier ne s'appelle « {typed} ».",
+    "several": "Plusieurs quartiers correspondent : {names}. Saisissez le nom complet.",
+    "waiting_for_portal": "Récupération de votre session auprès du portail…",
+    "not_sure": "{count} quartiers n'ont pas répondu : nous ne savons pas si vous en êtes membre. Si c'est le cas, indiquez votre quartier au lieu de vous inscrire à nouveau."
+  },
   "join": {
     "welcome_to": "Bienvenue sur {name}",
     "step_sign_in": "Connexion",

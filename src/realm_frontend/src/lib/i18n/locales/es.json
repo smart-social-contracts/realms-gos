@@ -320,6 +320,21 @@
     "mark_read": "Marcar como leído",
     "mark_unread": "Marcar como no leído"
   },
+  "quarter_search": {
+    "title": "Buscando tu cuartel",
+    "progress": "{asked} de {total} cuarteles consultados",
+    "why": "No hay una lista central de quién vive dónde, así que tu navegador pregunta a cada cuartel. Recordará la respuesta para la próxima vez.",
+    "know_it": "¿Sabes cuál es tu cuartel? Indícalo y evita la espera.",
+    "placeholder": "Nombre o número",
+    "check": "Comprobar",
+    "asking": "Preguntando a {quarter}…",
+    "not_there": "{quarter} no te conoce.",
+    "no_answer": "{quarter} no ha respondido. Inténtalo de nuevo en un momento.",
+    "no_such": "Ningún cuartel se llama «{typed}».",
+    "several": "Hay más de un cuartel que encaja: {names}. Escribe el nombre completo.",
+    "waiting_for_portal": "Obteniendo tu sesión del portal…",
+    "not_sure": "{count} cuarteles no han respondido, así que no sabemos si eres miembro de alguno de ellos. Si lo eres, indica tu cuartel en lugar de unirte otra vez."
+  },
   "join": {
     "welcome_to": "Bienvenido a {name}",
     "step_sign_in": "Iniciar sesión",

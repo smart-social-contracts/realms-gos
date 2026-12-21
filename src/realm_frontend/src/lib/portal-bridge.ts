@@ -39,6 +39,16 @@ let delegationIdentity: DelegationIdentity | null = null;
 let delegationExpiresAt: number | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
+/**
+ * Which canisters the delegation in hand may be used on. The portal verifies the quarters of a realm one by one and
+ * sends a wider delegation as it goes; null while it has sent none, or is an older portal that sends a single one for
+ * every quarter.
+ */
+let coverage: { capital: string; ready: Set<string>; done: boolean } | null = null;
+/** The quarter the portal is asked to verify before the others, when it is not the remembered one. */
+let quarterFirst = '';
+const coverageWaiters = new Set<() => void>();
+
 /** Refresh 5 minutes before expiry to avoid edge-of-expiry failures. */
 const REFRESH_BUFFER_MS = 5 * 60 * 1000;
 
@@ -98,6 +108,7 @@ function onPortMessage(event: MessageEvent) {
     case 'auth:logout':
       delegationIdentity = null;
       delegationExpiresAt = null;
+      setCoverage(null);
       if (refreshTimer) {
         clearTimeout(refreshTimer);
         refreshTimer = null;
@@ -129,7 +140,17 @@ function onPortMessage(event: MessageEvent) {
   }
 }
 
-async function applyDelegation(payload: { delegation?: unknown; backendCanisterId?: string; expiresAt?: number }) {
+function setCoverage(next: typeof coverage) {
+  coverage = next;
+  for (const check of [...coverageWaiters]) check();
+}
+
+async function applyDelegation(payload: {
+  delegation?: unknown;
+  backendCanisterId?: string;
+  expiresAt?: number;
+  quarters?: { ready?: string[]; done?: boolean };
+}) {
   if (!payload?.delegation) return;
   const json =
     typeof payload.delegation === 'string'
@@ -137,6 +158,8 @@ async function applyDelegation(payload: { delegation?: unknown; backendCanisterI
       : JSON.stringify(payload.delegation);
   const session = ensureSessionIdentity();
   const chain = DelegationChain.fromJSON(json);
+  // After a reload inside the frame the portal may still answer the document that was here before.
+  if (!signedFor(chain, session)) return;
   const next = DelegationIdentity.fromDelegation(session, chain);
   // Silent auth probes re-deliver a freshly signed delegation for the SAME
   // principal every few seconds. Absorb it (fresher expiry) but don't
@@ -147,6 +170,15 @@ async function applyDelegation(payload: { delegation?: unknown; backendCanisterI
     delegationIdentity.getPrincipal().toText() === next.getPrincipal().toText();
   delegationIdentity = next;
   delegationExpiresAt = payload.expiresAt || null;
+  setCoverage(
+    payload.quarters
+      ? {
+          capital: payload.backendCanisterId || '',
+          ready: new Set(payload.quarters.ready || []),
+          done: payload.quarters.done !== false
+        }
+      : null
+  );
   scheduleRefresh();
   if (unchanged) return;
   window.dispatchEvent(
@@ -158,6 +190,58 @@ async function applyDelegation(payload: { delegation?: unknown; backendCanisterI
       }
     })
   );
+}
+
+/** Whether a delegation chain ends at this document's session key. */
+function signedFor(chain: DelegationChain, session: Ed25519KeyIdentity) {
+  const key = new Uint8Array(chain.delegations[chain.delegations.length - 1].delegation.pubkey);
+  const own = new Uint8Array(session.getPublicKey().toDer());
+  return key.length === own.length && key.every((byte, i) => byte === own[i]);
+}
+
+/**
+ * Resolves once the visitor's delegation may be used on a canister of the realm: true at once without a portal, or for
+ * the capital; false when the portal is through with the quarters and could not verify this one.
+ */
+export function whenPortalCovers(canisterId: string, timeoutMs = 60_000): Promise<boolean> {
+  const answer = () => {
+    if (!delegationIdentity || !coverage || !canisterId) return true;
+    if (canisterId === coverage.capital || coverage.ready.has(canisterId)) return true;
+    return coverage.done ? false : null;
+  };
+  const now = answer();
+  if (now !== null) return Promise.resolve(now);
+  return new Promise((resolve) => {
+    const finish = (value: boolean) => {
+      clearTimeout(timer);
+      coverageWaiters.delete(check);
+      resolve(value);
+    };
+    const check = () => {
+      const value = answer();
+      if (value !== null) finish(value);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    coverageWaiters.add(check);
+  });
+}
+
+/** Ask the portal to verify this quarter before the others it has left. */
+export function requestQuarterFirst(canisterId: string) {
+  if (!delegationIdentity || !coverage) return;
+  if (canisterId === coverage.capital || coverage.ready.has(canisterId)) return;
+  quarterFirst = canisterId;
+  // It answers with a new delegation, so "could not verify it" is open again until then.
+  coverage = { ...coverage, done: false };
+  requestDelegation(false);
+}
+
+function rememberedQuarter() {
+  try {
+    return localStorage.getItem('home_quarter') || '';
+  } catch {
+    return '';
+  }
 }
 
 function scheduleRefresh() {
@@ -183,6 +267,8 @@ function scheduleRefresh() {
 function clearPortalDelegation() {
   delegationIdentity = null;
   delegationExpiresAt = null;
+  quarterFirst = '';
+  setCoverage(null);
   if (refreshTimer) {
     clearTimeout(refreshTimer);
     refreshTimer = null;
@@ -236,7 +322,10 @@ function requestDelegation(interactive = false) {
       sessionPublicKeyDer: Array.from(new Uint8Array(session.getPublicKey().toDer())),
       // Silent probes (bridge init) must not make the host pop its sign-in
       // overlay — only user-initiated logins should.
-      interactive
+      interactive,
+      // The delegation may come in stages (whenPortalCovers): first for the capital and this quarter.
+      staged: true,
+      quarter: quarterFirst || rememberedQuarter()
     }
   });
 }

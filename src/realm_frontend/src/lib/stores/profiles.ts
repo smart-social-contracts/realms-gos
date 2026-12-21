@@ -4,7 +4,7 @@ import type { Readable } from 'svelte/store';
 
 // Add type assertions for imports from JavaScript files
 // @ts-ignore
-import { isAuthenticated } from './auth';
+import { isAuthenticated, principal } from './auth';
 
 // Type for backend response
 interface BackendResponse {
@@ -125,13 +125,31 @@ export function setProfilesForTesting(profiles: string[], departments: string[] 
     }));
 }
 
-// Centralized function to load user profiles
-export async function loadUserProfiles() {
+let inFlight: { who: unknown; done: Promise<void> } | null = null;
+
+/**
+ * Centralized function to load user profiles. Several parts of the app ask for them when a session arrives;
+ * they share one search for the member's quarter.
+ *
+ * `reuseRecent`: accept that a search a moment ago found the visitor in no quarter, instead of asking them all again.
+ */
+export function loadUserProfiles({ reuseRecent = false }: { reuseRecent?: boolean } = {}): Promise<void> {
     // Skip if not authenticated
     if (!get(isAuthenticated)) {
-        return;
+        return Promise.resolve();
     }
-    
+    const who = get(principal as Readable<unknown>);
+    if (inFlight && inFlight.who === who) return inFlight.done;
+    const done = findUserProfiles(reuseRecent).finally(() => {
+        if (inFlight?.done === done) inFlight = null;
+    });
+    inFlight = { who, done };
+    return done;
+}
+
+async function findUserProfiles(reuseRecent: boolean): Promise<void> {
+    const who = get(principal as Readable<unknown>);
+
     // Set loading state
     profileState.update(state => ({
         ...state,
@@ -146,7 +164,11 @@ export async function loadUserProfiles() {
             activate: true,
             cache: true,
             stopAtCachedHit: true,
+            stopAtFirstHit: true,
+            reuseRecent,
         });
+        // Signed out, or in as someone else, meanwhile: their own search fills the store.
+        if (get(principal as Readable<unknown>) !== who) return;
 
         let primary = found;
         if (found) {
