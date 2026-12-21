@@ -663,6 +663,30 @@ def test_ggg_read_for_reads_for_the_grantor():
     assert "alice" in chain.candid_decode(out["Ok"])
 
 
+
+def test_a_list_read_for_a_member_keeps_each_elements_own_case():
+    """A reply is encoded with its own types (ggg_api.to_binary). Left to the IC to type, Candid text made every vote in
+    a list read as the first vote's choice: all of a proposal's votes as one abstention (6 Dec 2026)."""
+    world.build()
+    grant("see")
+    p = ok("proposal_create", "bob", title="Solar panels")["proposal"]
+    for voter, choice in (("dana", "abstain"), ("alice", "yes"), ("bob", "no")):
+        ok("proposal_vote", voter, proposal=p, choice=choice)
+    fake_chain.state["caller"] = "claude-conn"
+    out = g.ggg_read_for({"method": "ggg_proposal_get", "arg": candid("proposal_get", proposal=p),
+                          "on_behalf_of": P("alice")})["Ok"]
+    assert out[:4] == b"DIDL" and not out[4:].startswith(b"(")  # binary, with the realm's own type table
+    detail = ggg_api.from_candid(Reader(chain.candid_decode(out)).args()[0], "opt ProposalDetail")
+    assert {v["voter"]: v["choice"] for v in detail["votes"]} == {
+        "dana": {"Abstain": None}, "alice": {"Yes": None}, "bob": {"No": None}}
+
+
+def test_binary_candid_is_typed_by_the_realm_as_candid_lays_it_out():
+    """The bytes ggg-mcp's encoder makes for the same value, which its replica tests check against a real realm: a vec
+    of VoteChoice, three cases sorted by their hashes, and each element's own index."""
+    want = bytes.fromhex("4449444c026d016b03e188017f87c28f027fe4dfdf8f047f010003020100")
+    assert ggg_api.to_binary([{"Abstain": None}, {"Yes": None}, {"No": None}], "vec VoteChoice") == want
+
 def test_ggg_call_for_and_read_for_refuse_what_they_must():
     world.build()
     grant("payout", "see", "profile")

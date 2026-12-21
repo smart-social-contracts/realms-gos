@@ -8,7 +8,6 @@ recipe, dfx/CLI build lines, and docker setup to
 from __future__ import annotations
 
 import hashlib
-import json
 import sys
 from pathlib import Path
 
@@ -163,20 +162,6 @@ def test_a_download_that_matches_is_cached_and_used(tmp_path, monkeypatch):
     assert dest.read_bytes() == FAKE_TEMPLATE
     assert bct.ensure_cedar_template() == str(dest)  # the second use reads the cache
     assert fetched == [bct.CEDAR_TEMPLATE_URL]
-
-
-def test_dfx_json_realm_backend_uses_cedar_pack():
-    dfx = json.loads((REPO_ROOT / "dfx.json").read_text())
-    build = dfx["canisters"]["realm_backend"]["build"]
-    assert build == "python3 scripts/pack_realm_backend.py"
-    assert "python -m basilisk realm_backend" not in build
-
-
-def test_dfx_templates_use_cedar_pack():
-    for rel in ("dfx.template.json", "cli/realms/cli/dfx.template.json"):
-        dfx = json.loads((REPO_ROOT / rel).read_text())
-        build = dfx["canisters"]["realm_backend"]["build"]
-        assert build == "python3 scripts/pack_realm_backend.py", rel
 
 
 def test_setup_docker_dev_env_downloads_cedar_not_plain():

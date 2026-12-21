@@ -4,8 +4,6 @@
 	import { Heading } from 'flowbite-svelte';
 	import MetaTag from '../../utils/MetaTag.svelte';
 	import { _ } from 'svelte-i18n';
-	import { get } from 'svelte/store';
-	import { localizeBackendError } from '$lib/utils/backendError';
 	import { onMount, untrack } from 'svelte';
 	// @ts-ignore
 	import { createQuarterActor, quarterBackendStore } from '$lib/canisters.js';
@@ -21,6 +19,8 @@
 	import { formatQuarterLabel } from '$lib/utils/quarterLabels';
 	import { showBridgeAlert, showBridgeNotice } from '$lib/stores/bridge-modal';
 	import LanguageSwitcher from '$lib/components/LanguageSwitcher.svelte';
+	import ProfilePicture from '$lib/components/ProfilePicture.svelte';
+	import MemberEmail from '$lib/components/MemberEmail.svelte';
 	import { applyResolvedLocale } from '$lib/i18n';
 	import { localeLabel } from '$lib/i18n/realmLocales';
 	import { localeFromPrivateData, userLocale } from '$lib/stores/userLocale';
@@ -32,26 +32,13 @@
 
 	let principal = $state('');
 	let nickname = $state('');
-	let avatarUrl = $state('');
+	let avatar = $state('');
 	let profiles = $state<string[]>([]);
-	let email = $state('');
-	let emailNotificationsEnabled = $state(true);
-	let emailVerified = $state(false);
-	let verificationPending = $state(false);
-	let verifyCode = $state('');
-	let sendingCode = $state(false);
-	let verifyingCode = $state(false);
 	let privateData: Record<string, any> = $state({});
 	let loadingUserStatus = $state(true);
 	let userStatusError = $state('');
-	let savingEmail = $state(false);
 	let selectedLocale = $state('');
 	let savingLocale = $state(false);
-
-	const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-	const normalizedEmail = $derived(email.trim().toLowerCase());
-	const emailIsValid = $derived(Boolean(normalizedEmail) && EMAIL_REGEX.test(normalizedEmail));
 
 	/** Federated membership probe (issue #156). */
 	let membershipHits = $state<MembershipHit[]>([]);
@@ -60,10 +47,6 @@
 	let membershipError = $state('');
 	let activatingCanisterId = $state('');
 	let registeringCanisterId = $state('');
-
-	const displayAvatar = $derived(
-		avatarUrl?.trim() || `https://api.dicebear.com/9.x/glass/svg?seed=${principal}`
-	);
 
 	const sessionQuarterId = $derived(($activeQuarterId as string | null) || capitalId || '');
 
@@ -130,17 +113,13 @@
 		if (seq !== userStatusSeq) return false;
 		principal = me.user.id;
 		nickname = me.user.nickname || '';
-		avatarUrl = me.user.avatar || '';
+		avatar = me.user.avatar || '';
 		profiles = me.user.profiles || [];
 		try {
 			privateData = JSON.parse(me.private_data || '{}');
 		} catch {
 			privateData = {};
 		}
-		email = privateData.email || '';
-		emailNotificationsEnabled = privateData.email_notifications_enabled !== false;
-		emailVerified = privateData.email_verified === true;
-		verificationPending = Boolean(email) && !emailVerified;
 		selectedLocale = localeFromPrivateData(privateData);
 		userLocale.set(selectedLocale);
 		applyResolvedLocale({
@@ -169,75 +148,6 @@
 		$quarterBackendStore;
 		untrack(() => void refreshUserStatus());
 	});
-
-	function parseExtensionResponse(reply: Reply) {
-		const tr = (key: string) => get(_)(key);
-		if (!reply.ok) {
-			throw new Error(localizeBackendError(reply.error, tr, 'errors.request_failed'));
-		}
-		const data = typeof reply.result === 'string' ? JSON.parse(reply.result) : reply.result;
-		if (data?.success === false) {
-			throw new Error(localizeBackendError(data, tr, 'errors.request_failed'));
-		}
-		return data?.data ?? data;
-	}
-
-	async function sendVerificationCode() {
-		sendingCode = true;
-		try {
-			if (!emailIsValid) {
-				throw new Error(get(_)('errors.email_invalid'));
-			}
-			const result = await quarter.run('extension_call', {
-				extension: 'notifications',
-				function: 'request_email_verification',
-				args: { email: normalizedEmail }
-			});
-			parseExtensionResponse(result);
-			verificationPending = true;
-			emailVerified = false;
-			void showBridgeNotice({
-				title: $_('settings.email_code_sent_title'),
-				body: $_('settings.email_code_sent_body'),
-			});
-		} catch (e: any) {
-			void showBridgeAlert({ body: e.message || get(_)('errors.email_send_failed') });
-		} finally {
-			sendingCode = false;
-		}
-	}
-
-	async function verifyEmailCode() {
-		verifyingCode = true;
-		try {
-			const code = verifyCode.trim();
-			if (!code) {
-				throw new Error(get(_)('errors.email_code_required'));
-			}
-			const result = await quarter.run('extension_call', {
-				extension: 'notifications',
-				function: 'verify_email_code',
-				args: { code }
-			});
-			parseExtensionResponse(result);
-			emailVerified = true;
-			verificationPending = false;
-			verifyCode = '';
-			void showBridgeNotice({
-				title: $_('settings.email_verified_title'),
-				body: $_('settings.email_verified_body'),
-			});
-			try {
-				await loadUserStatus();
-			} catch (e: any) {
-				console.warn('User status refresh after verify failed:', e);
-			}
-		} catch (e: any) {
-			void showBridgeAlert({ body: e.message || get(_)('errors.email_verify_failed') });
-		} finally {
-			verifyingCode = false;
-		}
-	}
 
 	async function saveLocalePreference() {
 		savingLocale = true;
@@ -270,30 +180,6 @@
 			void showBridgeAlert({ body: e.message || 'Failed to save language preference.' });
 		} finally {
 			savingLocale = false;
-		}
-	}
-
-	async function saveNotificationPreference() {
-		savingEmail = true;
-		try {
-			const updated = {
-				...privateData,
-				email_notifications_enabled: emailNotificationsEnabled
-			};
-			const response = await quarter.run('private_data_update', { private_data: JSON.stringify(updated) });
-			if (response.ok) {
-				privateData = updated;
-				void showBridgeNotice({
-					title: $_('settings.notification_saved_title'),
-					body: $_('settings.notification_saved_body'),
-				});
-			} else {
-				throw new Error(response.error || 'Could not save notification preference.');
-			}
-		} catch (e: any) {
-			void showBridgeAlert({ body: e.message || 'Failed to save notification preference.' });
-		} finally {
-			savingEmail = false;
 		}
 	}
 
@@ -414,27 +300,24 @@
 				<div class="mt-4 text-red-500">{userStatusError}</div>
 			{:else}
 				<div class="mt-4 p-5 bg-gray-50 rounded-lg border border-gray-200 dark:bg-gray-800 dark:border-gray-700">
-					<div class="flex items-center gap-4 mb-4">
-						<img
-							src={displayAvatar}
-							alt="Avatar"
-							class="w-16 h-16 rounded-full object-cover border-2 border-gray-200 dark:border-gray-600"
-						/>
-						<div>
-							<div class="text-lg font-semibold text-gray-900 dark:text-white">
-								{nickname || $_('settings.no_nickname')}
+					<div class="mb-4">
+						<ProfilePicture user={principal} {avatar} editable={false}>
+							<div>
+								<div class="text-lg font-semibold text-gray-900 dark:text-white">
+									{nickname || $_('settings.no_nickname')}
+								</div>
+								<div class="flex flex-wrap gap-1.5 mt-1">
+									{#each profiles as profile (profile)}
+										<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300 capitalize">
+											{profile}
+										</span>
+									{/each}
+									{#if profiles.length === 0}
+										<span class="text-sm text-gray-500 dark:text-gray-400">{$_('settings.no_profiles')}</span>
+									{/if}
+								</div>
 							</div>
-							<div class="flex flex-wrap gap-1.5 mt-1">
-								{#each profiles as profile (profile)}
-									<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300 capitalize">
-										{profile}
-									</span>
-								{/each}
-								{#if profiles.length === 0}
-									<span class="text-sm text-gray-500 dark:text-gray-400">{$_('settings.no_profiles')}</span>
-								{/if}
-							</div>
-						</div>
+						</ProfilePicture>
 					</div>
 					<div class="pt-3 border-t border-gray-200 dark:border-gray-700">
 						<span class="text-xs font-medium text-gray-500 dark:text-gray-400">{$_('settings.principal')}</span>
@@ -485,100 +368,12 @@
 			</div>
 		</div>
 
-		<!-- Email notifications (issue #266) -->
+		<!-- Email notifications (realms-gos#893) -->
 		<div class="col-span-full mt-6">
 			<Heading tag="h2" class="text-lg font-semibold text-gray-900 dark:text-white mb-3">
 				{$_('settings.email_title')}
 			</Heading>
-			<div class="p-4 bg-gray-50 rounded border border-gray-200 dark:bg-gray-800 dark:border-gray-700">
-				<p class="text-sm text-gray-600 dark:text-gray-400 mb-4">
-					{$_('settings.email_description')}
-				</p>
-
-				<div class="space-y-4">
-					<div>
-						<label for="user-email" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-							{$_('settings.email_address')}
-						</label>
-						<div class="flex flex-wrap items-center gap-2">
-							<input
-								id="user-email"
-								type="email"
-								bind:value={email}
-								placeholder="you@example.com"
-								class="flex-1 min-w-[12rem] px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-							/>
-							{#if emailVerified}
-								<span class="text-sm font-medium text-green-600 dark:text-green-400">{$_('settings.email_verified')}</span>
-							{/if}
-						</div>
-					</div>
-
-					{#if !emailVerified}
-						<button
-							type="button"
-							onclick={sendVerificationCode}
-							disabled={sendingCode || !emailIsValid}
-							class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-						>
-							{sendingCode ? $_('settings.email_sending') : $_('settings.email_send_code')}
-						</button>
-					{/if}
-
-					{#if verificationPending && !emailVerified}
-						<div>
-							<label for="user-email-verify-code" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-								{$_('settings.email_code')}
-							</label>
-							<div class="flex flex-wrap items-center gap-2">
-								<input
-									id="user-email-verify-code"
-									type="text"
-									inputmode="numeric"
-									autocomplete="one-time-code"
-									maxlength="6"
-									bind:value={verifyCode}
-									placeholder="123456"
-									class="w-36 px-3 py-2 border border-gray-300 rounded-lg text-sm tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-								/>
-								<button
-									type="button"
-									onclick={verifyEmailCode}
-									disabled={verifyingCode || !verifyCode.trim()}
-									class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-								>
-									{verifyingCode ? $_('settings.email_verifying') : $_('settings.email_verify')}
-								</button>
-							</div>
-						</div>
-					{/if}
-
-					<div class="flex items-center gap-3">
-						<label for="user-email-enabled" class="relative inline-flex items-center cursor-pointer">
-							<input
-								id="user-email-enabled"
-								type="checkbox"
-								bind:checked={emailNotificationsEnabled}
-								class="sr-only peer"
-							/>
-							<div class="w-11 h-6 bg-gray-200 rounded-full peer peer-checked:bg-blue-600 peer-focus:ring-2 peer-focus:ring-blue-300 dark:bg-gray-600 dark:peer-focus:ring-blue-800 after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
-						</label>
-						<div>
-							<span class="text-sm font-medium text-gray-700 dark:text-gray-300">{$_('settings.email_enable')}</span>
-							<p class="text-xs text-gray-500 dark:text-gray-400">{$_('settings.email_enable_help')}</p>
-						</div>
-					</div>
-
-					<button
-						type="button"
-						onclick={saveNotificationPreference}
-						disabled={savingEmail}
-						class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-					>
-						{savingEmail ? $_('settings.email_saving') : $_('settings.email_save_preference')}
-					</button>
-				</div>
-			</div>
+			<MemberEmail {principal} />
 		</div>
 
 		<!-- Multi-quarter membership (issue #156) -->

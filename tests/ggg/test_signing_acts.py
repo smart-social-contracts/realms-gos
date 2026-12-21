@@ -37,9 +37,14 @@ FINE = {"target": "User:mallory", "kind": "fine", "amount": 500, "symbol": "REAL
 Act = namedtuple("Act", "official args says happened")
 
 
+# A signing act no assistant prepares either: a pending action would keep the person's census id in clear.
+THE_OFFICIAL_S_ALONE = {"identity_invite_create"}
+
+
 def signing_acts():
-    """The signing operations of the realm: other tests register some of their own, which no table classifies."""
-    return sorted(n for n, s in op.ops().items() if s["signing"] and poa.row(n))
+    """The signing operations an assistant may prepare for the official. Other tests register some of their own, which no
+    table classifies."""
+    return sorted(n for n, s in op.ops().items() if s["signing"] and poa.row(n) and n not in THE_OFFICIAL_S_ALONE)
 
 
 # ---- The worlds
@@ -353,6 +358,11 @@ def test_every_signing_operation_is_in_the_sign_group_enabled_and_tested():
     assert all(ggg_delegation.OPERATIONS[n][0] == "confirm" for n in in_group)
     assert all(op.ops()[n]["read"] and not op.ops()[n]["signing"] for n in THE_READ_IN_THE_GROUP)
     assert not THE_READ_IN_THE_GROUP & poa.ENABLED  # enabling it is its own change: the test above then names it
+
+
+def test_a_signing_act_that_is_the_official_s_alone_is_in_no_group():
+    for name in THE_OFFICIAL_S_ALONE:
+        assert op.ops()[name]["signing"] and poa.row(name) == ("none", None, None, None) and name not in poa.ENABLED
 
 
 def test_every_signing_operation_has_a_title_and_a_summary():

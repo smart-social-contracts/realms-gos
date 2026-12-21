@@ -103,29 +103,12 @@ EXECUTE=1 bash scripts/cycleops/provision_test_env_cycleops.sh
 
 Re-running with `EXECUTE=1` is safe: names already recorded in `scripts/cycleops/test_env_cycleops_ids.tsv` are skipped so you do not duplicate the fleet.
 
-## Mock CycleOps (Local Testing)
-
-`mock_cycleops/` contains a Motoko canister that implements the same Candid
-interface as the real CycleOps (`createCanister`, `manualTopup`).  It is
-deployed to the local dfx replica by `scripts/test_local_e2e.sh` so the
-deployment worker exercises the same code path regardless of network.
-
-The mock WASM is pre-compiled and committed. To recompile after editing:
-
-```bash
-MOC="$(dfx cache show)/moc"
-BASE="$(dfx cache show)/base"
-$MOC --package base "$BASE" scripts/cycleops/mock_cycleops/mock_cycleops.mo -o scripts/cycleops/mock_cycleops/mock_cycleops.wasm
-$MOC --package base "$BASE" --idl scripts/cycleops/mock_cycleops/mock_cycleops.mo -o scripts/cycleops/mock_cycleops/mock_cycleops.did
-```
-
 ## Reference Files
 
 | File | Description |
 |---|---|
 | `CANISTER_CREATION.md` | How to create canisters programmatically via CycleOps API; **test** fleet list and registration steps |
 | `provision_test_env_cycleops.sh` | Dry-run or execute `createCanister` for all **test** RealmGOS canisters |
-| `mock_cycleops/` | Motoko mock for local E2E testing (same Candid interface as real CycleOps) |
 | `canisters.csv` | Master list of all canister IDs, networks, and repo locations |
 | `expenses/` | Billing history and account exports from CycleOps |
 

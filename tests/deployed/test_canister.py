@@ -21,7 +21,7 @@ def refused(realm, op, who, query=False, **args):
 def test_story(realm, people):
     ctl, founder, alice, bob, claude = (people[k] for k in ("ctl", "founder", "alice", "bob", "claude-conn"))
     assert ok(realm, "status", None, query=True)["status"] == "setup"
-    assert "sign in" in refused(realm, "proposal_list", None, query=True)
+    assert ok(realm, "proposal_list", None, query=True)["proposals"] == []  # proposals are public reads (GGG)
 
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=False)
@@ -36,6 +36,8 @@ def test_story(realm, people):
     assert ok(realm, "realm_info", None, query=True)["realm"]["status"] == "alpha"
 
     code = ok(realm, "invite_create", ctl, max_uses=5)["invite"]["code"]
+    other = ok(realm, "invite_create", ctl, max_uses=5)["invite"]["code"]
+    assert len(code) == len(other) == len("XXXX-XXXX-XXXX-XXXX") and code != other  # drawn by raw_rand (core.randomness)
     assert "invite" in refused(realm, "realm_join", bob)
     ok(realm, "realm_join", alice, code=code)
     ok(realm, "realm_join", bob, code=code)

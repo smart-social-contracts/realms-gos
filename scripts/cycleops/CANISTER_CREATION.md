@@ -307,4 +307,3 @@ After creation, canisters consume cycles proportional to storage + compute:
 - **Cost**: Creating a canister with 0.5T cycles costs ~$0.65 in ICP at current rates ($1.57/TC).
   For realm deployments (1.5T backend + 800B frontend) the total is ~1.94 ICP per realm.
 - **dfx version**: Must run from a directory without `dfx.json` version pinning, or use a compatible version. We ran from `/tmp` to avoid the realms repo's `dfx.json` pinning to 0.29.0.
-- **Local testing**: Use the mock CycleOps canister (`scripts/cycleops/mock_cycleops/`) on a local dfx replica. See `scripts/test_local_e2e.sh`.

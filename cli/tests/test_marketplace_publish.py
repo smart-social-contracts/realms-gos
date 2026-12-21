@@ -40,6 +40,16 @@ class TestDiscovery:
         assert [l.item_id for l in mp.discover(root, extensions_only=True)] == ["llm_chat"]
         assert [l.item_id for l in mp.discover(root, codices={"nope"})] == ["llm_chat"]
 
+    def test_deprecated_extension_is_not_listed(self, tmp_path):
+        # Publishing it would relist it (update_extension sets is_active), undoing its delisting.
+        root = _tree(tmp_path)
+        (root / "extensions" / "extensions" / "census").mkdir()
+        (root / "extensions" / "extensions" / "census" / "manifest.json").write_text(json.dumps({
+            "name": "census", "version": "0.1.0", "deprecated": True,
+        }))
+        assert [l.item_id for l in mp.discover(root)] == ["agora", "llm_chat"]
+        assert [l.item_id for l in mp.discover(root, extensions={"census"})] == ["agora"]
+
     def test_extension_fields_and_namespace(self, tmp_path):
         ext = [l for l in mp.discover(_tree(tmp_path)) if l.kind == "extension"][0]
         assert ext.fields["name"] == "AI Assistant"

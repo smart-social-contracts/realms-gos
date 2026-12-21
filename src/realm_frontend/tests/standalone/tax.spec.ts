@@ -269,11 +269,18 @@ test('assessing the same period again bills nobody twice', async () => {
 });
 
 /** `who`'s dashboard, and the row of `invoice` in its list (the dashboard names an invoice by its reason). */
+/** An invoice's reason as member_dashboard shows it (1.2.2 on): a tax bill's ``TaxDeclaration:<id>`` reads
+ * "Tax declaration <id>", as its helpers.ts writes it. */
+function shownReason(reason: string): string {
+	const tax = /^TaxDeclaration:(.+)$/.exec(reason);
+	return tax ? `Tax declaration ${tax[1]}` : reason;
+}
+
 async function invoiceRow(page: Page, who: Ed25519KeyIdentity, invoice: Invoice) {
 	const dashboard = await openExtension(page, realm, who, 'member_dashboard');
 	const line = dashboard.app
 		.locator('tr, article')
-		.filter({ has: dashboard.app.getByText(invoice.reason, { exact: true }) });
+		.filter({ has: dashboard.app.getByText(shownReason(invoice.reason), { exact: true }) });
 	return { ...dashboard, line };
 }
 

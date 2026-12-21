@@ -51,6 +51,7 @@
 	import AccessDenied from '$lib/components/AccessDenied.svelte';
 	import MonacoEditor from '$lib/components/MonacoEditor.svelte';
 	import MonacoDiffEditor from '$lib/components/MonacoDiffEditor.svelte';
+	import { loadMonaco } from '$lib/load-monaco';
 	import { parseAccessError, AccessDeniedError, formatDelegationExpiredError } from '$lib/utils/errors';
 	import { sidebarConfig } from '$lib/stores/sidebar';
 	import { extensionLoadingMessage } from '$lib/utils/breadcrumb';
@@ -254,6 +255,7 @@
 				AccessDenied,
 				MonacoEditor,
 				MonacoDiffEditor,
+				loadMonaco,
 				accessDeniedOperation: (error: unknown) => {
 					if (error instanceof AccessDeniedError) return error.operation;
 					const e = error as { name?: string; operation?: string };

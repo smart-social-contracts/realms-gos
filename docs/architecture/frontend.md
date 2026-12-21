@@ -60,6 +60,19 @@ always be sandboxed.
 
 The bundles are served by the realm's own asset canister, at the same origin as the UI.
 
+## Only our own code
+
+The Content-Security-Policy in `static/.ic-assets.json5` takes scripts, styles and fonts from this website only, no CDN
+and no other canister: a page that runs another site's code gives that site the signed-in user's account.
+
+- The website bundles its libraries. The code editor (Monaco) is built in `src/lib/monaco.ts`, in parts small enough for
+  one call between canisters (`scripts/chunks.mjs`), and a page fetches it when it first shows code.
+- An in-process extension gets the editor from `ctx.ui.loadMonaco()`, and ships any other library in its own
+  `frontend/dist/`.
+- An extension released before this rule loads its maps, PDF or editor from unpkg.com, which the website now refuses:
+  upgrade `codex_viewer` (1.6.3), `import_export` (1.3.1), `land_registry` (1.6.3), `public_dashboard` (1.4.4),
+  `voting` (1.14.2) and `zone_selector` (1.5.3) before the website, or with it.
+
 > **Known gap.** The released backend copies an extension's `frontend/dist` from the file registry
 > into the asset canister when it installs the extension (`realms local start` grants it `Commit`
 > on the asset canister for this). The slim backend's `extension_install` does not copy files yet,

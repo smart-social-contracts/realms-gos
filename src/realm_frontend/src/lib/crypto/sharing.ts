@@ -47,7 +47,7 @@ export function realmFor(backend: unknown) {
 // Hex helpers
 // ---------------------------------------------------------------------------
 
-function hexToBytes(hex: string): Uint8Array {
+export function hexToBytes(hex: string): Uint8Array {
 	const h = hex.replace(/\s/g, '');
 	const bytes = new Uint8Array(h.length / 2);
 	for (let i = 0; i < bytes.length; i++) {
@@ -56,7 +56,7 @@ function hexToBytes(hex: string): Uint8Array {
 	return bytes;
 }
 
-function bytesToHex(bytes: Uint8Array): string {
+export function bytesToHex(bytes: Uint8Array): string {
 	return Array.from(bytes)
 		.map((b) => b.toString(16).padStart(2, '0'))
 		.join('');

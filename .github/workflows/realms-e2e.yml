@@ -6,7 +6,7 @@ name: Realms E2E
 # runs in a browser. When the sheet has a demo-backend, the cross-quarter live suite also
 # runs against it. This replaces the dfx-driven `ci_install_mundus.py` stages.
 
-# Called from ci-pr.yml (after lint + unit) and ci-main.yml.
+# Called from ci-pr.yml (after lint + unit), or run by hand.
 on:
   workflow_call:
   workflow_dispatch:

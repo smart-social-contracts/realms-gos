@@ -136,7 +136,9 @@ def _is_unified_codex(manifest: dict, source_dir: Path) -> bool:
 
 def discover(root: Path, *, extensions: Optional[set[str]] = None, codices: Optional[set[str]] = None,
              extensions_only: bool = False, codices_only: bool = False) -> list[Listing]:
-    """Same walk as ``realms files publish``: manifest-bearing dirs, ``_``-prefixed skipped."""
+    """Same walk as ``realms files publish``: manifest-bearing dirs, ``_``-prefixed skipped. An extension whose
+    manifest says ``"deprecated": true`` is left out: its files stay published for realms that run it, but the
+    marketplace no longer offers it."""
     out: list[Listing] = []
     if not extensions_only:
         codex_root = root / "codices" / "codices"
@@ -156,7 +158,12 @@ def discover(root: Path, *, extensions: Optional[set[str]] = None, codices: Opti
                     continue
                 if extensions is not None and d.name not in extensions:
                     continue
-                out.append(extension_listing(json.loads((d / "manifest.json").read_text(encoding="utf-8")), d.name))
+                manifest = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+                if manifest.get("deprecated"):
+                    # Publishing relists: update_extension sets is_active again, undoing the developer's delisting.
+                    console.print(f"[dim]{d.name}: deprecated, not listed[/dim]")
+                    continue
+                out.append(extension_listing(manifest, d.name))
     return out
 
 

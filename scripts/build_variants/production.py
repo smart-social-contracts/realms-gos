@@ -17,3 +17,9 @@ def test_flags_allowed(network, can_test_mode):
 def self_registration(realm):
     """Whether the realm lets anyone join without an invite for a test's sake: never, in this build."""
     return False
+
+
+def population(realm, counted):
+    """The members the realm shows: the ones it ``counted``, always, in this build. ``demo_population`` is refused here
+    (api.setup.configure) and never read."""
+    return counted

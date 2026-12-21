@@ -57,7 +57,7 @@ commands act on; `--mundus NAME` picks another. Two mundi can run side by side, 
 
 ## The mundus file
 
-`examples/mundi/valencia.json` and `examples/mundi/proof.json` are the two in this repository.
+`examples/mundi/valencia.json`, `proof.json`, `autoscale.json` (a capital that grows its own quarters) and `demo.json` are in this repository. `demo.json` is València as the Episode 3 walkthrough films it: the mundus makes its realms and layers, and [`examples/demo/valencia/setup.py`](../../examples/demo/valencia/README.md) gives it its cast, its scene data and 300,000 members in quarters, the same way on the IC.
 
 | Field | |
 |---|---|
@@ -82,6 +82,7 @@ Each realm:
 | `follows` | the realms it takes legislation from (each must have a `layer`) |
 | `release` | which release of its `releases.json` it adopts and publishes (default: the newest) |
 | `quarters` | how many quarters it has, besides the capital |
+| `currency` | the symbol it keeps its accounts in, on a test ledger of its own (default: the one its codex bills in, else GST) |
 | `population` | geister's people, by persona: `compliant`, `watchful`, `exploiter`, `apathetic` |
 
 ## Layers: the network held still

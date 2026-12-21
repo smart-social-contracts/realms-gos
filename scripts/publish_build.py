@@ -190,8 +190,8 @@ def _sync_declarations(root: Path, fe_dir: str) -> None:
 
     The realm frontend imports ``$lib/declarations/realm_backend`` at build time,
     but ``declarations`` is gitignored everywhere except the committed
-    ``src/declarations/`` snapshot. Mirror the proven deploy flow (release.yml /
-    deploy_canisters.sh) by copying that snapshot into place before ``vite build``;
+    ``src/declarations/`` snapshot. Copy that snapshot into place before ``vite build``,
+    as release.yml does;
     a no-op for frontends that don't import declarations.
     """
     src = root / "src" / "declarations"

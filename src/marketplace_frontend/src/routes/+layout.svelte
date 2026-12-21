@@ -10,6 +10,8 @@ import { invalidateActor, marketplace } from "$lib/canisters";
 import { shortPrincipal } from "$lib/format";
 import { resolveCasalsUrlLive } from "$lib/config";
 import { CONTACT_EMAIL, CONTACT_MAILTO } from "$lib/contact";
+import { legalLinks, showsDemoNotice } from "$lib/demo-notice";
+import DemoNotice from "$lib/components/DemoNotice.svelte";
 
 let casalsUrl = "";
 $: isHome = $page.url.pathname === "/";
@@ -20,6 +22,8 @@ let searchTerm = "";
 let i18nReady = false;
 let showLanguageMenu = false;
 let heroScrolled = false;
+let demoNotice = false;
+let legal: { privacy: string; terms: string } | null = null;
 function submitSearch() {
   const q = searchTerm.trim();
   if (!q) return;
@@ -30,6 +34,8 @@ function onWindowScroll() {
 }
 onMount(async () => {
   if (!browser) return;
+  demoNotice = showsDemoNotice(window.location.hostname);
+  legal = legalLinks(window.location.hostname);
   await initI18n();
   i18nReady = true;
   await bootstrapAuth();
@@ -245,6 +251,13 @@ $: routeIsActive = (path) => {
         <i class="ti ti-mail" aria-hidden="true"></i>
       </a>
     </div>
+    {#if legal}
+      <div class="legal">
+        <a href={legal.privacy} target="_blank" rel="noreferrer">{$_('demo_notice.privacy')}</a>
+        <span aria-hidden="true">·</span>
+        <a href={legal.terms} target="_blank" rel="noreferrer">{$_('demo_notice.terms')}</a>
+      </div>
+    {/if}
     <div class="build-line">{$_('footer.open_source')}</div>
     <div class="build-meta">{$_('footer.build', { values: { version: __BUILD_VERSION__, commit: __BUILD_COMMIT__ } })}</div>
     <a class="icp" href="https://internetcomputer.org" target="_blank" rel="noreferrer">
@@ -253,6 +266,9 @@ $: routeIsActive = (path) => {
     </a>
   </div>
 </footer>
+{#if demoNotice}
+  <DemoNotice />
+{/if}
 {:else}
 <div class="loading-screen"><div class="spinner"></div></div>
 {/if}
@@ -301,7 +317,6 @@ $: routeIsActive = (path) => {
     column-gap: 0.4rem;
     pointer-events: none;
     transition: opacity 0.2s ease, visibility 0.2s;
-    animation: hero-chrome-appear 0.5s ease-out 2s both;
     text-size-adjust: 100%;
     -webkit-text-size-adjust: 100%;
   }
@@ -324,7 +339,6 @@ $: routeIsActive = (path) => {
     stroke-linejoin: round;
   }
   .hero-chrome.hidden {
-    animation: none;
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -507,13 +521,6 @@ $: routeIsActive = (path) => {
     animation: spin 0.8s linear infinite;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @keyframes hero-chrome-appear {
-    0% { opacity: 0; }
-    to { opacity: 1; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .hero-chrome { animation: hero-chrome-appear 0.01s linear 2s both; }
-  }
   .main {
     max-width: 1200px;
     margin: 0 auto;
@@ -560,6 +567,17 @@ $: routeIsActive = (path) => {
     font-size: 28px;
     line-height: 1;
   }
+  .footer-card .legal {
+    display: flex;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+  .footer-card .legal a {
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+  .footer-card .legal a:hover { color: var(--text); text-decoration: underline; }
   .footer-card .build-line {
     font-size: 0.75rem;
     color: var(--text-faint);

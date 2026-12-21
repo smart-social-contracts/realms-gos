@@ -5,7 +5,7 @@
   "environments": {
     "demo": {
       "network": "ic",
-      "$comment": "Demo on mainnet, run as production. Operator is prod-identity (YubiKey), through an icp delegation from it. Hosts are demo.realmsgos.org and casals.demo.realmsgos.org.",
+      "$comment": "Demo on mainnet, and not production. Operator is dev-identity (the dev YubiKey, principal 62e75), through an icp delegation from it limited to the demo's canisters; since 20 Dec 2026 the production key holds no role on the demo. Hosts are demo.realmsgos.org and casals.demo.realmsgos.org.",
       "dns": {
         "provider": "infomaniak",
         "zone": "realmsgos.org",
@@ -73,7 +73,7 @@
   },
   "governance": {
     "multisig": {
-      "wasm": "orchestration-multisig@1.7.0",
+      "wasm": "orchestration-multisig@1.8.0",
       "kind": "backend",
       "mode": "managed",
       "signers": [
@@ -100,13 +100,15 @@
     "wasms": [
       {
         "family": "casals-backend",
-        "version": "main",
-        "source": "release:smart-social-contracts/Casals@latest:casals_backend.wasm.gz"
+        "version": "0.7.1",
+        "source": "release:smart-social-contracts/Casals@v0.7.1:casals_backend.wasm.gz",
+        "sha256": "497f13f45d24427e7f9f7d22bc8b819c825a3a73623b5edc0b0001ea0380ca35"
       },
       {
         "family": "certified-assets",
         "version": "0.3.0",
-        "source": "release:smart-social-contracts/Casals@latest:certified-assets@0.3.0.wasm.gz"
+        "source": "release:smart-social-contracts/Casals@v0.7.1:certified-assets@0.3.0.wasm.gz",
+        "sha256": "75df75f39763077fd0333b4ac46ba03b2b23ec313fa85f79a2097bd98bb363d1"
       },
       {
         "family": "ic-frontend",
@@ -116,48 +118,50 @@
       },
       {
         "family": "orchestration-multisig",
-        "version": "1.7.0",
-        "source": "release:smart-social-contracts/Casals@latest:orchestration-multisig@1.7.0.wasm.gz"
+        "version": "1.8.0",
+        "source": "release:smart-social-contracts/Casals@v0.7.1:orchestration-multisig@1.8.0.wasm.gz",
+        "sha256": "4e7c720ebfa77d6c75c4a54d7f8af91f532ce1ec2035f014e39a3396201af924"
       },
       {
         "family": "file-registry",
         "version": "main",
-        "source": "release:smart-social-contracts/file-registry@v0.1.1:file_registry.wasm.gz",
-        "sha256": "05ec042b1ed6944db2b3b69a781938f5f6ac5d7353490413b8b02b2149bd58e5"
+        "source": "release:smart-social-contracts/file-registry@v0.1.2:file_registry.wasm.gz",
+        "sha256": "9e6d85c8bf4695b38c3ae63b62a2636d54c5849073cc97e98e95415e8d1a7d21"
       },
       {
         "family": "marketplace-backend",
         "version": "main",
-        "source": "release:smart-social-contracts/realms-gos@v0.6.4:marketplace-backend-v0.6.4.wasm.gz",
-        "sha256": "13e273fb96a3c9054f68a8f377d6d81f68b49da3611f992e47919df6721f4151"
+        "source": "release:smart-social-contracts/realms-gos@v0.8.0:marketplace-backend-v0.8.0.wasm.gz",
+        "sha256": "9c92a6ef139bdcd792882f7896d69621e7a25d4af83ada3515972f708e8bf854"
       },
       {
         "family": "token-backend",
         "version": "0.1.0",
-        "source": "release:smart-social-contracts/realms-gos@v0.6.4:token-backend-v0.6.4.wasm.gz",
-        "sha256": "a1734ad2ec260ce85e541f860dbcaf8c846423709177587c7e5f70adc47e461a"
+        "source": "release:smart-social-contracts/realms-gos@v0.8.0:token-backend-v0.8.0.wasm.gz",
+        "sha256": "4944db4ed1b5670e51912a1fff71a46f905a60da4faede10ac6cf47e33e10950"
       },
       {
         "family": "nft-backend",
         "version": "0.1.0",
-        "source": "release:smart-social-contracts/realms-gos@v0.6.4:nft-backend-v0.6.4.wasm.gz",
+        "source": "release:smart-social-contracts/realms-gos@v0.8.0:nft-backend-v0.8.0.wasm.gz",
         "sha256": "abea08d97de800d4e299545be786dd02c9c6a7d93aaccc3770a08c213dfa484b"
       }
     ],
     "bundles": [
       {
         "path": "frontend/marketplace-assets/main",
-        "source": "release:smart-social-contracts/realms-gos@v0.6.4:marketplace-frontend-v0.6.4.tar.gz",
-        "sha256": "512d45cc8d097fa2790bbf3460d957c2f6e7171de0b88603c56a1800118c1f6b"
+        "source": "release:smart-social-contracts/realms-gos@v0.8.0:marketplace-frontend-v0.8.0.tar.gz",
+        "sha256": "cd10c111c303ccc667b7e3716287f044657f3fa82f47e47ea1379cd7df925541"
       },
       {
         "path": "frontend/file-registry-assets/main",
-        "source": "release:smart-social-contracts/file-registry@v0.1.0:file_registry_frontend.tar.gz",
-        "sha256": "7ba94633f56ee83418ab3d91cc5b9a952a504a6694235b261cbabb35e728a05c"
+        "source": "release:smart-social-contracts/file-registry@v0.1.2:file_registry_frontend.tar.gz",
+        "sha256": "2cfa18a7337d888a9a5f36811bce2447d5685279f900a176ad661bf86f54a55c"
       },
       {
         "path": "frontend/casals-ui/main",
-        "source": "release:smart-social-contracts/Casals@latest:casals_frontend.tar.gz"
+        "source": "release:smart-social-contracts/Casals@v0.7.1:casals_frontend.tar.gz",
+        "sha256": "4b6b4192f1689036c9a095aa865a179e19bda31d6ef9dadccb039964e2acbae4"
       }
     ]
   },
@@ -230,6 +234,19 @@
                           "principal": "$principal:operator",
                           "name": "Realms GOS team"
                         }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$comment": "The operator (each sheet's deployer: prod-identity in production, dev-identity on staging and the demo) administers the marketplace directly; otherwise only its controllers can (add_admin takes a controller).",
+                  "method": "add_admin",
+                  "args": "$principal:operator",
+                  "converged_when": {
+                    "query": "admin_status",
+                    "contains": {
+                      "admins": [
+                        "$principal:operator"
                       ]
                     }
                   }
