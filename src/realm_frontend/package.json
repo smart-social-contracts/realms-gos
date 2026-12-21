@@ -24,7 +24,6 @@
     "@icp-sdk/auth": "11.2.0",
     "@icp-sdk/core": "6.1.1",
     "@dfinity/vetkeys": "^0.4.0",
-    "@monaco-editor/loader": "^1.5.0",
     "@onsvisual/svelte-maps": "^1.2.23",
     "@tabler/icons-svelte": "^3.44.0",
     "h3-js": "^4.4.0",

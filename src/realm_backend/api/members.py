@@ -7,10 +7,14 @@ from core import it_team
 from api import delegation
 from api import assets, orgs
 from core import language
+from core import letters
+from core import picture
+from core import randomness
 from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, view
-from ggg import (Appointment, Attribute, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
-                 UserProfile)
+from ggg import (Appointment, Attribute, CensusRecord, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
+                 UserPicture, UserProfile)
 from api import codex
+from core import verifiers
 from core.op import op
 from core.pending import moment, quoted, you_sign
 from api.proposals import day_of, root
@@ -106,8 +110,100 @@ def apply_choices(user, args):
         assets.move_home(user, args["home_zone"])
 
 
+def new_avatar(user, args):
+    """The ``avatar`` a call gives ``user``, None when it changes nothing; refused before anything is written. It is a
+    picture (a data URL, core.picture), or "" for none. The value the user holds now changes nothing, so a client may send
+    back what it read. Anything else is refused, an address on another site too: every page that showed it would tell
+    that site who is looking."""
+    value = args.get("avatar")
+    if value is None or value == user.avatar:
+        return None
+    if value and not picture.is_data_url(value):
+        raise Fail("avatar is a picture, a data URL of a JPEG, PNG or WebP, or empty for none: a picture on another "
+                   "site would tell that site who looks at it")
+    if value:
+        picture.check(value)
+    return value
+
+
+def set_avatar(user, value):
+    """Keep ``value`` as ``user``'s picture, outside the User row, or remove it ("")."""
+    if value:
+        (UserPicture[user.id] or UserPicture(id=user.id)).data = value
+        user.avatar = picture.reference(value)
+    else:
+        forget_picture(user)
+
+
+def forget_picture(user):
+    if UserPicture[user.id]:
+        UserPicture[user.id].delete()
+    user.avatar = ""
+
+
+def held_picture(user):
+    """``user``'s avatar with the picture itself in place of its reference: what a move to another quarter carries."""
+    kept = UserPicture[user.id] if user.avatar.startswith(picture.REFERENCE) else None
+    return kept.data if kept else user.avatar
+
+
+def carried_picture(user, value):
+    """Keep the avatar a member's move from another quarter carries (``held_picture`` there). A picture is checked as
+    profile_update checks it, and one this realm refuses, stored before pictures were checked, is dropped: the move is
+    never refused for it. An avatar stored as text before pictures were kept, an address, stays as it was."""
+    if picture.is_data_url(value):
+        try:
+            picture.check(value)
+        except Fail:
+            value = ""
+        set_avatar(user, value)
+    else:
+        forget_picture(user)
+        if not value.startswith(picture.REFERENCE):
+            user.avatar = value
+
+
 def digest(code):
     return hashlib.sha256(code.strip().upper().encode()).hexdigest()
+
+
+def capitals_code(code):
+    """Whether ``code`` is one this quarter must have its capital redeem: it is not one of its own. A realm's invites
+    are made on its capital, and the join page sends a newcomer to the quarter with the most room, so on a quarter a
+    code it does not hold is the capital's (until 28 Nov 2026 it was refused there, and once a realm had grown a
+    quarter its invitations stopped working)."""
+    from api import quarters
+
+    return bool(code) and Invite[digest(code)] is None and quarters.federated()
+
+
+def redeemed_at_capital(code, principal):
+    """The capital redeems ``code`` for ``principal``, who joins this quarter: it counts the use where the code is
+    kept, so a code's uses are counted once for the whole realm. Returns the profile it gives and the census record it
+    verifies, "" for an ordinary invite. A generator."""
+    from api import quarters
+
+    reply = yield from quarters.ask(quarters.capital(), "quarter_invite_redeem", {"code": code, "user": principal})
+    if not reply.get("ok"):
+        raise Fail(reply.get("error") or "the capital did not redeem this invite code")
+    return reply.get("profile") or "member", reply.get("census") or ""
+
+
+@op("quarter.sync", secret=("code", "census"))
+def quarter_invite_redeem(c, args):
+    """On the capital, for one of its quarters (the caller): redeem the invite ``code`` for ``user``, who joins that
+    quarter. Counts the use here and returns the ``profile`` the code gives and, for a registration letter, the
+    ``census`` record it verifies (core.letters). A code that gives a seat is not redeemed for a quarter: the seat is
+    the capital's, so its holder joins the capital."""
+    from api import quarters
+
+    if quarters.federated():
+        raise Forbidden("only the capital redeems its invite codes")
+    quarters.registered(c.user)
+    inv = redeemable(args["code"], args["user"])
+    if inv.position:
+        raise Fail("this invite code gives a seat: join the realm's capital with it")
+    return {"profile": inv.profile, "census": redeem(inv, args["user"], c.user)}
 
 
 def redeemable(code, principal):
@@ -116,7 +212,14 @@ def redeemable(code, principal):
         raise Fail("this invite code is not valid")
     if principal in inv.redeemed_by:
         raise Conflict("you already used this invite")
+    letters.check(inv, principal)
     return inv
+
+
+def redeem(inv, principal, quarter):
+    """Count ``principal``'s use of ``inv`` to join ``quarter``. Returns the census record it verifies, "" for none."""
+    inv.uses, inv.redeemed_by = inv.uses + 1, inv.redeemed_by + [principal]
+    return letters.take(inv, principal, quarter)
 
 
 def seat_line(label, position):
@@ -125,10 +228,16 @@ def seat_line(label, position):
 
 def joining(user, args, grant):
     """What the invite code carries, which joining takes, and that joining is the member's consent to the realm's terms."""
-    inv = redeemable(args["code"], user) if args.get("code") else None
+    code = args.get("code") or ""
+    if capitals_code(code):
+        return [{"label": "Profile you take", "value": "the one the realm's invite code gives"},
+                {"label": "What changes", "value": "You join the realm, which is your consent to its terms"}]
+    inv = redeemable(code, user) if code else None
     lines = [{"label": "Profile you take", "value": quoted(inv.profile)}] if inv else []
     if inv and inv.position:
         lines.append(seat_line("Seat you take", find(Position, inv.position)))
+    if inv and letters.of(inv):
+        lines.append({"label": "What it verifies", "value": "that you are the person the realm's letter was sent to"})
     taken = " with the profile and seat of the code" if inv else ""
     return lines + [{"label": "What changes", "value": f"You join the realm{taken}, which is your consent to its terms"}]
 
@@ -137,28 +246,36 @@ def joining(user, args, grant):
 def realm_join(c, args):
     """Join with an invite ``code`` (needed unless registration is open, or a test build's ``user_self_registration``
     flag is on) and an optional ``nickname``,
-    ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). A member can join again with a code to gain its profile and seat. Returns ``user``, ``status`` and ``profiles``.
+    ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). A member can join again with a code to gain its
+    profile and seat. The code of a registration letter also verifies who they are (core.letters). Returns ``user``, ``status`` and ``profiles``.
     Example: ``{"code": "X7K-29Q"}`` → ``{"user": "bob", "status": "active", "profiles": ["member"]}``."""
     member, realm = Member[c.user], Realm["1"]
-    inv = redeemable(args["code"], c.user) if args.get("code") else None
+    code = args.get("code") or ""
+    at_capital = capitals_code(code)
+    inv = redeemable(code, c.user) if code and not at_capital else None
     if member and member.status != "active":
         raise Forbidden(f"your membership is {member.status}")
     if member and inv is None:
         raise Conflict("you are already a member")
     open_door = realm and (realm.open_registration or build_variant.self_registration(realm))
-    if inv is None and not open_door and not chain.is_controller(c.user):
+    if inv is None and not at_capital and not open_door and not chain.is_controller(c.user):
         raise Fail("this realm needs an invite code to join")
+    profile, record = None, ""
+    if at_capital:
+        profile, record = yield from redeemed_at_capital(code, c.user)
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
     apply_choices(user, args)
     if inv:
         give(user, find(UserProfile, inv.profile))
-        inv.uses, inv.redeemed_by = inv.uses + 1, inv.redeemed_by + [c.user]
+        record = redeem(inv, c.user, chain.self_id())
+    elif profile:
+        give(user, find(UserProfile, profile))
+    if record:
+        letters.verify(c.user, record)
     yield from codex.hook("on_user_register", {"user": c.user})
-    from api import quarters
-
-    quarters.want_quarter()
+    joined()
     return {"user": c.user, "status": Member[c.user].status, "profiles": [p.id for p in user.profiles]}
 
 
@@ -176,25 +293,47 @@ def user_list(c, args):
     return {"users": [card(u) for u in rows], "next": nxt}
 
 
+def picture_permission(args):
+    """A member reads their own picture with no permission of their own, as ``ggg_user_get`` answers about oneself;
+    anyone else's needs ``user.view``, as their card does."""
+    return "self.data_view" if args.get("user") == chain.caller() else "user.view"
+
+
+@op("user.view", read=True, perm_for=picture_permission)
+def user_picture(c, args):
+    """The picture of ``user`` (a principal) as ``value``, a data URL, "" when the realm keeps none. A card names a
+    picture by its reference in ``avatar`` (``picture:`` and 8 hex digits of its fingerprint), so that a list of users
+    carries no picture: a page reads each one here, and the reference changes with the picture."""
+    kept = UserPicture[args["user"]]
+    return {"user": args["user"], "value": kept.data if kept else ""}
+
+
 @op("self.data_view", read=True)
 def me(c, args):
     """Your card, permissions and the first page of your delegations each way (``next`` in it continues them with
-    delegation_list), plus your private data when you call it yourself (not as a delegate)."""
+    delegation_list), plus, when you call it yourself (not as a delegate), your private data and your identity
+    proofs: ``identities``, each its ``id``, ``kind``, ``issuer`` and ``status`` (not where the proof is kept)."""
     user = User[c.user]
     out = {"user": card(user) if user else {"id": c.user}, "permissions": sorted(auth.permissions(c.user)),
            "delegations": delegation.mine(c.user)}
     if user and not c.delegated:
         out["private_data"] = user.private_data
+        human = next(each(Human, "user", c.user), None)
+        out["identities"] = [view(i, "id", "kind", "issuer", "status") for i in (human.identities if human else [])]
     return out
 
 
 @op("self.update_public_profile", check=check_language, returns="user")
 def profile_update(c, args):
     """Change your public ``nickname`` and ``avatar`` and your ``language`` (a BCP 47 tag); a field you leave out
-    stays as it is. Returns ``user``."""
+    stays as it is. Returns ``user``. ``avatar`` is your picture, a data URL of a JPEG, PNG or WebP of at most 40 KiB and
+    512 pixels a side, or "" to remove it; your card then names it by reference (user_picture)."""
     user = find(User, c.user)
-    user.nickname, user.avatar = args.get("nickname", user.nickname), args.get("avatar", user.avatar)
+    avatar = new_avatar(user, args)
+    user.nickname = args.get("nickname", user.nickname)
     user.language = args.get("language", user.language)
+    if avatar is not None:
+        set_avatar(user, avatar)
     return {"user": user.id}
 
 
@@ -220,6 +359,7 @@ def user_add(c, args):
     if User[args["user"]]:
         raise Conflict(f"{args['user']} is already a user")
     enroll(args["user"], args.get("nickname", ""))
+    joined()
     return {"user": args["user"]}
 
 
@@ -233,18 +373,33 @@ def user_import(c, args):
         raise Conflict(f"already known or repeated: {', '.join(taken)}")
     for u in args["users"]:
         enroll(u["user"], u.get("nickname", ""))
+    joined()
     return {"added": len(ids)}
+
+
+def joined():
+    """Members were added here, as a join adds one: a capital checks whether it needs another quarter, a quarter whether
+    it has just filled (``quarters.joined``). An import that filled the capital would otherwise never ask for one, since
+    only a join or a quarter's report checked."""
+    from api import quarters  # it imports this module
+
+    quarters.joined()
 
 
 @op("user.edit", check=check_choices, returns="user")
 def user_edit(c, args):
-    """Edit ``user``'s ``nickname``, ``avatar``, ``home_quarter``, ``language`` (a BCP 47 tag) or ``home_zone`` (a
-    zone of the realm); only the fields given change."""
+    """Edit ``user``'s ``nickname``, ``home_quarter``, ``language`` (a BCP 47 tag) or ``home_zone`` (a zone of the
+    realm), or remove their picture with ``avatar`` ""; only the fields given change. A member sets their own picture
+    (profile_update): whoever edits users may only take one down."""
     user = find(User, args["user"])
-    for field in ("nickname", "avatar", "home_quarter"):
+    if args.get("avatar") not in (None, "", user.avatar):
+        raise Forbidden("a member sets their own picture: user_edit may only remove it, with avatar \"\"")
+    for field in ("nickname", "home_quarter"):
         if field in args:
             setattr(user, field, args[field])
     apply_choices(user, args)
+    if args.get("avatar") == "":
+        forget_picture(user)
     return {"user": user.id}
 
 
@@ -270,6 +425,10 @@ def user_remove(c, args):
     if Member[user.id]:
         Member[user.id].delete()
     assets.leave_home(user)
+    forget_picture(user)
+    from api import email  # it imports api.quarters, which imports this module
+
+    email.forget(user.id)
     user.delete()
 
 
@@ -282,11 +441,31 @@ def person(user):
 def identity_submit(c, args):
     """Submit a proof of who you are for review: ``kind`` (e.g. passport, email, registry), optional ``category`` (a
     subdivision of the kind), ``issuer``, ``expires_at`` and ``ref`` (where the proof is kept). Returns ``identity``,
-    pending until reviewed."""
+    pending until reviewed. An ``issuer`` the realm trusts for the ``kind`` (its ``identity_verifiers``) is asked by
+    the realm itself and needs no review: an empty ``ref`` makes the request, whose link comes back as ``ref``, and
+    the same ``ref`` again reads the answer (core.verifiers)."""
+    verifier = verifiers.trusted(args.get("issuer", ""), args["kind"])
+    if verifier:
+        return verifiers.submit(c, args, verifier, person)  # a generator: the realm calls the verifier
     i = Identity(id=next_id(Identity, "ID"), human=person(c.user), kind=args["kind"],
                  category=args.get("category", ""), issuer=args.get("issuer", ""), ref=args.get("ref", ""),
                  expires_at=int(args.get("expires_at") or 0))
     return {"identity": i.id}
+
+
+@op("quarter.sync")
+def quarter_identity_request(c, args):
+    """On a capital, from one of its quarters: make a request at the verifier the realm trusts for ``issuer`` and
+    ``kind``, the capital being the realm's one requester, for a member of that quarter (core.verifiers). Returns the
+    verifier's ``reply``, which the quarter reads."""
+    return verifiers.request_for(c, args)
+
+
+@op("quarter.sync")
+def quarter_identity_answer(c, args):
+    """On a capital, from one of its quarters: the verifier's ``info`` and ``result`` about ``request``, which the
+    capital made for that quarter alone (core.verifiers). The quarter checks them."""
+    return verifiers.answer_for(c, args)
 
 
 def identity_owner(args):
@@ -367,11 +546,6 @@ def attribute_list(c, args):
     return {"attributes": [view(a) for a in rows if args.get("kind") in (None, a.kind)], "next": nxt}
 
 
-def fresh_code(c):
-    h = hashlib.sha256(f"{chain.self_id()}:{chain.now()}:{Invite.max_id()}:{c.by}".encode()).hexdigest().upper()
-    return f"{h[:4]}-{h[4:8]}-{h[8:12]}"
-
-
 def inviting(user, args, grant):
     """What an invite that carries a profile or a seat lets whoever holds its code take."""
     profile = find(UserProfile, args.get("profile") or "member")
@@ -398,21 +572,67 @@ def invite_expiry(args):
 @op("invite.manage", secret=("code",), summary=inviting, title="Create an invite that carries a profile or a seat")
 def invite_create(c, args):
     """Create an invite to ``profile`` (default member) and optionally seat ``position`` of ``department``, only with
-    permissions you hold: ``code`` (default generated), ``max_uses`` (default 1), ``expires_at`` or ``expires_in``
-    seconds (default never). Returns ``invite`` with its ``id`` and ``code``; the code is shown only this once."""
+    permissions you hold: ``code`` (default a random one), ``max_uses`` (default 1), ``expires_at`` or ``expires_in``
+    seconds (default never). Returns ``invite`` with its ``id`` and ``code``; the code is shown only this once. The shell
+    and an extension's backend cannot wait for a random code: they give their own."""
+    code = (args.get("code") or (yield from randomness.code())).strip().upper()
     profile = find(UserProfile, args.get("profile") or "member")
     pos = find(Position, args["position"]) if args.get("position") else None
     department = args.get("department") or (pos.department.id if pos and pos.department else "")
     if pos and (pos.department is None or pos.department.id != department):
         raise Fail(f"{pos.id} is not a seat of {department or 'a department'}")
     within(c, (profile.allowed_to or []) + (pos.profile.allowed_to if pos and pos.profile else []))
-    code = (args.get("code") or fresh_code(c)).strip().upper()
     if Invite[digest(code)]:
         raise Conflict("this code is taken")
     Invite(id=digest(code), profile=profile.id, department=department, position=pos.id if pos else "",
            max_uses=int(args.get("max_uses", 1)), expires_at=invite_expiry(args), created_by=c.user)
     # Shown once, nested so the audit log never keeps it.
     return {"invite": {"id": digest(code), "code": code}}
+
+
+def never_by_vote(args, proposal):
+    raise Fail("an official makes a registration letter in person: no proposal carries one, where its census record "
+               "would be public")
+
+
+@op("identity.review", signing=True, secret=("record",), fixes=never_by_vote, title="Make a registration letter")
+def identity_invite_create(c, args):
+    """Make the code of a registration letter: a one-use invite to the ``member`` profile that also verifies who joins
+    with it, as the person of ``record``, your census's own id for them (core.letters). You vouch for them, so it takes
+    identity.review and invite.manage, and no agent or delegate can do it. While an earlier letter of the record still
+    works it is refused, unless ``replace`` is true, which cancels that one; once a member joined with one it always is.
+    ``expires_at`` or ``expires_in`` seconds (default 15 days). Only on the
+    realm's capital. Returns ``invite`` with its ``id``, ``code`` and ``expires_at``; the code is shown only this once,
+    and the realm keeps only a fingerprint of the record."""
+    from api import quarters
+
+    if c.origin != "user":
+        raise Forbidden("an official makes a registration letter in person: not from another operation")
+    if quarters.federated():
+        raise Forbidden("the realm's capital makes its registration letters: switch to the capital")
+    letters.normal(args["record"])
+    code = yield from randomness.code()
+    yield from letters.draw_key()
+    within(c, ["invite.manage", *(find(UserProfile, "member").allowed_to or [])])
+    expires = invite_expiry(args) or chain.now() + letters.LASTS
+    if expires <= chain.now():
+        raise Fail("the letter would lapse before it is sent")
+    record = letters.fingerprint(args["record"])
+    letters.refuse_second(record, args.get("replace") is True)
+    invite = Invite(id=digest(code), expires_at=expires, created_by=c.user)
+    letters.issue(record, invite.id)
+    return {"invite": {"id": invite.id, "code": code, "expires_at": expires}}
+
+
+@op("identity.review", read=True)
+def census_record_get(c, args):
+    """What became of the registration letter of ``record``, your census's own id of a person: ``status`` (none,
+    waiting, lapsed, cancelled or joined), its ``invite`` and, once joined, the ``user`` and the ``quarter`` they joined.
+    This is how an office finds the account behind a stolen letter. Only on the realm's capital."""
+    kept = CensusRecord[letters.fingerprint(args["record"])] if letters.has_key() else None
+    if kept is None:
+        return {"status": "none", "invite": "", "user": "", "quarter": ""}
+    return {"status": letters.status(kept), "invite": kept.invite, "user": kept.user or "", "quarter": kept.quarter}
 
 
 @op("invite.manage", returns="invite")

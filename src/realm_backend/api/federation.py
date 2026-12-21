@@ -42,15 +42,21 @@ def open_vote(action, proposer, by, origin, prepared_by=""):
     rule = quarters.published_rule()
     deadline = chain.now() + rule["window"]
     vid, h = next_id(FederalVote, "FV"), freeze(action, rule, deadline)
+    # Recorded before the first call, so that a vote opened while the quarters answer takes the next id, not this one.
+    FederalVote(id=vid, origin_quarter=origin, action=action, rule=rule, hash=h, deadline=deadline)
     body = {"vote": vid, "action": action, "rule": rule, "deadline": deadline, "hash": h, "proposer": proposer,
             "origin": origin, "prepared_by": prepared_by}
     legs = {}
-    for cid in [q.id for q in each(Quarter, "status", "active")]:
-        reply = yield from quarters.ask(cid, "federation_message", {"topic": "federal_vote.open", "body": body})
-        if not reply.get("ok"):
-            raise Fail(f"{cid} refused {vid}: {reply.get('error')}")
-        legs[cid] = reply["proposal"]
-    v = FederalVote(id=vid, origin_quarter=origin, action=action, rule=rule, hash=h, deadline=deadline)
+    try:
+        for cid in [q.id for q in each(Quarter, "status", "active")]:
+            reply = yield from quarters.ask(cid, "federation_message", {"topic": "federal_vote.open", "body": body})
+            if not reply.get("ok"):
+                raise Fail(f"{cid} refused {vid}: {reply.get('error')}")
+            legs[cid] = reply["proposal"]
+    except Exception:
+        find(FederalVote, vid).status = "cancelled"  # it never opened: its id stays taken
+        raise
+    v = find(FederalVote, vid)
     legs[chain.self_id()] = ballot(vid, action, deadline, proposer, by, prepared_by).id
     for cid, pid in legs.items():
         FederalVoteLeg(id=leg_id(vid, cid), vote=v, quarter=cid, proposal_id=pid, hash=h)
@@ -185,7 +191,9 @@ def federal_vote_finalize(c, args):
     status, tally = count(v)
     v.status, v.tally = status, tally
     if status == "passed":
-        v.tally = {**tally, "result": (yield from execute(v))}
+        result = yield from execute(v)
+        v = find(FederalVote, v.id)  # read again: the action may have called other canisters
+        v.tally = {**tally, "result": result}
     for cid in [leg.quarter for leg in v.legs if leg.quarter != here]:
         yield from quarters.ask(cid, "federation_message",
                                 {"topic": "federal_vote.result", "body": {"vote": v.id, "status": status, "hash": v.hash}})
@@ -249,10 +257,16 @@ TOPICS = {"user.arrive": quarters.on_arrive, "quarter.secede": quarters.on_seced
 OWN = propagation.OWN + (quarters.LOCAL_SETTINGS, quarters.SETTINGS_TOPIC)
 
 
-@op("quarter.sync")
+def recorded(topic, body):
+    """``body`` as the record of its message keeps it: a member's move keeps their picture by its reference only."""
+    return quarters.arrival_record(body) if topic == "user.arrive" else body
+
+
+@op("quarter.sync", secret=("census",))
 def federation_message(c, args):
     """From a registered quarter: handle ``topic`` with ``body``, and record the checksum of the codex the sender ran,
-    the ``codex`` it carries, and its flag. From a local holder of quarter.sync: send it out, to quarter ``to`` or by
+    the ``codex`` it carries, and its flag. A ``user.arrive`` also carries the arriving member's ``census`` record
+    (core.letters), which neither the audit log nor the record of the message keeps. From a local holder of quarter.sync: send it out, to quarter ``to`` or by
     default to every active quarter."""
     topic, body = args["topic"], args.get("body", {})
     if Quarter[c.by] is None:
@@ -263,13 +277,14 @@ def federation_message(c, args):
         replies = {}
         for cid in targets:
             replies[cid] = yield from quarters.ask(cid, "federation_message", {"topic": topic, "body": body})
-        m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=chain.self_id(), body=body,
-                              response=replies, codex=quarters.codex()["id"], compliance=quarters.own_compliance())
+        m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=chain.self_id(),
+                              body=recorded(topic, body), response=replies, codex=quarters.codex()["id"],
+                              compliance=quarters.own_compliance())
         return {"message": m.id, "replies": replies}
     flag, handler = Quarter[c.by].compliance, TOPICS.get(topic)  # read first: a quarter that secedes is forgotten
-    out = handler(c, body) if handler else {}
+    out = handler(c, {**body, "census": args.get("census")} if topic == "user.arrive" else body) if handler else {}
     if isinstance(out, GENERATOR):
         out = yield from out
-    m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=c.by, body=body, response=out,
-                          codex=args.get("codex", ""), compliance=flag)
+    m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=c.by, body=recorded(topic, body),
+                          response=out, codex=args.get("codex", ""), compliance=flag)
     return {"message": m.id, **out}

@@ -350,6 +350,9 @@ score, a tender's award, a contract's termination or the treasury report: an ope
 personally accountable for it. All 26 are in the group `sign` ("Sign acts of my office"), tier `confirm`, and a grant of
 the group has no department or organisation to name: it covers the acts of every office the grantor holds.
 
+One more is the official's alone, in no group: `identity_invite_create`, the code of a registration letter
+(`core/letters.py`). A pending action keeps the call's arguments, and here they name a person of the census in clear.
+
 - **A delegated signing call stays forbidden.** The guardrails of `core/auth.py` are untouched: a signing call made as a
   delegate is refused (`delegated && signing`), whatever the grant and whatever its tier, and an agent never signs
   (`signing && signer_agent`). So `codex_status` still reports `agents` and `delegable` empty. What the assistant does is

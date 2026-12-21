@@ -6,9 +6,8 @@ Provides async functions for interacting with realms from workstation-side Pytho
 Usage:
     from realms import realm
     
-    folder = await realm.create(deploy=True)
     await realm.call("realm_join", {"code": "X7K-29Q"}, realm="Dominion", network="staging")
-    invoices = await realm.db.get("Invoice", folder=folder)
+    invoices = await realm.db.get("Invoice", folder="...")
 """
 
 from __future__ import annotations
@@ -39,43 +38,6 @@ async def _run_command(cmd: list[str], cwd: Optional[str] = None) -> dict:
         return json.loads(output)
     except json.JSONDecodeError:
         return {"raw": output}
-
-
-async def create(
-    deploy: bool = False,
-    network: str = "local",
-    realm_name: str = "Generated Realm",
-    manifest: Optional[str] = None,
-    output_dir: Optional[str] = None,
-) -> str:
-    """
-    Create a new realm.
-    
-    Args:
-        deploy: If True, deploy the realm after creation
-        network: Target network (local, ic, staging)
-        realm_name: Name of the realm
-        manifest: Path to manifest.json
-        output_dir: Output directory for the realm
-        
-    Returns:
-        Path to the created realm folder
-    """
-    cmd = ["realms", "realm", "create", "--realm-name", realm_name, "--network", network]
-    
-    if deploy:
-        cmd.append("--deploy")
-    if manifest:
-        cmd.extend(["--manifest", manifest])
-    if output_dir:
-        cmd.extend(["--output-dir", output_dir])
-    
-    result = await _run_command(cmd)
-    
-    # Extract folder path from output
-    if "folder" in result:
-        return result["folder"]
-    return result.get("raw", "")
 
 
 async def call(

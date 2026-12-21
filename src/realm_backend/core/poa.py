@@ -24,6 +24,9 @@ INBOX_GROUPS = {"Department": "office", "Organization": "orgs"}
 # (tier, group, group once the realm has launched, condition under which it asks each time), as in OPERATIONS, for
 # the operations Realms GOS adds to GGG's: the tasks, the shell, extensions and the host's and the operator's own.
 OWN = {
+    "realm_numbers": ("none", None, None, None),
+    "user_picture": ("direct", "office", None, None),  # a member's picture, which their card names: as user_get is
+    "host_registry": ("none", None, None, None),
     "budget_view": ("direct", "see", None, None),
     "contract_list": ("direct", "see", None, None),
     "tax_policy_view": ("direct", "see", None, None),
@@ -37,6 +40,9 @@ OWN = {
     "shell": ("direct", "admin", None, None),
     "realm_export": ("direct", "admin", None, None),
     "quarter_add": ("direct", "admin", None, None),
+    "quarter_extension_call": ("confirm", "admin", None, None),  # runs an extension in a quarter as the capital
+    "invoice_collect": ("direct", "money", None, None),  # moves an invoice's payment into the realm's account, like sweep_resolve
+    "invoice_fee_rebook": ("direct", "money", None, None),  # books a fee difference on a fund, and moves the payment
     "orchestration_decide": ("confirm", "admin", None, None),
     # Resuming an install the realm voted for changes nothing the vote did not approve: as codex_install is.
     "codex_install_resume": ("direct", "setup", "admin", None),
@@ -61,8 +67,16 @@ OWN = {
     "journal_sign": ("none", None, None, None),
     "signature_proof": ("none", None, None, None),
     "realm_image": ("none", None, None, None),
+    # A quarter's canister asks its capital to call an identity verifier for it (core.verifiers): no member's act.
+    "quarter_identity_request": ("none", None, None, None),
+    "quarter_identity_answer": ("none", None, None, None),
     "ops_list": ("none", None, None, None),
     "scale_status": ("none", None, None, None),
+    "quarter_invite_redeem": ("none", None, None, None),
+    # An official vouches for a person of the census, and looks one up. Theirs alone: a pending action that a delegate
+    # prepared would keep the person's census id in clear.
+    "identity_invite_create": ("none", None, None, None),
+    "census_record_get": ("none", None, None, None),
     "status": ("none", None, None, None),
     "token_catalog": ("none", None, None, None),
     "codex_releases_found": ("none", None, None, None),
@@ -71,6 +85,20 @@ OWN = {
     "proposal_run_scheduled": ("none", None, None, None),
     "codex_switch_staged": ("none", None, None, None),
     "db_convert_indexes": ("none", None, None, None),
+    # Member email (api.email). A member's address is theirs alone to give, prove, turn off or delete: no grant reaches
+    # it. The admins' mail and the senders' list are no delegate's either, and the Email senders' own operations are
+    # never anyone's but theirs (core.email_senders).
+    "email_status": ("member", None, None, None),
+    "email_set": ("member", None, None, None),
+    "email_verify": ("member", None, None, None),
+    "email_enable": ("member", None, None, None),
+    "email_delete": ("member", None, None, None),
+    "email_configure": ("none", None, None, None),
+    "email_test": ("none", None, None, None),
+    "email_invite_send": ("none", None, None, None),
+    "email_queue": ("none", None, None, None),
+    "email_done": ("none", None, None, None),
+    "email_sender_key": ("none", None, None, None),
 }
 
 # The operations that were delegable once phase 0 had closed its holes (GGG lists them, the model's "Power of

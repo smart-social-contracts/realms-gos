@@ -45,7 +45,7 @@ def test_a_key_prepared_for_the_assistant_alone_is_stored_only_when_the_member_a
     ok(realm, "delegation_grant", alice, delegate=mallory, groups=["see"], expires_in=30 * DAY)
     peek = {"method": "ggg_action_get", "arg": encode([{"type": TEXT, "value": action["id"]}]), "on_behalf_of": alice}
     read = realm.ggg("ggg_read_for", READ_FOR, peek, BLOB, mallory, query=True)
-    assert decode(bytes(read["Ok"]))[0]["value"] is None  # a null opt, which an untyped decode reads as None
+    assert decode(bytes(read["Ok"]))[0]["value"] == []  # none, an opt with its own type (ggg_api.to_binary), as below
 
     tap = {"action": action["id"], "hash": action["hash"], "on_behalf_of": []}
     assert "Err" in realm.ggg("ggg_action_approve", APPROVE, tap, ACTION, claude)  # the delegate's own tap is refused

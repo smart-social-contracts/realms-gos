@@ -30,6 +30,11 @@ class FakePrincipal(str):
     def to_str(self):
         return str(self)
 
+    @property
+    def bytes(self):
+        """A name's bytes stand for the principal's in binary Candid (ggg_api.to_binary); fake_chain reads them back."""
+        return str(self).encode()
+
 
 def check(v, t, path):
     """Raise if ``v`` is not a value of GGG type ``t`` (a ggg_did.SCHEMA type expression)."""

@@ -130,11 +130,11 @@ demand, and uploads both folders.
 `feat/**` branch and every push to `main` and `feat/layered-codex`, needs no secrets and no replica, and is the one place these suites run: `tests/ggg`
 (with `cedarpy`, once through each operation's `ggg_` method, with coverage floors), `tests/backend`, the layered
 codex library (`cli/tests/test_legislation*.py`, with the pinned Cedar tools), the extension sandbox ratchet and the
-generated GGG methods and zone data. The realm backend and the marketplace both pin `ic-python-db` 0.14.0, so
-`tests/backend/marketplace` runs in the same environment. [`ci-pr.yml`](../../.github/workflows/ci-pr.yml) runs on every
+generated GGG methods and zone data. `tests/backend/marketplace` runs in the realm's environment, not on the
+marketplace's own pins (`src/marketplace_backend/requirements.txt`). [`ci-pr.yml`](../../.github/workflows/ci-pr.yml) runs on every
 pull request to `main` or a `feat/**` branch (and by hand) and keeps what the full bring-up of a mundus on a local
 replica needs: lint, the packed wasms on PocketIC, e2e, the frontend tests and the CLI tests (the layered codex
-library's are in `tests.yml`). `ci-main.yml` runs by hand only. `scripts/loc_budget.py` is not in CI yet. Run the unit
+library's are in `tests.yml`). `realms-e2e.yml` can also be run by hand. `scripts/loc_budget.py` is not in CI yet. Run the unit
 gate before a pull request:
 
 ```bash
@@ -142,5 +142,5 @@ pip install -r requirements.txt -e cli/ cedarpy==4.12.2 pytest
 pytest tests/ggg -q && pytest tests/backend -q
 ```
 
-`tests/backend` held the suite of the previous backend until realms-gos#513 removed it; that code is in
-`legacy/realm_backend`, and the tests that checked it are in the history before that change.
+`tests/backend` held the suite of the previous backend until realms-gos#513 removed it; that code is
+`src/realm_backend` at the tag `v0.8.0-rc3`, and the tests that checked it are in the history before that change.

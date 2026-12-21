@@ -2,13 +2,12 @@
 /**
  * Copy the repo's generated candid declarations into $lib so vite bundles them.
  *
- * publish_build.py and deploy_canisters.sh already do this before their own
- * vite build, so a plain `npm run build` used to bundle whatever stale copy was
+ * publish_build.py already does this before its own vite build, so a plain
+ * `npm run build` used to bundle whatever stale copy was
  * committed under $lib -- producing an actor missing the backend's newer
  * methods, which only fails at runtime as "x is not a function".
  *
- * No-op when src/declarations is absent: deploy_canisters.sh deletes it after
- * copying so vite cannot resolve two competing copies.
+ * No-op when src/declarations is absent.
  */
 import { cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

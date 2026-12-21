@@ -20,6 +20,9 @@ from realms.cli.infomaniak import (
 
 CANISTER = "kv5e2-yiaaa-aaaak-qze3a-cai"
 ZONE = "realmsgos.org"
+# Written by this tool until 25 Nov 2026 and until 16 Dec 2026 respectively;
+# neither accepts connections any more.
+RETIRED_APEX_ADDRESSES = ("195.5.171.242", "212.71.124.188")
 
 
 class _Response:
@@ -86,6 +89,24 @@ def _zone_with(host="test.realmsgos.org", canister=CANISTER, ttl=60):
             "ttl": ttl,
         },
     ]
+
+
+def _apex_a_records(*addresses):
+    return [
+        {"type": "A", "source": ".", "target": address, "ttl": 60}
+        for address in addresses
+    ]
+
+
+def _apex_zone(*addresses):
+    """The apex's records as the zone would hold them after an apply, with these A records."""
+    return _apex_a_records(*addresses) + _zone_with(host=ZONE)[1:]
+
+
+def _apex_addresses(session):
+    return sorted(
+        r["target"] for r in session.records if r["type"] == "A" and r["source"] == "."
+    )
 
 
 def _apply(session, host="test.realmsgos.org", canister=CANISTER, **kwargs):
@@ -226,43 +247,67 @@ class TestApex:
         outcomes = _apply(session, host=ZONE)
 
         assert [(o.record.record_type, o.record.value) for o in outcomes[:2]] == [
-            ("A", APEX_ADDRESSES[0]),
-            ("A", APEX_ADDRESSES[1]),
+            ("A", "185.63.149.247"),
+            ("A", "85.232.245.174"),
         ]
         bodies = [body for _, _, body in session.writes()]
-        assert bodies[0] == {
-            "type": "A",
-            "source": ".",
-            "target": "195.5.171.242",
-            "ttl": 60,
-        }
-        assert bodies[1] == {
-            "type": "A",
-            "source": ".",
-            "target": "212.71.124.188",
-            "ttl": 60,
-        }
+        assert bodies[:2] == [
+            {"type": "A", "source": ".", "target": "185.63.149.247", "ttl": 60},
+            {"type": "A", "source": ".", "target": "85.232.245.174", "ttl": 60},
+        ]
         assert bodies[2]["source"] == "_canister-id"
         assert not any(b["type"] == "CNAME" and b["source"] == "." for b in bodies)
 
-    def test_an_apex_with_one_address_only_gets_the_other(self):
-        existing = [
-            {"type": "A", "source": ".", "target": APEX_ADDRESSES[0], "ttl": 60}
-        ]
-        session = _FakeSession(existing)
+    def test_an_apex_with_both_addresses_is_not_written(self):
+        session = _FakeSession(_apex_zone(*APEX_ADDRESSES))
 
         outcomes = _apply(session, host=ZONE)
 
-        assert [o.action for o in outcomes[:2]] == ["unchanged", "created"]
+        assert [o.action for o in outcomes] == ["unchanged"] * 4
+        assert session.writes() == []
+
+    @pytest.mark.parametrize("retired", RETIRED_APEX_ADDRESSES)
+    def test_a_retired_address_alone_is_replaced_in_place_not_deleted(self, retired):
+        session = _FakeSession(_apex_a_records(retired))
+
+        outcomes = _apply(session, host=ZONE)
+
+        assert [o.action for o in outcomes[:2]] == ["updated", "created"]
+        assert outcomes[0].detail == f"{retired} -> {APEX_ADDRESSES[0]}"
+        assert _apex_addresses(session) == sorted(APEX_ADDRESSES)
+        assert "DELETE" not in {m for m, _, _ in session.calls}
+
+    @pytest.mark.parametrize("retired", RETIRED_APEX_ADDRESSES)
+    def test_a_retired_address_beside_one_new_one_takes_the_missing_one(self, retired):
+        session = _FakeSession(_apex_a_records(APEX_ADDRESSES[0], retired))
+
+        outcomes = _apply(session, host=ZONE)
+
+        assert [o.action for o in outcomes[:2]] == ["unchanged", "updated"]
+        assert outcomes[1].detail == f"{retired} -> {APEX_ADDRESSES[1]}"
+        assert _apex_addresses(session) == sorted(APEX_ADDRESSES)
+        assert "DELETE" not in {m for m, _, _ in session.calls}
+
+    @pytest.mark.parametrize("retired", RETIRED_APEX_ADDRESSES)
+    def test_a_retired_address_beside_both_new_ones_is_reported_not_deleted(
+        self, retired
+    ):
+        session = _FakeSession(_apex_zone(*APEX_ADDRESSES, retired))
+
+        outcomes = _apply(session, host=ZONE)
+
+        assert [o.action for o in outcomes[:2]] == ["unchanged"] * 2
+        assert retired in outcomes[0].warning
+        assert session.writes() == []
 
     def test_a_foreign_apex_address_is_taken_over_not_deleted(self):
-        existing = [{"type": "A", "source": ".", "target": "1.2.3.4", "ttl": 60}]
-        session = _FakeSession(existing)
+        session = _FakeSession(_apex_a_records("1.2.3.4"))
 
         outcomes = _apply(session, host=ZONE)
 
         assert [o.action for o in outcomes[:2]] == ["updated", "created"]
         assert outcomes[0].detail == f"1.2.3.4 -> {APEX_ADDRESSES[0]}"
+        assert _apex_addresses(session) == sorted(APEX_ADDRESSES)
 
 
 class TestNeverDeletes:

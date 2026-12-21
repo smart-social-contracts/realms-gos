@@ -4,9 +4,10 @@ Mock ``ggg`` module.
 When injected into ``sys.modules["ggg"]``, any codex doing
 ``from ggg import User, Proposal, Fund`` will get these in-memory classes.
 
-Entity classes are generated from the canonical type stubs in
-``realms/typings/ggg/__init__.pyi``.  Enum/constant classes mirror the
-real values so that ``FundType.GENERAL == "general"`` etc.
+Entity classes were generated from the type stubs of the previous realm
+backend (``typings/ggg/__init__.pyi``, removed after tag v0.8.0-rc3).
+Enum/constant classes mirror the real values so that
+``FundType.GENERAL == "general"`` etc.
 """
 
 from .entity import MockEntity

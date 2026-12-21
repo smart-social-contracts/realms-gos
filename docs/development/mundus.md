@@ -33,10 +33,11 @@ included: that is the point. It needs `icp`, `dfx`, `ic-wasm`, `node`, `python3`
    signed by its founder, geister's key for its seed), then launched by the founder as the setup wizard does:
    extensions, branding, tokens, a short voting window, the sign-in the file asks for, two invite codes.
 6. **Quarters.** A realm with `quarters` asks Casals for them (`quarter_add`) and waits until it has registered
-   them. Quarters come before layers: a capital gives its quarters a codex when it installs one, and a quarter
-   added after it never gets one ([realms-gos#745](https://github.com/smart-social-contracts/realms-gos/issues/745)).
-   For the same reason the mundus turns the capital's auto-scale off: the swarm's members join the capital, and a
-   full capital would grow quarters of its own. Then it gives each quarter what no step of its adoption does, and
+   them. Quarters come before layers, so that they follow each install; the codex does not need that order any more,
+   since a quarter added after its capital's install is sent the codex whole at its first report
+   ([realms-gos#745](https://github.com/smart-social-contracts/realms-gos/issues/745)). The mundus turns the
+   capital's auto-scale off: the swarm's members join the capital, and a full capital would grow quarters of its own,
+   which nobody would furnish. Then it gives each quarter what no step of its adoption does, and
    only a controller can: the capital's invite codes (a person joins the quarter of their choice from the capital's
    join page, with an invite that is the quarter's own), the platform's file registry, the capital's trust policy and
    the capital's extensions (a member sees the screens of the extensions their quarter has). The mundus does it as
@@ -56,7 +57,7 @@ commands act on; `--mundus NAME` picks another. Two mundi can run side by side, 
 
 ## The mundus file
 
-`examples/mundi/valencia.json` and `examples/mundi/proof.json` are the two in this repository.
+`examples/mundi/valencia.json`, `proof.json`, `autoscale.json` (a capital that grows its own quarters) and `demo.json` are in this repository. `demo.json` is València as the Episode 3 walkthrough films it: the mundus makes its realms and layers, and [`examples/demo/valencia/setup.py`](../../examples/demo/valencia/README.md) gives it its cast, its scene data and 300,000 members in quarters, the same way on the IC.
 
 | Field | |
 |---|---|
@@ -81,6 +82,7 @@ Each realm:
 | `follows` | the realms it takes legislation from (each must have a `layer`) |
 | `release` | which release of its `releases.json` it adopts and publishes (default: the newest) |
 | `quarters` | how many quarters it has, besides the capital |
+| `currency` | the symbol it keeps its accounts in, on a test ledger of its own (default: the one its codex bills in, else GST) |
 | `population` | geister's people, by persona: `compliant`, `watchful`, `exploiter`, `apathetic` |
 
 ## Layers: the network held still

@@ -23,11 +23,12 @@ class Network:
         self.people = people
         self.web = Web(self.pic)
 
-    def realm(self, name, members=("alice", "bob"), launch=True):
+    def realm(self, name, members=("alice", "bob"), launch=True, ic_network="local"):
         """A launched, open realm called ``name`` whose members are the founder and ``members``, ready to vote: a
         proposal closes as soon as its outcome is certain. With ``launch`` False it stays in setup, the founder its
-        only member."""
-        return Realm(self, name, members if launch else (), launch)
+        only member. ``ic_network`` is the network it is installed for, which names its vetKD key: "ic" for the one a
+        PocketIC instance with a fiduciary subnet holds in every dfx release (tests/deployed/test_vetkd_key.py)."""
+        return Realm(self, name, members if launch else (), launch, ic_network)
 
     def register_quarters(self, capital, *quarters):
         """Make each of ``quarters`` a quarter of ``capital``, the way a federation is built (api.quarters.adopt), then
@@ -67,12 +68,12 @@ class Network:
 
 
 class Realm(Canister):
-    def __init__(self, network, name, members, launch=True):
+    def __init__(self, network, name, members, launch=True, ic_network="local"):
         super().__init__(None, installer=network.people["installer"], pic=network.pic, wasm=network.wasm)
         self.network, self.name = network, name
         self.cid = self.id.to_str()
         self.members = ("founder",) + tuple(members)
-        self.ok("setup_step", "installer", step="install", network="local", founder=network.people["founder"])
+        self.ok("setup_step", "installer", step="install", network=ic_network, founder=network.people["founder"])
         self.ok("setup_step", "founder", step="realm", name=name, open_registration=True)
         self.ok("setup_step", "founder", step="trust_policy", require_marketplace_approval=False)
         if not launch:

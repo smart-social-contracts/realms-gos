@@ -5,6 +5,7 @@ import pathlib
 import pytest
 
 import ggg_api
+import ggg_methods as g
 from api import codex
 from core import layered_codex as store
 import fake_chain
@@ -117,7 +118,19 @@ def test_permissions():
     ok("codex_install", "ctl", manifest=manifest(), source=SOURCE)
     assert "codex.uninstall" in denied("codex_uninstall", "bob")
     assert "codex.revert" in denied("codex_revert", "bob")
-    assert "sign in" in denied("codex_status", fake_chain.ANONYMOUS)
+
+
+def test_anyone_reads_the_codex_but_only_members_read_its_failures():
+    """The codex carries the realm's laws, which are public; what the IT admin team reads about it is the members'."""
+    build()
+    ok("codex_install", "ctl", manifest=manifest(), source=SOURCE)
+    Realm["1"].codex_install_state = {"codex": ok("codex_status", "alice")["codex"]["id"], "error": "a hook failed"}
+    member, anyone = ok("codex_status", "alice"), ok("codex_status", fake_chain.ANONYMOUS)
+    assert anyone["codex"] == member["codex"] and anyone["history"] == member["history"]
+    assert member["problem"]["error"] == "a hook failed"
+    assert {key: anyone[key] for key in codex.OPERATIONS} == codex.OPERATIONS
+    fake_chain.state["caller"] = fake_chain.ANONYMOUS
+    assert g.ggg_codex_status({"cursor": None, "limit": None, "on_behalf_of": None})["Ok"]["checksum"] == member["codex"]["id"]
 
 
 def test_upgrade_and_revert_to_previous():
@@ -245,6 +258,24 @@ def test_story_agora_upgrade_by_realm_wide_vote_then_revert():
     assert (s["version"], s["previous"]) == ("1.5.0", "agora@1.4.2")
     vote_through(ok("codex_revert", "ctl")["proposal"])
     assert ok("codex_status", "alice")["codex"]["version"] == "1.4.2"
+
+
+def test_a_community_adopting_agora_staffs_its_economy_department():
+    """Agora seeds Economy with a 2 of 3 policy and nobody in it, so it cannot pass a vote of its own: its first seats
+    are filled by the department above it (the root, which decides directly here), then Economy decides the rest."""
+    build()
+    ok("codex_install", "ctl", **package("agora"))
+    economy = Department["Economy"]
+    assert economy.policy["m"] == 2 and not [a for p in economy.positions for a in p.appointments]
+    assert "appointment" in ok("appoint", "ctl", position="economy.treasurer", user="alice")
+    assert "appointment" in ok("appoint", "ctl", position="economy.tax_officer", user="bob")
+    out = ok("appoint", "ctl", position="economy.tax_officer", user="dana")
+    assert Proposal[out["proposal"]].department.id == "Economy"
+    for voter in ("alice", "bob"):
+        ok("proposal_vote", voter, proposal=out["proposal"], choice="yes")
+    assert Proposal[out["proposal"]].status == "executed"
+    assert sorted(a.user for p in economy.positions for a in p.appointments if a.status == "active") == [
+        "alice", "bob", "dana"]
 
 
 @pytest.mark.parametrize("name", ["agora", "dominion", "syntropia"])

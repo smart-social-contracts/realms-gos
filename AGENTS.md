@@ -47,8 +47,8 @@ realms/
 ├── src/realm_frontend/               # Main SvelteKit frontend
 ├── src/realm_backend/                # Python canister backend
 ├── .github/workflows/
-│   ├── ci-pr.yml / ci-main.yml       # Lint, unit, `casals up` e2e on a local replica (realms-e2e.yml)
-│   └── release.yml                   # Version bump, GitHub release, PyPI; optional publish to the production file_registry
+│   ├── ci-pr.yml                     # Lint, unit, `casals up` e2e on a local replica (realms-e2e.yml)
+│   └── release.yml                   # On a v* tag: draft GitHub release (PyPI once it is signed); optional publish to the production file_registry
 ├── (casals is NOT a submodule — clone smart-social-contracts/casals separately for its CLI; platform provisioner of gos-as-a-service)
 ├── casals.json, casals.local.json    # The product orchestra (marketplace, file registry, token, NFT, demo realm) for production, for local — `casals up`
 ├── canister_ids.json                 # Operator inventory of live ids, written by `casals export` (never a source of truth in code)
@@ -91,9 +91,6 @@ below is what the phases do, for a single step.
 | Existing portal-created realms | `realms mundus deploy <descriptor>` — the descriptor's `infra` block names the environment's registry / installer / file registry ids (`realms mundus deploy --help`) |
 | A new realm on a live GOS | `realms new spec.json --gaas-config <gaas new --output-file>` |
 | Registry / wizard UI (`gos.earth`) | [gos-as-a-service](https://github.com/smart-social-contracts/gos-as-a-service): its own `casals.json` + `casals up` |
-
-`realms deploy --folder <realm>` is the dfx path for a generated realm on a local
-replica only.
 
 ### Release candidates
 
@@ -146,10 +143,13 @@ check would pass vacuously. The scan runs in every path that builds a realm wasm
 | | Production | Test |
 |---|---|---|
 | `test_flags_allowed(network, can_test_mode)` | always `False` | `can_test_mode`, or a network in `NON_PRODUCTION_NETWORKS` (`local`, `test`, `demo`); an unset or unknown network is production |
+| `population(realm, counted)`: the members a realm shows (`realm_numbers`, its registry listing) | always `counted` | the realm's `demo_population` when more, where `test_flags_allowed`; it then says `members_simulated` |
 | Test-only symbols in WASM | absent | present |
 
-`realm_configure` (and the `realm` setup step) refuse `test_mode` and any enabled
-`test_flags` unless `test_flags_allowed`. `can_test_mode` is set only by the install
+`realm_configure` (and the `realm` setup step) refuse `test_mode`, any enabled
+`test_flags` and a `demo_population` unless `test_flags_allowed`. `demo_population` is the head count a demo realm
+shows for a city whose people are no rows; unlike the flags it needs no `test_mode`, so it brings none of
+test mode's banners. `can_test_mode` is set only by the install
 step, once, by the realm's host; no endpoint sets it afterwards.
 
 ### Which artifact runs where
@@ -207,16 +207,8 @@ in the realm registry is done by the installer when it finishes a job.
 
 ## Local Development
 
-```bash
-# Frontend-only (fast)
-scripts/deploy_local_dev.sh -s .realms/realm_* -f
-
-# Clean frontend rebuild (CSS/style changes)
-scripts/deploy_local_dev.sh -s .realms/realm_* -f -c
-
-# Backend
-scripts/deploy_local_dev.sh -s .realms/realm_* -b
-```
+`realms local start` runs a realm, a file registry and the web UI on this machine (`realms local status`
+gives the URLs); `realms mundus up` runs several linked realms ([docs/development/mundus.md](docs/development/mundus.md)).
 
 Runtime extension bundles load dynamically — no full frontend redeploy needed, only file_registry upload + install.
 
@@ -890,8 +882,8 @@ until updated manually or re-provisioned.
   use [direct runtime install](#direct-runtime-install-no-file-registry-no-casals-installer)
   — never a homemade mundus YAML. **Registry/installer:** fetch prebuilt artifacts from
   gos-as-a-service (`scripts/fetch_gos_artifacts.py`) — **building registry from
-  source in this repo is no longer possible**. **Other infra:** `scripts/infra_dev_deploy.sh`
-  or `publish_build.py` for file_registry, marketplace, dashboard. **Extensions:**
+  source in this repo is no longer possible**. **Other infra:** `publish_build.py`
+  for file_registry, marketplace, dashboard. **Extensions:**
   `realms files publish` to publish bundles into the file registry.
 - **Visually verify every UI change before reporting back.** After deploying a frontend or extension change, open the page in the browser and confirm the result matches the requirements. Do not report completion until you have checked the deployed page yourself. If the visual check reveals issues, fix and redeploy in a loop until the result is correct.
 - **Do not commit, create a branch, or open a PR unless the user explicitly
@@ -1017,7 +1009,6 @@ await target.locator("text=Advanced").first.click()
 
 ## Further Reading
 
-- [`.AGENTS/realms-deployment-paths.svg`](.AGENTS/realms-deployment-paths.svg) — Deployment decision tree (Casals, mundus, extensions, release)
 - `AGENTS.md` — Agent/operator guide (deploy paths, fast iteration)
 - [Cursor Cloud specific instructions](#cursor-cloud-specific-instructions) — named env (Environment2) vs Task `environment: cloud`, plaintext PEM, `icp` replica flags, Playwright Chrome path
 - [`docs/README.md`](docs/README.md) — The documentation: architecture, GGG, extensions, codices, testing

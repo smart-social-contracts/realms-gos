@@ -106,11 +106,15 @@ def add_penalties(verdict, terms):
 
 
 def verdict_view(v):
+    """A verdict as a reader follows its case: its penalties, the case's status, and the appeals against it with how
+    each ended (``new_verdict`` when one was granted)."""
     return {**view(v, "id", "decision", "reasoning_ref", "status", "contract", "issued_at"), "case": v.case.id,
-            "court": v.case.court.id if v.case.court else "", "title": v.case.title,
+            "court": v.case.court.id if v.case.court else "", "title": v.case.title, "case_status": v.case.status,
             "issued_by": v.issued_by.id if v.issued_by else "",
             "penalties": [view(p, "id", "kind", "target", "amount", "symbol", "status", "invoice")
-                          for p in v.penalties]}
+                          for p in v.penalties],
+            "appeals": [{**view(a, "id", "status", "decision", "new_verdict"), "court": a.court.id if a.court else ""}
+                        for a in v.case.appeals if a.verdict == v.id]}
 
 
 def in_words(terms):

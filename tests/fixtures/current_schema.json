@@ -598,6 +598,32 @@
   },
   "version": 1
  },
+ "CensusRecord": {
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "invite": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "quarter": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "user": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "ChapterSource": {
   "fields": {
    "sha256": {
@@ -1337,6 +1363,83 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
+ "EmailOut": {
+  "fields": {
+   "at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "ciphertext": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "epoch": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "invite": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "kind": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "member": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
+ "EmailState": {
+  "fields": {
+   "day": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "id": {
+    "default": "1",
+    "kind": "property",
+    "type": "String"
+   },
+   "joins": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "keys": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "notices_after": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "tests": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    }
   },
   "relationships": {},
@@ -2163,6 +2266,11 @@
    },
    "status": {
     "default": "pending",
+    "kind": "property",
+    "type": "String"
+   },
+   "subject": {
+    "default": "",
     "kind": "property",
     "type": "String"
    },
@@ -3037,6 +3145,77 @@
   "relationships": {},
   "version": 1
  },
+ "MemberEmail": {
+  "fields": {
+   "asked": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "asked_day": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "bounced": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
+   },
+   "code_expires": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "code_hash": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "code_item": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "enabled": {
+    "default": true,
+    "kind": "property",
+    "type": "Boolean"
+   },
+   "epoch": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "for_senders": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "own_copy": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "tries_left": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "verified_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "NFTToken": {
   "fields": {
    "canister": {
@@ -3123,6 +3302,11 @@
     "kind": "property",
     "type": "String"
    },
+   "sent_as": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "title": {
     "default": "",
     "kind": "property",
@@ -3149,7 +3333,7 @@
   },
   "has_migrate": true,
   "relationships": {},
-  "version": 2
+  "version": 3
  },
  "Organization": {
   "fields": {
@@ -3888,6 +4072,32 @@
     "kind": "property",
     "type": "Json"
    },
+   "demo_population": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "email_epoch": {
+    "default": 1,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "email_senders": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
+   "email_topics": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[\"*\"]",
+    "kind": "property",
+    "type": "Json"
+   },
    "federation_codex": {
     "default": "",
     "kind": "property",
@@ -3912,6 +4122,14 @@
     "default": "1",
     "kind": "property",
     "type": "String"
+   },
+   "identity_verifiers": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
    },
    "installed_version": {
     "default": "",
@@ -4094,6 +4312,11 @@
     "kind": "property",
     "type": "Json"
    },
+   "unlisted": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
+   },
    "welcome_message": {
     "default": "",
     "kind": "property",
@@ -4118,6 +4341,22 @@
    }
   },
   "version": 2
+ },
+ "RealmSecret": {
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "value": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
  },
  "Registry": {
   "fields": {
@@ -5143,10 +5382,25 @@
     "kind": "property",
     "type": "Integer"
    },
+   "fee_differences": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "fee_differences_epoch": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "id": {
     "default": "1",
     "kind": "property",
     "type": "String"
+   },
+   "uncollected": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    }
   },
   "relationships": {
@@ -5218,6 +5472,22 @@
     "type": "ManyToMany"
    }
   },
+  "version": 1
+ },
+ "UserPicture": {
+  "fields": {
+   "data": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
   "version": 1
  },
  "UserProfile": {
@@ -5326,6 +5596,32 @@
     "type": "OneToMany"
    }
   },
+  "version": 1
+ },
+ "VerifierRequest": {
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "issuer": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "made_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "quarter": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
   "version": 1
  },
  "Vote": {

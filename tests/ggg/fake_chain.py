@@ -3,12 +3,18 @@
 Calls to other canisters are answered by a scripted peer (``peer``), or, for a canister that is not one, by
 ``state["replies"]``, a fixed reply per ``(canister, method)``. HTTPS outcalls are answered from ``state["web"]``
 (``serve``); a URL nobody serves is a 404.
+
+Each of these ends the realm's message, as it does in a canister (``end_message``).
 """
 
+import hashlib
 import json
 from collections import namedtuple
 
+from ic_python_db import Database
+
 from core import surrogates
+from core.candid import quote
 
 ANONYMOUS = "2vxsx-fae"
 SELF = "realm"
@@ -60,7 +66,89 @@ def candid_encode(text):
 
 
 def candid_decode(data):
-    return data[4:].decode()
+    """Candid text for ``data``: the text ``candid_encode`` stands in with, or, for a real binary message (what the
+    realm encodes with its types, ggg_api.to_binary), the text the IC writes for it: fields by number, no types."""
+    body = data[4:]
+    try:
+        text = body.decode()
+    except UnicodeDecodeError:
+        text = ""
+    return text if text.startswith("(") else Binary(data).text()
+
+
+class Binary:
+    """A binary Candid message, read by the types it declares. Its principals are the test world's names, whose
+    bytes are their letters (mirror.FakePrincipal)."""
+
+    OPT, VEC, RECORD, VARIANT, NULL, NAT8 = -18, -19, -20, -21, -1, -5
+    FIXED = {-5: 1, -6: 2, -7: 4, -8: 8, -9: 1, -10: 2, -11: 4, -12: 8}
+
+    def __init__(self, data):
+        assert data[:4] == b"DIDL", "not a Candid message"
+        self.data, self.pos = data, 4
+        self.table = [self.entry() for _ in range(self.unsigned())]
+
+    def take(self, n):
+        assert self.pos + n <= len(self.data), "the Candid message ends early"
+        self.pos += n
+        return self.data[self.pos - n:self.pos]
+
+    def unsigned(self):
+        n = shift = 0
+        while True:
+            byte = self.take(1)[0]
+            n |= (byte & 0x7F) << shift
+            shift += 7
+            if not byte & 0x80:
+                return n
+
+    def signed(self):
+        n = shift = 0
+        while True:
+            byte = self.take(1)[0]
+            n |= (byte & 0x7F) << shift
+            shift += 7
+            if not byte & 0x80:
+                return n - (1 << shift) if byte & 0x40 else n
+
+    def entry(self):
+        kind = self.signed()
+        if kind in (self.OPT, self.VEC):
+            return kind, self.signed()
+        return kind, [(self.unsigned(), self.signed()) for _ in range(self.unsigned())]
+
+    def text(self):
+        types = [self.signed() for _ in range(self.unsigned())]
+        out = "(" + ", ".join(self.value(t) for t in types) + ")"
+        assert self.pos == len(self.data), "bytes left after the Candid message's values"
+        return out
+
+    def value(self, t):
+        if t >= 0:
+            kind, inner = self.table[t]
+            if kind == self.OPT:
+                return "opt " + self.value(inner) if self.take(1) == b"\x01" else "null"
+            if kind == self.VEC and inner == self.NAT8:
+                return 'blob "' + "".join(f"\\{b:02x}" for b in self.take(self.unsigned())) + '"'
+            if kind == self.VEC:
+                return "vec { " + "; ".join(self.value(inner) for _ in range(self.unsigned())) + " }"
+            if kind == self.RECORD:
+                return "record { " + "; ".join(f"{i} = {self.value(ft)}" for i, ft in inner) + " }"
+            i, ft = inner[self.unsigned()]
+            return f"variant {{ {i} }}" if ft == self.NULL else f"variant {{ {i} = {self.value(ft)} }}"
+        if t in (self.NULL, -16):
+            return "null"
+        if t == -2:
+            return "true" if self.take(1) == b"\x01" else "false"
+        if t == -15:
+            return quote(self.take(self.unsigned()).decode())
+        if t == -24:
+            self.take(1)
+            return "principal " + quote(self.take(self.unsigned()).decode())
+        if t in self.FIXED:
+            n = int.from_bytes(self.take(self.FIXED[t]), "little", signed=t <= -9)
+            return f"({n} : nat64)" if t == -8 else str(n)
+        return str(self.unsigned() if t == -3 else self.signed())
 
 
 def cycles():
@@ -138,22 +226,43 @@ def peer(cid, **replies):
     return state["peers"][cid]
 
 
+def end_message():
+    """In a canister the code after an inter-canister call or an HTTPS outcall, answered or rejected, runs in a new
+    message, and ic-python-db empties its identity map when a new message starts. A row read before the call is then
+    no longer the instance a load returns after it, and writing it puts back every field it read. Outside a canister
+    nothing empties the map, so each await point here does, or the tests cannot see a handler that writes a stale row."""
+    Database.get_instance().clear_registry()
+
+
 def send(cid, method, recorded, given, default):
-    """One call to another canister. ``recorded`` is what ``state["calls"]`` keeps and ``given`` what a peer is
-    handed; a canister that is no peer answers with ``state["replies"]``, or ``default``."""
+    """One call to another canister, which ends the message. ``recorded`` is what ``state["calls"]`` keeps and
+    ``given`` what a peer is handed; a canister that is no peer answers with ``state["replies"]``, or ``default``."""
     state["calls"].append((cid, method, recorded))
-    if cid in state["peers"]:
-        return state["peers"][cid].receive(method, given)
-    reply = state["replies"].get((cid, method), default)
-    if isinstance(reply, Exception):
-        raise reply
-    return reply
+    try:
+        if cid in state["peers"]:
+            return state["peers"][cid].receive(method, given)
+        reply = state["replies"].get((cid, method), default)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    finally:
+        end_message()
 
 
 def call(cid, method, candid="()", cycles=0):
     state["attached"].append((cid, method, cycles))
-    return send(cid, method, candid, candid, "()")
+    return send(cid, method, candid, candid, raw_rand() if (cid, method) == ("aaaaa-aa", "raw_rand") else "()")
     yield
+
+
+def raw_rand():
+    """The management canister's randomness: 32 bytes, different at every call, the same in every run of a test."""
+    state["drawn"] = state.get("drawn", 0) + 1
+    return blob(hashlib.sha256(f"raw_rand {state['drawn']}".encode()).digest())
+
+
+def blob(data):
+    return '(blob "' + "".join(f"\\{b:02x}" for b in data) + '")'
 
 
 def call_text(cid, method, arg=None):
@@ -169,18 +278,21 @@ def replied(reply, cid, method):
 
 
 def own_hook_effects(effects):
-    """The realm's own ``hook_effects`` (main.py), called by the realm: a trap in it, which ends only that message,
-    is the reject its caller sees, as ``Peer`` makes of a peer's."""
+    """The realm's own ``hook_effects`` (main.py), called by the realm: a message of its own, between the caller's
+    message that calls it and the one that resumes after it. A trap in it, which ends only that message, is the reject
+    its caller sees, as ``Peer`` makes of a peer's."""
     from core import legislation
 
     state["calls"].append((SELF, "hook_effects", effects))
     caller, state["caller"] = state["caller"], SELF
+    end_message()
     try:
         return (yield from legislation.hook_effects(effects))
     except Trap as t:
         raise Exception(f"hook_effects on {SELF} failed: Canister {SELF} trapped explicitly: {t}")
     finally:
         state["caller"] = caller
+        end_message()
 
 
 def call_op(cid, name, args):
@@ -198,8 +310,10 @@ def serve(url, body, status=200):
 
 
 def http_get(url, max_bytes):
-    """An HTTPS outcall, answered from ``serve``; recorded in ``state["calls"]`` as ``("https", url, max_bytes)``."""
+    """An HTTPS outcall, answered from ``serve``, which ends the message; recorded in ``state["calls"]`` as
+    ``("https", url, max_bytes)``."""
     state["calls"].append(("https", url, max_bytes))
+    end_message()
     answer = state["web"].get(url, (404, b"not found"))
     if isinstance(answer, Failure):
         raise Exception(f"GET {url} failed: {answer.message}")

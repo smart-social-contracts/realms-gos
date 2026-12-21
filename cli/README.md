@@ -44,124 +44,31 @@ After a change: bump `version` in the extension's `manifest.json`, run
 `realms local add-admin <principal>` makes a browser user an admin;
 `realms local stop` stops the network.
 
-## Deploying Realms (dfx)
-
-The `realms realm …` and `realms registry …` commands below deploy with
-[dfx](https://internetcomputer.org/docs/current/developer-docs/setup/install/)
-and need it installed (`dfx --version`).
-
 ## Commands
 
-### `realms realm create`
+`realms --help` lists every command, and `realms <command> --help` its options. The groups:
 
-Create (and optionally deploy) a new realm.
+| Group | What it does |
+|---|---|
+| `realms local` | A realm on this machine (icp-cli + PocketIC, release canisters) |
+| `realms new` | Scaffold an extension or codex project, or create a live realm |
+| `realms mundus` | Several realms, deployed (`deploy`) or on this machine (`up`) |
+| `realms files` | Publish extensions, codices, branding and releases to a file registry |
+| `realms marketplace` | Publish and transfer marketplace listings, or call the marketplace |
+| `realms realm` | Call a realm, show its status, manage its quarters |
+| `realms registry` | The realm registry of gos-as-a-service: realms, billing, listings |
+| `realms db` | Explore a realm's data |
+| `realms legislation` | Check the legislation tree of a layered codex |
+| `realms domains` | Custom domains of a Casals sheet |
 
-```bash
-realms realm create [OPTIONS]
-
-Common options:
-  --realm-name TEXT         Realm name
-  --random                  Populate with random demo data
-  --citizens INTEGER        Number of citizens to generate
-  --organizations INTEGER   Number of organizations to generate
-  --transactions INTEGER    Number of transactions to generate
-  --seed INTEGER            Deterministic seed for random data
-  -n, --network TEXT        Target network [local|staging|ic]
-  --deploy                  Deploy after creation
-  -m, --mode TEXT           Deploy mode: 'auto', 'upgrade' or 'reinstall'
-```
-
-### `realms realm deploy`
-
-Deploy a previously-created realm folder.
-
-```bash
-realms realm deploy [OPTIONS]
-
-Options:
-  --folder TEXT             Path to generated realm folder
-  -n, --network TEXT        Target network (default: local)
-  --clean                   Clean deployment (restart dfx)
-  --identity TEXT           Identity PEM file or dfx identity name
-  -m, --mode TEXT           Deploy mode: 'auto', 'upgrade' or 'reinstall'
-  --plain-logs              Show full verbose output instead of progress UI
-```
-
-**Examples:**
-```bash
-# Basic deployment (auto-detects single realm folder under .realms/)
-realms realm deploy
-
-# Deploy to IC mainnet with a specific identity
-realms realm deploy --network ic --identity ~/.config/dfx/identity/production/identity.pem
-```
-
-### `realms registry create`
-
-Create and optionally deploy a registry instance.
-
-```bash
-realms registry create [OPTIONS]
-
-Options:
-  --name TEXT              Registry name (optional)
-  -o, --output-dir TEXT    Base output directory (default: .realms)
-  -n, --network TEXT       Network to deploy to [local|staging|ic] (default: local)
-  --deploy                 Deploy the registry after creation
-  --identity TEXT          Identity PEM file or dfx identity name
-  -m, --mode TEXT          Deploy mode: 'upgrade' or 'reinstall' (default: upgrade)
-```
-
-**Examples:**
-```bash
-# Create and deploy to local
-realms registry create --deploy
-
-# Create and deploy to staging (uses existing canister IDs from canister_ids.json)
-realms registry create --deploy --network staging
-
-# Create and deploy with reinstall (wipes stable memory)
-realms registry create --deploy --network staging --mode reinstall
-```
-
-**Note:** For non-local networks (staging, ic), the CLI automatically copies registry canister IDs from the root `canister_ids.json` file, allowing deployment to existing canisters.
-
-### `realms status`
-
-Show the current status of your Realms project.
-
-```bash
-realms status
-```
+Several of them call canisters through
+[dfx](https://internetcomputer.org/docs/current/developer-docs/setup/install/) (`dfx canister call`),
+so keep dfx installed for those; `realms local` needs only icp-cli.
 
 ## Configuration
 
-Each generated realm folder contains a `manifest.json` describing the realm:
-
-```json
-{
-  "type": "realm",
-  "name": "My Custom Realm",
-  "options": {
-    "random": {
-      "members": 100,
-      "organizations": 10,
-      "transactions": 200,
-      "disputes": 15,
-      "seed": 42
-    }
-  }
-}
-```
-
 For the fleet itself (marketplace, file registry, token, NFT, demo realm) see
 `casals.json` and `docs/deployment/README.md`; realm manifests live under `examples/demo/`.
-
-### Configuration Schema
-
-- **type**: Always `realm` for a single-realm manifest
-- **name**: Display name for the realm
-- **options.random**: Optional knobs for generated demo data
 
 ## Development Setup
 
@@ -188,26 +95,6 @@ black realms/
 isort realms/
 ```
 
-## Examples
-
-### Government Services Platform
-
-```bash
-realms realm create \
-  --realm-name "Digital Government Services" \
-  --random --citizens 50 --organizations 5 --deploy
-```
-
-### Multi-Realm (Mundus) Deployment
-
-```bash
-# Create a multi-realm ecosystem with a shared registry
-realms mundus create --deploy
-
-# Or use a custom manifest
-realms mundus create --manifest examples/demo/manifest.json --deploy
-```
-
 ## Troubleshooting
 
 ### Common Issues
@@ -216,21 +103,6 @@ realms mundus create --manifest examples/demo/manifest.json --deploy
 ```bash
 # Install dfx
 sh -ci "$(curl -fsSL https://internetcomputer.org/install.sh)"
-```
-
-**Port already in use**
-```bash
-# Kill existing dfx processes
-dfx stop
-pkill dfx
-```
-
-**Extension deployment fails**
-```bash
-# Check extension directory exists
-ls extensions/
-# Reinstall extensions
-./scripts/install_extensions.sh
 ```
 
 ### Getting Help

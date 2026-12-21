@@ -146,6 +146,18 @@ class Network:
         except RuntimeError:
             return None
 
+    def fund(self, canister: str, floor: int = FLOOR) -> int:
+        """Bring ``canister`` (its text id) up to ``floor`` cycles when it is below nine tenths of it, as ``top_up`` does
+        for every canister; the cycles added."""
+        from ic.principal import Principal
+
+        raw = Principal.from_str(canister).bytes
+        before = self.cycles(raw) or 0
+        added = floor - before if before < floor - floor // 10 else 0
+        if added:
+            self._rest("post", "update/add_cycles", {"canister_id": base64.b64encode(raw).decode(), "amount": added})
+        return added
+
     def top_up(self, floor: int = FLOOR) -> list:
         """Bring every canister below nine tenths of ``floor`` cycles up to ``floor``, and return ``(id, cycles
         before, added)`` for each canister. A local network charges cycles as the IC does, and a realm the portal
