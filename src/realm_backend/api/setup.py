@@ -639,9 +639,10 @@ READERS = {"Attribute": "attribute.review"}
 def realm_export(c, args):
     """One page of an entity's rows (``entity``, ``from``, ``count``); ``next`` continues it. An entity whose rows are
     large returns fewer rows than ``count`` asks for: follow ``next``, never compute ``from``. Exporting ``Attribute``
-    takes attribute.review as well, since its rows hold personal data in clear."""
+    takes attribute.review as well, since its rows hold personal data in clear. ``RealmSecret`` and ``MemberEmail``
+    are never exported: one holds the realm's own keys, the other the hashes of codes that prove an address."""
     cls = getattr(ggg, args["entity"], None)
-    if not (isinstance(cls, type) and issubclass(cls, Entity)) or cls is ggg.RealmSecret:
+    if not (isinstance(cls, type) and issubclass(cls, Entity)) or cls in (ggg.RealmSecret, ggg.MemberEmail):
         raise Fail(f"unknown entity '{args['entity']}'")
     reader = READERS.get(args["entity"])
     if reader and not {"all", reader} & auth.permissions(c.user):

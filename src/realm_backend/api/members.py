@@ -426,6 +426,9 @@ def user_remove(c, args):
         Member[user.id].delete()
     assets.leave_home(user)
     forget_picture(user)
+    from api import email  # it imports api.quarters, which imports this module
+
+    email.forget(user.id)
     user.delete()
 
 

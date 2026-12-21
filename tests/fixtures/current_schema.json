@@ -1368,6 +1368,83 @@
   "relationships": {},
   "version": 1
  },
+ "EmailOut": {
+  "fields": {
+   "at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "ciphertext": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "epoch": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "invite": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "kind": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "member": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
+ "EmailState": {
+  "fields": {
+   "day": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "id": {
+    "default": "1",
+    "kind": "property",
+    "type": "String"
+   },
+   "joins": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "keys": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "notices_after": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "tests": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Event": {
   "fields": {
    "args": {
@@ -3068,6 +3145,77 @@
   "relationships": {},
   "version": 1
  },
+ "MemberEmail": {
+  "fields": {
+   "asked": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "asked_day": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "bounced": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
+   },
+   "code_expires": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "code_hash": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "code_item": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "enabled": {
+    "default": true,
+    "kind": "property",
+    "type": "Boolean"
+   },
+   "epoch": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "for_senders": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "own_copy": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "tries_left": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "verified_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "NFTToken": {
   "fields": {
    "canister": {
@@ -3928,6 +4076,27 @@
     "default": 0,
     "kind": "property",
     "type": "Integer"
+   },
+   "email_epoch": {
+    "default": 1,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "email_senders": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
+   "email_topics": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[\"*\"]",
+    "kind": "property",
+    "type": "Json"
    },
    "federation_codex": {
     "default": "",

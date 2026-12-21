@@ -85,6 +85,20 @@ OWN = {
     "proposal_run_scheduled": ("none", None, None, None),
     "codex_switch_staged": ("none", None, None, None),
     "db_convert_indexes": ("none", None, None, None),
+    # Member email (api.email). A member's address is theirs alone to give, prove, turn off or delete: no grant reaches
+    # it. The admins' mail and the senders' list are no delegate's either, and the Email senders' own operations are
+    # never anyone's but theirs (core.email_senders).
+    "email_status": ("member", None, None, None),
+    "email_set": ("member", None, None, None),
+    "email_verify": ("member", None, None, None),
+    "email_enable": ("member", None, None, None),
+    "email_delete": ("member", None, None, None),
+    "email_configure": ("none", None, None, None),
+    "email_test": ("none", None, None, None),
+    "email_invite_send": ("none", None, None, None),
+    "email_queue": ("none", None, None, None),
+    "email_done": ("none", None, None, None),
+    "email_sender_key": ("none", None, None, None),
 }
 
 # The operations that were delegable once phase 0 had closed its holes (GGG lists them, the model's "Power of

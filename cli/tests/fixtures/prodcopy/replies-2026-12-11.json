@@ -1,0 +1,632 @@
+{
+ "monitor": {
+  "c3ygy-niaaa-aaaab-ahbja-cai": {
+   "treasury": {
+    "balance": 11346020700637,
+    "reserve": 2000000000000,
+    "spendable": 9346020700637,
+    "autopilot": false,
+    "interval_secs": 0,
+    "icp_autoconvert": false,
+    "backend_canister_id": "c3ygy-niaaa-aaaab-ahbja-cai",
+    "refreshed_at": 1797009900,
+    "icp_e8s": 0
+   },
+   "totals": {
+    "canisters": 8,
+    "ok": 8,
+    "low": 0,
+    "critical": 0,
+    "frozen": 0,
+    "error": 0
+   },
+   "canisters": [
+    {
+     "section": "Casals",
+     "stand": "conductor",
+     "name": "casals-frontend",
+     "canister_id": "3tblx-7aaaa-aaaae-ahcvq-cai",
+     "kind": "frontend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1389000769308,
+     "freezing_threshold": 2592000,
+     "headroom": 1388998177308,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Casals",
+     "stand": "conductor",
+     "name": "casals-store",
+     "canister_id": "zpz2p-piaaa-aaaal-qxp7q-cai",
+     "kind": "frontend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1156811211597,
+     "freezing_threshold": 2592000,
+     "headroom": 1156808619597,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Casals",
+     "stand": "governance",
+     "name": "multisig",
+     "canister_id": "c4zam-aqaaa-aaaab-ahbjq-cai",
+     "kind": "backend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1395365200373,
+     "freezing_threshold": 2592000,
+     "headroom": 1395362608373,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Casals",
+     "stand": "infra",
+     "name": "casals-backend",
+     "canister_id": "c3ygy-niaaa-aaaab-ahbja-cai",
+     "kind": "backend",
+     "min_cycles": 0,
+     "topup_cycles": 0,
+     "min_cycles_source": "infra",
+     "state": "ok",
+     "cycles": 11386304623072,
+     "freezing_threshold": 2592000,
+     "headroom": 11386302031072,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Infra",
+     "stand": "file-registry",
+     "name": "file-registry",
+     "canister_id": "cj6rb-byaaa-aaaab-ahbka-cai",
+     "kind": "backend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1308059072918,
+     "freezing_threshold": 2592000,
+     "headroom": 1308056480918,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Infra",
+     "stand": "installer",
+     "name": "realm-installer",
+     "canister_id": "co7xv-maaaa-aaaab-ahbkq-cai",
+     "kind": "backend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1061774048515,
+     "freezing_threshold": 2592000,
+     "headroom": 1061771456515,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Infra",
+     "stand": "realm-registry",
+     "name": "realm-registry-backend",
+     "canister_id": "ch44j-2iaaa-aaaab-ahbla-cai",
+     "kind": "backend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1369972832255,
+     "freezing_threshold": 2592000,
+     "headroom": 1369970240255,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Infra",
+     "stand": "realm-registry",
+     "name": "realm-registry-frontend",
+     "canister_id": "ca525-xqaaa-aaaab-ahblq-cai",
+     "kind": "frontend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1402276543165,
+     "freezing_threshold": 2592000,
+     "headroom": 1402273951165,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    }
+   ],
+   "pool": {
+    "total": 0,
+    "free": 0,
+    "in_use": 0,
+    "canisters": []
+   },
+   "cached_at": 1797009900,
+   "instance": {
+    "id": "c3ygy-niaaa-aaaab-ahbja-cai",
+    "state": "ok",
+    "state_detail": "",
+    "poll_interval_secs": 300
+   },
+   "source": "off-chain-monitor"
+  },
+  "bxoaq-oaaaa-aaaan-q6whq-cai": {
+   "treasury": {
+    "balance": 4395940607641,
+    "reserve": 5000000000000,
+    "spendable": 0,
+    "autopilot": false,
+    "interval_secs": 0,
+    "icp_autoconvert": false,
+    "backend_canister_id": "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "refreshed_at": 1797009900,
+    "icp_e8s": 0
+   },
+   "totals": {
+    "canisters": 13,
+    "ok": 13,
+    "low": 0,
+    "critical": 0,
+    "frozen": 0,
+    "error": 0
+   },
+   "canisters": [
+    {
+     "section": "Casals",
+     "stand": "conductor",
+     "name": "casals-frontend",
+     "canister_id": "rek53-ziaaa-aaaaa-qhvpa-cai",
+     "kind": "frontend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1391616390869,
+     "freezing_threshold": 2592000,
+     "headroom": 1391613798869,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Casals",
+     "stand": "conductor",
+     "name": "casals-store",
+     "canister_id": "khowq-nyaaa-aaaah-awcgq-cai",
+     "kind": "frontend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1196426171313,
+     "freezing_threshold": 2592000,
+     "headroom": 1196423579313,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Casals",
+     "stand": "governance",
+     "name": "multisig",
+     "canister_id": "dwxuj-kiaaa-aaaan-q6wka-cai",
+     "kind": "backend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1400741298724,
+     "freezing_threshold": 2592000,
+     "headroom": 1400738706724,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Casals",
+     "stand": "infra",
+     "name": "casals-backend",
+     "canister_id": "bxoaq-oaaaa-aaaan-q6whq-cai",
+     "kind": "backend",
+     "min_cycles": 0,
+     "topup_cycles": 0,
+     "min_cycles_source": "infra",
+     "state": "ok",
+     "cycles": 4436504686091,
+     "freezing_threshold": 2592000,
+     "headroom": 4436502094091,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Product",
+     "stand": "file-registry",
+     "name": "fleet-file-registry",
+     "canister_id": "d7u7v-4aaaa-aaaan-q6wlq-cai",
+     "kind": "backend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1183243534724,
+     "freezing_threshold": 2592000,
+     "headroom": 1183240942724,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Product",
+     "stand": "file-registry",
+     "name": "fleet-file-registry-frontend",
+     "canister_id": "cs233-tiaaa-aaaan-q6wma-cai",
+     "kind": "frontend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1416013524474,
+     "freezing_threshold": 2592000,
+     "headroom": 1416010932474,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Product",
+     "stand": "forum",
+     "name": "forum-backend",
+     "canister_id": "g2k4p-eaaaa-aaaan-q622q-cai",
+     "kind": "backend",
+     "min_cycles": 1000000000000,
+     "topup_cycles": 1000000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1466944138460,
+     "freezing_threshold": 2592000,
+     "headroom": 1466941546460,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Product",
+     "stand": "forum",
+     "name": "forum-images",
+     "canister_id": "g5l23-jyaaa-aaaan-q622a-cai",
+     "kind": "backend",
+     "min_cycles": 1000000000000,
+     "topup_cycles": 1000000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1484400416327,
+     "freezing_threshold": 2592000,
+     "headroom": 1484397824327,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Product",
+     "stand": "forum",
+     "name": "forum-pages",
+     "canister_id": "gtjxt-siaaa-aaaan-q623a-cai",
+     "kind": "backend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1480082267256,
+     "freezing_threshold": 2592000,
+     "headroom": 1480079675256,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Product",
+     "stand": "marketplace",
+     "name": "marketplace-backend",
+     "canister_id": "drws5-hqaaa-aaaan-q6wkq-cai",
+     "kind": "backend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1360256580036,
+     "freezing_threshold": 2592000,
+     "headroom": 1360253988036,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Product",
+     "stand": "marketplace",
+     "name": "marketplace-frontend",
+     "canister_id": "dyvzb-ryaaa-aaaan-q6wla-cai",
+     "kind": "frontend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1401962407379,
+     "freezing_threshold": 2592000,
+     "headroom": 1401959815379,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Product",
+     "stand": "nft",
+     "name": "nft-backend",
+     "canister_id": "c4ywt-iyaaa-aaaan-q6wna-cai",
+     "kind": "backend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1374458887151,
+     "freezing_threshold": 2592000,
+     "headroom": 1374456295151,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    },
+    {
+     "section": "Product",
+     "stand": "token",
+     "name": "token-backend",
+     "canister_id": "cv35p-6qaaa-aaaan-q6wmq-cai",
+     "kind": "backend",
+     "min_cycles": 500000000000,
+     "topup_cycles": 500000000000,
+     "min_cycles_source": "canister",
+     "state": "ok",
+     "cycles": 1374630296202,
+     "freezing_threshold": 2592000,
+     "headroom": 1374627704202,
+     "status": "ok",
+     "refreshed_at": 1797009900
+    }
+   ],
+   "pool": {
+    "total": 0,
+    "free": 0,
+    "in_use": 0,
+    "canisters": []
+   },
+   "cached_at": 1797009900,
+   "instance": {
+    "id": "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "state": "ok",
+    "state_detail": "",
+    "poll_interval_secs": 300
+   },
+   "source": "off-chain-monitor"
+  }
+ },
+ "status": {
+  "3tblx-7aaaa-aaaae-ahcvq-cai": {
+   "id": "3tblx-7aaaa-aaaae-ahcvq-cai",
+   "controllers": [
+    "c3ygy-niaaa-aaaab-ahbja-cai",
+    "c4zam-aqaaa-aaaab-ahbjq-cai"
+   ],
+   "module_hash": "0x04e565b3425fe7510ee16b02adcfe3f01abc9a2725c82a21cb08969241debd62"
+  },
+  "zpz2p-piaaa-aaaal-qxp7q-cai": {
+   "id": "zpz2p-piaaa-aaaal-qxp7q-cai",
+   "controllers": [
+    "c3ygy-niaaa-aaaab-ahbja-cai",
+    "c4zam-aqaaa-aaaab-ahbjq-cai"
+   ],
+   "module_hash": "0x75df75f39763077fd0333b4ac46ba03b2b23ec313fa85f79a2097bd98bb363d1"
+  },
+  "c4zam-aqaaa-aaaab-ahbjq-cai": {
+   "id": "c4zam-aqaaa-aaaab-ahbjq-cai",
+   "controllers": [
+    "c4zam-aqaaa-aaaab-ahbjq-cai",
+    "mfup5-tocv5-socli-7oh6w-j2w62-tbm5s-vmyic-aequu-35qtk-ulwo3-3qe"
+   ],
+   "module_hash": "0x4e7c720ebfa77d6c75c4a54d7f8af91f532ce1ec2035f014e39a3396201af924"
+  },
+  "c3ygy-niaaa-aaaab-ahbja-cai": {
+   "id": "c3ygy-niaaa-aaaab-ahbja-cai",
+   "controllers": [
+    "c4zam-aqaaa-aaaab-ahbjq-cai"
+   ],
+   "module_hash": "0x497f13f45d24427e7f9f7d22bc8b819c825a3a73623b5edc0b0001ea0380ca35"
+  },
+  "cj6rb-byaaa-aaaab-ahbka-cai": {
+   "id": "cj6rb-byaaa-aaaab-ahbka-cai",
+   "controllers": [
+    "c3ygy-niaaa-aaaab-ahbja-cai",
+    "c4zam-aqaaa-aaaab-ahbjq-cai"
+   ],
+   "module_hash": "0x9e6d85c8bf4695b38c3ae63b62a2636d54c5849073cc97e98e95415e8d1a7d21"
+  },
+  "co7xv-maaaa-aaaab-ahbkq-cai": {
+   "id": "co7xv-maaaa-aaaab-ahbkq-cai",
+   "controllers": [
+    "c3ygy-niaaa-aaaab-ahbja-cai",
+    "c4zam-aqaaa-aaaab-ahbjq-cai"
+   ],
+   "module_hash": "0x6d0bf0504fabbe5c5ed9a2e0625678ef3e4e329577e36e701747d673627774c5"
+  },
+  "ch44j-2iaaa-aaaab-ahbla-cai": {
+   "id": "ch44j-2iaaa-aaaab-ahbla-cai",
+   "controllers": [
+    "c3ygy-niaaa-aaaab-ahbja-cai",
+    "c4zam-aqaaa-aaaab-ahbjq-cai"
+   ],
+   "module_hash": "0x6bf065a1a29b428afe60f991c934fd526873f189b4a5c1f3ec5a33815df1ab02"
+  },
+  "ca525-xqaaa-aaaab-ahblq-cai": {
+   "id": "ca525-xqaaa-aaaab-ahblq-cai",
+   "controllers": [
+    "c3ygy-niaaa-aaaab-ahbja-cai",
+    "c4zam-aqaaa-aaaab-ahbjq-cai"
+   ],
+   "module_hash": "0xfeec64ef3ae77608b7399866d678532d4956c09121d06e00fb3e3b57d4ad8939"
+  },
+  "rek53-ziaaa-aaaaa-qhvpa-cai": {
+   "id": "rek53-ziaaa-aaaaa-qhvpa-cai",
+   "controllers": [
+    "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0x04e565b3425fe7510ee16b02adcfe3f01abc9a2725c82a21cb08969241debd62"
+  },
+  "khowq-nyaaa-aaaah-awcgq-cai": {
+   "id": "khowq-nyaaa-aaaah-awcgq-cai",
+   "controllers": [
+    "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0x75df75f39763077fd0333b4ac46ba03b2b23ec313fa85f79a2097bd98bb363d1"
+  },
+  "dwxuj-kiaaa-aaaan-q6wka-cai": {
+   "id": "dwxuj-kiaaa-aaaan-q6wka-cai",
+   "controllers": [
+    "dwxuj-kiaaa-aaaan-q6wka-cai",
+    "mfup5-tocv5-socli-7oh6w-j2w62-tbm5s-vmyic-aequu-35qtk-ulwo3-3qe"
+   ],
+   "module_hash": "0x4e7c720ebfa77d6c75c4a54d7f8af91f532ce1ec2035f014e39a3396201af924"
+  },
+  "bxoaq-oaaaa-aaaan-q6whq-cai": {
+   "id": "bxoaq-oaaaa-aaaan-q6whq-cai",
+   "controllers": [
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0x497f13f45d24427e7f9f7d22bc8b819c825a3a73623b5edc0b0001ea0380ca35"
+  },
+  "d7u7v-4aaaa-aaaan-q6wlq-cai": {
+   "id": "d7u7v-4aaaa-aaaan-q6wlq-cai",
+   "controllers": [
+    "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0x9e6d85c8bf4695b38c3ae63b62a2636d54c5849073cc97e98e95415e8d1a7d21"
+  },
+  "cs233-tiaaa-aaaan-q6wma-cai": {
+   "id": "cs233-tiaaa-aaaan-q6wma-cai",
+   "controllers": [
+    "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0xfeec64ef3ae77608b7399866d678532d4956c09121d06e00fb3e3b57d4ad8939"
+  },
+  "g2k4p-eaaaa-aaaan-q622q-cai": {
+   "id": "g2k4p-eaaaa-aaaan-q622q-cai",
+   "controllers": [
+    "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0x17baefb8b617dce35b865cc8c9a9f80affa7d5effa404d2f660504f374e27a91"
+  },
+  "g5l23-jyaaa-aaaan-q622a-cai": {
+   "id": "g5l23-jyaaa-aaaan-q622a-cai",
+   "controllers": [
+    "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0xd1fddaeb0ba56927826900c58abd150310c01e96701d60c6bf6e24ad339f6468"
+  },
+  "gtjxt-siaaa-aaaan-q623a-cai": {
+   "id": "gtjxt-siaaa-aaaan-q623a-cai",
+   "controllers": [
+    "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0xfeec64ef3ae77608b7399866d678532d4956c09121d06e00fb3e3b57d4ad8939"
+  },
+  "drws5-hqaaa-aaaan-q6wkq-cai": {
+   "id": "drws5-hqaaa-aaaan-q6wkq-cai",
+   "controllers": [
+    "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0xbd16ee7e3ef9ec7e988b9d81cf4430d880f9439f7019652744f137dc84fc4c7e"
+  },
+  "dyvzb-ryaaa-aaaan-q6wla-cai": {
+   "id": "dyvzb-ryaaa-aaaan-q6wla-cai",
+   "controllers": [
+    "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0xfeec64ef3ae77608b7399866d678532d4956c09121d06e00fb3e3b57d4ad8939"
+  },
+  "c4ywt-iyaaa-aaaan-q6wna-cai": {
+   "id": "c4ywt-iyaaa-aaaan-q6wna-cai",
+   "controllers": [
+    "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0xabea08d97de800d4e299545be786dd02c9c6a7d93aaccc3770a08c213dfa484b"
+  },
+  "cv35p-6qaaa-aaaan-q6wmq-cai": {
+   "id": "cv35p-6qaaa-aaaan-q6wmq-cai",
+   "controllers": [
+    "bxoaq-oaaaa-aaaan-q6whq-cai",
+    "dwxuj-kiaaa-aaaan-q6wka-cai"
+   ],
+   "module_hash": "0xa1734ad2ec260ce85e541f860dbcaf8c846423709177587c7e5f70adc47e461a"
+  }
+ },
+ "query": {
+  "ch44j-2iaaa-aaaab-ahbla-cai get_env_config": "4449444c000171e0017b2273756363657373223a747275652c22706f7274616c5f75726c223a2268747470733a2f2f676f732e6561727468222c2262696c6c696e675f75726c223a22222c2262696c6c696e675f736572766963655f7072696e636970616c223a22222c2263616e5f746573745f6d6f6465223a66616c73652c22696e7374616c6c65725f6964223a22636f3778762d6d616161612d61616161622d6168626b712d636169222c22636173616c735f66726f6e74656e645f63616e69737465725f6964223a223374626c782d37616161612d61616161652d61686376712d636169227d",
+  "ch44j-2iaaa-aaaab-ahbla-cai get_runtime_flags": "4449444c000171e8027b2273756363657373223a747275652c226e6574776f726b223a22222c22746573745f6d6f6465223a66616c73652c22746573745f6d6f64655f69695f627970617373223a66616c73652c22746573745f6d6f64655f757365725f73656c665f726567697374726174696f6e223a66616c73652c22746573745f6d6f64655f64656d6f5f64617461223a66616c73652c22746573745f6d6f64655f736b69705f7465726d73223a66616c73652c22746573745f6d6f64655f736b69705f70617373706f72745f7a6b70726f6f66223a66616c73652c22746573745f6d6f64655f64697361626c655f636172645f62696c6c696e67223a66616c73652c22746573745f6d6f64655f617373697374616e745f6578706572696d656e74616c5f6e6f74696365223a66616c73652c22636173616c735f66726f6e74656e645f63616e69737465725f6964223a223374626c782d37616161612d61616161652d61686376712d636169227d",
+  "ch44j-2iaaa-aaaab-ahbla-cai list_versions": "4449444c0001711e7b2273756363657373223a747275652c2276657273696f6e73223a5b5d7d",
+  "ch44j-2iaaa-aaaab-ahbla-cai realm_count": "4449444c0001780000000000000000"
+ },
+ "checksums": {
+  "smart-social-contracts/Casals@v0.7.0": "# SHA-256 checksums for release assets\n5839d62f9f9515d9b75806dd9c8bee970af3e7d610da405f92b44ed241204cc4  casals_backend.wasm.gz\n43f03a6145e5f74f1673e68f3396107359376794aee6937d090706135679b06d  casals_backend.did\n5839d62f9f9515d9b75806dd9c8bee970af3e7d610da405f92b44ed241204cc4  casals_conductor.wasm.gz\n43f03a6145e5f74f1673e68f3396107359376794aee6937d090706135679b06d  casals_conductor.did\n8bb6c4843c78dca243ecc4c0f9285038551b2ecea40a139b54e724bc819634ce  casals_frontend.tar.gz\nd4820593253b028f2805dfeedc549575170040dabc6cfd676c2d7d578ce8bae0  casals_frontend.manifest.json\n330e10d6e268d7031ce2573563d9308529759d94584c4768f9cf86938e00ccf4  certified-assets@0.3.0.wasm.gz\n66eb75245920ef1f99d65280131efbfd73c071ca2eb8b08e6a0543a379cd5227  certified-assets@1.0.0.wasm.gz\n487c89c722e2df5e74c39c8dfaa9ffc2874064211458b15b7e885750045281b1  orchestration-baton@1.6.1.wasm.gz\n3e971cecc14e33004172357b3cb5be67d97b80f944aab08ac90e4340c68631a1  orchestration-baton@2.2.0.wasm.gz\n7c9856be1024159a079fa706c4a495612ceba52053c19f424394060e68d20bfb  casals-maintenance@1.0.0.wasm.gz\ne0ccb839e1b6c534a4d0f67603f74fdf464ea95a980924be4c51b997da2397dd  orchestration-multisig@1.8.0.wasm.gz\n# module sha256 (decompressed wasm; pin this on registry.wasms)\n122722ea253d45502ff13fb79e0b5e02c57bb7c5d1e578ee734c0987171cef3a  casals_backend.wasm.gz (module)\n75df75f39763077fd0333b4ac46ba03b2b23ec313fa85f79a2097bd98bb363d1  certified-assets@0.3.0.wasm.gz (module)\n63d122d0149a29f4e48603efdd7d2bce656a6a83bac1e3207897c68e8e225bb6  certified-assets@1.0.0.wasm.gz (module)\n17d48d24c0d17c6020e54cb770cb58839da78d7907d905bdf6748de2d732aef4  orchestration-baton@1.6.1.wasm.gz (module)\ne57030ea8be9dadb297eaac246d500afd66d50ef6d5e17f3f5a2620d017d56e7  orchestration-baton@2.2.0.wasm.gz (module)\n7a3e471c7c6d6ff136946dfd89ae770ce7cc98d37e4b4ad7f2a8107d8349b76f  casals-maintenance@1.0.0.wasm.gz (module)\n4e7c720ebfa77d6c75c4a54d7f8af91f532ce1ec2035f014e39a3396201af924  orchestration-multisig@1.8.0.wasm.gz (module)\n# bundle hash (pin this on registry.bundles)\n394c6325e24139ebace527d0e9347e14700822609a07d29821b3a17d2714a330  casals_frontend.tar.gz (bundle)\n",
+  "smart-social-contracts/ic-frontend@v1.0.1": "feec64ef3ae77608b7399866d678532d4956c09121d06e00fb3e3b57d4ad8939  ic-frontend@1.0.1.wasm\n",
+  "smart-social-contracts/file-registry@v0.1.2": "# SHA-256 checksums for release assets\n5c7b2fc9e9ba6bcc3862aa656989e937ccf52e4ce5a87c976767da574e20e53e  file_registry.wasm.gz\ned5623200d91650efb8aec91705697b613af44049f394c777174e3be0830f166  file_registry_frontend.tar.gz\nc1c9b66c0c20fb61e660cda78b662d8ed3918827d85f20ba6d5b686f0915b3c7  file_registry_frontend.manifest.json\n# module sha256 (decompressed wasm; pin this on registry.wasms)\n9e6d85c8bf4695b38c3ae63b62a2636d54c5849073cc97e98e95415e8d1a7d21  file_registry.wasm.gz (module)\n# bundle hash (pin this on registry.bundles)\n2cfa18a7337d888a9a5f36811bce2447d5685279f900a176ad661bf86f54a55c  file_registry_frontend.tar.gz (bundle)\n",
+  "smart-social-contracts/gos-as-a-service@v0.5.0": "# SHA-256 checksums for release assets\nc0ed824b692a517659a16e233c5d829577c41a69d449e5b2a151811abaa2926d  realm_registry_backend.wasm.gz\n0c53d14958e866d7fa63aca3a290892b1703029ebaa4271639152022cfc852f1  realm_registry_backend.did\n7739605382e0e6996ff8db898c587e7990af2fc50d63945f2459409ba2593839  realm_installer.wasm.gz\n7a728833eda9bd3e69a13449690d459030f15357ee9404480237fc6814da3cbd  realm_installer.did\n7f9e22c2766a2583fd568a3ab59532db241477bb68596963fac2882f89c3585a  realm_registry_frontend.tar.gz\n851f7b4863d7209dc5f6b8863293efb89c8dbdeccd40de82ab3397f658315080  realm_registry_frontend.manifest.json\n24834f1cf1b4e33417eb229f4fd16484536f6f796686e2641e101b563969cfcf  file_registry_frontend.tar.gz\n# module sha256 (decompressed wasm; pin this on registry.wasms)\n6bf065a1a29b428afe60f991c934fd526873f189b4a5c1f3ec5a33815df1ab02  realm_registry_backend.wasm.gz (module)\n6d0bf0504fabbe5c5ed9a2e0625678ef3e4e329577e36e701747d673627774c5  realm_installer.wasm.gz (module)\n# bundle hash (pin this on registry.bundles)\n8411ef7cdd24689de9342ef31afb5a163af3636849fa6d86cf1d9004c60ac34d  realm_registry_frontend.tar.gz (bundle)\n",
+  "smart-social-contracts/realms-gos@v0.7.0": "# SHA-256 checksums for release assets\n127cfe0a1939437bcbb87f80b6d8ad6cc8f188100eccdeeacc30020a555cc7d8  realm-backend-v0.7.0.wasm.gz\n384ff57b10757b0472999fb263dce65bf6814147009ebd73139260e43c131f95  realm-backend-v0.7.0.did\n2d342885765f5e08f84fe30d07226096c26428591b9f6ab38a538362cf3b4fe5  realm-frontend-v0.7.0.tar.gz\nabccb931b6abe29e848f8f7bd457bca144be910a23ab897b9c0afdb8bf41b48e  realm-frontend-v0.7.0.manifest.json\n3f040c79c6dcd4840bba06d7a262735e5b3f1dd4e181c977e7602abaeac4e201  marketplace-backend-v0.7.0.wasm.gz\n77f151e33bd7d90df8b1a5977e17c53041ca025dc7eebdd95ca57a277ee462bd  marketplace-frontend-v0.7.0.tar.gz\n46635f8fcca7a43ab5057613c143f8e2ee20d5deadc71f824bca73863c4994d7  marketplace-frontend-v0.7.0.manifest.json\n509f1355e72944dba879a858ab6aef0e9c8751d873e69b5257a5bb1fb475c628  token-backend-v0.7.0.wasm.gz\ne05418cbc83d257f242cde5696e529138cdd8d528a02e96657bf58ad5bab2d02  nft-backend-v0.7.0.wasm.gz\n# bundle hash (pin this on registry.bundles)\ne60ee46b07e48adf65eea4d13a290a43069250d55ce7a7d412f036b32f63327d  realm-frontend-v0.7.0.tar.gz (bundle)\n268eb829fc67b67600d9eb64414bcab11a2cc590b122a4c8a39161a76dd9bbe6  marketplace-frontend-v0.7.0.tar.gz (bundle)\n# module sha256 (decompressed wasm; pin this on registry.wasms)\ndb92b17c7359c9a1ca0aacfc9694152d581af708e6d8c3156822a69669953aad  realm-backend-v0.7.0.wasm.gz (module)\nbd16ee7e3ef9ec7e988b9d81cf4430d880f9439f7019652744f137dc84fc4c7e  marketplace-backend-v0.7.0.wasm.gz (module)\na1734ad2ec260ce85e541f860dbcaf8c846423709177587c7e5f70adc47e461a  token-backend-v0.7.0.wasm.gz (module)\nabea08d97de800d4e299545be786dd02c9c6a7d93aaccc3770a08c213dfa484b  nft-backend-v0.7.0.wasm.gz (module)\n",
+  "smart-social-contracts/Casals@v0.7.2": "# SHA-256 checksums for release assets\n5c0bc5c4785520cec39d7f4e4172dfa745cb225b97661c9b5d5cd26432718923  casals_backend.wasm.gz\n5a783f4f27bd1ef857c376d69b1ab188a680154d94609502e5be363bcc67a53c  casals_backend.did\n5c0bc5c4785520cec39d7f4e4172dfa745cb225b97661c9b5d5cd26432718923  casals_conductor.wasm.gz\n5a783f4f27bd1ef857c376d69b1ab188a680154d94609502e5be363bcc67a53c  casals_conductor.did\n6f1f9da227551f366a148676eb6c73f69b0396e9179c7589f374a924a546af39  casals_frontend.tar.gz\n5c7a6c08d3bbbfa4f556507ceddf4ed7fd0ebfef26553ff3e1398f550b161f9a  casals_frontend.manifest.json\n330e10d6e268d7031ce2573563d9308529759d94584c4768f9cf86938e00ccf4  certified-assets@0.3.0.wasm.gz\n66eb75245920ef1f99d65280131efbfd73c071ca2eb8b08e6a0543a379cd5227  certified-assets@1.0.0.wasm.gz\n487c89c722e2df5e74c39c8dfaa9ffc2874064211458b15b7e885750045281b1  orchestration-baton@1.6.1.wasm.gz\n3e971cecc14e33004172357b3cb5be67d97b80f944aab08ac90e4340c68631a1  orchestration-baton@2.2.0.wasm.gz\n7c9856be1024159a079fa706c4a495612ceba52053c19f424394060e68d20bfb  casals-maintenance@1.0.0.wasm.gz\ne0ccb839e1b6c534a4d0f67603f74fdf464ea95a980924be4c51b997da2397dd  orchestration-multisig@1.8.0.wasm.gz\n# module sha256 (decompressed wasm; pin this on registry.wasms)\nb4b05a067a15c1a204911fe7a78bf69e19b378cdbfa86c7033f76190571216f8  casals_backend.wasm.gz (module)\n75df75f39763077fd0333b4ac46ba03b2b23ec313fa85f79a2097bd98bb363d1  certified-assets@0.3.0.wasm.gz (module)\n63d122d0149a29f4e48603efdd7d2bce656a6a83bac1e3207897c68e8e225bb6  certified-assets@1.0.0.wasm.gz (module)\n17d48d24c0d17c6020e54cb770cb58839da78d7907d905bdf6748de2d732aef4  orchestration-baton@1.6.1.wasm.gz (module)\ne57030ea8be9dadb297eaac246d500afd66d50ef6d5e17f3f5a2620d017d56e7  orchestration-baton@2.2.0.wasm.gz (module)\n7a3e471c7c6d6ff136946dfd89ae770ce7cc98d37e4b4ad7f2a8107d8349b76f  casals-maintenance@1.0.0.wasm.gz (module)\n4e7c720ebfa77d6c75c4a54d7f8af91f532ce1ec2035f014e39a3396201af924  orchestration-multisig@1.8.0.wasm.gz (module)\n# bundle hash (pin this on registry.bundles)\ne5d3764f39c25fcadfade75f0a4565a5d668858b0403aba5799ab7331508e8cc  casals_frontend.tar.gz (bundle)\n",
+  "smart-social-contracts/Casals@v0.7.1": "# SHA-256 checksums for release assets\n51ce83a84761d54328f4eb7b65a47ffe26e6a43a60a31756f33124f03ba8d5a5  casals_backend.wasm.gz\n5a783f4f27bd1ef857c376d69b1ab188a680154d94609502e5be363bcc67a53c  casals_backend.did\n51ce83a84761d54328f4eb7b65a47ffe26e6a43a60a31756f33124f03ba8d5a5  casals_conductor.wasm.gz\n5a783f4f27bd1ef857c376d69b1ab188a680154d94609502e5be363bcc67a53c  casals_conductor.did\n5f6d9982cdb2e4ffb0b4ad2ba28d981d98c4485fe5e25ed18f7f74cf462bc0c5  casals_frontend.tar.gz\nda38bafce795cf4aac0855190ea0e2e833c16e94804f6e8e742a9e06cf966821  casals_frontend.manifest.json\n330e10d6e268d7031ce2573563d9308529759d94584c4768f9cf86938e00ccf4  certified-assets@0.3.0.wasm.gz\n66eb75245920ef1f99d65280131efbfd73c071ca2eb8b08e6a0543a379cd5227  certified-assets@1.0.0.wasm.gz\n487c89c722e2df5e74c39c8dfaa9ffc2874064211458b15b7e885750045281b1  orchestration-baton@1.6.1.wasm.gz\n3e971cecc14e33004172357b3cb5be67d97b80f944aab08ac90e4340c68631a1  orchestration-baton@2.2.0.wasm.gz\n7c9856be1024159a079fa706c4a495612ceba52053c19f424394060e68d20bfb  casals-maintenance@1.0.0.wasm.gz\ne0ccb839e1b6c534a4d0f67603f74fdf464ea95a980924be4c51b997da2397dd  orchestration-multisig@1.8.0.wasm.gz\n# module sha256 (decompressed wasm; pin this on registry.wasms)\n497f13f45d24427e7f9f7d22bc8b819c825a3a73623b5edc0b0001ea0380ca35  casals_backend.wasm.gz (module)\n75df75f39763077fd0333b4ac46ba03b2b23ec313fa85f79a2097bd98bb363d1  certified-assets@0.3.0.wasm.gz (module)\n63d122d0149a29f4e48603efdd7d2bce656a6a83bac1e3207897c68e8e225bb6  certified-assets@1.0.0.wasm.gz (module)\n17d48d24c0d17c6020e54cb770cb58839da78d7907d905bdf6748de2d732aef4  orchestration-baton@1.6.1.wasm.gz (module)\ne57030ea8be9dadb297eaac246d500afd66d50ef6d5e17f3f5a2620d017d56e7  orchestration-baton@2.2.0.wasm.gz (module)\n7a3e471c7c6d6ff136946dfd89ae770ce7cc98d37e4b4ad7f2a8107d8349b76f  casals-maintenance@1.0.0.wasm.gz (module)\n4e7c720ebfa77d6c75c4a54d7f8af91f532ce1ec2035f014e39a3396201af924  orchestration-multisig@1.8.0.wasm.gz (module)\n# bundle hash (pin this on registry.bundles)\n4b6b4192f1689036c9a095aa865a179e19bda31d6ef9dadccb039964e2acbae4  casals_frontend.tar.gz (bundle)\n",
+  "smart-social-contracts/ic-community-forum@v0.4.1": "# SHA-256 checksums for release assets\n15bae8f03769afeb68f252a46eb6d9ed5a4365f4327ae83a39c74eac7e5dea1e  forum_backend.wasm.gz\n6e900d847b78d2a9ed515d34d0a7b8256189cc3b42e457c537658aa0d5d48aa9  forum_images.wasm.gz\n11f7d0d0ea5dc240cc9b62b9d536c14883ee7e5a6efe0aa919b90716aac81da9  forum_pages.tar.gz\n9d38bcb74a8137529128474136280167edbd917b79e241fde86b21781e7f2b34  forum_pages.manifest.json\n# module sha256 (decompressed wasm; pin this on registry.wasms)\n17baefb8b617dce35b865cc8c9a9f80affa7d5effa404d2f660504f374e27a91  forum_backend.wasm.gz (module)\nd1fddaeb0ba56927826900c58abd150310c01e96701d60c6bf6e24ad339f6468  forum_images.wasm.gz (module)\n# bundle hash (pin this on registry.bundles)\n8fe917ddff5ccebef974570b38e26570117a71cda268778134364f2ee155cab9  forum_pages.tar.gz (bundle)\n"
+ },
+ "releases": {
+  "smart-social-contracts/Casals": [
+   "v0.7.2",
+   "v0.7.1",
+   "v0.7.0",
+   "v0.7.0-rc21",
+   "v0.7.0-rc20",
+   "v0.7.0-rc19",
+   "v0.7.0-rc18",
+   "v0.7.0-rc17",
+   "v0.7.0-rc16",
+   "v0.7.0-rc15",
+   "v0.7.0-rc14",
+   "v0.7.0-rc13",
+   "v0.7.0-rc12",
+   "v0.7.0-rc11",
+   "v0.7.0-rc9",
+   "v0.7.0-rc8",
+   "v0.7.0-rc7",
+   "v0.7.0-rc5",
+   "v0.7.0-rc3",
+   "v0.7.0-rc1",
+   "v0.6.1",
+   "v0.6.0",
+   "v0.5.0",
+   "v0.4.0",
+   "v0.3.4",
+   "v0.3.3",
+   "v0.3.2",
+   "v0.3.1",
+   "v0.3.0",
+   "v0.2.0"
+  ]
+ }
+}
