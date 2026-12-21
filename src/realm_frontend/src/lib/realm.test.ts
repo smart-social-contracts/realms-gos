@@ -3,37 +3,50 @@ import { IDL } from '@icp-sdk/core/candid';
 
 const poll = vi.fn();
 vi.mock('$lib/canisters', () => ({ backend: {}, quarterBackend: {} }));
-vi.mock('@icp-sdk/core/agent', () => ({
+vi.mock('@icp-sdk/core/agent', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@icp-sdk/core/agent')>()),
 	Actor: { agentOf: () => 'agent', canisterIdOf: () => 'realm-id' },
-	pollForResponse: (...args: unknown[]) => poll(...args),
-	requestIdOf: () => 'request-id'
+	pollForResponse: (...args: unknown[]) => poll(...args)
 }));
 
 import { get } from 'svelte/store';
+import { UnexpectedV4StatusErrorCode, UnknownError } from '@icp-sdk/core/agent';
+import { Principal } from '@icp-sdk/core/principal';
 import { sentForApproval } from '$lib/stores/approvalSent';
 import { on, stillProcessing } from './realm';
 
-function processing() {
-	const error: any = new Error('Call was returned undefined. We cannot determine if the call was successful or not.');
-	error.cause = { code: { callContext: { httpDetails: { requestDetails: { method_name: 'run' } } } } };
-	return error;
+const REQUEST_ID = new Uint8Array([7, 7, 7]);
+
+/** What @icp-sdk/core 6.1 throws when a v4 call's certificate says `status` (HttpAgent.call, the default case). */
+function v4(status: string) {
+	const code = new UnexpectedV4StatusErrorCode(status, REQUEST_ID as never, { status: 200 } as never, new Uint8Array());
+	const realm = Principal.fromText('aaaaa-aa');
+	code.callContext = { canisterId: realm, effectiveTarget: { canisterId: realm }, methodName: 'run', httpDetails: { status: 200 } } as never;
+	return UnknownError.fromCode(code);
 }
 
 describe('an update the agent gave up on while it was still processing', () => {
 	it('is polled for its reply', async () => {
 		poll.mockResolvedValueOnce({ reply: IDL.encode([IDL.Text], ['{"ok":true,"installed":"role_manager"}']) });
-		const actor = { run: vi.fn().mockRejectedValue(processing()) };
+		const actor = { run: vi.fn().mockRejectedValue(v4('processing')) };
 		expect(await on(actor).run('extension_install', { extension: 'role_manager' })).toEqual({
 			ok: true,
 			installed: 'role_manager'
 		});
-		expect(poll).toHaveBeenCalledWith('agent', 'realm-id', 'request-id');
+		expect(poll).toHaveBeenCalledWith('agent', 'realm-id', REQUEST_ID);
+	});
+
+	it('is polled for its reply when the certificate says it was only received', async () => {
+		poll.mockResolvedValueOnce({ reply: IDL.encode([IDL.Text], ['{"ok":true}']) });
+		const actor = { run: vi.fn().mockRejectedValue(v4('received')) };
+		expect(await on(actor).run('extension_install', { extension: 'vault' })).toEqual({ ok: true });
 	});
 
 	it('leaves other failures alone', async () => {
 		await expect(stillProcessing({}, new Error('sign in first'))).rejects.toThrow('sign in first');
-		const actor = { read: vi.fn().mockRejectedValue(processing()) };
-		await expect(on(actor).read('me')).rejects.toThrow('Call was returned undefined');
+		await expect(stillProcessing({}, v4('unknown'))).rejects.toThrow('"unknown"');
+		const actor = { read: vi.fn().mockRejectedValue(v4('processing')) };
+		await expect(on(actor).read('me')).rejects.toThrow('"processing"');
 	});
 });
 
