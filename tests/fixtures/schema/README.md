@@ -8,7 +8,7 @@ without a default is added to an entity with no `migrate()`.
 | File | Taken from |
 |---|---|
 | `deployed.json` | the wasm staging runs since 8 Nov 2026: realms-gos `b765793f`, wave 1 plus power-of-attorney phase 0 (`local-b765793f`), after an upgrade over itself |
-| `staging.json` | the staging realm "Staging Test 20 Dec" (`mkkas`) on 0.8.3-rc1, read through `__shell__` on 22 Dec 2026: byte for byte v0.8.3-rc1's `tests/fixtures/current_schema.json` (sha256 of the compact JSON `c79c68d9…`) |
+| `staging.json` | the staging realm "Staging Test 20 Dec" (`mkkas`) on 0.8.3-rc2, read through `__shell__` on 22 Dec 2026: byte for byte v0.8.3-rc2's `tests/fixtures/current_schema.json` (sha256 of the compact JSON `796617da…`) |
 
 ## Why a file
 
