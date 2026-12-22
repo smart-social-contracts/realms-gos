@@ -432,7 +432,10 @@ cmd_run() {
 
   log "running guest/onboard.sh in the VM"
   set +e
-  vm_ssh "CLI_SOURCE='$CLI_SOURCE' CLI_VERSION='$CLI_VERSION' REALM_VERSION='${REALM_VERSION:-}' bash ~/realms-gos/devenv/guest/onboard.sh"
+  # GH_TOKEN and ICP_CLI_GITHUB_TOKEN, when set (CI sets its read-only token): an unauthenticated GitHub runner
+  # shares 60 API requests an hour with others on its address, and the CLI and icp-cli make several.
+  vm_ssh "CLI_SOURCE='$CLI_SOURCE' CLI_VERSION='$CLI_VERSION' REALM_VERSION='${REALM_VERSION:-}' \
+    GH_TOKEN='${GH_TOKEN:-}' ICP_CLI_GITHUB_TOKEN='${ICP_CLI_GITHUB_TOKEN:-}' bash ~/realms-gos/devenv/guest/onboard.sh"
   local rc=$?
   set -e
 

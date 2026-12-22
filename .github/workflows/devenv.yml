@@ -134,12 +134,23 @@ jobs:
             ~/.cache/realms-devenv/id_ed25519.pub
           key: devenv-base-qemu-${{ hashFiles('devenv/cloud-init/**', 'devenv/guest/provision.sh', 'devenv/browser-check/package.json') }}
 
-      # CLI_SOURCE and CLI_VERSION come from the environment; a release's wheel is a file.
+      # CLI_SOURCE and CLI_VERSION come from the environment; a release's wheel is a file. The VM gets this job's
+      # read-only token for the GitHub API requests of the CLI and icp-cli: unauthenticated, a runner shares 60 an
+      # hour with others on its address, and `releases/latest` failed with 403 rate limit exceeded.
       - name: Run the developer onboarding in a fresh VM
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ICP_CLI_GITHUB_TOKEN: ${{ github.token }}
         run: |
           if [ "$CLI_SOURCE" = release ]; then
             devenv/devenv.sh run --cli-source wheel --cli-wheel "$CLI_WHEEL"
           else
+            # The checkout's realm: the latest published release, resolved here with the token (the CLI asks
+            # GitHub without one).
+            if [ "$CLI_SOURCE" = checkout ]; then
+              REALM_VERSION=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+              export REALM_VERSION
+            fi
             devenv/devenv.sh run
           fi
 

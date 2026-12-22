@@ -13,6 +13,7 @@
 #                  but `latest` (the latest published release) for a checkout, whose version is often a release
 #                  still in draft or not tagged yet, with no assets to download.
 #   REALM_PORT     local network port (default 8000)
+#   GH_TOKEN, ICP_CLI_GITHUB_TOKEN  optional GitHub token for the CLI's and icp-cli's GitHub API requests
 #   ARTIFACTS      output directory (default ~/devenv-artifacts)
 set -euo pipefail
 
