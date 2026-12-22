@@ -1,6 +1,9 @@
 import base64
 import json
+import os
 import pathlib
+import subprocess
+import sys
 
 import pytest
 
@@ -15,7 +18,8 @@ from ggg import Codex, Department, Event, Invoice, LayeredCodex, Proposal, Realm
 from kit import call, denied, fire_timers, ok, rows
 from test_spec import spec_ops
 
-CODICES = pathlib.Path(__file__).resolve().parents[2] / "codices" / "codices"
+REPO = pathlib.Path(__file__).resolve().parents[2]
+CODICES = REPO / "codices" / "codices"
 SOURCE = '''
 from ggg_sdk import hook, realm
 
@@ -302,6 +306,42 @@ def test_rewritten_codex_hooks_run_against_the_world(name):
     registered = runs[1]["effects"]
     assert [e["op"] for e in registered] == ["invoice_create", "notification_send"]
     assert registered[0]["ok"] and Invoice[registered[0]["invoice"]].payer == "User:bob", registered[0]
+
+
+
+def scaffold_codex(tmp_path):
+    """A codex as `realms new codex` writes it: this checkout's CLI, run as a developer runs it, in a process of its own
+    (in this one, ``realms`` is the realm backend's package)."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(REPO / "cli")
+    run = subprocess.run([sys.executable, "-m", "realms.cli.main", "new", "codex", str(tmp_path / "my-hello-codex"),
+                          "--extension", "my_hello_world"], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    return tmp_path / "my-hello-codex"
+
+
+def test_the_codex_realms_new_codex_writes_is_one_this_realm_installs_and_runs(tmp_path):
+    """The README's quickstart publishes the codex `realms new codex` scaffolds and installs it (`realms local setup
+    --codex`, which fetches ``backend/hooks.py`` and the manifest from the file registry). From 0.8.0 to 0.8.2 the
+    template was the earlier API (``backend/entry.py``, codex API 1), and the install failed with ``backend/hooks.py:
+    Not found``; this realm refuses API 1 in any case."""
+    build()
+    dest = scaffold_codex(tmp_path)
+    assert (dest / "backend" / "hooks.py").is_file() and not (dest / "backend" / "entry.py").exists()
+    m = json.loads((dest / "manifest.json").read_text())
+    codex.check_manifest(m)  # what the install asks of a manifest the file registry sends
+    assert m["id"] == "my_hello_codex" and m["kind"] == "codex" and m["dependencies"] == ["my_hello_world"]
+    assert set(m["capabilities"]) <= set(spec_ops()[0])
+    Realm["1"].name, Realm["1"].open_registration = "", False
+    out = ok("codex_install", "ctl", manifest=m, source=(dest / "backend" / "hooks.py").read_text())
+    runs = [out["init"], hook("on_user_register", {"user": "bob"})]
+    for run in runs:
+        assert run["ok"] and run["effects"] and all(e["ok"] and e["op"] in m["capabilities"] for e in run["effects"]), run
+    assert out["codex"] == "my_hello_codex@0.1.0" and runs[0]["result"] == {"codex": "my_hello_codex"}
+    assert (Realm["1"].name, Realm["1"].open_registration) == ("My Hello Codex", True)
+    assert [e["op"] for e in runs[1]["effects"]] == ["notification_send"]
+    assert ok("codex_install", "ctl", manifest={**m, "version": "0.1.1"}, source=(dest / "backend" / "hooks.py").read_text(
+        ))["init"]["effects"] == []  # a reinstall asks for nothing: the realm is as init left it
 
 
 WIRED = '''

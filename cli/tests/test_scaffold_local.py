@@ -66,12 +66,16 @@ def test_new_codex_project(tmp_path):
     manifest = json.loads((dest / "manifest.json").read_text())
     assert manifest["id"] == "my_hello_codex"
     assert manifest["kind"] == "codex"
-    assert manifest["codex_api_version"] == 1
+    assert manifest["codex_api_version"] == 2  # the hook API the 0.8 realm runs; it refuses any other
     assert manifest["dependencies"] == ["my_hello_world"]
     assert manifest["onboarding"]["registration"]["open_registration"] is True
-    source = (dest / "backend" / "entry.py").read_text()
-    functions = {n.name for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef)}
-    assert {"get_config", "init"} <= functions
+    assert not (dest / "backend" / "entry.py").exists()
+    tree = ast.parse((dest / "backend" / "hooks.py").read_text())
+    hooks = {
+        n.name for n in tree.body
+        if isinstance(n, ast.FunctionDef) and any(isinstance(d, ast.Name) and d.id == "hook" for d in n.decorator_list)
+    }
+    assert hooks == set(manifest["hooks"]) == {"init", "on_user_register"}
     _no_placeholders(dest)
 
 
