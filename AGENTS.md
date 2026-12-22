@@ -389,7 +389,8 @@ asked to redeploy a `/r/<slug>/` realm, not just the backend):
    frontend id — `cd` into that project or dfx reports `Network not found: test`.
 5. Asset sync **wipes `/ext/`**. Re-grant the backend `Commit`. Then
    `resync_extension_frontends` (expect ~5–7 min; it can time out after most
-   extensions are restored). `pin_directory` is **not** on this asset canister.
+   extensions are restored). A frontend running ic-frontend (it answers `list_pinned_directories`) keeps `/ext/` and
+   `/custom/` through any sync once they are pinned: `run("frontend_pin", "{}")` on the realm (it holds `Commit`).
 6. For any installed version **missing from file_registry**, build
    `realms-extensions/extensions/<id>/frontend-rt` and `store` the full
    `dist/` (not just `index.js`). Sandboxed UIs such as `member_dashboard`
@@ -867,7 +868,7 @@ until updated manually or re-provisioned.
 4. **`reinstall` wipes all state.** Use `upgrade` unless you want a clean slate.
 5. **Frontend bundles are built from source.** Run `realms files build` (`scripts/up.sh` does) to compile `frontend-rt/` before publishing. No need to commit `dist/index.js`.
 6. **Mundus is not “skip the installer.”** It calls `request_deployment` on the realm registry and waits on **realm_installer**. If you meant the direct dfx path, do not write a temp mundus descriptor for a wizard slug.
-7. **A frontend (re)install wipes `/ext/`.** A pending mundus job *or* a direct wizard frontend asset sync will 404 every extension until you `registry-install` / `resync_extension_frontends` / store the missing bundles. `pin_directory` is not on this asset canister.
+7. **A frontend (re)install wipes `/ext/`.** A pending mundus job *or* a direct wizard frontend asset sync will 404 every extension until you `registry-install` / `resync_extension_frontends` / store the missing bundles. On a frontend running ic-frontend, pin both folders first with the realm's `frontend_pin`: pinned folders survive a sync.
 8. **`runtime-install` needs `entry.py`.** Frontend-only extensions (`public_dashboard`) use `registry-install`.
 9. **Installed extension versions can be ahead of test `file_registry`.** `registry-install` cannot restore a version the registry does not have. Build from `realms-extensions` and `store` the full `dist/` (including hashed `assets/*` and `index.html`). A 19-byte postbuild `index.js` stub is not the UI for sandboxed extensions such as `member_dashboard`.
 10. **`resolve_slug` is an update.** Do not pass `--query`.

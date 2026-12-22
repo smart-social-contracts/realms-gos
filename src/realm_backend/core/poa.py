@@ -85,6 +85,8 @@ OWN = {
     "proposal_run_scheduled": ("none", None, None, None),
     "codex_switch_staged": ("none", None, None, None),
     "db_convert_indexes": ("none", None, None, None),
+    # The installer's step that pins the realm's own folders on its frontend (api.setup): no member's act.
+    "frontend_pin": ("none", None, None, None),
     # Member email (api.email). A member's address is theirs alone to give, prove, turn off or delete: no grant reaches
     # it. The admins' mail and the senders' list are no delegate's either, and the Email senders' own operations are
     # never anyone's but theirs (core.email_senders).
