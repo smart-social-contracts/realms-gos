@@ -61,6 +61,14 @@ def hook_effects(effects: text) -> Async[text]:
     return (yield from legislation.hook_effects(effects))
 
 
+@update
+def frontend_pin(args: text) -> Async[text]:
+    """Operation ``frontend_pin`` (api.setup) as a method of one text to one text, the only call a Casals multisig can
+    make (its CallCanister action): a controller pins the realm's folders on its frontend without a key of its own.
+    The same permission check as through ``run``. Pinning again changes nothing; the reply lists the pins."""
+    return (yield from dispatch("frontend_pin", args or "{}"))
+
+
 @query
 def http_transform(args: HttpTransformArgs) -> HttpResponse:
     """What every node's reply to an HTTPS outcall (core.chain.http_get) is passed through before the replica

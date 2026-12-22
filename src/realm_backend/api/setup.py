@@ -544,6 +544,28 @@ def realm_configure_infrastructure(c, args):
     return configure(FIELDS["infrastructure"], args)
 
 
+@op("realm.configure.infrastructure")
+def frontend_pin(c, args):
+    """Pin the folders the realm writes on its own frontend, ``/ext/`` (extension bundles) and ``/custom/`` (its
+    branding images), so that a deploy of its website keeps them: the frontend asset canister keeps what is under a
+    pinned prefix, and a deploy replaces every other file the new bundle does not hold. The installer calls it once the
+    realm holds Commit there; a realm made before it calls it once. Changes no setting, so no vote. Returns ``pinned``,
+    the prefixes the frontend lists, and ``frontend``."""
+    from core import frontend
+
+    canister = Realm["1"].frontend_canister_id
+    if not canister:
+        raise Conflict("the realm has no frontend canister of its own")
+    try:
+        pinned = yield from frontend.pin(canister)
+    except Exception as e:  # noqa: BLE001  no Commit there, or a frontend without pinning
+        raise Fail(f"the frontend {canister} did not pin {', '.join(frontend.PINNED)}: {str(e)[:300]}")
+    missing = [p for p in frontend.PINNED if p not in pinned]
+    if missing:
+        raise Fail(f"the frontend {canister} does not list {', '.join(missing)} as pinned after pinning: {pinned}")
+    return {"frontend": canister, "pinned": pinned}
+
+
 @op("realm.configure.trust_policy", governed=launched)
 def realm_configure_trust_policy(c, args):
     """Which code the realm accepts: ``require_marketplace_approval``, ``trusted_approvers``, ``trusted_principals``;

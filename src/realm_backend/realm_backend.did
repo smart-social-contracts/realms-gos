@@ -968,6 +968,7 @@ service : (text) -> {
   "read" : (text, text) -> (text) query;
   "run" : (text, text) -> (text);
   "hook_effects" : (text) -> (text);
+  "frontend_pin" : (text) -> (text);
   "http_transform" : (HttpTransformArgs) -> (HttpResponse) query;
   "__shell__" : (text) -> (text);
   "__browse__" : (text) -> (text) query;

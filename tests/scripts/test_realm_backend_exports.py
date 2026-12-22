@@ -95,3 +95,15 @@ def test_the_pack_refuses_a_candid_without_one(line, tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="not exported") as refused:
         _pack_with_basilisk_writing(did.replace(line, ""), tmp_path, monkeypatch)
     assert line in str(refused.value)
+
+
+def test_frontend_pin_is_an_update_of_one_text_a_multisig_can_call():
+    """A Casals multisig's only generic call is CallCanister: one text in, one text out. ``frontend_pin`` must be that
+    shape, and an update (pinning calls the frontend), so a controller can pin a realm's folders without a key."""
+    from basilisk.wasm_manipulator import extract_methods_from_python
+
+    methods, _types, _lifecycle = extract_methods_from_python(MAIN_PY.read_text())
+    (method,) = [m for m in methods if m["name"] == "frontend_pin"]
+    assert method["method_type"] == "update"
+    assert [p["candid_type"] for p in method["params"]] == ["text"]
+    assert '"frontend_pin" : (text) -> (text);' in SOURCE_DID.read_text()
