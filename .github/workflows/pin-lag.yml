@@ -12,6 +12,7 @@ on:
   schedule:
     - cron: "30 5 * * *"
 
+# The token can write issues, so the action is pinned by commit (# the version it is), as in prod-smoke.yml.
 permissions:
   contents: read
   issues: write
@@ -21,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Compare each pin with its repository's main
         # bash runs this with pipefail, so the step fails when the script does, not when tee succeeds.

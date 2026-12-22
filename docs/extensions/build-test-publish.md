@@ -1,6 +1,6 @@
 # Build, test and publish an extension
 
-From an empty folder to an extension installed in a realm. You need Python 3.10+, Node 20+ and the
+From an empty folder to an extension installed in a realm. You need Python 3.10+, Node 22+ and the
 CLI (`pip install realms-gos`).
 
 ## 1. Scaffold

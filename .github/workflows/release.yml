@@ -15,18 +15,13 @@ on:
     tags:
       - 'v*'
   # The release of a tag already pushed, with an option a tag push cannot carry: to
-  # release over a stale tz database, or to the file_registry too.
+  # release over a stale tz database.
   workflow_dispatch:
     inputs:
       tag:
         description: 'The tag to release, already pushed and on main (e.g. v0.8.2)'
         required: true
         type: string
-      publish_to_registry:
-        description: 'Also publish the realm artifacts to the production file_registry (canister_ids.json; the CI key must be a registry publisher)'
-        required: false
-        type: boolean
-        default: false
       allow_stale_tzdata:
         description: 'Release although IANA has published a newer tz database than the realm bundles (zonedata): its rules are then out of date'
         required: false
@@ -46,7 +41,9 @@ env:
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
 
-# Only the release job writes.
+# Only the release job writes. Every action is pinned by commit (# the version it is), as in every job here that
+# writes or holds a secret: a moved tag cannot change what runs with that token. To bump: the commit of the new
+# version's tag, and its version in the comment.
 permissions:
   contents: read
 
@@ -61,7 +58,7 @@ jobs:
       sha: ${{ steps.commit.outputs.sha }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           fetch-depth: 0
@@ -83,7 +80,7 @@ jobs:
     steps:
       - name: Checkout code
         if: ${{ inputs.allow_stale_tzdata != true }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.tag.outputs.sha }}
 
@@ -112,21 +109,21 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.tag.outputs.sha }}
           fetch-depth: 0
           submodules: recursive
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.10'
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
 
       # scripts/pack_realm_backend.py --gzip embeds candid:service metadata with
@@ -136,39 +133,12 @@ jobs:
           npm install -g @icp-sdk/ic-wasm@1.0.0
           ic-wasm --version
 
-      - name: Install dfx
-        run: |
-          DFX_VERSION=0.32.0
-          curl -fsSL "https://github.com/dfinity/sdk/releases/download/${DFX_VERSION}/dfx-${DFX_VERSION}-x86_64-linux.tar.gz" -o /tmp/dfx.tar.gz
-          tar -xzf /tmp/dfx.tar.gz -C /usr/local/bin
-          rm /tmp/dfx.tar.gz
-          dfx --version
-
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install build twine
           pip install -r requirements.txt
           pip install -e cli/
-
-      - name: Configure dfx identity (Casals CI key)
-        if: ${{ inputs.publish_to_registry == true }}
-        env:
-          CASALS_CI_PEM: ${{ secrets.CASALS_CI_PEM }}
-          IC_IDENTITY_PEM: ${{ secrets.IC_IDENTITY_PEM }}
-        run: |
-          PEM="${CASALS_CI_PEM:-$IC_IDENTITY_PEM}"
-          if [ -z "$PEM" ]; then
-            echo "::error::Neither CASALS_CI_PEM nor IC_IDENTITY_PEM is set." >&2
-            exit 1
-          fi
-          printf '%s' "$PEM" > /tmp/identity.pem
-          chmod 600 /tmp/identity.pem
-          dfx identity import ci /tmp/identity.pem --storage-mode=plaintext --force
-          dfx identity use ci
-          rm -f /tmp/identity.pem
-          echo "DFX_WARNING=-mainnet_plaintext_identity" >> "$GITHUB_ENV"
-          echo "release identity principal: $(dfx identity get-principal)"
 
       - name: Check if release already exists
         run: |
@@ -218,12 +188,12 @@ jobs:
 
       - name: Build frontend
         run: |
-          # Workspace install from the repo root (same recipe as realms-e2e.yml):
-          # installing inside src/realm_frontend hoists @sveltejs/kit to the root
+          # Workspace install from the repo root, exactly as package-lock.json says (the unit job of ci-pr.yml
+          # installs the same way): installing inside src/realm_frontend hoists @sveltejs/kit to the root
           # while vite stays nested, and kit then cannot resolve vite. The
           # frontend imports @realmsgos/extension-bridge from its dist/, so build
           # that workspace package first. No REALMS_BUILD_VARIANT = production.
-          npm install --legacy-peer-deps
+          npm ci
           npm run build --workspace packages/extension-bridge
           (cd src/realm_frontend && npm run build && test -f dist/index.html)
           python3 scripts/check_frontend_variant.py src/realm_frontend/dist production
@@ -379,7 +349,7 @@ jobs:
 
       - name: Create GitHub Release
         id: create_release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: Release ${{ env.RELEASE_TAG }}
@@ -402,19 +372,6 @@ jobs:
             cli-dist/realms_gos-*
             checksums-${{ env.RELEASE_TAG }}.txt
 
-      # Publish the release artifacts to the production file_registry (the
-      # installer serves realms from it). The registry id is the operator
-      # inventory's (canister_ids.json, written by `casals export`).
-      - name: Publish to file_registry — production
-        if: ${{ inputs.publish_to_registry == true }}
-        run: |
-          python3 scripts/publish_build.py \
-            --environment production \
-            --family realm \
-            --component both \
-            --version "${RELEASE_TAG#v}" \
-            --identity ci
-
       - name: Summary
         run: |
           echo "═══════════════════════════════════════════════════════"
@@ -422,7 +379,4 @@ jobs:
           echo " Draft:  ${{ steps.create_release.outputs.url }}"
           echo " Sign and publish: sign-release.sh ${{ github.repository }} $RELEASE_TAG"
           echo " PyPI follows from release-verify.yml once the signature checks out."
-          if [ "${{ inputs.publish_to_registry }}" = "true" ]; then
-            echo " file_registry: published to production"
-          fi
           echo "═══════════════════════════════════════════════════════"

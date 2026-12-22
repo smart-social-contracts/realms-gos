@@ -3,9 +3,9 @@
 A fresh Ubuntu 24.04 + GNOME (minimal) VM that walks through the developer
 journey end to end, driven entirely from the command line. The same entry
 point runs on a laptop and in GitHub Actions (`.github/workflows/devenv.yml`):
-with this checkout's CLI on pushes to `main`, and with the CLI from PyPI
-weekly and after every release (`release-verify.yml` runs it once the new
-version is on PyPI).
+with this checkout's CLI on every pull request and push to `main`, with the CLI
+from PyPI weekly, and with a release's own wheel before that wheel goes to PyPI
+(`release-verify.yml` uploads it only if this run passes).
 
 ```bash
 devenv/devenv.sh run
@@ -13,11 +13,15 @@ devenv/devenv.sh run
 
 `run` does, inside a brand-new VM:
 
-1. installs the `realms` CLI: from this checkout by default, or from PyPI
+1. installs the `realms` CLI: from this checkout by default, from PyPI
    exactly as a new developer would (`pipx install realms-gos`) with
-   `--cli-source pypi [--cli-version 0.7.0rc5]`;
+   `--cli-source pypi [--cli-version 0.7.0rc5]`, or from a wheel file with
+   `--cli-source wheel --cli-wheel realms_gos-X-py3-none-any.whl` (a release's
+   own wheel, checked before it goes to PyPI);
 2. `realms local start`: local network (icp-cli, installed on first use), realm
-   backend + frontend and file registry from the matching GitHub release;
+   backend + frontend and file registry from the GitHub release matching the CLI;
+   a CLI from the checkout starts the latest published release instead, since the
+   checkout's own version is often still a draft (`REALM_VERSION` overrides it);
 3. `realms new extension my-hello-world` (hello-world button) and
    `realms new codex my-hello-codex --extension my_hello_world`;
 4. `realms local publish` both, then `realms local setup --codex my_hello_codex`
@@ -53,6 +57,7 @@ virtualization), otherwise QEMU without KVM (very slow). Force one with
 ```bash
 devenv/devenv.sh run [--keep]   # whole flow; --keep leaves the VM running afterwards
 devenv/devenv.sh run --cli-source pypi [--cli-version X]   # the CLI from PyPI instead
+devenv/devenv.sh run --cli-source wheel --cli-wheel FILE    # the CLI from a wheel file
 devenv/devenv.sh base [--force] # build (or rebuild) the base image only
 devenv/devenv.sh up [--gui]     # boot a fresh VM from the base image
 devenv/devenv.sh ssh [cmd]      # shell or command in the VM (user dev, password dev)

@@ -12,16 +12,6 @@ function compileSvelte(source: string, filename: string) {
 	return compile(source, { generate: 'client', filename });
 }
 
-/** Strip only TypeScript surface so svelte/compiler can parse the real file. */
-function asSvelteScript(source: string): string {
-	return source
-		.replace('<script lang="ts">', '<script>')
-		.replace(/interface Props[\s\S]*?\n\t}\n\n/, '')
-		.replace(': Props', '')
-		.replace(/function selectable\(id: string\): boolean/, 'function selectable(id)')
-		.replace(/function choose\(id: string\)/, 'function choose(id)');
-}
-
 describe('TokenChoiceList Svelte 5 compile', () => {
 	it('rejects {@const} as a child of a regular element (c8eae9b install failure)', () => {
 		expect(() =>
@@ -46,10 +36,8 @@ describe('TokenChoiceList Svelte 5 compile', () => {
 	});
 
 	it('compiles TokenChoiceList under the repo Svelte 5 compiler', () => {
-		const result = compileSvelte(
-			asSvelteScript(tokenChoiceListSource),
-			'TokenChoiceList.svelte'
-		);
+		// Svelte 5 strips the TypeScript of a <script lang="ts"> itself, so the real file compiles as it is.
+		const result = compileSvelte(tokenChoiceListSource, 'TokenChoiceList.svelte');
 		expect(result.js.code).toContain('selectable');
 		expect(result.js.code).toContain('CUSTOM_TOKEN_ID');
 	});

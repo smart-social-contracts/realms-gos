@@ -12,6 +12,8 @@ on:
   schedule:
     - cron: "0 5 * * *"
 
+# The token can write issues, so every action is pinned by commit (# the version it is): a moved tag cannot change
+# what runs with it. To bump: the commit of the new version's tag, and its version in the comment.
 permissions:
   contents: read
   issues: write
@@ -29,15 +31,18 @@ jobs:
     env:
       SMOKE_ENV: ${{ matrix.env }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: "20"
+          node-version: "22"
 
+      # The workspace exactly as package-lock.json says, from the root (installing inside src/realm_frontend hoists
+      # @sveltejs/kit to the root while vite stays nested). The browser must be the one the pinned
+      # @playwright/test wants, so it is installed after.
       - name: Install dependencies and chromium
         run: |
-          npm install --legacy-peer-deps --ignore-scripts
+          npm ci --ignore-scripts
           npx playwright install --with-deps chromium
 
       - name: Smoke test
@@ -46,7 +51,7 @@ jobs:
 
       - name: Upload screenshots, video and report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: smoke-results-${{ matrix.env }}
           path: |

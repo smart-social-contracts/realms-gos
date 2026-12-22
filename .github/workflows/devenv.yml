@@ -5,20 +5,29 @@ name: devenv
 # codex, publish, launch, and press the hello button in a browser.
 # Same entry point as on a laptop: devenv/devenv.sh run (see devenv/README.md).
 #
-# CLI source: this checkout on pushes; PyPI (what a new developer gets with
-# `pipx install realms-gos`) on the weekly run and after each release, which
-# release-verify.yml triggers once the version is on PyPI.
+# CLI source:
+#   checkout  every pull request and push to main (and by hand): the CLI of this checkout, with the realm of the
+#             latest published release (the checkout's own version is often a release still in draft). On every
+#             change, not only cli/: a backend change broke the quickstart (v0.8.0 to v0.8.2).
+#   pypi      weekly: what a new developer gets with `pipx install realms-gos`.
+#   release   release-verify.yml, before PyPI: the release's own wheel, checked against its checksum file, then
+#             handed on as the artifact `cli-dist`, the exact files the PyPI job uploads. A red run here keeps the
+#             release off PyPI.
 
 on:
+  pull_request:
+    branches: [main, "feat/**"]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       cli_source:
         description: "Where the VM installs the realms CLI from"
         type: choice
-        options: [checkout, pypi]
+        options: [checkout, pypi, release]
         default: checkout
       cli_version:
-        description: "realms-gos version on PyPI (pypi only; empty = latest, pre-releases included)"
+        description: "pypi: realms-gos version (empty = latest, pre-releases included). release: the release tag"
         type: string
         default: ""
       rebuild_base:
@@ -36,15 +45,11 @@ on:
       rebuild_base:
         type: boolean
         default: false
-  push:
-    branches: [main]
-    paths:
-      - "devenv/**"
-      - "cli/**"
-      - "packages/create-extension/**"
-      - ".github/workflows/devenv.yml"
   schedule:
     - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
 
 concurrency:
   group: devenv-${{ github.ref }}
@@ -62,7 +67,27 @@ jobs:
       CLI_SOURCE: ${{ inputs.cli_source || (github.event_name == 'schedule' && 'pypi') || 'checkout' }}
       CLI_VERSION: ${{ inputs.cli_version || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # release: the CLI files of the release, as release.yml named them (realms_gos-*), checked against its
+      # checksum file, which release-verify.yml's verify job has checked against the release key's signature.
+      - name: The release's CLI files
+        if: env.CLI_SOURCE == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.cli_version }}
+        run: |
+          [ -n "$TAG" ] || { echo "::error::cli_source release needs cli_version: the release tag"; exit 1; }
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/release" \
+            -p 'realms_gos-*.whl' -p 'realms_gos-*.tar.gz' -p "checksums-$TAG.txt"
+          mkdir cli-dist
+          mv "$RUNNER_TEMP"/release/realms_gos-* cli-dist/
+          listed=$(grep -E '^[0-9a-f]{64}  realms_gos-' "$RUNNER_TEMP/release/checksums-$TAG.txt")
+          if [ "$(echo "$listed" | awk '{print $2}' | sort | xargs)" != "$(cd cli-dist && printf '%s\n' * | sort | xargs)" ]; then
+            echo "::error::the release's realms_gos-* files are not the ones checksums-$TAG.txt lists"; exit 1
+          fi
+          (cd cli-dist && echo "$listed" | sha256sum --check --strict)
+          echo "CLI_WHEEL=$(ls "$PWD"/cli-dist/realms_gos-*.whl)" >> "$GITHUB_ENV"
 
       - name: Free disk space
         run: |
@@ -86,7 +111,7 @@ jobs:
       - name: Restore base image
         id: base-cache
         if: ${{ !inputs.rebuild_base }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cache/realms-devenv/base-qemu.qcow2
@@ -100,7 +125,7 @@ jobs:
 
       - name: Save base image
         if: steps.base-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cache/realms-devenv/base-qemu.qcow2
@@ -109,8 +134,25 @@ jobs:
             ~/.cache/realms-devenv/id_ed25519.pub
           key: devenv-base-qemu-${{ hashFiles('devenv/cloud-init/**', 'devenv/guest/provision.sh', 'devenv/browser-check/package.json') }}
 
+      # CLI_SOURCE and CLI_VERSION come from the environment; a release's wheel is a file. The VM gets this job's
+      # read-only token for the GitHub API requests of the CLI and icp-cli: unauthenticated, a runner shares 60 an
+      # hour with others on its address, and `releases/latest` failed with 403 rate limit exceeded.
       - name: Run the developer onboarding in a fresh VM
-        run: devenv/devenv.sh run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ICP_CLI_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$CLI_SOURCE" = release ]; then
+            devenv/devenv.sh run --cli-source wheel --cli-wheel "$CLI_WHEEL"
+          else
+            # The checkout's realm: the latest published release, resolved here with the token (the CLI asks
+            # GitHub without one).
+            if [ "$CLI_SOURCE" = checkout ]; then
+              REALM_VERSION=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+              export REALM_VERSION
+            fi
+            devenv/devenv.sh run
+          fi
 
       - name: Console logs
         if: failure()
@@ -121,8 +163,18 @@ jobs:
 
       - name: Upload artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: devenv-artifacts
           path: devenv-artifacts/
           if-no-files-found: warn
+
+      # Only after the onboarding passed: release-verify.yml's PyPI job uploads these files and no others.
+      - name: Hand the tested CLI files to the PyPI job
+        if: env.CLI_SOURCE == 'release'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cli-dist
+          path: cli-dist/
+          if-no-files-found: error
+          retention-days: 1

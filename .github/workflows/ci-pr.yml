@@ -1,16 +1,26 @@
-# ci-pr.yml — PR / branch CI.
+# ci-pr.yml — the checks of every pull request, and of every push to main.
 #
-# Brings up the full layered mundus on a local replica inside ONE
-# runner. The four pipeline stages (bootstrap-infra, publish-artifacts,
-# install-mundus, verify-mundus) run sequentially in the same job
-# because the local replica is ephemeral — canister ids minted in one
-# job don't exist in the next.
+#   lint        ruff (syntax errors, undefined names), actionlint, no canister ids in code
+#   backend     the Python unit suites (tests/ggg, tests/backend, tests/scripts, the layered codex library), the
+#               extension sandbox ratchet, the GGG checks, and the backend's coverage floors
+#   unit        the CLI tests and every realm frontend test, each with its coverage floor, and the svelte-check
+#               ratchet
+#   realm-wasm  the packed realm wasms on PocketIC
+#   e2e         realms-e2e.yml: casals up on a local replica, then the realm UI in a browser
+#
+# None of them needs a secret. A push to main runs lint, backend and unit; realm-wasm and e2e run on pull requests
+# and by hand. main's ruleset requires backend, lint, unit and realm-wasm by job name: keep the names.
+#
+# The coverage floors are ratchets, not targets: each is the level reached when it was set, rounded down. Raise one
+# by hand when its number grows; never lower one to let a change through.
 
 name: CI (PR)
 
 on:
   pull_request:
     branches: [main, "feat/**"]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       previous_release:
@@ -23,12 +33,17 @@ permissions:
 
 concurrency:
   group: ci-pr-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to a pull request makes the older run pointless; a push to main is checked whatever comes after it.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
   PYTHON_VERSION: "3.10"
-  NODE_VERSION: "20"
-  DFX_VERSION: "0.32.0"
+  NODE_VERSION: "22"
+  # The PocketIC server the realm-wasm tests drive: the build dfx 0.32.0 shipped (pocket-ic-server 13.0.0, IC commit
+  # 719ff387), which they ran on while CI installed dfx for it. To bump: a newer server's x86_64-linux .gz and its
+  # sha256 from https://github.com/dfinity/pocketic/releases, with the pocket-ic Python package that speaks to it.
+  POCKET_IC_URL: https://download.dfinity.systems/ic/719ff387aab462ce5759c4c20c30de959fe9538c/binaries/x86_64-linux/pocket-ic.gz
+  POCKET_IC_SHA256: a67b88175828b8250753ba2978480f02ff2d5ad791bec99c3abf61c74e145883
   # The release the realm-wasm job upgrades from: the latest stable one. Pinned, so that publishing a release cannot
   # turn an unrelated PR red. Every release so far runs the realm backend this one replaced, whose realms are refused
   # an upgrade (docs/deployment/README.md, "Realms of the releases up to v0.8.0-rc3"): test_upgrade_chain checks the
@@ -65,7 +80,7 @@ jobs:
       - name: Ruff (syntax errors and undefined names)
         run: ruff check --select E9,F63,F7,F82 src/ scripts/ cli/
       - name: actionlint
-        uses: raven-actions/actionlint@v2
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
       - name: No principal / canister-id tables in canister code, scripts or workflows
         # Environment-specific ids live in casals.json and reach a canister at
         # runtime (configure / set_canister_config_json). A table baked into the
@@ -91,9 +106,81 @@ jobs:
             echo "::error::canister/principal ids belong in casals.json (read them with 'casals export')"; exit 1
           fi
 
-  # The Python unit suites (tests/ggg, tests/backend, the layered codex library, the ratchet and the GGG
-  # checks) run in tests.yml and nowhere else. This job keeps the CLI tests, without the library's, and
-  # the frontend tests.
+  # The Python unit suites: no canister, no replica. The one place tests/ggg, tests/backend, tests/scripts, the
+  # layered codex library, the sandbox ratchet and the GGG checks run.
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: |
+          pip install -e cli/
+          pip install -r requirements.txt
+          pip install pytest pytest-cov cedarpy==4.12.2
+      - name: Extension sandbox ratchet
+        # The list of extensions that still import host modules may only shrink.
+        run: python3 scripts/declare_extension_runtime.py --check
+      - name: GGG interface and zone data
+        # The generated GGG methods must match ggg/ggg.did. The bundled time zones are what the pinned tz
+        # database gives: it is downloaded, checked against its sha512 and built here.
+        run: |
+          python3 scripts/ggg_candid.py --check
+          python3 scripts/build_zones.py --check
+      - name: tests/ggg
+        # Its own process: its fake chain replaces the ggg entities the other suites load.
+        run: |
+          pytest -q tests/ggg --cov=src/realm_backend --cov-report=
+          # Again, each operation through its ggg_ method, every reply checked against ggg.did.
+          GGG_MIRROR=strict pytest -q tests/ggg
+      - name: GGG coverage floors
+        # A ratchet, not a target: each floor is the level reached when it was set. Raise it when the
+        # number above it grows. Measured on tests/ggg alone, before the other suites add to the data.
+        # Generated files are left out.
+        run: |
+          coverage report --include='src/realm_backend/api/*' --fail-under=95
+          coverage report --include='src/realm_backend/ggg_api.py' --fail-under=60
+          coverage report --omit='src/realm_backend/ggg_did.py,src/realm_backend/ggg_methods.py' --skip-covered
+          coverage xml -o coverage-ggg.xml --omit='src/realm_backend/ggg_did.py,src/realm_backend/ggg_methods.py'
+      - name: Upload the GGG coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-ggg
+          path: coverage-ggg.xml
+      - name: tests/backend
+        # Source scans and contracts of the extensions, codices, build variants and the marketplace
+        # (all in the realm's environment: the marketplace pins its own ic-python-db and ic-basilisk, which these do
+        # not run on).
+        run: pytest -q tests/backend --cov=src/realm_backend --cov-append --cov-report=
+      - name: tests/scripts
+        # The build and publish scripts: the Cedar template's pinned sha256 (the only check the
+        # template gets, realms-gos#793), the methods a packed realm must export, and where the
+        # publish scripts find the extensions. The whole directory, so that a new file in it runs
+        # too: until 26 Nov nothing ran it, and it had been failing unseen for a month (realms-gos#797).
+        run: pytest -q tests/scripts --cov=src/realm_backend --cov-append --cov-report=
+      # The pinned Cedar CLI 4.14.1 (experimental, with symcc) and cvc5 1.3.1 prove that every
+      # generated forbid never errors (docs/codices/layered-codex.md §6 rule 9); the library's tests
+      # below need them, and cedarpy 4.12 (the canister's Cedar line) for validation and decisions.
+      - name: Cedar analysis tools
+        uses: actions/cache@v4
+        with:
+          path: .cache/cedar-tools
+          key: cedar-tools-cli-4.14.1-cvc5-1.3.1
+      - run: scripts/cedar_tools.sh .cache/cedar-tools >> "$GITHUB_ENV"
+      - name: Layered codex library
+        # realms.legislation is the code the realm runs at install; these tests are in-process
+        # (cedarpy, the pinned CLI), with no canister or DB.
+        run: pytest -q cli/tests/test_legislation*.py --cov=src/realm_backend --cov-append --cov-report=
+      - name: Backend coverage floor
+        # All of src/realm_backend, from tests/ggg, tests/backend, tests/scripts and the layered codex library
+        # together; files no test imports count as uncovered. Generated files are left out. A ratchet: 95.80% on
+        # 22 Dec 2026, rounded down; raise it by hand. --precision=2: without it the total is rounded before the
+        # comparison, and 95.5% would pass a floor of 96.
+        run: coverage report --omit='src/realm_backend/ggg_did.py,src/realm_backend/ggg_methods.py' --precision=2 --fail-under=95 --format=total
+
   unit:
     runs-on: ubuntu-latest
     steps:
@@ -104,44 +191,41 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       # The CLI's own `listings` extra brings h3, so test_listings_command runs.
-      - run: pip install -e "cli/[listings]" pytest
+      - run: pip install -e "cli/[listings]" pytest pytest-cov
       - name: CLI unit tests
-        run: pytest -v cli/tests/ --ignore-glob='cli/tests/test_legislation*'
+        # The layered codex library's tests (test_legislation*) run in the backend job.
+        run: pytest -v cli/tests/ --ignore-glob='cli/tests/test_legislation*' --cov=cli/realms --cov-report=
+      - name: CLI coverage floor
+        # The CLI's own code: cli/realms links the backend in (src, legislation, ggg), which the backend job measures.
+        # A ratchet: 36.94% on 22 Dec 2026, rounded down; raise it by hand. --precision=2 as in the backend job.
+        run: coverage report --precision=2 --fail-under=36 --format=total
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: package-lock.json
-      - name: Host frontend i18n tests
-        working-directory: src/realm_frontend
+      # The frontend imports @realmsgos/extension-bridge from its dist/, so that workspace package is built first.
+      - name: Install the workspace
         run: |
           npm ci
+          npm run build --workspace packages/extension-bridge
+      - name: Realm frontend tests, with the coverage floor
+        # Every *.test.ts (vitest.config.ts), so a new test runs without being listed anywhere. The floor is the
+        # thresholds entry of vitest.config.ts.
+        working-directory: src/realm_frontend
+        run: |
           npx svelte-kit sync
-          npx vitest run src/lib/i18n/localeParity.test.ts \
-            src/lib/stores/sidebar.test.ts \
-            src/lib/i18n/resolveLocale.test.ts \
-            src/lib/utils/backendError.test.ts \
-            src/lib/host-bridge.test.ts \
-            src/lib/portal-bridge.assistant-prompt.test.ts \
-            src/lib/portal-bridge.renewal.test.ts \
-            src/lib/realm.test.ts \
-            src/lib/components/QuarterSearch.test.ts \
-            src/lib/homeQuarter.test.ts \
-            src/lib/portal-bridge.session.test.ts \
-            src/lib/portal-bridge.ui-ready.test.ts \
-            src/lib/stores/profiles.test.ts \
-            src/lib/stores/quarterSearch.test.ts \
-            src/lib/utils/federatedMembership.probe.test.ts \
-            src/lib/utils/federatedMembership.test.ts \
-            src/lib/components/DemoDataBanner.test.ts \
-            src/lib/own-code.test.ts \
-            src/lib/crypto/memberEmail.test.ts \
-            src/lib/components/MemberEmail.test.ts
+          npx vitest run --coverage
+      - name: svelte-check ratchet
+        # Fails when svelte-check finds more errors than svelte-check-baseline.json allows.
+        working-directory: src/realm_frontend
+        run: npm run check:ratchet
 
   # The packed realm wasms on PocketIC: basilisk stubs typing and struct inside a
   # canister, so only the built artifact shows how the production and the test
   # variant behave (production refuses every test flag, realms-gos#395).
   realm-wasm:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -157,14 +241,15 @@ jobs:
       # Ed25519.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      # The dfx cache carries the pocket-ic server the tests drive.
-      - name: Install dfx
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install PocketIC
         run: |
-          curl -fsSL "https://github.com/dfinity/sdk/releases/download/${DFX_VERSION}/dfx-${DFX_VERSION}-x86_64-linux.tar.gz" -o /tmp/dfx.tar.gz
-          sudo tar -xzf /tmp/dfx.tar.gz -C /usr/local/bin
-          dfx cache install
-          echo "POCKET_IC_BIN=$(dfx cache show)/pocket-ic" >> "$GITHUB_ENV"
+          curl -fsSL "$POCKET_IC_URL" -o "$RUNNER_TEMP/pocket-ic.gz"
+          echo "$POCKET_IC_SHA256  $RUNNER_TEMP/pocket-ic.gz" | sha256sum --check
+          gunzip "$RUNNER_TEMP/pocket-ic.gz"
+          chmod +x "$RUNNER_TEMP/pocket-ic"
+          "$RUNNER_TEMP/pocket-ic" --version
+          echo "POCKET_IC_BIN=$RUNNER_TEMP/pocket-ic" >> "$GITHUB_ENV"
       # test_upgrade_chain reads the previous release's own wasm from REALM_PREVIOUS_WASM, to check that the upgrade of
       # its realms is refused, and would skip without it. A release without the asset fails here rather than letting it
       # skip. A dispatch may name another release, such as the one a given canister runs.
@@ -214,8 +299,8 @@ jobs:
 
   # casals up from an empty replica, one extension put on the marketplace and verified, then the
   # standalone realm UI suite in a browser. The job body is realms-e2e.yml (also runnable by hand via
-  # workflow_dispatch); its cross-quarter step skips itself while casals.local.json has no
-  # demo-backend.
+  # workflow_dispatch).
   e2e:
+    if: github.event_name != 'push'
     needs: [lint, unit]
     uses: ./.github/workflows/realms-e2e.yml

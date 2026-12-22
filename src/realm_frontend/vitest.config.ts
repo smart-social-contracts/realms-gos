@@ -20,6 +20,16 @@ export default defineConfig({
 	test: {
 		environment: 'node',
 		setupFiles: ['./src/lib/test-stubs/setup.ts'],
-		include: ['src/**/*.test.ts']
+		include: ['src/**/*.test.ts'],
+		// `vitest run --coverage` (CI's unit job): every source file counts, also the ones no test imports.
+		coverage: {
+			provider: 'v8',
+			include: ['src/**'],
+			exclude: ['src/**/*.test.ts', 'src/lib/test-stubs/**', 'src/lib/declarations/**'],
+			reporter: ['text-summary'],
+			// A ratchet, not a target: the level reached when it was set, rounded down. Raise it by hand when
+			// the number grows; never lower it to let a change through.
+			thresholds: { lines: 29 }
+		}
 	}
 });
