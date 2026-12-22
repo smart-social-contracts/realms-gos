@@ -35,7 +35,7 @@ Usage:
     python scripts/publish_layered.py \\
         --registry $FILE_REGISTRY_CANISTER_ID \\
         --network staging \\
-        --identity $DFX_IDENTITY \\
+        --identity $ICP_IDENTITY \\
         --base-wasm out/realm-base.wasm.gz \\
         --base-wasm-version 0.5.0
 
@@ -72,6 +72,11 @@ from pathlib import Path
 from typing import Iterable, List, Optional
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# The CLI's `icp canister call` builder: network names, identity aliases, the hardware-key PIN file.
+sys.path.insert(0, str(REPO_ROOT / "cli"))
+from realms.cli.commands.extension import _icp_call_cmd  # noqa: E402
+
 DEFAULT_EXTENSIONS_REPO = REPO_ROOT.parent / "realms-extensions"
 DEFAULT_CODICES_ROOT = REPO_ROOT / "codices" / "codices"
 SKIP_EXTENSION_IDS = {"_shared"}
@@ -227,7 +232,7 @@ def _step_publish_base_wasm(
 
     For simplicity we ride on the ``store_file`` / ``store_file_chunk`` /
     ``publish_namespace`` calls that the ``realms extension publish`` command
-    already exercises, by invoking dfx directly. We avoid a separate Python
+    already exercises, by invoking icp directly. We avoid a separate Python
     canister call helper here so this script stays a thin orchestrator over
     the ``realms`` CLI.
     """
@@ -251,27 +256,23 @@ def _step_publish_base_wasm(
     def _dfx_call(method: str, payload: dict) -> int:
         import tempfile as _tempfile
 
-        cmd = ["dfx", "canister", "call"]
-        if identity:
-            cmd.extend(["--identity", identity])
-        if network:
-            cmd.extend(["--network", network])
+        cmd = _icp_call_cmd(registry, method, network, identity)
         candid = (
             '("' + json.dumps(payload).replace("\\", "\\\\").replace('"', '\\"') + '")'
         )
         if len(candid.encode("utf-8")) >= 100 * 1024:
-            fd, arg_path = _tempfile.mkstemp(prefix="dfx-arg-", suffix=".did")
+            fd, arg_path = _tempfile.mkstemp(prefix="call-arg-", suffix=".did")
             try:
                 with os.fdopen(fd, "w") as fh:
                     fh.write(candid)
-                cmd.extend([registry, method, "--argument-file", arg_path])
+                cmd.extend(["--args-file", arg_path])
                 return _run(cmd)
             finally:
                 try:
                     os.unlink(arg_path)
                 except OSError:
                     pass
-        cmd.extend([registry, method, candid])
+        cmd.append(candid)
         return _run(cmd)
 
     total_chunks = max(1, (size + chunk_size - 1) // chunk_size)
@@ -310,15 +311,11 @@ def _step_publish_base_wasm(
             first = False
         import subprocess as _sp
 
-        cmd = ["dfx", "canister", "call"]
-        if identity:
-            cmd.extend(["--identity", identity])
-        if network:
-            cmd.extend(["--network", network])
+        cmd = _icp_call_cmd(registry, "finalize_chunked_file_step", network, identity)
         candid = (
             '("' + json.dumps(payload).replace("\\", "\\\\").replace('"', '\\"') + '")'
         )
-        cmd.extend([registry, "finalize_chunked_file_step", candid])
+        cmd.append(candid)
         print("$", " ".join(cmd), flush=True)
         cp = _sp.run(cmd, capture_output=True, text=True)
         if cp.returncode != 0:
@@ -503,28 +500,24 @@ def _registry_dfx_call(
     *,
     quiet: bool = True,
 ) -> int:
-    """Call a file_registry method via dfx. Returns subprocess exit code."""
+    """Call a file_registry method via icp. Returns subprocess exit code."""
     import tempfile as _tempfile
 
-    cmd = ["dfx", "canister", "call"]
-    if identity:
-        cmd.extend(["--identity", identity])
-    if network:
-        cmd.extend(["--network", network])
+    cmd = _icp_call_cmd(registry, method, network, identity)
     candid = '("' + json.dumps(payload).replace("\\", "\\\\").replace('"', '\\"') + '")'
     if len(candid.encode("utf-8")) >= 100 * 1024:
-        fd, arg_path = _tempfile.mkstemp(prefix="dfx-arg-", suffix=".did")
+        fd, arg_path = _tempfile.mkstemp(prefix="call-arg-", suffix=".did")
         try:
             with os.fdopen(fd, "w") as fh:
                 fh.write(candid)
-            cmd.extend([registry, method, "--argument-file", arg_path])
+            cmd.extend(["--args-file", arg_path])
             return _run(cmd, quiet=quiet)
         finally:
             try:
                 os.unlink(arg_path)
             except OSError:
                 pass
-    cmd.extend([registry, method, candid])
+    cmd.append(candid)
     return _run(cmd, quiet=quiet)
 
 
@@ -540,14 +533,10 @@ def _check_remote_sha256(
     Returns the hex digest if the file exists, or None otherwise.
     Uses a query call (~2M cycles) which is ~1000x cheaper than an upload.
     """
-    cmd = ["dfx", "canister", "call", "--query"]
-    if identity:
-        cmd.extend(["--identity", identity])
-    if network:
-        cmd.extend(["--network", network])
+    cmd = _icp_call_cmd(registry, "get_file_size", network, identity, is_query=True)
     payload = {"namespace": namespace, "path": path}
     candid = '("' + json.dumps(payload).replace("\\", "\\\\").replace('"', '\\"') + '")'
-    cmd.extend([registry, "get_file_size", candid])
+    cmd.append(candid)
     try:
         cp = subprocess.run(cmd, capture_output=True, text=True)
         if cp.returncode != 0:
@@ -617,15 +606,11 @@ def _upload_blob_to_registry(
         if first:
             payload["expected_sha256"] = expected_sha
             first = False
-        cmd = ["dfx", "canister", "call"]
-        if identity:
-            cmd.extend(["--identity", identity])
-        if network:
-            cmd.extend(["--network", network])
+        cmd = _icp_call_cmd(registry, "finalize_chunked_file_step", network, identity)
         candid = (
             '("' + json.dumps(payload).replace("\\", "\\\\").replace('"', '\\"') + '")'
         )
-        cmd.extend([registry, "finalize_chunked_file_step", candid])
+        cmd.append(candid)
         cp = subprocess.run(cmd, capture_output=True, text=True)
         if cp.returncode != 0:
             print(cp.stderr, file=sys.stderr)
@@ -864,12 +849,12 @@ def main(argv: Iterable[str]) -> int:
         "--network",
         "-n",
         default="ic",
-        help="dfx network (default: ic)",
+        help="network: ic, or staging/demo/test (all on mainnet) (default: ic)",
     )
     parser.add_argument(
         "--identity",
         default=None,
-        help="dfx identity name (default: current dfx identity)",
+        help="icp identity name (default: the icp default identity)",
     )
     parser.add_argument(
         "--extensions-repo",
@@ -992,8 +977,8 @@ def main(argv: Iterable[str]) -> int:
 
     args = parser.parse_args(list(argv))
 
-    if not shutil.which("dfx"):
-        print("ERROR: dfx not found in PATH", file=sys.stderr)
+    if not shutil.which("icp"):
+        print("ERROR: icp not found in PATH (npm install -g @icp-sdk/icp-cli)", file=sys.stderr)
         return 1
 
     # `realms` CLI may be a single binary or a python invocation; split on whitespace.

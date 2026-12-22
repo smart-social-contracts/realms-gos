@@ -24,7 +24,7 @@ function getBuildTimeValues() {
 const buildValues = getBuildTimeValues();
 
 /**
- * CI and `dfx deploy` often run without a populated .env. Declarations expect
+ * CI and local builds often run without a populated .env. Declarations expect
  * process.env.CANISTER_ID_* at bundle time — load from canister_ids.json.
  *
  * Use DFX_NETWORK / IC_ASSET_BUILD_NETWORK to pick the key (e.g. staging).

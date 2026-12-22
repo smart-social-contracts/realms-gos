@@ -12,6 +12,8 @@ import typer
 from rich.console import Console
 
 from .extension import (
+    _ICP_IDENTITY_ALIASES,
+    _ICP_NETWORK_ALIASES,
     publish_extension_command,
     publish_codex_command,
     publish_assistant_command,
@@ -53,9 +55,10 @@ def _resolve_registry(network: str, registry: Optional[str]) -> str:
 
 
 def _find_project_root() -> Path:
+    """The realms-gos checkout this runs in (it holds scripts/fetch_gos_artifacts.py)."""
     p = Path.cwd()
     while p != p.parent:
-        if (p / "dfx.json").exists():
+        if (p / "scripts" / "fetch_gos_artifacts.py").exists():
             return p
         p = p.parent
     return Path.cwd()
@@ -72,18 +75,18 @@ def files_reset_command(
 
     console.print(f"[bold red]Resetting file registry {reg} on {network}...[/bold red]")
 
-    env = {**os.environ, "DFX_WARNING": "-mainnet_plaintext_identity"}
+    icp_network = ["-n", _ICP_NETWORK_ALIASES.get(network, network)]
 
     console.print("  Uninstalling canister code...")
-    cmd = ["dfx", "canister", "uninstall-code", reg, "--network", network]
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=root, env=env)
+    cmd = ["icp", "canister", "uninstall", reg, *icp_network]
+    result = subprocess.run(cmd, capture_output=True, text=True, cwd=root)
     if result.returncode != 0:
         raise RuntimeError(f"uninstall-code failed: {result.stderr}")
 
     console.print("  Fetching file_registry WASM (gos-as-a-service release)...")
     result = subprocess.run(
         ["python3", "scripts/fetch_gos_artifacts.py", "--what", "wasms"],
-        capture_output=True, text=True, cwd=root, env=env,
+        capture_output=True, text=True, cwd=root,
     )
     if result.returncode != 0:
         raise RuntimeError(f"WASM fetch failed: {result.stderr or result.stdout}")
@@ -93,13 +96,13 @@ def files_reset_command(
         raise RuntimeError(f"fetched wasm not found at {wasm_path}")
     console.print("  Installing fresh canister...")
     cmd = [
-        "dfx", "canister", "install", reg,
+        "icp", "canister", "install", reg,
         "--wasm", str(wasm_path),
-        "--mode", "install", "--yes", "--network", network,
+        "--mode", "install", "--yes", *icp_network,
     ]
     if identity:
-        cmd.extend(["--identity", identity])
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=root, env=env)
+        cmd.extend(["--identity", _ICP_IDENTITY_ALIASES.get(identity, identity)])
+    result = subprocess.run(cmd, capture_output=True, text=True, cwd=root)
     if result.returncode != 0:
         raise RuntimeError(f"canister install failed: {result.stderr}")
 

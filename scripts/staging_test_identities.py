@@ -137,22 +137,10 @@ def _candid_store_arg(js: str) -> str:
 
 def store_canister_ids_js(frontend_id: str, js: str, network: str, identity: str = "deployer") -> None:
     arg = _candid_store_arg(js)
-    subprocess.run(
-        [
-            "dfx",
-            "canister",
-            "call",
-            frontend_id,
-            "store",
-            arg,
-            "--network",
-            network,
-            "--identity",
-            identity,
-        ],
-        cwd=REPO_ROOT,
-        check=True,
-    )
+    sys.path.insert(0, str(REPO_ROOT / "cli"))
+    from realms.cli.commands.extension import _icp_call_cmd
+
+    subprocess.run(_icp_call_cmd(frontend_id, "store", network, identity) + [arg], cwd=REPO_ROOT, check=True)
 
 
 def patch_staging_realm(
@@ -179,8 +167,8 @@ def patch_staging_realm(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--network", default="ic", help="dfx network name")
-    parser.add_argument("--identity", default=os.environ.get("DFX_IDENTITY", "deployer"))
+    parser.add_argument("--network", default="ic", help="network: ic, or staging/demo/test (all on mainnet)")
+    parser.add_argument("--identity", default=os.environ.get("ICP_IDENTITY", "deployer"), help="icp identity")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--print-js", action="store_true", help="Print JS only, do not store")
     parser.add_argument(

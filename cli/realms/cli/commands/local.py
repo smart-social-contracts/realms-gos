@@ -1,4 +1,4 @@
-"""``realms local``: a realm on this machine — icp-cli + PocketIC, no Casals, no dfx.
+"""``realms local``: a realm on this machine — icp-cli + PocketIC, no Casals.
 
 ``start`` deploys the canisters of a Realms GitHub release (realm_backend,
 realm_frontend) plus a file_registry onto icp-cli's managed local network,

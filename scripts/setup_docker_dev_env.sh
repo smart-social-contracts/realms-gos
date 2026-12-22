@@ -32,4 +32,3 @@ if [ ! -f "$BASILISK_DIR/$TEMPLATE" ]; then
     fi
 fi
 
-python -m basilisk install-dfx-extension

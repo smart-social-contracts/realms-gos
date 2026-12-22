@@ -30,7 +30,7 @@ async function initializeImports() {
 		}
 	} catch (e) {
 		console.error('Failed to load backend declarations:', e);
-		throw new Error('Could not load backend declarations. Please run: dfx generate');
+		throw new Error('Could not load backend declarations (src/declarations/realm_backend is missing).');
 	}
 
 	const agentModule = await import('@icp-sdk/core/agent');

@@ -1,7 +1,7 @@
 """Cedar is the only realm_backend pack path.
 
 The plain CPython template is not selectable. These tests pin the leftover-free
-recipe, dfx/CLI build lines, and docker setup to
+recipe, CLI build lines, and docker setup to
 ``cpython_canister_template_cedar.wasm``.
 """
 

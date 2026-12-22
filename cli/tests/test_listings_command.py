@@ -1,4 +1,4 @@
-"""realms registry listing: zones generated from a spec, published through dfx."""
+"""realms registry listing: zones generated from a spec, published through icp."""
 
 import json
 import re
@@ -62,13 +62,25 @@ def test_spec_ids_must_be_distinct(tmp_path):
         listings.load_spec(str(spec))
 
 
-def _fake_dfx(monkeypatch, replies):
+def _candid(reply):
+    """A reply as icp prints it: one text, or a variant carrying one text."""
+    if isinstance(reply, dict):
+        (tag, value), = reply.items()
+        return f"(variant {{ {tag} = {json.dumps(value)} }})"
+    return f"(\n  {json.dumps(reply)},\n)"
+
+
+def _method(cmd):
+    return cmd[cmd.index("--args-file") - 1]
+
+
+def _fake_icp(monkeypatch, replies):
     calls = []
 
     def run(cmd, capture_output, text, timeout):
-        args = Path(cmd[cmd.index("--argument-file") + 1]).read_text()
+        args = Path(cmd[cmd.index("--args-file") + 1]).read_text()
         calls.append((cmd, args))
-        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(replies.pop(0)), stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout=_candid(replies.pop(0)), stderr="")
 
     monkeypatch.setattr(listings.subprocess, "run", run)
     return calls
@@ -78,11 +90,11 @@ def test_publish_sends_one_call_per_listing(monkeypatch, tmp_path):
     spec = tmp_path / "s.json"
     spec.write_text(json.dumps({"listings": [LISTING, dict(LISTING, id="quay-commons")]}))
     ok = json.dumps({"success": True, "revision": 1})
-    calls = _fake_dfx(monkeypatch, [ok, ok])
+    calls = _fake_icp(monkeypatch, [ok, ok])
     listings.publish_command(str(spec), "ic", "e56by-5iaaa-aaaas-qg72a-cai", "dev-identity")
 
     cmd, args = calls[0]
-    assert cmd[-2:] == ["e56by-5iaaa-aaaas-qg72a-cai", "listing_publish"]
+    assert cmd[cmd.index("--args-file") - 2:cmd.index("--args-file")] == ["e56by-5iaaa-aaaas-qg72a-cai", "listing_publish"]
     assert cmd[cmd.index("--identity") + 1] == "dev-identity"
     payload = json.loads(json.loads(args[1:-1]))
     assert payload["id"] == "harbour-commons" and len(payload["zones"]) == 12
@@ -91,7 +103,7 @@ def test_publish_sends_one_call_per_listing(monkeypatch, tmp_path):
 def test_publish_fails_when_the_registry_refuses(monkeypatch, tmp_path):
     spec = tmp_path / "s.json"
     spec.write_text(json.dumps({"listings": [LISTING]}))
-    _fake_dfx(monkeypatch, [json.dumps({"success": False, "error": "not a publisher"})])
+    _fake_icp(monkeypatch, [json.dumps({"success": False, "error": "not a publisher"})])
     with pytest.raises(typer.Exit):
         listings.publish_command(str(spec), "ic", "reg", None)
 
@@ -101,16 +113,16 @@ def test_list_follows_the_cursor(monkeypatch):
              "users_count": 8420, "revision": 1}
     pages = [json.dumps({"success": True, "listings": [entry], "next": 2}),
              json.dumps({"success": True, "listings": [entry], "next": None})]
-    calls = _fake_dfx(monkeypatch, pages)
+    calls = _fake_icp(monkeypatch, pages)
     listings.list_command("ic", "reg", None)
     assert [c[1] for c in calls] == ["(1 : nat, 50 : nat)", "(2 : nat, 50 : nat)"]
     assert all("--query" in c[0] for c in calls)
 
 
 def test_remove_by_id(monkeypatch):
-    calls = _fake_dfx(monkeypatch, [{"Ok": "Realm 'harbour-commons' removed"}])
+    calls = _fake_icp(monkeypatch, [{"Ok": "Realm 'harbour-commons' removed"}])
     listings.remove_command(None, "harbour-commons", "ic", "reg", None)
-    assert calls[0][0][-1] == "remove_realm" and calls[0][1] == '("harbour-commons")'
+    assert _method(calls[0][0]) == "remove_realm" and calls[0][1] == '("harbour-commons")'
 
 
 def test_logo_is_an_svg_with_the_initials_and_the_same_every_time():
@@ -183,7 +195,7 @@ def test_publish_with_a_file_registry_stores_images_once(monkeypatch, tmp_path):
     jpeg_sha = listings.hashlib.sha256(b"jpeg").hexdigest()
     fetch, _ = _commons()
     monkeypatch.setattr(listings, "_http_get", fetch)
-    calls = _fake_dfx(monkeypatch, [
+    calls = _fake_icp(monkeypatch, [
         json.dumps([{"path": "harbour-commons/logo.svg", "sha256": logo_sha}]),
         json.dumps({"success": True}),
         json.dumps({"success": True, "revision": 1}),
@@ -191,7 +203,7 @@ def test_publish_with_a_file_registry_stores_images_once(monkeypatch, tmp_path):
     files = "epywb-ryaaa-aaaas-qg7za-cai"
     listings.publish_command(str(spec), "ic", "reg", "dev-identity", files)
 
-    assert [c[0][-1] for c in calls] == ["list_files", "store_file", "listing_publish"]
+    assert [_method(c[0]) for c in calls] == ["list_files", "store_file", "listing_publish"]
     stored = json.loads(json.loads(calls[1][1][1:-1]))
     assert stored["namespace"] == "listings" and stored["path"] == "harbour-commons/background.jpg"
     payload = json.loads(json.loads(calls[2][1][1:-1]))
@@ -205,7 +217,7 @@ def test_publish_with_a_file_registry_stores_images_once(monkeypatch, tmp_path):
 def test_images_are_skipped_off_the_ic_network(monkeypatch, tmp_path):
     spec = tmp_path / "s.json"
     spec.write_text(json.dumps({"listings": [dict(LISTING, background={"commons": "File:x.jpg"})]}))
-    calls = _fake_dfx(monkeypatch, [json.dumps({"success": True, "revision": 1})])
+    calls = _fake_icp(monkeypatch, [json.dumps({"success": True, "revision": 1})])
     listings.publish_command(str(spec), "local", "reg", None, "files")
     payload = json.loads(json.loads(calls[0][1][1:-1]))
-    assert [c[0][-1] for c in calls] == ["listing_publish"] and "logo" not in payload
+    assert [_method(c[0]) for c in calls] == ["listing_publish"] and "logo" not in payload

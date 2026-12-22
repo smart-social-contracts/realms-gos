@@ -234,7 +234,7 @@ def quarter_remove_command(
     try:
         _call_op(parent_canister_id, "quarter_deregister", {"quarter": quarter_canister_id}, effective_network)
         console.print(f"[green]✅ Quarter '{quarter_name}' removed from realm '{parent_name}'[/green]")
-        console.print(f"[dim]Note: The quarter canister ({quarter_canister_id}) still exists. Delete it manually with dfx if needed.[/dim]")
+        console.print(f"[dim]Note: The quarter canister ({quarter_canister_id}) still exists. Delete it manually with icp canister delete if needed.[/dim]")
     except RuntimeError as e:
         console.print(f"[red]❌ Failed to remove quarter: {e}[/red]")
         raise typer.Exit(1)

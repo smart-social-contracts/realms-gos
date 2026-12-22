@@ -383,8 +383,8 @@
     <section class="card">
       <h2>{$_('admin.admins_h', { values: { count: admins.length } })}</h2>
       <p class="muted small">{$_('admin.admins_note')}</p>
-      <pre class="cmd">dfx canister call marketplace_backend add_admin '("&lt;principal&gt;")'
-dfx canister call marketplace_backend remove_admin '("&lt;principal&gt;")'</pre>
+      <pre class="cmd">icp canister call &lt;marketplace_backend id&gt; add_admin '("&lt;principal&gt;")' -n ic
+icp canister call &lt;marketplace_backend id&gt; remove_admin '("&lt;principal&gt;")' -n ic</pre>
       {#if admins.length === 0}
         <p class="muted">{$_('admin.no_admins')}</p>
       {:else}
