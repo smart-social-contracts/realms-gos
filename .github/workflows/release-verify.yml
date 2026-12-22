@@ -8,6 +8,11 @@ name: Verify release signature
 # checks that release again and uploads what PyPI does not have yet: for a
 # release whose upload failed.
 #
+# Nothing goes to PyPI unless release.yml made the draft past its gate (the built job): a final release only from a
+# run in which every test passed, a release candidate from a run whose gate and draft succeeded. A release made by
+# hand, or before the gate existed, stays off PyPI however it is signed. A release candidate goes to PyPI (as a
+# pre-release) whatever the onboarding says; a final release only when it passed.
+#
 # Every action and reusable workflow is pinned by commit (# its version): the PyPI job holds the publishing token,
 # and verify writes. To bump: the commit of the new version (for smart-social-contracts/.github, a commit of its
 # main), and the version in the comment.
@@ -22,6 +27,29 @@ on:
         required: true
 
 jobs:
+  # First, with no write access: which run of release.yml made this release (scripts/check_release_run.py).
+  built:
+    name: release.yml made this release past its gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      # true for a final release, false for a release candidate (-rcN).
+      final: ${{ steps.run.outputs.final }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: scripts/check_release_run.py
+          sparse-checkout-cone-mode: false
+
+      - name: A run of release.yml made the draft past its gate
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: python3 scripts/check_release_run.py "$TAG"
+
   verify:
     permissions:
       contents: write
@@ -46,17 +74,25 @@ jobs:
   # PyPI Trusted Publishing: PyPI takes this job's OIDC token instead of a
   # password. Its publisher for realms-gos names this repo, this workflow and the
   # environment `pypi`, which GitHub lets only a v* tag or main deploy to.
-  # It needs both jobs before it, and runs only if both succeeded: a failed, skipped or cancelled onboarding
-  # keeps the release off PyPI.
+  # It needs the jobs before it, each by name: built and verify must have succeeded, and so must the onboarding for
+  # a final release. A release candidate goes on when the onboarding failed (its files were still checked against
+  # the checksum file and handed on), not when it was skipped or cancelled. Cancelled run: nothing goes.
   pypi:
-    needs: [verify, devenv]
+    needs: [built, verify, devenv]
+    if: >-
+      ${{ !cancelled()
+          && needs.built.result == 'success'
+          && needs.verify.result == 'success'
+          && (needs.devenv.result == 'success'
+              || (needs.built.outputs.final == 'false' && needs.devenv.result == 'failure')) }}
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       contents: read
       id-token: write
     steps:
-      # The CLI's wheel and sdist as the devenv job checked them against the signed checksum file and tested them.
+      # The CLI's wheel and sdist as the devenv job checked them against the signed checksum file (and, for a final
+      # release, tested them).
       - name: Download the tested CLI files
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

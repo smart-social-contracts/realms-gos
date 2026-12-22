@@ -5,7 +5,7 @@ name: Realms E2E
 # extension is put on the marketplace and verified, and the standalone realm UI suite
 # runs in a browser. This replaces the dfx-driven `ci_install_mundus.py` stages.
 
-# Called from ci-pr.yml (after lint + unit), or run by hand.
+# Called from ci-pr.yml (after lint + unit, also when release.yml calls ci-pr.yml), or run by hand.
 on:
   workflow_call:
   workflow_dispatch:
@@ -14,7 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: realms-e2e-${{ github.ref }}
+  # Called, github.workflow and github.ref are the caller's, and the caller's group already cancels an older run: the
+  # run's own id keeps a release's run and a pull request's apart.
+  group: realms-e2e-${{ github.workflow == 'Realms E2E' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
