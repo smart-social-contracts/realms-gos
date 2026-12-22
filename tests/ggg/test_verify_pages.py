@@ -28,7 +28,8 @@ def test_the_site_holds_the_page_alone_under_verify_so_that_it_is_served_where_t
         site = sorted(str(p.relative_to(pathlib.Path(work) / "_site")) for p in (pathlib.Path(work) / "_site").rglob("*") if p.is_file())
         assert site == ["verify/index.html"]  # nothing else of the repository is published, README included
         assert (pathlib.Path(work) / "_site" / "verify" / "index.html").read_bytes() == PAGE.read_bytes()
-    assert re.search(r"upload-pages-artifact@v\d+\n\s+with:\n\s+path: _site\n", workflow)
+    # Pinned by commit, with the version as a comment (the job can deploy Pages).
+    assert re.search(r"upload-pages-artifact@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+path: _site\n", workflow)
     assert "actions/deploy-pages@" in workflow and "pages: write" in workflow and "id-token: write" in workflow
     assert "name: github-pages" in workflow
 

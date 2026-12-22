@@ -29,6 +29,8 @@ BASE_TIMEOUT_S="${DEVENV_BASE_TIMEOUT_S:-5400}"
 OUT="${DEVENV_OUT:-$HERE/artifacts}"
 CLI_SOURCE="${CLI_SOURCE:-checkout}"
 CLI_VERSION="${CLI_VERSION:-}"
+# With --cli-source wheel: the realms-gos wheel to install in the VM (guest/onboard.sh).
+CLI_WHEEL="${CLI_WHEEL:-}"
 UBUNTU_RELEASE=noble
 IMAGE_NAME="${UBUNTU_RELEASE}-server-cloudimg-amd64.img"
 IMAGE_BASE_URL="https://cloud-images.ubuntu.com/${UBUNTU_RELEASE}/current"
@@ -408,6 +410,9 @@ package_source() {
 }
 
 cmd_run() {
+  if [ "$CLI_SOURCE" = wheel ]; then
+    [ -f "$CLI_WHEEL" ] || die "--cli-source wheel needs --cli-wheel <realms_gos-*.whl>"
+  fi
   cmd_base
   if case "$HYPERVISOR" in qemu) qemu_running ;; virtualbox) vbox_running ;; esac; then
     log "stopping the previous devenv VM"
@@ -419,10 +424,18 @@ cmd_run() {
   local tarball; tarball=$(package_source)
   log "copy realms-gos source ($(du -h "$tarball" | cut -f1)) into the VM"
   vm_ssh "rm -rf ~/realms-gos ~/devenv-artifacts && mkdir -p ~/realms-gos && tar -xzf - -C ~/realms-gos" < "$tarball"
+  if [ "$CLI_SOURCE" = wheel ]; then
+    # Under its own name: pip reads the version from it.
+    local wheel_name; wheel_name=$(basename "$CLI_WHEEL")
+    vm_ssh "rm -rf ~/wheel && mkdir ~/wheel && cat > ~/wheel/$wheel_name" < "$CLI_WHEEL"
+  fi
 
   log "running guest/onboard.sh in the VM"
   set +e
-  vm_ssh "CLI_SOURCE='$CLI_SOURCE' CLI_VERSION='$CLI_VERSION' bash ~/realms-gos/devenv/guest/onboard.sh"
+  # GH_TOKEN and ICP_CLI_GITHUB_TOKEN, when set (CI sets its read-only token): an unauthenticated GitHub runner
+  # shares 60 API requests an hour with others on its address, and the CLI and icp-cli make several.
+  vm_ssh "CLI_SOURCE='$CLI_SOURCE' CLI_VERSION='$CLI_VERSION' REALM_VERSION='${REALM_VERSION:-}' \
+    GH_TOKEN='${GH_TOKEN:-}' ICP_CLI_GITHUB_TOKEN='${ICP_CLI_GITHUB_TOKEN:-}' bash ~/realms-gos/devenv/guest/onboard.sh"
   local rc=$?
   set -e
 
@@ -453,6 +466,7 @@ main() {
       --force) FORCE=1; shift ;;
       --cli-source) CLI_SOURCE="$2"; shift 2 ;;
       --cli-version) CLI_VERSION="$2"; shift 2 ;;
+      --cli-wheel) CLI_WHEEL="$2"; shift 2 ;;
       --out) OUT="$2"; shift 2 ;;
       -h|--help) usage ;;
       *) args+=("$1"); shift ;;

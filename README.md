@@ -22,7 +22,7 @@ out of the box.
 
 ## Try it
 
-You need Python 3.8+ with [pipx](https://pipx.pypa.io/), and Node.js 20+ with npm (`realms local`
+You need Python 3.8+ with [pipx](https://pipx.pypa.io/), and Node.js 22+ with npm (`realms local`
 installs [icp-cli](https://github.com/dfinity/icp-cli) through npm the first time). The PyPI
 package is `realms-gos`; the package named `realms` is unrelated.
 

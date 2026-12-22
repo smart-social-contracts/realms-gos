@@ -46,7 +46,6 @@ IDENTITY="${CASALS_E2E_IDENTITY:-local-dev}"
 REALM_NAME="${REALM_NAME:-first-realm}"
 
 export TERM="${TERM:-xterm}"
-export DFX_WARNING=-mainnet_plaintext_identity
 export CASALS_E2E_ENV=local
 export CASALS_E2E_IDENTITY="$IDENTITY"
 
@@ -194,7 +193,7 @@ fi
 
 # ── preflight ─────────────────────────────────────────────────────────────────
 # Tool and python-dependency checks live in each repo's up.sh; this only checks
-# what the wrapper itself needs (dfx for the identity mirror, the checkouts).
+# what the wrapper itself needs (the checkouts).
 say "Preflight"
 [ -f "$CASALS_DIR/casals_cli/main.py" ] || die "Casals checkout not found at $CASALS_DIR (set CASALS_DIR)"
 [ -x "$REALMS_DIR/scripts/up.sh" ] || die "realms scripts/up.sh not found at $REALMS_DIR"
@@ -203,32 +202,19 @@ if [ "$WITH_GAAS" = 1 ]; then
 fi
 need icp     "npm install -g @icp-sdk/icp-cli"
 need ic-wasm "npm install -g @icp-sdk/ic-wasm"
-need dfx     "https://internetcomputer.org/docs/building-apps/getting-started/install"
 need python3 "python 3.11"
 echo "  realms:  $REALMS_DIR"
 echo "  Casals:  $CASALS_DIR"
 [ "$WITH_GAAS" = 1 ] && echo "  gaas:    $GAAS_DIR"
 echo "  home:    $CASALS_HOME"
-echo "  icp $(icp --version | awk '{print $2}'), dfx $(dfx --version | awk '{print $2}'), $(python3 --version)"
+echo "  icp $(icp --version | awk '{print $2}'), $(python3 --version)"
 
 # ── identity ──────────────────────────────────────────────────────────────────
 say "Identity: $IDENTITY (plaintext, local replica only)"
 if ! icp identity list 2>/dev/null | awk '{print $1=="*"?$2:$1}' | grep -qx "$IDENTITY"; then
   icp identity new "$IDENTITY" --storage plaintext
 fi
-if ! dfx identity list 2>/dev/null | grep -qx "$IDENTITY"; then
-  # dfx runs the cross-quarter live test; it must be the same key as icp's.
-  # icp exports PKCS#8 ("BEGIN PRIVATE KEY"); dfx only imports SEC1
-  # ("BEGIN EC PRIVATE KEY"), so convert in between.
-  need openssl "openssl (to convert the PEM for dfx)"
-  pem="$(mktemp)"; sec1="$(mktemp)"; trap 'rm -f "$pem" "$sec1"' EXIT
-  icp identity export "$IDENTITY" > "$pem"
-  openssl ec -in "$pem" -out "$sec1" 2>/dev/null
-  dfx identity import "$IDENTITY" "$sec1" --storage-mode plaintext
-fi
 icp_p="$(icp identity principal --identity "$IDENTITY")"
-dfx_p="$(dfx identity get-principal --identity "$IDENTITY")"
-[ "$icp_p" = "$dfx_p" ] || die "icp and dfx '$IDENTITY' differ ($icp_p vs $dfx_p); delete one and rerun"
 echo "  $icp_p"
 
 # ── stale bindings ────────────────────────────────────────────────────────────
