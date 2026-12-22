@@ -6,7 +6,7 @@ about five minutes once the tools are installed.
 ## Prerequisites
 
 - Python 3.8+ and [pipx](https://pipx.pypa.io/)
-- Node.js 20+ with npm (it builds extension UIs, and `realms local` installs
+- Node.js 22+ with npm (it builds extension UIs, and `realms local` installs
   [icp-cli](https://github.com/dfinity/icp-cli) through npm the first time)
 
 Install the CLI. The PyPI package is `realms-gos`; the `realms` package is unrelated.
