@@ -183,7 +183,7 @@ jobs:
 
       # Build artifacts. The base build defaults to the Cedar template, so the
       # release WASM a new realm pulls from the registry authorizes too.
-      # The realm backend comes in two variants (AGENTS.md, "Build variants"):
+      # The realm backend comes in two variants (docs/deployment/build-variants.md):
       # production, and a test one for test and demo realms that need
       # deterministic identities. pack_realm_backend.py stamps the release tag
       # and fails the build if a production wasm holds any test-only code or a

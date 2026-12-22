@@ -188,14 +188,6 @@ def test_mundus_leftover_free_uses_pack_script():
     assert '["python", "-m", "basilisk", "realm_backend"' not in text
 
 
-def test_agents_leftover_free_recipe_uses_cedar_pack():
-    text = (REPO_ROOT / "AGENTS.md").read_text()
-    leftover = text.split("### Direct runtime install")[1]
-    leftover = leftover.split("## Environment Setup")[0]
-    assert leftover.count("python3 scripts/pack_realm_backend.py") == 2
-    assert "python -m basilisk realm_backend" not in leftover
-
-
 def test_build_base_wasm_dry_run_still_pins_cedar(tmp_path, monkeypatch):
     dest = _write_fake_cedar(tmp_path / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
     monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)

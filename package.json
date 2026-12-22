@@ -19,8 +19,7 @@
     "packages/extension-bridge",
     "packages/extension-ui",
     "src/realm_frontend",
-    "src/marketplace_frontend",
-    "src/platform_dashboard_frontend"
+    "src/marketplace_frontend"
   ],
   "dependencies": {
     "@icp-sdk/core": "6.1.1",

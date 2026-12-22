@@ -78,7 +78,7 @@ the commit the wasm is packed from. `publish_build.py --from-main` stamps the
 the test-variant marker (`status` reports `build_variant`).
 
 The production wasm holds none of the test-only code, and the packer fails if it does
-([Build variants](../../AGENTS.md#build-variants-production-vs-test-wasm)).
+([Build variants](build-variants.md)).
 
 ## The product orchestra
 

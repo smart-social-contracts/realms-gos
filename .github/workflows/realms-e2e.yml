@@ -108,7 +108,7 @@ jobs:
       # declares, marketplace) so that CI, local_up.sh and a
       # production deploy build the same way. The `local` environment enables
       # test flags and asserts build_variant=test in converged_when, so the
-      # realm halves are built as the test variant here (see AGENTS.md).
+      # realm halves are built as the test variant here (see docs/deployment/build-variants.md).
       - name: Build everything the sheet references (scripts/up.sh --build-only)
         working-directory: realms
         run: |
