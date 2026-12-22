@@ -3,10 +3,10 @@
  * Verify the committed candid declarations this SPA imports are present.
  *
  * vite.config.js aliases `declarations` at src/declarations, which is committed,
- * so the build needs no dfx. This used to run `dfx generate`, which broke
+ * so the build needs no candid tool. This used to run `dfx generate`, which broke
  * unattended deploys on hosts that wrap dfx (and needlessly rebuilt files that
- * are already in git). Regenerate with `dfx generate <canister>` and commit the
- * result when a backend's .did changes.
+ * are already in git). When a backend's .did changes, regenerate with
+ * scripts/generate_declarations.py (didc) and commit the result.
  */
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -30,7 +30,7 @@ if (missing.length > 0) {
 	console.error(
 		`[check-declarations] missing declarations for: ${missing.join(', ')}\n` +
 			`Expected them under ${declarations}.\n` +
-			`Run \`dfx generate <canister>\` for each and commit src/declarations.`
+			`Run scripts/generate_declarations.py and commit src/declarations.`
 	);
 	process.exit(1);
 }

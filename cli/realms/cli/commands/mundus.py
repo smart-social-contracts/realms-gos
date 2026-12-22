@@ -184,12 +184,13 @@ def _build_artifacts(
         artifacts["realm_backend"] = wasm_gz
 
         console.print("  Generating Candid declarations...")
+        # didc, through the repository's own script (it needs didc on the PATH, or DIDC)
         result = subprocess.run(
-            ["dfx", "generate", "realm_backend"],
+            [sys.executable, "scripts/generate_declarations.py", "realm_backend"],
             cwd=project_root, capture_output=True, text=True, env=build_env,
         )
         if result.returncode != 0:
-            console.print(f"  [yellow]dfx generate warning: {result.stderr[:200]}[/yellow]")
+            console.print(f"  [yellow]declarations not regenerated: {(result.stderr or result.stdout)[:200]}[/yellow]")
 
     if scope != "backend_only":
         import shutil
