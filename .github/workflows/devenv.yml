@@ -11,8 +11,9 @@ name: devenv
 #             change, not only cli/: a backend change broke the quickstart (v0.8.0 to v0.8.2).
 #   pypi      weekly: what a new developer gets with `pipx install realms-gos`.
 #   release   release-verify.yml, before PyPI: the release's own wheel, checked against its checksum file, then
-#             handed on as the artifact `cli-dist`, the exact files the PyPI job uploads. A red run here keeps the
-#             release off PyPI.
+#             handed on as the artifact `cli-dist`, the exact files the PyPI job uploads. A red run here keeps a
+#             final release off PyPI; a release candidate goes to PyPI whatever it says.
+# release.yml calls it in checkout mode, on the commit it releases, as one of the tests a final release must pass.
 
 on:
   pull_request:
@@ -52,7 +53,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: devenv-${{ github.ref }}
+  # Called (release.yml, release-verify.yml), github.workflow and github.ref are the caller's: the run's own id keeps
+  # a release's run from cancelling, or being cancelled by, another run for the same tag.
+  group: devenv-${{ github.workflow == 'devenv' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -72,6 +75,7 @@ jobs:
       # release: the CLI files of the release, as release.yml named them (realms_gos-*), checked against its
       # checksum file, which release-verify.yml's verify job has checked against the release key's signature.
       - name: The release's CLI files
+        id: cli-files
         if: env.CLI_SOURCE == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -169,9 +173,11 @@ jobs:
           path: devenv-artifacts/
           if-no-files-found: warn
 
-      # Only after the onboarding passed: release-verify.yml's PyPI job uploads these files and no others.
-      - name: Hand the tested CLI files to the PyPI job
-        if: env.CLI_SOURCE == 'release'
+      # The files checked against the checksum file, whatever the onboarding said: release-verify.yml's PyPI job
+      # uploads these files and no others, a final release's only when this job succeeded, a release candidate's
+      # either way.
+      - name: Hand the checked CLI files to the PyPI job
+        if: ${{ !cancelled() && env.CLI_SOURCE == 'release' && steps.cli-files.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cli-dist

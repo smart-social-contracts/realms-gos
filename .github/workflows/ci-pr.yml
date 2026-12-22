@@ -8,8 +8,9 @@
 #   realm-wasm  the packed realm wasms on PocketIC
 #   e2e         realms-e2e.yml: casals up on a local replica, then the realm UI in a browser
 #
-# None of them needs a secret. A push to main runs lint, backend and unit; realm-wasm and e2e run on pull requests
-# and by hand. main's ruleset requires backend, lint, unit and realm-wasm by job name: keep the names.
+# None of them needs a secret. A push to main runs lint, backend and unit; realm-wasm and e2e run on pull requests,
+# by hand, and in release.yml, which calls this workflow on the commit it releases. main's ruleset requires backend,
+# lint, unit and realm-wasm by job name: keep the names.
 #
 # The coverage floors are ratchets, not targets: each is the level reached when it was set, rounded down. Raise one
 # by hand when its number grows; never lower one to let a change through.
@@ -27,12 +28,16 @@ on:
         description: "Release tag whose realm wasm the realm-wasm upgrade tests start from (empty: REALM_PREVIOUS_RELEASE)"
         required: false
         default: ""
+  # release.yml: every job runs, on the commit released.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-pr-${{ github.ref }}
+  # Called by release.yml, github.workflow and github.ref are the release's: the run's own id keeps a release's tests
+  # out of the group of the pull request and main runs, where one would cancel or hold up the other.
+  group: ci-pr-${{ github.workflow == 'CI (PR)' && github.ref || github.run_id }}
   # A newer push to a pull request makes the older run pointless; a push to main is checked whatever comes after it.
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
@@ -225,7 +230,8 @@ jobs:
   # canister, so only the built artifact shows how the production and the test
   # variant behave (production refuses every test flag, realms-gos#395).
   realm-wasm:
-    if: github.event_name != 'push'
+    # Not on a push to main. A release is a push too (of a tag), and runs it.
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -301,6 +307,6 @@ jobs:
   # standalone realm UI suite in a browser. The job body is realms-e2e.yml (also runnable by hand via
   # workflow_dispatch).
   e2e:
-    if: github.event_name != 'push'
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     needs: [lint, unit]
     uses: ./.github/workflows/realms-e2e.yml

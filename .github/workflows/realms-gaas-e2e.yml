@@ -16,8 +16,12 @@ name: Realms GaaS E2E
 #
 # A red run opens (or updates) one issue and a green run closes it (scripts/gaas_e2e_issue.sh): a red night nobody
 # is told about gets ignored. That step is a job of its own, so the long job's token stays read-only.
+#
+# release.yml calls it on the commit it releases, as one of the tests a final release must pass. That run leaves the
+# issue alone: its result is the release's gate's to report.
 on:
   workflow_dispatch:
+  workflow_call:
   schedule:
     - cron: "37 2 * * *"
 
@@ -25,7 +29,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: realms-gaas-e2e-${{ github.ref }}
+  # Called by release.yml, github.workflow and github.ref are the release's: the run's own id keeps a nightly run and a
+  # release's from cancelling each other.
+  group: realms-gaas-e2e-${{ github.workflow == 'Realms GaaS E2E' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -169,8 +175,10 @@ jobs:
 
   issue:
     needs: realms-gaas-e2e
-    # Not after a cancelled run: a newer run of the same ref replaced it.
-    if: always() && needs.realms-gaas-e2e.result != 'cancelled'
+    # Not after a cancelled run: a newer run of the same ref replaced it. Not when release.yml calls this workflow
+    # (github.workflow is then the caller's): release.yml's gate skips this job by name, and the nightly issue stays
+    # about the nightly runs.
+    if: always() && needs.realms-gaas-e2e.result != 'cancelled' && github.workflow == 'Realms GaaS E2E'
     runs-on: ubuntu-latest
     # The token can write issues, so the action is pinned by commit (# the version it is), as in prod-smoke.yml.
     permissions:
