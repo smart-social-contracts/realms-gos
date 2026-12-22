@@ -280,8 +280,8 @@ exist on the Internet Computer. Each environment gets a fresh ic-python-token le
 on staging still use ic-tokens ledgers and keep the earlier `realm_backend` release until they get a fresh ledger
 ([#452](https://github.com/smart-social-contracts/realms-gos/issues/452)). The order of operations is:
 
-1. Create the ledger: an ic-python-token canister (`token-backend` of `casals.local.json`, or `token_backend` of
-   `dfx.json`), installed with the environment's init argument. The deployer holds the whole supply.
+1. Create the ledger: an ic-python-token canister (`token-backend` of `casals.local.json`), installed with the
+   environment's init argument. The deployer holds the whole supply.
 2. Point the realm at that ledger.
 3. Only then install the `realm_backend` release that carries this treasury.
 

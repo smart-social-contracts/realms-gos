@@ -3,7 +3,6 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "setup": "npm i && dfx canister create realm_backend && dfx generate realm_backend && dfx deploy",
     "start": "vite --port 3000",
     "dev": "vite dev",
     "dev-dummy": "VITE_DEV_DUMMY_MODE=true vite dev --port 3001",
