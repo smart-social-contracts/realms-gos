@@ -1,4 +1,4 @@
-name: Realms GaaS E2E
+name: "[GaaS] Test: E2E sign-up journey, nightly"
 
 # The gos.earth journey in a browser, on a local replica: a visitor signs in on the
 # portal, launches a realm (Alpha, credits only), the founder finishes the setup

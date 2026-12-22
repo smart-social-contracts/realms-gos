@@ -6,7 +6,7 @@
 # because the local replica is ephemeral — canister ids minted in one
 # job don't exist in the next.
 
-name: CI (PR)
+name: "[GOS] Test: lint, web, CLI, build, per PR"
 
 on:
   pull_request:

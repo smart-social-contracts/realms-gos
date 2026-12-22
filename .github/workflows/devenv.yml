@@ -1,4 +1,4 @@
-name: devenv
+name: "[CLI] Test: onboarding VM, weekly"
 
 # A fresh Ubuntu 24.04 + GNOME VM (QEMU/KVM) runs the developer onboarding:
 # install the realms CLI, start a local realm, scaffold an extension and a

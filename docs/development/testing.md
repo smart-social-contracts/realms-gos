@@ -126,6 +126,8 @@ demand, and uploads both folders.
 
 ## In CI
 
+[The GitHub workflows](ci.md) lists every workflow, when it runs and what to do when it is red.
+
 [`tests.yml`](../../.github/workflows/tests.yml) is the unit gate. It runs on every pull request to `main` or a
 `feat/**` branch and every push to `main` and `feat/layered-codex`, needs no secrets and no replica, and is the one place these suites run: `tests/ggg`
 (with `cedarpy`, once through each operation's `ggg_` method, with coverage floors), `tests/backend`, the layered

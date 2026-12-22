@@ -1,4 +1,4 @@
-name: Realms E2E
+name: "[GOS] Test: E2E whole product, per PR"
 
 # The whole product orchestra is `casals.local.json`: the Casals e2e harness builds it
 # from an empty replica with `casals up` and grades it (fresh, idempotent), then one

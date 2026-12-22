@@ -1,4 +1,4 @@
-name: Marketplace frontend
+name: "[Marketplace] Test: frontend, per PR"
 
 # PR-time check for src/marketplace_frontend: its unit tests, the build exactly as
 # release.yml makes it, and the Playwright smoke spec run against that build.

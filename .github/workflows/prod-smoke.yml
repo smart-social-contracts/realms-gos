@@ -1,4 +1,4 @@
-name: Live-site smoke
+name: "[GOS] Test: smoke, live sites, daily"
 
 # Read-only browser check of the deployed sites (src/realm_frontend/tests/smoke).
 # Runs the same command anyone can run locally: npm run test:smoke.

@@ -1,4 +1,4 @@
-name: Create Release
+name: "[GOS] Release: 1 build"
 
 # A release starts from a tag on main, and this workflow never pushes to a branch.
 # The version is set by an ordinary PR (version.txt, cli/pyproject.toml,

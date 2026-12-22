@@ -1,4 +1,4 @@
-name: verify-pages
+name: "[GOS] Publish: signature-check page"
 
 # Publishes the page that verifies a signed document (docs/verify/index.html) at
 #   https://smart-social-contracts.github.io/realms-gos/verify/

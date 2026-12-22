@@ -1,4 +1,4 @@
-name: Submodule pin lag
+name: "[GOS] Check: submodule pins, daily"
 
 # Once a day, whether a submodule pin lags its repository's main (scripts/pin_lag.py): more than 10 commits behind,
 # or main has held work the pin lacks for more than 2 days. That work is merged and not in the product.

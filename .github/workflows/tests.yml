@@ -5,7 +5,7 @@
 # the layered codex library, the sandbox ratchet and the GGG checks. ci-pr.yml (on pull requests too)
 # keeps what the full mundus bring-up needs: lint, the packed wasms, e2e, the frontend and the CLI.
 
-name: Tests
+name: "[GOS] Test: backend unit, per PR"
 
 on:
   pull_request:
