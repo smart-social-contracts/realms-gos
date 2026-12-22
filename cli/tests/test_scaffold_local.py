@@ -40,7 +40,10 @@ def test_new_extension_project(tmp_path):
     manifest = json.loads((dest / "manifest.json").read_text())
     assert manifest["name"] == "my_hello_world"
     assert manifest["runtime"] == "sandboxed"
-    assert manifest["entry_access"]["functions"]["greet"] == "member"
+    assert manifest["backend"] is True  # without it the 0.8 realm installs no backend/entry.py: "has no backend"
+    assert manifest["operations"] == []  # greet calls no realm operation
+    assert "call_extension" in manifest["capabilities"]  # the page's bridge lets the frontend call
+    assert manifest["entry_access"]["functions"]["greet"] == "member"  # only these functions
     root_pkg = json.loads((dest / "package.json").read_text())
     assert root_pkg["workspaces"] == ["frontend"]
     assert "build" in root_pkg["scripts"]
@@ -55,8 +58,9 @@ def test_extension_backend_says_hello_world(tmp_path):
     dest = scaffold.new_extension_command(str(tmp_path / "hello-ext"), install=False)
     namespace: dict = {}
     exec((dest / "backend" / "entry.py").read_text(), namespace)
-    assert json.loads(namespace["greet"]("{}")) == "Hello, World!"
-    assert json.loads(namespace["greet"]('{"name": "Realm"}')) == "Hello, Realm!"
+    # The realm calls a backend function with the page's arguments as keywords and returns its plain-data result.
+    assert namespace["greet"]() == "Hello, World!"
+    assert namespace["greet"](name="Realm") == "Hello, Realm!"
 
 
 def test_new_codex_project(tmp_path):

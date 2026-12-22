@@ -1,5 +1,10 @@
 import base64
 import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
 
 import pytest
 
@@ -8,6 +13,8 @@ import world
 from api.extensions import checksum
 from ggg import Department, Event, Extension, Proposal, Realm, Vote
 from kit import call, denied, ok, rows
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
 
 VOTING = '''
 def cast_vote(proposal, choice):
@@ -206,3 +213,50 @@ def test_access_sidebar_and_uninstall(registry):
     denied("extension_uninstall", "alice", extension="voting")
     ok("extension_uninstall", "ctl", extension="voting")
     assert Extension["voting"] is None
+
+
+def scaffold_extension(tmp_path):
+    """An extension as `realms new extension` writes it: this checkout's CLI, run as a developer runs it, in a process of
+    its own (in this one, ``realms`` is the realm backend's package). No npm: the frontend build is not the realm's."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(REPO / "cli")
+    run = subprocess.run([sys.executable, "-m", "realms.cli.main", "new", "extension", str(tmp_path / "my-hello-world"),
+                          "--no-install"], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    return tmp_path / "my-hello-world"
+
+
+def test_the_extension_realms_new_extension_writes_is_one_this_realm_installs_and_runs(registry, monkeypatch, tmp_path):
+    """The README's quickstart publishes the extension `realms new extension` scaffolds, installs it (`realms local
+    setup`, which reads its manifest and ``backend/entry.py`` from the file registry) and calls ``greet``, from the CLI
+    and from the page's hello button. Up to 0.8.2 the template was the earlier format: its manifest did not set
+    ``backend``, so the realm installed it without one ("my_hello_world has no backend"), and ``greet`` took a JSON
+    string where the realm calls it with keyword arguments."""
+    approvals, _ = registry
+    dest = scaffold_extension(tmp_path)
+    manifest = json.loads((dest / "manifest.json").read_text())
+    ext, version = "my_hello_world", manifest["version"]
+    files = {path: (dest / path).read_text() for path in ("manifest.json", "backend/entry.py")}
+    approvals[f"ext/{ext}/{version}"] = {"approved": True, "approver": "market"}
+
+    def call_text(cid, method, arg=None):
+        fake_chain.end_message()
+        if method == "get_namespace_approval_icc":
+            return json.dumps(approvals[arg])
+        return json.dumps({"content_b64": base64.b64encode(files[json.loads(arg)["path"]].encode()).decode()})
+        yield
+
+    monkeypatch.setattr(fake_chain, "call_text", call_text)
+    ok("extension_install", "ctl", extension=ext, version=version)
+    assert Extension[ext].source == files["backend/entry.py"]
+    # `realms local call my_hello_world greet '{}'`, and the hello button: callExtension('greet', {})
+    assert ok("extension_call", "alice", extension=ext, function="greet", args={})["result"] == "Hello, World!"
+    assert ok("extension_call", "alice", extension=ext, function="greet", args={"name": "Ada"})["result"] == "Hello, Ada!"
+    # The page's bridge lets the frontend call only the functions its manifest lists, under the call_extension
+    # capability, and reads both from the manifest the realm lists for the extension.
+    listed = next(e for e in ok("extension_list", "alice")["extensions"] if e["id"] == ext)
+    assert listed["available"]
+    host = listed["manifest"]
+    called = set(re.findall(r"callExtension(?:<[^>]*>)?\('(\w+)'", (dest / "frontend/src/App.svelte").read_text()))
+    assert called == {"greet"}
+    assert "call_extension" in host["capabilities"] and called <= set(host["entry_access"]["functions"])
