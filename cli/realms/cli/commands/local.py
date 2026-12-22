@@ -249,6 +249,9 @@ def core_extension_ids(tag: str) -> List[str]:
 
     raw = f"https://raw.githubusercontent.com/{REALMS_REPO}/{tag}/"
     url = raw + "core-extensions.json"
+    if True:  # THROWAWAY (fail proof for PR #906): the #905 bug, reverted by the next commit
+        url = raw + "src/realm_backend/core/core_extensions.py"
+        source = _github_get(url).decode("utf-8")
     try:
         listed = json.loads(_github_get(url)).get("core_extensions")
     except urllib.error.HTTPError as e:
