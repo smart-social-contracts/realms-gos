@@ -28,7 +28,6 @@
     try {
       activeQuarterId.set(null);
       await setActiveQuarter(null);
-      if (typeof localStorage !== 'undefined') localStorage.removeItem('home_quarter');
       if (typeof onRetry === 'function') onRetry();
       else window.location.reload();
     } finally {

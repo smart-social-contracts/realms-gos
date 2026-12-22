@@ -21,8 +21,9 @@
   import { cn } from '$lib/theme/utilities';
   import { REALM_DEFAULT_MARK, resolveRealmMarkSrc } from '$lib/branding/realmMark';
   import { formatQuarterLabel } from '$lib/utils/quarterLabels';
-  import { probeFederatedMembership, activateMembership, forgetRecentMiss } from '$lib/utils/federatedMembership';
-  import { quarterSearch, waitingForPortal } from '$lib/stores/quarterSearch';
+  import { searchQuarters, activateMembership } from '$lib/utils/federatedMembership';
+  import { homeQuarter, pageToReturnTo, rememberQuarter, saveOnDevice } from '$lib/homeQuarter';
+  import { waitingForPortal } from '$lib/stores/quarterSearch';
   import QuarterSearch from '$lib/components/QuarterSearch.svelte';
   import {
     listTestIdentities,
@@ -44,16 +45,13 @@
     return get(_)(key, values);
   }
   
-  // Step management: 'auth' | 'already_joined' | 'terms' | 'profile' | 'success'
+  // Step management: 'auth' | 'quarter' | 'already_joined' | 'terms' | 'profile' | 'success'
   let currentStep = 'auth';
   let displayName = '';
-  let userHasJoined = false;
-  let membershipProbed = false;
-  /** @type {Promise<void> | null} */
-  let membershipProbePromise = null;
+  /** Every quarter was asked (`?quarters=all`): the ones that know the member, to choose from. */
+  let everyQuarterAsked = false;
   /** @type {import('$lib/utils/federatedMembership').MembershipHit[]} */
   let membershipHits = [];
-  let probeCapitalId = '';
   /** Quarters that did not answer when none knew the visitor: they may be a member of one of them. */
   let quartersUnanswered = 0;
   let selectedActivationId = '';
@@ -92,9 +90,7 @@
   let targetQuarterId = '';     // resolved join target
   let targetActor = null;       // actor for the target quarter (or capital backend)
   let targetsResolved = false;
-  let forgotLoading = false;
   let embeddedInPortal = false;
-  let forgotError = '';
   /** @type {ReturnType<typeof listTestIdentities>} */
   let testIdentities = listTestIdentities();
   function readSelectedTestIdentityIndex() {
@@ -167,7 +163,7 @@
   $: showAgreementStep = showJoinNotice || showJoinTerms;
 
   // ── Linear step model for the progress indicator (issue #156) ──────────────
-  // Order: Sign In → Terms (Notice on a demo realm) → Profile → Welcome.
+  // Order: Sign In (and which quarter is yours) → Terms (Notice on a demo realm) → Profile → Welcome.
   // System assigns the quarter; there is no free pick_quarter step on the
   // open-registration path.
   $: steps = [
@@ -178,7 +174,7 @@
     { id: 'profile', labelKey: 'join.step_invitation' },
     { id: 'success', labelKey: 'join.step_welcome' },
   ];
-  $: currentStepIndex = steps.findIndex((s) => s.id === currentStep);
+  $: currentStepIndex = steps.findIndex((s) => s.id === (currentStep === 'quarter' ? 'auth' : currentStep));
 
   // The nearest earlier step the user is allowed to return to. Sign In is never
   // a back target once authenticated (you cannot un-authenticate by clicking,
@@ -211,75 +207,81 @@
     currentStep = prevStepId;
   }
 
-  function stepAfterProbe() {
-    // Founders registered at deploy time must not be sent back through invite.
-    if (userHasJoined) return 'already_joined';
+  function firstJoinStep() {
     // The demo notice replaces the T&C on demo realms. II bypass skips neither;
     // only the skip_terms flag does.
     return showAgreementStep ? 'terms' : 'profile';
   }
 
-  function membershipQuarterLabel(hit) {
-    if (!hit) return '';
-    const info = quarterDirectory.find((q) => q.canister_id === hit.canisterId);
-    if (info) return formatQuarterLabel(info);
-    return hit.canisterId || t('join.capital');
+  function quarterLabel(canisterId) {
+    const info = quarterDirectory.find((q) => q.canister_id === canisterId);
+    return info ? formatQuarterLabel(info) : canisterId || t('join.capital');
   }
 
-  /** Federated membership probe before any new registration (issue #156). */
-  async function runMembershipProbe() {
-    if (membershipProbePromise) return membershipProbePromise;
-    membershipProbePromise = (async () => {
-      try {
-        // loadUserProfiles has just searched: its answer is taken, the quarters are not all asked again.
-        const { primary, hits, capitalId: probedCapital, unanswered } = await probeFederatedMembership({
-          activate: true,
-          cache: true,
-          stopAtCachedHit: true,
-          stopAtFirstHit: true,
-          reuseRecent: true,
-        });
-        quartersUnanswered = unanswered;
-        userHasJoined = !!primary;
-        membershipHits = hits || [];
-        probeCapitalId = probedCapital || capitalId || '';
-        selectedActivationId = primary?.canisterId || membershipHits[0]?.canisterId || '';
-      } catch (e) {
-        console.warn('Federated membership probe failed; falling back to target check', e);
-        userHasJoined = await isJoinedOnTarget();
-        membershipHits = [];
-        probeCapitalId = capitalId || '';
-        selectedActivationId = '';
-      } finally {
-        membershipProbed = true;
-        membershipProbePromise = null;
-      }
-    })();
-    return membershipProbePromise;
+  /** The page the visitor was on when we had to ask, else the member's home. */
+  function enterAsMember() {
+    return goto(pageToReturnTo($page.url.search) || resolve('/extensions/member_dashboard'));
+  }
+
+  /** Signed in, and the quarter this browser remembers has been asked: on to the step that fits the answer. */
+  async function leaveAuthStep() {
+    if (currentStep !== 'auth') return;
+    const { status } = $homeQuarter;
+    if (status === 'known' && $page.url.searchParams.get('quarters') === 'all') {
+      currentStep = 'quarter';
+      await askEveryQuarter();
+    } else if (status === 'known') {
+      if (pageToReturnTo($page.url.search)) await enterAsMember();
+      else currentStep = 'already_joined';
+    } else if (status === 'needed') {
+      currentStep = 'quarter';
+    } else if (status === 'none') {
+      // Asked everywhere: founders and returning members never get here, so nobody registers twice by accident.
+      currentStep = firstJoinStep();
+    }
+  }
+
+  /** The visitor does not know their quarter, or is new: ask each one. */
+  async function lookForQuarter() {
+    const { hits, unanswered, named } = await searchQuarters();
+    if (named || currentStep !== 'quarter') return;
+    if (hits.length) {
+      await loadUserProfiles();
+      currentStep = 'already_joined';
+    } else {
+      quartersUnanswered = unanswered;
+      currentStep = firstJoinStep();
+    }
+  }
+
+  /** A member looks for the other quarters they belong to (from Settings). */
+  async function askEveryQuarter() {
+    const { hits, unanswered } = await searchQuarters({ all: true });
+    if (currentStep !== 'quarter') return;
+    everyQuarterAsked = true;
+    quartersUnanswered = unanswered;
+    membershipHits = hits;
+    selectedActivationId = hits.find((h) => h.canisterId === ($activeQuarterId || capitalId))?.canisterId || '';
+    currentStep = 'already_joined';
   }
 
   /** The visitor named their quarter, and it knows them. */
-  async function enterAsMember() {
-    userHasJoined = true;
-    membershipProbed = true;
+  async function enterNamedQuarter() {
     quartersUnanswered = 0;
     await loadUserProfiles();
-    await goto(resolve('/extensions/member_dashboard'));
+    await enterAsMember();
   }
 
-  /** Activate the selected membership for this session, then enter the app. */
+  /** Make the chosen membership the one in use, then enter the app. */
   async function continueWithMembership() {
     error = '';
-    const hit =
-      membershipHits.find((h) => h.canisterId === selectedActivationId) || membershipHits[0];
-    if (!hit) {
-      await goto(resolve('/extensions/member_dashboard'));
-      return;
-    }
+    const hit = membershipHits.find((h) => h.canisterId === selectedActivationId);
+    if (!hit) return;
     loading = true;
     try {
-      await activateMembership(hit, probeCapitalId || capitalId, { cache: true });
-      await goto(resolve('/extensions/member_dashboard'));
+      await activateMembership(hit, capitalId);
+      await loadUserProfiles();
+      await enterAsMember();
     } catch (e) {
       console.error('Failed to activate membership', e);
       error = e.message || t('join.activate_failed');
@@ -288,15 +290,6 @@
     }
   }
 
-  /** Probe (if needed) then leave the auth step — never skip the federated probe. */
-  async function ensureProbedAndAdvance() {
-    if (currentStep !== 'auth') return;
-    await runMembershipProbe();
-    if (currentStep === 'auth') {
-      currentStep = stepAfterProbe();
-    }
-  }
-  
   async function advanceStepAfterAuth(identity) {
     await initBackendWithIdentity(identity);
     // The target actor may have been built before authentication completed
@@ -306,14 +299,11 @@
     if (targetQuarterId) {
       await selectQuarter(targetQuarterId, identity);
     }
-    // Opening the page restored the session, which searched already.
-    await loadUserProfiles({ reuseRecent: true });
+    await loadUserProfiles();
     if (inviteCode) {
       await validateInvite();
     }
-    // Always probe federation before deciding Terms/Profile vs welcome-back.
-    // II bypass only replaces Internet Identity — not membership detection.
-    await ensureProbedAndAdvance();
+    await leaveAuthStep();
   }
 
   onMount(() => {
@@ -334,13 +324,11 @@
     let authUnsub = () => {};
     let profilesUnsub = () => {};
 
-    // Session/portal races: if auth becomes ready while still on the auth step,
-    // run the federated probe before Terms/Profile (not a reactive $: side-effect).
+    // Session/portal races: the session may become ready while still on the auth step.
     const maybeAdvanceFromStores = () => {
       if (disposed || !targetsResolved) return;
       if (!get(isAuthenticated) || get(profilesLoading)) return;
-      if (currentStep !== 'auth' || membershipProbed) return;
-      void ensureProbedAndAdvance();
+      void leaveAuthStep();
     };
     authUnsub = isAuthenticated.subscribe(() => maybeAdvanceFromStores());
     profilesUnsub = profilesLoading.subscribe(() => maybeAdvanceFromStores());
@@ -373,11 +361,6 @@
         await logout();
         isAuthenticated.set(false);
         principal.set('');
-        membershipProbed = false;
-        userHasJoined = false;
-        membershipHits = [];
-        probeCapitalId = '';
-        selectedActivationId = '';
         currentStep = 'auth';
       }
 
@@ -546,51 +529,6 @@
     return on(targetActor || backend)[method](name, args);
   }
 
-  // Fallback: is the authenticated caller already a member on the resolved target?
-  async function isJoinedOnTarget() {
-    try {
-      const res = await onTarget('read', 'me');
-      return !!(res.ok && res.user.status);
-    } catch (e) {
-      return false;
-    }
-  }
-
-  // "Find my quarter" — federated probe, then enter the app (or report miss).
-  async function findMyQuarter() {
-    forgotError = '';
-    forgotLoading = true;
-    try {
-      if (!$isAuthenticated) {
-        await handleLogin();
-      }
-      if (!$isAuthenticated) {
-        forgotError = t('join.sign_in_to_find');
-        return;
-      }
-
-      const { primary } = await probeFederatedMembership({
-        activate: true,
-        cache: true,
-        stopAtCachedHit: true,
-        stopAtFirstHit: true,
-        reuseRecent: true,
-      });
-      if (primary) {
-        userHasJoined = true;
-        membershipProbed = true;
-        await goto(resolve('/'));
-        return;
-      }
-      forgotError = t('join.membership_not_found');
-    } catch (e) {
-      console.warn('Find my quarter failed', e);
-      forgotError = t('join.membership_not_found');
-    } finally {
-      forgotLoading = false;
-    }
-  }
-
   function persistSelectedTestIdentity(index) {
     if (!__REALMS_TEST_BUILD__) return;
     selectedTestIdentityIndex = normalizeTestIdentityIndex(index);
@@ -696,21 +634,15 @@
         if (targetQuarterId && targetQuarterId !== capitalId) {
           activeQuarterId.set(targetQuarterId);
           await setActiveQuarter(targetQuarterId);
-          if (typeof localStorage !== 'undefined') {
-            localStorage.setItem('home_quarter', targetQuarterId);
-          }
         } else {
           activeQuarterId.set(null);
           await setActiveQuarter(null);
-          if (typeof localStorage !== 'undefined') {
-            localStorage.removeItem('home_quarter');
-          }
         }
+        await rememberQuarter($principal, targetQuarterId || capitalId, $saveOnDevice);
         // The profiles store still holds the pre-join answer ("no profiles" →
         // Guest) and the memoized session restore would keep serving it to the
         // dashboard after navigation. Refresh both now that we're a member.
         resetAuthSessionRestore();
-        forgetRecentMiss();
         await loadUserProfiles();
         currentStep = 'success';
       } else {
@@ -853,7 +785,7 @@
       {#if quartersUnanswered > 0 && (currentStep === 'terms' || currentStep === 'profile')}
         <div class="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-sm">
           <p class="mb-3">{$_('quarter_search.not_sure', { values: { count: quartersUnanswered } })}</p>
-          <QuarterSearch looking={false} onfound={enterAsMember} />
+          <QuarterSearch onfound={enterNamedQuarter} />
         </div>
       {/if}
 
@@ -878,9 +810,6 @@
               {$waitingForPortal && !portalHandoffIsSignOut ? $_('quarter_search.waiting_for_portal') : $_('join.signing_in_hint')}
             </p>
           </div>
-          {#if $quarterSearch.looking}
-            <QuarterSearch />
-          {/if}
         </div>
       {:else if currentStep === 'auth'}
         <div class="bg-white rounded-2xl shadow-xl p-5 md:p-8 border border-gray-100">
@@ -1027,28 +956,31 @@
             </p>
           {/if}
 
-          <!-- Returning member who forgot their quarter: only a realm with several quarters has the question -->
-          {#if quarterDirectory.length > 1}
-          <div class="mt-6 pt-5 border-t border-gray-100 text-center">
-            <p class="text-sm text-gray-500 mb-2">{$_('join.already_member_quarter')}</p>
-            <button
-              type="button"
-              on:click={findMyQuarter}
-              disabled={forgotLoading}
-              class="text-sm font-medium text-gray-700 hover:text-gray-900 hover:underline disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
-            >
-              {#if forgotLoading}
-                <Spinner size="4" color="gray" />
-                <span>{$_('join.searching_quarters')}</span>
-              {:else}
-                <span>{$_('join.find_quarter')}</span>
-              {/if}
-            </button>
-            {#if forgotError}
-              <p class="mt-2 text-sm text-red-600">{forgotError}</p>
-            {/if}
-          </div>
+        </div>
+
+      <!-- Step: which quarter is yours? No canister keeps a list, so the visitor says it or the browser asks each one. -->
+      {:else if currentStep === 'quarter'}
+        {@const everyOne = $homeQuarter.status === 'known' && $page.url.searchParams.get('quarters') === 'all'}
+        <div class="bg-white rounded-2xl shadow-xl p-5 md:p-8 border border-gray-100">
+          <h2 class="text-2xl font-bold text-gray-900 mb-6 text-center">
+            {everyOne ? $_('settings.quarter_find_others') : $_('quarter_search.question')}
+          </h2>
+          {#if $homeQuarter.problem}
+            <p class="mb-5 p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-sm" role="status">
+              {$_(`quarter_search.${$homeQuarter.problem.why}`, { values: { quarter: $homeQuarter.problem.quarter } })}
+            </p>
           {/if}
+          <QuarterSearch
+            naming={!everyOne}
+            name={$homeQuarter.problem?.why === 'silent' ? $homeQuarter.problem.quarter : ''}
+            onfound={enterNamedQuarter}
+            onsearch={everyOne ? undefined : lookForQuarter}
+          />
+          <p class="mt-6 text-center text-sm">
+            <a href={resolve('/extensions/public_dashboard')} class="text-gray-600 hover:text-gray-900 underline">
+              {$_('quarter_search.just_looking')}
+            </a>
+          </p>
         </div>
 
       <!-- Step: Already Joined (Welcome Back / multi-membership activation) -->
@@ -1066,6 +998,11 @@
             </p>
           </div>
 
+          {#if everyQuarterAsked && quartersUnanswered > 0}
+            <p class="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-sm">
+              {$_('quarter_search.some_silent', { values: { count: quartersUnanswered } })}
+            </p>
+          {/if}
           {#if membershipHits.length > 1}
             <p class="text-sm text-gray-500 mb-4 text-center">
               {$_('join.multiple_quarters')}
@@ -1082,7 +1019,7 @@
                       : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
                   )}
                 >
-                  <div class="font-semibold text-gray-900">{membershipQuarterLabel(hit)}</div>
+                  <div class="font-semibold text-gray-900">{quarterLabel(hit.canisterId)}</div>
                   {#if hit.profiles?.length}
                     <div class="text-sm text-gray-500 mt-0.5">{hit.profiles.join(', ')}</div>
                   {/if}
@@ -1106,16 +1043,17 @@
               {/if}
             </button>
           {:else}
-            {#if membershipHits.length === 1}
+            {#if quarterDirectory.length > 1}
               <p class="text-sm text-gray-500 mb-6 text-center">
-                {$_('join.your_quarter', { values: { label: membershipQuarterLabel(membershipHits[0]) } })}
+                {$_('join.your_quarter', { values: { label: quarterLabel($activeQuarterId || capitalId) } })}
+                {#if everyQuarterAsked}<br />{$_('quarter_search.only_one')}{/if}
               </p>
             {/if}
             <a
-              href={resolve('/extensions/member_dashboard')}
+              href={pageToReturnTo($page.url.search) || resolve('/extensions/member_dashboard')}
               class="w-full py-4 px-6 bg-primary-600 hover:bg-primary-700 text-white font-medium rounded-xl transition-all flex items-center justify-center gap-3"
             >
-              <span>{$_('join.go_dashboard')}</span>
+              <span>{pageToReturnTo($page.url.search) ? $_('setup.wizard.continue') : $_('join.go_dashboard')}</span>
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6" />
               </svg>

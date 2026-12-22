@@ -89,22 +89,23 @@ There is no quantized, system-level reputation. Reputation is whatever a subject
 
 1. User signs in on the shared frontend.
 2. Capital / federation policy assigns a **joinable** quarter (default: least-populated with capacity). Once sub-quarters exist, the capital is coordinator-only and not a join target.
-3. Frontend registers the user on that quarter and caches `home_quarter` in `localStorage`.
+3. Frontend registers the user on that quarter and remembers it in the browser (`home_quarter`, see below).
 4. UI shows the assignment; it does **not** offer a free picker across all quarters.
 5. Invite / deep links (`?quarter=<id>`) may override the target (issuer-assigned, not user browsing).
 
 ### Returning users (discovery ladder)
 
-There is **no central principal→quarter index**, and there must not be one: no canister, the capital included, holds a list of who lives where. Location is recovered at the edge, from:
+There is **no central principal→quarter index**, and there must not be one: no canister, the capital included, holds a list of who lives where. Location is recovered at the edge. A page load asks **one** canister; only the sign-in step (`/join`) ever asks more:
 
-1. Client-carried `localStorage.home_quarter` (fast path: one question to one quarter)
-2. Federated broadcast: the browser asks each known quarter `me`, several at a time, and stops at the first that knows the caller
-3. The person: while the broadcast runs, the page says how many quarters it has asked and lets them name theirs (its name, number or canister id), which is then asked first
-4. Manual "Find my quarter" on `/join` (the same broadcast)
+1. **The browser remembers** (`homeQuarter.ts`): one quarter per person who signed in there, keyed by a short hash of their principal, never the principal itself. On the device when "Save my quarter on this device" is ticked (the default; it survives signing out), else for the tab. Every page load asks that one quarter `me`. With nothing remembered it asks the realm itself, which recognizes members of the capital.
+2. **The person names it.** Signed in, with no quarter remembered (or the remembered one no longer knows them, or did not answer), a member page sends them to the sign-in step, which asks "Which quarter is yours?". They type its name, number or canister id; that quarter alone is asked, and they come back to the page they opened.
+3. **Federated broadcast, on request.** "I don't know it, or I'm new here" makes the browser ask each known quarter `me`, several at a time, showing how many it has asked, and stop at the first that knows them. The person can still name theirs while it runs. Settings has "Look for my other quarters" (`?quarters=all`), which asks every one.
 
-Inside the portal a quarter can only be asked as the visitor once the portal has verified that it belongs to the realm. The portal hands over the session in stages: at once for the capital and the remembered or named quarter, then wider as it verifies the others (`whenPortalCovers` in `portal-bridge.ts`). The broadcast asks each quarter as soon as it is cleared. A quarter that could not be asked is not a "no": the join page says so before anyone joins a second time.
+Someone every quarter said no to is remembered as such for the tab, so their pages open without asking again; public pages (`/`, the public dashboard) never lead to the sign-in step.
 
-A page that anyone may read (the public dashboard) does not wait for the broadcast.
+Inside the portal a quarter can only be asked as the visitor once the portal has verified that it belongs to the realm. The portal hands over the session in stages: at once for the capital and the remembered or named quarter, then wider as it verifies the others (`whenPortalCovers` in `portal-bridge.ts`). A quarter the person names that the portal has not verified yet is checked on its own, ahead of the others, with one retry. The broadcast asks each quarter as soon as it is cleared. A quarter that could not be asked is not a "no": the join page says so before anyone joins a second time.
+
+Before 0.8.3 the browser kept one bare canister id, for whoever signed in last. It is tried once, for the first person who signs in after the upgrade: it becomes theirs when that quarter knows them, and is dropped either way.
 
 Before any **new** registration on `/join`, the app must run the federated probe so a returning member is never accidentally registered on a second quarter.
 
@@ -172,7 +173,7 @@ No `home_quarter` on users, no `GuestUser` entity, no central tax aggregator. Th
 
 1. **Bootstrap** from the capital's canister ID (baked in at build time).
 2. **First join** — resolve assignment via `get_join_targets()` / codex policy; register on the assigned quarter; show an assignment banner (not a free picker).
-3. **Returning login** — restore from `localStorage`, else federated membership probe; switch the actor to that quarter's backend.
+3. **Returning login** — ask the quarter the browser remembers for this person, else the realm itself; when neither knows them, the sign-in step asks which quarter is theirs (the discovery ladder above). Switch the actor to that quarter's backend.
 4. **Multi-quarter session** — if several memberships exist, an activation picker may choose which quarter to work in (session routing), distinct from registration.
 
 ---

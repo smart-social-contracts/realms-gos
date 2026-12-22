@@ -4,6 +4,7 @@
 import { DelegationIdentity, DelegationChain, Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { SignIdentity, type HttpAgentRequest } from '@icp-sdk/core/agent';
 import { portalLoginHref, markPortalSigningIn } from '$lib/portal-redirect-path.ts';
+import { likelyQuarter } from '$lib/homeQuarter';
 import type { AssistantPromptContext } from '$lib/host-bridge';
 
 /** A question for the portal's assistant, with the text it is about. */
@@ -276,14 +277,6 @@ export function requestQuarterFirst(canisterId: string) {
   requestDelegation(false);
 }
 
-function rememberedQuarter() {
-  try {
-    return localStorage.getItem('home_quarter') || '';
-  } catch {
-    return '';
-  }
-}
-
 function scheduleRefresh() {
   if (refreshTimer) {
     clearTimeout(refreshTimer);
@@ -365,7 +358,7 @@ function requestDelegation(interactive = false) {
       interactive,
       // The delegation may come in stages (whenPortalCovers): first for the capital and this quarter.
       staged: true,
-      quarter: quarterFirst || rememberedQuarter()
+      quarter: quarterFirst || likelyQuarter()
     }
   });
 }
@@ -425,7 +418,9 @@ export function initPortalBridge() {
       pendingAssistantOpen = false;
       post({ type: 'assistant:open' });
     }
-    if (pendingUiReady && !uiReadySent) {
+    // The host opens a new channel for every hello and closes the one before: a ui:ready still on its way there is
+    // lost, and the host's splash would cover a ready page until its fallback. Say it again on each new channel.
+    if (pendingUiReady || uiReadySent) {
       uiReadySent = true;
       pendingUiReady = false;
       post({ type: 'ui:ready' });

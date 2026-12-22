@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const member = { ok: true, user: { id: 'p', profiles: ['member'] } };
 const stranger = { ok: false, error: 'not a user of this realm' };
 
-const { probed, setActiveQuarter, members, portal, gates, down } = vi.hoisted(() => ({
+const { probed, setActiveQuarter, members, portal, gates, down, remembered, likely, city, earlier } = vi.hoisted(() => ({
 	probed: [] as string[],
 	setActiveQuarter: vi.fn(async () => {}),
 	members: new Set<string>(),
@@ -12,6 +12,11 @@ const { probed, setActiveQuarter, members, portal, gates, down } = vi.hoisted(()
 	/** Quarters that answer only when told to. */
 	gates: new Map<string, Promise<void>>(),
 	down: new Set<string>(),
+	remembered: new Map<string, { quarter: string; onDevice?: boolean }>(),
+	likely: { quarter: '' },
+	city: { size: 4 },
+	/** What a browser kept before 0.8.3: one bare quarter id, nobody's in particular. */
+	earlier: { quarter: '' },
 }));
 
 async function me(id: string) {
@@ -43,7 +48,7 @@ vi.mock('$lib/realm', () => ({
 						{ id: 'q1', capital: false, index: 1, name: 'Russafa' },
 						{ id: 'q2', capital: false, index: 2, name: 'Benimaclet' },
 						{ id: 'q3', capital: false, index: 3, name: 'Quarter 3' },
-					],
+					].slice(0, city.size),
 				}
 			: me('cap'),
 	must: async (reply: any) => reply,
@@ -57,32 +62,33 @@ vi.mock('$lib/portal-bridge', () => ({
 	requestQuarterFirst: (id: string) => void portal.asked.push(id),
 }));
 vi.mock('$lib/stores/auth.js', async () => ({ principal: (await import('svelte/store')).writable('visitor') }));
+vi.mock('$lib/homeQuarter', async (original) => {
+	// What is remembered per person is tested in homeQuarter.test.ts: here it is a plain map.
+	const real = await original<typeof import('$lib/homeQuarter')>();
+	return {
+		...real,
+		rememberedQuarter: async (who: string) => remembered.get(who)?.quarter ?? null,
+		likelyQuarter: () => likely.quarter,
+		rememberQuarter: async (who: string, quarter: string, onDevice?: boolean) => void remembered.set(who, { quarter, onDevice }),
+		rememberNoQuarter: async (who: string) => void remembered.set(who, { quarter: '' }),
+		forgetQuarter: async (who: string) => void remembered.delete(who),
+		earlierQuarter: () => earlier.quarter,
+		dropEarlierQuarter: () => void (earlier.quarter = ''),
+	};
+});
 vi.mock('$lib/stores/quarters', async () => {
 	const { writable } = await import('svelte/store');
 	return { activeQuarterId: writable(null) };
 });
 
-const store = new Map<string, string>();
-vi.stubGlobal('localStorage', {
-	getItem: (k: string) => store.get(k) ?? null,
-	setItem: (k: string, v: string) => void store.set(k, v),
-	removeItem: (k: string) => void store.delete(k),
-	clear: () => store.clear(),
-});
-
 import { get, type Writable } from 'svelte/store';
 import { principal as principalStore } from '$lib/stores/auth.js';
 import { quarterSearch } from '$lib/stores/quarterSearch';
-import {
-	concurrencyLimit,
-	forgetRecentMiss,
-	probeFederatedMembership,
-	tryQuarter,
-	verifyAssignedQuarter,
-} from './federatedMembership';
+import { homeQuarter, saveOnDevice } from '$lib/homeQuarter';
+import { activeQuarterId } from '$lib/stores/quarters';
+import { concurrencyLimit, recognizeVisitor, searchQuarters, tryQuarter, verifyAssignedQuarter } from './federatedMembership';
 
 const principal = principalStore as unknown as Writable<string>;
-const boot = { stopAtCachedHit: true, stopAtFirstHit: true };
 const ref = (id: string, index: number) => ({ id, index, name: '', is_capital: false });
 
 beforeEach(() => {
@@ -92,67 +98,171 @@ beforeEach(() => {
 	portal.asked.length = 0;
 	gates.clear();
 	down.clear();
+	remembered.clear();
+	likely.quarter = '';
+	earlier.quarter = '';
+	city.size = 4;
 	setActiveQuarter.mockClear();
-	localStorage.clear();
-	forgetRecentMiss();
+	saveOnDevice.set(true);
+	homeQuarter.set({ status: 'checking' });
 	principal.set('visitor');
 	vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
-describe('probeFederatedMembership', () => {
-	it('stops at the cached home quarter when asked to', async () => {
+describe('recognizeVisitor: what every page does', () => {
+	it('asks the remembered quarter, and no other', async () => {
 		members.add('q2');
-		localStorage.setItem('home_quarter', 'q2');
-		const { primary, hits } = await probeFederatedMembership({ stopAtCachedHit: true });
+		remembered.set('visitor', { quarter: 'q2', onDevice: true });
+		expect((await recognizeVisitor())?.canisterId).toBe('q2');
 		expect(probed).toEqual(['q2']);
-		expect(primary?.canisterId).toBe('q2');
-		expect(hits).toHaveLength(1);
+		expect(get(homeQuarter)).toEqual({ status: 'known' });
+		expect(get(activeQuarterId)).toBe('q2');
 		expect(setActiveQuarter).toHaveBeenCalledWith('q2');
 	});
 
-	it('falls back to probing everything when the cache is stale', async () => {
-		members.add('q3');
-		localStorage.setItem('home_quarter', 'q1');
-		const { primary } = await probeFederatedMembership({ stopAtCachedHit: true });
-		expect(new Set(probed)).toEqual(new Set(['q1', 'cap', 'q2', 'q3']));
-		expect(primary?.canisterId).toBe('q3');
-	});
-
-	it('returns every membership in candidate order for a full scan', async () => {
-		members.add('q3');
-		members.add('q1');
-		const { hits } = await probeFederatedMembership({ activate: false });
-		expect(hits.map((h) => h.canisterId)).toEqual(['q1', 'q3']);
+	it('never searches: without a remembered quarter it asks the realm itself, then leaves it to the sign-in step', async () => {
+		members.add('q2');
+		const seen: boolean[] = [];
+		const stop = quarterSearch.subscribe((s) => seen.push(s.looking));
+		expect(await recognizeVisitor()).toBeNull();
+		stop();
+		expect(probed).toEqual(['cap']);
+		expect(seen).not.toContain(true);
+		expect(get(homeQuarter)).toEqual({ status: 'needed' });
+		expect(get(quarterSearch).quarters.map((q) => q.name)).toContain('Russafa');
 		expect(setActiveQuarter).not.toHaveBeenCalled();
 	});
 
-	it('caches the capital for capital members so the next reload stops early', async () => {
+	it('a member of the capital is never asked which quarter is theirs', async () => {
 		members.add('cap');
-		localStorage.setItem('home_quarter', 'q1');
-		const first = await probeFederatedMembership({ stopAtCachedHit: true });
-		expect(first.primary?.canisterId).toBe('cap');
-		expect(localStorage.getItem('home_quarter')).toBe('cap');
-		probed.length = 0;
-		await probeFederatedMembership({ stopAtCachedHit: true });
-		expect(probed).toEqual(['cap']);
+		expect((await recognizeVisitor())?.isCapital).toBe(true);
+		expect(get(homeQuarter).status).toBe('known');
+		expect(remembered.size, 'nothing is saved without the question').toBe(0);
+	});
+
+	it('says why the remembered quarter does not do: they left it, or it is silent', async () => {
+		members.add('q3');
+		remembered.set('visitor', { quarter: 'q1' });
+		expect(await recognizeVisitor()).toBeNull();
+		expect(probed).toEqual(['q1']);
+		expect(get(homeQuarter)).toEqual({ status: 'needed', problem: { quarter: 'Russafa', why: 'left' } });
+		expect(remembered.has('visitor'), 'forgotten').toBe(false);
+
+		remembered.set('visitor', { quarter: 'q1' });
+		down.add('q1');
+		expect(await recognizeVisitor()).toBeNull();
+		expect(get(homeQuarter)).toEqual({ status: 'needed', problem: { quarter: 'Russafa', why: 'silent' } });
+		expect(remembered.get('visitor')?.quarter, 'kept: it may answer next time').toBe('q1');
+	});
+
+	it('a realm of one canister has no question to ask, nor has someone every quarter said no to', async () => {
+		city.size = 1;
+		await recognizeVisitor();
+		expect(get(homeQuarter).status).toBe('none');
+		city.size = 4;
+		remembered.set('visitor', { quarter: '' });
+		await recognizeVisitor();
+		expect(get(homeQuarter).status).toBe('none');
+		expect(probed).toEqual(['cap', 'cap']);
+	});
+
+	it('has the portal verify this person’s quarter first when it was getting another one ready', async () => {
+		members.add('q2');
+		remembered.set('visitor', { quarter: 'q2' });
+		likely.quarter = 'q2';
+		await recognizeVisitor();
+		expect(portal.asked).toEqual([]);
+		likely.quarter = 'q1';
+		await recognizeVisitor();
+		expect(portal.asked).toEqual(['q2']);
+	});
+
+	it('after the upgrade, the quarter the browser kept before is tried once and becomes theirs on this device', async () => {
+		members.add('q2');
+		earlier.quarter = 'q2';
+		expect((await recognizeVisitor())?.canisterId).toBe('q2');
+		expect(probed).toEqual(['q2']);
+		expect(remembered.get('visitor')).toEqual({ quarter: 'q2', onDevice: true });
+		expect(earlier.quarter, 'gone: it is theirs now').toBe('');
+		expect(get(homeQuarter)).toEqual({ status: 'known' });
+	});
+
+	it('after the upgrade, a kept quarter that does not know them goes, and nothing says they left it', async () => {
+		members.add('q2');
+		earlier.quarter = 'q1'; // someone else's, perhaps: whoever signed in last
+		expect(await recognizeVisitor()).toBeNull();
+		expect(probed).toEqual(['q1']);
+		expect(get(homeQuarter)).toEqual({ status: 'needed' });
+		expect(earlier.quarter).toBe('');
+		expect(remembered.has('visitor')).toBe(false);
+
+		earlier.quarter = 'q1';
+		down.add('q1');
+		expect(await recognizeVisitor()).toBeNull();
+		expect(get(homeQuarter)).toEqual({ status: 'needed' });
+		expect(earlier.quarter, 'tried once, even when it was silent').toBe('');
+		await recognizeVisitor();
+		expect(probed).toEqual(['q1', 'q1', 'cap']);
+	});
+
+	it('the kept quarter is not tried for someone this browser already knows', async () => {
+		members.add('q2');
+		remembered.set('visitor', { quarter: 'q2', onDevice: true });
+		earlier.quarter = 'q1';
+		await recognizeVisitor();
+		expect(probed).toEqual(['q2']);
+		expect(earlier.quarter, 'left for the next person').toBe('q1');
+	});
+
+	it('an answer about someone who left decides nothing', async () => {
+		members.add('q2');
+		remembered.set('visitor', { quarter: 'q2' });
+		const answer = held(gates, 'q2');
+		const asked = recognizeVisitor();
+		await settle();
+		principal.set('someone else');
+		await answer(undefined);
+		expect(await asked).toBeNull();
+		expect(setActiveQuarter).not.toHaveBeenCalled();
+		expect(get(homeQuarter).status).toBe('checking');
+	});
+
+	it('a quarter named while it was asking wins', async () => {
+		members.add('q2');
+		const answer = held(gates, 'cap');
+		const asked = recognizeVisitor();
+		await settle();
+		await tryQuarter(ref('q2', 2));
+		await answer(undefined);
+		expect((await asked)?.canisterId).toBe('q2');
+		expect(get(homeQuarter).status).toBe('known');
 	});
 });
 
-describe('the search the app waits for', () => {
+describe('searchQuarters: the sign-in step', () => {
 	it('ends at the first quarter that knows the caller, without waiting for a slow one', async () => {
 		members.add('q2');
 		held(gates, 'q1');
-		const { primary } = await probeFederatedMembership(boot);
-		expect(primary?.canisterId).toBe('q2');
+		const { hits, named } = await searchQuarters();
+		expect(hits.map((h) => h.canisterId)).toEqual(['q2']);
+		expect(named).toBe(false);
 		expect(setActiveQuarter).toHaveBeenCalledWith('q2');
-		expect(localStorage.getItem('home_quarter')).toBe('q2');
+		expect(remembered.get('visitor')).toEqual({ quarter: 'q2', onDevice: true });
+		expect(get(homeQuarter).status).toBe('known');
 		expect(get(quarterSearch).looking).toBe(false);
+	});
+
+	it('remembers the quarter for the tab only when the visitor unticked "save"', async () => {
+		members.add('q2');
+		saveOnDevice.set(false);
+		await searchQuarters();
+		expect(remembered.get('visitor')).toEqual({ quarter: 'q2', onDevice: false });
 	});
 
 	it('asks each quarter as soon as the portal clears it, and says how far it is', async () => {
 		members.add('q3');
 		const clear = { q1: held(portal.covers, 'q1'), q2: held(portal.covers, 'q2'), q3: held(portal.covers, 'q3') };
-		const search = probeFederatedMembership(boot);
+		const search = searchQuarters();
 		await settle();
 		expect(probed).toEqual(['cap']);
 		expect(get(quarterSearch)).toMatchObject({ looking: true, asked: 1, total: 4 });
@@ -160,70 +270,42 @@ describe('the search the app waits for', () => {
 		expect(probed).toEqual(['cap', 'q2']);
 		expect(get(quarterSearch).asked).toBe(2);
 		await clear.q3(true);
-		expect((await search).primary?.canisterId).toBe('q3');
+		expect((await search).hits[0].canisterId).toBe('q3');
 		await clear.q1(true);
 		expect(probed, 'no question after the search is over').toEqual(['cap', 'q2', 'q3']);
 	});
 
-	it('does not call itself a search while it only asks the remembered quarter', async () => {
-		members.add('q2');
-		localStorage.setItem('home_quarter', 'q2');
-		const seen: boolean[] = [];
-		const stop = quarterSearch.subscribe((s) => seen.push(s.looking));
-		await probeFederatedMembership(boot);
-		stop();
-		expect(seen).not.toContain(true);
-		expect(probed).toEqual(['q2']);
-	});
-
-	it('counts the quarters that could not be asked when none knows the caller', async () => {
+	it('a member of no quarter is known as such, unless some quarter could not be asked', async () => {
+		expect(await searchQuarters()).toMatchObject({ hits: [], unanswered: 0 });
+		expect(get(homeQuarter).status).toBe('none');
+		expect(remembered.get('visitor')).toEqual({ quarter: '' });
+		remembered.clear();
 		down.add('q1');
 		held(portal.covers, 'q2')(false);
-		const { primary, unanswered } = await probeFederatedMembership(boot);
-		expect(primary).toBeNull();
-		expect(unanswered).toBe(2);
-		members.add('q3');
-		expect((await probeFederatedMembership(boot)).unanswered).toBe(0);
-	});
-
-	it('lets a caller reuse a moment-old miss, of the same person only', async () => {
-		await probeFederatedMembership(boot);
-		probed.length = 0;
-		await probeFederatedMembership({ ...boot, reuseRecent: true });
-		expect(probed).toEqual([]);
-		await probeFederatedMembership(boot);
-		expect(probed).toHaveLength(4);
-		probed.length = 0;
-		principal.set('someone else');
-		await probeFederatedMembership({ ...boot, reuseRecent: true });
-		expect(probed).toHaveLength(4);
-		probed.length = 0;
-		forgetRecentMiss();
-		await probeFederatedMembership({ ...boot, reuseRecent: true });
-		expect(probed).toHaveLength(4);
+		expect(await searchQuarters()).toMatchObject({ hits: [], unanswered: 2 });
+		expect(remembered.size, 'not certain, so not remembered').toBe(0);
 	});
 
 	it('does not route whoever signed in meanwhile to the quarter it found', async () => {
 		members.add('q2');
 		const answer = held(gates, 'q2');
-		const search = probeFederatedMembership(boot);
+		const search = searchQuarters();
 		await settle();
 		principal.set('someone else');
 		await answer(undefined);
-		expect((await search).primary?.canisterId).toBe('q2');
+		await search;
 		expect(setActiveQuarter).not.toHaveBeenCalled();
-		expect(localStorage.getItem('home_quarter')).toBeNull();
+		expect(remembered.size).toBe(0);
 	});
 
-	it('a full scan reports nothing and waits for every quarter', async () => {
+	it('asks every quarter for a member of several, and leaves the choice to them', async () => {
 		members.add('q1');
 		members.add('q3');
-		const seen: boolean[] = [];
-		const stop = quarterSearch.subscribe((s) => seen.push(s.looking));
-		const { hits } = await probeFederatedMembership({ activate: false });
-		stop();
+		const { hits } = await searchQuarters({ all: true });
 		expect(hits.map((h) => h.canisterId)).toEqual(['q1', 'q3']);
-		expect(seen).not.toContain(true);
+		expect(probed).toHaveLength(4);
+		expect(setActiveQuarter).not.toHaveBeenCalled();
+		expect(remembered.size).toBe(0);
 	});
 });
 
@@ -233,26 +315,27 @@ describe('tryQuarter', () => {
 		held(gates, 'q1');
 		held(gates, 'q2');
 		const listed = held(portal.covers, 'q3');
-		const search = probeFederatedMembership(boot);
+		const search = searchQuarters();
 		await settle();
 		const tried = tryQuarter(ref('q3', 3));
 		await settle();
 		expect(portal.asked).toEqual(['q3']);
 		await listed(true);
 		expect(await tried).toBe('member');
-		expect((await search).primary?.canisterId).toBe('q3');
-		expect(localStorage.getItem('home_quarter')).toBe('q3');
+		expect((await search).named || (await search).hits[0]?.canisterId === 'q3').toBe(true);
+		expect(remembered.get('visitor')?.quarter).toBe('q3');
+		expect(get(quarterSearch).looking).toBe(false);
 	});
 
 	it('says when the quarter does not know them, and the search goes on', async () => {
 		members.add('q2');
 		const answer = held(gates, 'q2');
-		const search = probeFederatedMembership(boot);
+		const search = searchQuarters();
 		await settle();
 		expect(await tryQuarter(ref('q1', 1))).toBe('stranger');
 		expect(get(quarterSearch).looking).toBe(true);
 		await answer(undefined);
-		expect((await search).primary?.canisterId).toBe('q2');
+		expect((await search).hits[0].canisterId).toBe('q2');
 	});
 
 	it('says when the quarter could not be asked', async () => {
@@ -262,11 +345,13 @@ describe('tryQuarter', () => {
 		expect(await tryQuarter(ref('q2', 2))).toBe('unanswered');
 	});
 
-	it('makes the quarter theirs when no search is running', async () => {
+	it('makes the quarter theirs when no search is running, and asks no other', async () => {
 		members.add('q1');
 		expect(await tryQuarter(ref('q1', 1))).toBe('member');
+		expect(probed).toEqual(['q1']);
 		expect(setActiveQuarter).toHaveBeenCalledWith('q1');
-		expect(localStorage.getItem('home_quarter')).toBe('q1');
+		expect(remembered.get('visitor')).toEqual({ quarter: 'q1', onDevice: true });
+		expect(get(homeQuarter).status).toBe('known');
 	});
 });
 

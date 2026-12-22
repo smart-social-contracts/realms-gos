@@ -22,8 +22,8 @@
 	} from '$lib/utils/sidebar-active';
 	import { IconLogin, IconLayoutDashboard } from '@tabler/icons-svelte';
 	import SidebarFold from './SidebarFold.svelte';
-	import QuarterSearch from '$lib/components/QuarterSearch.svelte';
-	import { quarterSearch } from '$lib/stores/quarterSearch';
+	import { homeQuarter, isPublicPage, signInStepHref } from '$lib/homeQuarter';
+	import { portalSharePathFromUrl } from '$lib/portal-redirect-path';
 	// @ts-ignore
 	import { backend, quarterBackendStore } from '$lib/canisters';
 
@@ -39,8 +39,6 @@
 		'sidebar-nav-active bg-gray-200 text-gray-900 font-medium hover:bg-gray-200 hover:text-gray-900 dark:bg-[var(--color-gray-700)] dark:hover:bg-[var(--color-gray-600)]';
 
 	$: navPathname = $page.url.pathname;
-	// A public page is already open while the visitor's quarter is searched for, so the menu says what it waits for.
-	$: onPublicPage = navPathname.includes('/extensions/public_dashboard');
 	$: navSearch = $page.url.search;
 	$: showMeSection = shouldShowMeSection($isAuthenticated, $userProfiles);
 	$: sidebarCategories = visibleSidebarCategories($sidebarConfig?.categories, $userProfiles);
@@ -273,6 +271,22 @@
 
 </script>
 
+<!-- A public page opens without asking which quarter is the visitor's: the menu offers to say it. -->
+{#snippet whichQuarter()}
+	{#if $homeQuarter.status === 'needed' && isPublicPage(navPathname)}
+		<div class="px-3 pt-5 pb-1" data-testid="which-quarter">
+			<p class="text-xs leading-relaxed text-gray-500">{$_('quarter_search.menu_prompt')}</p>
+			<a
+				href={signInStepHref(portalSharePathFromUrl($page.url))}
+				class="mt-1 inline-block text-sm font-medium text-gray-700 underline hover:text-gray-900"
+				onclick={handleNavClick}
+			>
+				{$_('quarter_search.question')}
+			</a>
+		</div>
+	{/if}
+{/snippet}
+
 <!-- Mobile drawer: fill the pane under the header (no guessed top-16 gap). -->
 <div
 	class="mobile-nav-drawer absolute inset-0 z-[60] lg:hidden {drawerHidden ? 'pointer-events-none' : ''}"
@@ -350,9 +364,8 @@
 							</SidebarFold>
 						</div>
 						{/if}
-						{#if $quarterSearch.looking && onPublicPage}
-							<QuarterSearch compact />
-						{:else if $profilesLoading || $sidebarLoading}
+						{@render whichQuarter()}
+						{#if $profilesLoading || $sidebarLoading}
 							<div class="py-4 flex items-center justify-center">
 								<div class="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-900"></div>
 							</div>
@@ -519,9 +532,8 @@
 			{/if}
 
 			<!-- Loading State -->
-			{#if $quarterSearch.looking && onPublicPage}
-				<QuarterSearch compact />
-			{:else if $profilesLoading || $sidebarLoading}
+			{@render whichQuarter()}
+			{#if $profilesLoading || $sidebarLoading}
 				<div class="py-4 flex items-center justify-center">
 					<div class="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-900"></div>
 				</div>
