@@ -6,8 +6,12 @@
 #
 # Env:
 #   REALMS_SRC     realms-gos source tree copied into the VM (default ~/realms-gos)
-#   CLI_SOURCE     checkout (pipx install $REALMS_SRC/cli, default) | pypi
+#   CLI_SOURCE     checkout (pipx install $REALMS_SRC/cli, default) | pypi | wheel (the one wheel in ~/wheel, which
+#                  devenv.sh --cli-wheel copies there: a release's own file, before it goes to PyPI)
 #   CLI_VERSION    realms-gos version on PyPI when CLI_SOURCE=pypi (default: latest, pre-releases included)
+#   REALM_VERSION  the realm release `realms local start` runs (its --version). Default: the one matching the CLI,
+#                  but `latest` (the latest published release) for a checkout, whose version is often a release
+#                  still in draft or not tagged yet, with no assets to download.
 #   REALM_PORT     local network port (default 8000)
 #   ARTIFACTS      output directory (default ~/devenv-artifacts)
 set -euo pipefail
@@ -16,6 +20,7 @@ REALMS_SRC="${REALMS_SRC:-$HOME/realms-gos}"
 CLI_SOURCE="${CLI_SOURCE:-checkout}"
 CLI_VERSION="${CLI_VERSION:-}"
 CLI_VERSION="${CLI_VERSION#v}"
+if [ "$CLI_SOURCE" = checkout ]; then REALM_VERSION="${REALM_VERSION:-latest}"; else REALM_VERSION="${REALM_VERSION:-}"; fi
 REALM_PORT="${REALM_PORT:-8000}"
 ARTIFACTS="${ARTIFACTS:-$HOME/devenv-artifacts}"
 EXT_DIR=my-hello-world
@@ -45,14 +50,16 @@ if [ "$CLI_SOURCE" = "pypi" ]; then
     [ "$attempt" = 6 ] && exit 1
     sleep 60
   done
+elif [ "$CLI_SOURCE" = "wheel" ]; then
+  pipx install --force "$HOME"/wheel/realms_gos-*.whl
 else
   pipx install --force "$REALMS_SRC/cli"
 fi
 realms local --help > /dev/null
 echo "realms CLI: $(command -v realms)"
 
-step "realms local start (installs icp-cli on first use)"
-realms local start --port "$REALM_PORT" --yes
+step "realms local start ${REALM_VERSION:+--version $REALM_VERSION }(installs icp-cli on first use)"
+realms local start --port "$REALM_PORT" --yes ${REALM_VERSION:+--version "$REALM_VERSION"}
 
 mkdir -p "$HOME/work"
 cd "$HOME/work"

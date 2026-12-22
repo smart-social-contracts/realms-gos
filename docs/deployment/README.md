@@ -29,10 +29,12 @@ A release starts from a tag on main. Nothing writes to main but a merged PR, so 
    (`scripts/sign-release.sh smart-social-contracts/realms-gos v0.8.2` in
    [smart-social-contracts/.github](https://github.com/smart-social-contracts/.github)), which publishes it. PyPI
    follows by itself: [`release-verify.yml`](../../.github/workflows/release-verify.yml) checks the signature and
-   every asset against the checksum file, then uploads the CLI's wheel and sdist, the signed files themselves, to
-   PyPI by Trusted Publishing (no password; each file goes with a signed attestation). If that upload fails, run
-   *Verify release signature* by hand with the tag: it checks the release again and uploads what PyPI does not have
-   yet.
+   every asset against the checksum file, runs the developer onboarding in a fresh VM with the release's own wheel
+   ([`devenv.yml`](../../.github/workflows/devenv.yml)), and only if it passes uploads the CLI's wheel and sdist,
+   the signed files themselves, to PyPI by Trusted Publishing (no password; each file goes with a signed
+   attestation). A red onboarding keeps the release off PyPI: a broken quickstart needs a new release. If the
+   upload fails, or the onboarding failed for a reason outside the release, run *Verify release signature* by hand
+   with the tag: it checks the release again and uploads what PyPI does not have yet.
 
 The upload rests on a one-off setup outside the repository. A fork or a new repository does its own:
 
@@ -46,8 +48,7 @@ The upload rests on a one-off setup outside the repository. A fork or a new repo
   workflow is the repository's only way to PyPI.
 
 The workflow can also be run by hand on a tag already pushed, for what a tag cannot say: `allow_stale_tzdata` to
-release over a stale tz database, and `publish_to_registry` to publish the realm to the production file registry as
-well. By then the tag push has already started a full run, and a run that makes a draft refuses a tag that has one:
+release over a stale tz database. By then the tag push has already started a full run, and a run that makes a draft refuses a tag that has one:
 delete the tag's unsigned draft first.
 
 | Asset | Built by |
