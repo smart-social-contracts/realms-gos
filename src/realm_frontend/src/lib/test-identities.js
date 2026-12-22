@@ -12,7 +12,7 @@
  *   - globalThis.__TEST_IDENTITY_PEms = string[] — PEM strings (or base64) used
  *     for login at that index instead of the deterministic seed.
  *
- * Reference roster (indices 0–9): config/deterministic-test-identity-principals.json
+ * Reference roster (indices 0–9): tests/fixtures/test-identities/deterministic-test-identity-principals.json
  *
  * The Ed25519 seed machinery is compiled out of production bundles
  * (__REALMS_TEST_BUILD__ === false).

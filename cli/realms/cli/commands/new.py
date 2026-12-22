@@ -1483,7 +1483,7 @@ def register_admin_principal(
 
 def test_identity_creator_principal() -> str:
     """Index-0 ("Identity 1 (Creator)") principal of the II-bypass roster."""
-    path = get_project_root() / "config" / "deterministic-test-identity-principals.json"
+    path = get_project_root() / "tests" / "fixtures" / "test-identities" / "deterministic-test-identity-principals.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -1518,7 +1518,7 @@ def register_test_mode_admin(
     if not principal:
         console.print(
             "[yellow]⚠️  II-bypass env but no Identity 1 principal in "
-            "config/deterministic-test-identity-principals.json[/yellow]"
+            "tests/fixtures/test-identities/deterministic-test-identity-principals.json[/yellow]"
         )
         return
     console.print("  test-mode env: granting Identity 1 admin (browser login)")
