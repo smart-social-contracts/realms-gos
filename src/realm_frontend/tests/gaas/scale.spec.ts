@@ -421,10 +421,12 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 	});
 
 	await test.step('the members vote the proposals through', async () => {
-		const open = await readAs(founder, realm.realm_backend, 'proposal_list', { status: 'voting' });
-		const quarterAdd = (open.proposals ?? []).find((p: any) => String(p.title).startsWith('quarter_add'))?.id ?? '';
-		expect(quarterAdd, 'the realm filed quarter_add').not.toBe('');
+		// Found by the id scale_status keeps, not by its title: the title is written for the members ("Add Quarter 1").
+		const quarterAdd = String((await readOp(realm, 'scale_status')).request ?? '');
+		expect(quarterAdd, 'the realm filed a proposal for its next quarter').not.toBe('');
 		const filed = await readAs(founder, realm.realm_backend, 'proposal_get', { proposal: quarterAdd });
+		expect(filed.proposal.action?.op, 'the realm filed quarter_add').toBe('quarter_add');
+		expect(filed.proposal.status, 'the members can vote on it').toBe('voting');
 		expect(filed.proposal.deadline, 'the voting window the founder set (0): open until certain').toBe(0);
 		const needed = Math.floor(voters.length / 2) + 1;
 		for (const seat of voters.slice(0, needed)) await voteYes(browser, seat, [quarterAdd, poll]);
