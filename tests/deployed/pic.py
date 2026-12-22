@@ -10,6 +10,7 @@ import gzip
 import hashlib
 import json
 import os
+import time
 from pathlib import Path
 
 from ic.candid import Types, decode, encode
@@ -49,6 +50,12 @@ GGG_ERROR = Types.Variant({
     "Forbidden": Types.Record({"permission": Types.Opt(Types.Text), "message": Types.Text}),
     "InvalidArgument": Types.Text, "Conflict": Types.Text, "Unavailable": Types.Text,
     "GenericError": Types.Record({"error_code": Types.Nat, "message": Types.Text})})
+
+
+def day(seconds):
+    """The day ``seconds`` falls in, as ``read`` and ``run`` write a GGG ``Date``: "YYYY-MM-DD" in the realm's time
+    zone, which is UTC in these tests. A due date or an end reads as the day of its last second (``day(end - 1)``)."""
+    return time.strftime("%Y-%m-%d", time.gmtime(seconds))
 
 
 def new_pocket_ic(subnet_config=None):

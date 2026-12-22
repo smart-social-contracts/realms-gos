@@ -9,7 +9,7 @@ import json
 
 import pytest
 from ic.candid import Types
-from pic import Canister
+from pic import Canister, day
 
 ATTRIBUTE = Types.Record({
     "id": Types.Text, "human": Types.Text, "kind": Types.Text, "value": Types.Text, "issuer": Types.Text,
@@ -25,11 +25,11 @@ VALUE.fill(Types.Variant({"Nat": Types.Nat, "Int": Types.Int, "Text": Types.Text
                           "Array": Types.Vec(VALUE), "Map": Types.Vec(Types.Tuple(Types.Text, VALUE))}))
 PUBLISHED = Types.Record({"ref": Types.Text, "hash": Types.Text})
 DOCUMENT = Types.Record({
-    "id": Types.Text, "department": Types.Text, "title": Types.Text, "kind": Types.Opt(Types.Text),
+    "id": Types.Text, "department": Types.Opt(Types.Text), "title": Types.Text, "kind": Types.Opt(Types.Text),
     "languages": Types.Vec(Types.Text), "ref": Types.Text, "hash": Types.Text, "author": Types.Principal,
     "at": Types.Nat64, "facts": VALUE, "public": Types.Opt(PUBLISHED),
     "publications": Types.Vec(Types.Record({"journal": Types.Text, "dispatch": Types.Text,
-                                            "published_at": Types.Opt(Types.Nat64), "ref": Types.Opt(Types.Text)}))})
+                                            "published_at": Types.Opt(Types.Text), "ref": Types.Opt(Types.Text)}))})
 ENVELOPE = Types.Record({"id": Types.Text, "scope": Types.Text, "principal": Types.Principal,
                          "wrapped_dek": Types.Vec(Types.Nat8), "granted_by": Types.Principal, "at": Types.Nat64})
 ACCESS = Types.Record({"document": DOCUMENT, "scope": Types.Text, "envelope": Types.Opt(ENVELOPE)})
@@ -112,7 +112,7 @@ def test_rows_saved_before_these_fields_read_with_their_defaults(realm, people):
     doc = ok(realm, "document_get", alice, query=True, document="DOC-1")["document"]
     assert (doc["kind"], doc["languages"], doc["facts"], doc["public"], doc["publications"]) == ("", [], {}, None, [])
     licence = ok(realm, "entitlement_list", alice, query=True, holder=f"User:{alice}")["entitlements"][0]
-    assert licence["id"] == "LIC-1" and licence.get("decision_due", 0) == 0
+    assert licence["id"] == "LIC-1" and licence.get("decision_due") is None  # a Date never set
     assert ok(realm, "identity_review", ctl, identity="ID-1", status="verified")["status"] == "verified"
     identity = stored(realm, "Identity", "ID-1")
     assert (identity.get("category", ""), identity.get("expires_at", 0), identity["status"]) == ("", 0, "verified")
@@ -194,8 +194,8 @@ def test_a_licence_application_is_dated_by_its_procedure_and_working_days_fail_c
     ok(realm, "entitlement_apply", alice, kind="business")
     licences = ok(realm, "entitlement_list", alice, query=True, holder=f"User:{alice}", kind="business")["entitlements"]
     applied = stored(realm, "License", licences[0]["id"])["applied_at"]
-    # one day from the day of the application, and that day counts in full: the second midnight after it, in UTC
-    assert licences[0]["decision_due"] == (applied // 86400 + 2) * 86400
+    # one day from the day of the application, and that day counts in full: due by the end of the next day, in UTC
+    assert licences[0]["decision_due"] == day((applied // 86400 + 1) * 86400)
     ok(realm, "procedure_define", ctl, kind="business", initiated_by="the applicant",
        decision_deadline={"count": 15, "unit": "working_day"})
     refused = realm.call("entitlement_apply", {"kind": "business"}, sender=alice)

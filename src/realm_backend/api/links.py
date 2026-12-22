@@ -441,6 +441,12 @@ def check_from_above(source, version):
         raise Fail(f"{source} is the source id this realm publishes under: it is not a layer from above")
 
 
+def written(chapter):
+    """The subject matter a release's ``chapter`` writes: its ``subject_matter``, as GGG 0.3.1 names it, or its
+    ``domain``, the name before, which the CLI of earlier releases still sends."""
+    return chapter.get("subject_matter", chapter.get("domain"))
+
+
 def valid_release(args):
     for key, most in (("source", NAME_MAX), ("version", VERSION_MAX), ("commit", VERSION_MAX)):
         if not isinstance(args.get(key), str) or not 0 < len(args[key]) <= most:
@@ -448,11 +454,12 @@ def valid_release(args):
     no_at(args["source"], args["version"])
     chapters = args.get("chapters")
     if not (isinstance(chapters, list) and len(chapters) <= MOST_CHAPTERS and all(
-            isinstance(c, dict) and set(c) == {"domain", "checksum"} and isinstance(c["domain"], str)
-            and 0 < len(c["domain"]) <= NAME_MAX and pinned(c["checksum"]) for c in chapters)):
-        raise Fail(f"chapters are at most {MOST_CHAPTERS} of {{domain, checksum: sha256:<64 hex digits>}}")
-    if len({c["domain"] for c in chapters}) != len(chapters):
-        raise Fail("a release names a domain once")
+            isinstance(c, dict) and set(c) in ({"subject_matter", "checksum"}, {"domain", "checksum"})
+            and isinstance(written(c), str) and 0 < len(written(c)) <= NAME_MAX and pinned(c["checksum"])
+            for c in chapters)):
+        raise Fail(f"chapters are at most {MOST_CHAPTERS} of {{subject_matter, checksum: sha256:<64 hex digits>}}")
+    if len({written(c) for c in chapters}) != len(chapters):
+        raise Fail("a release names a subject matter once")
     if args.get("calendar") is not None and not pinned(args["calendar"]):
         raise Fail("calendar is sha256:<64 hex digits>")
     if len(json.dumps(args.get("notes") or {})) > NOTES_MAX:
@@ -461,8 +468,8 @@ def valid_release(args):
 
 @op("legislation.publish", governed=proposals.realm_wide, check=valid_release)
 def legislation_release_publish(c, args):
-    """Publish a release of the realm's own layer: its ``source`` id, ``version``, its ``chapters`` (each a ``domain``
-    and the ``checksum`` of its text), the ``calendar``'s checksum, the ``commit`` it was built from, the time
+    """Publish a release of the realm's own layer: its ``source`` id, ``version``, its ``chapters`` (each a ``subject_matter``,
+    or ``domain`` as earlier releases name it, and the ``checksum`` of its text), the ``calendar``'s checksum, the ``commit`` it was built from, the time
     ``effective_from`` it is in force and ``notes`` by language. Every checksum is already stored by the realm,
     installed or pending (InvalidArgument), so a release can always be served. The realm publishes under one source id,
     the one of its first release, which is not a layer it relays (InvalidArgument), and a version once (Conflict): a
@@ -485,7 +492,7 @@ def legislation_release_publish(c, args):
         raise Fail(f"{held} is not stored by this realm: it cannot serve what it publishes")
     release = Release(id=f"{source}@{version}", source=source, version=version, published=chain.now(),
                       effective_from=args["effective_from"], commit=args["commit"],
-                      chapters={c["domain"]: c["checksum"] for c in args["chapters"]},
+                      chapters={written(c): c["checksum"] for c in args["chapters"]},
                       calendar=args.get("calendar") or "", notes=args.get("notes") or {})
     journal.release_published(release)
     return {"release": release.id}

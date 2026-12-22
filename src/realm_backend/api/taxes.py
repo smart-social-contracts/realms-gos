@@ -2,6 +2,7 @@ from core import chain
 from core.db import DRAFTS, Conflict, Fail, Forbidden, each, find, first, latest, next_id, page_by, view, window
 from ggg import Land, Member, Organization, TaxDeclaration, TaxPolicy, Token, User
 from core.op import op
+from core.ranges import units
 from core.ratio import PERCENT, RATE_MAX
 from core.tax_entries import SUBJECTS
 from api import codex
@@ -12,9 +13,11 @@ ENTRY_FIELDS = ("code", "kind", "subject", "rate", "amount", "facts")
 
 
 def whole(value, where):
-    if type(value) is not int or value < 0:
+    """Money of a tax, a number or the string of digits GGG's JSON writes, as the integer kept."""
+    number = units(value)
+    if number is None or number < 0:
         raise Fail(f"{where} must be a whole number, not negative")
-    return value
+    return number
 
 
 def rate(value, where):
@@ -32,6 +35,9 @@ def refuse_rate_bp(rated, where):
 def check_brackets(code, brackets):
     if not isinstance(brackets, list) or not brackets or brackets[-1].get("up_to") is not None:
         raise Fail(f"tax '{code}': progressive brackets must end open (up_to null)")
+    for b in brackets[:-1]:  # money, as a number or GGG's string of digits
+        if isinstance(b, dict) and units(b.get("up_to")) is not None:
+            b["up_to"] = units(b["up_to"])
     bounds = [b["up_to"] for b in brackets[:-1]]
     if bounds != sorted(set(bounds)) or any(type(b) is not int or b <= 0 for b in bounds):
         raise Fail(f"tax '{code}': bracket bounds must be increasing positive integers")
@@ -63,7 +69,7 @@ def entry_of_draft(entry):
     if len(charged_by) > 1:
         raise Fail(f"tax '{code}' charges by {' and '.join(charged_by)}: give one")
     if "amount" in entry:
-        whole(entry["amount"], f"tax '{code}': amount")
+        entry["amount"] = whole(entry["amount"], f"tax '{code}': amount")
     if "rate" in entry:
         rate(entry["rate"], code)
     if "brackets" in facts:

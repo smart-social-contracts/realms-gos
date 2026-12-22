@@ -87,6 +87,17 @@ def add_period(ns, period, calendar):
 # The dates that are a day's start; every other date is a day something is due by, or lasts until, and is kept as
 # the day's end.
 STARTS = frozenset(("starts_at", "date_of_birth", "assessed_at", "published_at", "at"))
+# The last day of a contract, which Realms GOS has always kept as that day's start: the procurement extension writes a
+# contract's days as their starts and api.proposals.contracting reads its end as the day of that second. Read as an end,
+# every stored contract would end a day early. A fiscal period's end is the start of the next day, as treasury reads it
+# (starts_at <= t < ends_at). Each pair is a GGG record and its field.
+LAST_DAYS = frozenset((record, "ends_at") for record in ("Contract", "ContractTerms", "ContractCreateArgs",
+                                                          "ContractAmendArgs"))
+
+
+def kept_as_start(field, record=""):
+    """Whether the date ``field`` of GGG record ``record`` is kept as its day's start, not as the next day's."""
+    return field in STARTS or (record, field) in LAST_DAYS
 
 
 def day_number(text):
@@ -101,15 +112,15 @@ def day_number(text):
     return days
 
 
-def date_seconds(text, field):
-    """The second the date ``text`` is kept as, for a date of name ``field``: its start for a STARTS one, else the
-    start of the next day."""
+def date_seconds(text, field, record=""):
+    """The second the date ``text`` is kept as, for the date ``field`` of GGG record ``record``: its start for one
+    ``kept_as_start``, else the start of the next day."""
     start, end = day_bounds(day_number(text))
-    return (start if field in STARTS else end) // NS
+    return (start if kept_as_start(field, record) else end) // NS
 
 
-def date_text(seconds, field):
-    """The date, YYYY-MM-DD, that the second ``seconds`` keeps for a date of name ``field`` (``date_seconds``'s
-    inverse). A day kept as its end is the day before that second."""
-    day, _ = local_day((int(seconds) - (0 if field in STARTS else 1)) * NS)
+def date_text(seconds, field, record=""):
+    """The date, YYYY-MM-DD, that the second ``seconds`` keeps for the date ``field`` of GGG record ``record``
+    (``date_seconds``'s inverse). A day kept as its end is the day before that second."""
+    day, _ = local_day((int(seconds) - (0 if kept_as_start(field, record) else 1)) * NS)
     return "%04d-%02d-%02d" % civil.civil_from_days(day)

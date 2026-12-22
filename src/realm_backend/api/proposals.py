@@ -1077,6 +1077,9 @@ def checked_terms(terms):
     names each fiscal period once, at most 64 of them, and adds up to the value; a contract does not start after it
     ends."""
     split = terms["split"]
+    for p in split if isinstance(split, list) else []:  # money, as a number or GGG's string of digits
+        if isinstance(p, dict) and ranges.units(p.get("amount")) is not None:
+            p["amount"] = ranges.units(p["amount"])
     if not isinstance(split, list) or any(
             not isinstance(p, dict) or set(p) != {"period", "amount"} or not isinstance(p["period"], str)
             or not p["period"] or type(p["amount"]) is not int or p["amount"] < 0 for p in split):

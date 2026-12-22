@@ -62,7 +62,7 @@ def test_budget_list_shows_each_line_with_its_stages():
     ok("budget_stage", "bob", budget=b, reserve=100, commit=50)
     line = ok("budget_list", "bob", fund="ROADS", period="FY2026")["budgets"][0]
     assert (line["id"], line["fund"], line["period"], line["planned"], line["reserved"], line["committed"],
-            line["actual"]) == (b, "ROADS", "FY2026", 1_000, 100, 50, 0)
+            line["actual"]) == (b, "ROADS", "FY2026", "1000", "100", "50", "0")
     assert ok("budget_list", "bob", fund="ROOT")["budgets"] == []
 
 
@@ -125,7 +125,7 @@ def test_a_scheduled_transfer_is_owed_until_it_is_paid_and_cancelling_it_gives_i
     assert figures(b) == (100, 20, 30), "charged when the obligation is recognised"
     assert not payouts(), "no money moves"
     owed = ok("transfer_list", "bob", fund="ROADS", status="scheduled")["transfers"]
-    assert [(t["id"], t["due_at"], t["committed"]) for t in owed] == [(cancelled, due, True)]
+    assert [(t["id"], t["due_at"], t["committed"]) for t in owed] == [(cancelled, "2026-10-21", True)]
 
     assert ok("transfer_revert", "ctl", transfer=cancelled)["status"] == "cancelled"
     assert figures(b) == (100, 50, 0), "back to the committed money it came from"

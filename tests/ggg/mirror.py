@@ -237,7 +237,8 @@ def call(name, caller, args, original):
     lost = sorted(set(args) - set(seen["args"]) - {"from", "count", "on_behalf_of", "expires_in"} - set(UNARGS_OK.get(name, ())))
     if lost:
         note(name, f"arguments lost on the way: {lost}")
-    return seen["out"]
+    # The test reads the reply as the read and run endpoints give it (kit.direct).
+    return ggg_api.json_reply(name, seen["out"], seen["args"]) if op.endpoint_reply() else seen["out"]
 
 
 def report():

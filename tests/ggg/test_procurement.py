@@ -54,7 +54,7 @@ def test_story_t5_awarded_to_buildco():
     assert k.terms_hash == seal(48000, "n1")
     assert Tender[t].status == "contracted" and Tender[t].winner == b1
     got = ok("tender_get", "alice", tender=t)["tender"]
-    assert {b["id"]: b["price"] for b in got["bids"]} == {b1: 48000, b2: 52000}
+    assert {b["id"]: b["price"] for b in got["bids"]} == {b1: "48000", b2: "52000"}
     assert [x["id"] for x in ok("tender_list", "alice", status="contracted")["tenders"]] == [t]
     denied("tender_list", "eve")
 
@@ -121,7 +121,7 @@ def test_I_PRC_1_bids_stay_sealed_until_reveal():
     assert Bid[b].sealed
     ok("bids_reveal", "carla", tender=t, openings={b: {"price": 48000, "nonce": "n1"}})
     shown = ok("tender_get", "carla", tender=t)["tender"]["bids"][0]
-    assert shown["price"] == 48000 and shown["payload_ref"] == f"vetkey:buildco:{t}"
+    assert shown["price"] == "48000" and shown["payload_ref"] == f"vetkey:buildco:{t}"
 
 
 def test_I_PRC_2_evaluator_not_from_the_vendor():
@@ -200,10 +200,10 @@ def test_a_tender_says_what_is_tendered_by_which_procedure_and_for_how_much():
     assert (Tender[t].kind, Tender[t].procedure, Tender[t].estimated_value, Tender[t].notices) \
         == ("works", "open", 600_000, [])
     got = ok("tender_get", "alice", tender=t)["tender"]
-    assert (got["kind"], got["procedure"], got["estimated_value"], got["notices"]) == ("works", "open", 600_000, [])
+    assert (got["kind"], got["procedure"], got["estimated_value"], got["notices"]) == ("works", "open", "600000", [])
     bare = tender()["tender"]
     assert Tender[bare].estimated_value is None
-    assert [x["estimated_value"] for x in ok("tender_list", "alice")["tenders"]] == [600_000, None]
+    assert [x["estimated_value"] for x in ok("tender_list", "alice")["tenders"]] == ["600000", None]
 
 
 def test_story_infrastructure_records_where_the_notice_of_t5_appeared():

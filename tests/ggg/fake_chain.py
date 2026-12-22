@@ -46,6 +46,17 @@ def is_principal(text):
             and all(g.isascii() and g.isalnum() and g == g.lower() for g in text.split("-")))
 
 
+def is_canister(text):
+    """Whether ``text`` names a canister: the realm itself, a scripted peer, a quarter it registered or its capital. The
+    canister tells by the principal's class (core.principal.is_canister), which the fixtures' names do not have."""
+    if text == SELF or text in state["peers"]:
+        return True
+    from ggg import Quarter, Realm
+
+    realm = Realm["1"]
+    return Quarter[text] is not None or bool(realm and text == realm.federation_realm_id)
+
+
 def self_id():
     return SELF
 

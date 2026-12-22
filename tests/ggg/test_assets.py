@@ -316,7 +316,7 @@ def test_the_assessor_sets_the_value_and_area_of_a_parcel_signing_for_it():
     later(60)
     ok("land_assess", "hector", land=land, value=96_000)  # a field left out keeps its value
     assert (row.assessed_value, row.area, row.assessment_ref, row.assessed_at) == (96_000, 120, "CAT-17", fake_chain.now())
-    assert ok("land_list", "bob")["lands"][0]["assessed_value"] == 96_000
+    assert ok("land_list", "bob")["lands"][0]["assessed_value"] == "96000"  # Money, as GGG's JSON writes it
     first = [e for e in rows(Event) if e.op == "land_assess"][0]
     assert (first.user, first.args["legislation"]) == ("hector", "Art. 7")  # the audit event names the provision
 

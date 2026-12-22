@@ -145,7 +145,7 @@ def camel(name):
 
 class Emitter:
     def __init__(self, types):
-        self.types, self.classes, self.inline, self.schema = types, {}, {}, {}
+        self.types, self.classes, self.inline, self.schema, self.money = types, {}, {}, {}, {}
 
     def field(self, name):
         return name + "_" if keyword.iskeyword(name) else name
@@ -201,6 +201,16 @@ class Emitter:
         base = "Record" if kind == "record" else "Variant, total=False"
         self.classes[name] = f"class {name}({base}): {fields}" if fields else f"class {name}({base}): pass"
         self.schema[name] = f'SCHEMA["{name}"] = ("{kind}", {{{", ".join(f"{f!r}: {self.expr(ft)!r}" for f, ft in body)}}})'.replace("'", '"')
+        money = [f for f, ft in body if ft is not None and is_money(ft)]
+        if money:
+            self.money[name] = money
+
+
+def is_money(t):
+    """Whether ``t`` is Money or SignedMoney, or an opt or vec of them: what GGG's JSON writes as a string of digits."""
+    while t[0] in ("opt", "vec"):
+        t = t[1]
+    return t in (("name", "Money"), ("name", "SignedMoney"))
 
 
 def method(name, params, returns, query, em):
@@ -525,6 +535,13 @@ def generate():
         "# The same types, for ggg_api: a record's or variant's fields, each a type expression.",
         "SCHEMA = {}",
         *em.schema.values(),
+        "",
+        "# The fields (a variant's cases) of each type that hold Money or SignedMoney, which SCHEMA writes as nat or int:",
+        "# read and run reply them as GGG's JSON does, as a string of digits (ggg_api.json_reply).",
+        "MONEY = {",
+        *textwrap.wrap(", ".join(f'"{n}": {tuple(fs)!r}'.replace("'", '"') for n, fs in sorted(em.money.items())), 116,
+                       initial_indent="    ", subsequent_indent="    ", break_on_hyphens=False),
+        "}",
         "",
         "# Each method, by its operation's name: its argument type (None for none) and its reply type.",
         "METHODS = {",

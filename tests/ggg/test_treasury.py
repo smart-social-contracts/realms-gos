@@ -79,7 +79,8 @@ def adopt(proposal, voter="carla"):
 
 
 def funds():
-    return {k: v.get("REALM", 0) for k, v in ok("treasury_view", "bob")["funds"].items()}
+    """Each fund's REALM balance, which treasury_view gives as GGG's JSON writes money, a string of digits."""
+    return {k: int(v.get("REALM", "0")) for k, v in ok("treasury_view", "bob")["funds"].items()}
 
 
 def balanced():
@@ -102,7 +103,7 @@ def test_story_agora_finance():
 
     fee = ok("invoice_create", "bob", payer="bob", amount=10, items=one_item(10), reason="Member:bob")
     assert fee["pay_to"]["subaccount"] == fee["invoice"].encode().ljust(32, b"\0").hex()
-    assert [i["amount"] for i in ok("my_invoices", "bob")["invoices"]] == [10]
+    assert [i["amount"] for i in ok("my_invoices", "bob")["invoices"]] == ["10"]
 
     b = draft("ROADS", "capital", 300_000)
     draft("ROADS", "payroll", 4_000)  # an adopted budget is exhaustive: the salaries below need their line
@@ -580,7 +581,7 @@ def test_fund_balances_are_the_sum_of_their_ledger_entries():
     for e in rows(LedgerEntry):
         if e.kind == "asset" and e.fund is not None:
             summed_view[e.fund.id][e.symbol] = summed_view[e.fund.id].get(e.symbol, 0) + e.debit - e.credit
-    assert ok("treasury_view", "bob")["funds"] == summed_view
+    assert ok("treasury_view", "bob")["funds"] == {f: {s: str(v) for s, v in b.items()} for f, b in summed_view.items()}
     for code in summed_view:
         for symbol in ("REALM", "ckUSDC"):
             assert treasury.balance(Fund[code], symbol) == summed(Fund[code], symbol)
@@ -1394,7 +1395,7 @@ def test_a_member_reads_the_budgets_of_the_funds():
     assert funds["ROOT"]["rule"] == {"id": rule, "rules": [{"fund": "ROADS", "share": 30 * PERCENT}, {"fund": "WELFARE", "share": 20 * PERCENT}]}
     assert funds["ROADS"]["rule"] is None
     assert [(x["id"], x["period"], x["planned"], x["actual"]) for x in funds["ROADS"]["budgets"]] == [
-        (b, "FY2026", 300_000, 0)]  # the draft is not shown as a budget
+        (b, "FY2026", "300000", "0")]  # the draft is not shown as a budget
     assert spare_line not in str(seen["funds"])
     assert (seen["period"], [p["id"] for p in seen["periods"]]) == ("FY2026", ["FY2026"])
     assert seen["config"]["auto_allocate"] is True
@@ -1417,8 +1418,8 @@ def test_budget_view_reads_one_period_and_only_its_adopted_budgets():
         seen = ok("budget_view", "mallory", **args)
         return seen["period"], [(x["id"], x["period"], x["planned"]) for x in seen["funds"][0]["budgets"]]
 
-    assert lines() == ("FY2026", [(b, "FY2026", 15)])  # the period covering now: the latest version only
-    assert lines(period="FY2027") == ("FY2027", [(later, "FY2027", 99)])
+    assert lines() == ("FY2026", [(b, "FY2026", "15")])  # the period covering now: the latest version only
+    assert lines(period="FY2027") == ("FY2027", [(later, "FY2027", "99")])
     assert [p["id"] for p in ok("budget_view", "mallory")["periods"]] == ["FY2026", "FY2027"]
     assert "unknown FiscalPeriod" in denied("budget_view", "mallory", period="FY1999")
 

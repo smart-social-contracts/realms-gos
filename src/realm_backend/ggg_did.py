@@ -1206,6 +1206,24 @@ SCHEMA["DocumentStoredReply"] = ("variant", {"Ok": "DocumentStored", "Err": "Ggg
 SCHEMA["DocumentReply"] = ("variant", {"Ok": "Document", "Err": "GggError"})
 SCHEMA["DocumentDeletedReply"] = ("variant", {"Ok": "DocumentDeleted", "Err": "GggError"})
 
+# The fields (a variant's cases) of each type that hold Money or SignedMoney, which SCHEMA writes as nat or int:
+# read and run reply them as GGG's JSON does, as a string of digits (ggg_api.json_reply).
+MONEY = {
+    "Balance": ("amount",), "Bid": ("price",), "BidOpening": ("price",), "Budget": ("planned", "actual", "reserved",
+    "committed"), "BudgetAmendArgs": ("planned",), "BudgetDraftArgs": ("planned",), "BudgetStageArgs": ("reserve",
+    "commit"), "Contract": ("value",), "ContractAmendArgs": ("value",), "ContractCreateArgs": ("value",),
+    "ContractTerms": ("value",), "ForceTransferArgs": ("amount",), "Invoice": ("amount",), "InvoiceCreateArgs":
+    ("amount",), "InvoiceItem": ("amount",), "Land": ("assessed_value",), "LandAssessArgs": ("value",),
+    "LedgerEntry": ("debit", "credit"), "Loan": ("amount", "outstanding"), "LoanCreateArgs": ("amount",),
+    "LoanRepayArgs": ("amount",), "Lot": ("estimated_value",), "LotArgs": ("estimated_value",), "Mandate":
+    ("max_value",), "MandateCreateArgs": ("max_value",), "Penalty": ("amount",), "PenaltyTerms": ("amount",),
+    "PeriodAmount": ("amount",), "Position": ("salary",), "PositionCreateArgs": ("salary",), "PositionEditArgs":
+    ("salary",), "Sweep": ("amount", "fee"), "SweepRule": ("keep",), "TaxDeclaration": ("amount",),
+    "TaxDeclareArgs": ("amount",), "TaxEntry": ("amount",), "Tender": ("estimated_value",), "TenderCreateArgs":
+    ("estimated_value",), "Token": ("fee",), "Transfer": ("amount",), "TransferCreateArgs": ("amount",), "Treasury":
+    ("debt_outstanding",)
+}
+
 # Each method, by its operation's name: its argument type (None for none) and its reply type.
 METHODS = {
     "icrc10_supported_standards": (None, "vec Icrc10SupportedStandardsResult"), "user_get": ("principal",

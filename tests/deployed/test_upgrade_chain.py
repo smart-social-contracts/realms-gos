@@ -28,11 +28,12 @@ tests/ggg/test_schema_upgrade.py the schema check.
 """
 
 import json
+import operator
 import os
 
 import pytest
 from ic.candid import Types, encode
-from pic import CONTROLLER, Canister
+from pic import CONTROLLER, Canister, day
 
 RELEASE = os.environ.get("REALM_PREVIOUS_WASM")
 BUILD = os.environ.get("REALM_PREVIOUS_BUILD_WASM")
@@ -137,15 +138,27 @@ def export(realm, entities):
     return rows
 
 
-def lost(before, after, path=""):
+def same_in_ggg_json(before, after):
+    """Whether ``after`` is ``before`` written as ``read`` and ``run`` write GGG 0.3.1's JSON, where the earlier
+    release wrote numbers: money as its digits, a Date as its day, and an unset Date (0) as null. A Date's day is the
+    one its stored second falls in, or the one before for an end stored as the start of the next day."""
+    if before == after:
+        return True
+    if isinstance(before, bool) or not isinstance(before, int) or not isinstance(after, (str, type(None))):
+        return False
+    return after == str(before) or (before == 0 and after is None) or after in (day(before), day(before - 1))
+
+
+def lost(before, after, path="", same=operator.eq):
     """What of ``before`` ``after`` no longer holds, as ``path: before -> after`` lines. A record may gain fields and
-    keys (an upgrade adds them with their defaults) but keeps each one it had, with its value; a list, its items."""
+    keys (an upgrade adds them with their defaults) but keeps each one it had, with its value; a list, its items.
+    ``same`` compares two values: a reply of the earlier release is compared with ``same_in_ggg_json``."""
     if isinstance(before, dict) and isinstance(after, dict):
-        return [line for k, v in before.items()
-                for line in (lost(v, after[k], f"{path}.{k}") if k in after else [f"{path}.{k}: {v!r} -> missing"])]
+        return [line for k, v in before.items() for line in (
+            lost(v, after[k], f"{path}.{k}", same) if k in after else [f"{path}.{k}: {v!r} -> missing"])]
     if isinstance(before, list) and isinstance(after, list) and len(before) == len(after):
-        return [line for i, (b, a) in enumerate(zip(before, after)) for line in lost(b, a, f"{path}[{i}]")]
-    return [] if before == after else [f"{path}: {before!r} -> {after!r}"]
+        return [line for i, (b, a) in enumerate(zip(before, after)) for line in lost(b, a, f"{path}[{i}]", same)]
+    return [] if same(before, after) else [f"{path}: {before!r} -> {after!r}"]
 
 
 @pytest.mark.skipif(not RELEASE, reason="REALM_PREVIOUS_WASM names no wasm")
@@ -178,7 +191,7 @@ def test_a_realm_of_an_earlier_build_upgraded_before_keeps_every_row(wasm_of, pe
         pass
     after = export(realm, entities)
     for (op, who, args), reply in zip(LISTS, listed):
-        changed = lost(reply, ok(realm, op, people[who], query=True, **args))
+        changed = lost(reply, ok(realm, op, people[who], query=True, **args), same=same_in_ggg_json)
         assert not changed, (op, changed)
     for entity, rows in before.items():
         assert len(after[entity]) >= len(rows), f"{entity}: {len(rows)} rows before, {len(after[entity])} after"
@@ -248,7 +261,7 @@ def test_every_licence_of_an_earlier_realm_is_an_entitlement_after_the_upgrade(w
     assert [(x["holder"], x["status"]) for x in licences] == [(alice, "active"), (bob, "applied"), (mallory, "revoked")]
     assert [x["id"] for x in entitlements] == [x["id"] for x in licences]
     for licence, entitlement in zip(licences, entitlements):
-        changed = lost(licence, entitlement)  # an entitlement may show more than the licence did, never less
+        changed = lost(licence, entitlement, same=same_in_ggg_json)  # it may show more than the licence did, never less
         assert not changed, (licence["id"], changed)
     assert ok(realm, "license_list", CONTROLLER, query=True, count=100)["licenses"] == entitlements
     stored = export(realm, ["License"])["License"]
@@ -256,6 +269,8 @@ def test_every_licence_of_an_earlier_realm_is_an_entitlement_after_the_upgrade(w
     assert not changed, changed
     (granted,) = [x for x in entitlements if x["holder"] == alice]
     (row,) = [x for x in stored if x["id"] == granted["id"]]
-    assert (granted["expires_at"], row["conditions"]["scope"]) == (2_000_000_000, "clinic")
+    # the row keeps its second; the reply writes the Date as the day of its last second
+    assert (granted["expires_at"], row["expires_at"], row["conditions"]["scope"]) == (
+        day(2_000_000_000 - 1), 2_000_000_000, "clinic")
     verified = ok(realm, "entitlement_verify", people["bob"], query=True, holder=alice, kind="professional")
     assert verified["valid"] and verified["entitlement"]["id"] == granted["id"]

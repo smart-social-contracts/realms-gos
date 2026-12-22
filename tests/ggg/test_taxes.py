@@ -207,7 +207,8 @@ def test_a_member_reads_the_tax_policy_and_only_their_own_declarations():
     ok("tax_assess", "bob", period="2026")
     ok("tax_declare", "alice", period="2026-Q3", base="revenue", amount=100)
     seen = ok("tax_policy_view", "mallory")
-    assert (seen["policy"]["id"], seen["policy"]["document"], seen["policy"]["taxes"]) == (draft, DOCUMENT, TAXES)
+    in_json = [{**t, "amount": str(t["amount"])} if "amount" in t else t for t in TAXES]  # money as GGG writes it
+    assert (seen["policy"]["id"], seen["policy"]["document"], seen["policy"]["taxes"]) == (draft, DOCUMENT, in_json)
     assert seen["drafts"] == []
     assert [(d["base"], d["status"]) for d in seen["declarations"]] == [("residence", "assessed")]
 

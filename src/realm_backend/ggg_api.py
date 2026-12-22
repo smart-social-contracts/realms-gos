@@ -8,7 +8,7 @@ in hundred-millionths on both sides. Types are ggg_did.SCHEMA's type expressions
 Python keeps no types at run time. tests/ggg/test_candid.py checks the methods against ggg.did.
 
 A GGG Date (``YYYY-MM-DD``, a day in the realm's time zone) is the second Realms GOS keeps it as: the day's start, or for
-a day something is due by, the start of the next day (core.localtime.date_seconds). GGG's Entitlement is the row Realms
+a day something is due by, the start of the next day (core.localtime.date_seconds, which names the exceptions). GGG's Entitlement is the row Realms
 GOS calls License, which keeps its name so that stored licences stay where they are.
 """
 import json
@@ -190,17 +190,19 @@ def unset(x, t):
     return x is None or x == "" or (x == 0 and kind(t)[0] in ("time", "date"))
 
 
-def date_out(x, field):
-    """The GGG Date that Realms GOS keeps as ``x`` for a date named ``field``: a second, or the date's text."""
+def date_out(x, field, record=""):
+    """The GGG Date that Realms GOS keeps as ``x`` for the date ``field`` of GGG record ``record``: a second, or the
+    date's text."""
     if isinstance(x, str) and not x.isdigit():
         return x
-    return localtime.date_text(int(x or 0), field)
+    return localtime.date_text(int(x or 0), field, record)
 
 
-def date_in(x, field):
-    """A GGG Date as Realms GOS takes it, for a date named ``field``; BadArgument for a text that is no real date."""
+def date_in(x, field, record=""):
+    """A GGG Date as Realms GOS takes it, for the date ``field`` of GGG record ``record``; BadArgument for a text that
+    is no real date."""
     try:
-        seconds = localtime.date_seconds(x, field)
+        seconds = localtime.date_seconds(x, field, record)
     except ValueError as e:
         raise BadArgument(str(e))
     return x if field in TEXT_DATES else seconds
@@ -258,7 +260,7 @@ def record(x, name):
         if STRICT is not None and raw is None and kind(ft)[0] not in ("opt", "vec"):
             STRICT.append(f"{name}.{w}")
         if unwrap(ft) == "Date":
-            out[w] = None if ft != "Date" and unset(raw, "Date") else date_out(raw, w)
+            out[w] = None if ft != "Date" and unset(raw, "Date") else date_out(raw, w, name)
         else:
             out[w] = to_ggg(raw, ft)
     return out
@@ -719,7 +721,7 @@ def to_realms(x, t):
             if v is None:
                 continue
             if unwrap(ft) == "Date":
-                out[RENAME.get((t, w), w)] = date_in(v, w)
+                out[RENAME.get((t, w), w)] = date_in(v, w, t)
             elif (t, w) in CEIL:
                 out[w] = -(-int(v) // NS)
             elif (t, w) in KEYED:
@@ -1070,3 +1072,121 @@ def signing():
     themselves, whatever a codex says (core.auth.GUARDRAILS), so no signing permission is open to an agent or to a
     delegate. ``delegable_operations`` lists what a power of attorney can cover."""
     return {"agents": [], "delegable": [], "supervision": "required"}
+
+
+# ---- read and run, in GGG's JSON
+
+def json_reply(op, out, args=None):
+    """``out``, the reply of operation ``op`` to ``read`` or ``run``, with what ``ggg.did`` types as Money or SignedMoney
+    as a string of digits, and as a Date as the day in the realm's time zone (``YYYY-MM-DD``), as GGG's JSON writes
+    them: a number in JavaScript is exact only up to 2^53. The rest of a reply is Realms GOS's own and stays as it is,
+    times in seconds included. Only the replies that leave the canister change: an operation called from Python (a
+    codex, an extension's backend, a task, a replay) is given the numbers it computes with. ``call_for`` and
+    ``read_for`` reply what their ``method`` replies."""
+    if op in ("call_for", "read_for") and isinstance((args or {}).get("method"), str):
+        return json_reply(args["method"], out, args.get("args") if isinstance(args.get("args"), dict) else {})
+    if op in REPLIES:
+        return {**out, **{key: as_json(out[key], t) if isinstance(t, str) else t(out[key])
+                          for key, t in REPLIES[op].items() if key in out}}
+    reply_t = METHODS.get(op, (None, None))[1]
+    if op in LOCAL or not is_variant(reply_t) or "Ok" not in fields(reply_t):  # realm_info replies its own record
+        return out
+    t = unwrap(fields(reply_t)["Ok"])
+    if t == "Governed":  # what a governed operation replies under its key is the id of what it made
+        return out
+    key = None if op in BUILD else ops()[op]["returns"]
+    if key is None:
+        return as_json(out, t)
+    if key not in out:
+        return out
+    if is_record(t) and "items" in fields(t) and "next" in fields(t):
+        t = fields(t)["items"]
+    if is_record(t) and not isinstance(out[key], dict):  # the id of the record, and some of its fields beside it
+        return {**as_json(out, t), key: out[key]}
+    return {**out, key: as_json(out[key], t)}
+
+
+def budget_funds(funds):
+    """budget_view's funds: each a Fund, with the Budgets in force in the period chosen."""
+    return [{**as_json(f, "Fund"), "budgets": as_json(f.get("budgets"), "vec Budget")} if isinstance(f, dict) else f
+            for f in funds]
+
+
+def fund_balances(funds):
+    """treasury_view's funds: each fund's balances, a map of symbol to amount."""
+    return {k: {symbol: digits(amount) for symbol, amount in b.items()} if isinstance(b, dict) else b
+            for k, b in funds.items()} if isinstance(funds, dict) else funds
+
+
+def treasury_config(config):
+    """The treasury's settings: its sweep rules carry money."""
+    return {**config, "sweep": as_json(config["sweep"], "vec SweepRule")} \
+        if isinstance(config, dict) and isinstance(config.get("sweep"), list) else config
+
+
+def verdicts(rows):
+    """resolution_query's verdicts: each with its penalties."""
+    return [{**v, "penalties": as_json(v["penalties"], "vec Penalty")} if isinstance(v, dict) and "penalties" in v
+            else v for v in rows] if isinstance(rows, list) else rows
+
+
+def tender(t):
+    """tender_get's tender, with its bids."""
+    return {**as_json(t, "Tender"), "bids": as_json(t["bids"], "vec Bid")} if isinstance(t, dict) and "bids" in t \
+        else as_json(t, "Tender")
+
+
+# What the operations without a ggg.did method, and those whose reply is not the shape of their GGG type
+# (ggg_api.BUILD), reply with money or days in it: each part, by its GGG type, or a function that converts it.
+REPLIES = {
+    "license_list": {"licenses": "vec Entitlement"},
+    "license_verify": {"license": "opt Entitlement"},
+    "contract_list": {"contracts": "vec Contract"},
+    "invoice_collect": {"invoice": "Invoice"},
+    "budget_view": {"funds": budget_funds, "periods": "vec FiscalPeriod", "config": treasury_config},
+    "tax_policy_view": {"declarations": "vec TaxDeclaration", "policy": "opt TaxPolicy", "drafts": "vec TaxPolicy"},
+    "my_invoices": {"invoices": "vec Invoice"},
+    "resolution_query": {"verdicts": verdicts},
+    "tender_get": {"tender": tender},
+    "treasury_view": {"funds": fund_balances, "tokens": "vec Token", "config": treasury_config},
+}
+
+
+def as_json(x, t, field="", record=""):
+    """``x``, Realms GOS data that stands for a value of GGG type ``t`` (in field ``field`` of GGG record ``record``),
+    in GGG's JSON."""
+    k, detail = kind(t)
+    if k == "opt":
+        return None if x is None or (kind(detail)[0] == "date" and unset(x, detail)) \
+            else as_json(x, detail, field, record)
+    if k == "vec":
+        return [as_json(i, detail, field, record) for i in x] if isinstance(x, list) else x
+    if k == "date":
+        return date_out(x, field, record) if isinstance(x, (int, str)) and not isinstance(x, bool) else x
+    if k == "record" and isinstance(x, dict):
+        return {**x, **{RENAME.get((t, w), w): part(x[RENAME.get((t, w), w)], t, w, ft)
+                        for w, ft in fields(t).items() if RENAME.get((t, w), w) in x}}
+    if k == "variant" and isinstance(x, dict) and len(x) == 1 and next(iter(x)) in fields(t):
+        case, payload = next(iter(x.items()))
+        return {case: part(payload, t, case, fields(t)[case])}
+    return x
+
+
+def part(x, t, w, ft):
+    """Field (or case) ``w`` of type ``ft`` of a value of GGG type ``t``, in GGG's JSON."""
+    if w in ggg_did.MONEY.get(t, ()):
+        return digits(x)
+    each = unwrap(ft)[4:] if unwrap(ft).startswith("vec ") else None
+    if each and isinstance(x, dict) and (t, w) in MAPS and MAPS[t, w][1] != 1:  # a list of pairs kept as a map
+        value = MAPS[t, w][1]
+        return {key: part(v, each, value, fields(each)[value]) for key, v in x.items()}
+    if each and isinstance(x, dict) and (t, w) in KEYED:  # a list of records kept as a map from one field
+        return {key: as_json(v, each) for key, v in x.items()}
+    return as_json(x, ft, w, t)
+
+
+def digits(x):
+    """Money as GGG's JSON writes it: a string of digits, with a minus sign if it is SignedMoney below zero."""
+    if isinstance(x, list):
+        return [digits(i) for i in x]
+    return str(x) if isinstance(x, int) and not isinstance(x, bool) else x

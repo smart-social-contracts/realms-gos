@@ -46,9 +46,15 @@ It also implements [`ggg.did`](../../ggg/ggg.did): every method, as a typed call
 operation ([the `ggg.did` methods](README.md#the-gggdid-methods)). Both interfaces read and write the
 same rows.
 
-`read` and `run` predate the model's Internet Computer conventions (decision D6), and keep them:
+`read` and `run` write money and days as GGG's JSON does (GGG 0.3.1): a reply gives `Money` and `SignedMoney` as a
+string of digits (a minus sign first below zero) and a `Date` as `YYYY-MM-DD` in the realm's time zone, `null` when
+it is not set. An argument may take either form: a number or a string of digits for money, and seconds or
+`YYYY-MM-DD` for a date. A canister that calls `read` or `run`, such as a quarter or another realm, is still given
+numbers and seconds, so that realms of two releases keep working together while they are upgraded one by one.
 
-- times are integer seconds, with `0` for "not set";
+Otherwise they predate the model's Internet Computer conventions (decision D6), and keep them:
+
+- times (GGG's `Timestamp`) are integer seconds, with `0` for "not set";
 - principals are text;
 - lists and batches (tax assessment, invoice refresh, marking notifications read, document deletion)
   take `from` and `count` and return `next`;
@@ -66,7 +72,8 @@ same rows.
   `Period.count` 0 to 1 000 000), or the call is refused with `InvalidArgument` before anything is written. The bounds
   are `src/realm_backend/ggg_ranges.py`, generated with the other `ggg.did` files from the fact schema
   `scripts/ggg_candid.py` builds (GGG 0.3 no longer publishes one), and a time is bounded in seconds. A text of an
-  integer counts as the number, which is how an amount above 2^53 reaches the realm intact from JavaScript. Land
+  integer counts as the number, which is how an amount above 2^53 reaches the realm intact from JavaScript; for
+  money it is the form GGG's JSON writes, and any other text is refused. Land
   coordinates are not negative. Not bounded here: the maps
   that stand for lists of pairs (a tender's rubric weights, bid scores), `expires_in`, which only Realms GOS has, a
   number inside a variant (except the tokens step of `setup_step`), a derived fact, and `limit`, which is `count` and
@@ -303,17 +310,13 @@ Release 0.8.3 implements GGG 0.3.1. What changed for a realm, and how Realms GOS
 - **Dates.** A GGG `Date` is a day in the realm's time zone, `YYYY-MM-DD`. Realms GOS stores it in seconds, so
   stored data needs no conversion:
   - `starts_at`, `date_of_birth`, `assessed_at`, `published_at` and `at` are stored as the start of the day;
-  - every other date (an expiry, a due date, `ends_at`) is stored as the start of the next day, because GGG makes
-    something due on a date due until that day ends;
+  - a contract's `ends_at` (in `Contract`, `ContractTerms` and the arguments of `contract_create` and
+    `contract_amend`) is its last day, stored as the start of that day, as Realms GOS has always stored it;
+  - every other date (an expiry, a due date, a fiscal period's `ends_at`) is stored as the start of the next day,
+    because GGG makes something due on a date due until that day ends;
   - `Human.date_of_birth` stays text.
   
   The `ggg.did` methods convert at the boundary. A text that is not a real date is `InvalidArgument`.
-- **Read and run keep numbers and seconds: a deviation.** GGG writes money in JSON as a string of digits and a date
-  as `YYYY-MM-DD`. `read` and `run` still reply with a number for money and seconds for a date (decision D1 of the
-  0.8.3 release, to spare the extensions that read them). They accept both forms in arguments: a string of digits for
-  any number, and `YYYY-MM-DD` for a date. The follow-up switches the replies, after `budget_manager`, `procurement`
-  and `land_registry` read money as text and dates as days. Until then, an amount above 2^53 reads correctly only
-  through the `ggg.did` methods.
 - **Member realms are not implemented yet.** `membership_add`, `membership_remove`, `member_realm_accept`,
   `member_realm_remove` and `member_realm_report` answer `Unavailable`. `member_realm_list` is always empty, every
   federal vote's `voters` is `Quarters`, and `federal_vote_propose` with other voters answers `Unavailable`.

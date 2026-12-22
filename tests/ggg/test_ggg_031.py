@@ -9,7 +9,8 @@ import ggg_api
 import world
 from api import taxes, treasury
 from core import localtime, op, ranges
-from ggg import Attribute, Department, FederalVote, FilingMessage, Human, License, Quarter, Realm, Request, Token
+from ggg import (Attribute, Department, FederalVote, FilingMessage, Human, Land, License, Quarter, Realm, Request, Token,
+                 Transfer)
 from kit import call, denied, direct, ok
 from realms.legislation.rates import LegislationError, Money, cent, times
 from test_entitlements import agora, apply_clinic
@@ -56,7 +57,7 @@ def test_a_date_written_as_ggg_writes_it_is_kept_as_the_seconds_of_its_day():
     out = direct("entitlement_decide", "hector", entitlement=lic, approve=True, expires_at="2030-06-30")
     assert out["ok"], out
     kept = License[lic].expires_at
-    assert kept == localtime.date_seconds("2030-06-30", "expires_at") == out["expires_at"]
+    assert kept == localtime.date_seconds("2030-06-30", "expires_at") and out["expires_at"] == "2030-06-30"
     assert localtime.date_text(kept, "expires_at") == "2030-06-30"  # valid through the whole day it names
 
 
@@ -279,3 +280,175 @@ def test_a_quarter_neither_splits_nor_merges_and_one_left_so_shows_as_active():
     assert ggg_api.FIX["Quarter"](q)["status"] == "active"
     ok("quarter_configure", "ctl", quarter="old", status="active")
     assert Quarter["old"].status == "active"
+
+
+# Read and run reply as GGG's JSON writes money and Dates (ggg_api.json_reply).
+
+BIG = 2**53 + 1  # the first whole number a JavaScript number cannot hold
+
+
+def test_money_above_2_53_comes_back_exactly_through_read_and_run_as_digits():
+    from test_assets import assessor, register
+
+    assessor(agora())
+    land = register()
+    assert ok("land_assess", "hector", land=land, value=BIG)["land"] == land
+    assert Land[land].assessed_value == BIG  # kept as the number
+    assert ok("land_list", "bob")["lands"][0]["assessed_value"] == "9007199254740993"
+    ok("land_assess", "hector", land=land, value=str(BIG + 2))  # the digits GGG writes are taken too
+    assert Land[land].assessed_value == BIG + 2
+    assert ok("land_list", "bob")["lands"][0]["assessed_value"] == "9007199254740995"
+    assert op.call("land_list", {}, user="bob")["lands"][0]["assessed_value"] == BIG + 2  # Python computes with it
+    for wrong in ("1e3", "12.5", "ten"):  # refused, where it used to trap in the operation
+        assert "a whole number of the smallest unit, written in digits" in denied("land_assess", "hector", land=land,
+                                                                                    value=wrong)
+    assert Land[land].assessed_value == BIG + 2
+
+
+def test_a_date_comes_back_as_the_day_in_the_realms_time_zone():
+    from test_spending import staged_line
+
+    ok("budget_stage", "bob", budget=staged_line(), reserve=100, commit=50)
+    localtime.use("Asia/Tokyo")  # nine hours ahead of UTC, all year
+    try:
+        late = 1_792_533_600  # 2026-10-20 20:00 UTC, already the 21st in Tokyo
+        made = ok("transfer_create", "ctl", fund="ROADS", to="buildco", amount=30, category="capital", committed=True,
+                  due_at=late)["transfer"]
+        assert Transfer[made].due_at == late
+        owed = ok("transfer_list", "bob", fund="ROADS", status="scheduled")["transfers"]
+        assert [(t["id"], t["due_at"], t["amount"]) for t in owed] == [(made, "2026-10-21", "30")]
+        again = ok("transfer_create", "ctl", fund="ROADS", to="buildco", amount=5, category="capital", committed=True,
+                   due_at="2026-11-02")["transfer"]  # a Date as GGG writes it, read in the realm's zone
+        assert localtime.date_text(Transfer[again].due_at, "due_at") == "2026-11-02"
+        assert {t["id"]: t["due_at"] for t in ok("transfer_list", "bob", fund="ROADS", status="scheduled")["transfers"]}[
+            again] == "2026-11-02"
+    finally:
+        localtime.use("UTC")
+
+
+def test_an_unset_date_is_null_and_the_licence_aliases_reply_as_ggg_writes_too():
+    agora()
+    lic = apply_clinic()
+    anyone = fake_chain.ANONYMOUS
+    applied = direct("license_list", anyone, holder="Organization:clinic-b")["licenses"][0]
+    assert applied["expires_at"] is None and License[lic].expires_at == 0  # not issued yet: no expiry
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True, expires_at="2030-06-30")
+    assert direct("license_list", anyone, holder="Organization:clinic-b")["licenses"][0]["expires_at"] == "2030-06-30"
+    assert direct("license_verify", anyone, license=lic)["license"]["expires_at"] == "2030-06-30"
+    assert ok("entitlement_verify", anyone, entitlement=lic)["entitlement"]["expires_at"] == "2030-06-30"
+
+
+def test_a_canister_calling_read_or_run_is_given_the_numbers():
+    agora()
+    lic = apply_clinic()
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True, expires_at="2030-06-30")
+    fake_chain.peer("other-realm")  # a quarter, the capital or a registry: their code reads numbers
+    listed = direct("entitlement_list", "other-realm", holder="Organization:clinic-b")["entitlements"]
+    assert listed[0]["expires_at"] == License[lic].expires_at == localtime.date_seconds("2030-06-30", "expires_at")
+    assert direct("entitlement_list", "bob", holder="Organization:clinic-b")["entitlements"][0]["expires_at"] == "2030-06-30"
+    from core import principal
+
+    assert principal.is_canister("ryjl3-tyaaa-aaaaa-aaaba-cai") and principal.is_canister("rrkah-fqaaa-aaaaa-aaaaq-cai")
+    person = principal.text_of(bytes(range(28)) + b"\x02")  # self-authenticating, as a key signs
+    assert principal.valid(person) and not principal.is_canister(person)
+    assert not principal.is_canister("2vxsx-fae") and not principal.is_canister("aaaaa-aa")
+    assert not principal.is_canister("ryjl3-tyaaa-aaaaa-aaaba-caj") and not principal.is_canister("not a principal")
+
+
+def test_json_reply_converts_what_ggg_types_and_leaves_the_rest():
+    assert ggg_api.json_reply("land_list", {"lands": [{"id": "L-1", "assessed_value": BIG, "x": 7, "assessed_at": 0}],
+                                            "next": None}) == {
+        "lands": [{"id": "L-1", "assessed_value": str(BIG), "x": 7, "assessed_at": None}], "next": None}
+    assert ggg_api.json_reply("filing_message", {"message": {"id": "M-1", "at": 7}}) == {
+        "message": {"id": "M-1", "at": 7}}  # a Timestamp stays seconds
+    assert ggg_api.json_reply("land_assess", {"land": "L-1"}) == {"land": "L-1"}  # an id
+    assert ggg_api.json_reply("transfer_create", {"transfer": "T-1", "status": "pending"}) == {
+        "transfer": "T-1", "status": "pending"}  # governed: the id of what it made
+    assert ggg_api.json_reply("realm_info", {"realm": {"x": 1}}) == {"realm": {"x": 1}}
+    assert ggg_api.json_reply("no_such_operation", {"amount": 1}) == {"amount": 1}
+    assert ggg_api.json_reply("realm_export", {"amount": 1}) == {"amount": 1}  # an export imports as it was
+    assert ggg_api.as_json({"amount": -3, "symbol": "X"}, "Balance") == {"amount": "-3", "symbol": "X"}
+    assert ggg_api.as_json({"amount": "12"}, "Balance") == {"amount": "12"}  # already digits
+    assert ggg_api.as_json({"Ok": {"amount": 4}}, "TransferReply") == {"Ok": {"amount": "4"}}
+    assert ggg_api.as_json("not a record", "Transfer") == "not a record"
+    assert ggg_api.digits([1, True, None, "2"]) == ["1", True, None, "2"]
+    assert ggg_api.json_reply("read_for", {"lands": [{"assessed_value": 9}]},
+                              {"method": "land_list", "args": {}}) == {"lands": [{"assessed_value": "9"}]}
+    assert ggg_api.json_reply("call_for", {"land": "L-1"}, {"method": "land_assess", "args": None}) == {"land": "L-1"}
+    funds = ggg_api.json_reply("budget_view", {"funds": [{"id": "F", "balances": {"REALM": 5}, "budgets": [
+        {"id": "B-1", "planned": 7}]}, "not a fund"], "periods": [{"id": "P", "starts_at": 0}]})
+    assert funds["funds"] == [{"id": "F", "balances": {"REALM": "5"}, "budgets": [{"id": "B-1", "planned": "7"}]},
+                              "not a fund"]
+
+
+def test_a_contracts_money_is_taken_as_ggg_digits_as_well_as_a_number():
+    from ggg import Contract
+    from test_contract_amend import bike_lane, spread
+
+    world.build()
+    c = bike_lane(value="50000", split=spread(("FY2026", "30000"), ("FY2027", "20000")))
+    assert (Contract[c].value, Contract[c].split) == (50_000, spread(("FY2026", 30_000), ("FY2027", 20_000)))
+    ok("contract_amend", "ctl", contract=c, value=str(BIG), split=spread(("FY2026", str(BIG - 1)), ("FY2027", "1")))
+    assert (Contract[c].value, Contract[c].split) == (BIG, spread(("FY2026", BIG - 1), ("FY2027", 1)))
+    assert ok("contract_get", "bob", contract=c)["contract"]["value"] == str(BIG)
+    assert "written in digits" in denied("contract_amend", "ctl", contract=c, split=spread(("FY2026", "1.5")))
+    assert Contract[c].value == BIG
+
+
+def test_a_tax_policys_and_an_invoices_money_is_taken_as_ggg_digits():
+    from ggg import Invoice, TaxPolicy
+    from test_taxes import DOCUMENT, PROPERTY, RESIDENCE, setup_taxes
+    from test_treasury import one_item
+
+    setup_taxes()
+    brackets = [{**PROPERTY["facts"]["brackets"][0], "up_to": "50000"}, PROPERTY["facts"]["brackets"][1]]
+    p = ok("tax_policy_draft", "bob", document=DOCUMENT, description="Agora taxes",
+           taxes=[{**RESIDENCE, "amount": "5"}, {**PROPERTY, "facts": {**PROPERTY["facts"], "brackets": brackets}}])["policy"]
+    kept = {t["code"]: t for t in TaxPolicy[p].taxes}
+    assert kept["residence"]["amount"] == 5 and kept["property"]["facts"]["brackets"][0]["up_to"] == 50_000
+    inv = ok("invoice_create", "bob", payer="bob", amount="10", items=one_item("10"), reason="Member:bob")["invoice"]
+    assert (Invoice[inv].amount, Invoice[inv].items[0]["amount"]) == (10, 10)
+
+
+def test_a_sweep_rules_money_is_taken_as_ggg_digits():
+    from test_sweeps import RULE, capital_with_a_quarter
+
+    capital_with_a_quarter()
+    ok("treasury_configure", "bob", config={"sweep": [{**RULE, "keep": str(BIG)}]})
+    assert treasury.Treasury["1"].config["sweep"][0]["keep"] == BIG
+    assert ok("treasury_view", "bob")["config"]["sweep"][0]["keep"] == str(BIG)
+
+
+def day_start(text):
+    """The first second of the day ``text`` in the realm's zone: what the procurement extension wrote for a contract's
+    days before GGG 0.3.1 (its dayStart)."""
+    return localtime.day_bounds(localtime.day_number(text))[0] // localtime.NS
+
+
+def test_a_contract_and_a_fiscal_period_written_before_ggg_0_3_1_read_the_same_days():
+    from ggg import Contract, FiscalPeriod
+    from test_contract_amend import bike_lane
+
+    world.build()
+    localtime.use("Europe/Madrid")  # a day starts at 23:00 or 22:00 UTC: no day's start is a UTC midnight
+    try:
+        # As the procurement extension wrote a contract: each day as the second it starts, the end its last day.
+        c = bike_lane(starts_at=day_start("2026-03-01"), ends_at=day_start("2026-06-30"))
+        terms = ok("contract_get", "bob", contract=c)["contract"]
+        assert (terms["starts_at"], terms["ends_at"]) == ("2026-03-01", "2026-06-30")
+        assert {k["id"]: k["ends_at"] for k in ok("contract_list", "bob")["contracts"]}[c] == "2026-06-30"
+        ok("contract_amend", "ctl", contract=c, ends_at="2026-07-31")
+        assert Contract[c].ends_at == day_start("2026-07-31")  # what the extension writes for that day, still
+        assert ok("contract_get", "bob", contract=c)["contract"]["ends_at"] == "2026-07-31"
+        assert ok("contract_amend", "ctl", contract=c, starts_at="2026-07-31")  # a contract's last day may be its first
+        assert "start after it ends" in denied("contract_amend", "ctl", contract=c, starts_at="2026-08-01")
+
+        # A fiscal period runs from its start up to, not including, its end: the start of the day after its last.
+        ok("period_open", "ctl", period="FY2027", starts_at=day_start("2027-01-01"), ends_at=day_start("2028-01-01"))
+        assert treasury.period_at(day_start("2027-12-31")).id == "FY2027"
+        shown = {p["id"]: (p["starts_at"], p["ends_at"]) for p in ok("budget_view", "bob")["periods"]}
+        assert shown["FY2027"] == ("2027-01-01", "2027-12-31")
+        ok("period_open", "ctl", period="FY2028", starts_at="2028-01-01", ends_at="2028-12-31")
+        assert FiscalPeriod["FY2028"].ends_at == day_start("2029-01-01")
+    finally:
+        localtime.use("UTC")

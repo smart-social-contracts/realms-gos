@@ -29,7 +29,8 @@ def test_story_clinic_b_is_licensed_suspended_and_revoked():
     lic = apply_clinic()
     assert License[lic].status == "applied"
     out = ok("entitlement_decide", "hector", entitlement=lic, approve=True)
-    assert out["status"] == "active" and out["expires_at"] == fake_chain.now() + 2 * YEAR
+    assert out["status"] == "active" and License[lic].expires_at == fake_chain.now() + 2 * YEAR
+    assert out["expires_at"] == "2028-09-20"  # the day two years on, as GGG writes a Date
     assert License[lic].issued_by.id == "Health"
     patient = fake_chain.ANONYMOUS
     assert ok("entitlement_verify", patient, holder="Organization:clinic-b", kind="health")["valid"]
@@ -193,7 +194,7 @@ def test_a_decision_is_due_at_the_end_of_the_last_day_of_the_deadline(utc):
     assert License[lic].decision_due == at(2026, 9, 23)
     assert License[lic].decision_due > at(2026, 9, 22, 23, 59)
     assert ok("entitlement_list", fake_chain.ANONYMOUS, holder="Organization:clinic-b")["entitlements"][0]["decision_due"] \
-        == at(2026, 9, 23)
+        == "2026-09-22"  # the last day, as GGG's JSON writes a Date
 
 
 def test_a_deadline_in_months_ends_with_the_last_day_of_the_month_it_reaches(utc):
@@ -226,7 +227,7 @@ def test_a_licence_without_a_procedure_or_a_deadline_has_no_due_date(utc):
     assert License[apply_clinic()].decision_due == 0
     ok("procedure_define", "ctl", kind="health", initiated_by="the applicant")
     assert License[apply_clinic()].decision_due == 0
-    assert ok("entitlement_list", fake_chain.ANONYMOUS, holder="Organization:clinic-b")["entitlements"][0]["decision_due"] == 0
+    assert ok("entitlement_list", fake_chain.ANONYMOUS, holder="Organization:clinic-b")["entitlements"][0]["decision_due"] is None
 
 
 def test_a_renewal_is_dated_by_the_procedure_in_force_and_an_earlier_licence_keeps_its_date(utc):
