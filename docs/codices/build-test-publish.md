@@ -12,10 +12,8 @@ town/
     └── hooks.py
 ```
 
-> **Note.** `realms new codex <dir>` still writes the previous hook API (`codex_api_version: 1`,
-> `backend/entry.py`, `get_config`). This realm refuses that version
-> (`this realm runs codex API 2, not 1`), so start from the files below, or from
-> [agora](https://github.com/smart-social-contracts/realms-codices/tree/refactor/slim/codices/agora).
+`realms new codex <dir> [--extension <id>]…` writes this layout with an `init` and an
+`on_user_register` hook to start from. The files below are a fuller example.
 
 `manifest.json`:
 
@@ -170,9 +168,8 @@ realms local call codex_status
 `setup` works on a realm still in setup. Publish a new `version` to try a change, then install it
 with `realms local call codex_install '{"codex": "town", "version": "1.0.1"}'`.
 
-> **Note.** `realms local` runs the released realm matching your CLI, and no release runs codex API
-> 2 yet (the latest, v0.8.0-rc2, predates it). Until the next release, steps 2 and 3 are the
-> way to test a codex.
+> **Note.** `realms local start` runs the released realm matching your CLI (`--version <tag>` or
+> `--version latest` picks another). Every release from v0.8.0 runs codex API 2.
 
 ## 5. Publish for real realms
 
