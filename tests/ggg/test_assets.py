@@ -41,8 +41,8 @@ def agora(after_license="void"):
 
 
 def license_clinic():
-    lic = ok("license_apply", "dr-ana", kind="health", holder="Organization:clinic-b", department="Health")["license"]
-    ok("license_decide", "hector", license=lic, approve=True)
+    lic = ok("entitlement_apply", "dr-ana", kind="health", holder="Organization:clinic-b", department="Health")["entitlement"]
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)
     return lic
 
 
@@ -201,9 +201,9 @@ def test_I_AST_1_credentials_need_licence_seat_and_codex():
     assert not prescribe("claude-conn", on_behalf_of="dr-ana")["ok"]
     assert "codex" in prescribe(schema="edu.diploma/1")["error"]
     assert "does not represent" in prescribe(prepared_by="carla")["error"]
-    ok("license_suspend", "hector", license=lic)
+    ok("entitlement_suspend", "hector", entitlement=lic)
     assert "no active health licence" in prescribe()["error"]
-    ok("license_suspend", "hector", license=lic, resume=True)
+    ok("entitlement_suspend", "hector", entitlement=lic, resume=True)
     Codex["agora"].status = "inactive"
     assert "codex" in prescribe()["error"]
     Codex["agora"].status = "active"
@@ -270,7 +270,7 @@ def test_I_AST_3_licence_revocation_stops_mints_and_codex_decides_the_rest(rule,
     agora(rule)
     lic = license_clinic()
     h = prescribe()["header"]
-    ok("license_revoke", "hector", license=lic)
+    ok("entitlement_revoke", "hector", entitlement=lic)
     assert "no active health licence" in prescribe()["error"]
     assert ok("credential_verify", fake_chain.ANONYMOUS, header=h)["valid"] is still_valid
 

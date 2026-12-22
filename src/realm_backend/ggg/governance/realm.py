@@ -18,6 +18,7 @@ class Realm(Row):
     treasury = OneToOne("Treasury", "realm")
     accounting_currency = String(default="")
     accounting_currency_decimals = Integer(default=8)
+    accounting_currency_rounding = Integer(default=None)  # its Token.rounding: None is 2, the cent
     principal_id = String(default="")
     frontend_canister_id = String(default="")
     token_canister_id = String(default="")

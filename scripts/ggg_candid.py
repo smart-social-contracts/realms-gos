@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Generate src/realm_backend/ggg_did.py, the basilisk types of ggg.did (the ggg submodule), and
 src/realm_backend/ggg_methods.py, its methods, each a one-line call into ggg_api, and
-src/realm_backend/ggg_ranges.py, the bounds facts.json gives the numbers an operation takes, and
+src/realm_backend/ggg_ranges.py, the bounds the fact schema gives the numbers an operation takes, and
 src/realm_backend/ggg_delegation.py, the groups a power of attorney names and each operation's tier, from delegation.json, and
 src/realm_backend/ggg_facts.py, the facts a forbid of the layered codex can read, per Cedar action.
+
+The fact schema is what a codex's rules see of each operation: its arguments, with the kind, range and allowed values
+of each. GGG published it as generated/facts.json until 0.3.0 made the standard its README and ggg.did; ``fact_schema``
+derives it from ggg.did the same way, with the ranges of GGG 0.3.1 (docs/ggg/spec.md §1).
 
 Each named type becomes a ``Record`` or ``Variant`` class, one line each to stay inside the line budget.
 Inline records and variants get a name from where they appear, and one class serves every copy of the same shape.
@@ -29,22 +33,23 @@ DID = ROOT / "ggg" / "ggg.did"
 OUT = ROOT / "src" / "realm_backend" / "ggg_did.py"
 METHODS = ROOT / "src" / "realm_backend" / "ggg_methods.py"
 VERSION_FILE = ROOT / "ggg" / "version.txt"
-FACTS = ROOT / "ggg" / "generated" / "facts.json"
 RANGES = ROOT / "src" / "realm_backend" / "ggg_ranges.py"
 DELEGATION = ROOT / "ggg" / "delegation.json"
 DELEGATION_OUT = ROOT / "src" / "realm_backend" / "ggg_delegation.py"
 CEDAR_FACTS = ROOT / "src" / "realm_backend" / "ggg_facts.py"
 NS = 1_000_000_000  # GGG has times in nanoseconds, where Realms GOS' operations take seconds
-# GGG 0.3.1 (ggg#79): Money is at most 2^128 - 1 smallest units in any token, SignedMoney the same either way. The
-# pinned facts.json (0.2.0) still says 2^53 - 1, which is 90 million in an 8-decimal token: its money facts take this.
+# GGG 0.3.1: Money is at most 2^128 - 1 smallest units in any token, SignedMoney the same either way.
 MONEY_MAX = 2**128 - 1
-# Cedar compares a Long as a 64-bit integer, so a forbid reads Money only up to this (92 billion in an 8-decimal token).
+# Cedar compares a Long as a 64-bit integer, so a forbid reads Money only up to this (92 billion in an 8-decimal token),
+# and every other number of the fact schema is bounded by it.
 LONG_MAX = 2**63 - 1
+ONE = 100_000_000  # a Ratio of 100 %
 # Where Realms GOS shapes an operation's JSON arguments otherwise than ggg.did does (ggg_api.ARGS, UNFIX):
 FLAT = {"department_set_policy": "policy"}  # a record whose fields are arguments of their own,
 WRAPPED = {"treasury_configure": "config"}  # arguments kept under one key,
 FLAT_CASES = {"setup_step": "step"}  # and a variant whose cases' fields are arguments of their own, the case named by `step`
-ALIASES = ("Timestamp", "Duration")
+# The aliases of ggg.did that keep their name in a SCHEMA type expression, for ggg_api to convert, with their Candid type.
+ALIASES = {"Timestamp": "nat64", "Duration": "nat64", "Date": "text"}
 PRIMITIVES = {"nat": "nat", "nat8": "nat8", "nat16": "nat16", "nat32": "nat32", "nat64": "nat64", "int": "int",
               "bool": "bool", "text": "text", "blob": "blob", "principal": "Principal", "null": "null"}
 TOKEN = re.compile(r'"[^"]*"|\w+|->|[{}();:=,]')
@@ -212,14 +217,129 @@ def method(name, params, returns, query, em):
     return f"@update\ndef {name}({sig}) -> Async[{reply}]: return (yield from run({call}))"
 
 
+# ---- The fact schema
+
+
+# The kinds the fact schema adds to Candid's types, by the alias of ggg.did that declares each: its kind and range. A
+# Rate has no cap since GGG 0.3.0, so it is bounded as a plain number is. A Date is text, with no range.
+KINDS = {"Ratio": ("ratio", 0, ONE), "Rate": ("ratio", 0, LONG_MAX), "Money": ("money", 0, MONEY_MAX),
+         "SignedMoney": ("money", -MONEY_MAX, MONEY_MAX), "Area": ("area", 0, LONG_MAX),
+         "Timestamp": ("timestamp", 0, LONG_MAX), "Duration": ("duration", 0, LONG_MAX), "Date": ("date", None, None)}
+# Realms GOS's own bound on a Period's count, which GGG kept until 0.3.0.
+PERIOD_COUNT_MAX = 1_000_000
+PRIMITIVE_RANGES = {"nat": (0, LONG_MAX), "nat8": (0, 255), "nat32": (0, 2**32 - 1), "nat64": (0, LONG_MAX)}
+# Facts that are no arguments: the realm computes each from its own records when the operation is called, and
+# legislation reads it like an argument (docs/ggg/spec.md §1). Each is a type of ggg.did and what it is.
+DERIVED = {
+    "tender_award": {"published_in": (("vec", ("name", "text")), "the journals of the tender's notices")},
+    "entitlement_decide": {"zones": (("vec", ("name", "text")),
+                                     "the zones of the parcel the entitlement is for; none when it names no parcel")},
+    "budget_propose": {
+        "revenue": (("name", "Money"), "the sum of planned over the Revenue lines it proposes: the fund's, or every fund's"),
+        "expense": (("name", "Money"), "the sum of planned over the Expense lines it proposes: the fund's, or every fund's")},
+    "transfer_create": {"follower_compliance": (("name", "Compliance"), "the compliance last reported by the follower that "
+                                                "`to` names over an active link; Unknown for any other recipient")},
+    "quarter_report": {"follower_compliance": (("name", "Compliance"), "the reporting quarter's compliance")},
+}
+# Values a text fact never takes: the realm keeps them for what it books itself, and refuses a call naming one.
+RESERVED = {"transfer_create": {"category": ["ledger_fee"]}, "budget_draft": {"category": ["ledger_fee"]}}
+# Lists an operation's rules range over although its argument is only an id: those of the saved record the id names.
+# Every list of records among the arguments gets a per-list action as well, without being named here.
+SAVED_LISTS = {"tax_policy_propose": {"taxes": "TaxEntry"}}
+# The name of the one fact of an operation whose argument is a single value, where it is not ``id``.
+SCALAR_NAMES = {"user_get": "user", "private_data_update": "data", "crypto_derive_key": "transport_key",
+                "crypto_envelope": "scope", "codex_install": "source", "setup_step": "step"}
+
+
+class Facts:
+    """The facts of ggg.did's types: each type's Candid form and the kind, range and allowed values the schema adds."""
+
+    def __init__(self, types):
+        self.types = types
+
+    def describe(self, t):
+        kind, body = t
+        if kind == "opt":
+            return {**self.describe(body), "optional": True}
+        if kind == "vec":
+            return {"type": "vec", "element": self.describe(body)}
+        if kind == "record":
+            return {"type": "record", "fields": self.fields(body)}
+        if kind == "variant":
+            return self.variant(body)
+        if body == "Value":
+            return {"type": "Value"}
+        if body in KINDS:
+            name, low, high = KINDS[body]
+            return {"type": self.types[body][1], "kind": name, **({"min": low, "max": high} if high is not None else {})}
+        if body == "Period":
+            fields = self.fields(self.types[body][1])
+            fields["count"]["max"] = PERIOD_COUNT_MAX
+            return {"type": body, "kind": "period", "fields": fields}
+        if body in PRIMITIVE_RANGES:
+            low, high = PRIMITIVE_RANGES[body]
+            return {"type": body, "min": low, "max": high}
+        defined = self.types.get(body)
+        if defined is None:
+            return {"type": body}
+        if defined[0] == "record":
+            return {"type": body, "fields": self.fields(defined[1])}
+        return {**self.describe(defined), "type": body}
+
+    def fields(self, body):
+        return {name if name is not None else f"_{i}": self.describe(t) for i, (name, t) in enumerate(body)}
+
+    def variant(self, body):
+        out = {"type": "variant", "values": [name for name, _ in body]}
+        cases = {name: self.describe(t) for name, t in body if t != ("name", "null")}
+        return {**out, "cases": cases} if cases else out
+
+    def record_lists(self, body):
+        """The lists of named records among an operation's arguments: each is a Cedar action of its own."""
+        lists = {}
+        for name, t in body:
+            inner = t[1] if t[0] == "opt" else t
+            element = self.types.get(inner[1][1]) if inner[0] == "vec" and inner[1][0] == "name" else None
+            if element and element[0] == "record" and all(f is not None for f, _ in element[1]):
+                lists[name] = inner[1][1]
+        return lists
+
+
+def fact_schema(types, methods):
+    """For each operation, and each list of records it takes (``<operation>.<list>``), its facts by name."""
+    facts, actions = Facts(types), {}
+    for name, params, _, _ in methods:
+        if not name.startswith("ggg_"):
+            continue
+        op, args, body = name.removeprefix("ggg_"), {}, []
+        if params:
+            arg = params[0][1] if params[0][0] == "opt" else params[0]
+            defined = types.get(arg[1]) if arg[0] == "name" else None
+            if defined and defined[0] == "record":
+                body, args = defined[1], facts.describe(arg)["fields"]
+                if params[0][0] == "opt":  # an optional argument record: each of its facts is optional
+                    args = {k: {**v, "optional": True} for k, v in args.items()}
+            else:
+                args = {SCALAR_NAMES.get(op, "id"): facts.describe(params[0])}
+        for fact, (t, derived) in DERIVED.get(op, {}).items():
+            args[fact] = {**facts.describe(t), "derived": derived}
+        for fact, reserved in RESERVED.get(op, {}).items():
+            args[fact] = {**args[fact], "reserved": reserved}
+        actions[op] = {"facts": args}
+        for field, record in {**facts.record_lists(body), **SAVED_LISTS.get(op, {})}.items():
+            actions[f"{op}.{field}"] = {"facts": facts.describe(("name", record))["fields"]}
+    return actions
+
+
 def bounds(fact):
-    """What an operation checks of an argument that ``fact`` (a fact of facts.json) describes: ``(min, max)`` for a
-    number, a dict of its fields for a record, ``[element]`` for a list, or None where there is no number to bound.
-    A time or a duration is bounded in seconds. Not checked: a derived fact, which is no argument, and a number
-    inside a variant (but FLAT_CASES), which Realms GOS writes in its own shape (ggg_api.UNFIX)."""
+    """What an operation checks of an argument that ``fact`` (a fact of the fact schema) describes: ``(min, max)`` for
+    a number, a dict of its fields for a record, ``[element]`` for a list, or None where there is no number to bound.
+    A time or a duration is bounded in seconds. A Date is ``"date"``: a day, ``YYYY-MM-DD``, or the seconds the
+    operations take (core.ranges.dated). Not checked: a derived fact, which is no argument, and a number inside a
+    variant (but FLAT_CASES), which Realms GOS writes in its own shape (ggg_api.UNFIX)."""
+    if fact.get("kind") == "date" and "derived" not in fact:
+        return "date"
     if "min" in fact and "derived" not in fact:
-        if fact.get("kind") == "money":
-            return (-MONEY_MAX if int(fact["min"]) < 0 else 0), MONEY_MAX
         scale = NS if fact.get("kind") in ("timestamp", "duration") else 1
         return int(fact["min"]) // scale, int(fact["max"]) // scale
     if "fields" in fact:
@@ -231,9 +351,8 @@ def bounds(fact):
     return None
 
 
-def ranges_module():
-    """ggg_ranges.py: for each operation, the bounds of its numeric arguments, from facts.json."""
-    actions = json.loads(FACTS.read_text())["actions"]
+def ranges_module(actions):
+    """ggg_ranges.py: for each operation, the bounds of its numeric arguments, from the fact schema."""
     table = {op: {name: b for name, f in action["facts"].items() if (b := bounds(f)) is not None}
              for op, action in actions.items() if "." not in op}  # "op.list" is the same facts, once per element
     for op, record in FLAT.items():
@@ -245,9 +364,9 @@ def ranges_module():
             table[op].update(bounds(fact) or {})
     version = ggg_version()
     lines = [
-        f'"""The bounds facts.json gives the numbers each operation takes (GGG {version}).',
+        f'"""The bounds the fact schema gives the numbers each operation takes (GGG {version}).',
         "Generated by scripts/ggg_candid.py: do not edit. A number is ``(min, max)``, a record a dict of its fields and",
-        'a list ``[element]``. Times are in seconds."""',
+        'a list ``[element]``. Times are in seconds; a Date is ``"date"`` (core.ranges.dated)."""',
         "# fmt: off",
         "# flake8: noqa",
         "",
@@ -269,7 +388,7 @@ ALSO = {"tax_policy_propose.taxes": ["tax_policy_draft.taxes"]}
 
 
 def cedar_fact(fact):
-    """A fact of facts.json as the Cedar generator reads it (realms.legislation.cedar.FactType): its type name, or
+    """A fact of the fact schema as the Cedar generator reads it (realms.legislation.cedar.FactType): its type name, or
     ``{type, optional, min, max, values}``; None where a forbid cannot read it."""
     kind = fact["type"]
     if "values" in fact:
@@ -295,9 +414,8 @@ def cedar_fact(fact):
     return entry["type"] if list(entry) == ["type"] else entry
 
 
-def facts_module():
+def facts_module(actions):
     """ggg_facts.py: for each Cedar action (an operation, or ``<operation>.<list>``), the facts a forbid can read."""
-    actions = json.loads(FACTS.read_text())["actions"]
     table = {}
     for name, action in actions.items():
         facts = {n: e for n, f in action["facts"].items() if (e := cedar_fact(f)) is not None}
@@ -305,7 +423,7 @@ def facts_module():
     version = ggg_version()
     lines = [
         f'"""The facts of each Cedar action that a forbid of the layered codex can read (GGG {version}).',
-        "Generated by scripts/ggg_candid.py from facts.json: do not edit.",
+        "Generated by scripts/ggg_candid.py from ggg.did's fact schema: do not edit.",
         "",
         "``FACTS`` is what ``realms.legislation.cedar.FactSchema`` reads, and its shape is stable (the realm's sandbox",
         "imports it, and so will ``realms legislation check`` when it binds forbids, §12.1)::",
@@ -400,7 +518,7 @@ def generate():
         "from basilisk import Alias, Opt, Principal, Record, Tuple, Variant, Vec, blob, nat, nat8, nat16, nat32, nat64, null, text  # noqa: F401",
         "",
         f'VERSION = "{version}"',
-        *(f"{alias} = Alias[nat64]" for alias in ALIASES),
+        *(f"{alias} = Alias[{base}]" for alias, base in ALIASES.items()),
         "",
         *em.classes.values(),
         "",
@@ -429,8 +547,9 @@ def generate():
         *defs,
         "",
     ]
-    return {OUT: "\n".join(lines), METHODS: "\n".join(methods_lines), RANGES: ranges_module(),
-            DELEGATION_OUT: delegation_module(), CEDAR_FACTS: facts_module()}
+    actions = fact_schema(types, methods)
+    return {OUT: "\n".join(lines), METHODS: "\n".join(methods_lines), RANGES: ranges_module(actions),
+            DELEGATION_OUT: delegation_module(), CEDAR_FACTS: facts_module(actions)}
 
 
 def main():

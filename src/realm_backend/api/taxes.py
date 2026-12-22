@@ -6,7 +6,7 @@ from core.ratio import PERCENT, RATE_MAX
 from core.tax_entries import SUBJECTS
 from api import codex
 from api.proposals import realm_wide
-from api.treasury import checked_total, currency, decimals_of, invoice_item, new_invoice, total
+from api.treasury import checked_total, currency, decimals_of, invoice_item, new_invoice, rounding_of, total
 
 ENTRY_FIELDS = ("code", "kind", "subject", "rate", "amount", "facts")
 
@@ -89,9 +89,10 @@ def draft_of(args):
     return document, entries
 
 
-def owed(entry, value, decimals):
+def owed(entry, value, decimals, rounding=2):
     """The reference calculation: what a taxable ``value`` owes under one entry when no codex computes it, in the token's
-    smallest unit, rounded to the cent as GGG rounds (integer; rates in hundred-millionths). The brackets of a
+    smallest unit, rounded to the token's ``rounding`` (the cent by default) as GGG rounds (integer; rates in
+    hundred-millionths). The brackets of a
     progressive tax are added up exactly and the total is rounded once."""
     from realms.legislation.rates import times  # the layered codex library's one rounding rule, compiled on first use
 
@@ -101,7 +102,7 @@ def owed(entry, value, decimals):
     if "amount" in entry:
         return entry["amount"]
     if "rate" in entry:
-        return times(value, entry["rate"], decimals)
+        return times(value, entry["rate"], decimals, rounding)
     exact, lower = 0, 0  # in hundred-millionths of the smallest unit
     for b in facts.get("brackets") or []:
         upper = value if b.get("up_to") is None else min(value, b["up_to"])
@@ -110,7 +111,7 @@ def owed(entry, value, decimals):
         if b.get("up_to") is None or value <= b["up_to"]:
             break
         lower = b["up_to"]
-    return times(exact, 1, decimals)
+    return times(exact, 1, decimals, rounding)
 
 
 def adopted():
@@ -157,9 +158,9 @@ def levy(symbol, entry, declarant, period, base, items):
                           status="assessed" if invoice else "settled", invoice=invoice.id if invoice else "")
 
 
-def reference_items(entry, base, decimals):
-    """The items of the entry's own charge on ``base``: one line, none when nothing is owed."""
-    amount = owed(entry, base, decimals)
+def reference_items(entry, base, symbol):
+    """The items of the entry's own charge on ``base``, in token ``symbol``: one line, none when nothing is owed."""
+    amount = owed(entry, base, decimals_of(symbol), rounding_of(symbol))
     return [{"concept": entry["code"], "amount": amount}] if amount > 0 else []
 
 
@@ -177,12 +178,13 @@ def assessment(entry, payer, base, symbol, decimals, accounting):
     does not compute a tax billed in another token, whatever its subject: that refuses the call."""
     answers = {}
     for subject in subjects_of(entry, payer):
-        answers[subject] = yield from codex.compute("tax_assess", {"entry": entry, "subject": subject}, decimals=decimals)
+        answers[subject] = yield from codex.compute("tax_assess", {"entry": entry, "subject": subject}, decimals=decimals,
+                                                    rounding=rounding_of(symbol))
         if answers[subject] is not None and symbol != accounting:
             raise Fail(f"tax '{entry['code']}' is billed in {symbol}, but a codex computes a tax in the accounting "
                        f"currency, {accounting}, only: the amounts it reads are in it")
     if all(answer is None for answer in answers.values()):
-        return reference_items(entry, base, decimals)
+        return reference_items(entry, base, symbol)
     items = []
     for subject, answer in answers.items():
         if not isinstance(answer, list):  # a codex that computes some subjects computes all of them
@@ -310,7 +312,7 @@ def tax_declare(c, args):
     if declared(declarant, period, entry["code"]):
         raise Conflict(f"{declarant} has already declared {entry['code']} for {period}")
     symbol = symbol_of(policy)
-    items = reference_items(entry, amount, decimals_of(symbol))
+    items = reference_items(entry, amount, symbol)
     d = levy(symbol, entry, declarant, period, amount, items)
     return {"declaration": d.id, "invoice": d.invoice, "owed": total(items)}
 

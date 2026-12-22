@@ -78,3 +78,38 @@ def add_period(ns, period, calendar):
     reached = calendar.add(format_day(*civil.civil_from_days(today)), period)
     start, end = day_bounds(civil.days_from_civil(*parse_day(reached)))
     return reached, start, end
+
+
+# ---- GGG's Date: a day in the realm's time zone, written YYYY-MM-DD (GGG 0.3.1). Realms GOS keeps a date as the
+# second it starts or, for a day something is due by, the second after it ends (the start of the next day), so that
+# whatever is due on a date is due until the end of that day and comparisons stay ``now < due``.
+
+# The dates that are a day's start; every other date is a day something is due by, or lasts until, and is kept as
+# the day's end.
+STARTS = frozenset(("starts_at", "date_of_birth", "assessed_at", "published_at", "at"))
+
+
+def day_number(text):
+    """The day number of ``text``, a real date written ``YYYY-MM-DD``; ValueError for anything else."""
+    if not (isinstance(text, str) and len(text) == 10 and text[4] == text[7] == "-"
+            and (text[:4] + text[5:7] + text[8:]).isdigit()):
+        raise ValueError(f"{text!r} is not a date written YYYY-MM-DD")
+    year, month, day = int(text[:4]), int(text[5:7]), int(text[8:])
+    days = civil.days_from_civil(year, month, day)
+    if not 1 <= month <= 12 or civil.civil_from_days(days) != (year, month, day):
+        raise ValueError(f"{text} is not a real date")
+    return days
+
+
+def date_seconds(text, field):
+    """The second the date ``text`` is kept as, for a date of name ``field``: its start for a STARTS one, else the
+    start of the next day."""
+    start, end = day_bounds(day_number(text))
+    return (start if field in STARTS else end) // NS
+
+
+def date_text(seconds, field):
+    """The date, YYYY-MM-DD, that the second ``seconds`` keeps for a date of name ``field`` (``date_seconds``'s
+    inverse). A day kept as its end is the day before that second."""
+    day, _ = local_day((int(seconds) - (0 if field in STARTS else 1)) * NS)
+    return "%04d-%02d-%02d" % civil.civil_from_days(day)

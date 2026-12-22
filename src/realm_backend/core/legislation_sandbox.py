@@ -18,7 +18,7 @@ import sys
 # "codex": the Codex; "files": the chapter files loaded; "ready": the load is complete; "entities": the names of the
 # entities a chapter reads; "decimals": the token a compute_ call works in, while it runs (the Money views carry it);
 # "forbids": the codex's bound forbids, once `cedar` has made them.
-STATE = {"ready": False, "entities": (), "decimals": None}
+STATE = {"ready": False, "entities": (), "decimals": None, "rounding": 2}
 # The argument of a compute_<op> that names the row the operation is about, as "<Entity>:<id>": the chapter is given
 # the view ``ggg.<Entity>.get(id)`` gives of that row, not the reference.
 SUBJECTS = {"tax_assess": "subject"}
@@ -58,7 +58,8 @@ def ggg_module(entities, money):
         __slots__ = ("__kind__", "__data__")
 
         def __init__(self, kind, data):
-            amounts = {f: Money(data[f], STATE["decimals"]) for f in money.get(kind, ()) if data[f] is not None}
+            amounts = {f: Money(data[f], STATE["decimals"], STATE["rounding"]) for f in money.get(kind, ())
+                       if data[f] is not None}
             object.__setattr__(self, "__kind__", kind)
             object.__setattr__(self, "__data__", freeze({**data, **amounts}))
 
@@ -314,7 +315,7 @@ def hook(op, subject_matter, event, now, approvals):
     return {"effects": ctx.effects.queued}
 
 
-def compute(op, kwargs, now, approvals, decimals=None):
+def compute(op, kwargs, now, approvals, decimals=None, rounding=2):
     """The one subject matter's ``compute_<op>`` with ``kwargs`` (dicts as ``Args``; the row an operation is about,
     ``SUBJECTS``, as its view). ``decimals`` is the token the answer is in, which the ``Money`` of every view read
     during the call carries. Returns ``{"found": False}`` when no chapter defines it, else
@@ -329,7 +330,7 @@ def compute(op, kwargs, now, approvals, decimals=None):
         return {**outcome, "error": f"{name} is defined in {', '.join(found)}: one subject matter answers a compute",
                 "chapter": None}
     ctx = context(now, approvals)
-    STATE["decimals"] = decimals
+    STATE["decimals"], STATE["rounding"] = decimals, rounding
     try:
         from realms.legislation.context import plain
 
@@ -346,7 +347,7 @@ def compute(op, kwargs, now, approvals, decimals=None):
     else:
         outcome["result"] = result
     finally:
-        STATE["decimals"] = None
+        STATE["decimals"], STATE["rounding"] = None, 2
     return outcome
 
 

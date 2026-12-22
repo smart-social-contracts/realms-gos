@@ -1,7 +1,7 @@
 import fake_chain
 import ggg_methods as g
 import world
-from core import op
+from core import localtime, op
 from core.ratio import PERCENT
 from ggg import Bid, Contract, Delegation, Department, Event, Organization, Realm, Tender
 from kit import call, denied, later, ok
@@ -293,7 +293,9 @@ def test_the_ggg_methods_record_a_notice_and_reply_with_the_tender():
     fake_chain.state["caller"] = "carla"
     got = op.run(g.ggg_tender_notice({"tender": t, "journal": "gazette", "ref": "bulletin 214", "at": None}))["Ok"]
     assert (got["kind"], got["procedure"], got["estimated_value"]) == ("works", "open", 600_000)
-    assert got["notices"] == [{"journal": "gazette", "published_at": fake_chain.now() * 1_000_000_000,
+    # GGG 0.3.1: a notice's day, in the realm's time zone, which the realm stores as the start of that day
+    assert got["notices"] == [{"journal": "gazette", "published_at": localtime.date_text(fake_chain.now(), "published_at"),
                                "ref": "bulletin 214"}]
+    assert got["notices"][0]["published_at"] == "2026-09-21"
     refused = op.run(g.ggg_tender_notice({"tender": t, "journal": "nowhere", "ref": None, "at": None}))
     assert refused["Err"] == {"NotFound": None} or list(refused["Err"]) == ["NotFound"]

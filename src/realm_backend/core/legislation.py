@@ -254,17 +254,17 @@ def run(op, call, args, department, perform, record, read=False):
     return out
 
 
-def compute(op, decimals=None, **kwargs):
+def compute(op, decimals=None, rounding=2, **kwargs):
     """The running codex's answer to ``compute_<op>`` for ``kwargs``, or None when no chapter defines it or no
-    layered codex is active. ``decimals`` is the token the answer is in: the amounts the chapter reads are ``Money``
-    of it, so that its rates round to that token's cent. A ``compute_`` method that fails fails the operation asking,
+    layered codex is active. ``decimals`` and ``rounding`` are those of the token the answer is in: the amounts the
+    chapter reads are ``Money`` of it, so that its rates round to that token's rounding unit (a cent by default). A ``compute_`` method that fails fails the operation asking,
     and counts, except on a query path (``join_targets``), where nothing written stays."""
     if not _ensure():
         return None
     method = f"compute_{op}"
     try:
-        outcome = _call("compute", op=op, kwargs=_public(kwargs, _secret(op)), decimals=decimals, now=chain.now(),
-                        approvals=[])
+        outcome = _call("compute", op=op, kwargs=_public(kwargs, _secret(op)), decimals=decimals, rounding=rounding,
+                        now=chain.now(), approvals=[])
     except Fail as e:
         _record("codex", method, str(e))
         raise Fail(f"legislation error: {e}")

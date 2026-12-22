@@ -23,9 +23,11 @@ SMALL_QUARTERS = tuple(n for n in TEST_NETWORKS if n != "demo")
 GUEST = ["self.data_view", "realm.data_view"]
 # A full sync (the first of a quarter after it starts) carries the whole directory, so a federation has a fixed most quarters.
 MAX_QUARTERS = 500
+# GGG 0.3.1 dropped splitting and merging, which nothing ever did: a quarter a release before 0.8.3 put in one of them
+# is still listed, and still goes back to active, but none goes into them.
 STATUSES = ("setup", "active", "suspended", "splitting", "merging")
-MOVES = {"setup": {"active"}, "active": {"suspended", "splitting", "merging"}, "suspended": {"active"},
-         "splitting": {"active"}, "merging": {"active"}}
+MOVES = {"setup": {"active"}, "active": {"suspended"}, "suspended": {"active"}, "splitting": {"active"},
+         "merging": {"active"}}
 RULE = {"kind": "majority_of_quarters", "threshold": ONE // 2, "absent": "wait"}
 KINDS, ABSENT = ("majority_of_quarters", "majority_of_members"), ("wait", "no", "ignore")
 FIELDS = ("id", "name", "index", "status", "population", "codex_id", "codex_version", "compliance", "last_sync")
@@ -721,8 +723,7 @@ def set_for_quarter(q, settings):
 
 @op("quarter.configure", governed=proposals.realm_wide, check=configuring)
 def quarter_configure(c, args):
-    """Set ``quarter``'s ``name`` (its label) or ``status`` (setup→active, active⇄suspended, active→splitting or
-    merging→active) and its own ``timezone`` and ``welcome_message``, which the quarter applies, and realm-wide
+    """Set ``quarter``'s ``name`` (its label) or ``status`` (setup→active, active⇄suspended) and its own ``timezone`` and ``welcome_message``, which the quarter applies, and realm-wide
     ``capacity``, ``auto_scale_enabled``, ``quarter_join_mode``, ``federation_codex``, ``sync_every`` (the seconds
     between a quarter's catch-up syncs, an hour to a week) and the federal vote ``rule``: kind majority_of_quarters or
     majority_of_members, absent wait, no or ignore, threshold below 100 % (100000000), in hundred-millionths. A quarter

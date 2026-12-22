@@ -1,11 +1,11 @@
 """Planning (ggg I-AST-6, I-LIC-4): the zones a parcel lies in, the parcel a licence is for, and the zones of that
-parcel as a fact of license_decide, so legislation can hold back the decisions on a plan's parcels."""
+parcel as a fact of entitlement_decide, so legislation can hold back the decisions on a plan's parcels."""
 
 import pytest
 
 import fake_chain
 import world
-from api.licenses import in_zones
+from api.entitlements import in_zones
 from core import op
 from core.db import NotFound
 from ggg import Land, License
@@ -16,7 +16,7 @@ SEAFRONT_SUSPENSION = """
 from realms.legislation import F, above, forbid
 
 class Planning(above("planning")):
-    seafront_suspension = forbid("license_decide", F.zones.contains("seafront"),
+    seafront_suspension = forbid("entitlement_decide", F.zones.contains("seafront"),
                                  legislation="the plan holds back the licences on its parcels")
 """
 
@@ -59,37 +59,37 @@ def test_a_parcels_zones_are_refused_when_unknown_repeated_or_too_many():
 
 def test_a_licence_is_for_a_parcel_that_exists_and_a_renewal_keeps_it():
     parcel = agora()
-    unknown = call("license_apply", "alice", kind="building", land="L-404")
+    unknown = call("entitlement_apply", "alice", kind="building", land="L-404")
     assert unknown["kind"] == "not_found" and "unknown Land" in unknown["error"]
-    lic = ok("license_apply", "alice", kind="building", land=parcel, department="Health")["license"]
+    lic = ok("entitlement_apply", "alice", kind="building", land=parcel, department="Health")["entitlement"]
     assert License[lic].land == parcel
-    assert ok("license_list", fake_chain.ANONYMOUS, holder="User:alice")["licenses"][0]["land"] == parcel
-    ok("license_decide", "hector", license=lic, approve=True)
-    renewal = ok("license_renew", "alice", license=lic)["license"]
+    assert ok("entitlement_list", fake_chain.ANONYMOUS, holder="User:alice")["entitlements"][0]["land"] == parcel
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+    renewal = ok("entitlement_renew", "alice", entitlement=lic)["entitlement"]
     assert License[renewal].land == parcel
-    assert License[ok("license_apply", "alice", kind="professional")["license"]].land == ""
+    assert License[ok("entitlement_apply", "alice", kind="professional")["entitlement"]].land == ""
 
 
 def test_the_zones_of_the_licences_parcel_are_a_fact_of_its_decision():
     parcel = agora()
     ok("land_zone_set", "ctl", land=parcel, zones=["seafront"])
-    on_parcel = ok("license_apply", "alice", kind="building", land=parcel)["license"]
-    on_none = ok("license_apply", "alice", kind="professional")["license"]
-    assert in_zones({"license": on_parcel}) == {"zones": ["seafront"]}
-    assert in_zones({"license": on_none}) == {"zones": []}
+    on_parcel = ok("entitlement_apply", "alice", kind="building", land=parcel)["entitlement"]
+    on_none = ok("entitlement_apply", "alice", kind="professional")["entitlement"]
+    assert in_zones({"entitlement": on_parcel}) == {"zones": ["seafront"]}
+    assert in_zones({"entitlement": on_none}) == {"zones": []}
     with pytest.raises(NotFound):
-        in_zones({"license": "LIC-404"})
-    assert op.OPS["license_decide"]["derived"] is in_zones
+        in_zones({"entitlement": "LIC-404"})
+    assert op.OPS["entitlement_decide"]["derived"] is in_zones
 
 
 def test_a_planning_chapter_holds_back_the_decisions_on_a_plans_parcels_and_no_others():
     parcel = agora()
     outside = ok("land_register", "ctl", owner="alice", x=40, y=40, kind="residential")["land"]
     ok("land_zone_set", "ctl", land=parcel, zones=["seafront"])
-    on_plan = ok("license_apply", "alice", kind="building", land=parcel, department="Health")["license"]
-    off_plan = ok("license_apply", "alice", kind="building", land=outside, department="Health")["license"]
+    on_plan = ok("entitlement_apply", "alice", kind="building", land=parcel, department="Health")["entitlement"]
+    off_plan = ok("entitlement_apply", "alice", kind="building", land=outside, department="Health")["entitlement"]
     codex_of({("x/town", "planning"): SEAFRONT_SUSPENSION})
-    refused = denied("license_decide", "hector", license=on_plan, approve=True)
+    refused = denied("entitlement_decide", "hector", entitlement=on_plan, approve=True)
     assert "forbidden by the legislation" in refused and "seafront_suspension" in refused
     assert License[on_plan].status == "applied"
-    assert ok("license_decide", "hector", license=off_plan, approve=True)["status"] == "active"
+    assert ok("entitlement_decide", "hector", entitlement=off_plan, approve=True)["status"] == "active"

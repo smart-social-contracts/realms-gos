@@ -1,5 +1,5 @@
 from core import auth, chain, ic_keys, language
-from core.db import Conflict, Fail, Forbidden, deref, find, next_id, page_by, view
+from core.db import Conflict, Fail, Forbidden, Unavailable, deref, find, next_id, page_by, view
 from ggg import Department, Dispatch, Document, External, KeyEnvelope
 from core.op import op
 from core.pending import named, principals, quoted
@@ -181,6 +181,9 @@ def staff(department, principal):
 
 
 def stored_languages(args):
+    if args.get("filing") is not None:  # GGG 0.3.1: the private part of a filing, whose key only its filer holds
+        raise Unavailable("documents of a filing are not implemented in this release of Realms GOS: store the document "
+                          "for a department, and name it in a filing message")
     if "languages" not in args:
         raise Fail("languages is required: the BCP 47 tags of the document's languages, such as [en]")
     language.require_all(args["languages"])

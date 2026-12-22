@@ -1,7 +1,15 @@
 """Range enforcement: a number outside the bounds GGG gives it is refused with InvalidArgument, before anything is
-written. The bounds are ggg_ranges.RANGES, generated from the ggg submodule's generated/facts.json by scripts/ggg_candid.py."""
+written. The bounds are ggg_ranges.RANGES, generated from ggg.did by scripts/ggg_candid.py.
+
+A GGG Date argument (``"date"`` there) is taken as GGG writes it, ``YYYY-MM-DD``, or as the seconds the operations keep
+it in; ``dated`` turns the first into the second before anything else reads the call, and a text that is not a real
+date is InvalidArgument (docs/ggg/spec.md, GGG 0.3.1)."""
 from core.db import Fail
 from ggg_ranges import RANGES
+
+SECONDS_MAX = (2**63 - 1) // 1_000_000_000  # a GGG Timestamp, in the seconds the operations take
+# The dates a row keeps as GGG writes them, YYYY-MM-DD: checked, not turned into seconds.
+TEXT_DATES = frozenset(("date_of_birth",))
 
 
 def check(op, args):
@@ -15,7 +23,12 @@ def within(path, bound, value):
     """``value`` against its ``bound``: ``(min, max)`` for a number, a dict of the bounds of a record's fields, or
     ``[element]`` for a list. Where Realms GOS keeps a list of records as a map (ggg_api.KEYED), the map's values are the
     elements. A value that is not the shape a bound expects is left to the operation, which refuses it."""
-    if isinstance(bound, tuple):
+    if bound == "date":
+        if isinstance(value, str) and value and not value.lstrip("-").isdigit():  # "" is no date, as null is
+            day(path, value)
+        else:
+            within(path, (0, SECONDS_MAX), value)
+    elif isinstance(bound, tuple):
         number = numeral(value)
         if number is not None and not bound[0] <= number <= bound[1]:
             raise Fail(f"{path} is {value}: it must be between {bound[0]} and {bound[1]}")
@@ -27,6 +40,44 @@ def within(path, bound, value):
     elif isinstance(value, (list, dict)):
         for key, item in (enumerate(value) if isinstance(value, list) else value.items()):
             within(f"{path}[{key}]", bound[0], item)
+
+
+def day(path, text):
+    """Refuse ``text`` unless it is a real date written YYYY-MM-DD."""
+    from core import localtime
+
+    try:
+        return localtime.day_number(text)
+    except ValueError:
+        raise Fail(f"{path} is {text!r}: a date is a real day, written YYYY-MM-DD") from None
+
+
+def dated(op, args):
+    """``args`` of ``op`` with each Date written ``YYYY-MM-DD`` as the seconds the operation keeps it in (the start of
+    the day, or of the next day for an end or a deadline: core.localtime.date_seconds). Anything else is left as it
+    is, for ``check`` and the operation to judge."""
+    bounds = RANGES.get(op)
+    if not bounds or not isinstance(args, dict):
+        return args
+    return in_seconds(op, bounds, args)
+
+
+def in_seconds(path, bound, value, field=""):
+    if bound == "date":
+        if isinstance(value, str) and value and field not in TEXT_DATES and not value.lstrip("-").isdigit():
+            from core import localtime
+
+            day(f"{path}", value)
+            return localtime.date_seconds(value, field)
+        return value
+    if isinstance(bound, dict) and isinstance(value, dict):
+        return {k: in_seconds(f"{path}.{k}", bound[k], v, k) if k in bound and v is not None else v
+                for k, v in value.items()}
+    if isinstance(bound, list) and isinstance(value, list):
+        return [in_seconds(f"{path}[{i}]", bound[0], v, field) for i, v in enumerate(value)]
+    if isinstance(bound, list) and isinstance(value, dict):  # a list kept as a map (ggg_api.KEYED)
+        return {k: in_seconds(f"{path}[{k}]", bound[0], v, field) for k, v in value.items()}
+    return value
 
 
 def numeral(value):

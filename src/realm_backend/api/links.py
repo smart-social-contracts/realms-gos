@@ -538,3 +538,42 @@ def relay_release(release, order):
     kept.insert(max(above, default=0), new)
     for rank, row in enumerate(kept, 1):
         row.rank = rank
+
+
+# ---- Member realms (GGG 0.3.1): a realm that is itself a member of another, which votes as one of its members. Not in
+# this release: each operation is registered as GGG specifies it and answers Unavailable, before anything is filed.
+
+
+def member_realms_not_yet(args):
+    raise Unavailable("member realms are not implemented in this release of Realms GOS")
+
+
+@op("sync_source.manage", governed=proposals.realm_wide, check=member_realms_not_yet)
+def membership_add(c, args):
+    """Not in this release: make this realm a member of the realm whose capital is ``realm``."""
+
+
+@op("sync_source.manage", governed=proposals.realm_wide, check=member_realms_not_yet)
+def membership_remove(c, args):
+    """Not in this release: end this realm's membership of ``realm``."""
+
+
+@op("follower.manage", governed=proposals.realm_wide, check=member_realms_not_yet)
+def member_realm_accept(c, args):
+    """Not in this release: accept the realm whose capital is ``member`` as a member of this one."""
+
+
+@op("follower.manage", governed=proposals.realm_wide, check=member_realms_not_yet)
+def member_realm_remove(c, args):
+    """Not in this release: remove the member realm ``member``."""
+
+
+@op("link.sync", check=member_realms_not_yet, returns="member")
+def member_realm_report(c, args):
+    """Not in this release: a member realm's capital reports its ``population`` and its ``leg`` of an open vote."""
+
+
+@op("realm.data_view", read=True, returns="members")
+def member_realm_list(c, args):
+    """The realms that are members of this one: none in this release. Returns ``members`` and ``next``."""
+    return {"members": [], "next": None}

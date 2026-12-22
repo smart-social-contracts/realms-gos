@@ -94,7 +94,7 @@ def realm(wasm_of, people):
     ok(realm, "position_create", ctl, department="Health", position="health.inspector", profile="inspector")
     ok(realm, "appoint", ctl, position="health.inspector", user=alice)
     ok(realm, "identity_submit", alice, kind="passport", issuer="ES", ref="vault:alice-passport")
-    ok(realm, "license_apply", alice, kind="professional")
+    ok(realm, "entitlement_apply", alice, kind="professional")
     ok(realm, "zone_set", alice, zone=CELL, name="Riverside", kind="residential")
     ok(realm, "document_store", alice, department="Health", title="Inspection report", languages=["en"],
        ref="inline:x", hash="sha256:ab12")
@@ -111,7 +111,7 @@ def test_rows_saved_before_these_fields_read_with_their_defaults(realm, people):
     assert ok(realm, "department_get", ctl, query=True, department="Health")["department"]["kind"] == ""
     doc = ok(realm, "document_get", alice, query=True, document="DOC-1")["document"]
     assert (doc["kind"], doc["languages"], doc["facts"], doc["public"], doc["publications"]) == ("", [], {}, None, [])
-    licence = ok(realm, "license_list", alice, query=True, holder=f"User:{alice}")["licenses"][0]
+    licence = ok(realm, "entitlement_list", alice, query=True, holder=f"User:{alice}")["entitlements"][0]
     assert licence["id"] == "LIC-1" and licence.get("decision_due", 0) == 0
     assert ok(realm, "identity_review", ctl, identity="ID-1", status="verified")["status"] == "verified"
     identity = stored(realm, "Identity", "ID-1")
@@ -191,12 +191,12 @@ def test_a_licence_application_is_dated_by_its_procedure_and_working_days_fail_c
     ctl, alice = people["ctl"], people["alice"]
     ok(realm, "procedure_define", ctl, kind="business", initiated_by="the applicant", silence="positive",
        decision_deadline={"count": 1, "unit": "day"})
-    ok(realm, "license_apply", alice, kind="business")
-    licences = ok(realm, "license_list", alice, query=True, holder=f"User:{alice}", kind="business")["licenses"]
+    ok(realm, "entitlement_apply", alice, kind="business")
+    licences = ok(realm, "entitlement_list", alice, query=True, holder=f"User:{alice}", kind="business")["entitlements"]
     applied = stored(realm, "License", licences[0]["id"])["applied_at"]
     # one day from the day of the application, and that day counts in full: the second midnight after it, in UTC
     assert licences[0]["decision_due"] == (applied // 86400 + 2) * 86400
     ok(realm, "procedure_define", ctl, kind="business", initiated_by="the applicant",
        decision_deadline={"count": 15, "unit": "working_day"})
-    refused = realm.call("license_apply", {"kind": "business"}, sender=alice)
+    refused = realm.call("entitlement_apply", {"kind": "business"}, sender=alice)
     assert not refused["ok"] and refused["kind"] == "unavailable", refused

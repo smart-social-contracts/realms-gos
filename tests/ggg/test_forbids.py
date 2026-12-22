@@ -120,7 +120,7 @@ def test_the_fact_schema_the_realm_bundles_is_one_the_library_reads():
     schema = FactSchema(FACTS)
     taxes = schema.actions["tax_policy_propose.taxes"]
     assert sorted(taxes.facts) == ["amount", "code", "kind", "rate", "subject"]  # TaxEntry.facts is a Value: no fact
-    assert (taxes.facts["rate"].type, taxes.facts["rate"].optional, taxes.facts["rate"].range) == ("Long", True, (0, 10**10))
+    assert (taxes.facts["rate"].type, taxes.facts["rate"].optional, taxes.facts["rate"].range) == ("Long", True, (0, 2**63 - 1))  # a Rate is above 100 % at will: Cedar bounds it
     assert taxes.also == ("tax_policy_draft.taxes",)
     assert schema.actions["tax_policy_draft.taxes"].shape() == taxes.shape()
     revenue = schema.actions["budget_propose"].facts["revenue"]  # derived by the realm, so a fact like any other
