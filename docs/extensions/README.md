@@ -75,9 +75,10 @@ combine several operations, or when you want logic the UI should not hold.
 
 These pages describe the contract of the current backend (the one with the `read`/`run` API).
 
-The scaffolds (`realms new extension`, `npm create realms-extension`) and the first-party
-extensions in [realms-extensions](https://github.com/smart-social-contracts/realms-extensions) still
-follow the **previous** contract, the one released realms (up to v0.8.0-rc2) run. To move a package
+The scaffolds (`realms new extension`, `npm create @realmsgos/extension`) write the current contract.
+Up to realms-gos 0.8.2 and `@realmsgos/create-extension` 0.1.1 they wrote the **previous** one, the
+contract released realms up to v0.8.0-rc2 run, and so do some first-party extensions in
+[realms-extensions](https://github.com/smart-social-contracts/realms-extensions). To move a package
 to the current contract:
 
 | | Previous | Current |
