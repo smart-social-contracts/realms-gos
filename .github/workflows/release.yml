@@ -169,7 +169,7 @@ jobs:
           python3 scripts/check_submodule_pins.py | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Runs whatever the tests did, unless the run was cancelled: then it is skipped, and so is the release job, which
-  # needs it to succeed. A final: exits 1 unless every test, and every job inside one, succeeded. A candidate: passes,
+  # needs it to have succeeded. A final: exits 1 unless every test, and every job inside one, succeeded. A candidate: passes,
   # and hands on the table for the draft's text.
   gate:
     name: Every test of the commit passed
@@ -250,9 +250,16 @@ jobs:
           fi
           echo "✅ The realm bundles tz database $bundled"
 
-  # Runs only when the gate succeeded (the default `needs` rule): not when it failed, was skipped or was cancelled.
+  # Runs only when tag, tzdata and the gate each succeeded: not when one failed, was skipped or was cancelled, and not
+  # in a cancelled run. Each by name, because the default rule (success()) also looks at the jobs before the gate:
+  # a release candidate's failed test would skip its build.
   release:
     needs: [tag, tzdata, gate]
+    if: >-
+      ${{ !cancelled()
+          && needs.tag.result == 'success'
+          && needs.tzdata.result == 'success'
+          && needs.gate.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

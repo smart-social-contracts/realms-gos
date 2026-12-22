@@ -121,6 +121,8 @@ def main() -> int:
     rows, problems = judge(needs, tests, set(lines(os.environ.get("SKIP_ALLOWED", ""))), jobs)
     if kind not in ("true", "false"):
         problems.insert(0, f"FINAL is {kind!r}, neither true nor false: judged as a final release")
+    # A test that is a single job (the submodule check) is both a result and a job: say it once.
+    problems = list(dict.fromkeys(problems))
     text = table(rows, problems, final, os.environ.get("SHA", "") or "unknown")
     print(text)
     for problem in problems:

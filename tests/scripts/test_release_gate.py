@@ -106,6 +106,15 @@ def test_a_skip_is_allowed_only_for_the_job_named(tmp_path):
     assert "- Realms GaaS E2E / issue: failure" in out
 
 
+def test_a_test_that_is_a_single_job_is_reported_once(tmp_path):
+    needs = green_needs()
+    needs["submodules"]["result"] = "failure"
+    status, out, _ = gate(tmp_path, needs=needs, jobs=with_conclusion("Submodule pins", "failure"))
+    assert status == 1
+    assert out.count("- Submodule pins: failure") == 1
+    assert "1 problem(s)" in out
+
+
 def test_a_test_with_no_job_in_the_run_is_refused(tmp_path):
     jobs = [j for j in green_jobs() if not j["name"].startswith("devenv")]
     status, out, _ = gate(tmp_path, jobs=jobs)
