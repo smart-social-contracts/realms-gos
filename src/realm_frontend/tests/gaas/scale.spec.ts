@@ -253,6 +253,10 @@ async function acceptTerms(page: Page, frame: FrameLocator, seat: number) {
 async function join(browser: Browser, seat: number): Promise<string> {
 	return asMember(browser, seat, '/join', async (page, frame) => {
 		await pickTestIdentity(page, frame, seat);
+		// A realm of more than one quarter asks which is yours (#900); a newcomer says they are new.
+		if (quarterIds.length > 1) {
+			await frame.getByRole('button', { name: "I don't know it, or I'm new here" }).click({ timeout: 120_000 });
+		}
 		await acceptTerms(page, frame, seat);
 		const quarter = frame.getByText(/JOINING QUARTER/i).locator('xpath=..');
 		const joinButton = frame.getByRole('button', { name: 'Join Realm' });
