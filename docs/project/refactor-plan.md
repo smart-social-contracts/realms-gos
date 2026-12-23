@@ -34,8 +34,8 @@ Tracked code in `realms-gos` (`.py .ts .js .svelte .sh .did .cedar`), today and 
 | `docs/` | | GGG spec | rewritten around the spec (see Safety net) |
 | **Total, budgeted folders** (backend, tests, CLI, scripts, packages) | **132,883** | **≤ 22,500** | |
 
-Out of scope for this round: `src/marketplace_backend` (4,710), `src/marketplace_frontend` (8,868),
-`src/platform_dashboard_frontend` (2,225). They are separate canisters and get their own pass.
+Out of scope for this round: `src/marketplace_backend` (4,710) and `src/marketplace_frontend` (8,868). They are
+separate canisters and get their own pass.
 
 Other repositories that must follow: `codices` (realms-codices: hooks against the new SDK),
 `extensions` (realms-extensions: `rpc(op, args)`), `geister` (MCP tools generated from `ops_list`)

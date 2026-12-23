@@ -1,5 +1,5 @@
 {
-  "description": "Staging test roster for the II-bypass picker (indices 0–3). Login uses deterministic seeded identities; see config/deterministic-test-identity-principals.json for the principals each slot produces.",
+  "description": "Staging test roster for the II-bypass picker (indices 0–3). Login uses deterministic seeded identities; see deterministic-test-identity-principals.json for the principals each slot produces.",
   "identities": [
     {
       "number": 1,

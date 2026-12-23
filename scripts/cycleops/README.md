@@ -110,9 +110,6 @@ Re-running with `EXECUTE=1` is safe: names already recorded in `scripts/cycleops
 | `CANISTER_CREATION.md` | How to create canisters programmatically via CycleOps API; **test** fleet list and registration steps |
 | `provision_test_env_cycleops.sh` | Dry-run or execute `createCanister` for all **test** RealmGOS canisters |
 | `canisters.csv` | Master list of all canister IDs, networks, and repo locations |
-| `expenses/` | Billing history and account exports from CycleOps |
-
-Private email threads with Byron Becker (CycleOps) are in `realms-strategy/` (private repo).
 
 ## Key Principals
 

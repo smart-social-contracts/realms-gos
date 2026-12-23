@@ -16,8 +16,8 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CONFIG = REPO_ROOT / "config" / "staging-test-identities.json"
-PEM_DIR = REPO_ROOT / "config" / "staging-test-identities"
+DEFAULT_CONFIG = REPO_ROOT / "tests" / "fixtures" / "test-identities" / "staging-test-identities.json"
+PEM_DIR = REPO_ROOT / "tests" / "fixtures" / "test-identities" / "pem"
 
 def _load_config(path: Path) -> dict:
     with path.open(encoding="utf-8") as fh:

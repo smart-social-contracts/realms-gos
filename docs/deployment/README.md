@@ -21,10 +21,10 @@ A release starts from a tag on main. Nothing writes to main but a merged PR, so 
    release's summary as `.github/release-notes/<tag>.md` (the draft's text; without it the draft has none). Merge it
    on green.
 3. Tag the merge commit and push the tag: `git tag v0.8.2 <merge commit> && git push origin v0.8.2`.
-4. The tag runs the *Create Release* workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml)).
+4. The tag runs the *[GOS] Release: 1 build* workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml)).
    It refuses a tag that is not the version in all three files, or not on main
    ([`scripts/check_release_tag.py`](../../scripts/check_release_tag.py)). Then every test runs on the tagged commit,
-   as release.yml calls each test workflow: CI (PR) (lint, the unit suites, the realm wasms on PocketIC, Realms E2E),
+   as release.yml calls each test workflow (by the names its jobs carry in that run): CI (PR) (lint, the unit suites, the realm wasms on PocketIC, Realms E2E),
    devenv, Marketplace frontend, the GaaS journey (Realms GaaS E2E), and a check that every submodule pin is a commit
    on its repository's default branch ([`scripts/check_submodule_pins.py`](../../scripts/check_submodule_pins.py)).
    The gate job reads how each did ([`scripts/release_gate.py`](../../scripts/release_gate.py)):
@@ -103,7 +103,7 @@ the commit the wasm is packed from. `publish_build.py --from-main` stamps the
 the test-variant marker (`status` reports `build_variant`).
 
 The production wasm holds none of the test-only code, and the packer fails if it does
-([Build variants](../../AGENTS.md#build-variants-production-vs-test-wasm)).
+([Build variants](build-variants.md)).
 
 ## The product orchestra
 

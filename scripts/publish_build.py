@@ -62,10 +62,6 @@ FAMILIES = {
         "backend": None,
         "frontend": None,
     },
-    "dashboard": {
-        "backend": None,
-        "frontend": "src/platform_dashboard_frontend",
-    },
     "marketplace": {
         "backend": ("marketplace_backend", "src/marketplace_backend/main.py"),
         "frontend": "src/marketplace_frontend",

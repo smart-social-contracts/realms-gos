@@ -15,7 +15,7 @@
 # The coverage floors are ratchets, not targets: each is the level reached when it was set, rounded down. Raise one
 # by hand when its number grows; never lower one to let a change through.
 
-name: CI (PR)
+name: "[GOS] Test: lint, backend, web, CLI, build, per PR"
 
 on:
   pull_request:
@@ -37,7 +37,7 @@ permissions:
 concurrency:
   # Called by release.yml, github.workflow and github.ref are the release's: the run's own id keeps a release's tests
   # out of the group of the pull request and main runs, where one would cancel or hold up the other.
-  group: ci-pr-${{ github.workflow == 'CI (PR)' && github.ref || github.run_id }}
+  group: "ci-pr-${{ github.workflow == '[GOS] Test: lint, backend, web, CLI, build, per PR' && github.ref || github.run_id }}"
   # A newer push to a pull request makes the older run pointless; a push to main is checked whatever comes after it.
   cancel-in-progress: ${{ github.event_name != 'push' }}
 

@@ -1,4 +1,4 @@
-name: Verify release signature
+name: "[GOS] Release: 2 verify, upload to PyPI"
 
 # Runs when a signed draft is published (sign-release.sh publishes it). The
 # checksum file must carry a valid signature by the release key, and every

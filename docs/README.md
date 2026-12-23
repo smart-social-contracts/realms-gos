@@ -20,7 +20,7 @@ right and the page is a bug.
 | Write an extension | [Extensions](extensions/README.md) |
 | Write a codex (laws as code) | [Codices](codices/README.md) |
 | Deploy or operate the product canisters | [Deployment](deployment/README.md) |
-| Change this repository | [Contributing](development/contributing.md) and [Testing](development/testing.md) |
+| Change this repository | [Contributing](development/contributing.md), [Testing](development/testing.md) and [the GitHub workflows](development/ci.md) |
 | Decode a term | [Glossary](glossary.md) |
 
 ## Map
@@ -58,6 +58,7 @@ docs/
 ├── development/
 │   ├── contributing.md           style rules and conventions
 │   ├── testing.md
+│   ├── ci.md                     the GitHub workflows: what each one does, when, and what red means
 │   └── mundus.md                 realms mundus up: a whole mundus on your machine
 └── project/
     ├── roadmap.md
