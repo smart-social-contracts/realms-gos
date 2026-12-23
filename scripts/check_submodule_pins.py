@@ -38,7 +38,10 @@ def on_default_branch(path: str, url: str, scratch: str) -> tuple:
     git("init", "--quiet", "--bare", repo)
     try:
         branch = default_branch(url, repo)
-        git("fetch", "--quiet", url, f"+refs/heads/{branch}:refs/heads/{branch}", cwd=repo)
+        # No auto gc or maintenance: one left running in the background writes into the repository while the
+        # scratch directory is deleted (rc4's release run: "Directory not empty: .../ggg/objects").
+        git("-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "--quiet", url,
+            f"+refs/heads/{branch}:refs/heads/{branch}", cwd=repo)
     except subprocess.CalledProcessError as e:
         reason = (e.stderr.strip().splitlines() or ["no message"])[-1]
         return False, f"- **{where}: cannot read the default branch of {url}**: {reason}"
@@ -53,7 +56,8 @@ def on_default_branch(path: str, url: str, scratch: str) -> tuple:
 
 def main() -> int:
     all_on = True
-    with tempfile.TemporaryDirectory() as scratch:
+    # The answer is printed before the cleanup: a scratch directory that cannot be deleted must not fail the check.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         for path, url, _ in submodules():
             on, line = on_default_branch(path, url, scratch)
             print(line)
