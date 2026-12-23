@@ -95,9 +95,8 @@ jobs:
           tar -xJf /tmp/didc.tar.xz -C /tmp
           sudo install /tmp/didc-x86_64-unknown-linux-gnu/didc /usr/local/bin/didc
       - name: Candid declarations match their .did files
-        # The frontends build from the committed src/declarations. realm_backend joins once its .did settles
-        # (GGG 0.3.1, #914): its committed declarations still predate the 0.8 interface.
-        run: python3 scripts/generate_declarations.py --check marketplace_backend file_registry realm_installer realm_registry_backend
+        # The frontends build from the committed src/declarations.
+        run: python3 scripts/generate_declarations.py --check
       - name: actionlint
         uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
       - name: No principal / canister-id tables in canister code, scripts or workflows
