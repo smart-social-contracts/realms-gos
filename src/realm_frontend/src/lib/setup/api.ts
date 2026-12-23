@@ -16,6 +16,7 @@ import type {
 	SetupDraft,
 	SetupDraftPartial,
 	SetupDraftSaveResult,
+	SetupLanguages,
 	SetupLaunchResult,
 	SetupLaunchState,
 	SetupState
@@ -379,6 +380,14 @@ async function installRealmExtensions(codex: { package: string; version: string 
 	return null;
 }
 
+/** The founder's languages as the realm takes them (BCP 47 tags, the first its default), or none if they chose none. */
+export function launchLanguages(chosen: SetupLanguages | null | undefined): string[] | undefined {
+	const list = (chosen?.languages ?? []).filter((id) => typeof id === 'string' && id.length > 0);
+	if (list.length === 0) return undefined;
+	const primary = chosen?.primary_language;
+	return primary && list.includes(primary) ? [primary, ...list.filter((id) => id !== primary)] : list;
+}
+
 async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 	const codex = draft.codex!;
 	const phases: Record<string, () => Promise<Reply | null>> = {
@@ -403,7 +412,8 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 			setupRun('setup_step', {
 				step: 'realm',
 				manifesto: draft.identity?.manifesto,
-				welcome_message: draft.identity?.welcome_message
+				welcome_message: draft.identity?.welcome_message,
+				languages: launchLanguages(draft.languages)
 			}),
 		// The voting window new proposals get (seconds; 0: open until the outcome is certain).
 		configure_governance: async () =>

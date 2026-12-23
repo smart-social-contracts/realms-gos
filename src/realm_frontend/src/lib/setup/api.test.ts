@@ -351,6 +351,38 @@ describe('setup draft and launch', () => {
 		]);
 	});
 
+	it('gives the realm the languages the founder chose, the primary one first', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'syntropia', version: '1.0.0' },
+			token: 'AAA',
+			identity: { manifesto: 'We share' },
+			languages: { languages: ['en', 'ca', 'es'], primary_language: 'ca' }
+		});
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		const realmStep = run.mock.calls.find(([name, args]) => name === 'setup_step' && args?.step === 'realm');
+		expect(realmStep?.[1]).toEqual(
+			expect.objectContaining({ step: 'realm', manifesto: 'We share', languages: ['ca', 'en', 'es'] })
+		);
+	});
+
+	it('leaves the realm its languages when the founder chose none', async () => {
+		const { launchLanguages } = await import('./api');
+		expect(launchLanguages(undefined)).toBeUndefined();
+		expect(launchLanguages({ languages: [], primary_language: 'en' })).toBeUndefined();
+		expect(launchLanguages({ languages: ['es', 'en'] })).toEqual(['es', 'en']);
+		expect(launchLanguages({ languages: ['es', 'en'], primary_language: 'fr' })).toEqual(['es', 'en']);
+	});
+
 	it('sets the voting window the founder chose before opening the realm', async () => {
 		useOps({
 			...extensionsMissing([]),
