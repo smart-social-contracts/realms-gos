@@ -51,6 +51,10 @@ function actionResult(reply: Reply, extra: Partial<SetupActionResult> = {}): Set
 }
 
 // ── The wizard draft: kept in this browser, applied to the realm at launch ──
+//
+// The branding images are the exception: the realm takes them when the founder saves them, and this browser keeps them
+// only as a cache. Its storage is per origin (the realm's own, or the portal's frame, which Chrome partitions) and holds
+// about 5 MB, so the launch may run where it has none: the realm still has them.
 
 type StoredDraft = { draft: SetupDraft; assets: { logo?: string; background?: string } };
 
@@ -67,27 +71,52 @@ function loadDraft(): StoredDraft {
 	}
 }
 
+/** Give the realm the images this browser does not know it has yet; a refusal (setup.IMAGE_MAX) comes back as is. */
+async function sendBrandingImages(
+	images: { logo?: string; background?: string },
+	cached: StoredDraft['assets']
+): Promise<Reply | null> {
+	const values = {
+		logo_url: images.logo !== cached.logo ? images.logo : undefined,
+		background_image_url: images.background !== cached.background ? images.background : undefined
+	};
+	if (values.logo_url === undefined && values.background_image_url === undefined) return null;
+	return setupRun('setup_step', { step: 'branding', ...values });
+}
+
+/** Keep the draft in this browser, with the images if they fit (the realm has them either way). Throws when even the
+ * draft alone does not fit. */
+function storeDraft({ draft, assets }: StoredDraft): void {
+	try {
+		localStorage.setItem(draftKey(), JSON.stringify({ draft, assets }));
+	} catch {
+		localStorage.setItem(draftKey(), JSON.stringify({ draft, assets: {} }));
+	}
+}
+
 export async function saveSetupDraft(partial: SetupDraftPartial): Promise<SetupDraftSaveResult> {
 	const { draft, assets } = loadDraft();
 	const { branding, ...rest } = partial;
 	const next: SetupDraft = { ...draft, ...(rest as SetupDraft) };
+	const images = { logo: branding?.logo_data_url, background: branding?.background_data_url };
 	if (branding) {
 		const markers = { ...(draft.branding ?? {}) };
-		if (branding.logo_data_url !== undefined) {
-			assets.logo = branding.logo_data_url;
-			Object.assign(markers, { logo: true, logo_size: branding.logo_data_url.length });
-		}
-		if (branding.background_data_url !== undefined) {
-			assets.background = branding.background_data_url;
-			Object.assign(markers, { background: true, background_size: branding.background_data_url.length });
+		if (images.logo !== undefined) Object.assign(markers, { logo: true, logo_size: images.logo.length });
+		if (images.background !== undefined) {
+			Object.assign(markers, { background: true, background_size: images.background.length });
 		}
 		if (branding.colors) markers.colors = branding.colors;
 		next.branding = markers;
 	}
+	const sent = await sendBrandingImages(images, assets);
+	if (sent && !sent.ok) return { success: false, error: sent.error };
+	if (images.logo !== undefined) assets.logo = images.logo;
+	if (images.background !== undefined) assets.background = images.background;
 	try {
-		localStorage.setItem(draftKey(), JSON.stringify({ draft: next, assets }));
+		storeDraft({ draft: next, assets });
 	} catch (err) {
-		return { success: false, error: err instanceof Error ? err.message : 'Could not save the draft' };
+		const reason = err instanceof Error ? err.message : String(err);
+		return { success: false, error: `This browser could not keep the setup draft: ${reason}` };
 	}
 	return { success: true, draft: next };
 }
@@ -401,6 +430,8 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 			const payload = configureTokenPayload(draft.token, await fetchTokenCatalog());
 			return payload ? setupRun('setup_step', await tokenStep(payload)) : null;
 		},
+		// The images this browser has; an image it lacks is left out of the call (JSON drops it), so the realm keeps
+		// the one it took when the founder saved it.
 		upload_branding: () =>
 			setupRun('setup_step', {
 				step: 'branding',

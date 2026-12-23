@@ -326,21 +326,22 @@
 		}
 
 		const branding = state.draft?.branding ?? state.branding;
-		if (branding) {
-			const colors = branding.colors as { primary?: string } | undefined;
-			if (colors?.primary) primaryColor = colors.primary;
-			if (typeof branding.logo_data_url === 'string') {
-				logoPreview = branding.logo_data_url;
-				logoDataUrl = branding.logo_data_url;
-			}
-			if (typeof branding.background_data_url === 'string') {
-				backgroundPreview = branding.background_data_url;
-				backgroundDataUrl = branding.background_data_url;
-			}
-			if (logoDataUrl || backgroundDataUrl) {
-				brandingBoundCodexId = state.draft?.codex?.package || selectedCodexId;
-				brandingCustomized = true;
-			}
+		const colors = branding?.colors as { primary?: string } | undefined;
+		if (colors?.primary) primaryColor = colors.primary;
+		// The realm holds the images from the moment the founder saved them; this browser may have none of them
+		// (another origin, or the portal's frame). An image picked here and not saved yet stays.
+		const realmBranding = state.branding;
+		if (!logoDataUrl && typeof realmBranding?.logo_data_url === 'string') {
+			logoPreview = realmBranding.logo_data_url;
+			logoDataUrl = realmBranding.logo_data_url;
+		}
+		if (!backgroundDataUrl && typeof realmBranding?.background_data_url === 'string') {
+			backgroundPreview = realmBranding.background_data_url;
+			backgroundDataUrl = realmBranding.background_data_url;
+		}
+		if (branding && (logoDataUrl || backgroundDataUrl)) {
+			brandingBoundCodexId = state.draft?.codex?.package || selectedCodexId;
+			brandingCustomized = true;
 		}
 
 		if (!welcomeMessageTouched) {

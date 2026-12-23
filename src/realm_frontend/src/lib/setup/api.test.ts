@@ -285,13 +285,45 @@ describe('pollUntilCodexInstalled', () => {
 	});
 });
 
+/** A fresh browser's storage: another origin, or the portal's frame, starts with one. ``quota``: the most it keeps. */
+function useStorage(quota = Infinity) {
+	const store = new Map<string, string>();
+	vi.stubGlobal('localStorage', {
+		getItem: (key: string) => store.get(key) ?? null,
+		setItem: (key: string, value: string) => {
+			if (value.length > quota) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+			store.set(key, value);
+		}
+	});
+}
+
+/**
+ * A realm in setup that keeps the branding setup_step gives it, as the backend does: only the fields sent (the call
+ * goes as JSON, which drops an undefined one) are set, and setup_state shows them.
+ */
+function brandingRealm(overrides: Record<string, Op> = {}) {
+	const realm: Record<string, unknown> = { logo_url: '', background_image_url: '', primary_color: '' };
+	useOps({
+		...extensionsMissing([]),
+		codex_install: () => ({ ok: true }),
+		setup_step: ({ step, ...values }) => {
+			if (step === 'branding') Object.assign(realm, JSON.parse(JSON.stringify(values)));
+			return { ok: true };
+		},
+		setup_state: () => setupState(realm),
+		setup_launch: () => ({ ok: true, status: 'alpha' }),
+		...overrides
+	});
+	return realm;
+}
+
+const LOGO = `data:image/png;base64,${'L'.repeat(400)}`;
+const BACKGROUND = `data:image/jpeg;base64,${'B'.repeat(400)}`;
+const CODEX = { package: 'syntropia', version: '1.0.0' };
+
 describe('setup draft and launch', () => {
 	beforeEach(() => {
-		const store = new Map<string, string>();
-		vi.stubGlobal('localStorage', {
-			getItem: (key: string) => store.get(key) ?? null,
-			setItem: (key: string, value: string) => store.set(key, value)
-		});
+		useStorage();
 	});
 
 	afterEach(() => {
@@ -299,6 +331,7 @@ describe('setup draft and launch', () => {
 	});
 
 	it('keeps the draft and its images in this browser', async () => {
+		brandingRealm();
 		const { saveSetupDraft, fetchSetupDraftAsset } = await import('./api');
 		const saved = await saveSetupDraft({
 			codex: { package: 'syntropia', version: '1.0.0' },
@@ -311,6 +344,82 @@ describe('setup draft and launch', () => {
 		});
 		expect(await fetchSetupDraftAsset('logo')).toBe('data:image/png;base64,AA');
 		expect(await fetchSetupDraftAsset('background')).toBeNull();
+	});
+
+	it('gives the realm the images when the founder saves them, so a launch from a fresh browser keeps them', async () => {
+		const realm = brandingRealm();
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus, fetchSetupState } = await import('./api');
+		await saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO, background_data_url: BACKGROUND } });
+		expect(realm).toMatchObject({ logo_url: LOGO, background_image_url: BACKGROUND });
+
+		// The founder goes on in another browser, or inside the portal's frame: this storage holds no image.
+		useStorage();
+		await saveSetupDraft({ codex: CODEX, token: 'AAA', branding: { colors: { primary: '#1E6B52' } } });
+		// The wizard shows the images the realm holds.
+		expect((await fetchSetupState()).branding).toMatchObject({
+			logo_data_url: LOGO,
+			background_data_url: BACKGROUND
+		});
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(realm).toEqual({ logo_url: LOGO, background_image_url: BACKGROUND, primary_color: '#1E6B52' });
+		const launchBranding = run.mock.calls.filter(([name, args]) => name === 'setup_step' && args?.step === 'branding');
+		expect(launchBranding.at(-1)?.[1]).toEqual({ step: 'branding', primary_color: '#1E6B52' });
+	});
+
+	it('gives the realm the images when this browser has no room to keep them', async () => {
+		useStorage(LOGO.length);
+		const realm = brandingRealm();
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+
+		const saved = await saveSetupDraft({
+			codex: CODEX,
+			branding: { logo_data_url: LOGO, background_data_url: BACKGROUND }
+		});
+		expect(saved).toMatchObject({ success: true, draft: { branding: { logo: true, background: true } } });
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(realm).toMatchObject({ logo_url: LOGO, background_image_url: BACKGROUND });
+	});
+
+	it('tells the founder when this browser cannot keep the draft at all', async () => {
+		useStorage(0);
+		brandingRealm();
+		const { saveSetupDraft } = await import('./api');
+
+		const saved = await saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO } });
+		expect(saved.success).toBe(false);
+		expect(saved.error).toMatch(/could not keep the setup draft.*quota has been exceeded/i);
+	});
+
+	it("shows the realm's refusal of an image and keeps nothing of it", async () => {
+		const realm = brandingRealm({
+			setup_step: () => ({ ok: false, error: 'logo_url is above 960,000 characters (an image of about 700 KiB)' })
+		});
+		const { saveSetupDraft, fetchSetupDraftAsset } = await import('./api');
+
+		expect(await saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO } })).toEqual({
+			success: false,
+			error: 'logo_url is above 960,000 characters (an image of about 700 KiB)'
+		});
+		expect(realm.logo_url).toBe('');
+		expect(await fetchSetupDraftAsset('logo')).toBeNull();
+	});
+
+	it('sends the realm an image once, not again with every save', async () => {
+		brandingRealm();
+		const { saveSetupDraft } = await import('./api');
+		await saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO, background_data_url: BACKGROUND } });
+		await saveSetupDraft({ branding: { logo_data_url: LOGO, background_data_url: BACKGROUND } });
+		await saveSetupDraft({ branding: { logo_data_url: LOGO, background_data_url: `${BACKGROUND}A` } });
+
+		const sent = run.mock.calls.filter(([name]) => name === 'setup_step').map(([, args]) => args);
+		expect(sent).toEqual([
+			{ step: 'branding', logo_url: LOGO, background_image_url: BACKGROUND },
+			{ step: 'branding', background_image_url: `${BACKGROUND}A` }
+		]);
 	});
 
 	it('applies the draft step by step, then opens the realm', async () => {
