@@ -10,11 +10,18 @@ name: "[GaaS] Test: E2E sign-up journey, nightly"
 # Not part of ci-pr.yml: the stack (product orchestra, GaaS orchestra, a realm built
 # by Casals, a quarter built by Casals) takes about 50 minutes (the stack about 30, Playwright about 20), too long for every
 # PR. It runs nightly and on demand, with the realm backend and frontend of the
-# checked-out ref and the Casals, installer, registry and portal of main (the releases
-# the sheet of gos-as-a-service pins do not work with the slim realm). The same script
+# checked-out ref and the Casals, installer, registry and portal of the commits pinned below
+# (the releases the sheet of gos-as-a-service pins do not work with the slim realm). The same script
 # runs on a laptop: scripts/e2e_gaas.sh.
+#
+# A red run opens (or updates) one issue and a green run closes it (scripts/gaas_e2e_issue.sh): a red night nobody
+# is told about gets ignored. That step is a job of its own, so the long job's token stays read-only.
+#
+# release.yml calls it on the commit it releases, as one of the tests a final release must pass. That run leaves the
+# issue alone: its result is the release's gate's to report.
 on:
   workflow_dispatch:
+  workflow_call:
   schedule:
     - cron: "37 2 * * *"
 
@@ -22,16 +29,25 @@ permissions:
   contents: read
 
 concurrency:
-  group: realms-gaas-e2e-${{ github.ref }}
+  # Called by release.yml, github.workflow and github.ref are the release's: the run's own id keeps a nightly run and a
+  # release's from cancelling each other.
+  group: realms-gaas-e2e-${{ github.workflow == '[GaaS] Test: E2E sign-up journey, nightly' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
   PYTHON_VERSION: "3.11"
-  NODE_VERSION: "20"
-  DFX_VERSION: "0.32.0"
-  CASALS_VERSION: "main"
-  FILE_REGISTRY_VERSION: "main"
-  GAAS_VERSION: "main"
+  NODE_VERSION: "22"
+  # What this e2e runs against, pinned, so that a change in another repository cannot turn the night red. To bump:
+  # change one pin in a PR of its own and run this workflow on its branch (workflow_dispatch).
+  # Casals and file-registry as in realms-e2e.yml, where they were green on 22 Dec 2026: Casals at the commit of
+  # tag v0.8.1-rc2 (a draft release), file-registry at release v0.1.2.
+  CASALS_VERSION: d3548d39d2090bd67e1f5aa564fbad34ea1fad39
+  FILE_REGISTRY_VERSION: v0.1.2
+  # gos-as-a-service: its main of 22 Dec 2026. The night has been red since 3 Dec with every main it ran on.
+  GAAS_VERSION: 0a41e3e7768150bff2018267d224b072f34bb22f
+  # icp-cli: an npm version (npm view @icp-sdk/icp-cli versions), the same as in realms-e2e.yml.
+  ICP_CLI_VERSION: "1.11.0"
+  IC_WASM_VERSION: "1.0.0"
   CASALS_HOME: ${{ github.workspace }}/casals-home
   # `icp network start` resolves the network launcher through
   # api.github.com/repos/dfinity/icp-cli-network-launcher/releases/latest. Unauthenticated that
@@ -75,7 +91,7 @@ jobs:
           ref: ${{ env.GAAS_VERSION }}
           path: gos-as-a-service
 
-      # The checkouts at main move: say which commits this run tested.
+      # Say which commits this run tested (a pin may be a tag).
       - name: Record the checked-out commits
         run: |
           {
@@ -93,16 +109,9 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Install dfx
-        run: |
-          curl -fsSL "https://github.com/dfinity/sdk/releases/download/${DFX_VERSION}/dfx-${DFX_VERSION}-x86_64-linux.tar.gz" -o /tmp/dfx.tar.gz
-          tar -xzf /tmp/dfx.tar.gz -C /usr/local/bin
-          rm /tmp/dfx.tar.gz
-          dfx --version
-
       - name: Install icp-cli and ic-wasm
         run: |
-          npm install -g @icp-sdk/icp-cli @icp-sdk/ic-wasm@1.0.0
+          npm install -g "@icp-sdk/icp-cli@${ICP_CLI_VERSION}" "@icp-sdk/ic-wasm@${IC_WASM_VERSION}"
           icp --version
 
       - name: Install Python toolchain (Casals CLI + Basilisk + realms)
@@ -112,14 +121,12 @@ jobs:
           python3 -m pip install -r realms/requirements.txt
           python3 -m pip install -r gos-as-a-service/requirements-dev.txt
 
-      - name: Create the local-dev identity (dfx + icp)
+      # A throwaway key for the local replica. Its seed phrase goes to a file that is deleted, not into this public log.
+      - name: Create the local-dev identity
         run: |
-          export TERM=xterm
-          export DFX_WARNING=-mainnet_plaintext_identity
-          dfx identity new local-dev --storage-mode plaintext
-          dfx identity export local-dev > /tmp/local-dev.pem
-          icp identity import local-dev --from-pem /tmp/local-dev.pem --storage plaintext
-          test "$(icp identity principal --identity local-dev)" = "$(dfx identity get-principal --identity local-dev)"
+          icp identity new local-dev --storage plaintext --output-seed "$RUNNER_TEMP/local-dev.seed"
+          rm "$RUNNER_TEMP/local-dev.seed"
+          icp identity principal --identity local-dev
 
       # The browser must be the one the pinned @playwright/test wants: install the
       # workspace first, or npx fetches whatever Playwright is newest.
@@ -165,3 +172,27 @@ jobs:
         run: |
           export TERM=xterm
           icp network stop -e local || true
+
+  issue:
+    needs: realms-gaas-e2e
+    # Not after a cancelled run: a newer run of the same ref replaced it. Not when release.yml calls this workflow
+    # (github.workflow is then the caller's): release.yml's gate skips this job by name, and the nightly issue stays
+    # about the nightly runs.
+    if: always() && needs.realms-gaas-e2e.result != 'cancelled' && github.workflow == '[GaaS] Test: E2E sign-up journey, nightly'
+    runs-on: ubuntu-latest
+    # The token can write issues, so the action is pinned by commit (# the version it is), as in prod-smoke.yml.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: scripts/gaas_e2e_issue.sh
+          sparse-checkout-cone-mode: false
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          JOB_STATUS: ${{ needs.realms-gaas-e2e.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/gaas_e2e_issue.sh

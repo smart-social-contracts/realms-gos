@@ -1,11 +1,13 @@
-"""Requests to the realm: a petition, a complaint, a request for information or for one's personal data (GGG §7).
+"""Requests to the realm: a petition, a complaint, a request for information or for one's personal data (GGG Domain 6).
 
 The kinds are the realm's. Legislation sets a request's due date and says what silence means, recording it with
-``request_decide``. A ``body`` or ``reply`` that holds personal data is the id of an encrypted Document (I-PRV-1)."""
+``request_decide``. A ``body`` or ``reply`` that holds personal data is the id of an encrypted Document. A request is a
+filing: it goes to the department the filer chose or its kind's Procedure names, or waits for whoever routes filings
+(api.filings)."""
 from core import chain
 from core.db import Conflict, Fail, Forbidden, NotFound, find, next_id, page, view
 from ggg import Organization, Request
-from api.licenses import administers, principals
+from api.entitlements import administers, principals, routed_to
 from core.op import op
 
 
@@ -31,16 +33,20 @@ def valid_filing(args):
 def valid_due(args):
     for key in ("due_at", "extension_limit"):
         if args.get(key) is not None and type(args[key]) is not int:
-            raise Fail(f"{key} is a time in seconds")
+            raise Fail(f"{key} is a date, YYYY-MM-DD, or a time in seconds")
 
 
 @op("request.file", check=valid_filing, private=("body",), secret=("body",), returns="request")
 def request_file(c, args):
-    """File a request of ``kind`` (the realm's word, such as petition) with a ``body``, for you or for an
-    ``organization`` you administer. A body that holds personal data is the id of an encrypted Document, never the
-    data; the audit log keeps neither. Returns ``request``, filed."""
+    """File a request of ``kind`` (the realm's word, such as petition) about ``subject`` (in clear, with no personal
+    data: whoever routes filings reads it) with a ``body``, for you or for an ``organization`` you administer, to
+    ``department`` (default the one its kind's Procedure names; with neither it waits to be routed). A body that holds
+    personal data is the id of an encrypted Document, never the data; the audit log keeps neither. Returns ``request``,
+    filed."""
+    department = routed_to(args["kind"], args.get("department"))
     r = Request(id=next_id(Request, "REQ"), kind=args["kind"], by=filer(c.user, args.get("organization")),
-                body=args["body"], filed_at=chain.now())
+                subject=args.get("subject") or "", body=args["body"], filed_at=chain.now(),
+                department=department.id if department else "")
     return {"request": r.id}
 
 
@@ -54,12 +60,18 @@ def request_get(c, args):
     return {"request": view(r)}
 
 
+def listed(r, args):
+    if any(args.get(k) and getattr(r, k) != args[k] for k in ("kind", "status", "department", "assignee")):
+        return False
+    return args.get("routed") is None or bool(r.department) == bool(args["routed"])
+
+
 @op("request.decide", read=True, returns="requests")
 def request_list(c, args):
-    """One page of requests (``from``, ``count``), optionally only those of ``kind`` and ``status`` (filed or
-    decided); ``next`` continues it. A page can hold fewer matches than ``count``: follow ``next``."""
-    want = {k: args[k] for k in ("kind", "status") if args.get(k)}
-    rows, more = page(Request, args, lambda r: all(getattr(r, k) == v for k, v in want.items()))
+    """One page of requests (``from``, ``count``), optionally only those of ``kind``, ``status`` (filed or
+    decided), ``department`` and ``assignee``, and with ``routed`` false those waiting to be routed; ``next`` continues
+    it. A page can hold fewer matches than ``count``: follow ``next``."""
+    rows, more = page(Request, args, lambda r: listed(r, args))
     return {"requests": [view(r) for r in rows], "next": more}
 
 

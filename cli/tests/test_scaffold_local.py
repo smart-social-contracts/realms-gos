@@ -40,7 +40,10 @@ def test_new_extension_project(tmp_path):
     manifest = json.loads((dest / "manifest.json").read_text())
     assert manifest["name"] == "my_hello_world"
     assert manifest["runtime"] == "sandboxed"
-    assert manifest["entry_access"]["functions"]["greet"] == "member"
+    assert manifest["backend"] is True  # without it the 0.8 realm installs no backend/entry.py: "has no backend"
+    assert manifest["operations"] == []  # greet calls no realm operation
+    assert "call_extension" in manifest["capabilities"]  # the page's bridge lets the frontend call
+    assert manifest["entry_access"]["functions"]["greet"] == "member"  # only these functions
     root_pkg = json.loads((dest / "package.json").read_text())
     assert root_pkg["workspaces"] == ["frontend"]
     assert "build" in root_pkg["scripts"]
@@ -55,8 +58,9 @@ def test_extension_backend_says_hello_world(tmp_path):
     dest = scaffold.new_extension_command(str(tmp_path / "hello-ext"), install=False)
     namespace: dict = {}
     exec((dest / "backend" / "entry.py").read_text(), namespace)
-    assert json.loads(namespace["greet"]("{}")) == "Hello, World!"
-    assert json.loads(namespace["greet"]('{"name": "Realm"}')) == "Hello, Realm!"
+    # The realm calls a backend function with the page's arguments as keywords and returns its plain-data result.
+    assert namespace["greet"]() == "Hello, World!"
+    assert namespace["greet"](name="Realm") == "Hello, Realm!"
 
 
 def test_new_codex_project(tmp_path):
@@ -66,12 +70,16 @@ def test_new_codex_project(tmp_path):
     manifest = json.loads((dest / "manifest.json").read_text())
     assert manifest["id"] == "my_hello_codex"
     assert manifest["kind"] == "codex"
-    assert manifest["codex_api_version"] == 1
+    assert manifest["codex_api_version"] == 2  # the hook API the 0.8 realm runs; it refuses any other
     assert manifest["dependencies"] == ["my_hello_world"]
     assert manifest["onboarding"]["registration"]["open_registration"] is True
-    source = (dest / "backend" / "entry.py").read_text()
-    functions = {n.name for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef)}
-    assert {"get_config", "init"} <= functions
+    assert not (dest / "backend" / "entry.py").exists()
+    tree = ast.parse((dest / "backend" / "hooks.py").read_text())
+    hooks = {
+        n.name for n in tree.body
+        if isinstance(n, ast.FunctionDef) and any(isinstance(d, ast.Name) and d.id == "hook" for d in n.decorator_list)
+    }
+    assert hooks == set(manifest["hooks"]) == {"init", "on_user_register"}
     _no_placeholders(dest)
 
 

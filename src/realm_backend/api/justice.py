@@ -3,7 +3,7 @@ from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next
 from core.pending import money, quoted, you_sign
 from ggg import (Appeal, Case, Contract, Court, Department, Dispute, Judge, Member, Notification, Organization, Penalty,
                  User, Verdict)
-from api.licenses import active
+from api.entitlements import active
 from core.op import op
 from api.proposals import day_of, holders, realm_wide
 from api.treasury import new_invoice

@@ -109,17 +109,20 @@ describe('time formatting', () => {
 
 describe('Messages page is the member inbox', () => {
 	it('opens notices, does not claim legal standing, and does not compose', () => {
-		const page = readFileSync(
-			resolve(dirname(fileURLToPath(import.meta.url)), '../../routes/(sidebar)/messages/+page.svelte'),
-			'utf8',
-		);
-		expect(page).toContain('Notices addressed to you');
-		expect(page).not.toContain('legal standing');
+		const here = dirname(fileURLToPath(import.meta.url));
+		const page = readFileSync(resolve(here, '../../routes/(sidebar)/messages/+page.svelte'), 'utf8');
+		// The page's words are in the locale files since 4142d3ed; English is the reference.
+		const words = JSON.parse(readFileSync(resolve(here, '../i18n/locales/en.json'), 'utf8')).messages;
+		const text = page + JSON.stringify(words);
+		expect(page).toContain("$_('messages.subtitle')");
+		expect(words.subtitle).toContain('Notices addressed to you');
+		expect(text).not.toContain('legal standing');
 		expect(page).toContain('handleOpen');
-		expect(page).toContain('Mark all read');
+		expect(page).toContain("$_('messages.mark_all_read')");
+		expect(words.mark_all_read).toBe('Mark all read');
 		expect(page).toContain('formatNoticeMeta');
 		expect(page).toContain('isActionHref');
-		expect(page).not.toContain('Compose');
+		expect(text).not.toContain('Compose');
 		expect(page).not.toContain('handleMarkAsRead(message.id, !message.read)');
 	});
 });

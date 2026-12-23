@@ -7,7 +7,6 @@ import os
 import re
 import subprocess
 import sys
-import time
 import venv
 from datetime import datetime
 from pathlib import Path
@@ -553,7 +552,7 @@ def run_command(
 
 def check_dependencies() -> bool:
     """Check if required dependencies are available."""
-    required_tools = ["dfx", "npm", "python3"]
+    required_tools = ["icp", "npm", "python3"]
     missing_tools = []
 
     for tool in required_tools:
@@ -636,124 +635,6 @@ def get_current_branch() -> str:
         return result.stdout.strip() or "main"
     except Exception:
         return "main"
-
-
-def is_dfx_running(network: str = "local") -> bool:
-    """Check if dfx replica is running."""
-    try:
-        result = subprocess.run(
-            ["dfx", "ping", network],
-            capture_output=True,
-            timeout=2
-        )
-        return result.returncode == 0
-    except Exception:
-        return False
-
-
-def ensure_dfx_running(
-    log_dir: Path,
-    network: str = "local",
-    clean: bool = True,
-    port: Optional[int] = None
-) -> bool:
-    """Ensure dfx replica is running for local network.
-    
-    Args:
-        log_dir: Directory where dfx.log will be created
-        network: Network name (only 'local' triggers dfx start)
-        clean: Whether to start with --clean flag
-        port: Optional port number. If None, uses branch-based port.
-    
-    Returns:
-        True if dfx is running (either already was or just started)
-    
-    Side effects:
-        - Sets SKIP_DFX_START=true env var to prevent deploy scripts from starting dfx
-        - Creates dfx.log in log_dir
-    """
-    if network != "local":
-        return True
-    
-    # Always set this so deploy scripts don't try to start dfx
-    os.environ['SKIP_DFX_START'] = 'true'
-    
-    if is_dfx_running(network):
-        console.print("🌐 dfx already running\n")
-        return True
-    
-    console.print("🌐 Starting dfx...\n")
-    
-    # Stop any existing dfx
-    subprocess.run(["dfx", "stop"], capture_output=True)
-    
-    # Determine port
-    if port is None:
-        branch = get_current_branch()
-        port = generate_port_from_branch(branch)
-    
-    # Start dfx with logging
-    # dfx.log = dfx CLI logs (via --logfile)
-    # dfx2.log = canister/replica logs (via stderr - requires NOT using --background)
-    dfx_log_path = Path(log_dir) / "dfx.log"
-    dfx2_log_path = Path(log_dir) / "dfx2.log"
-    
-    # Run dfx WITHOUT --background to capture canister logs from stderr
-    # Redirect all file descriptors to fully detach process
-    cmd = f"dfx start {'--clean ' if clean else ''}--log file --logfile {dfx_log_path} --host 127.0.0.1:{port} </dev/null >/dev/null 2>{dfx2_log_path} &"
-    
-    subprocess.Popen(
-        cmd,
-        shell=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        cwd=log_dir,
-        start_new_session=True
-    )
-    
-    console.print(f"[dim]dfx CLI log: {dfx_log_path}[/dim]")
-    console.print(f"[dim]dfx canister log: {dfx2_log_path}[/dim]")
-    console.print(f"[dim]dfx port: {port}[/dim]\n")
-    
-    # Wait for dfx to be ready
-    time.sleep(5)
-    
-    return is_dfx_running(network)
-
-
-def wait_for_canister_ready(
-    canister_name: str, network: str = "local", timeout: int = 60
-) -> bool:
-    """Wait for a canister to be ready."""
-    start_time = time.time()
-
-    with Progress(
-        SpinnerColumn(),
-        TextColumn(f"[progress.description]Waiting for {canister_name} to be ready..."),
-        console=console,
-    ) as progress:
-        task = progress.add_task("waiting", total=None)
-
-        while time.time() - start_time < timeout:
-            try:
-                result = subprocess.run(
-                    ["dfx", "canister", "status", canister_name, "--network", network],
-                    capture_output=True,
-                    check=True,
-                )
-                if "Status: Running" in result.stdout:
-                    progress.update(
-                        task, description=f"[green]{canister_name} is ready![/green]"
-                    )
-                    return True
-            except subprocess.CalledProcessError:
-                pass
-
-            time.sleep(2)
-
-    console.print(f"[red]Timeout waiting for {canister_name} to be ready[/red]")
-    return False
 
 
 def create_directory_structure(base_path: Path, structure: Dict[str, Any]) -> None:
@@ -931,7 +812,7 @@ def unset_current_realm_folder() -> None:
 
 
 def get_effective_cwd(folder: Optional[str] = None) -> Optional[str]:
-    """Get the effective working directory for dfx commands.
+    """Get the effective working directory for CLI calls on a realm folder.
     
     Priority:
     1. Explicit folder parameter
@@ -1060,16 +941,10 @@ def resolve_realm_details(
 
     try:
         # Call registry to get realm details
-        cmd = [
-            "dfx",
-            "canister",
-            "call",
-            "--network",
-            effective_registry_network,
-            registry_canister,
-            "get_realm",
-            f'("{realm_name}")',
-        ]
+        from .commands.extension import _icp_call_cmd
+
+        cmd = _icp_call_cmd(registry_canister, "get_realm", effective_registry_network, None)
+        cmd.append(f'("{realm_name}")')
 
         result = subprocess.run(
             cmd, capture_output=True, text=True, check=True, timeout=30
@@ -1157,7 +1032,7 @@ def get_effective_network_and_canister(
 def get_registry_canister_id(network: str = "local") -> str:
     """The registry to call when no canister id was given: the canister name ``realm_registry_backend``.
 
-    dfx resolves that name only where a project declares and deployed it; on a live network, pass the
+    icp resolves that name only in a project that declares and deployed it; on a live network, pass the
     registry's canister id instead.
     """
     return "realm_registry_backend"
@@ -1215,12 +1090,9 @@ def resolve_realm_ref_to_canister_id(
     
     try:
         # Get all realms from registry
-        cmd = [
-            "dfx", "canister", "call",
-            "--network", network,
-            effective_registry,
-            "list_realms"
-        ]
+        from .commands.extension import _icp_call_cmd
+
+        cmd = _icp_call_cmd(effective_registry, "list_realms", network, None) + ["()"]
         
         result = subprocess.run(
             cmd, capture_output=True, text=True, check=True, timeout=30

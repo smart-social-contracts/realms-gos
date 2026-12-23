@@ -13,6 +13,7 @@
 		fetchSetupDraftAsset,
 		fetchSetupLaunchStatus,
 		fetchSetupState,
+		pollSetupStatus,
 		listAvailableCodices,
 		saveSetupDraft,
 		startSetupLaunch
@@ -23,6 +24,8 @@
 		LAUNCH_PHASES,
 		canAdvanceFromCodexStep,
 		canNavigateToWizardStep,
+		codexDefaultsApply,
+		holdsOwnImages,
 		getCodexStepPrimaryLabel,
 		getPreviousWizardStep,
 		getWelcomeAdvanceStep,
@@ -126,6 +129,11 @@
 	let brandingSource = $state<'generate' | 'upload'>('upload');
 	let brandingBoundCodexId = $state('');
 	let brandingCustomized = $state(false);
+	/** The realm holds a logo or background this page did not take from a codex's defaults (the founder chose it,
+	 * maybe in another browser): another codex's defaults never replace it. */
+	let realmHoldsImages = $state(false);
+	/** The codex default images this page applied, which a codex picked later may replace. */
+	const appliedCodexDefaults = new Set<string>();
 	let brandingApplyToken = 0;
 	let brandingApplyInFlight: Promise<void> | null = null;
 	let selectedLanguages = $state<string[]>(['en']);
@@ -326,21 +334,26 @@
 		}
 
 		const branding = state.draft?.branding ?? state.branding;
-		if (branding) {
-			const colors = branding.colors as { primary?: string } | undefined;
-			if (colors?.primary) primaryColor = colors.primary;
-			if (typeof branding.logo_data_url === 'string') {
-				logoPreview = branding.logo_data_url;
-				logoDataUrl = branding.logo_data_url;
-			}
-			if (typeof branding.background_data_url === 'string') {
-				backgroundPreview = branding.background_data_url;
-				backgroundDataUrl = branding.background_data_url;
-			}
-			if (logoDataUrl || backgroundDataUrl) {
-				brandingBoundCodexId = state.draft?.codex?.package || selectedCodexId;
-				brandingCustomized = true;
-			}
+		const colors = branding?.colors as { primary?: string } | undefined;
+		if (colors?.primary) primaryColor = colors.primary;
+		// The realm holds the images from the moment the founder saved them; this browser may have none of them
+		// (another origin, or the portal's frame). An image picked here and not saved yet stays.
+		const realmBranding = state.branding;
+		realmHoldsImages = holdsOwnImages(
+			[realmBranding?.logo_data_url, realmBranding?.background_data_url],
+			appliedCodexDefaults
+		);
+		if (!logoDataUrl && typeof realmBranding?.logo_data_url === 'string') {
+			logoPreview = realmBranding.logo_data_url;
+			logoDataUrl = realmBranding.logo_data_url;
+		}
+		if (!backgroundDataUrl && typeof realmBranding?.background_data_url === 'string') {
+			backgroundPreview = realmBranding.background_data_url;
+			backgroundDataUrl = realmBranding.background_data_url;
+		}
+		if (branding && (logoDataUrl || backgroundDataUrl)) {
+			brandingBoundCodexId = state.draft?.codex?.package || selectedCodexId;
+			brandingCustomized = true;
 		}
 
 		if (!welcomeMessageTouched) {
@@ -551,9 +564,17 @@
 	}
 
 	async function applyCodexDefaultBranding(codexId: string) {
-		if (!codexId) return;
-		if (brandingCustomized && brandingBoundCodexId === codexId) return;
-		if (logoDataUrl && backgroundDataUrl && brandingBoundCodexId === codexId) return;
+		if (
+			!codexDefaultsApply({
+				codexId,
+				boundCodexId: brandingBoundCodexId,
+				customized: brandingCustomized,
+				hasLogo: Boolean(logoDataUrl),
+				hasBackground: Boolean(backgroundDataUrl),
+				realmHoldsImages
+			})
+		)
+			return;
 
 		const urls = defaultCodexBranding(codexId);
 		if (!urls) return;
@@ -569,6 +590,8 @@
 					urlToCompressedDataUrl(urls.background)
 				]);
 				if (token !== brandingApplyToken || selectedCodexId !== codexId) return;
+				appliedCodexDefaults.add(logo);
+				appliedCodexDefaults.add(background);
 				logoDataUrl = logo;
 				logoPreview = logo;
 				backgroundDataUrl = background;
@@ -1009,7 +1032,7 @@
 		const timer = setInterval(async () => {
 			if (leftSetup) return;
 			try {
-				const state = await fetchSetupState();
+				const state = await pollSetupStatus();
 				if (state.status !== 'setup') {
 					leftSetup = true;
 					await setupStateStore.refresh();

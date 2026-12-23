@@ -729,14 +729,14 @@ def validate_ic_principal(principal: str, label: str = "principal") -> None:
 
 
 def pem_deploy_requires_co_admin(identity: str, co_admin: str) -> Optional[str]:
-    """Error if a known dfx deploy key is used without --co-admin."""
+    """Error if a known plain deploy key is used without --co-admin."""
     if classify_identity(identity) != "pem_deploy":
         return None
     if (co_admin or "").strip():
         return None
     origin = "https://demo.gos.earth"
     return (
-        f"--identity '{identity}' is a dfx deploy key. Browser Internet Identity "
+        f"--identity '{identity}' is a plain deploy key. Browser Internet Identity "
         f"login would be a different user.\n"
         f"Pass --co-admin <your-II-principal> (copy it from the browser console "
         f"after logging into {origin} / the realm portal).\n"
@@ -784,7 +784,6 @@ def classify_identity(
     name: str,
     *,
     web_linked: Optional[bool] = None,
-    pem_file_exists: bool = False,
 ) -> str:
     """Classify ``--identity`` as ``web``, ``pem_deploy``, or ``unknown``.
 
@@ -792,7 +791,6 @@ def classify_identity(
     session as a plaintext PEM plus delegation JSON; that still looks like a
     PEM on disk and must be allowed (e.g. ``demo_identity1``).
     """
-    del pem_file_exists  # kept for call-site compat; not a refuse signal
     if (name or "").strip() in PEM_DEPLOY_IDENTITY_NAMES:
         return "pem_deploy"
     if web_linked is True:
@@ -803,7 +801,7 @@ def classify_identity(
 def identity_refuse_message(name: str, network: str) -> str:
     origin = derivation_origin_for_network(network)
     return (
-        f"--identity '{name}' looks like an unlinked dfx/PEM deploy key, not an "
+        f"--identity '{name}' looks like an unlinked PEM deploy key, not an "
         f"Internet Identity. The installer would record that principal as founder, "
         f"and browser II login would be a different user.\n"
         f"Either pass --co-admin <your-II-principal> so that principal is "
@@ -823,22 +821,6 @@ def geister_agent_name(index: int) -> str:
 
 def _icp_available() -> bool:
     return shutil.which("icp") is not None
-
-
-def _dfx_env() -> Dict[str, str]:
-    env = os.environ.copy()
-    env.pop("NO_COLOR", None)
-    env.pop("FORCE_COLOR", None)
-    env["TERM"] = env.get("TERM") if env.get("TERM") not in (None, "", "dumb") else "xterm"
-    env["DFX_WARNING"] = "-mainnet_plaintext_identity"
-    return env
-
-
-def _icp_replica_args() -> List[str]:
-    """Cloud/operator hosts have no project icp.yaml — pin the mainnet replica."""
-    if Path("icp.yaml").is_file() or Path("/workspace/icp.yaml").is_file():
-        return ["--network", "ic"]
-    return ["-n", "https://icp0.io", "--root-key", "mainnet"]
 
 
 def _run(cmd: List[str], *, timeout: int = 120, env: Optional[Dict[str, str]] = None) -> subprocess.CompletedProcess:
@@ -863,17 +845,10 @@ def _run(cmd: List[str], *, timeout: int = 120, env: Optional[Dict[str, str]] = 
 
 
 def resolve_identity_principal(identity: str) -> str:
-    """``icp identity principal --identity NAME`` (dfx fallback)."""
-    if _icp_available():
-        proc = _run(["icp", "identity", "principal", "--identity", identity], timeout=30)
-        if proc.returncode == 0 and proc.stdout.strip():
-            return proc.stdout.strip().splitlines()[-1].strip()
-    env = _dfx_env()
-    proc = _run(
-        ["dfx", "identity", "get-principal", "--identity", identity],
-        timeout=30,
-        env=env,
-    )
+    """``icp identity principal --identity NAME``."""
+    if not _icp_available():
+        raise StageError("validate", "icp not found. Install icp-cli: npm install -g @icp-sdk/icp-cli")
+    proc = _run(["icp", "identity", "principal", "--identity", identity], timeout=30)
     if proc.returncode == 0 and proc.stdout.strip():
         return proc.stdout.strip().splitlines()[-1].strip()
     err = (proc.stderr or proc.stdout or "identity not found").strip()
@@ -947,16 +922,11 @@ def assert_identity_is_ii_linked(
 ) -> str:
     """Refuse known PEM deploy keys unless --co-admin is set. Warn if unconfirmed."""
     web_linked = _icp_identity_web_linked(identity)
-    pem_path = Path.home() / ".config/dfx/identity" / identity / "identity.pem"
-    kind = classify_identity(
-        identity,
-        web_linked=web_linked,
-        pem_file_exists=pem_path.is_file() and web_linked is not True,
-    )
+    kind = classify_identity(identity, web_linked=web_linked)
     if kind == "pem_deploy":
         if (co_admin or "").strip():
             console.print(
-                f"[yellow]Warning:[/yellow] --identity '{identity}' is a dfx deploy "
+                f"[yellow]Warning:[/yellow] --identity '{identity}' is a plain deploy "
                 f"key (founder on-chain). Browser II login will use --co-admin "
                 f"{co_admin.strip()} as a second admin, not as the founder User."
             )
@@ -966,7 +936,7 @@ def assert_identity_is_ii_linked(
         origin = derivation_origin_for_network(network)
         console.print(
             f"[yellow]Warning:[/yellow] could not confirm --identity '{identity}' is "
-            f"II-linked. If this is a dfx PEM key, abort and pass --co-admin "
+            f"II-linked. If this is a plain PEM key, abort and pass --co-admin "
             f"<II-principal>, or run:\n"
             f"  icp identity link web {identity} --app {origin}"
         )
@@ -979,28 +949,10 @@ def _candid_text_arg(payload: str) -> str:
 
 
 def _parse_jsonish(stdout: str) -> Any:
+    """The JSON a one-text reply holds, as icp prints it (or the reply's text when it is not JSON)."""
     raw = (stdout or "").strip()
     if not raw:
         raise ValueError("empty canister response")
-    # icp --json wraps the candid text in a JSON envelope
-    try:
-        envelope = json.loads(raw)
-        if isinstance(envelope, dict) and "response_candid" in envelope:
-            candid = envelope["response_candid"]
-            if candid is not None:
-                return _parse_candid_text(candid)
-            # Fall back to response_bytes hex decode if needed
-            if "response_bytes" in envelope:
-                return envelope
-        # dfx --output json for a Candid ``text`` is a JSON string of JSON.
-        if isinstance(envelope, str):
-            try:
-                return json.loads(envelope)
-            except json.JSONDecodeError:
-                return envelope
-        return envelope
-    except json.JSONDecodeError:
-        pass
     return _parse_candid_text(raw)
 
 
@@ -1061,52 +1013,20 @@ def _canister_call(
     query: bool = False,
     timeout: int = 180,
 ) -> Any:
-    """Call a canister as ``identity``. Prefer dfx for JSON output; icp fallback."""
+    """Call a canister as ``identity`` with icp and return its reply, as JSON where it holds JSON."""
+    from .extension import _icp_call_cmd
+
     arg_file = None
     try:
-        use_file = len(arg.encode("utf-8")) >= 100 * 1024
-        # Prefer dfx for clean --output json; icp --json wraps candid in an envelope
-        if shutil.which("dfx") is not None:
-            cmd = [
-                "dfx",
-                "canister",
-                "call",
-                canister,
-                method,
-                "--network",
-                network,
-                "--identity",
-                identity,
-                "--output",
-                "json",
-            ]
-            if query:
-                cmd.append("--query")
-            if use_file:
-                fd, arg_file = tempfile.mkstemp(prefix="realms-new-", suffix=".did")
-                with os.fdopen(fd, "w") as fh:
-                    fh.write(arg)
-                cmd.extend(["--argument-file", arg_file])
-            else:
-                cmd.append(arg)
-            proc = _run(cmd, timeout=timeout, env=_dfx_env())
-        elif _icp_available():
-            cmd = ["icp", "canister", "call", canister, method]
-            cmd.extend(_icp_replica_args())
-            cmd.extend(["--identity", identity])
-            cmd.append("--json")
-            if query:
-                cmd.append("--query")
-            if use_file:
-                fd, arg_file = tempfile.mkstemp(prefix="realms-new-", suffix=".did")
-                with os.fdopen(fd, "w") as fh:
-                    fh.write(arg)
-                cmd.extend(["--args-file", arg_file])
-            else:
-                cmd.append(arg)
-            proc = _run(cmd, timeout=timeout)
+        cmd = _icp_call_cmd(canister, method, network, identity, is_query=query)
+        if len(arg.encode("utf-8")) >= 100 * 1024:
+            fd, arg_file = tempfile.mkstemp(prefix="realms-new-", suffix=".did")
+            with os.fdopen(fd, "w") as fh:
+                fh.write(arg)
+            cmd.extend(["--args-file", arg_file])
         else:
-            raise RuntimeError("Neither dfx nor icp found")
+            cmd.append(arg)
+        proc = _run(cmd, timeout=timeout)
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or "canister call failed").strip()
             raise RuntimeError(err)
@@ -1939,10 +1859,6 @@ def _existing_geister_indexes() -> List[int]:
         proc = _run(["icp", "identity", "list"], timeout=30)
         for match in re.finditer(rf"{GEISTER_AGENT_PREFIX}_(\d+)", proc.stdout or ""):
             indexes.append(int(match.group(1)))
-    env = _dfx_env()
-    proc = _run(["dfx", "identity", "list"], timeout=30, env=env)
-    for match in re.finditer(rf"{GEISTER_AGENT_PREFIX}_(\d+)", proc.stdout or ""):
-        indexes.append(int(match.group(1)))
     return indexes
 
 
@@ -2190,7 +2106,6 @@ def _run_in_dir(
         capture_output=True,
         text=True,
         timeout=timeout,
-        env=_dfx_env(),
         cwd=str(cwd),
     )
     if log is not None:
@@ -2256,7 +2171,6 @@ def deploy_standalone_realm(
     slug: str,
 ) -> Tuple[str, str]:
     """Mint realm_backend + realm_frontend from a GitHub release. Returns IDs."""
-    project_root = get_project_root()
     backend_url, frontend_url = standalone_artifact_urls(version)
     work = Path(tempfile.mkdtemp(prefix=f"realms-standalone-{slug}-"))
     console.print(f"  standalone work {work}")
@@ -2264,60 +2178,58 @@ def deploy_standalone_realm(
     archive = _download_release_file(frontend_url, work / "realm_frontend.tar.gz")
     dist = _extract_frontend_archive(archive, work / "frontend")
 
-    dfx_src = project_root / "dfx.json"
-    networks = {}
-    if dfx_src.is_file():
-        networks = json.loads(dfx_src.read_text(encoding="utf-8")).get("networks") or {}
-    candid = project_root / "src" / "realm_backend" / "realm_backend.did"
-    dfx_json = {
-        "version": 1,
-        "canisters": {
-            "realm_backend": {
-                "type": "custom",
-                "candid": str(candid) if candid.is_file() else "",
-                "wasm": str(wasm),
-                "gzip": True,
-            },
-            "realm_frontend": {
-                "type": "assets",
-                "source": [str(dist)],
-            },
-        },
-        "networks": networks,
-    }
-    (work / "dfx.json").write_text(json.dumps(dfx_json, indent=2) + "\n", encoding="utf-8")
+    return _install_standalone(work, wasm, dist, network=network, identity=identity)
 
+
+def _install_standalone(work: Path, wasm: Path, dist: Path, *, network: str, identity: str) -> Tuple[str, str]:
+    """Create and install realm_backend + realm_frontend with icp, from ``work``. Returns IDs."""
+    from .extension import _ICP_IDENTITY_ALIASES, _ICP_NETWORK_ALIASES, _hsm_pin_file
+
+    # The two canisters as an icp project in the work folder: the release's wasm, and the
+    # release's built site on an asset canister (paths relative to it: the asset sync
+    # refuses absolute ones). Every network but `local` is an environment.
+    environment = network or "local"
+    environments = ""
+    if environment != "local":
+        environments = (
+            f"environments:\n  - name: {environment}\n"
+            f"    network: {_ICP_NETWORK_ALIASES.get(environment, environment)}\n"
+        )
+    (work / "icp.yaml").write_text(
+        "canisters:\n"
+        "  - name: realm_backend\n"
+        "    recipe:\n"
+        '      type: "@dfinity/prebuilt@v2.0.0"\n'
+        "      configuration:\n"
+        f"        path: {json.dumps(os.path.relpath(wasm, work))}\n"
+        "  - name: realm_frontend\n"
+        "    recipe:\n"
+        '      type: "@dfinity/asset-canister@v2.2.0"\n'
+        "      configuration:\n"
+        f"        dir: {json.dumps(os.path.relpath(dist, work))}\n" + environments,
+        encoding="utf-8",
+    )
+    as_identity = ["-e", environment, "--identity", _ICP_IDENTITY_ALIASES.get(identity, identity)]
+    pin_file = _hsm_pin_file()
+    if pin_file:
+        as_identity += ["--identity-password-file", pin_file]
+
+    ids = {}
     for name in ("realm_backend", "realm_frontend"):
-        cmd = [
-            "dfx",
-            "canister",
-            "create",
-            name,
-            "--network",
-            network,
-            "--identity",
-            identity,
-            "--no-wallet",
-            "--with-cycles",
-            str(STANDALONE_CREATE_CYCLES),
-        ]
         console.print(f"  create {name}")
+        cmd = ["icp", "canister", "create", name, *as_identity, "--cycles", str(STANDALONE_CREATE_CYCLES)]
         proc = _run_in_dir(cmd, cwd=work, timeout=180)
         if proc.returncode != 0:
             raise StageError(
                 "deploy",
-                f"dfx canister create {name} failed: "
+                f"icp canister create {name} failed: "
                 f"{(proc.stderr or proc.stdout or '').strip()[:400]}",
             )
-
-    ids_path = work / "canister_ids.json"
-    if not ids_path.is_file():
-        raise StageError("deploy", f"missing {ids_path} after canister create")
-    ids = json.loads(ids_path.read_text(encoding="utf-8"))
-    backend_id = str((ids.get("realm_backend") or {}).get(network) or "").strip()
-    frontend_id = str((ids.get("realm_frontend") or {}).get(network) or "").strip()
+        proc = _run_in_dir(["icp", "canister", "status", name, "-e", environment, "--id-only"], cwd=work, timeout=60)
+        ids[name] = (proc.stdout or "").strip()
+    backend_id, frontend_id = ids["realm_backend"], ids["realm_frontend"]
     if not backend_id or not frontend_id:
-        raise StageError("deploy", f"could not read canister IDs from {ids_path}")
+        raise StageError("deploy", f"could not read the canister IDs in {work}")
 
     file_registry_id = _file_registry_id_or_empty(network)
     _write_standalone_canister_ids_js(
@@ -2328,21 +2240,8 @@ def deploy_standalone_realm(
         file_registry_id=file_registry_id,
     )
 
-    install_backend = [
-        "dfx",
-        "canister",
-        "install",
-        "realm_backend",
-        "--wasm",
-        str(wasm),
-        "--mode",
-        "install",
-        "--network",
-        network,
-        "--identity",
-        identity,
-        "--yes",
-    ]
+    install_backend = ["icp", "canister", "install", "realm_backend", "--wasm", str(wasm),
+                       "--mode", "install", *as_identity, "--yes"]
     console.print(f"  install realm_backend {backend_id}")
     proc = _run_in_dir(install_backend, cwd=work, timeout=300)
     if proc.returncode != 0:
@@ -2351,18 +2250,7 @@ def deploy_standalone_realm(
             f"backend install failed: {(proc.stderr or proc.stdout or '').strip()[:400]}",
         )
 
-    deploy_frontend = [
-        "dfx",
-        "deploy",
-        "realm_frontend",
-        "--network",
-        network,
-        "--identity",
-        identity,
-        "--yes",
-        "--mode",
-        "install",
-    ]
+    deploy_frontend = ["icp", "deploy", "realm_frontend", *as_identity, "--yes"]
     console.print(f"  deploy realm_frontend {frontend_id}")
     proc = _run_in_dir(deploy_frontend, cwd=work, timeout=600)
     if proc.returncode != 0:

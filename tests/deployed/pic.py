@@ -1,6 +1,6 @@
 """A realm canister on PocketIC, for tests that need the real wasm.
 
-The wasm is larger than one ingress message, so it is installed the way dfx does it:
+The wasm is larger than one ingress message, so it is installed the way the IC CLIs do it:
 gzipped, uploaded in chunks to a canister's chunk store, then installed from the chunks.
 Realms of one PocketIC instance (tests/deployed/network.py) upload it once and install from the same store.
 """
@@ -9,7 +9,7 @@ import base64
 import gzip
 import hashlib
 import json
-import os
+import time
 from pathlib import Path
 
 from ic.candid import Types, decode, encode
@@ -18,7 +18,7 @@ from pocket_ic import PocketIC
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-os.environ.setdefault("POCKET_IC_BIN", os.path.expanduser("~/.cache/dfinity/versions/0.31.0/pocket-ic"))
+# POCKET_IC_BIN names the PocketIC server (CI pins pocket-ic-server 13.0.0, see ci-pr.yml).
 
 CHUNK = 1_000_000
 UPGRADE_ATTEMPTS = 10
@@ -49,6 +49,12 @@ GGG_ERROR = Types.Variant({
     "Forbidden": Types.Record({"permission": Types.Opt(Types.Text), "message": Types.Text}),
     "InvalidArgument": Types.Text, "Conflict": Types.Text, "Unavailable": Types.Text,
     "GenericError": Types.Record({"error_code": Types.Nat, "message": Types.Text})})
+
+
+def day(seconds):
+    """The day ``seconds`` falls in, as ``read`` and ``run`` write a GGG ``Date``: "YYYY-MM-DD" in the realm's time
+    zone, which is UTC in these tests. A due date or an end reads as the day of its last second (``day(end - 1)``)."""
+    return time.strftime("%Y-%m-%d", time.gmtime(seconds))
 
 
 def new_pocket_ic(subnet_config=None):

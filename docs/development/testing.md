@@ -128,16 +128,17 @@ demand, and uploads both folders.
 
 [The GitHub workflows](ci.md) lists every workflow, when it runs and what to do when it is red.
 
-[`tests.yml`](../../.github/workflows/tests.yml) is the unit gate. It runs on every pull request to `main` or a
-`feat/**` branch and every push to `main` and `feat/layered-codex`, needs no secrets and no replica, and is the one place these suites run: `tests/ggg`
-(with `cedarpy`, once through each operation's `ggg_` method, with coverage floors), `tests/backend`, the layered
-codex library (`cli/tests/test_legislation*.py`, with the pinned Cedar tools), the extension sandbox ratchet and the
-generated GGG methods and zone data. `tests/backend/marketplace` runs in the realm's environment, not on the
-marketplace's own pins (`src/marketplace_backend/requirements.txt`). [`ci-pr.yml`](../../.github/workflows/ci-pr.yml) runs on every
-pull request to `main` or a `feat/**` branch (and by hand) and keeps what the full bring-up of a mundus on a local
-replica needs: lint, the packed wasms on PocketIC, e2e, the frontend tests and the CLI tests (the layered codex
-library's are in `tests.yml`). `realms-e2e.yml` can also be run by hand. `scripts/loc_budget.py` is not in CI yet. Run the unit
-gate before a pull request:
+[`ci-pr.yml`](../../.github/workflows/ci-pr.yml) runs on every pull request to `main` or a `feat/**` branch, on every
+push to `main` and by hand. Its `backend` job is the unit gate: it needs no secrets and no replica, and is the one place
+these suites run: `tests/ggg` (with `cedarpy`, once through each operation's `ggg_` method, with coverage floors),
+`tests/backend`, `tests/scripts`, the layered codex library (`cli/tests/test_legislation*.py`, with the pinned Cedar
+tools), the extension sandbox ratchet and the generated GGG methods and zone data, then a coverage floor for all of
+`src/realm_backend`. `tests/backend/marketplace` runs in the realm's environment, not on the marketplace's own pins
+(`src/marketplace_backend/requirements.txt`). Its `unit` job runs the CLI tests and every realm frontend test file, each
+with a coverage floor, and the svelte-check ratchet (`npm run check:ratchet` in `src/realm_frontend`, against
+`svelte-check-baseline.json`); `lint`, the packed wasms on PocketIC (`realm-wasm`) and e2e (`realms-e2e.yml`) complete
+it, the last two on pull requests only. `realms-e2e.yml` can also be run by hand. `scripts/loc_budget.py` is not in CI
+yet. Run the unit gate before a pull request:
 
 ```bash
 pip install -r requirements.txt -e cli/ cedarpy==4.12.2 pytest

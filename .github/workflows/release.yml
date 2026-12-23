@@ -9,49 +9,66 @@ name: "[GOS] Release: 1 build"
 # among them, onto a draft release. The draft is published once its checksum file
 # is signed (smart-social-contracts/.github scripts/sign-release.sh), and
 # release-verify.yml then uploads those signed CLI files to PyPI.
+#
+# Before anything is built, every test runs on the tagged commit: ci-pr.yml (lint, the unit suites, the realm wasms on
+# PocketIC, and realms-e2e.yml), devenv.yml (the onboarding, with the checkout's CLI), marketplace-frontend.yml,
+# realms-gaas-e2e.yml (the gos.earth journey), and whether every submodule pin is on its repository's default branch.
+# The gate job then reads how each did (scripts/release_gate.py):
+#   final (v0.8.3)          built only when every test passed. Failed, cancelled, skipped or missing: no build, no
+#                           draft. Nothing skips the gate: re-run the failed jobs, or fix and tag again.
+#   candidate (v0.8.3-rc1)  built whatever the tests say, with a table of how each did in the draft's text.
+# Out of the gate on purpose: the live-site smoke test (prod-smoke.yml) and how far the pins are behind (pin-lag.yml).
 
 on:
   push:
     tags:
       - 'v*'
   # The release of a tag already pushed, with an option a tag push cannot carry: to
-  # release over a stale tz database, or to the file_registry too.
+  # release over a stale tz database.
   workflow_dispatch:
     inputs:
       tag:
         description: 'The tag to release, already pushed and on main (e.g. v0.8.2)'
         required: true
         type: string
-      publish_to_registry:
-        description: 'Also publish the realm artifacts to the production file_registry (canister_ids.json; the CI key must be a registry publisher)'
-        required: false
-        type: boolean
-        default: false
       allow_stale_tzdata:
         description: 'Release although IANA has published a newer tz database than the realm bundles (zonedata): its rules are then out of date'
         required: false
         type: boolean
         default: false
+      # The gate tried out on a branch: the tests and the build of the commit this runs on, and nothing more. No tag
+      # check (the commit needs neither a tag nor to be on main, but its version files must say the tag for the CLI
+      # build), no check for an existing release, no draft, no upload: nothing leaves the run but its logs.
+      dry_run:
+        description: 'Dry run: test and build the commit this runs on (any branch) as the tag would be, then stop. No tag check, no draft, nothing uploaded'
+        required: false
+        type: boolean
+        default: false
+
+run-name: ${{ inputs.dry_run && format('Dry run of {0} on {1}', inputs.tag, github.ref_name) || format('Release {0}', inputs.tag || github.ref_name) }}
 
 env:
   # The tag pushed, or the one named on a run by hand.
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
   # The two ledgers are not built here. These releases of ic-python-token and ic-tokens are attached, under their
-  # own versions: token-backend-v0.6.0.wasm.gz.
-  TOKEN_RELEASE: v0.6.0
+  # own versions: token-backend-v0.7.0-rc1.wasm.gz.
+  TOKEN_RELEASE: v0.7.0-rc1
   NFT_RELEASE: v0.1.0
 
 # One run per tag at a time: a run by hand during the tag's own run waits, then finds
-# its draft, rather than making a second one.
+# its draft, rather than making a second one. A dry run makes no draft and has a group of its own.
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: ${{ inputs.dry_run && format('release-dry-run-{0}', github.run_id) || format('release-{0}', inputs.tag || github.ref_name) }}
 
-# Only the release job writes.
+# Only the release job writes. Every action is pinned by commit (# the version it is), as in every job here that
+# writes or holds a secret: a moved tag cannot change what runs with that token. To bump: the commit of the new
+# version's tag, and its version in the comment.
 permissions:
   contents: read
 
 jobs:
-  # First, before anything is built: the tag must be the version on main.
+  # First, before anything is tested or built: the tag must be the version on main, and the commit this run tests
+  # (the one it runs on) the tagged one.
   tag:
     name: The tag is the version on main
     runs-on: ubuntu-latest
@@ -59,19 +76,149 @@ jobs:
       # The commit checked here. The later jobs build it, not whatever the tag names
       # by then: a tag can be moved.
       sha: ${{ steps.commit.outputs.sha }}
+      # true for a final release, false for a release candidate (-rcN).
+      final: ${{ steps.kind.outputs.final }}
     steps:
+      # Only a tag ending in -rc<N> is a release candidate. Anything else is judged as a final release.
+      - name: Final release or release candidate
+        id: kind
+        run: |
+          if [[ "$RELEASE_TAG" =~ -rc[0-9]+$ ]]; then
+            echo "final=false" >> "$GITHUB_OUTPUT"
+            echo "$RELEASE_TAG is a release candidate: it is built whatever the tests say"
+          else
+            echo "final=true" >> "$GITHUB_OUTPUT"
+            echo "$RELEASE_TAG is a final release: it is built only when every test passed"
+          fi
+
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ inputs.dry_run && github.sha || format('refs/tags/{0}', env.RELEASE_TAG) }}
           fetch-depth: 0
 
       - name: Every version file says the tag, at a commit on main
+        if: ${{ !inputs.dry_run }}
         run: python3 scripts/check_release_tag.py "$RELEASE_TAG"
+
+      # The tests are called workflows, and a called workflow checks out the commit the run is on. A tag push runs on
+      # the tagged commit; a run by hand must be started on the tag too:
+      #   gh workflow run release.yml --ref v0.8.3 -f tag=v0.8.3
+      - name: This run is on the tagged commit, the one its tests test
+        if: ${{ !inputs.dry_run }}
+        run: |
+          tagged=$(git rev-parse HEAD)
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::This run is on $GITHUB_REF ($GITHUB_SHA), so its tests would test that commit and not $RELEASE_TAG ($tagged). Start it on the tag: gh workflow run release.yml --ref $RELEASE_TAG -f tag=$RELEASE_TAG"
+            exit 1
+          fi
+          echo "✅ This run is on $RELEASE_TAG, $tagged"
+
+      - name: Dry run
+        if: ${{ inputs.dry_run }}
+        run: echo "Dry run of $RELEASE_TAG on $GITHUB_REF ($GITHUB_SHA). No tag check, no draft, nothing uploaded."
 
       - name: The commit checked
         id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+
+  # The tests, on the commit this run is on (the tagged one: see the tag job). Each is the workflow pull requests run,
+  # called here. A job's name is the name its jobs carry in this run ("CI (PR) / lint"): the gate's TESTS lists them.
+  ci:
+    name: CI (PR)
+    needs: tag
+    uses: ./.github/workflows/ci-pr.yml
+
+  devenv:
+    name: devenv
+    needs: tag
+    uses: ./.github/workflows/devenv.yml
+    with:
+      cli_source: checkout
+
+  marketplace:
+    name: Marketplace frontend
+    needs: tag
+    uses: ./.github/workflows/marketplace-frontend.yml
+
+  gaas:
+    name: Realms GaaS E2E
+    needs: tag
+    # Its issue job, which does not run here, asks for issues: write, and a called workflow is refused (the whole run
+    # fails to start) when one of its jobs asks for more than its caller gives. The long job keeps contents: read.
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/realms-gaas-e2e.yml
+
+  # Every submodule pin a commit on its repository's default branch, however far behind (that is pin-lag.yml's).
+  submodules:
+    name: Submodule pins
+    needs: tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
+
+      - name: Every submodule pin is on its repository's default branch
+        run: |
+          set -o pipefail
+          python3 scripts/check_submodule_pins.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Runs whatever the tests did, unless the run was cancelled: then it is skipped, and so is the release job, which
+  # needs it to have succeeded. A final: exits 1 unless every test, and every job inside one, succeeded. A candidate: passes,
+  # and hands on the table for the draft's text.
+  gate:
+    name: Every test of the commit passed
+    needs: [tag, ci, devenv, marketplace, gaas, submodules]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.gate.outputs.passed }}
+      table: ${{ steps.gate.outputs.table }}
+    steps:
+      - name: Checkout the gate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: scripts/release_gate.py
+          sparse-checkout-cone-mode: false
+
+      # The latest attempt of each job, so a re-run of the failed jobs is judged on what it re-ran. If the list
+      # cannot be read, the file is left out and the gate says so.
+      - name: This run's jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+               --jq '.jobs[] | {name, status, conclusion, html_url}' > "$RUNNER_TEMP/jobs.jsonl"; then
+            echo "::error::Could not list this run's jobs"
+            rm -f "$RUNNER_TEMP/jobs.jsonl"
+          fi
+
+      - name: Every test of the commit passed
+        id: gate
+        env:
+          FINAL: ${{ needs.tag.outputs.final }}
+          NEEDS: ${{ toJSON(needs) }}
+          SHA: ${{ needs.tag.outputs.sha }}
+          JOBS_FILE: ${{ runner.temp }}/jobs.jsonl
+          # Each test: its job id above = its name.
+          TESTS: |
+            ci=CI (PR)
+            devenv=devenv
+            marketplace=Marketplace frontend
+            gaas=Realms GaaS E2E
+            submodules=Submodule pins
+          # realms-gaas-e2e.yml's tracking issue, which only its own runs update.
+          SKIP_ALLOWED: |
+            Realms GaaS E2E / issue
+        run: python3 scripts/release_gate.py
 
   # The release job needs this one, so a stale tz database stops the workflow before
   # anything is built or a release created.
@@ -83,7 +230,7 @@ jobs:
     steps:
       - name: Checkout code
         if: ${{ inputs.allow_stale_tzdata != true }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.tag.outputs.sha }}
 
@@ -103,30 +250,51 @@ jobs:
           fi
           echo "✅ The realm bundles tz database $bundled"
 
+  # Runs only when tag, tzdata and the gate each succeeded: not when one failed, was skipped or was cancelled, and not
+  # in a cancelled run. Each by name, because the default rule (success()) also looks at the jobs before the gate:
+  # a release candidate's failed test would skip its build.
   release:
-    needs: [tag, tzdata]
+    needs: [tag, tzdata, gate]
+    if: >-
+      ${{ !cancelled()
+          && needs.tag.result == 'success'
+          && needs.tzdata.result == 'success'
+          && needs.gate.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
 
     steps:
+      # The gate's own verdict, read again: a final goes on only if the gate says every test passed, so a gate that
+      # was made to pass some other way (continue-on-error, an `if:` here) still stops it.
+      - name: A final release passed every test
+        env:
+          FINAL: ${{ needs.tag.outputs.final }}
+          PASSED: ${{ needs.gate.outputs.passed }}
+        run: |
+          if [ "$FINAL" != false ] && [ "$PASSED" != true ]; then
+            echo "::error::$RELEASE_TAG is a final release and the gate did not say every test passed"
+            exit 1
+          fi
+          echo "final=$FINAL, every test passed: $PASSED"
+
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.tag.outputs.sha }}
           fetch-depth: 0
           submodules: recursive
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.10'
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
 
       # scripts/pack_realm_backend.py --gzip embeds candid:service metadata with
@@ -136,14 +304,6 @@ jobs:
           npm install -g @icp-sdk/ic-wasm@1.0.0
           ic-wasm --version
 
-      - name: Install dfx
-        run: |
-          DFX_VERSION=0.32.0
-          curl -fsSL "https://github.com/dfinity/sdk/releases/download/${DFX_VERSION}/dfx-${DFX_VERSION}-x86_64-linux.tar.gz" -o /tmp/dfx.tar.gz
-          tar -xzf /tmp/dfx.tar.gz -C /usr/local/bin
-          rm /tmp/dfx.tar.gz
-          dfx --version
-
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -151,26 +311,8 @@ jobs:
           pip install -r requirements.txt
           pip install -e cli/
 
-      - name: Configure dfx identity (Casals CI key)
-        if: ${{ inputs.publish_to_registry == true }}
-        env:
-          CASALS_CI_PEM: ${{ secrets.CASALS_CI_PEM }}
-          IC_IDENTITY_PEM: ${{ secrets.IC_IDENTITY_PEM }}
-        run: |
-          PEM="${CASALS_CI_PEM:-$IC_IDENTITY_PEM}"
-          if [ -z "$PEM" ]; then
-            echo "::error::Neither CASALS_CI_PEM nor IC_IDENTITY_PEM is set." >&2
-            exit 1
-          fi
-          printf '%s' "$PEM" > /tmp/identity.pem
-          chmod 600 /tmp/identity.pem
-          dfx identity import ci /tmp/identity.pem --storage-mode=plaintext --force
-          dfx identity use ci
-          rm -f /tmp/identity.pem
-          echo "DFX_WARNING=-mainnet_plaintext_identity" >> "$GITHUB_ENV"
-          echo "release identity principal: $(dfx identity get-principal)"
-
       - name: Check if release already exists
+        if: ${{ !inputs.dry_run }}
         run: |
           TAG="$RELEASE_TAG"
           if gh release view "$TAG" &>/dev/null; then
@@ -218,12 +360,12 @@ jobs:
 
       - name: Build frontend
         run: |
-          # Workspace install from the repo root (same recipe as realms-e2e.yml):
-          # installing inside src/realm_frontend hoists @sveltejs/kit to the root
+          # Workspace install from the repo root, exactly as package-lock.json says (the unit job of ci-pr.yml
+          # installs the same way): installing inside src/realm_frontend hoists @sveltejs/kit to the root
           # while vite stays nested, and kit then cannot resolve vite. The
           # frontend imports @realmsgos/extension-bridge from its dist/, so build
           # that workspace package first. No REALMS_BUILD_VARIANT = production.
-          npm install --legacy-peer-deps
+          npm ci
           npm run build --workspace packages/extension-bridge
           (cd src/realm_frontend && npm run build && test -f dist/index.html)
           python3 scripts/check_frontend_variant.py src/realm_frontend/dist production
@@ -246,15 +388,17 @@ jobs:
       - name: Fetch token wasm
         run: |
           # Neither is built here, and a release asset can be replaced under its tag, so each download must have
-          # the sha256 pinned below or the release stops. The realm token is ic-python-token v0.6.0, the build of
-          # 1 Nov that main has fetched since #453 (its release is unsigned; module 4944db4e...). The NFT is still
+          # the sha256 pinned below or the release stops. The realm token is ic-python-token v0.7.0-rc1: basilisk 0.11,
+          # so an ic-tokens v0.1.0 ledger (staging 3k3jj, production cv35p) keeps its data on upgrade, and an upgrade
+          # that finds no ledger is refused (ic-python-token#5; its release is unsigned; module 70bd2798...). Never
+          # v0.6.0 over those ledgers: it starts empty. The NFT is still
           # ic-tokens v0.1.0: the bytes v0.8.0-rc3's signed checksums list as its module.
           curl -fsSL "https://github.com/smart-social-contracts/ic-python-token/releases/download/${TOKEN_RELEASE}/token_backend.wasm.gz" \
             -o token_backend.wasm.gz
           curl -fsSL "https://github.com/smart-social-contracts/ic-tokens/releases/download/${NFT_RELEASE}/nft_backend.wasm" \
             -o nft_backend.wasm
           sha256sum -c - <<'SUMS'
-          8a7723ad8a2ff61993d730a2bbd149b40725d4cf564e7e9ba142c84baca1cbc2  token_backend.wasm.gz
+          9b3563dad36deb071605ae848ce4982b6496ba181412c250c37ca9b859913378  token_backend.wasm.gz
           abea08d97de800d4e299545be786dd02c9c6a7d93aaccc3770a08c213dfa484b  nft_backend.wasm
           SUMS
           # -n: no name or time in the archive, so the same wasm always gives the same .gz
@@ -367,19 +511,32 @@ jobs:
 
       # The version PR adds the release's summary as .github/release-notes/<tag>.md.
       # Named by the tag, so an older release's notes are never taken by mistake.
+      # A release candidate's text also says how each test did (the gate's table), as its tests do not hold it back.
       - name: Find the release notes
         id: notes
+        env:
+          FINAL: ${{ needs.tag.outputs.final }}
+          TABLE: ${{ needs.gate.outputs.table }}
         run: |
           notes=".github/release-notes/${RELEASE_TAG}.md"
-          if [ -f "$notes" ]; then
-            echo "path=$notes" >> "$GITHUB_OUTPUT"
-          else
+          if [ ! -f "$notes" ]; then
             echo "No $notes: the draft has no summary"
+            notes=""
+          fi
+          if [ "$FINAL" = false ]; then
+            body="$RUNNER_TEMP/release-body.md"
+            { if [ -n "$notes" ]; then cat "$notes"; printf '\n\n'; fi; printf '%s\n' "$TABLE"; } > "$body"
+            notes="$body"
+          fi
+          if [ -n "$notes" ]; then
+            echo "path=$notes" >> "$GITHUB_OUTPUT"
+            { echo "## The draft's text"; echo; cat "$notes"; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Create GitHub Release
         id: create_release
-        uses: softprops/action-gh-release@v2
+        if: ${{ !inputs.dry_run }}
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: Release ${{ env.RELEASE_TAG }}
@@ -402,27 +559,18 @@ jobs:
             cli-dist/realms_gos-*
             checksums-${{ env.RELEASE_TAG }}.txt
 
-      # Publish the release artifacts to the production file_registry (the
-      # installer serves realms from it). The registry id is the operator
-      # inventory's (canister_ids.json, written by `casals export`).
-      - name: Publish to file_registry — production
-        if: ${{ inputs.publish_to_registry == true }}
+      - name: Dry run summary
+        if: ${{ inputs.dry_run }}
         run: |
-          python3 scripts/publish_build.py \
-            --environment production \
-            --family realm \
-            --component both \
-            --version "${RELEASE_TAG#v}" \
-            --identity ci
+          echo "Dry run of $RELEASE_TAG on $GITHUB_SHA: tested and built. No draft, nothing uploaded. Built:"
+          cat "checksums-${RELEASE_TAG}.txt"
 
       - name: Summary
+        if: ${{ !inputs.dry_run }}
         run: |
           echo "═══════════════════════════════════════════════════════"
           echo " Release $RELEASE_TAG complete"
           echo " Draft:  ${{ steps.create_release.outputs.url }}"
           echo " Sign and publish: sign-release.sh ${{ github.repository }} $RELEASE_TAG"
           echo " PyPI follows from release-verify.yml once the signature checks out."
-          if [ "${{ inputs.publish_to_registry }}" = "true" ]; then
-            echo " file_registry: published to production"
-          fi
           echo "═══════════════════════════════════════════════════════"

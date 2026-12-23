@@ -14,7 +14,7 @@ realms mundus down               # stop it and forget its realms; builds and sou
 ```
 
 It runs from a realms-gos checkout (`pip install -e cli`), and builds that checkout as it is, uncommitted changes
-included: that is the point. It needs `icp`, `dfx`, `ic-wasm`, `node`, `python3`, `make` and `git`.
+included: that is the point. It needs `icp`, `ic-wasm`, `node`, `python3`, `make` and `git`.
 
 ## What `up` does
 

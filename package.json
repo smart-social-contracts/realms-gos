@@ -1,6 +1,6 @@
 {
   "engines": {
-    "node": ">=16.0.0",
+    "node": ">=22",
     "npm": ">=7.0.0"
   },
   "name": "realms",
@@ -11,7 +11,7 @@
     "test": "npm test --workspaces --if-present",
     "build:all": "npm run build --workspaces --if-present",
     "prebuild:all": "npm run prebuild --workspaces --if-present",
-    "build": "node -e \"console.log('root build is a no-op (dfx post-build shim); use npm run build:all')\""
+    "build": "node -e \"console.log('root build is a no-op; use npm run build:all')\""
   },
   "type": "module",
   "workspaces": [

@@ -4,7 +4,7 @@ from core import chain, sync_log
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, put, view
 from ggg import Appointment, Dispute, Land, License, NFTToken, Organization, Realm, User, Verdict, Zone
 from api import codex
-from api.licenses import active, principals
+from api.entitlements import active, principals
 from core.op import op
 from core.pending import quoted, readable, you_sign
 from api.proposals import day_of, launched, realm_wide, whole
@@ -507,7 +507,7 @@ def credential_verify(c, args):
                    and used.issued_at and used.issued_at <= int(h["ggg:issued_at"]))
     checks = {"ours": h.get("ggg:quarter") == chain.self_id(), "revoked": bool(args.get("frozen")),
               # I-AST-3: once the licence is gone, the codex decides whether its credentials stand.
-              "licensed": genuine and (rule.get("after_license") == "keep" or bool(active(h["ggg:issuer"], used.kind))),
+              "entitled": genuine and (rule.get("after_license") == "keep" or bool(active(h["ggg:issuer"], used.kind))),
               "expired": bool(h.get("ggg:expires_at")) and now >= int(h["ggg:expires_at"])}
-    return {"valid": checks["ours"] and checks["licensed"] and not checks["expired"] and not checks["revoked"],
+    return {"valid": checks["ours"] and checks["entitled"] and not checks["expired"] and not checks["revoked"],
             "checks": checks}

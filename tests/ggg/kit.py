@@ -15,7 +15,7 @@ def call(name, caller="ctl", /, **args):
 
 def direct(name, caller="ctl", /, **args):
     fake_chain.state["caller"] = caller
-    return json.loads(op.run(op.dispatch(name, json.dumps(args))))
+    return json.loads(op.run(op.dispatch(name, json.dumps(args), outward=op.endpoint_reply())))
 
 
 def ok(name, caller="ctl", /, **args):

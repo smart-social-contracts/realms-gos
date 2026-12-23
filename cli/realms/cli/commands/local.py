@@ -1,4 +1,4 @@
-"""``realms local``: a realm on this machine — icp-cli + PocketIC, no Casals, no dfx.
+"""``realms local``: a realm on this machine — icp-cli + PocketIC, no Casals.
 
 ``start`` deploys the canisters of a Realms GitHub release (realm_backend,
 realm_frontend) plus a file_registry onto icp-cli's managed local network,
@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -239,13 +240,26 @@ def _github_get(url: str) -> bytes:
 
 
 def core_extension_ids(tag: str) -> List[str]:
-    """CORE_EXTENSION_IDS of the realm_backend at ``tag``."""
+    """The core extensions of the release ``tag``: its ``core-extensions.json``.
+
+    A release before 0.8.0 has no such file; its list is CORE_EXTENSION_IDS in the realm
+    backend's ``core/core_extensions.py``, which the 0.8 kernel deleted.
+    """
     import ast
 
-    url = (
-        f"https://raw.githubusercontent.com/{REALMS_REPO}/{tag}/"
-        "src/realm_backend/core/core_extensions.py"
-    )
+    raw = f"https://raw.githubusercontent.com/{REALMS_REPO}/{tag}/"
+    url = raw + "core-extensions.json"
+    try:
+        listed = json.loads(_github_get(url)).get("core_extensions")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+    else:
+        if isinstance(listed, list) and listed and all(isinstance(i, str) for i in listed):
+            return sorted(listed)
+        _fail(f"no core_extensions list in {url}")
+
+    url = raw + "src/realm_backend/core/core_extensions.py"
     source = _github_get(url).decode("utf-8")
     for node in ast.walk(ast.parse(source)):
         targets = getattr(node, "targets", None) or [getattr(node, "target", None)]

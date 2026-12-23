@@ -12,7 +12,7 @@ import os
 
 import mock_ledger
 import pytest
-from pic import Canister
+from pic import Canister, day
 
 PREVIOUS = os.environ.get("REALM_PREVIOUS_BUILD_WASM")
 
@@ -34,7 +34,7 @@ VERSION = {"TaxPolicy": 3, "Budget": 2, "Invoice": 2}
 DOCUMENT = {"symbol": "DOM"}
 ENTRIES = [
     {"code": "ibi", "kind": "tax", "subject": "Land", "rate": 1_500_000, "facts": {"unit_value": UNIT, "due_days": 60}},
-    {"code": "residence", "kind": "tax", "subject": "User", "amount": 5 * 10**6, "facts": {}},
+    {"code": "residence", "kind": "tax", "subject": "User", "amount": str(5 * 10**6), "facts": {}},  # Money: digits
     {"code": "turnover", "kind": "tax", "subject": "Declaration",
      "facts": {"brackets": [{"up_to": 1_000 * UNIT, "rate": 200 * BASIS_POINT}, {"up_to": None, "rate": 300 * BASIS_POINT}]}}]
 
@@ -187,14 +187,16 @@ def test_the_budget_lines_are_revenue_or_expense_by_what_they_were_called(realm,
     """A line called income was revenue and one called Cost an expense; "capital", which says neither, is read as an expense."""
     seen = ok(realm, "budget_view", people["alice"], query=True, period="FY2026")
     lines = {b["category"]: (b["kind"], b["planned"], b["status"]) for f in seen["funds"] for b in f["budgets"]}
-    assert lines == {"capital": ("expense", 300 * UNIT, "adopted"), "property_tax": ("revenue", 900 * UNIT, "adopted"),
-                     "levies": ("revenue", 200 * UNIT, "adopted"), "works": ("expense", 50 * UNIT, "adopted")}
+    assert lines == {"capital": ("expense", str(300 * UNIT), "adopted"),
+                     "property_tax": ("revenue", str(900 * UNIT), "adopted"),
+                     "levies": ("revenue", str(200 * UNIT), "adopted"), "works": ("expense", str(50 * UNIT), "adopted")}
 
 
 def test_each_invoice_has_one_item_for_its_whole_amount(realm, people):
     mine = ok(realm, "my_invoices", people["alice"], query=True)["invoices"]
     assert [(i["amount"], i["items"]) for i in mine] == [
-        (120 * UNIT, [{"concept": "taxdeclaration", "amount": 120 * UNIT}]), (7 * UNIT, [{"concept": "invoice", "amount": 7 * UNIT}])]
+        (str(120 * UNIT), [{"concept": "taxdeclaration", "amount": str(120 * UNIT)}]),
+        (str(7 * UNIT), [{"concept": "invoice", "amount": str(7 * UNIT)}])]
     stored = rows(realm)["Invoice:INV-1"]
     assert stored["facts"] == {} and stored["__version__"] == 2
 
@@ -202,21 +204,21 @@ def test_each_invoice_has_one_item_for_its_whole_amount(realm, people):
 def test_the_treasury_owes_nothing_and_the_parcel_is_not_assessed(realm, people):
     assert debt(realm) == 0
     parcel = ok(realm, "land_list", people["alice"], query=True)["lands"][0]
-    assert (parcel["assessed_value"], parcel["area"], parcel["assessed_at"]) == (None, None, 0)
+    assert (parcel["assessed_value"], parcel["area"], parcel["assessed_at"]) == (None, None, None)  # 0 was unset
 
 
 def test_tax_assess_bills_the_items_of_the_migrated_policy_rounded_to_the_cent(realm, people):
     ctl, alice = people["ctl"], people["alice"]
     ok(realm, "land_assess", ctl, land="L-1", value=95_000 * UNIT, area=120, reference="CAT-17")
     parcel = ok(realm, "land_list", alice, query=True)["lands"][0]
-    assert (parcel["assessed_value"], parcel["area"], parcel["assessment_ref"]) == (95_000 * UNIT, 120, "CAT-17")
+    assert (parcel["assessed_value"], parcel["area"], parcel["assessment_ref"]) == (str(95_000 * UNIT), 120, "CAT-17")
     out = ok(realm, "tax_assess", ctl, period="2026")
     assert out["count"] == 3  # the tax on land for alice, the tax on users for her and the founder
     by_concept = {}
     for invoice in ok(realm, "my_invoices", alice, query=True)["invoices"]:
         for item in invoice["items"]:
-            by_concept.setdefault(item["concept"], []).append(item["amount"])
-        assert sum(i["amount"] for i in invoice["items"]) == invoice["amount"]
+            by_concept.setdefault(item["concept"], []).append(int(item["amount"]))
+        assert sum(int(i["amount"]) for i in invoice["items"]) == int(invoice["amount"])
     # 1.5 % of one unit is 1.5 cents, and an exact half goes away from zero: 2 cents.
     assert by_concept["ibi"] == [2 * 10**6] and by_concept["residence"] == [5 * 10**6]
     again = ok(realm, "tax_assess", ctl, period="2026")
@@ -257,7 +259,7 @@ def test_a_loan_is_the_debt_of_the_realm_until_repaid(realm, people):
     assert debt(realm) == 500 * UNIT
     ok(realm, "loan_repay", ctl, loan=loan, amount=80 * UNIT)
     (listed,) = ok(realm, "loan_list", ctl, query=True, status="active")["loans"]
-    assert (listed["id"], listed["outstanding"], listed["symbol"], listed["term"]) == (loan, 420 * UNIT, "DOM", term)
+    assert (listed["id"], listed["outstanding"], listed["symbol"], listed["term"]) == (loan, str(420 * UNIT), "DOM", term)
     assert refused(realm, "loan_repay", ctl, loan=loan, amount=421 * UNIT)["kind"] == "conflict"
     assert debt(realm) == 420 * UNIT
 
@@ -267,7 +269,7 @@ def test_a_line_joins_a_pending_invoice(realm, people):
     out = ok(realm, "invoice_item_add", ctl, invoice="INV-2", item={"concept": "sanitation", "amount": 3 * UNIT})
     assert out["invoice"] == "INV-2"
     (invoice,) = [i for i in ok(realm, "my_invoices", people["alice"], query=True)["invoices"] if i["id"] == "INV-2"]
-    assert invoice["amount"] == 10 * UNIT and [i["concept"] for i in invoice["items"]] == ["invoice", "sanitation"]
+    assert invoice["amount"] == str(10 * UNIT) and [i["concept"] for i in invoice["items"]] == ["invoice", "sanitation"]
 
 
 def test_activating_a_codex_needs_a_pending_one(realm, people):
@@ -280,7 +282,7 @@ def test_a_number_outside_its_range_is_refused_before_anything_is_written(realm,
     ctl = people["ctl"]
     loan = {"lender": "bank-a", "amount": UNIT, "term": {"count": 10, "unit": "year"}, "rate": 1, "fund": "ROADS"}
     loans = ok(realm, "loan_list", ctl, query=True)["loans"]
-    for change in ({"term": {"count": 1_000_001, "unit": "year"}}, {"amount": 2**128}, {"rate": 10_000_000_001}):
+    for change in ({"term": {"count": 1_000_001, "unit": "year"}}, {"amount": 2**128}, {"rate": 2**63}):  # a Rate is a Cedar Long
         assert refused(realm, "loan_create", ctl, **{**loan, **change})["kind"] == "invalid_argument", change
     assert ok(realm, "loan_list", ctl, query=True)["loans"] == loans
     item = {"concept": "x", "amount": 2**128}
@@ -328,7 +330,7 @@ def line_of(realm, who):
 
 def stages(realm, who):
     line = line_of(realm, who)
-    return line["reserved"], line["committed"], line["actual"]
+    return int(line["reserved"]), int(line["committed"]), int(line["actual"])  # Money: GGG's JSON writes digits
 
 
 def pay_ops(realm, who, to, amount, **args):
@@ -347,7 +349,7 @@ def test_money_is_staged_on_a_line_and_charged_to_it_from_the_committed_money_or
     assert stages(realm, ctl) == (10 * MARK, 5 * MARK, 15 * MARK)
     seen = ok(realm, "budget_view", alice, query=True, period="FY2026")
     (shown,) = [b for f in seen["funds"] for b in f["budgets"] if b["id"] == spending]
-    assert (shown["reserved"], shown["committed"]) == (10 * MARK, 5 * MARK)
+    assert (shown["reserved"], shown["committed"]) == (str(10 * MARK), str(5 * MARK))
 
 
 def test_a_scheduled_transfer_is_owed_until_it_is_paid_or_cancelled(realm, people, spending):
@@ -356,7 +358,7 @@ def test_a_scheduled_transfer_is_owed_until_it_is_paid_or_cancelled(realm, peopl
     owed = pay_ops(realm, ctl, alice, 3 * MARK, committed=True, due_at=due)
     assert owed["ok"] and owed["status"] == "scheduled" and stages(realm, ctl) == (10 * MARK, 2 * MARK, 18 * MARK)
     (listed,) = ok(realm, "transfer_list", ctl, query=True, fund="ROOT", status="scheduled")["transfers"]
-    assert (listed["id"], listed["due_at"], listed["committed"]) == (owed["transfer"], due, True)
+    assert (listed["id"], listed["due_at"], listed["committed"]) == (owed["transfer"], day(due - 1), True)
     assert refused(realm, "period_close", ctl, period="FY2026")["kind"] == "conflict"  # what is owed keeps its period open
 
     assert ok(realm, "transfer_pay", ctl, transfer=owed["transfer"])["status"] == "completed"

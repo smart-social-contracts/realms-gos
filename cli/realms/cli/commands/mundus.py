@@ -48,36 +48,33 @@ def _queue_ids(infra: dict | None) -> tuple[str, str]:
     return str(infra["registry_canister_id"]).strip(), str(infra["installer_canister_id"]).strip()
 
 
-def _dfx_call(canister_id: str, method: str, arg: str, network: str, *, query: bool = False) -> str:
-    cmd = ["dfx", "canister", "call", canister_id, method, arg, "--network", network, "--output", "json"]
-    if query:
-        cmd.append("--query")
-    project_root = get_project_root()
-    env = {**os.environ, "TERM": "xterm", "DFX_WARNING": "-mainnet_plaintext_identity"}
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=project_root, env=env)
+def _icp_call(canister_id: str, method: str, arg: str, network: str, *, query: bool = False):
+    """Call a canister with icp and return its reply as Python values (candid_text)."""
+    from ..candid_text import parse_reply
+    from .extension import _icp_call_raw
+
+    result = _icp_call_raw(canister_id, method, arg, network, None, is_query=query)
     if result.returncode != 0:
-        raise RuntimeError(f"dfx call failed: {result.stderr}")
-    return result.stdout.strip()
+        raise RuntimeError(f"icp call failed: {result.stderr}")
+    return parse_reply(result.stdout)
 
 
-def _dfx_call_file(canister_id: str, method: str, arg: str, network: str,
-                    *, candid_file: str = None) -> str:
-    """Like _dfx_call but writes the argument to a temp file (for large blobs)."""
-    import re as _re
+def _icp_call_file(canister_id: str, method: str, arg: str, network: str,
+                   *, candid_file: str = None) -> str:
+    """Call with the argument in a file (large blobs); returns icp's Candid text."""
+    from .extension import _icp_call_cmd
+
     with tempfile.NamedTemporaryFile(mode="w", suffix=".candid", delete=False) as f:
         f.write(arg)
         f.flush()
         try:
-            cmd = ["dfx", "canister", "call", canister_id, method,
-                   "--argument-file", f.name, "--network", network]
+            cmd = _icp_call_cmd(canister_id, method, network, None) + ["--args-file", f.name]
             if candid_file:
                 cmd += ["--candid", candid_file]
-            project_root = get_project_root()
-            env = {**os.environ, "TERM": "xterm", "DFX_WARNING": "-mainnet_plaintext_identity"}
             result = subprocess.run(cmd, capture_output=True, text=True,
-                                    cwd=project_root, env=env, timeout=300)
+                                    cwd=get_project_root(), timeout=300)
             if result.returncode != 0:
-                raise RuntimeError(f"dfx {method} failed: {result.stderr}")
+                raise RuntimeError(f"icp {method} failed: {result.stderr}")
             return result.stdout.strip()
         finally:
             os.unlink(f.name)
@@ -187,12 +184,13 @@ def _build_artifacts(
         artifacts["realm_backend"] = wasm_gz
 
         console.print("  Generating Candid declarations...")
+        # didc, through the repository's own script (it needs didc on the PATH, or DIDC)
         result = subprocess.run(
-            ["dfx", "generate", "realm_backend"],
+            [sys.executable, "scripts/generate_declarations.py", "realm_backend"],
             cwd=project_root, capture_output=True, text=True, env=build_env,
         )
         if result.returncode != 0:
-            console.print(f"  [yellow]dfx generate warning: {result.stderr[:200]}[/yellow]")
+            console.print(f"  [yellow]declarations not regenerated: {(result.stderr or result.stdout)[:200]}[/yellow]")
 
     if scope != "backend_only":
         import shutil
@@ -490,17 +488,17 @@ def _upload_branding_to_canister(frontend_id: str, manifest_dir: Path, network: 
                 blob_hex = "".join(f"\\{b:02x}" for b in data)
                 arg = (f'(record {{ key="{asset_key}"; content_type="image/png"; '
                        f'content=blob "{blob_hex}"; content_encoding="identity"; sha256=null }})')
-                _dfx_call_file(frontend_id, "store", arg, network)
+                _icp_call_file(frontend_id, "store", arg, network)
             else:
                 # Chunked upload for large files
-                result = _dfx_call_file(frontend_id, "create_batch", "(record {})", network)
+                result = _icp_call_file(frontend_id, "create_batch", "(record {})", network)
                 batch_id = _parse_nat(result)
                 chunk_ids = []
                 for i in range(0, len(data), _BRANDING_CHUNK_SIZE):
                     chunk = data[i:i + _BRANDING_CHUNK_SIZE]
                     blob_hex = "".join(f"\\{b:02x}" for b in chunk)
                     arg = f'(record {{ batch_id = {batch_id} : nat; content = blob "{blob_hex}" }})'
-                    result = _dfx_call_file(frontend_id, "create_chunk", arg, network)
+                    result = _icp_call_file(frontend_id, "create_chunk", arg, network)
                     chunk_ids.append(_parse_nat(result))
 
                 sha_bytes = bytes.fromhex(sha)
@@ -521,7 +519,7 @@ def _upload_branding_to_canister(frontend_id: str, manifest_dir: Path, network: 
                         f'chunk_ids = vec {{ {chunk_ids_str} }}; '
                         f'sha256 = opt blob "{sha_blob}"; }} }};'
                         f' }}; }})')
-                    _dfx_call_file(frontend_id, "commit_batch", commit_arg, network,
+                    _icp_call_file(frontend_id, "commit_batch", commit_arg, network,
                                    candid_file=did_path)
                 finally:
                     Path(did_path).unlink(missing_ok=True)
@@ -586,8 +584,7 @@ def _resolve_portal_url(realm: dict, network: str, derivation_origin: str, regis
         return ""
     if registry_id:
         try:
-            raw = _dfx_call(registry_id, "resolve_slug", f'("{slug}")', network)
-            payload = json.loads(raw)
+            payload = _icp_call(registry_id, "resolve_slug", f'("{slug}")', network)
             inner = json.loads(payload.get("Ok", "{}"))
             if inner.get("success") and inner.get("portal_url"):
                 return str(inner["portal_url"]).rstrip("/")
@@ -645,7 +642,7 @@ def _store_canister_ids(frontend_id: str, backend_id: str, network: str,
     arg = ('(record { key = "/canister_ids.js"; content_type = "application/javascript"; '
            'content_encoding = "identity"; content = blob "' + escaped + '"; sha256 = null })')
     try:
-        _dfx_call_file(frontend_id, "store", arg, network)
+        _icp_call_file(frontend_id, "store", arg, network)
         console.print("  📍 canister_ids.js re-stored on frontend")
     except Exception as e:
         console.print(f"  [yellow]⚠ canister_ids.js store failed: {e}[/yellow]")
@@ -676,7 +673,7 @@ _PINNED_FRONTEND_PREFIXES = ("/custom/", "/ext/")
 def _pin_frontend_directories(frontend_id: str, network: str) -> None:
     for prefix in _PINNED_FRONTEND_PREFIXES:
         try:
-            _dfx_call(frontend_id, "pin_directory", f'(record {{ prefix = "{prefix}" }})', network)
+            _icp_call(frontend_id, "pin_directory", f'(record {{ prefix = "{prefix}" }})', network)
             console.print(f"  📌 Pinned {prefix} on frontend canister")
         except Exception as e:
             console.print(f"  [yellow]⚠ pin_directory {prefix} failed (non-fatal): {e}[/yellow]")
@@ -777,8 +774,7 @@ def _submit_and_poll(manifest: dict, network: str) -> bool:
 
     console.print(f"  Submitting to registry ({registry_id})...")
     try:
-        raw = _dfx_call(registry_id, "request_deployment", candid_arg, network)
-        result = json.loads(json.loads(raw) if raw.startswith('"') else raw)
+        result = json.loads(_icp_call(registry_id, "request_deployment", candid_arg, network))
     except Exception as e:
         console.print(f"[red]  request_deployment failed: {e}[/red]")
         return False
@@ -806,8 +802,7 @@ def _submit_and_poll(manifest: dict, network: str) -> bool:
         time.sleep(POLL_INTERVAL_S)
         elapsed = int(time.time() - start)
         try:
-            raw = _dfx_call(installer_id, "get_deployment_job_status", f'("{job_id}")', network, query=True)
-            data = json.loads(raw)
+            data = _icp_call(installer_id, "get_deployment_job_status", f'("{job_id}")', network, query=True)
             ok = data.get("Ok") or (data if "job_id" in data else None)
             if ok:
                 status = ok.get("status", "unknown")

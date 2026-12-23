@@ -5,7 +5,7 @@ import fake_chain
 import world
 from ggg import Tender
 from kit import call, ok
-from test_contract_amend import JAN_2026, bike_lane, spread
+from test_contract_amend import bike_lane, spread
 from test_framework_contracts import PARTIES, framework
 from test_spending import ICRC1, TOO_OLD, fund_roads_with_budget, pay
 from test_treasury import ledger_ok
@@ -26,9 +26,9 @@ def test_the_contracts_are_listed_a_page_at_a_time_and_by_status():
     everything = ok("contract_list", "bob")
     assert ids(everything) == [first, second, third] and everything["next"] is None
     lane = everything["contracts"][0]
-    assert (lane["title"], lane["value"], lane["symbol"], lane["status"], lane["lot"]) == ("Bike lane works", 50_000, "REALM", "active", "")
-    assert lane["split"] == spread(("FY2026", 30_000), ("FY2027", 20_000)) and lane["framework"] is None
-    assert lane["starts_at"] == JAN_2026 and lane["parties"] == ["Organization:buildco"]
+    assert (lane["title"], lane["value"], lane["symbol"], lane["status"], lane["lot"]) == ("Bike lane works", "50000", "REALM", "active", "")
+    assert lane["split"] == spread(("FY2026", "30000"), ("FY2027", "20000")) and lane["framework"] is None
+    assert lane["starts_at"] == "2026-01-01" and lane["parties"] == ["Organization:buildco"]
     assert everything["contracts"][1]["framework"] == framework(winners=["buildco"])
 
     assert ids(ok("contract_list", "bob", status="terminated")) == [second]

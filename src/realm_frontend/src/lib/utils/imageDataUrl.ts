@@ -1,18 +1,14 @@
 // The realm backend refuses a data URL above 1,000,000 characters (IMAGE_MAX in api/setup.py): 700 KiB in base64.
 const DEFAULT_MAX_BYTES = 700 * 1024;
 
-function loadImageFromFile(file: File): Promise<HTMLImageElement> {
+/** The image in ``file``, loaded from a data: URL: the realm's CSP (static/.ic-assets.json5) allows data: images and
+ * not blob: ones, so an object URL would never load. */
+async function loadImageFromFile(file: File): Promise<HTMLImageElement> {
+	const url = await blobToDataUrl(file);
 	return new Promise((resolve, reject) => {
-		const url = URL.createObjectURL(file);
 		const img = new Image();
-		img.onload = () => {
-			URL.revokeObjectURL(url);
-			resolve(img);
-		};
-		img.onerror = () => {
-			URL.revokeObjectURL(url);
-			reject(new Error('Could not read image file'));
-		};
+		img.onload = () => resolve(img);
+		img.onerror = () => reject(new Error('Could not read image file'));
 		img.src = url;
 	});
 }

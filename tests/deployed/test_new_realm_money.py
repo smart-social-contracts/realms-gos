@@ -52,7 +52,7 @@ def ok(realm, op, who, query=False, **args):
 
 def books(realm, people):
     """What the books say ROOT holds in DOM."""
-    return ok(realm, "treasury_view", people["ctl"], query=True)["funds"]["ROOT"].get("DOM", 0)
+    return int(ok(realm, "treasury_view", people["ctl"], query=True)["funds"]["ROOT"].get("DOM", "0"))  # Money: digits
 
 
 @pytest.fixture(scope="module")
@@ -85,7 +85,7 @@ def test_the_wizard_launches_a_realm_whose_treasury_can_take_payments(realm, led
         ok(realm, "realm_join", people[member])
     treasury = ok(realm, "treasury_view", people["ctl"], query=True)
     assert treasury["config"]["source_fund"] == "ROOT" and treasury["funds"] == {"ROOT": {}}
-    assert [(t["id"], t["ledger"], t["fee"]) for t in treasury["tokens"]] == [("DOM", ledger.id.to_str(), FEE)]
+    assert [(t["id"], t["ledger"], t["fee"]) for t in treasury["tokens"]] == [("DOM", ledger.id.to_str(), str(FEE))]
 
 
 def test_a_member_pays_an_invoice_and_the_money_reaches_the_account_the_realm_pays_from(realm, ledger, people):

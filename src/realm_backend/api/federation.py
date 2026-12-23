@@ -2,7 +2,7 @@ import json
 
 from core import auth, chain
 from api import propagation, proposals, quarters
-from core.db import PAGE_MAX, Conflict, Fail, Forbidden, each, find, next_id, page
+from core.db import PAGE_MAX, Conflict, Fail, Forbidden, Unavailable, each, find, next_id, page, view
 from ggg import FederalVote, FederalVoteLeg, FederationMessage, Proposal, Quarter
 from core.op import GENERATOR, dispatch, op
 from core.ratio import ONE
@@ -136,7 +136,13 @@ def proposing(user, args, grant):
     return [{"label": "What changes", "value": effect}]
 
 
-@op("federal_vote.propose", summary=proposing, title="Propose a federal vote")
+def quarters_vote(args):
+    """GGG 0.3.1's voters: the quarters, as every federal vote of this release; member realms are not in it."""
+    if args.get("voters") not in (None, "quarters"):
+        raise Unavailable("member realms are not implemented in this release of Realms GOS: the quarters vote")
+
+
+@op("federal_vote.propose", summary=proposing, title="Propose a federal vote", check=quarters_vote)
 def federal_vote_propose(c, args):
     """Propose a federal vote titled ``title`` on ``action`` (``{"op": …, "args": …}``), held in every active quarter
     under the published rule; a quarter passes it to the capital. Returns ``vote``."""
@@ -151,6 +157,14 @@ def federal_vote_propose(c, args):
     if not reply.get("ok"):
         raise Fail(f"the capital refused the vote: {reply.get('error')}")
     return {"vote": reply["vote"]}
+
+
+@op("realm.data_view", read=True, returns="votes")
+def federal_vote_list(c, args):
+    """One page of the federal votes this realm holds, by id (``from``, ``count``); with ``status`` (open, passed,
+    failed or cancelled) only those. Returns ``votes`` and ``next``."""
+    rows, more = page(FederalVote, args, lambda v: not args.get("status") or v.status == args["status"])
+    return {"votes": [view(v) for v in rows], "next": more}
 
 
 @op("federal_vote.manage", governed=proposals.realm_wide)

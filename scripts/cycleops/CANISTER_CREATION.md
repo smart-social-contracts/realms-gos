@@ -16,21 +16,21 @@ Sign in at https://cycleops.dev with Internet Identity. This creates a CycleOps 
 
 ### 2. Create a Team
 
-Teams are required because the dfx CLI identity has a different principal than the Internet Identity used to sign in to CycleOps. The team acts as a shared account.
+Teams are required because the CLI identity (icp) has a different principal than the Internet Identity used to sign in to CycleOps. The team acts as a shared account.
 
 - Go to **Settings > Teams** in the CycleOps dashboard
 - Create a team (e.g., "staging")
 - Note the **team principal** (retrievable via API, see below)
 
-### 3. Register the dfx Identity as a CycleOps Customer
+### 3. Register the CLI Identity as a CycleOps Customer
 
-The dfx principal must be registered as a CycleOps customer before it can be added to a team:
+The CLI principal must be registered as a CycleOps customer before it can be added to a team:
 
 ```bash
-dfx identity use my_dev_identity_1
-# Principal: ah6ac-cc73l-bb2zc-ni7bh-jov4q-roeyj-6k2ob-mkg5j-pequi-vuaa6-2ae
+# As my_dev_identity_1 (principal ah6ac-cc73l-bb2zc-ni7bh-jov4q-roeyj-6k2ob-mkg5j-pequi-vuaa6-2ae);
+# add --identity my_dev_identity_1 if it is not the icp default.
 
-dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai createCustomerRecord \
+icp canister call qc4nb-ciaaa-aaaap-aawqa-cai createCustomerRecord \
   '(record {
     metadata = record {
       description = opt "Realms deployer";
@@ -39,15 +39,15 @@ dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai createCustomerRecord \
       username = "realms-dev";
       website = opt "https://realmsgos.org"
     }
-  })' --network ic
+  })' -n ic
 ```
 
-### 4. Add dfx Identity to the Team
+### 4. Add the CLI Identity to the Team
 
 In the CycleOps dashboard:
 - Go to team **Settings > Members**
 - Click **Add Member**
-- Paste the dfx principal: `ah6ac-cc73l-bb2zc-ni7bh-jov4q-roeyj-6k2ob-mkg5j-pequi-vuaa6-2ae`
+- Paste the CLI principal: `ah6ac-cc73l-bb2zc-ni7bh-jov4q-roeyj-6k2ob-mkg5j-pequi-vuaa6-2ae`
 - Set role to **Admin** (or Member)
 
 ### 5. Fund the Team
@@ -56,9 +56,9 @@ The team needs ICP to create canisters (ICP is converted to cycles).
 
 **Get team deposit address:**
 ```bash
-dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai teams_accountsLocalAccountText \
+icp canister call qc4nb-ciaaa-aaaap-aawqa-cai teams_accountsLocalAccountText \
   '(record { teamID = principal "xee7m-jddpf-rwyzl-pobzx-izlbn-vhsbt-ublzn-lf4vo-kbvz2-buwfk-xh6" })' \
-  --network ic
+  -n ic
 # Returns: "d9813cedffb1e4ea6ab206d82a86fe8f5b675bc685ece951720260a828ff3def"
 ```
 
@@ -66,9 +66,9 @@ Send ICP to this account ID from any wallet. ~1 ICP is sufficient for testing.
 
 **Check team balance:**
 ```bash
-dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai teams_accountsBalance \
+icp canister call qc4nb-ciaaa-aaaap-aawqa-cai teams_accountsBalance \
   '(record { teamID = principal "xee7m-jddpf-rwyzl-pobzx-izlbn-vhsbt-ublzn-lf4vo-kbvz2-buwfk-xh6" })' \
-  --network ic
+  -n ic
 ```
 
 ## Creating a Canister
@@ -76,8 +76,8 @@ dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai teams_accountsBalance \
 ### Find the Team Principal
 
 ```bash
-dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai teams_getTeamsCallerIsMemberOf \
-  '()' --query --network ic
+icp canister call qc4nb-ciaaa-aaaap-aawqa-cai teams_getTeamsCallerIsMemberOf \
+  '()' --query -n ic
 ```
 
 ### Get the V3 Blackhole Principal
@@ -85,14 +85,14 @@ dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai teams_getTeamsCallerIsMemberOf \
 CycleOps requires the V3 blackhole as a controller for monitoring:
 
 ```bash
-dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai getDefaultBlackhole '()' --network ic
+icp canister call qc4nb-ciaaa-aaaap-aawqa-cai getDefaultBlackhole '()' -n ic
 # Returns: cpbhu-5iaaa-aaaad-aalta-cai (version 3)
 ```
 
 ### Create the Canister
 
 ```bash
-dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai createCanister \
+icp canister call qc4nb-ciaaa-aaaap-aawqa-cai createCanister \
   '(record {
     asTeamPrincipal = opt principal "xee7m-jddpf-rwyzl-pobzx-izlbn-vhsbt-ublzn-lf4vo-kbvz2-buwfk-xh6";
     controllers = vec {
@@ -103,7 +103,7 @@ dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai createCanister \
     subnetSelection = null;
     topupRule = null;
     withStartingCyclesBalance = 500_000_000_000 : nat
-  })' --network ic
+  })' -n ic
 ```
 
 **Response:**
@@ -120,7 +120,7 @@ The canister is immediately:
 ### Verify
 
 ```bash
-dfx canister status axsmf-laaaa-aaaan-q56ta-cai --network ic
+icp canister status axsmf-laaaa-aaaan-q56ta-cai -n ic
 ```
 
 ## Topping Up a Canister
@@ -128,23 +128,23 @@ dfx canister status axsmf-laaaa-aaaan-q56ta-cai --network ic
 ### Top up with cycles
 
 ```bash
-dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai manualTopup \
+icp canister call qc4nb-ciaaa-aaaap-aawqa-cai manualTopup \
   '(record {
     asTeamPrincipal = opt principal "xee7m-jddpf-rwyzl-pobzx-izlbn-vhsbt-ublzn-lf4vo-kbvz2-buwfk-xh6";
     canisterId = principal "axsmf-laaaa-aaaan-q56ta-cai";
     topupAmount = variant { cycles = 1_000_000_000_000 : nat }
-  })' --network ic
+  })' -n ic
 ```
 
 ### Top up with ICP (auto-converted to cycles)
 
 ```bash
-dfx canister call qc4nb-ciaaa-aaaap-aawqa-cai manualTopup \
+icp canister call qc4nb-ciaaa-aaaap-aawqa-cai manualTopup \
   '(record {
     asTeamPrincipal = opt principal "xee7m-jddpf-rwyzl-pobzx-izlbn-vhsbt-ublzn-lf4vo-kbvz2-buwfk-xh6";
     canisterId = principal "axsmf-laaaa-aaaan-q56ta-cai";
     topupAmount = variant { icp = record { e8s = 100_000_000 : nat64 } }
-  })' --network ic
+  })' -n ic
 ```
 
 ## Candid Interface Reference
@@ -205,8 +205,8 @@ type ManualTopupType = variant {
 |---|---|
 | CycleOps canister | `qc4nb-ciaaa-aaaap-aawqa-cai` |
 | V3 Blackhole | `cpbhu-5iaaa-aaaad-aalta-cai` |
-| dfx identity | `my_dev_identity_1` |
-| dfx principal | `ah6ac-cc73l-bb2zc-ni7bh-jov4q-roeyj-6k2ob-mkg5j-pequi-vuaa6-2ae` |
+| icp identity | `my_dev_identity_1` |
+| principal | `ah6ac-cc73l-bb2zc-ni7bh-jov4q-roeyj-6k2ob-mkg5j-pequi-vuaa6-2ae` |
 | Team principal (staging) | `xee7m-jddpf-rwyzl-pobzx-izlbn-vhsbt-ublzn-lf4vo-kbvz2-buwfk-xh6` |
 | Team ICP deposit address | `d9813cedffb1e4ea6ab206d82a86fe8f5b675bc685ece951720260a828ff3def` |
 | Test canister created | `axsmf-laaaa-aaaan-q56ta-cai` |
@@ -255,13 +255,13 @@ EXECUTE=1 bash scripts/cycleops/provision_test_env_cycleops.sh   # run against I
 
 To force another create for the same CycleOps `name` (almost never correct), set `ALLOW_DUPLICATE_NAMES=1`.
 
-Override defaults if needed: `TEAM_PRINCIPAL`, `DFX_CONTROLLER`, `BLACKHOLE`, `STARTING_CYCLES`, `STARTING_CYCLES_HIGH_BURN`. If `dfx` fails due to version pinning, run from `/tmp` or another directory without a pinned `dfx.json`, as in [Notes](#notes).
+Override defaults if needed: `TEAM_PRINCIPAL`, `DFX_CONTROLLER`, `BLACKHOLE`, `STARTING_CYCLES`, `STARTING_CYCLES_HIGH_BURN`.
 
 ### 3. Register for monitoring and top-ups
 
 After every principal exists:
 
-1. **`canister_ids.json`** and **`dfx.json`** — add `test` keys (repo wiring; see deployment docs).
+1. **`canister_ids.json`** — add `test` keys (repo wiring; see deployment docs).
 2. **`scripts/cycleops/canisters.csv`** — append one row per canister (`network` = `test`, `Full Canister ID` = new principal).
 3. **`scripts/cycleops/update_thresholds.sh`** — add `test-file_registry` and `test-realm_installer` to `HIGH_BURN_CANISTERS`, and the rest to `ALL_CANISTERS`, then run `bash scripts/cycleops/update_thresholds.sh`.
 4. Optional: `python3 scripts/cycleops/generate_csv.py --network test` for a CycleOps bulk CSV once `canister_ids.json` includes `test` entries.
@@ -306,4 +306,3 @@ After creation, canisters consume cycles proportional to storage + compute:
 - **Not a public API**: Byron confirmed this is not officially supported yet. API may change.
 - **Cost**: Creating a canister with 0.5T cycles costs ~$0.65 in ICP at current rates ($1.57/TC).
   For realm deployments (1.5T backend + 800B frontend) the total is ~1.94 ICP per realm.
-- **dfx version**: Must run from a directory without `dfx.json` version pinning, or use a compatible version. We ran from `/tmp` to avoid the realms repo's `dfx.json` pinning to 0.29.0.

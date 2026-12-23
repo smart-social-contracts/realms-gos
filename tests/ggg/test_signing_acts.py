@@ -20,7 +20,7 @@ from ggg import (Appeal, Appointment, Attribute, Bid, Case, Contract, Court, Del
 from kit import denied, later, ok, rows
 from test_assets import RX, agora as land_world, license_clinic, ledger_calls, metadata_reply, order, prescribe, register
 from test_justice import PLANS, agora as court_world, trial
-from test_licenses import agora as licence_world, apply_clinic
+from test_entitlements import agora as licence_world, apply_clinic
 from test_members import registry_with_reviewer
 from test_pending_actions import approve, approved, card, file, grant
 from api.procurement import seal
@@ -151,28 +151,28 @@ def licence(approved_too=True):
     licence_world()
     lic = apply_clinic()
     if approved_too:
-        ok("license_decide", "hector", license=lic, approve=True)
+        ok("entitlement_decide", "hector", entitlement=lic, approve=True)
     return lic
 
 
-def license_decide():
+def entitlement_decide():
     lic = licence(approved_too=False)
     conditions = {"beds": 12, "note": "Inspect yearly" + HOSTILE}
-    return Act("hector", dict(license=lic, approve=True, conditions=conditions),
-               [f'Issues licence {lic} ("health") of "Organization:clinic-b"', "730 days after you sign it",
+    return Act("hector", dict(entitlement=lic, approve=True, conditions=conditions),
+               [f'Grants entitlement {lic} ("health") of "Organization:clinic-b"', "730 days after you sign it",
                 readable(conditions), '"Health"'],
                lambda: License[lic].status == "active")
 
 
-def license_suspend():
+def entitlement_suspend():
     lic = licence()
-    return Act("hector", dict(license=lic), [f'Suspends the active licence {lic} ("health")'],
+    return Act("hector", dict(entitlement=lic), [f'Suspends the active entitlement {lic} ("health")'],
                lambda: License[lic].status == "suspended")
 
 
-def license_revoke():
+def entitlement_revoke():
     lic = licence()
-    return Act("hector", dict(license=lic), [f'Revokes for good the active licence {lic} ("health")'],
+    return Act("hector", dict(entitlement=lic), [f'Revokes for good the active entitlement {lic} ("health")'],
                lambda: License[lic].status == "revoked")
 
 
@@ -320,7 +320,7 @@ def token_freeze():
 
 ACTS = {f.__name__: f for f in (
     dispute_accept, dispute_reject, evidence_evaluate, verdict_issue, verdict_finalize, verdict_link_contract,
-    verdict_modify_terms, appeal_decide, penalty_execute, license_decide, license_suspend, license_revoke,
+    verdict_modify_terms, appeal_decide, penalty_execute, entitlement_decide, entitlement_suspend, entitlement_revoke,
     identity_review, attribute_review, land_assess, land_freeze, land_unfreeze, land_transfer, credential_issue,
     credential_revoke, bid_score, tender_award, contract_terminate, report_issue, token_force_transfer, token_freeze)}
 each_act = pytest.mark.parametrize("name", sorted(ACTS))
@@ -501,7 +501,7 @@ def test_the_acts_without_a_party_hook_are_the_ones_that_name_no_party():
 
 BECOMES_A_PARTY = {
     "identity_review": lambda act: setattr(Identity[act.args["identity"]].human, "user", act.official),
-    "license_revoke": lambda act: setattr(License[act.args["license"]], "holder", f"User:{act.official}"),
+    "entitlement_revoke": lambda act: setattr(License[act.args["entitlement"]], "holder", f"User:{act.official}"),
     "land_freeze": lambda act: setattr(Land[act.args["land"]], "owner", f"User:{act.official}"),
     "dispute_reject": lambda act: setattr(Dispute[act.args["dispute"]], "claimant", act.official),
     "verdict_issue": lambda act: setattr(Verdict[act.args["verdict"]].case, "plaintiff", f"User:{act.official}"),
@@ -569,8 +569,8 @@ def test_a_report_whose_figures_moved_after_it_was_prepared_is_not_signed_until_
 
 
 def test_an_act_whose_record_moved_on_is_refused_at_approval_and_left_for_the_official_to_decline():
-    act, _, action = prepared("license_suspend")
-    ok("license_revoke", act.official, license=act.args["license"])
+    act, _, action = prepared("entitlement_suspend")
+    ok("entitlement_revoke", act.official, entitlement=act.args["entitlement"])
     out = approve(action, act.official)
     assert not out["ok"] and out["kind"] == "conflict" and "has changed" in out["error"]
     assert card(action, act.official)["status"] == "pending"
@@ -619,8 +619,8 @@ def test_a_licence_renewed_after_a_credential_was_prepared_changes_the_card_and_
     grant("sign", grantor="dr-ana")
     stale = file("credential_issue", grantor="dr-ana", **act.args)
     assert lines(stale, "dr-ana")["Credential issuer licence"] == f'LIC-1 ({quoted("health")})'
-    renewal = ok("license_renew", "dr-ana", license="LIC-1")["license"]
-    ok("license_decide", "hector", license=renewal, approve=True)
+    renewal = ok("entitlement_renew", "dr-ana", entitlement="LIC-1")["entitlement"]
+    ok("entitlement_decide", "hector", entitlement=renewal, approve=True)
     out = approve(stale, "dr-ana")
     assert not out["ok"] and "has changed" in out["error"] and not act.happened()
     fresh = file("credential_issue", grantor="dr-ana", **act.args)
@@ -636,12 +636,12 @@ def test_the_card_names_who_prepared_a_credential_and_the_collection_it_goes_on(
     assert "Prepared by" not in shown
 
 
-def test_approving_a_renewal_says_that_it_ends_the_licence_it_renews():
+def test_approving_a_renewal_says_that_it_ends_the_entitlement_it_renews():
     lic = licence()
-    renewal = ok("license_renew", "dr-ana", license=lic)["license"]
+    renewal = ok("entitlement_renew", "dr-ana", entitlement=lic)["entitlement"]
     grant("sign", grantor="hector")
-    action = file("license_decide", grantor="hector", license=renewal, approve=True)
-    assert f"it ends licence {lic}, which is active" in lines(action, "hector")["You sign"]
+    action = file("entitlement_decide", grantor="hector", entitlement=renewal, approve=True)
+    assert f"it ends entitlement {lic}, which is active" in lines(action, "hector")["You sign"]
     assert approved(action, "hector")["status"] == "done" and License[lic].status == "expired"
 
 
@@ -719,13 +719,13 @@ def test_the_sign_group_is_offered_to_an_official_and_not_to_a_member_who_signs_
     groups = {g["id"]: g for g in ok("delegation_groups", "elena")["groups"]}
     assert groups["sign"]["confirms"] and groups["sign"]["label"] == "Sign acts of my office"
     operations = {o["operation"]: o["tier"] for o in groups["sign"]["operations"]}
-    assert operations["verdict_issue"] == "confirm" and "license_decide" not in operations
+    assert operations["verdict_issue"] == "confirm" and "entitlement_decide" not in operations
     assert "hold nothing in sign" in denied("delegation_grant", "alice", delegate="claude-conn", groups=["sign"],
                                             expires_in=DAY)
 
 
 def test_everything_covers_the_sign_group_and_prepares_its_acts_too():
-    act = ACTS["license_suspend"]()
+    act = ACTS["entitlement_suspend"]()
     ok("delegation_grant", act.official, delegate="claude-conn", groups=["*"], expires_in=30 * DAY)
-    assert file("license_suspend", grantor=act.official, **act.args)
+    assert file("entitlement_suspend", grantor=act.official, **act.args)
     assert PendingAction.count() == 1

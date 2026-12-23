@@ -39,8 +39,8 @@ FIELDS = {
               "quarter_join_mode", "auto_scale_enabled", "timezone", "languages", "journal_signing", "test_mode",
               "test_flags", "demo_population", "unlisted"),
     "branding": ("logo_url", "background_image_url", "primary_color"),
-    "tokens": ("accounting_currency", "accounting_currency_decimals", "token_canister_id", "nft_canister_id",
-               "shared_tokens_json"),
+    "tokens": ("accounting_currency", "accounting_currency_decimals", "accounting_currency_rounding",
+               "token_canister_id", "nft_canister_id", "shared_tokens_json"),
     "infrastructure": ("frontend_canister_id", "file_registry_canister_id", "marketplace_canister_id",
                        "installer_canister_id", "baton_canister_id", "conductor_canister_id", "casals_stand"),
     "trust_policy": ("require_marketplace_approval", "trusted_approvers", "trusted_principals", "identity_verifiers"),
@@ -254,6 +254,11 @@ def valid_values(values):
         from core import verifiers
 
         verifiers.validate(values["identity_verifiers"])
+    if "accounting_currency_rounding" in values:
+        from api import treasury
+
+        decimals = values.get("accounting_currency_decimals", Realm["1"].accounting_currency_decimals)
+        treasury.valid_rounding(values["accounting_currency_rounding"], decimals, "accounting_currency_rounding")
     if "unlisted" in values:
         from api import quarters  # it imports this module
 
@@ -351,7 +356,7 @@ def setup_step(c, args):
 
 
 # The fields that name the realm's currency and the ledger it is paid through.
-CURRENCY = ("accounting_currency", "accounting_currency_decimals", "token_canister_id")
+CURRENCY = ("accounting_currency", "accounting_currency_decimals", "accounting_currency_rounding", "token_canister_id")
 
 
 def ledger_fee(values):
@@ -383,6 +388,7 @@ def register_currency(fee):
 
     token = treasury.registered(Token, realm.accounting_currency)
     token.ledger, token.decimals, token.fee = realm.token_canister_id, realm.accounting_currency_decimals, fee
+    token.rounding = realm.accounting_currency_rounding
 
 
 def apply_step(step, values, **noted):
@@ -527,8 +533,9 @@ def realm_configure_branding(c, args):
 
 @op("realm.configure.tokens", governed=launched, check=configurable)
 def realm_configure_tokens(c, args):
-    """Set any of ``accounting_currency``, ``accounting_currency_decimals``, ``token_canister_id``,
-    ``nft_canister_id`` and ``shared_tokens_json``. A quarter refuses the accounting currency and its decimals: its
+    """Set any of ``accounting_currency``, ``accounting_currency_decimals``, ``accounting_currency_rounding`` (the
+    decimals legislation counts it in, at most its decimals; unset, 2), ``token_canister_id``, ``nft_canister_id`` and
+    ``shared_tokens_json``. A quarter refuses the accounting currency and its decimals: its
     capital keeps them in sync. A currency with a ledger is registered as a token, as in the setup's tokens step."""
     fee = yield from ledger_fee(args)
     reply = configure(FIELDS["tokens"], args)
@@ -542,6 +549,28 @@ def realm_configure_infrastructure(c, args):
     ``marketplace_canister_id``, ``installer_canister_id``, ``baton_canister_id`` (the Casals baton),
     ``conductor_canister_id`` and ``casals_stand`` (the Casals conductor and the stand it built the realm on)."""
     return configure(FIELDS["infrastructure"], args)
+
+
+@op("realm.configure.infrastructure")
+def frontend_pin(c, args):
+    """Pin the folders the realm writes on its own frontend, ``/ext/`` (extension bundles) and ``/custom/`` (its
+    branding images), so that a deploy of its website keeps them: the frontend asset canister keeps what is under a
+    pinned prefix, and a deploy replaces every other file the new bundle does not hold. The installer calls it once the
+    realm holds Commit there; a realm made before it calls it once. Changes no setting, so no vote. Returns ``pinned``,
+    the prefixes the frontend lists, and ``frontend``."""
+    from core import frontend
+
+    canister = Realm["1"].frontend_canister_id
+    if not canister:
+        raise Conflict("the realm has no frontend canister of its own")
+    try:
+        pinned = yield from frontend.pin(canister)
+    except Exception as e:  # noqa: BLE001  no Commit there, or a frontend without pinning
+        raise Fail(f"the frontend {canister} did not pin {', '.join(frontend.PINNED)}: {str(e)[:300]}")
+    missing = [p for p in frontend.PINNED if p not in pinned]
+    if missing:
+        raise Fail(f"the frontend {canister} does not list {', '.join(missing)} as pinned after pinning: {pinned}")
+    return {"frontend": canister, "pinned": pinned}
 
 
 @op("realm.configure.trust_policy", governed=launched)

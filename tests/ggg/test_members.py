@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from api import members
-from core import auth
+from core import auth, localtime
 from core import picture
 import fake_chain
 import world
@@ -275,9 +275,11 @@ def registry_with_reviewer():
 
 def test_an_identity_states_its_category_and_expiry():
     world.build()
+    # The end of a day, as GGG 0.3.1's Date keeps it: the same through read/run (seconds) and ggg.did (YYYY-MM-DD).
+    expires = localtime.date_seconds(localtime.date_text(fake_chain.now() + 5 * DAY, "expires_at"), "expires_at")
     i = ok("identity_submit", "alice", kind="residence_permit", category="long_term", issuer="ES", ref="vault:p",
-           expires_at=fake_chain.now() + 5 * DAY)["identity"]
-    assert (Identity[i].category, Identity[i].expires_at) == ("long_term", fake_chain.now() + 5 * DAY)
+           expires_at=expires)["identity"]
+    assert (Identity[i].category, Identity[i].expires_at) == ("long_term", expires)
     plain = ok("identity_submit", "alice", kind="passport", ref="vault:q")["identity"]
     assert (Identity[plain].category, Identity[plain].expires_at) == ("", 0)
 

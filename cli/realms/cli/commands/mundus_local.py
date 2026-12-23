@@ -112,7 +112,7 @@ class Mundus:
                "CASALS_E2E_IDENTITY": self.identity, "IDENTITY": self.identity, "ENV": "local",
                "ICP_CLI_NETWORK_LAUNCHER_PATH": str(self.realms_dir / "scripts" / "mundus" / "launcher-with-ii.sh"),
                "MUNDUS_LAUNCHER": launcher(),
-               "TERM": os.environ.get("TERM") or "xterm", "DFX_WARNING": "-mainnet_plaintext_identity",
+               "TERM": os.environ.get("TERM") or "xterm",
                "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1",
                # The scripts call python3, realms, basilisk and geister by name: the mundus' environment's.
                "VIRTUAL_ENV": str(venv()), "PATH": f"{venv() / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
@@ -310,7 +310,7 @@ def built(m: Mundus) -> bool:
             c / ".basilisk/casals_backend/casals_backend.wasm", g / ".basilisk/realm_installer/realm_installer.wasm",
             registry, g / "node_modules")):
         return False
-    # A gaas with two registry builds: a production wasm left in .basilisk (dfx deploy, a plain pack) refuses the
+    # A gaas with two registry builds: a production wasm left in .basilisk (a plain pack) refuses the
     # local stack's can_test_mode, so it is not built for this mundus.
     two_builds = (g / "scripts" / "pack_registry_backend.py").exists()
     return not two_builds or GAAS_REGISTRY_TEST_MARKER in registry.read_bytes()

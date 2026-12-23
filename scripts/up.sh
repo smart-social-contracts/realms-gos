@@ -159,7 +159,7 @@ note "bindings:      $BINDINGS_FILE"
 note "identity:      $IDENTITY"
 
 if [ "$ENV" = local ]; then
-  # Plaintext key, local replica only. local_up.sh mirrors it into dfx for the live tests.
+  # Plaintext key, local replica only.
   if ! icp identity list 2>/dev/null | awk '{print $1=="*"?$2:$1}' | grep -qx "$IDENTITY"; then
     icp identity new "$IDENTITY" --storage plaintext
   fi

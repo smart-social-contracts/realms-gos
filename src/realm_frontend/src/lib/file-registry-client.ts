@@ -151,7 +151,7 @@ export async function latestVersion(
 /**
  * Return the list of file_registry canister IDs this frontend can browse.
  *
- * The build-time `CANISTER_ID_FILE_REGISTRY` env var (injected by `dfx deploy` /
+ * The build-time `CANISTER_ID_FILE_REGISTRY` env var (injected by
  * vite-plugin-environment) comes first, then the `file_registry` the realm's
  * `canister_ids.js` names at runtime, which a build without the env var relies on.  In the future
  * the realm backend could expose file_registry IDs alongside the existing

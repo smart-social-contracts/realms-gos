@@ -1,18 +1,19 @@
 # Build, test and publish an extension
 
-From an empty folder to an extension installed in a realm. You need Python 3.10+, Node 20+ and the
+From an empty folder to an extension installed in a realm. You need Python 3.10+, Node 22+ and the
 CLI (`pip install realms-gos`).
 
 ## 1. Scaffold
 
 ```bash
-realms new extension hello            # or: npm create realms-extension hello
+realms new extension hello            # or: npm create @realmsgos/extension hello
 cd hello
 ```
 
-You get `manifest.json`, `backend/entry.py` and a Svelte `frontend/`. The scaffold still writes the
-previous contract (see [Status of the contract](README.md#status-of-the-contract)); for the current
-one, make the files look like this:
+You get `manifest.json`, `backend/entry.py` and a Svelte `frontend/`, in the current contract (see
+[Status of the contract](README.md#status-of-the-contract)): a `greet(name="")` the page's hello
+button calls. The files below are a fuller example, whose `greet` reads the member's nickname through
+a declared operation:
 
 ```json
 {

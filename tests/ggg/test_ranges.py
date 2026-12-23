@@ -1,11 +1,12 @@
-"""Every number an operation takes lies in the range GGG gives it (facts.json), or the call is refused with
+"""Every number an operation takes lies in the range GGG gives its type in ggg.did, or the call is refused with
 InvalidArgument before anything is written (realms-gos#547).
 
-ggg_ranges is generated from facts.json (scripts/ggg_candid.py); these tests read the bounds the kinds there promise.
+ggg_ranges is generated from the fact schema scripts/ggg_candid.py builds from ggg.did; these tests read the bounds
+ggg.did's comments promise.
 """
 
-import json
 import pathlib
+import re
 
 import pytest
 
@@ -17,16 +18,30 @@ from ggg import Fund, Invoice, Proposal, Realm
 from ggg_ranges import RANGES
 from kit import call, ok
 
-FACTS = pathlib.Path(__file__).resolve().parents[2] / "ggg" / "generated" / "facts.json"
-LONG = 2**63 - 1
-MONEY = 2**128 - 1  # GGG 0.3.1 (ggg#79); the pinned facts.json still says 2**53 - 1
+DID = (pathlib.Path(__file__).resolve().parents[2] / "ggg" / "ggg.did").read_text()
+LONG = 2**63 - 1  # Cedar's: GGG bounds a Rate and a plain number no lower
+MONEY = 2**128 - 1
 
 
-def test_the_bounds_are_those_the_fact_schema_gives_each_kind():
-    kinds = json.loads(FACTS.read_text())["kinds"]
-    assert "0 to 100 000 000" in kinds["ratio"]["range"] and "0 to 10 000 000 000" in kinds["ratio"]["range"]
+def comment_of(kind):
+    """The comment above ``type <kind> =`` in ggg.did, on one line."""
+    lines = DID[:DID.index(f"\ntype {kind} =")].splitlines()
+    above = []
+    for line in reversed(lines):
+        if not line.startswith("//"):
+            break
+        above.insert(0, line[2:].strip())
+    return " ".join(above)
+
+
+def test_the_bounds_are_those_ggg_did_gives_each_kind():
+    ratios = comment_of("Ratio")  # Ratio and Rate share theirs
+    assert "100 % is 100 000 000" in ratios and "A Ratio is at most 100 %" in ratios and "Rate" in ratios
+    assert "may be higher" in ratios
+    assert re.search(r"At most 2\^128 - 1", comment_of("Money"))
+    assert "from -(2^128 - 1) to 2^128 - 1" in comment_of("SignedMoney")
     assert RANGES["governance_update"]["voting_threshold"] == (0, ONE)  # Ratio
-    assert RANGES["loan_create"]["rate"] == (0, 100 * ONE)  # Rate
+    assert RANGES["loan_create"]["rate"] == (0, LONG)  # Rate
     assert RANGES["transfer_create"]["amount"] == (0, MONEY)  # Money
     assert RANGES["invoice_create"]["items"] == [{"amount": (-MONEY, MONEY), "quantity": (0, LONG)}]  # SignedMoney
     assert RANGES["land_assess"]["area"] == (0, LONG)  # Area
@@ -43,7 +58,8 @@ def test_a_time_is_bounded_in_seconds_because_the_operations_take_seconds():
 def test_the_bounds_follow_the_shape_the_operation_takes_where_it_differs_from_ggg_did():
     assert RANGES["treasury_configure"] == {"config": {"epoch": (0, LONG // 10**9), "anchor_month": (0, 255),
                                                        "sweep": [{"keep": (0, MONEY)}]}}
-    assert RANGES["setup_step"] == {"accounting_currency_decimals": (0, 255)}  # the tokens step, whose fields are flat
+    # the tokens step, whose fields are flat
+    assert RANGES["setup_step"] == {"accounting_currency_decimals": (0, 255), "accounting_currency_rounding": (0, 255)}
     assert RANGES["department_set_policy"].keys() == {"m", "n", "quorum"}
 
 
@@ -107,7 +123,7 @@ def test_a_periods_count_up_to_a_million_passes():
     ranges.check("loan_create", {"term": {"count": 1_000_000, "unit": "working_day"}, "amount": 1, "rate": 100 * ONE})
 
 
-@pytest.mark.parametrize("args", [{"rate": 100 * ONE + 1}, {"amount": MONEY + 1}, {"term": {"count": 5, "unit": "day"},
+@pytest.mark.parametrize("args", [{"rate": LONG + 1}, {"rate": str(LONG + 1)}, {"amount": MONEY + 1}, {"term": {"count": 5, "unit": "day"},
                                                                                    "amount": str(MONEY + 1)}])
 def test_money_and_rates_are_checked_where_they_are_nested_or_written_as_text(args):
     with pytest.raises(Fail):

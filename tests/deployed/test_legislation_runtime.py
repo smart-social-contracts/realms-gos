@@ -726,8 +726,8 @@ def test_m_compute_tax_assess_gives_the_ibi_with_ggg_s_rounding_and_the_bonus(ag
 
     def items(who):
         [invoice] = ok(agora, "my_invoices", who, query=True)["invoices"]
-        assert sum(i["amount"] for i in invoice["items"]) == invoice["amount"]
-        return [(i["concept"], i["amount"]) for i in invoice["items"]]
+        assert sum(int(i["amount"]) for i in invoice["items"]) == int(invoice["amount"])
+        return [(i["concept"], int(i["amount"])) for i in invoice["items"]]  # Money: GGG's JSON writes digits
 
     # 2.345 is a half: 2.35, where banker's rounding would give 2.34. The bonus is 60 % of that: 1.41.
     assert items(alice) == [("ibi_urban", 235 * 10**6)]

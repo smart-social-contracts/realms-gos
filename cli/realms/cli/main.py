@@ -96,7 +96,7 @@ def extension(
     all_extensions: bool = typer.Option(False, "--all", help="All extensions"),
     canister: Optional[str] = typer.Option(None, "--canister", "-c", help="Target realm canister ID"),
     network: str = typer.Option("local", "--network", "-n", help="Network: local, ic"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity to use"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity to use"),
     raw_json: bool = typer.Option(False, "--json", help="Output raw JSON (for runtime-list)"),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r",
@@ -154,7 +154,7 @@ def codex(
     source_dir: str = typer.Option(".", "--source-dir", help="Source directory for codex package"),
     canister: Optional[str] = typer.Option(None, "--canister", "-c", help="Target realm canister ID"),
     network: str = typer.Option("local", "--network", "-n", help="Network: local, ic"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity to use"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity to use"),
     raw_json: bool = typer.Option(False, "--json", help="Output raw JSON (for runtime-list)"),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r",
@@ -222,7 +222,7 @@ def wasm(
     ),
     output: Optional[str] = typer.Option(None, "--output", "-o", help="Output file path"),
     network: str = typer.Option("ic", "--network", "-n", help="Network: local, ic"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity to use"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity to use"),
 ) -> None:
     """Manage realm base WASM (Layer 1).
 
@@ -279,7 +279,7 @@ def installer_health(
         "ic", "--network", "-n", help="Network: local, staging, demo, test, ic"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
 ) -> None:
     """Call realm_installer.health (liveness + chunk limits)."""
@@ -310,7 +310,7 @@ def new(
         "-i",
         help=(
             "Realm only (required): identity that pays credits, is manifest.founder, "
-            "and runs setup. II-linked, or a dfx key (e.g. deployer) together with --co-admin."
+            "and runs setup. II-linked, or a plain key (e.g. deployer) together with --co-admin."
         ),
     ),
     package_id: Optional[str] = typer.Option(
@@ -414,7 +414,7 @@ def new(
         "--co-admin",
         help=(
             "II principal to register as a second admin after launch "
-            "(admin profile + root org). Required when --identity is a dfx "
+            "(admin profile + root org). Required when --identity is a plain "
             "deploy key (deployer, my_dev_identity_1)."
         ),
     ),
@@ -422,7 +422,7 @@ def new(
         None,
         "--log-file",
         help=(
-            "Write the full run transcript (console + dfx/icp output) to this path. "
+            "Write the full run transcript (console + icp output) to this path. "
             "A file path gets _YYYYMMDD_HHMMSS before the extension; a directory "
             "gets realms-new-<env>_YYYYMMDD_HHMMSS.log. "
             "Default: <repo>/logs/realms-new-<env>_YYYYMMDD_HHMMSS.log"
@@ -464,7 +464,7 @@ def new(
     release (or --version latest). No credits, no installer, not listed on
     any GaaS portal.
 
-    When --identity is a dfx key, pass --co-admin <your-II-principal> (copy it
+    When --identity is a plain key, pass --co-admin <your-II-principal> (copy it
     from the browser after logging into *.gos.earth). You log in as that II
     user with real admin rights; deployer remains the founder User.
 
@@ -620,20 +620,21 @@ def status(
     except Exception as e:
         console.print(f"  ❌ Could not check backend status: {e}")
 
-    # Check dfx replica status
-    console.print("\n[bold]dfx Replica:[/bold]")
+    # Check the network
+    console.print("\n[bold]Network:[/bold]")
     try:
         import subprocess
 
-        cmd = ["dfx", "ping", effective_network]
+        from .commands.extension import _ICP_NETWORK_ALIASES
 
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        icp_network = _ICP_NETWORK_ALIASES.get(effective_network, effective_network)
+        result = subprocess.run(["icp", "network", "ping", icp_network], capture_output=True, text=True, timeout=5)
         if result.returncode == 0:
-            console.print("  ✅ dfx replica is running")
+            console.print(f"  ✅ {icp_network} is answering")
         else:
-            console.print("  ❌ dfx replica is not running")
+            console.print(f"  ❌ {icp_network} is not answering")
     except Exception:
-        console.print("  ❌ dfx replica is not running")
+        console.print("  ❌ the network is not answering")
 
 
 # Create mundus subcommand group
@@ -853,13 +854,13 @@ app.add_typer(domains_app, name="domains", rich_help_panel="Lifecycle")
 @files_app.command("publish")
 def files_publish(
     network: str = typer.Option(
-        "ic", "--network", "-n", help="dfx network the file registry lives on (ic, local)"
+        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
     ),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r", help="File registry canister ID (auto-resolved from network)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
     extensions_only: bool = typer.Option(
         False, "--extensions-only", help="Only publish extensions"
@@ -887,13 +888,13 @@ def files_publish_assistant(
         ..., "--source-dir", help="Path to assistant package (manifest.json + prompts/)"
     ),
     network: str = typer.Option(
-        "ic", "--network", "-n", help="dfx network the file registry lives on (ic, local)"
+        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
     ),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r", help="File registry canister ID (auto-resolved from network)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
     version: Optional[str] = typer.Option(
         None, "--version", "-v", help="Override version from manifest.json"
@@ -906,13 +907,13 @@ def files_publish_assistant(
 @files_app.command("publish-branding")
 def files_publish_branding(
     network: str = typer.Option(
-        "ic", "--network", "-n", help="dfx network the file registry lives on (ic, local)"
+        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
     ),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r", help="File registry canister ID (auto-resolved from network)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
     realms_filter: str = typer.Option(
         "", "--realms", help="Specific realms to publish branding for, comma-separated (default: all)"
@@ -926,7 +927,7 @@ def files_publish_branding(
 @files_app.command("publish-release")
 def files_publish_release(
     network: str = typer.Option(
-        "ic", "--network", "-n", help="dfx network the file registry lives on (ic, local)"
+        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
     ),
     family: str = typer.Option(
         "realm", "--family", help="Artifact family base name (default: realm)"
@@ -944,7 +945,7 @@ def files_publish_release(
         None, "--registry", "-r", help="file_registry canister ID (auto-resolved from network)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
     casals: Optional[str] = typer.Option(
         None, "--casals", help="Casals canister ID (authorize WASMs after upload)"
@@ -970,13 +971,13 @@ def files_publish_release(
 @files_app.command("reset")
 def files_reset(
     network: str = typer.Option(
-        "ic", "--network", "-n", help="dfx network the file registry lives on (ic, local)"
+        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
     ),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r", help="File registry canister ID (auto-resolved from network)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
 ) -> None:
     """Wipe and reinstall the file registry canister."""
@@ -1200,7 +1201,7 @@ def registry_listing_publish(
     spec: str = typer.Argument(..., help="Listings spec (JSON)"),
     network: str = typer.Option("local", "--network", "-n", help="Network to use"),
     canister_id: Optional[str] = typer.Option(None, "--canister-id", help="Registry canister ID"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity (a listing publisher)"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity (a listing publisher)"),
     file_registry: Optional[str] = typer.Option(
         None, "--file-registry", help="File registry canister that stores the listings' logos and backgrounds"
     ),
@@ -1217,7 +1218,7 @@ def registry_listing_remove(
     listing_id: Optional[str] = typer.Option(None, "--id", help="Remove one listing"),
     network: str = typer.Option("local", "--network", "-n", help="Network to use"),
     canister_id: Optional[str] = typer.Option(None, "--canister-id", help="Registry canister ID"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity (the listing's publisher)"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity (the listing's publisher)"),
 ) -> None:
     """Remove listings you published."""
     from .commands.listings import remove_command
@@ -1229,7 +1230,7 @@ def registry_listing_remove(
 def registry_listing_list(
     network: str = typer.Option("local", "--network", "-n", help="Network to use"),
     canister_id: Optional[str] = typer.Option(None, "--canister-id", help="Registry canister ID"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="dfx identity"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity"),
 ) -> None:
     """Every listing in the registry, page by page."""
     from .commands.listings import list_command
@@ -1283,7 +1284,7 @@ def registry_add(
     # Auto-derive frontend canister ID and URL
     try:
         result = subprocess.run(
-            ["dfx", "canister", "id", "realm_frontend", "--network", network],
+            ["icp", "canister", "status", "realm_frontend", "--id-only", "-e", network],
             capture_output=True, text=True, check=True, timeout=5
         )
         frontend_canister_id = result.stdout.strip()
@@ -1304,7 +1305,7 @@ def registry_add(
     if not is_canister_id(registry_canister_id):
         try:
             registry_canister_id = subprocess.run(
-                ["dfx", "canister", "id", registry_canister_id, "--network", network],
+                ["icp", "canister", "status", registry_canister_id, "--id-only", "-e", network],
                 capture_output=True, text=True, check=True, timeout=5
             ).stdout.strip()
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -1435,7 +1436,9 @@ def registry_call(
     canister_id: Optional[str] = typer.Option(
         None, "--canister-id", help="Registry canister ID (auto-detected if not provided)"
     ),
-    output: str = typer.Option("json", "--output", "-o", help="Output format: json or candid"),
+    output: str = typer.Option(
+        "json", "--output", "-o", help="json: the JSON text the method replies; candid: the Candid reply"
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show verbose output"),
 ) -> None:
     """Call a method on the registry backend canister directly."""
@@ -1458,17 +1461,13 @@ def registry_call(
         console.print(f"[dim]Method: {method}[/dim]")
         console.print(f"[dim]Args: {args}[/dim]\n")
 
-    cmd = ["dfx", "canister", "call", "--network", network, effective_canister, method, args]
-    if output == "json":
-        cmd.extend(["--output", "json"])
+    from .commands.extension import _icp_call_raw, _parse_candid_string
 
     try:
-        import os
-        env = os.environ.copy()
-        env["DFX_WARNING"] = "-mainnet_plaintext_identity"
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
+        result = _icp_call_raw(effective_canister, method, args, network, None, timeout=60)
         if result.returncode == 0:
-            print(result.stdout.strip())
+            # json: the text of a one-text reply, which is JSON for the registry's methods.
+            print(_parse_candid_string(result.stdout) if output == "json" else result.stdout.strip())
         else:
             if result.stderr:
                 sys.stderr.write(f"Error: {result.stderr}\n")
@@ -1493,7 +1492,9 @@ def marketplace_call(
     args: str = typer.Argument("()", help="Candid arguments for the method"),
     network: str = typer.Option("local", "--network", "-n", help="Network to use"),
     canister_id: Optional[str] = typer.Option(None, "--canister-id", help="marketplace_backend canister ID (required)"),
-    output: str = typer.Option("json", "--output", "-o", help="Output format: json or candid"),
+    output: str = typer.Option(
+        "json", "--output", "-o", help="json: the JSON text the method replies; candid: the Candid reply"
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show verbose output"),
 ) -> None:
     """Call a method on the marketplace_backend canister directly."""
@@ -1613,7 +1614,7 @@ def registry_deploy_realm(
     network: str = typer.Option(
         "ic",
         "--network",
-        help="dfx network the registry lives on (ic, local, …)",
+        help="network the registry lives on (ic, local, …)",
     ),
     registry_canister: Optional[str] = typer.Option(
         None,
@@ -1621,7 +1622,7 @@ def registry_deploy_realm(
         help="realm_registry_backend canister id (required; see `casals export`)",
     ),
 ) -> None:
-    """Enqueue a realm deploy via realm_registry_backend.request_deployment (uses dfx identity)."""
+    """Enqueue a realm deploy via realm_registry_backend.request_deployment (as the icp identity)."""
     realm_deploy_realm_command(realm_name, network, registry_canister)
 
 
@@ -1631,7 +1632,7 @@ def registry_deploy_status(
     network: str = typer.Option(
         "ic",
         "--network",
-        help="dfx network the installer lives on (ic, local, …)",
+        help="network the installer lives on (ic, local, …)",
     ),
     installer_canister: Optional[str] = typer.Option(
         None,
@@ -1914,7 +1915,7 @@ def db_export(
         None, "--entity-types", help="Comma-separated list of entity types to export (default: all)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="Path to identity PEM file or identity name for dfx"
+        None, "--identity", help="Path to identity PEM file or icp identity name"
     ),
     include_codexes: bool = typer.Option(
         True, "--include-codexes/--no-codexes", help="Include codexes in export (default: True)"
@@ -1928,7 +1929,7 @@ def db_export(
 
 local_app = typer.Typer(
     name="local",
-    help="A realm on this machine (icp-cli + PocketIC, release canisters, no Casals/dfx)",
+    help="A realm on this machine (icp-cli + PocketIC, release canisters, no Casals)",
 )
 app.add_typer(local_app, name="local", rich_help_panel="Development")
 app.add_typer(legislation_app, name="legislation", rich_help_panel="Development")

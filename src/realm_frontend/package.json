@@ -3,7 +3,6 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "setup": "npm i && dfx canister create realm_backend && dfx generate realm_backend && dfx deploy",
     "start": "vite --port 3000",
     "dev": "vite dev",
     "dev-dummy": "VITE_DEV_DUMMY_MODE=true vite dev --port 3001",
@@ -11,6 +10,7 @@
     "build": "NODE_OPTIONS=\"$NODE_OPTIONS --max-old-space-size=4096\" vite build",
     "postbuild": "node scripts/write-version-file.js",
     "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check:ratchet": "node scripts/svelte-check-ratchet.mjs",
     "format": "prettier --write \"src/**/*.{json,js,jsx,ts,tsx,css,scss}\"",
     "test:unit": "vitest run && node --test ../../scripts/build-info.test.js",
     "test:e2e": "playwright test",
@@ -48,6 +48,7 @@
     "@testing-library/svelte": "^5.2.8",
     "@types/eslint": "^9.6.1",
     "@types/node": "^24.0.10",
+    "@vitest/coverage-v8": "^2.1.9",
     "apexcharts": "^3.54.0",
     "autoprefixer": "^10.4.20",
     "dayjs": "^1.11.13",
