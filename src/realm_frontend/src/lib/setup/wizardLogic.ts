@@ -323,3 +323,25 @@ export function applyDraftTokenDidPersist(
 	if (fromApply !== expected) return false;
 	return persistedRealmLedger(setupState) === expected;
 }
+
+/** Whether picking ``codexId`` puts its default logo and background in place of the images the wizard shows. */
+export function codexDefaultsApply(o: {
+	codexId: string;
+	/** The codex the shown images belong to ('' when none: a fresh browser showing the realm's). */
+	boundCodexId: string;
+	/** The founder chose the shown images (uploaded, generated or saved). */
+	customized: boolean;
+	hasLogo: boolean;
+	hasBackground: boolean;
+	/** The realm holds an image the founder chose (holdsOwnImages): it stays whatever codex is picked. */
+	realmHoldsImages: boolean;
+}): boolean {
+	if (!o.codexId || o.realmHoldsImages) return false;
+	if (o.customized && o.boundCodexId === o.codexId) return false;
+	return !(o.hasLogo && o.hasBackground && o.boundCodexId === o.codexId);
+}
+
+/** Whether one of the realm's ``images`` is not a codex default this page applied: then the founder chose it. */
+export function holdsOwnImages(images: unknown[], appliedDefaults: ReadonlySet<string>): boolean {
+	return images.some((image) => typeof image === 'string' && image !== '' && !appliedDefaults.has(image));
+}
