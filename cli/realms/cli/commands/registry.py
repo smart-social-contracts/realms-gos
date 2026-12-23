@@ -1,7 +1,6 @@
 """Registry commands for managing realm registrations."""
 
 import json
-import os
 import subprocess
 import time
 from typing import Optional
@@ -13,37 +12,31 @@ from rich.table import Table
 from ..utils import console, get_registry_canister_id
 
 
-def _run_dfx_command(
+def _run_icp_command(
     method: str,
     args: list = None,
     network: str = "local",
     canister_id: str = "realm_registry_backend",
 ) -> dict:
-    """Run a dfx canister call command and return the result"""
-    cmd = ["dfx", "canister", "call", "--network", network, canister_id, method]
-
-    if args:
-        cmd.extend(args)
+    """Call the registry with icp and return its Candid reply"""
+    from .extension import _icp_call_raw
 
     try:
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, check=True, timeout=30
+        result = _icp_call_raw(
+            canister_id, method, " ".join(args) if args else "()", network, None, timeout=30
         )
-
-        # Parse the Candid output
-        output = result.stdout.strip()
-        if output.startswith("(") and output.endswith(")"):
-            # Remove outer parentheses
-            output = output[1:-1]
-
-        return {"success": True, "data": output}
-
-    except subprocess.CalledProcessError as e:
-        return {"success": False, "error": f"Command failed: {e.stderr.strip()}"}
     except subprocess.TimeoutExpired:
         return {"success": False, "error": "Command timed out"}
     except Exception as e:
         return {"success": False, "error": f"Unexpected error: {str(e)}"}
+    if result.returncode != 0:
+        return {"success": False, "error": f"Command failed: {result.stderr.strip()}"}
+
+    output = result.stdout.strip()
+    if output.startswith("(") and output.endswith(")"):
+        # Remove outer parentheses
+        output = output[1:-1]
+    return {"success": True, "data": output}
 
 
 def registry_list_command(
@@ -53,7 +46,7 @@ def registry_list_command(
     console.print("[bold blue]📋 Listing Registered Realms[/bold blue]\n")
 
     effective_registry = canister_id or get_registry_canister_id(network)
-    result = _run_dfx_command(
+    result = _run_icp_command(
         "list_realms", None, network, effective_registry
     )
 
@@ -72,7 +65,7 @@ def registry_list_command(
     console.print(data)
 
     # Also get the count
-    count_result = _run_dfx_command(
+    count_result = _run_icp_command(
         "realm_count", None, network, effective_registry
     )
 
@@ -107,7 +100,7 @@ def registry_get_command(
     if not _is_canister_id(realm_id):
         # Search for the realm by name
         search_args = [f'("{realm_id}")']
-        search_result = _run_dfx_command(
+        search_result = _run_icp_command(
             "search_realms", search_args, network, effective_registry
         )
         
@@ -126,7 +119,7 @@ def registry_get_command(
                     break
     
     args = [f'("{lookup_id}")']
-    result = _run_dfx_command(
+    result = _run_icp_command(
         "get_realm", args, network, effective_registry
     )
 
@@ -159,7 +152,7 @@ def registry_remove_command(
 
     effective_registry = canister_id or get_registry_canister_id(network)
     args = [f'("{realm_id}")']
-    result = _run_dfx_command(
+    result = _run_icp_command(
         "remove_realm", args, network, effective_registry
     )
 
@@ -187,7 +180,7 @@ def registry_search_command(
 
     effective_registry = canister_id or get_registry_canister_id(network)
     args = [f'("{query}")']
-    result = _run_dfx_command(
+    result = _run_icp_command(
         "search_realms", args, network, effective_registry
     )
 
@@ -206,7 +199,7 @@ def registry_count_command(
     console.print("[bold blue]📊 Realm Count[/bold blue]\n")
 
     effective_registry = canister_id or get_registry_canister_id(network)
-    result = _run_dfx_command(
+    result = _run_icp_command(
         "realm_count", None, network, effective_registry
     )
 
@@ -235,7 +228,7 @@ def registry_status_command(
     console.print(f"[dim]Registry: {effective_registry}[/dim]")
     console.print(f"[dim]Network: {network}[/dim]\n")
 
-    result = _run_dfx_command(
+    result = _run_icp_command(
         "status", None, network, effective_registry
     )
 
@@ -293,7 +286,7 @@ def billing_balance_command(
     console.print("[bold blue]💰 User Balance[/bold blue]\n")
 
     effective_registry = canister_id or get_registry_canister_id(network)
-    result = _run_dfx_command(
+    result = _run_icp_command(
         "get_credits", [f'("{principal_id}")'], network, effective_registry
     )
 
@@ -341,7 +334,7 @@ def billing_add_credits_command(
 
     effective_registry = canister_id or get_registry_canister_id(network)
     args = f'("{principal_id}", {amount} : nat64, "{stripe_session_id}", "{description}")'
-    result = _run_dfx_command(
+    result = _run_icp_command(
         "add_credits", [args], network, effective_registry
     )
 
@@ -375,7 +368,7 @@ def billing_deduct_credits_command(
 
     effective_registry = canister_id or get_registry_canister_id(network)
     args = f'("{principal_id}", {amount} : nat64, "{description}")'
-    result = _run_dfx_command(
+    result = _run_icp_command(
         "deduct_credits", [args], network, effective_registry
     )
 
@@ -408,7 +401,7 @@ def billing_status_command(
     console.print(f"[dim]Registry: {effective_registry}[/dim]")
     console.print(f"[dim]Network: {network}[/dim]\n")
 
-    result = _run_dfx_command(
+    result = _run_icp_command(
         "billing_status", None, network, effective_registry
     )
 
@@ -527,7 +520,7 @@ def billing_redeem_voucher_command(
 # `casals export` lists them per environment. No per-network table lives here.
 
 
-def _dfx_canister_call_text(
+def _icp_canister_call_text(
     canister_id: str,
     method: str,
     candid_arg: str,
@@ -535,36 +528,16 @@ def _dfx_canister_call_text(
     *,
     timeout: int = 120,
 ) -> subprocess.CompletedProcess:
-    env = os.environ.copy()
-    env["DFX_WARNING"] = "-mainnet_plaintext_identity"
-    env["NO_COLOR"] = "1"
-    env.setdefault("TERM", "dumb")
-    return subprocess.run(
-        [
-            "dfx",
-            "canister",
-            "call",
-            canister_id,
-            method,
-            candid_arg,
-            "--network",
-            network,
-        ],
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=timeout,
-    )
+    from .extension import _icp_call_raw
+
+    return _icp_call_raw(canister_id, method, candid_arg, network, None, timeout=timeout)
 
 
-def _parse_dfx_text_json(stdout: str) -> dict:
-    json_str = (stdout or "").strip()
-    if json_str.startswith("("):
-        json_str = json_str.strip("()").strip()
-    if json_str.startswith('"') and json_str.endswith('"'):
-        json_str = json_str[1:-1]
-        json_str = json_str.replace('\\"', '"').replace("\\n", "\n")
-    return json.loads(json_str)
+def _parse_text_json(stdout: str) -> dict:
+    """The JSON a one-text reply holds."""
+    from .extension import _parse_candid_string
+
+    return json.loads(_parse_candid_string(stdout or ""))
 
 
 def realm_deploy_realm_command(
@@ -572,7 +545,7 @@ def realm_deploy_realm_command(
     network: str = "staging",
     registry_canister: Optional[str] = None,
 ) -> None:
-    """Enqueue realm deployment via realm_registry_backend.request_deployment (dfx caller = payer)."""
+    """Enqueue realm deployment via realm_registry_backend.request_deployment (the caller pays)."""
     registry_id = (registry_canister or "").strip()
     if not registry_id:
         console.print(
@@ -600,14 +573,14 @@ def realm_deploy_realm_command(
     console.print(f"[dim]Network:[/dim] {network}")
     console.print(f"[dim]Realm:[/dim] {realm_name}\n")
 
-    proc = _dfx_canister_call_text(registry_id, "request_deployment", candid_arg, network)
+    proc = _icp_canister_call_text(registry_id, "request_deployment", candid_arg, network)
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "").strip()
-        console.print(f"[red]❌ dfx failed:[/red] {err}")
+        console.print(f"[red]❌ icp failed:[/red] {err}")
         raise typer.Exit(1)
 
     try:
-        result = _parse_dfx_text_json(proc.stdout)
+        result = _parse_text_json(proc.stdout)
     except Exception as e:
         console.print(f"[red]❌ Could not parse response:[/red] {e}\n{proc.stdout}")
         raise typer.Exit(1)
@@ -675,7 +648,7 @@ def realm_deploy_status_command(
         console.print(table)
 
     while True:
-        proc = _dfx_canister_call_text(
+        proc = _icp_canister_call_text(
             installer_id,
             "get_deployment_job_status",
             f'("{job_id}")',
@@ -683,11 +656,11 @@ def realm_deploy_status_command(
             timeout=60,
         )
         if proc.returncode != 0:
-            console.print(f"[red]❌ dfx failed:[/red] {(proc.stderr or proc.stdout).strip()}")
+            console.print(f"[red]❌ icp failed:[/red] {(proc.stderr or proc.stdout).strip()}")
             raise typer.Exit(1)
 
         try:
-            info = _parse_dfx_text_json(proc.stdout)
+            info = _parse_text_json(proc.stdout)
         except Exception as e:
             console.print(f"[red]❌ Bad response:[/red] {e}\n{proc.stdout}")
             raise typer.Exit(1)

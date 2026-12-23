@@ -120,8 +120,8 @@ Private email threads with Byron Becker (CycleOps) are in `realms-strategy/` (pr
 |---|---|
 | CycleOps canister | `qc4nb-ciaaa-aaaap-aawqa-cai` |
 | V3 Blackhole | `cpbhu-5iaaa-aaaad-aalta-cai` |
-| dfx identity | `my_dev_identity_1` |
-| dfx principal | `ah6ac-cc73l-bb2zc-ni7bh-jov4q-roeyj-6k2ob-mkg5j-pequi-vuaa6-2ae` |
+| icp identity | `my_dev_identity_1` |
+| principal | `ah6ac-cc73l-bb2zc-ni7bh-jov4q-roeyj-6k2ob-mkg5j-pequi-vuaa6-2ae` |
 | Team: `realms-staging-core` | `g7ypv-etdpf-rwyzl-pobzx-izlbn-vieqq-ykcip-stfra-f5y6w-n244p-fx6` |
 | Team: `realms-staging-deployments` | `aeexw-gtdpf-rwyzl-pobzx-izlbn-vieqt-db4nu-6mvgb-mjt6s-pljrx-ax6` |
 | Team: `my-team-1` (legacy) | `xee7m-jddpf-rwyzl-pobzx-izlbn-vhsbt-ublzn-lf4vo-kbvz2-buwfk-xh6` |

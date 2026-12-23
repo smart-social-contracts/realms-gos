@@ -67,6 +67,10 @@ env:
   # is 60 requests an hour per runner IP, and it has failed the job with a bare
   # "403 rate limit exceeded" on unrelated PRs. The CLI reads a token from this variable.
   ICP_CLI_GITHUB_TOKEN: ${{ github.token }}
+  # DFINITY's candid tool, which makes the frontends' declarations (scripts/generate_declarations.py). To bump: a newer
+  # didc-v* release of https://github.com/dfinity/candid and the sha256 of its didc-x86_64-unknown-linux-gnu.tar.xz.
+  DIDC_VERSION: "0.6.2"
+  DIDC_SHA256: "9990d2646a2b023df50c8765fd34e43951ba947303d3ce9d06590b2d58e89469"
 
 jobs:
   lint:
@@ -84,6 +88,15 @@ jobs:
       # the job was green over all of it. This one is clean today and goes red on a real error.
       - name: Ruff (syntax errors and undefined names)
         run: ruff check --select E9,F63,F7,F82 src/ scripts/ cli/
+      - name: Install didc
+        run: |
+          curl -fsSL "https://github.com/dfinity/candid/releases/download/didc-v${DIDC_VERSION}/didc-x86_64-unknown-linux-gnu.tar.xz" -o /tmp/didc.tar.xz
+          echo "${DIDC_SHA256}  /tmp/didc.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/didc.tar.xz -C /tmp
+          sudo install /tmp/didc-x86_64-unknown-linux-gnu/didc /usr/local/bin/didc
+      - name: Candid declarations match their .did files
+        # The frontends build from the committed src/declarations.
+        run: python3 scripts/generate_declarations.py --check
       - name: actionlint
         uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
       - name: No principal / canister-id tables in canister code, scripts or workflows

@@ -16,7 +16,7 @@ def test_installer_health_ok(mock_run) -> None:
         (),
         {
             "returncode": 0,
-            "stdout": json.dumps({"ok": True, "canister": "realm_installer"}),
+            "stdout": '(record { ok = true; canister = "realm_installer" })',
             "stderr": "",
         },
     )()
@@ -25,7 +25,7 @@ def test_installer_health_ok(mock_run) -> None:
 
 
 @patch("realms.cli.commands.installer.subprocess.run")
-def test_installer_health_dfx_failure(mock_run) -> None:
+def test_installer_health_call_failure(mock_run) -> None:
     mock_run.return_value = type(
         "R", (), {"returncode": 1, "stdout": "", "stderr": "boom"},
     )()

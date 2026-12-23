@@ -15,21 +15,18 @@ When running as **Kimi K3**, spin up **Composer 2.5** subagents (Task tool / wor
 
 ---
 
-## Toolchain: prefer `icp` over `dfx`
+## Toolchain: `icp`
 
-Realms still has **`dfx.json` and no `icp.yaml` yet** — be honest about that. When you
-touch deploy or tooling, **prefer `icp`** and plan migration to `icp.yaml`; do not
-paper over the gap indefinitely.
+Realms is built, tested and deployed with icp-cli; dfx is retired. Install/upgrade:
+`npm i -g @icp-sdk/icp-cli` (CI pins 1.11.0; verify with `icp --version`).
 
-Until Realms has `icp.yaml`, many scripts and examples still need dfx. Prefer `icp`
-when it can do the job; use `dfx` for unmigrated workflows and **plan/do the
-migration** when you work those paths.
-
-Install/upgrade icp-cli: `npm i -g @icp-sdk/icp-cli` (latest on srv1: **1.3.0**;
-verify with `icp --version`).
-
-When invoking dfx, also export `TERM=xterm` and
-`DFX_WARNING=-mainnet_plaintext_identity` (see [dfx in this environment](#dfx-in-this-environment)).
+- Mainnet is the network `ic`: `icp canister call <id> <method> '<args>' -n ic`. The
+  environments test/staging/demo/production all live there.
+- Every call takes an argument; without one icp opens a prompt, so pass `'()'`.
+- Replies come back as Candid text (no `--output json`). Most of our methods reply
+  with one text holding JSON.
+- `realms db` still calls dfx until its read path moves; `dfx.json` (networks only)
+  stays for it until then.
 
 ---
 
@@ -167,7 +164,7 @@ labelled `main-test.*` / `<version>+test`, so a production rollout never picks i
 ### Which artifact does a live canister run?
 
 `status()` reports `build_variant`, but that is the canister speaking about itself.
-The proof is the module hash: `icp canister info <id>` (or the IC dashboard) shows
+The proof is the module hash: `icp canister status <id> -n ic` (or the IC dashboard) shows
 the installed module's SHA-256, and `checksums-<tag>.txt` of the release lists two
 hashes for each wasm: of the `.wasm.gz` file, and of the decompressed "module"
 (`realm-backend-<tag>` for production, `realm-backend-test-<tag>` for test). The
@@ -255,9 +252,7 @@ All commands run from the **`realms/` project root**.
 **Setup (once per session):**
 
 ```bash
-export TERM=xterm
-export DFX_WARNING=-mainnet_plaintext_identity
-dfx identity use my_dev_identity_1
+icp identity default my_dev_identity_1
 ```
 
 `my_dev_identity_1` (principal `ah6ac-cc73l-...`) is a controller of the test canisters.
@@ -267,25 +262,25 @@ dfx identity use my_dev_identity_1
 ```bash
 realms files build --extensions <ext_id> \
   && realms files publish --network ic --extensions-only --extensions <ext_id> \
-  && dfx canister call <backend_canister_id> install_extension_from_registry \
+  && icp canister call <backend_canister_id> install_extension_from_registry \
      '("{\"registry_canister_id\": \"<file_registry_id>\", \"ext_id\": \"<ext_id>\", \"version\": \"<version>\"}")' \
-     --network ic
+     -n ic
 ```
 
 | Step | Command | Time | What it does |
 |------|---------|------|-------------|
 | Build | `realms files build --extensions <ext_id>` | ~4s | Runs `npm install && npm run build` in `frontend-rt/` |
 | Publish | `realms files publish --network ic ...` | ~8s | Uploads bundle to the file_registry canister |
-| Install | `dfx canister call ... install_extension_from_registry` | ~14s | Backend pulls bundle from registry and installs it |
+| Install | `icp canister call ... install_extension_from_registry` | ~14s | Backend pulls bundle from registry and installs it |
 
 **Concrete example** — `public_dashboard` on Agora (test):
 
 ```bash
 realms files build --extensions public_dashboard \
   && realms files publish --network ic --extensions-only --extensions public_dashboard \
-  && dfx canister call <realm-backend> install_extension_from_registry \
+  && icp canister call <realm-backend> install_extension_from_registry \
      '("{\"registry_canister_id\": \"<file-registry>\", \"ext_id\": \"public_dashboard\", \"version\": \"1.3.0\"}")' \
-     --network ic
+     -n ic
 ```
 
 The `install_extension_from_registry` call goes directly to the realm backend, bypassing the installer service. It fetches the bundle from the file_registry and copies the frontend files to the asset canister in one call.
@@ -297,7 +292,7 @@ For a wizard realm, look up IDs first (do not use the Agora/Dominion/Syntropia r
 
 ```bash
 # test registry backend — resolve_slug is an UPDATE (do not pass --query)
-dfx canister call <realm-registry> resolve_slug '("<slug>")' --network ic --output json
+icp canister call <realm-registry> resolve_slug '("<slug>")' -n ic
 ```
 
 **Canister IDs for the install call** (from the Known Canister IDs table and the descriptor):
@@ -314,19 +309,19 @@ the descriptor's `infra` block.
 
 **Constraints:**
 - The extension bundle must stay under ~200KB for `files publish` to succeed (file_registry instruction limit). Keep heavy libraries (leaflet, h3-js) loaded at runtime via `fetch()` + `eval()` instead of bundling them.
-- The extension `version` in `manifest.json` must match the version in the `dfx canister call`. Bump the version when you need to force cache invalidation.
+- The extension `version` in `manifest.json` must match the version in the `icp canister call`. Bump the version when you need to force cache invalidation.
 - After finishing iteration, commit the changes to the submodule and update the ref in `realms` (see "Deploying Extension Changes" above).
 
 ### Direct runtime install (no file registry, no Casals installer)
 
-Push packages straight to the realm canisters with dfx.
+Push packages straight to the realm canisters with icp.
 **No `request_deployment` job, no realm-installer polling.**
 Use this for wizard `/r/<slug>/` realms, when the installer is slow/stuck, or when
 the user said **fast off-chain**.
 
 | What changed | Direct command | Notes |
 |---|---|---|
-| **Realm backend** (`src/realm_backend/`) | Build WASM locally → `dfx canister install --mode upgrade` | ~25s; preserves canister state |
+| **Realm backend** (`src/realm_backend/`) | Build WASM locally → `icp canister install --mode upgrade` | ~25s; preserves canister state |
 | **Extension** (has `backend/entry.py`) | `realms extension runtime-install` | Backend via `install_extension`; frontend via asset-canister `store` |
 | **Extension** (frontend-only, e.g. `public_dashboard`) | `realms extension registry-install` (or `install_extension_from_registry`) | `runtime-install` errors: `entry.py not found` |
 | **Codex** (`kind: codex` packages) | `realms codex runtime-install --run-init` | Backend via `install_extension`; runs codex `init` hook |
@@ -339,10 +334,9 @@ the user said **fast off-chain**.
 **Setup (once per session):**
 
 ```bash
-export TERM=xterm-256color DFX_WARNING=-mainnet_plaintext_identity
 export PATH="$PWD/.venv-basilisk/bin:$PATH"   # basilisk refuses to build outside this venv
 export CANISTER_CANDID_PATH=src/realm_backend/realm_backend.did
-dfx identity use deployer   # or my_dev_identity_1 on test
+icp identity default deployer   # or my_dev_identity_1 on test
 ```
 
 **Wizard / portal realm on test** (e.g. `https://test.gos.earth/r/realmtest6/`):
@@ -350,15 +344,15 @@ dfx identity use deployer   # or my_dev_identity_1 on test
 ```bash
 # 1. Resolve canister IDs (test registry)
 # resolve_slug is an UPDATE — do not pass --query
-dfx canister call <realm-registry> resolve_slug \
-  '("realmtest6")' --network ic --output json
+icp canister call <realm-registry> resolve_slug \
+  '("realmtest6")' -n ic
 # → backend_canister_id, frontend_canister_id
 
 # 2. Backend WASM — leftover-free pack with Cedar template only (~25s)
 python3 scripts/pack_realm_backend.py
 gzip -c .basilisk/realm_backend/realm_backend.wasm > /tmp/realm_backend.wasm.gz
-dfx canister install <backend-id> \
-  --wasm /tmp/realm_backend.wasm.gz --mode upgrade --network ic
+icp canister install <backend-id> \
+  --wasm /tmp/realm_backend.wasm.gz --mode upgrade -n ic
 
 # 3. Extensions (one at a time; full resync-frontends can IC0506)
 realms files build --extensions <ext_id>
@@ -385,8 +379,11 @@ asked to redeploy a `/r/<slug>/` realm, not just the backend):
    `file_registry`, `derivation_origin` (`https://test.realmsgos.org` on test),
    `portal_url`, and `test_mode_ii_bypass`.
 4. Copy branding into `dist/custom/`. Deploy the asset canister from a
-   **temp dfx project** whose `dfx.json` `networks.test` points at the live
-   frontend id — `cd` into that project or dfx reports `Network not found: test`.
+   **temp icp project**: an `icp.yaml` with `realm_frontend` (recipe
+   `@dfinity/asset-canister@v2.2.0`, `dir:` the dist, given relative to the project)
+   and an environment `test` on network `ic`; link the live id with
+   `icp canister link realm_frontend <frontend-id> -e test`, then
+   `icp deploy realm_frontend -e test`.
 5. Asset sync **wipes `/ext/`**. Re-grant the backend `Commit`. Then
    `resync_extension_frontends` (expect ~5–7 min; it can time out after most
    extensions are restored). A frontend running ic-frontend (it answers `list_pinned_directories`) keeps `/ext/` and
@@ -412,8 +409,8 @@ cd /path/to/realms
 # 1. Backend WASM — leftover-free pack with Cedar template only (~25s)
 python3 scripts/pack_realm_backend.py
 gzip -c .basilisk/realm_backend/realm_backend.wasm > /tmp/realm_backend.wasm.gz
-dfx canister install <realm-backend> \
-  --wasm /tmp/realm_backend.wasm.gz --mode upgrade --network ic
+icp canister install <realm-backend> \
+  --wasm /tmp/realm_backend.wasm.gz --mode upgrade -n ic
 
 # 2. Codex (seeds court hierarchy via init → seed_justice)
 realms codex runtime-install \
@@ -427,13 +424,13 @@ realms extension runtime-install \
   --canister <realm-backend> \
   --source-dir extensions/extensions/justice_litigation \
   --frontend-canister <realm-frontend> \
-  --network ic
+  -n ic
 ```
 
 Repeat steps 2–3 on TestSyntropia1 or DemoSyntropia1 using the backend/frontend IDs
 from the table above (same `--source-dir codices/codices/syntropia`).
 
-**What the pure dfx backend upgrade skips (usually fine on staging):**
+**What the direct backend upgrade skips (usually fine on staging):**
 
 - Casals protective snapshot / automatic rollback
 - `set_canister_config` post-deploy (frontend ID, version string, test flags — these
@@ -465,8 +462,8 @@ quarter bootstrap can pull the new packages.
 
    ```bash
    # Staging realm_registry_backend canister (authoritative ID table: gos-as-a-service)
-   dfx canister call <realm-registry> list_realms '()' \
-     --network ic --query | grep -i manualtest
+   icp canister call <realm-registry> list_realms '()' \
+     --query -n ic | grep -i manualtest
    ```
 
    Then pass those IDs to `--canister` / `--frontend-canister`.
@@ -485,13 +482,13 @@ quarter bootstrap can pull the new packages.
 
    ```bash
    # Verify what the loader will use:
-   dfx canister call <backend-id> get_extension_frontend_info \
-     '("{\"extension_id\": \"justice_litigation\"}")' --network ic --query
+   icp canister call <backend-id> get_extension_frontend_info \
+     '("{\"extension_id\": \"justice_litigation\"}")' --query -n ic
 
    # Should return the new version. If not, patch _source.json:
-   dfx canister call <backend-id> install_extension \
+   icp canister call <backend-id> install_extension \
      '("{\"extension_id\":\"justice_litigation\",\"files\":{\"_source.json\":\"{\\\"registry_canister_id\\\":\\\"<file-registry>\\\",\\\"version\\\":\\\"0.4.0\\\"}\"}}")' \
-     --network ic
+     -n ic
    ```
 
    Hard-refresh the browser (Ctrl+Shift+R). In DevTools → Network, confirm the
@@ -517,39 +514,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 pip install -e cli
 ```
 
-Verify: `realms --help` and `icp --version` (require **≥ 1.3.0**;
-`npm i -g @icp-sdk/icp-cli`). For unmigrated dfx-only paths, `dfx --version`
-is the escape hatch — prefer migrating to `icp` instead.
-
----
-
-## dfx in this environment
-
-See [Toolchain: prefer `icp` over `dfx`](#toolchain-prefer-icp-over-dfx) above.
-
-dfx 0.30.2 crashes with `ColorOutOfRange`
-(`panicked at src/dfx/src/main.rs: Failed to set stderr output color`) unless the
-terminal is set up correctly. Always export these before any dfx command:
-
-```bash
-export TERM=xterm
-export DFX_WARNING=-mainnet_plaintext_identity
-```
-
-The first fixes the color panic, the second suppresses the plaintext identity warning
-that blocks execution on `test`/`staging` networks.
-
-**If the panic still occurs** (including inside wrappers like `realms files publish`,
-which shells out to dfx): the shell has `NO_COLOR` and/or `FORCE_COLOR` set, and dfx
-panics on the conflict. **Unset both** and use a color-capable TERM:
-
-```bash
-env -u NO_COLOR -u FORCE_COLOR TERM=xterm-256color DFX_WARNING=-mainnet_plaintext_identity \
-  realms files publish --network ic --extensions-only --extensions <ext_id>
-```
-
-Counter-intuitively, `NO_COLOR=1` / `TERM=dumb` does **not** reliably avoid the panic
-— dfx needs a real color terminal, not a colorless one.
+Verify: `realms --help` and `icp --version` (`npm i -g @icp-sdk/icp-cli`).
 
 ---
 
@@ -636,13 +601,12 @@ Environment2 selected).
 explicitly asks. Stay on the current checkout. Treat this as a standing user
 instruction for this repo, including Cloud agent runs.
 
-**Identity.** Import `IC_IDENTITY_PEM_B64` as a plaintext icp (and dfx) identity
+**Identity.** Import `IC_IDENTITY_PEM_B64` as a plaintext icp identity
 named `deployer`. Do not use the baked `my_dev_identity_1` keyring identity.
 
 ```bash
 printf '%s' "$IC_IDENTITY_PEM_B64" | base64 -d > /tmp/deployer.pem
-icp identity import deployer /tmp/deployer.pem --storage plaintext -f
-# same PEM as dfx identity `deployer` if a dfx asset-sync is required
+icp identity import deployer --from-pem /tmp/deployer.pem --storage plaintext
 ```
 
 **`realms new` founder (`demo_identity1`).** `deployer` is the wrong principal
@@ -685,12 +649,11 @@ PEM without the delegation JSON is a **different principal** than II. The
 founder would not match browser login. That principal also needs **≥ 5 credits**
 on the demo registry (`realms registry billing add_credits`).
 
-**icp network.** Every `icp` call against IC mainnet / test / staging canisters
-needs an explicit replica (there is no project `icp.yaml`):
+**icp network.** IC mainnet (where test, staging and production live) is the
+built-in network `ic`; pass it on every call made outside a project:
 
 ```bash
-icp canister call <id> <method> ... \
-  -n https://icp0.io --root-key mainnet --identity deployer
+icp canister call <id> <method> '<args>' -n ic --identity deployer
 ```
 
 **Basilisk.** Use a clean venv (`~/.venv-basilisk` is fine) with only
@@ -734,16 +697,15 @@ Structured JSON access to stable maps/sets/vecs. Good first step when you need
 counts, keys, or individual records without writing Python.
 
 ```bash
-export TERM=xterm DFX_WARNING=-mainnet_plaintext_identity
-dfx identity use my_dev_identity_1
+icp identity default my_dev_identity_1
 
 # Schema of stable structures
-dfx canister call <canister_id> __browse__ \
-  '("{\"action\": \"schema\"}")' --query --network ic
+icp canister call <canister_id> __browse__ \
+  '("{\"action\": \"schema\"}")' --query -n ic
 
 # List keys / fetch one item (see basilisk AGENTS.md for actions)
-dfx canister call <canister_id> __browse__ \
-  '("{\"action\": \"len\", \"map\": \"User\"}")' --query --network ic
+icp canister call <canister_id> __browse__ \
+  '("{\"action\": \"len\", \"map\": \"User\"}")' --query -n ic
 ```
 
 No special permission beyond ordinary query access (subject to any endpoint
@@ -757,13 +719,13 @@ Executes arbitrary Python against the live `ggg` entity model (`User`,
 from one call are visible on the next.
 
 ```bash
-dfx canister call <canister_id> __shell__ \
+icp canister call <canister_id> __shell__ \
   '("from ggg import User; print(len(list(User.instances())))")' \
-  --network ic --identity my_dev_identity_1
+  -n ic --identity my_dev_identity_1
 ```
 
 Gated by `@require(Operations.SHELL_EXECUTE)`, but **IC controllers bypass** all
-permission checks (`core/access.py`). So `__shell__` works when your dfx
+permission checks (`core/access.py`). So `__shell__` works when your icp
 principal is in that canister's **controller list**.
 
 | Canister | Typical controllers | `__shell__` with `my_dev_identity_1` |
@@ -776,9 +738,9 @@ When you are not a controller, relay through Casals (Casals *is* a quarter
 controller):
 
 ```bash
-dfx canister call <casals_id> canister_exec \
+icp canister call <casals_id> canister_exec \
   '("{\"canister\":\"agora-quarter-2\",\"code\":\"from ggg import User; print(len(list(User.instances())))\"}")' \
-  --network ic --identity my_dev_identity_1
+  -n ic --identity my_dev_identity_1
 ```
 
 **Casals relay signs as Casals**, not as the end user. Use it only when you need
@@ -792,7 +754,7 @@ record, Cedar owner checks, per-principal REPL namespace). Do **not** build a
 REPL extension for it — `__shell__` already exists; the only requirement is
 signing the update as that principal.
 
-Prefer **`icp`** over dfx. Interactive wrapper: `basilisk shell`.
+Interactive wrapper: `basilisk shell`.
 
 Internet Identity is pairwise per frontend origin. Realms pins a canonical
 `derivationOrigin` (see `src/realm_frontend/src/lib/auth.js`).
@@ -867,7 +829,7 @@ until updated manually or re-provisioned.
 3. **Agora is prone to timeouts.** Retry a single failed realm: `-f targets=agora`.
 4. **`reinstall` wipes all state.** Use `upgrade` unless you want a clean slate.
 5. **Frontend bundles are built from source.** Run `realms files build` (`scripts/up.sh` does) to compile `frontend-rt/` before publishing. No need to commit `dist/index.js`.
-6. **Mundus is not “skip the installer.”** It calls `request_deployment` on the realm registry and waits on **realm_installer**. If you meant the direct dfx path, do not write a temp mundus descriptor for a wizard slug.
+6. **Mundus is not “skip the installer.”** It calls `request_deployment` on the realm registry and waits on **realm_installer**. If you meant the direct path, do not write a temp mundus descriptor for a wizard slug.
 7. **A frontend (re)install wipes `/ext/`.** A pending mundus job *or* a direct wizard frontend asset sync will 404 every extension until you `registry-install` / `resync_extension_frontends` / store the missing bundles. On a frontend running ic-frontend, pin both folders first with the realm's `frontend_pin`: pinned folders survive a sync.
 8. **`runtime-install` needs `entry.py`.** Frontend-only extensions (`public_dashboard`) use `registry-install`.
 9. **Installed extension versions can be ahead of test `file_registry`.** `registry-install` cannot restore a version the registry does not have. Build from `realms-extensions` and `store` the full `dist/` (including hashed `assets/*` and `index.html`). A 19-byte postbuild `index.js` stub is not the UI for sandboxed extensions such as `member_dashboard`.
@@ -878,7 +840,7 @@ until updated manually or re-provisioned.
 ## Rules
 
 - **Default deploy path**: the sheet. Rebuild, then `casals up` (docs/deployment/README.md);
-  never an imperative `dfx canister install` on a canister the conductor controls.
+  never an imperative `icp canister install` on a canister the conductor controls.
   For a wizard/portal realm (`/r/<slug>/`) or when the user says **fast off-chain**,
   use [direct runtime install](#direct-runtime-install-no-file-registry-no-casals-installer)
   — never a homemade mundus YAML. **Registry/installer:** fetch prebuilt artifacts from
@@ -892,8 +854,7 @@ until updated manually or re-provisioned.
   current checkout. Docs or code edits wait for an explicit “commit / branch /
   PR” instruction. A Cloud agent’s default git policy does **not** override this.
 - Always use `mode=upgrade` for production/test deploys (`reinstall` wipes state).
-- Prefer **`icp identity default <name>`** for identity selection. Realms still has
-  unmigrated dfx paths: use **`dfx identity use <name>`** there. The
+- Use **`icp identity default <name>`** for identity selection. The
   deployer identity is `deployer`.
 - To run `__shell__` as a **specific Internet Identity principal**, use
   `icp identity link web` with `--app` matching the env derivation origin (see
@@ -912,7 +873,7 @@ The `@Browser` tool (Cursor IDE browser tab) works with ICP canister frontends. 
 **Gotcha — test mode identity is stateful**: the test environment uses `TEST_MODE_II_BYPASS=true`, which auto-logs-in with a deterministic hardcoded identity (seed `0xED, 0x57` → principal `2eqns-rmzes-...`). This identity is the **same across all browser sessions**. If a previous test activated, modified, or consumed resources for that principal, subsequent sessions will see the post-modification state. Before concluding a feature is broken, check whether the test identity's on-chain state already reflects a previous test run:
 
 ```bash
-dfx canister call <canister_id> is_principal_activated '("<principal>")' --network ic
+icp canister call <canister_id> is_principal_activated '("<principal>")' -n ic
 ```
 
 **Gotcha — extension UIs live in an iframe**: runtime extensions render inside
@@ -1001,10 +962,10 @@ await target.locator("text=Advanced").first.click()
 | Scenario | Tool |
 |---|---|
 | Quick visual check of a page | Cursor `@Browser` |
-| Verify canister logic (queries, updates, guards) | `dfx canister call` |
+| Verify canister logic (queries, updates, guards) | `icp canister call` |
 | Automated UI test with screenshots and form interaction | Playwright |
 | Full user flow (UI → canister → UI update) | Playwright |
-| Admin operations (create codes, toggle modes) | `dfx canister call` with controller identity |
+| Admin operations (create codes, toggle modes) | `icp canister call` with controller identity |
 
 ---
 

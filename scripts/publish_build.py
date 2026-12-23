@@ -80,9 +80,10 @@ _REALM_REQUIREMENTS = "requirements.txt"
 
 
 def _root() -> Path:
+    """The realms-gos checkout this runs in."""
     p = Path.cwd()
     while p != p.parent:
-        if (p / "dfx.json").exists():
+        if (p / "scripts" / "publish_build.py").exists():
             return p
         p = p.parent
     return Path.cwd()
@@ -231,22 +232,9 @@ def _build_frontend(
     return dist
 
 
-def _find_assets_wasm(root: Path, environment: str) -> str:
-    candidates = (
-        list((root / ".dfx" / environment / "canisters").glob("*/assetstorage.wasm.gz"))
-        if (root / ".dfx" / environment / "canisters").is_dir()
-        else []
-    )
-    if candidates:
-        return str(candidates[0])
-    try:
-        cache = subprocess.check_output(["dfx", "cache", "show"], text=True).strip()
-        for c in Path(cache).rglob("assetstorage.wasm.gz"):
-            return str(c)
-    except Exception:
-        pass
-    # Fall back to the known patched certified-assets release used by all Realms
-    # frontend canisters. Cache to /tmp so repeated publishes skip the download.
+def _find_assets_wasm() -> str:
+    # The patched certified-assets release used by all Realms frontend canisters.
+    # Cached in /tmp so repeated publishes skip the download.
     if not _CERTIFIED_ASSETS_WASM_CACHE.exists():
         print(f"  downloading assetstorage.wasm.gz from {_CERTIFIED_ASSETS_WASM_URL}")
         urllib.request.urlretrieve(
@@ -295,7 +283,7 @@ def main():
     ap.add_argument(
         "--environment",
         required=True,
-        help="environment / dfx network name (e.g. production, local); also the "
+        help="environment name (e.g. production, local); also the "
         "canister_ids.json key used when --file-registry is not given",
     )
     ap.add_argument(
@@ -390,7 +378,7 @@ def main():
             root, spec["frontend"], env, variant=realm_variant
         )
         if not assets_wasm:
-            assets_wasm = _find_assets_wasm(root, env)
+            assets_wasm = _find_assets_wasm()
 
     cmd = [
         "realms",

@@ -1,6 +1,6 @@
 """A realm canister on PocketIC, for tests that need the real wasm.
 
-The wasm is larger than one ingress message, so it is installed the way dfx does it:
+The wasm is larger than one ingress message, so it is installed the way the IC CLIs do it:
 gzipped, uploaded in chunks to a canister's chunk store, then installed from the chunks.
 Realms of one PocketIC instance (tests/deployed/network.py) upload it once and install from the same store.
 """
@@ -9,7 +9,6 @@ import base64
 import gzip
 import hashlib
 import json
-import os
 import time
 from pathlib import Path
 
@@ -19,7 +18,7 @@ from pocket_ic import PocketIC
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-os.environ.setdefault("POCKET_IC_BIN", os.path.expanduser("~/.cache/dfinity/versions/0.31.0/pocket-ic"))
+# POCKET_IC_BIN names the PocketIC server (CI pins pocket-ic-server 13.0.0, see ci-pr.yml).
 
 CHUNK = 1_000_000
 UPGRADE_ATTEMPTS = 10

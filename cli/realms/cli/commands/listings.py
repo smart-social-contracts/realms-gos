@@ -270,26 +270,22 @@ def load_spec(path: str) -> list:
 
 
 def _call(method: str, candid_args: str, network: str, canister: str,
-          identity: Optional[str], query: bool = False) -> str:
-    """Call the registry with dfx and return the text it replies with."""
+          identity: Optional[str], query: bool = False):
+    """Call the registry with icp and return its reply (the text of a text reply)."""
+    from ..candid_text import parse_reply
+    from .extension import _icp_call_cmd
+
     with tempfile.NamedTemporaryFile("w", suffix=".args", delete=False) as f:
         f.write(candid_args)
         args_file = f.name
-    cmd = ["dfx", "canister", "call", "--network", network, "--output", "json",
-           "--argument-file", args_file]
-    if identity:
-        cmd += ["--identity", identity]
-    if query:
-        cmd.append("--query")
-    cmd += [canister, method]
+    cmd = _icp_call_cmd(canister, method, network, identity, is_query=query) + ["--args-file", args_file]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
     finally:
         Path(args_file).unlink(missing_ok=True)
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or result.stdout.strip())
-    reply = json.loads(result.stdout)
-    return reply[0] if isinstance(reply, list) else reply
+    return parse_reply(result.stdout)
 
 
 def _text_arg(value: str) -> str:

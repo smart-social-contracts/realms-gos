@@ -600,7 +600,6 @@ class TestIdentityClassification:
 
     def test_imported_ii_session_pem_is_not_refused(self):
         """Cloud agents import ``demo_identity1`` as a plaintext PEM + delegation."""
-        assert classify_identity("demo_identity1", pem_file_exists=True) == "unknown"
         assert classify_identity("demo_identity1", web_linked=False) == "unknown"
         assert classify_identity("demo_identity1", web_linked=True) == "web"
 
@@ -1139,8 +1138,9 @@ def test_local_manifest_dependencies_lists_syntropia_extensions():
     assert deps[-1] == "syntropia"
 
 
-def test_parse_jsonish_unwraps_dfx_text_json_string():
-    raw = json.dumps(json.dumps({"success": True, "status": "setup", "creator": None}))
+def test_parse_jsonish_reads_the_json_of_a_text_reply():
+    # As icp prints a one-text reply.
+    raw = '(\n  "{\\"success\\": true, \\"status\\": \\"setup\\", \\"creator\\": null}",\n)'
     parsed = _parse_jsonish(raw)
     assert parsed["success"] is True
     assert parsed["status"] == "setup"

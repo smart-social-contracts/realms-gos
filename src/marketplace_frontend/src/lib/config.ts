@@ -2,9 +2,9 @@ import { accountPagesAlpha } from './accountAlpha.ts';
 
 // Build-time + runtime configuration for the marketplace frontend.
 //
-// Values are injected by Vite at build time from the dfx-generated
-// .env file (see vite.config.js: the ``CANISTER_*`` and ``DFX_*`` env
-// vars are exposed via vite-plugin-environment).
+// Values are injected by Vite at build time from the build's environment
+// (see vite.config.js: the ``CANISTER_*`` and ``DFX_*`` env vars are
+// exposed via vite-plugin-environment).
 
 const env = (typeof process !== 'undefined' && (process as any).env) || ({} as Record<string, string | undefined>);
 
@@ -88,7 +88,7 @@ export const CONFIG = {
   // Off-chain billing service that handles credit-card → Stripe → license payment.
   // Plan §4.3.1 names this BILLING_SERVICE_URL; we also accept the
   // VITE_-prefixed form so it can be set per Vite's standard env-loader
-  // convention without needing the dfx-style CANISTER_ prefix.
+  // convention without needing the CANISTER_ prefix.
   billing_service_url:
     pick('BILLING_SERVICE_URL', 'VITE_BILLING_SERVICE_URL') || 'https://billing.realmsgos.dev',
 

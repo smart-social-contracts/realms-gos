@@ -8,7 +8,6 @@ file registry canister, used in the layered deployment architecture.
 import base64
 import json
 import os
-import subprocess
 from pathlib import Path
 from typing import Optional
 
@@ -16,40 +15,9 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from .extension import _dfx_call
+
 console = Console()
-
-
-def _dfx_call(canister, method, arg, network, identity=None, is_query=False, timeout=120):
-    """Run a dfx canister call and return raw output."""
-    cmd = ["dfx", "canister", "call"]
-    if identity:
-        cmd.extend(["--identity", identity])
-    if network:
-        cmd.extend(["--network", network])
-    if is_query:
-        cmd.append("--query")
-    cmd.extend([canister, method, arg])
-
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-        if result.returncode != 0:
-            console.print(f"[red]Error: {result.stderr.strip()}[/red]")
-            raise typer.Exit(1)
-        raw = result.stdout.strip()
-        if raw.startswith("(") and raw.endswith(")"):
-            raw = raw[1:-1].strip()
-        if raw.endswith(","):
-            raw = raw[:-1].strip()
-        if raw.startswith('"') and raw.endswith('"'):
-            raw = raw[1:-1]
-        raw = raw.replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\")
-        return raw
-    except subprocess.TimeoutExpired:
-        console.print(f"[red]Error: canister call timed out ({timeout}s)[/red]")
-        raise typer.Exit(1)
-    except FileNotFoundError:
-        console.print("[red]Error: dfx not found. Install the DFINITY SDK.[/red]")
-        raise typer.Exit(1)
 
 
 def wasm_list_command(registry: str, network: str = "ic", identity: Optional[str] = None):
@@ -261,7 +229,7 @@ def wasm_command(
         "ic", "--network", "-n", help="Network: local, ic"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
 ) -> None:
     """Manage realm base WASM (Layer 1).

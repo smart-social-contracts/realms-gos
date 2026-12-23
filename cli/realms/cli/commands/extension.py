@@ -8,7 +8,6 @@ in the Smart Social Contracts platform.
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -389,7 +388,7 @@ def package_extension_command(extension_id: str, output_dir: Optional[str] = Non
 
 
 def _parse_candid_string(raw: str) -> str:
-    """Parse a Candid text response from dfx canister call."""
+    """Parse a Candid text response of `icp canister call`."""
     raw = raw.strip()
     if raw.startswith("(") and raw.endswith(")"):
         raw = raw[1:-1].strip()
@@ -435,12 +434,10 @@ def _candid_unescape(text: str) -> str:
     return buf.decode("utf-8", errors="replace")
 
 
-# dfx → icp translation notes:
-# - This toolchain deprecates dfx in favour of icp; use icp when present.
-# - The dfx network aliases test/staging/demo all point at mainnet (icp0.io);
-#   icp addresses mainnet as "ic".
-# - The dfx identity "deployer" exists in the icp store as "my_dev_identity_1"
-#   (same principal). Unknown identity names are passed through unchanged.
+# Network and identity names the CLI accepts, as icp knows them:
+# - test/staging/demo/production are environments on mainnet, which icp calls "ic";
+# - "deployer" (the name older docs and scripts use) is "my_dev_identity_1" in the
+#   icp store (same principal). Unknown identity names are passed through unchanged.
 _ICP_NETWORK_ALIASES = {"test": "ic", "staging": "ic", "demo": "ic", "production": "ic"}
 _ICP_IDENTITY_ALIASES = {"deployer": "my_dev_identity_1"}
 
@@ -482,80 +479,76 @@ def _cleanup_pin_files():
     _PIN_FILES.clear()
 
 
-def _dfx_call(canister, method, arg, network, identity, is_query=False, timeout=120, raise_on_error=True):
-    """Run a canister call (via icp when available, else dfx) and return parsed output.
+def _icp_call_cmd(canister, method, network, identity, is_query=False):
+    """The `icp canister call` command line, up to the argument."""
+    cmd = ["icp", "canister", "call"]
+    icp_identity = _ICP_IDENTITY_ALIASES.get(identity, identity)
+    if icp_identity:
+        cmd.extend(["--identity", icp_identity])
+        pin_file = _hsm_pin_file()
+        if pin_file:
+            cmd.extend(["--identity-password-file", pin_file])
+    icp_network = _ICP_NETWORK_ALIASES.get(network, network or "ic")
+    cmd.extend(["--network", icp_network])
+    if icp_network.startswith(("http://", "https://")):
+        # A replica by URL (the Casals e2e harness's local network): icp
+        # needs to be told where the root key comes from.
+        cmd.extend(["--root-key", "fetch"])
+    if is_query:
+        cmd.append("--query")
+    cmd.extend([canister, method])
+    return cmd
+
+
+def _icp_call_raw(canister, method, arg, network, identity, is_query=False, timeout=120):
+    """Run `icp canister call` and return the CompletedProcess (stdout is Candid text).
 
     For large candid arguments (≥ 100 KiB) the argument is written to a
-    temporary file and passed via ``--args-file``/``--argument-file``, otherwise
-    Linux's per-argument size limit (MAX_ARG_STRLEN, 128 KiB) blows up before
-    the call ever reaches the replica.
+    temporary file and passed via ``--args-file``, otherwise Linux's
+    per-argument size limit (MAX_ARG_STRLEN, 128 KiB) blows up before the
+    call ever reaches the replica. Raises FileNotFoundError without icp and
+    subprocess.TimeoutExpired on timeout.
     """
     import tempfile as _tempfile
 
-    use_icp = shutil.which("icp") is not None
-    if use_icp:
-        cmd = ["icp", "canister", "call"]
-        icp_identity = _ICP_IDENTITY_ALIASES.get(identity, identity)
-        if icp_identity:
-            cmd.extend(["--identity", icp_identity])
-            pin_file = _hsm_pin_file()
-            if pin_file:
-                cmd.extend(["--identity-password-file", pin_file])
-        icp_network = _ICP_NETWORK_ALIASES.get(network, network or "ic")
-        cmd.extend(["--network", icp_network])
-        if icp_network.startswith(("http://", "https://")):
-            # A replica by URL (the Casals e2e harness's local network): icp
-            # needs to be told where the root key comes from.
-            cmd.extend(["--root-key", "fetch"])
-        if is_query:
-            cmd.append("--query")
-    else:
-        cmd = ["dfx", "canister", "call"]
-        if identity:
-            cmd.extend(["--identity", identity])
-        if network:
-            cmd.extend(["--network", network])
-        if is_query:
-            cmd.append("--query")
-
+    cmd = _icp_call_cmd(canister, method, network, identity, is_query)
     arg_file = None
     arg_size = len(arg.encode("utf-8")) if isinstance(arg, str) else len(arg)
     if arg_size >= 100 * 1024:
         fd, arg_file = _tempfile.mkstemp(prefix="call-arg-", suffix=".did")
-        try:
-            with os.fdopen(fd, "w") as fh:
-                fh.write(arg)
-            cmd.extend([canister, method, "--args-file" if use_icp else "--argument-file", arg_file])
-        except Exception:
-            try:
-                os.unlink(arg_file)
-            except OSError:
-                pass
-            raise
+        with os.fdopen(fd, "w") as fh:
+            fh.write(arg)
+        cmd.extend(["--args-file", arg_file])
     else:
-        cmd.extend([canister, method, arg])
-
+        cmd.append(arg)
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-        if result.returncode != 0:
-            err = (result.stderr or result.stdout or "").strip()
-            if not raise_on_error:
-                return err
-            console.print(f"[red]Error: {err}[/red]")
-            raise typer.Exit(1)
-        return _parse_candid_string(result.stdout)
-    except subprocess.TimeoutExpired:
-        console.print(f"[red]Error: canister call timed out ({timeout}s)[/red]")
-        raise typer.Exit(1)
-    except FileNotFoundError:
-        console.print("[red]Error: neither icp nor dfx found. Install the IC toolchain.[/red]")
-        raise typer.Exit(1)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     finally:
         if arg_file:
             try:
                 os.unlink(arg_file)
             except OSError:
                 pass
+
+
+# The name is older than the move to icp; realm_api.py imports it.
+def _dfx_call(canister, method, arg, network, identity, is_query=False, timeout=120, raise_on_error=True):
+    """Call a canister with icp and return the text of its reply."""
+    try:
+        result = _icp_call_raw(canister, method, arg, network, identity, is_query, timeout)
+    except subprocess.TimeoutExpired:
+        console.print(f"[red]Error: canister call timed out ({timeout}s)[/red]")
+        raise typer.Exit(1)
+    except FileNotFoundError:
+        console.print("[red]Error: icp not found. Install icp-cli: npm install -g @icp-sdk/icp-cli[/red]")
+        raise typer.Exit(1)
+    if result.returncode != 0:
+        err = (result.stderr or result.stdout or "").strip()
+        if not raise_on_error:
+            return err
+        console.print(f"[red]Error: {err}[/red]")
+        raise typer.Exit(1)
+    return _parse_candid_string(result.stdout)
 
 
 def _upload_extension_frontend_bundle(
@@ -1536,7 +1529,7 @@ def extension_command(
         "local", "--network", "-n", help="Network: local, ic (for runtime-*/registry-* actions)"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use (for runtime-*/registry-* actions)"
+        None, "--identity", help="icp identity to use (for runtime-*/registry-* actions)"
     ),
     raw_json: bool = typer.Option(
         False, "--json", help="Output raw JSON (for runtime-list)"
@@ -1668,7 +1661,7 @@ def codex_command(
         "local", "--network", "-n", help="Network: local, ic"
     ),
     identity: Optional[str] = typer.Option(
-        None, "--identity", help="dfx identity to use"
+        None, "--identity", help="icp identity to use"
     ),
     raw_json: bool = typer.Option(
         False, "--json", help="Output raw JSON (for runtime-list)"

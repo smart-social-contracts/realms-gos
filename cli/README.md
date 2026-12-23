@@ -61,9 +61,8 @@ After a change: bump `version` in the extension's `manifest.json`, run
 | `realms legislation` | Check the legislation tree of a layered codex |
 | `realms domains` | Custom domains of a Casals sheet |
 
-Several of them call canisters through
-[dfx](https://internetcomputer.org/docs/current/developer-docs/setup/install/) (`dfx canister call`),
-so keep dfx installed for those; `realms local` needs only icp-cli.
+They call canisters through [icp-cli](https://github.com/dfinity/icp-cli)
+(`npm install -g @icp-sdk/icp-cli`). `realms db` still calls dfx until its read path moves too.
 
 ## Configuration
 
@@ -99,10 +98,9 @@ isort realms/
 
 ### Common Issues
 
-**dfx not found**
+**icp not found**
 ```bash
-# Install dfx
-sh -ci "$(curl -fsSL https://internetcomputer.org/install.sh)"
+npm install -g @icp-sdk/icp-cli
 ```
 
 ### Getting Help

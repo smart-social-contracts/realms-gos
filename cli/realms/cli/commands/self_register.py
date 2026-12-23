@@ -121,7 +121,9 @@ def check_registration(
     
     # Call registry get_realm
     args = [f'("{realm_id}")']
-    cmd = ["dfx", "canister", "call", "--network", network, registry_canister_id, "get_realm"]
+    from .extension import _icp_call_cmd
+
+    cmd = _icp_call_cmd(registry_canister_id, "get_realm", network, None)
     cmd.extend(args)
     
     try:
@@ -210,7 +212,9 @@ def deregister(
     
     # Call registry remove_realm
     args = [f'("{realm_id}")']
-    cmd = ["dfx", "canister", "call", "--network", network, registry_canister_id, "remove_realm"]
+    from .extension import _icp_call_cmd
+
+    cmd = _icp_call_cmd(registry_canister_id, "remove_realm", network, None)
     cmd.extend(args)
     
     try:

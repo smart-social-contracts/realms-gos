@@ -84,7 +84,7 @@ def test_declarations_have_the_did_service(filename, methods_in):
 
 
 def test_declarations_did_is_a_copy_of_the_did():
-    # dfx generate copies the file as it is, so the types and the header match too
+    # scripts/generate_declarations.py copies the file as it is, so the types and the header match too
     copy = (DECLARATIONS / "marketplace_backend.did").read_text()
     assert (
         copy == DID.read_text()

@@ -12,7 +12,7 @@
 # Environment variables (all optional):
 #   TARGET_ICP   — desired balance after funding   (default: 5)
 #   MIN_ICP      — skip teams whose balance >= this (default: 2)
-#   IDENTITY     — dfx identity to use              (default: my_dev_identity_1)
+#   IDENTITY     — icp identity to use              (default: my_dev_identity_1)
 #   DRY_RUN      — set to 1 to preview without sending
 #   NETWORK      — IC network                       (default: ic)
 #   CYCLEOPS     — CycleOps canister ID
@@ -23,10 +23,8 @@
 #   DRY_RUN=1 bash scripts/cycleops/fund_teams.sh            # preview only
 #
 # Prerequisites:
-#   - dfx identity must exist and have sufficient ICP
+#   - icp-cli, with the identity in its store holding sufficient ICP
 #   - Identity must be a member of at least one CycleOps team
-#   - Run from a directory without dfx.json version pinning, or use a
-#     compatible dfx version (see CANISTER_CREATION.md Notes)
 
 set -euo pipefail
 
@@ -39,6 +37,8 @@ TARGET_ICP="${TARGET_ICP:-5}"
 MIN_ICP="${MIN_ICP:-2}"
 
 E8S_PER_ICP=100000000
+# Every call runs as IDENTITY on NETWORK; the icp default identity is left alone.
+AS=(--identity "$IDENTITY" -n "$NETWORK")
 
 icp_to_e8s() {
   local icp="$1"
@@ -89,18 +89,17 @@ echo "Network:    $NETWORK"
 echo "=============================="
 echo
 
-dfx identity use "$IDENTITY"
-PRINCIPAL=$(dfx identity get-principal)
+PRINCIPAL=$(icp identity principal --identity "$IDENTITY")
 echo "Principal: $PRINCIPAL"
 echo
 
 echo "Wallet ICP balance:"
-dfx ledger balance --network "$NETWORK"
+icp token balance "${AS[@]}"
 echo
 
 echo "Discovering teams..."
-teams_raw=$(dfx canister call "$CYCLEOPS" teams_getTeamsCallerIsMemberOf \
-  '()' --query --network "$NETWORK" 2>&1)
+teams_raw=$(icp canister call "$CYCLEOPS" teams_getTeamsCallerIsMemberOf \
+  '()' --query "${AS[@]}" 2>&1)
 echo "$teams_raw"
 echo
 
@@ -132,9 +131,9 @@ while IFS= read -r team_id; do
 
   echo "--- Team: $team_id ---"
 
-  balance_raw=$(dfx canister call "$CYCLEOPS" teams_accountsBalance \
+  balance_raw=$(icp canister call "$CYCLEOPS" teams_accountsBalance \
     "(record { teamID = principal \"$team_id\" })" \
-    --network "$NETWORK" 2>&1)
+    "${AS[@]}" 2>&1)
   balance_e8s=$(parse_balance_e8s "$balance_raw")
 
   if [[ -z "$balance_e8s" ]]; then
@@ -167,10 +166,11 @@ while IFS= read -r team_id; do
   echo "  Needs funding: $balance_icp -> $TARGET_ICP ICP (sending $send_icp ICP)"
 
   echo "  Fetching deposit address..."
-  deposit_raw=$(dfx canister call "$CYCLEOPS" teams_accountsLocalAccountText \
+  deposit_raw=$(icp canister call "$CYCLEOPS" teams_accountsLocalAccountText \
     "(record { teamID = principal \"$team_id\" })" \
-    --network "$NETWORK" 2>&1)
-  deposit_addr=$(echo "$deposit_raw" | tr -d '() "' | tr -d '\n')
+    "${AS[@]}" 2>&1)
+  # icp prints the text on its own line with a trailing comma: ( "…", )
+  deposit_addr=$(echo "$deposit_raw" | tr -d '() ",' | tr -d '\n')
 
   if [[ -z "$deposit_addr" || ${#deposit_addr} -ne 64 ]]; then
     echo "  WARNING: unexpected deposit address format: $deposit_raw"
@@ -185,20 +185,19 @@ while IFS= read -r team_id; do
     echo "  [DRY RUN] Would send $send_icp ICP to $deposit_addr"
   else
     echo "  Sending $send_icp ICP..."
-    result=$(dfx ledger transfer "$deposit_addr" \
-      --amount "$send_icp" \
-      --network "$NETWORK" \
-      --memo 0 2>&1)
+    # An ICP ledger account id (hex): icp sends it with the ledger's legacy transfer.
+    status=0
+    result=$(icp token transfer "$send_icp" "$deposit_addr" "${AS[@]}" 2>&1) || status=$?
     echo "  $result"
 
-    if echo "$result" | grep -qi "error\|fail\|insufficient"; then
+    if [[ $status -ne 0 ]] || echo "$result" | grep -qi "error\|fail\|insufficient"; then
       echo "  ERROR: Transfer failed." >&2
       exit 1
     fi
 
-    new_balance_raw=$(dfx canister call "$CYCLEOPS" teams_accountsBalance \
+    new_balance_raw=$(icp canister call "$CYCLEOPS" teams_accountsBalance \
       "(record { teamID = principal \"$team_id\" })" \
-      --network "$NETWORK" 2>&1)
+      "${AS[@]}" 2>&1)
     new_e8s=$(parse_balance_e8s "$new_balance_raw")
     new_icp=$(e8s_to_icp "${new_e8s:-0}")
     echo "  New balance: $new_icp ICP"
@@ -222,5 +221,5 @@ else
   echo "Total sent:    $total_sent_icp ICP"
   echo
   echo "Remaining wallet balance:"
-  dfx ledger balance --network "$NETWORK"
+  icp token balance "${AS[@]}"
 fi
