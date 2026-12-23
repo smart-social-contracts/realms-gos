@@ -39,8 +39,8 @@ FIELDS = {
               "quarter_join_mode", "auto_scale_enabled", "timezone", "languages", "journal_signing", "test_mode",
               "test_flags", "demo_population", "unlisted"),
     "branding": ("logo_url", "background_image_url", "primary_color"),
-    "tokens": ("accounting_currency", "accounting_currency_decimals", "token_canister_id", "nft_canister_id",
-               "shared_tokens_json"),
+    "tokens": ("accounting_currency", "accounting_currency_decimals", "accounting_currency_rounding",
+               "token_canister_id", "nft_canister_id", "shared_tokens_json"),
     "infrastructure": ("frontend_canister_id", "file_registry_canister_id", "marketplace_canister_id",
                        "installer_canister_id", "baton_canister_id", "conductor_canister_id", "casals_stand"),
     "trust_policy": ("require_marketplace_approval", "trusted_approvers", "trusted_principals", "identity_verifiers"),
@@ -254,6 +254,11 @@ def valid_values(values):
         from core import verifiers
 
         verifiers.validate(values["identity_verifiers"])
+    if "accounting_currency_rounding" in values:
+        from api import treasury
+
+        decimals = values.get("accounting_currency_decimals", Realm["1"].accounting_currency_decimals)
+        treasury.valid_rounding(values["accounting_currency_rounding"], decimals, "accounting_currency_rounding")
     if "unlisted" in values:
         from api import quarters  # it imports this module
 
@@ -351,7 +356,7 @@ def setup_step(c, args):
 
 
 # The fields that name the realm's currency and the ledger it is paid through.
-CURRENCY = ("accounting_currency", "accounting_currency_decimals", "token_canister_id")
+CURRENCY = ("accounting_currency", "accounting_currency_decimals", "accounting_currency_rounding", "token_canister_id")
 
 
 def ledger_fee(values):
@@ -383,6 +388,7 @@ def register_currency(fee):
 
     token = treasury.registered(Token, realm.accounting_currency)
     token.ledger, token.decimals, token.fee = realm.token_canister_id, realm.accounting_currency_decimals, fee
+    token.rounding = realm.accounting_currency_rounding
 
 
 def apply_step(step, values, **noted):
@@ -527,8 +533,9 @@ def realm_configure_branding(c, args):
 
 @op("realm.configure.tokens", governed=launched, check=configurable)
 def realm_configure_tokens(c, args):
-    """Set any of ``accounting_currency``, ``accounting_currency_decimals``, ``token_canister_id``,
-    ``nft_canister_id`` and ``shared_tokens_json``. A quarter refuses the accounting currency and its decimals: its
+    """Set any of ``accounting_currency``, ``accounting_currency_decimals``, ``accounting_currency_rounding`` (the
+    decimals legislation counts it in, at most its decimals; unset, 2), ``token_canister_id``, ``nft_canister_id`` and
+    ``shared_tokens_json``. A quarter refuses the accounting currency and its decimals: its
     capital keeps them in sync. A currency with a ledger is registered as a token, as in the setup's tokens step."""
     fee = yield from ledger_fee(args)
     reply = configure(FIELDS["tokens"], args)

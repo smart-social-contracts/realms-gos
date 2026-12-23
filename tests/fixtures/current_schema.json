@@ -1878,6 +1878,48 @@
   "relationships": {},
   "version": 1
  },
+ "FilingMessage": {
+  "alias": "id",
+  "fields": {
+   "at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "author": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "body": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "filing": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "reply_by": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "sender": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "FinancialReport": {
   "alias": "id",
   "fields": {
@@ -2244,6 +2286,14 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "guardian_attributes": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
    },
    "h3_index": {
     "default": "",
@@ -2989,10 +3039,25 @@
  "License": {
   "alias": "id",
   "fields": {
+   "accept_by": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "applied_at": {
     "default": 0,
     "kind": "property",
     "type": "Integer"
+   },
+   "assignee": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "by": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
    },
    "conditions": {
     "constraints": {
@@ -3044,6 +3109,11 @@
    },
    "status": {
     "default": "applied",
+    "kind": "property",
+    "type": "String"
+   },
+   "subject": {
+    "default": "",
     "kind": "property",
     "type": "String"
    }
@@ -3783,6 +3853,14 @@
  "Procedure": {
   "alias": "id",
   "fields": {
+   "acceptance": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "null",
+    "kind": "property",
+    "type": "Json"
+   },
    "decision_deadline": {
     "constraints": {
      "max_length": 65536
@@ -3790,6 +3868,11 @@
     "default": "null",
     "kind": "property",
     "type": "Json"
+   },
+   "department": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
    },
    "facts": {
     "constraints": {
@@ -3818,6 +3901,11 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "private_filer": {
+    "default": false,
+    "kind": "property",
+    "type": "Boolean"
    },
    "silence": {
     "default": "",
@@ -4101,6 +4189,11 @@
    },
    "accounting_currency_decimals": {
     "default": 8,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "accounting_currency_rounding": {
+    "has_default": false,
     "kind": "property",
     "type": "Integer"
    },
@@ -4520,6 +4613,11 @@
  "Request": {
   "alias": "id",
   "fields": {
+   "assignee": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "body": {
     "constraints": {
      "max_length": 65536
@@ -4539,6 +4637,11 @@
     "type": "Integer"
    },
    "decision": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "department": {
     "default": "",
     "kind": "property",
     "type": "String"
@@ -4575,6 +4678,11 @@
    },
    "status": {
     "default": "filed",
+    "kind": "property",
+    "type": "String"
+   },
+   "subject": {
+    "default": "",
     "kind": "property",
     "type": "String"
    }

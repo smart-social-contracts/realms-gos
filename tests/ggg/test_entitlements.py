@@ -7,7 +7,7 @@ import world
 from core import localtime
 from ggg import Delegation, License, Organization, Procedure, Proposal
 from kit import call, denied, direct, later, ok
-from api.licenses import active
+from api.entitlements import active
 
 YEAR = 365 * 86400
 
@@ -20,73 +20,74 @@ def agora():
 
 
 def apply_clinic(**extra):
-    return ok("license_apply", "dr-ana", kind="health", holder="Organization:clinic-b", department="Health",
-              evidence_ref="file:clinic-b-dossier", **extra)["license"]
+    return ok("entitlement_apply", "dr-ana", kind="health", holder="Organization:clinic-b", department="Health",
+              evidence_ref="file:clinic-b-dossier", **extra)["entitlement"]
 
 
 def test_story_clinic_b_is_licensed_suspended_and_revoked():
     agora()
     lic = apply_clinic()
     assert License[lic].status == "applied"
-    out = ok("license_decide", "hector", license=lic, approve=True)
-    assert out["status"] == "active" and out["expires_at"] == fake_chain.now() + 2 * YEAR
+    out = ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+    assert out["status"] == "active" and License[lic].expires_at == fake_chain.now() + 2 * YEAR
+    assert out["expires_at"] == "2028-09-20"  # the day two years on, as GGG writes a Date
     assert License[lic].issued_by.id == "Health"
     patient = fake_chain.ANONYMOUS
-    assert ok("license_verify", patient, holder="Organization:clinic-b", kind="health")["valid"]
-    assert [x["id"] for x in ok("license_list", patient, holder="Organization:clinic-b")["licenses"]] == [lic]
-    ok("license_suspend", "hector", license=lic)
-    assert not ok("license_verify", patient, license=lic)["valid"]
-    ok("license_suspend", "hector", license=lic, resume=True)
-    assert ok("license_verify", patient, license=lic)["valid"]
-    ok("license_revoke", "hector", license=lic)
-    assert not ok("license_verify", patient, license=lic)["valid"]
-    assert "revoked" in call("license_suspend", "hector", license=lic)["error"]
+    assert ok("entitlement_verify", patient, holder="Organization:clinic-b", kind="health")["valid"]
+    assert [x["id"] for x in ok("entitlement_list", patient, holder="Organization:clinic-b")["entitlements"]] == [lic]
+    ok("entitlement_suspend", "hector", entitlement=lic)
+    assert not ok("entitlement_verify", patient, entitlement=lic)["valid"]
+    ok("entitlement_suspend", "hector", entitlement=lic, resume=True)
+    assert ok("entitlement_verify", patient, entitlement=lic)["valid"]
+    ok("entitlement_revoke", "hector", entitlement=lic)
+    assert not ok("entitlement_verify", patient, entitlement=lic)["valid"]
+    assert "revoked" in call("entitlement_suspend", "hector", entitlement=lic)["error"]
 
 
 def test_license_list_pages():
     agora()
-    mine = [ok("license_apply", "alice", kind=kind)["license"] for kind in ("professional", "education", "business")]
+    mine = [ok("entitlement_apply", "alice", kind=kind)["entitlement"] for kind in ("professional", "education", "business")]
     apply_clinic()
     pages, cursor = [], 1
     while cursor:
-        out = ok("license_list", fake_chain.ANONYMOUS, holder="User:alice", count=2, **{"from": cursor})
-        pages.append([x["id"] for x in out["licenses"]])
+        out = ok("entitlement_list", fake_chain.ANONYMOUS, holder="User:alice", count=2, **{"from": cursor})
+        pages.append([x["id"] for x in out["entitlements"]])
         cursor = out["next"]
     assert pages == [mine[:2], mine[2:]]
-    out = ok("license_list", fake_chain.ANONYMOUS, count=3, kind="health")
-    assert out["licenses"] == [] and out["next"] == 4
-    assert [x["id"] for x in ok("license_list", fake_chain.ANONYMOUS, kind="health", **{"from": 4})["licenses"]] == [
+    out = ok("entitlement_list", fake_chain.ANONYMOUS, count=3, kind="health")
+    assert out["entitlements"] == [] and out["next"] == 4
+    assert [x["id"] for x in ok("entitlement_list", fake_chain.ANONYMOUS, kind="health", **{"from": 4})["entitlements"]] == [
         "LIC-4"]
 
 
 def test_apply_and_renew_authorization():
     agora()
-    assert "sign in" in denied("license_apply", fake_chain.ANONYMOUS, kind="business")
-    assert "cannot apply" in call("license_apply", "alice", kind="health", holder="Organization:clinic-b")["error"]
-    mine = ok("license_apply", "alice", kind="professional")["license"]
+    assert "sign in" in denied("entitlement_apply", fake_chain.ANONYMOUS, kind="business")
+    assert "cannot apply" in call("entitlement_apply", "alice", kind="health", holder="Organization:clinic-b")["error"]
+    mine = ok("entitlement_apply", "alice", kind="professional")["entitlement"]
     assert License[mine].holder == "User:alice"
     Delegation(id="d1", grantor="alice", delegate="claude-conn", status="active",
                scope={"operations": ["license.apply"]}, expires_at=fake_chain.now() + 3600)
-    ok("license_apply", "claude-conn", kind="education", on_behalf_of="alice")
-    assert "is applied" in call("license_renew", "alice", license=mine)["error"]
-    ok("license_decide", "hector", license=mine, approve=True, department="Health")
-    assert "sign in" in denied("license_renew", fake_chain.ANONYMOUS, license=mine)
-    ok("license_renew", "alice", license=mine)
+    ok("entitlement_apply", "claude-conn", kind="education", on_behalf_of="alice")
+    assert "is applied" in call("entitlement_renew", "alice", entitlement=mine)["error"]
+    ok("entitlement_decide", "hector", entitlement=mine, approve=True, department="Health")
+    assert "sign in" in denied("entitlement_renew", fake_chain.ANONYMOUS, entitlement=mine)
+    ok("entitlement_renew", "alice", entitlement=mine)
 
 
 def test_decide_suspend_revoke_need_their_permissions():
     agora()
     lic = apply_clinic()
-    assert "license.issue" in denied("license_decide", "alice", license=lic, approve=True)
+    assert "license.issue" in denied("entitlement_decide", "alice", entitlement=lic, approve=True)
     Delegation(id="d1", grantor="hector", delegate="claude-conn", status="active",
                scope={"operations": ["license.issue"]}, expires_at=fake_chain.now() + 3600)
-    denied("license_decide", "claude-conn", license=lic, approve=True, on_behalf_of="hector")
-    ok("license_decide", "hector", license=lic, approve=True)
-    assert "license.revoke" in denied("license_suspend", "alice", license=lic)
-    assert "license.revoke" in denied("license_revoke", "alice", license=lic)
+    denied("entitlement_decide", "claude-conn", entitlement=lic, approve=True, on_behalf_of="hector")
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+    assert "license.revoke" in denied("entitlement_suspend", "alice", entitlement=lic)
+    assert "license.revoke" in denied("entitlement_revoke", "alice", entitlement=lic)
     rejected = apply_clinic()
-    assert ok("license_decide", "hector", license=rejected)["status"] == "rejected"
-    assert "not an application" in call("license_decide", "hector", license=rejected, approve=True)["error"]
+    assert ok("entitlement_decide", "hector", entitlement=rejected)["status"] == "rejected"
+    assert "not an application" in call("entitlement_decide", "hector", entitlement=rejected, approve=True)["error"]
 
 
 def test_I_LIC_1_nobody_decides_for_themselves_or_their_organization():
@@ -96,25 +97,25 @@ def test_I_LIC_1_nobody_decides_for_themselves_or_their_organization():
     world.seat("health.officer", "carla", depts["Health"])
     world.seat("health.officer", "alice", depts["Health"])
     lic = apply_clinic()
-    assert "party" in denied("license_decide", "dr-ana", license=lic, approve=True)
-    assert "party" in denied("license_decide", "carla", license=lic, approve=True)
-    own = ok("license_apply", "alice", kind="professional", department="Health")["license"]
-    assert "party" in denied("license_decide", "alice", license=own, approve=True)
-    ok("license_decide", "hector", license=lic, approve=True)
-    assert "party" in denied("license_revoke", "dr-ana", license=lic)
+    assert "party" in denied("entitlement_decide", "dr-ana", entitlement=lic, approve=True)
+    assert "party" in denied("entitlement_decide", "carla", entitlement=lic, approve=True)
+    own = ok("entitlement_apply", "alice", kind="professional", department="Health")["entitlement"]
+    assert "party" in denied("entitlement_decide", "alice", entitlement=own, approve=True)
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+    assert "party" in denied("entitlement_revoke", "dr-ana", entitlement=lic)
 
 
 def test_I_LIC_2_only_active_unexpired_licences_count():
     agora()
     lic = apply_clinic()
     assert active("Organization:clinic-b", "health") is None
-    ok("license_decide", "hector", license=lic, approve=True, expires_at=fake_chain.now() + 100)
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True, expires_at=fake_chain.now() + 100)
     assert active("Organization:clinic-b", "health").id == lic
-    later(101)
+    later(2 * 86400)  # past the day it expires on: through GGG, a Date, valid until the end of that day
     assert active("Organization:clinic-b", "health") is None
-    assert not ok("license_verify", fake_chain.ANONYMOUS, license=lic)["valid"]
-    renewal = ok("license_renew", "dr-ana", license=lic)["license"]
-    ok("license_decide", "hector", license=renewal, approve=True)
+    assert not ok("entitlement_verify", fake_chain.ANONYMOUS, entitlement=lic)["valid"]
+    renewal = ok("entitlement_renew", "dr-ana", entitlement=lic)["entitlement"]
+    ok("entitlement_decide", "hector", entitlement=renewal, approve=True)
     assert active("Organization:clinic-b", "health").id == renewal and License[lic].status == "expired"
 
 
@@ -192,8 +193,8 @@ def test_a_decision_is_due_at_the_end_of_the_last_day_of_the_deadline(utc):
     lic = applied_at(2026, 9, 21, 14, 13)
     assert License[lic].decision_due == at(2026, 9, 23)
     assert License[lic].decision_due > at(2026, 9, 22, 23, 59)
-    assert ok("license_list", fake_chain.ANONYMOUS, holder="Organization:clinic-b")["licenses"][0]["decision_due"] \
-        == at(2026, 9, 23)
+    assert ok("entitlement_list", fake_chain.ANONYMOUS, holder="Organization:clinic-b")["entitlements"][0]["decision_due"] \
+        == "2026-09-22"  # the last day, as GGG's JSON writes a Date
 
 
 def test_a_deadline_in_months_ends_with_the_last_day_of_the_month_it_reaches(utc):
@@ -216,7 +217,7 @@ def test_the_day_is_the_realms_own_not_utc(utc):
 def test_working_days_fail_closed_while_the_realm_has_no_calendar(utc):
     agora()
     define_deadline(15, "working_day")
-    out = call("license_apply", "dr-ana", kind="health", holder="Organization:clinic-b", department="Health")
+    out = call("entitlement_apply", "dr-ana", kind="health", holder="Organization:clinic-b", department="Health")
     assert not out["ok"] and out["kind"] == "unavailable" and "2026" in out["error"]
     assert License.max_id() == 0
 
@@ -226,15 +227,15 @@ def test_a_licence_without_a_procedure_or_a_deadline_has_no_due_date(utc):
     assert License[apply_clinic()].decision_due == 0
     ok("procedure_define", "ctl", kind="health", initiated_by="the applicant")
     assert License[apply_clinic()].decision_due == 0
-    assert ok("license_list", fake_chain.ANONYMOUS, holder="Organization:clinic-b")["licenses"][0]["decision_due"] == 0
+    assert ok("entitlement_list", fake_chain.ANONYMOUS, holder="Organization:clinic-b")["entitlements"][0]["decision_due"] is None
 
 
 def test_a_renewal_is_dated_by_the_procedure_in_force_and_an_earlier_licence_keeps_its_date(utc):
     agora()
     define_deadline(10, "day")
     first = applied_at(2026, 9, 21, 14, 13)
-    ok("license_decide", "hector", license=first, approve=True)
+    ok("entitlement_decide", "hector", entitlement=first, approve=True)
     define_deadline(20, "day")
-    renewal = ok("license_renew", "dr-ana", license=first)["license"]
+    renewal = ok("entitlement_renew", "dr-ana", entitlement=first)["entitlement"]
     assert License[first].decision_due == at(2026, 10, 2)
     assert License[renewal].decision_due == at(2026, 10, 12)

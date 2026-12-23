@@ -82,7 +82,7 @@ def fund(realm, people):
 
 
 def held(realm, fund_id):
-    return realm.ok("treasury_view", "ctl", query=True)["funds"][fund_id].get("DOM", 0)
+    return int(realm.ok("treasury_view", "ctl", query=True)["funds"][fund_id].get("DOM", "0"))  # Money: digits
 
 
 def sweeps(realm, **filters):
@@ -103,7 +103,8 @@ def test_two_calls_at_once_make_one_sweep_that_the_quarter_and_the_capital_book_
         assert reply["ok"], reply
 
     (sweep,) = sweeps(north).values()
-    assert (sweep["id"], sweep["status"], sweep["block"], sweep["amount"], sweep["fee"]) == ("SW-1", "booked", "1", FIRST, FEE)
+    assert (sweep["id"], sweep["status"], sweep["block"], sweep["amount"], sweep["fee"]) == (
+        "SW-1", "booked", "1", str(FIRST), str(FEE))  # Money: GGG's JSON writes digits
     assert held(north, "ROOT") == KEEP  # the amount and the fee left once
     booked = sweeps(capital, quarter=north.cid)
     assert list(booked) == [f"{north.cid}/SW-1"] and booked[f"{north.cid}/SW-1"]["status"] == "booked"

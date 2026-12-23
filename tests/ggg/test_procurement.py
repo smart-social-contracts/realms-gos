@@ -1,7 +1,7 @@
 import fake_chain
 import ggg_methods as g
 import world
-from core import op
+from core import localtime, op
 from core.ratio import PERCENT
 from ggg import Bid, Contract, Delegation, Department, Event, Organization, Realm, Tender
 from kit import call, denied, later, ok
@@ -54,7 +54,7 @@ def test_story_t5_awarded_to_buildco():
     assert k.terms_hash == seal(48000, "n1")
     assert Tender[t].status == "contracted" and Tender[t].winner == b1
     got = ok("tender_get", "alice", tender=t)["tender"]
-    assert {b["id"]: b["price"] for b in got["bids"]} == {b1: 48000, b2: 52000}
+    assert {b["id"]: b["price"] for b in got["bids"]} == {b1: "48000", b2: "52000"}
     assert [x["id"] for x in ok("tender_list", "alice", status="contracted")["tenders"]] == [t]
     denied("tender_list", "eve")
 
@@ -121,7 +121,7 @@ def test_I_PRC_1_bids_stay_sealed_until_reveal():
     assert Bid[b].sealed
     ok("bids_reveal", "carla", tender=t, openings={b: {"price": 48000, "nonce": "n1"}})
     shown = ok("tender_get", "carla", tender=t)["tender"]["bids"][0]
-    assert shown["price"] == 48000 and shown["payload_ref"] == f"vetkey:buildco:{t}"
+    assert shown["price"] == "48000" and shown["payload_ref"] == f"vetkey:buildco:{t}"
 
 
 def test_I_PRC_2_evaluator_not_from_the_vendor():
@@ -200,10 +200,10 @@ def test_a_tender_says_what_is_tendered_by_which_procedure_and_for_how_much():
     assert (Tender[t].kind, Tender[t].procedure, Tender[t].estimated_value, Tender[t].notices) \
         == ("works", "open", 600_000, [])
     got = ok("tender_get", "alice", tender=t)["tender"]
-    assert (got["kind"], got["procedure"], got["estimated_value"], got["notices"]) == ("works", "open", 600_000, [])
+    assert (got["kind"], got["procedure"], got["estimated_value"], got["notices"]) == ("works", "open", "600000", [])
     bare = tender()["tender"]
     assert Tender[bare].estimated_value is None
-    assert [x["estimated_value"] for x in ok("tender_list", "alice")["tenders"]] == [600_000, None]
+    assert [x["estimated_value"] for x in ok("tender_list", "alice")["tenders"]] == ["600000", None]
 
 
 def test_story_infrastructure_records_where_the_notice_of_t5_appeared():
@@ -293,7 +293,9 @@ def test_the_ggg_methods_record_a_notice_and_reply_with_the_tender():
     fake_chain.state["caller"] = "carla"
     got = op.run(g.ggg_tender_notice({"tender": t, "journal": "gazette", "ref": "bulletin 214", "at": None}))["Ok"]
     assert (got["kind"], got["procedure"], got["estimated_value"]) == ("works", "open", 600_000)
-    assert got["notices"] == [{"journal": "gazette", "published_at": fake_chain.now() * 1_000_000_000,
+    # GGG 0.3.1: a notice's day, in the realm's time zone, which the realm stores as the start of that day
+    assert got["notices"] == [{"journal": "gazette", "published_at": localtime.date_text(fake_chain.now(), "published_at"),
                                "ref": "bulletin 214"}]
+    assert got["notices"][0]["published_at"] == "2026-09-21"
     refused = op.run(g.ggg_tender_notice({"tender": t, "journal": "nowhere", "ref": None, "at": None}))
     assert refused["Err"] == {"NotFound": None} or list(refused["Err"]) == ["NotFound"]

@@ -36,11 +36,23 @@ class FakePrincipal(str):
         return str(self).encode()
 
 
+def is_day(text):
+    from core import localtime
+
+    try:
+        localtime.day_number(text)
+    except ValueError:
+        return False
+    return True
+
+
 def check(v, t, path):
     """Raise if ``v`` is not a value of GGG type ``t`` (a ggg_did.SCHEMA type expression)."""
     k, detail = ggg_api.kind(t)
     if k == "time":
         assert isinstance(v, int) and v >= 0, f"{path}: time {v!r}"
+    elif k == "date":  # GGG 0.3.1's Date: a real day, YYYY-MM-DD
+        assert isinstance(v, str) and is_day(v), f"{path}: not a date: {v!r}"
     elif k == "opt":
         if v is not None:
             check(v, detail, path)
@@ -225,7 +237,8 @@ def call(name, caller, args, original):
     lost = sorted(set(args) - set(seen["args"]) - {"from", "count", "on_behalf_of", "expires_in"} - set(UNARGS_OK.get(name, ())))
     if lost:
         note(name, f"arguments lost on the way: {lost}")
-    return seen["out"]
+    # The test reads the reply as the read and run endpoints give it (kit.direct).
+    return ggg_api.json_reply(name, seen["out"], seen["args"]) if op.endpoint_reply() else seen["out"]
 
 
 def report():

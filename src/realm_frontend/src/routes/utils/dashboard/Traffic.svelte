@@ -137,11 +137,12 @@
 				.map(([symbol, tokenInfo]: [string, any]) => {
 					console.log(`Processing token ${symbol}:`, tokenInfo);
 
-					// Sum up balances across all addresses
+					// Sum up balances across all addresses. Money is a number before 0.8.3 and a string of
+					// digits from 0.8.3 on (GGG 0.3.1); a price estimate needs no more than a Number's precision.
 					const totalBalance = tokenInfo.addresses?.reduce(
-						(sum: number, addr: any) => sum + (addr.balance || 0),
+						(sum: number, addr: any) => sum + Number(addr.balance || 0),
 						0
-					) || tokenInfo.balance || 0;
+					) || Number(tokenInfo.balance || 0);
 
 					console.log(`Total balance for ${symbol}:`, totalBalance);
 

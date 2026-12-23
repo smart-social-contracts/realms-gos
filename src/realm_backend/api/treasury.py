@@ -3,7 +3,7 @@ import json
 
 from core import candid
 from core import chain
-from core import compliance, sync_log
+from core import compliance, ranges, sync_log
 from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, next_id, page, page_by,
                      view, window)
 from ggg import (AllocationRule, Budget, Contract, Department, External, FinancialReport, FiscalPeriod, Fund, Invoice,
@@ -144,6 +144,25 @@ def currency():
 def decimals_of(symbol):
     token = Token[symbol] if symbol else None
     return token.decimals if token else 0
+
+
+def rounding_of(token):
+    """The decimals legislation counts ``token`` (a Token, or a symbol) in: its own, or 2, the cent, at most its
+    decimals. Money computed from a Ratio or a Rate is rounded to that (realms.legislation.rates)."""
+    token = Token[token] if isinstance(token, str) and token else token if not isinstance(token, str) else None
+    if not token:
+        return 0
+    from realms.legislation.rates import CENTS
+
+    return token.rounding if token.rounding is not None else min(CENTS, token.decimals)
+
+
+def valid_rounding(rounding, decimals, name="rounding"):
+    """Refuse a ``rounding`` that is no whole number or above the token's ``decimals`` (GGG: InvalidArgument)."""
+    if rounding is None:
+        return
+    if isinstance(rounding, bool) or not isinstance(rounding, int) or not 0 <= rounding <= int(decimals):
+        raise Fail(f"{name} is a whole number from 0 to the token's decimals, {decimals}, not {rounding!r}")
 
 
 def owner_of(fund):
@@ -509,6 +528,8 @@ def invoice_item(item):
         raise Fail(f"an invoice item has {', '.join(ITEM_FIELDS)}")
     if not isinstance(item.get("concept"), str) or not item["concept"]:
         raise Fail("an invoice item names its concept")
+    if ranges.units(item.get("amount")) is not None:  # money, as a number or GGG's string of digits
+        item["amount"] = ranges.units(item["amount"])
     if type(item.get("amount")) is not int or abs(item["amount"]) > MONEY_MAX:
         raise Fail(f"item '{item['concept']}': amount is a whole number of the token's smallest unit, at most "
                    f"{MONEY_MAX} either way")
@@ -1009,10 +1030,15 @@ def registered(cls, symbol):
 @op("treasury.manage", governed=realm_wide, returns="token")
 def token_register(c, args):
     """Register or update the fungible token ``symbol``: its ``ledger`` canister, optional ``indexer``, ``decimals``
-    (default 8) and ``fee`` (default 0). Omitted options keep their current value. At most 100 tokens."""
+    (default 8), ``fee`` (default 0) and ``rounding``, the decimals legislation counts it in (default 2, the cent; at
+    most ``decimals``). Omitted options keep their current value. At most 100 tokens."""
+    old = Token[args["symbol"]]
+    decimals = int(args.get("decimals", old.decimals if old else 8))
+    rounding = args.get("rounding", old.rounding if old else None)
+    valid_rounding(rounding, decimals)
     t = registered(Token, args["symbol"])
     t.ledger, t.indexer = args["ledger"], args.get("indexer", t.indexer)
-    t.decimals, t.fee = int(args.get("decimals", t.decimals)), int(args.get("fee", t.fee))
+    t.decimals, t.fee, t.rounding = decimals, int(args.get("fee", t.fee)), rounding
     return {"token": t.id}
 
 

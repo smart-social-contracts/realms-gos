@@ -116,7 +116,7 @@ def test_a_credential_header_is_a_list_of_text_pairs():
     pairs = [(k, str(v)) for k, v in header.items()]
     caller(fake_chain.ANONYMOUS)
     assert g.ggg_credential_verify({"header": pairs, "frozen": False}) == {
-        "Ok": {"valid": True, "ours": True, "licensed": True, "expired": False, "revoked": False}}
+        "Ok": {"valid": True, "ours": True, "entitled": True, "expired": False, "revoked": False}}
     assert not g.ggg_credential_verify({"header": pairs, "frozen": True})["Ok"]["valid"]
     assert dict(pairs)["ggg:schema"] == RX
 

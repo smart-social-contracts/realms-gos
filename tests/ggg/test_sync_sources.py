@@ -565,7 +565,7 @@ def stored(text):
 
 def release(version="1.0.0", source="x/town", **more):
     return {"source": source, "version": version, "effective_from": 1_900_000_000, "commit": "c" * 40,
-            "chapters": [{"domain": "tax", "checksum": stored("tax " + version)}], **more}
+            "chapters": [{"subject_matter": "tax", "checksum": stored("tax " + version)}], **more}
 
 
 def test_a_release_names_chapters_the_realm_stores_and_is_never_edited():
@@ -574,8 +574,8 @@ def test_a_release_names_chapters_the_realm_stores_and_is_never_edited():
     assert "not stored by this realm" in denied("legislation_release_publish", "ctl", **bad)
     no_calendar = release(calendar=OTHER_CHECKSUM)
     assert "not stored by this realm" in denied("legislation_release_publish", "ctl", **no_calendar)
-    assert "names a domain once" in denied("legislation_release_publish", "ctl", **release(
-        chapters=[{"domain": "tax", "checksum": sha}] * 2))
+    assert "names a subject matter once" in denied("legislation_release_publish", "ctl", **release(
+        chapters=[{"subject_matter": "tax", "checksum": sha}, {"domain": "tax", "checksum": sha}]))
     assert ok("legislation_releases", fake_chain.ANONYMOUS)["releases"] == []
 
     later(60)
@@ -586,7 +586,9 @@ def test_a_release_names_chapters_the_realm_stores_and_is_never_edited():
                           "calendar": "", "notes": {"es": "Primera"}}]
     assert "published already" in denied("legislation_release_publish", "ctl", **release(commit="d" * 40))
     assert "publishes as x/town" in denied("legislation_release_publish", "ctl", **release("1.1.0", source="other"))
-    ok("legislation_release_publish", "ctl", **release("1.1.0"))
+    # a chapter named as the CLI of earlier releases names it, by its domain
+    ok("legislation_release_publish", "ctl",
+       **release("1.1.0", chapters=[{"domain": "tax", "checksum": stored("tax 1.1.0")}]))
     assert [r["version"] for r in ok("legislation_releases", fake_chain.ANONYMOUS)["releases"]] == ["1.0.0", "1.1.0"]
     assert ok("legislation_chapter", fake_chain.ANONYMOUS, chapter=sha)["text"] == "tax 1.0.0"
     assert "unknown" in denied("legislation_chapter", fake_chain.ANONYMOUS, chapter=OTHER_CHECKSUM)

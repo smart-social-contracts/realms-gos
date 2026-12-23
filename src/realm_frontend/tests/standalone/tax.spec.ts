@@ -117,11 +117,12 @@ async function invoiceOf(payer: Ed25519KeyIdentity, tax: string): Promise<Invoic
 	return row<Invoice>(realm, 'Invoice', declaration!.invoice);
 }
 
-/** What the realm's treasury holds of the token, in the fund the paid invoices are booked to. */
+/** What the realm's treasury holds of the token, in the fund the paid invoices are booked to. `read` writes money
+ * as GGG's JSON does, a string of digits. */
 async function treasuryBalance(): Promise<number> {
 	const view = await readOp(realm, 'treasury_view', {}, founder());
 	const fund = (view.config as { source_fund?: string }).source_fund ?? 'ROOT';
-	return (view.funds as Record<string, Record<string, number>>)[fund]?.[SYMBOL] ?? 0;
+	return Number((view.funds as Record<string, Record<string, string>>)[fund]?.[SYMBOL] ?? '0');
 }
 
 /** Where `invoice` is paid into. */

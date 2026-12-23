@@ -5,8 +5,12 @@ operations, lifecycles, invariants and permissions. The model lives in the
 [`ggg`](https://github.com/smart-social-contracts/ggg) repository, checked out here as the `ggg`
 submodule, and is the same for every GOS.
 
+Realms GOS implements GGG 0.3.1, ggg main at
+[`96da211`](https://github.com/smart-social-contracts/ggg/commit/96da211). It does not yet implement member realms.
+
 This page holds only what Realms GOS adds to the model and how it binds it. Look up an entity, an
-operation or a rule in the model first.
+operation or a rule in the model first. GGG leaves the permissions to each GOS:
+[operations.md](operations.md) gives the permission and flags of every GGG operation in Realms GOS.
 
 When the model, this page and the code disagree, the code is wrong.
 
@@ -15,12 +19,12 @@ When the model, this page and the code disagree, the code is wrong.
 | Part of the model | In Realms GOS |
 |---|---|
 | Entities | the [`ggg/`](../../src/realm_backend/ggg) package, one class per entity, holding data only: behaviour lives in operations |
-| Operations | `@op` functions in [`api/`](../../src/realm_backend/api), registered by name with their permission and flags |
+| Operations | `@op` functions in [`api/`](../../src/realm_backend/api), registered by name with their permission and flags ([operations.md](operations.md)) |
 | Authorization (I-ALL-1) | Cedar decides every call |
 | Guardrails (I-ALL-2) | the `GUARDRAILS` Cedar policies in [`core/auth.py`](../../src/realm_backend/core/auth.py) |
-| Private content (§13) | vetKeys, with the [`api/crypto.py`](../../src/realm_backend/api/crypto.py) operations |
+| Private content (GGG domain 12) | vetKeys, with the [`api/crypto.py`](../../src/realm_backend/api/crypto.py) operations |
 | Personal data in clear (I-PRV-1) | an attribute's `kind` and `value` are read by `attribute_list` (the person's own) and by the reviewer's `attribute_review` reply; no operation lists another person's, and `realm_export` of `Attribute` takes `attribute.review` besides `db.export`. An `@op`'s `private` arguments are left out of the audit log (I-ALL-5): an attribute's kind and value, a request's `body` and `reply`, a share's wrapped `keys` |
-| Signing policy (§11) | not read yet: Realms GOS applies the model's defaults. A Cedar guardrail refuses `signing` operations to agents, and no delegation covers a `signing` permission |
+| Signing policy (`SigningPolicy` of `ggg_codex_status`, GGG domain 10) | not read from the codex yet: Realms GOS applies its defaults, which `ggg_codex_status` reports. A Cedar guardrail refuses `signing` operations to agents, and no delegation covers a `signing` permission |
 
 The canister exposes every operation through two methods: `read(name, args)` for `read` operations
 (queries) and `run(name, args)` for the rest. Both take and return JSON text. Results are
@@ -42,9 +46,15 @@ It also implements [`ggg.did`](../../ggg/ggg.did): every method, as a typed call
 operation ([the `ggg.did` methods](README.md#the-gggdid-methods)). Both interfaces read and write the
 same rows.
 
-`read` and `run` predate the model's Internet Computer conventions (decision D6), and keep them:
+`read` and `run` write money and days as GGG's JSON does (GGG 0.3.1): a reply gives `Money` and `SignedMoney` as a
+string of digits (a minus sign first below zero) and a `Date` as `YYYY-MM-DD` in the realm's time zone, `null` when
+it is not set. An argument may take either form: a number or a string of digits for money, and seconds or
+`YYYY-MM-DD` for a date. A canister that calls `read` or `run`, such as a quarter or another realm, is still given
+numbers and seconds, so that realms of two releases keep working together while they are upgraded one by one.
 
-- times are integer seconds, with `0` for "not set";
+Otherwise they predate the model's Internet Computer conventions (decision D6), and keep them:
+
+- times (GGG's `Timestamp`) are integer seconds, with `0` for "not set";
 - principals are text;
 - lists and batches (tax assessment, invoice refresh, marking notifications read, document deletion)
   take `from` and `count` and return `next`;
@@ -57,12 +67,14 @@ same rows.
   and `voting_threshold` and `voting_quorum`, kept outside the `Realm` row; a `voting_window` of
   0 leaves a realm-wide proposal open until its outcome is certain. An argument still sent under its
   old name (`threshold`, `quorum_percent`, `rate_bp`) is refused, naming the new one;
-- every number an operation takes is in the range `ggg/generated/facts.json` gives it (`Ratio` 0 to 100 000 000, `Rate` 0 to
-  10 000 000 000, `Money` 0 to 2^53 − 1, `SignedMoney` ± that, `Period.count` 0 to 1 000 000, a plain number to the
-  Cedar Long maximum), or the call is refused with `InvalidArgument` before anything is written. The bounds are
-  `src/realm_backend/ggg_ranges.py`, generated with the other `ggg.did` files, and a time is bounded in seconds.
-  A text of an integer counts as the number. Two things follow from GGG's ranges: land coordinates are not negative,
-  and an amount of a token with many decimals is limited to 2^53 − 1 of its smallest unit. Not bounded here: the maps
+- every number an operation takes is in the range GGG gives its type in `ggg.did` (`Ratio` 0 to 100 000 000, `Rate`
+  and a plain number 0 to the Cedar Long maximum, 2^63 − 1, `Money` 0 to 2^128 − 1, `SignedMoney` ± that,
+  `Period.count` 0 to 1 000 000), or the call is refused with `InvalidArgument` before anything is written. The bounds
+  are `src/realm_backend/ggg_ranges.py`, generated with the other `ggg.did` files from the fact schema
+  `scripts/ggg_candid.py` builds (GGG 0.3 no longer publishes one), and a time is bounded in seconds. A text of an
+  integer counts as the number, which is how an amount above 2^53 reaches the realm intact from JavaScript; for
+  money it is the form GGG's JSON writes, and any other text is refused. Land
+  coordinates are not negative. Not bounded here: the maps
   that stand for lists of pairs (a tender's rubric weights, bid scores), `expires_in`, which only Realms GOS has, a
   number inside a variant (except the tokens step of `setup_step`), a derived fact, and `limit`, which is `count` and
   is capped by the page size (500; `ggg_proposal_list` returns at most 200, each item a whole GGG record: follow `next`);
@@ -267,6 +279,60 @@ A realm created before attributes and requests existed keeps the `member` profil
 `attribute.submit` and `request.file`: its admins add both with `profile_edit` (`profile: member`, `allowed_to` the
 current list plus those two), or its members cannot submit attributes or file requests.
 
+### GGG 0.3.1
+
+Release 0.8.3 implements GGG 0.3.1. What changed for a realm, and how Realms GOS binds it:
+
+- **Entitlements.** GGG calls what a department grants by a decision an entitlement; 0.2 called it a licence. The
+  rows keep their entity, `License`, and the permissions keep their names (`license.apply`, `license.issue`,
+  `license.revoke`), so a realm upgraded from 0.8.2 reads every stored licence as an entitlement, value for value,
+  with nothing migrated. The operations are `entitlement_*`. `license_list` and `license_verify` remain as
+  deprecated aliases (§5). An entitlement can be `offered` and wait for the holder's `entitlement_accept` until
+  `accept_by`, when its kind's procedure sets an `acceptance` period. Once that day has passed, it reads `expired`.
+- **Filings.** `request_file` and `entitlement_apply` route a filing to the department its kind's procedure names. A
+  filing with no department waits for whoever holds `filing.route` (`filing_route`). Staff of that department take it
+  or are given it with `filing_assign`, and the filer's side and the department exchange `filing_message`s. A
+  procedure with `private_filer` lists who filed only to the filer's side and the department's staff.
+- **Dependants.** `dependant_register` records a person who has no account of their own, with a pending
+  `guardian_of` attribute on the guardian's person. Once that attribute is verified, the guardian files and reads for
+  them. Each person's row lists the `guardian_of` attributes that name them (`Human.guardian_attributes`).
+- **Filings: who may.** No permission covers `filing_route`, `filing_assign`, `filing_message` or `filing_messages`:
+  who may call one depends on the filing. Each is public to the permission check and refuses anyone else itself
+  ([operations.md](operations.md) names who). A document of a filing, kept by its filer before the filing is routed
+  (`document_store` with `filing`), is not implemented yet: it answers `Unavailable`.
+- **Rounding.** A token's `rounding` is the decimals legislation counts it in, at most its `decimals`: money computed
+  from a ratio or a rate is rounded, an exact half away from zero, to `10^(decimals - rounding)` smallest units.
+  `token_register` takes it, and `realm_configure_tokens` takes `accounting_currency_rounding` for the realm's
+  currency, which its token gets when it is registered. A token registered before 0.8.3 has none stored and rounds
+  as before, to the cent (2, or its decimals if fewer), which is what `ggg.did` reports for it. A quarter keeps its
+  own rounding: the capital does not sync it in this release. Allocation splits still round down to the smallest
+  unit, as they did.
+- **Dates.** A GGG `Date` is a day in the realm's time zone, `YYYY-MM-DD`. Realms GOS stores it in seconds, so
+  stored data needs no conversion:
+  - `starts_at`, `date_of_birth`, `assessed_at`, `published_at` and `at` are stored as the start of the day;
+  - a contract's `ends_at` (in `Contract`, `ContractTerms` and the arguments of `contract_create` and
+    `contract_amend`) is its last day, stored as the start of that day, as Realms GOS has always stored it;
+  - every other date (an expiry, a due date, a fiscal period's `ends_at`) is stored as the start of the next day,
+    because GGG makes something due on a date due until that day ends;
+  - `Human.date_of_birth` stays text.
+  
+  The `ggg.did` methods convert at the boundary. A text that is not a real date is `InvalidArgument`.
+- **Member realms are not implemented yet.** `membership_add`, `membership_remove`, `member_realm_accept`,
+  `member_realm_remove` and `member_realm_report` answer `Unavailable`. `member_realm_list` is always empty, every
+  federal vote's `voters` is `Quarters`, and `federal_vote_propose` with other voters answers `Unavailable`.
+- **Quarters.** GGG 0.3.1 has no `splitting` or `merging` status. No quarter enters either. One that an earlier
+  release left in one is still listed, reads `Active` through `ggg.did`, and can be set back to `active`.
+- **Grants made before groups.** A grant whose `scope` names permissions covers only these operations, with the rules
+  that held before groups: `me`, `profile_update`, `zone_set`, `zone_clear`, `proposal_create` (a motion),
+  `proposal_withdraw`, `proposal_vote`, `transfer_create` (always a proposal), `invoice_check`, `my_invoices`,
+  `tax_declare`, `entitlement_apply`, `entitlement_renew` (`license_apply` and `license_renew` when it was granted),
+  `request_file`, `request_get`, `dispute_file`, `dispute_withdraw`, `dispute_get`, `evidence_submit`, `appeal_file`,
+  `bid_submit`, `bid_withdraw`, `notification_list` and `notification_read`. Not `attribute_list`, though it was
+  delegable then too: an attribute is personal data (I-PRV-1), and such a grant was consented to for the member's own
+  card, notifications and invoices. It is read under `see`. GGG listed these until 0.3.0. Under such a grant, these
+  stay refused: a proposal with an action, a payout account, an identity proof, an attribute, a quarter move and a
+  federal vote. Nothing widens an old grant.
+
 ## 2. Fields Realms GOS adds to model entities
 
 `UserProfile.extensions` and `Department.extensions` (→ `Extension`*) say which extensions a
@@ -343,7 +409,7 @@ and `after_license` (`keep` or `void`) whether credentials stand once their lice
 
 ## 5. Operations Realms GOS adds
 
-Flags are the model's (`ggg/model/conventions.md`, §1): `delegable` is the direct tier of power of attorney and `confirm` asks
+Flags are those of [operations.md](operations.md): `delegable` is the direct tier of power of attorney and `confirm` asks
 each time. These operations get their tier and group in `core/poa.py` (`OWN`), as the model's get theirs in
 `ggg/delegation.json`. An operation with no flag is the member's own, the founder's or needs no power of attorney.
 
@@ -355,6 +421,8 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `proposal_run_scheduled` (runs the action of a proposal waiting for its effective time once that time has come, else does nothing; the task scheduler calls it) | — (public) | | At `effective_at`, the realm runs `P-12`'s transfer |
 | `codex_switch_staged` (a quarter switches to the codex it staged from its capital once the capital's switch time has come, else does nothing; the task scheduler calls it) | — (public) | | At `effective_at`, each quarter switches to the codex the realm voted for |
 | `ops_list` | — (public) | read | geister reads it to build MCP tools |
+| `license_list` (deprecated since 0.8.3: `entitlement_list` under the name GGG 0.2 gave it, replying `licenses`; the `land_registry` and `admin_dashboard` extensions still call it) | — (public) | read | The land registry marks the parcels that hold a building permit |
+| `license_verify` (deprecated since 0.8.3: `entitlement_verify` under the name GGG 0.2 gave it, taking and replying `license`; no extension calls it) | — (public) | read | A patient checks that Clinic B holds an active `health` entitlement |
 | `orchestration_decide` (approve or reject a Casals baton action for this realm) | `orchestration.approve` | confirm | Approve Casals' action "upgrade North to 0.9.1" |
 | `extension_install`, `extension_uninstall` | `extension.install`, `extension.uninstall` | governed, delegable | Install `procurement` 1.0.3 (marketplace-approved) → vote |
 | `extension_call` | `extension.call` + the extension's declared operation | delegable (each operation it calls is held to the grant) | The voting extension casts Alice's vote through `proposal_vote` |
