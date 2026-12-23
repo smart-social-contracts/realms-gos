@@ -51,8 +51,8 @@ env:
   # The tag pushed, or the one named on a run by hand.
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
   # The two ledgers are not built here. These releases of ic-python-token and ic-tokens are attached, under their
-  # own versions: token-backend-v0.7.0-rc1.wasm.gz.
-  TOKEN_RELEASE: v0.7.0-rc1
+  # own versions: token-backend-v0.7.0-rc2.wasm.gz.
+  TOKEN_RELEASE: v0.7.0-rc2
   NFT_RELEASE: v0.1.0
 
 # One run per tag at a time: a run by hand during the tag's own run waits, then finds
@@ -388,7 +388,7 @@ jobs:
       - name: Fetch token wasm
         run: |
           # Neither is built here, and a release asset can be replaced under its tag, so each download must have
-          # the sha256 pinned below or the release stops. The realm token is ic-python-token v0.7.0-rc1: basilisk 0.11,
+          # the sha256 pinned below or the release stops. The realm token is ic-python-token v0.7.0-rc2 (icp-cli build, PYTHONHASHSEED=4): basilisk 0.11,
           # so an ic-tokens v0.1.0 ledger (staging 3k3jj, production cv35p) keeps its data on upgrade, and an upgrade
           # that finds no ledger is refused (ic-python-token#5; its release is unsigned; module 70bd2798...). Never
           # v0.6.0 over those ledgers: it starts empty. The NFT is still
@@ -398,7 +398,7 @@ jobs:
           curl -fsSL "https://github.com/smart-social-contracts/ic-tokens/releases/download/${NFT_RELEASE}/nft_backend.wasm" \
             -o nft_backend.wasm
           sha256sum -c - <<'SUMS'
-          9b3563dad36deb071605ae848ce4982b6496ba181412c250c37ca9b859913378  token_backend.wasm.gz
+          99770aa1310e3eb539a8a419891a38064d7fff5ed8fd34084b70e0f50ae1145a  token_backend.wasm.gz
           abea08d97de800d4e299545be786dd02c9c6a7d93aaccc3770a08c213dfa484b  nft_backend.wasm
           SUMS
           # -n: no name or time in the archive, so the same wasm always gives the same .gz
