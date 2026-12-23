@@ -55,7 +55,7 @@ permissions:
 concurrency:
   # Called (release.yml, release-verify.yml), github.workflow and github.ref are the caller's: the run's own id keeps
   # a release's run from cancelling, or being cancelled by, another run for the same tag.
-  group: devenv-${{ github.workflow == '[CLI] Test: onboarding VM, per PR, weekly' && github.ref || github.run_id }}
+  group: "devenv-${{ github.workflow == '[CLI] Test: onboarding VM, per PR, weekly' && github.ref || github.run_id }}"
   cancel-in-progress: true
 
 jobs:

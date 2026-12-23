@@ -16,7 +16,7 @@ permissions:
 concurrency:
   # Called, github.workflow and github.ref are the caller's, and the caller's group already cancels an older run: the
   # run's own id keeps a release's run and a pull request's apart.
-  group: realms-e2e-${{ github.workflow == '[GOS] Test: E2E whole product, per PR' && github.ref || github.run_id }}
+  group: "realms-e2e-${{ github.workflow == '[GOS] Test: E2E whole product, per PR' && github.ref || github.run_id }}"
   cancel-in-progress: true
 
 env:

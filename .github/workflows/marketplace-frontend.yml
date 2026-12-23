@@ -37,7 +37,7 @@ permissions:
 concurrency:
   # Called by release.yml, github.workflow and github.ref are the release's: the run's own id keeps it out of this
   # group, where a pull request's run could cancel it.
-  group: marketplace-frontend-${{ github.workflow == '[Marketplace] Test: frontend, per PR' && github.ref || github.run_id }}
+  group: "marketplace-frontend-${{ github.workflow == '[Marketplace] Test: frontend, per PR' && github.ref || github.run_id }}"
   # A newer push to a pull request makes the older run pointless; every push to main is checked.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 

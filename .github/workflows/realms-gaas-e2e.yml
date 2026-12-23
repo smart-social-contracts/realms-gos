@@ -31,7 +31,7 @@ permissions:
 concurrency:
   # Called by release.yml, github.workflow and github.ref are the release's: the run's own id keeps a nightly run and a
   # release's from cancelling each other.
-  group: realms-gaas-e2e-${{ github.workflow == '[GaaS] Test: E2E sign-up journey, nightly' && github.ref || github.run_id }}
+  group: "realms-gaas-e2e-${{ github.workflow == '[GaaS] Test: E2E sign-up journey, nightly' && github.ref || github.run_id }}"
   cancel-in-progress: true
 
 env:
@@ -178,7 +178,7 @@ jobs:
     # Not after a cancelled run: a newer run of the same ref replaced it. Not when release.yml calls this workflow
     # (github.workflow is then the caller's): release.yml's gate skips this job by name, and the nightly issue stays
     # about the nightly runs.
-    if: always() && needs.realms-gaas-e2e.result != 'cancelled' && github.workflow == '[GaaS] Test: E2E sign-up journey, nightly'
+    if: "always() && needs.realms-gaas-e2e.result != 'cancelled' && github.workflow == '[GaaS] Test: E2E sign-up journey, nightly'"
     runs-on: ubuntu-latest
     # The token can write issues, so the action is pinned by commit (# the version it is), as in prod-smoke.yml.
     permissions:
