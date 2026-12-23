@@ -109,9 +109,10 @@ def test_everything_covers_exactly_the_enabled_operations(name, monkeypatch):
     assert reached(call(name, "claude-conn", on_behalf_of="ctl")) == (name in poa.ENABLED)
 
 
-def test_the_legacy_operations_are_those_the_model_lists_as_delegable_before_groups():
-    file = "\n".join(p.read_text() for p in sorted((ROOT / "ggg" / "model").glob("*.md")))
+def test_the_legacy_operations_are_those_the_spec_lists_as_delegable_before_groups():
+    file = (ROOT / "docs" / "ggg" / "spec.md").read_text()  # GGG listed them until 0.3.0
     listed = file.split("A grant whose `scope` names permissions covers only these operations")[1].split(". Not")[0]
+    listed = re.sub(r"\(`license_apply` and `license_renew` when it was granted\)", "", listed)
     names = {n for n in re.findall(r"`([a-z_]+)`", listed) if n in ggg_delegation.OPERATIONS}
     assert len(poa.LEGACY) == 24 and poa.LEGACY == names and poa.LEGACY <= poa.ENABLED <= set(op.OPS)
 

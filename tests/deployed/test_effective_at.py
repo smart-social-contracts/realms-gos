@@ -72,7 +72,7 @@ def proposal(realm, who, proposal_id):
 
 
 def root_balance(realm, who):
-    return ok(realm, "treasury_view", who, query=True)["funds"]["ROOT"].get("DOM", 0)
+    return int(ok(realm, "treasury_view", who, query=True)["funds"]["ROOT"].get("DOM", "0"))  # Money: digits
 
 
 def active_codex(realm, who):

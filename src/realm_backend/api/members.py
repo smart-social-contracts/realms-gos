@@ -499,7 +499,49 @@ def attribute_submit(c, args):
     attribute.review and the codex read them, and the audit log does not keep them."""
     a = Attribute(id=next_id(Attribute, "ATTR"), human=person(c.user).id, kind=args["kind"], value=args["value"],
                   issuer=args.get("issuer", ""), ref=args["ref"], expires_at=int(args.get("expires_at") or 0))
+    names_guardian(a)  # a second guardian of a dependant, say
     return {"attribute": a.id}
+
+
+def valid_dependant(args):
+    if args.get("date_of_birth"):
+        from core import localtime
+
+        try:
+            localtime.day_number(args["date_of_birth"])
+        except ValueError as e:
+            raise Fail(f"date_of_birth: {e}")
+    if not (isinstance(args.get("ref"), str) and args["ref"]):
+        raise Fail("a dependant is registered with a proof: ref says where it is kept")
+
+
+def registering_dependant(user, args, grant):
+    return you_sign("Registers a person with no account of their own, such as your child, and asks the realm to "
+                    "verify that you are their guardian",
+                    ("Proof", "Where the proof is kept: " + quoted(args["ref"])))
+
+
+@op("attribute.submit", check=valid_dependant, private=("date_of_birth", "ref"), returns="attribute",
+    summary=registering_dependant, title="Register a dependant")
+def dependant_register(c, args):
+    """Register a person with no account of their own, such as your child: the realm makes their Human, with an
+    optional ``date_of_birth`` (YYYY-MM-DD), and your ``guardian_of`` attribute naming them, pending review, with
+    ``ref`` where the proof is kept (a birth certificate, a court order, stored encrypted or off-chain). Once it is
+    verified you act for them: you apply for an entitlement in their name and accept it, and write on its filing.
+    Returns the ``attribute``."""
+    dependant = Human(id=next_id(Human, "H"), user="", date_of_birth=args.get("date_of_birth") or "")
+    a = Attribute(id=next_id(Attribute, "ATTR"), human=person(c.user).id, kind="guardian_of", value=dependant.id,
+                  issuer="", ref=args["ref"])
+    dependant.guardian_attributes = [a.id]
+    return {"attribute": a.id}
+
+
+def names_guardian(a):
+    """List a ``guardian_of`` attribute on the person it names, so that who acts for them can be found."""
+    named = Human[a.value] if a.kind == "guardian_of" else None
+    if named is not None:
+        kept = named.guardian_attributes if isinstance(named.guardian_attributes, list) else []
+        named.guardian_attributes = [*kept, a.id]
 
 
 def attribute_owner(args):

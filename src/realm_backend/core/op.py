@@ -11,9 +11,10 @@ from core import surrogates
 from core.db import Fail, Forbidden, bounded
 
 OPS = {}
-MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "extensions", "external", "federation", "installs",
-           "journal", "justice", "licenses", "links", "listing", "members", "notifications", "orgs", "procurement", "propagation",
-           "proposals", "quarters", "requests", "setup", "signing", "sweeps", "sync_checks", "tasks", "taxes", "treasury")
+MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entitlements", "extensions", "external",
+           "federation", "filings", "installs", "journal", "justice", "links", "listing", "members", "notifications",
+           "orgs", "procurement", "propagation", "proposals", "quarters", "requests", "setup", "signing", "sweeps",
+           "sync_checks", "tasks", "taxes", "treasury")
 SECRET = {"code", "private_data", "payload", "ciphertext"}
 # Operations that run another operation, named by ``method``, for a member: a log hides that operation's secrets too.
 FORWARDING = ("call_for", "read_for")
@@ -113,19 +114,40 @@ def ops():
     return OPS
 
 
+# GGG 0.3.1 renamed the licence operations entitlement_*, and their ``license`` argument ``entitlement``. A call a
+# release before 0.8.3 stored, such as a proposal's action or a task's step, still names the old one: it runs as the
+# new one. license_list and license_verify are registered as they were (api.entitlements), for the extensions.
+RENAMED = {f"license_{verb}": f"entitlement_{verb}" for verb in ("apply", "renew", "decide", "suspend", "revoke")}
+
+
+def renamed(name, arg):
+    """The operation and arguments a call to ``name`` with ``arg`` (JSON text or a dict) makes in this release."""
+    if name not in RENAMED:
+        return name, arg
+    try:
+        args = json.loads(arg or "{}") if isinstance(arg, str) else arg
+    except ValueError:
+        return RENAMED[name], arg  # refused as the new operation refuses it
+    if isinstance(args, dict) and "license" in args:
+        args = {("entitlement" if k == "license" else k): v for k, v in args.items()}
+    return RENAMED[name], args
+
+
 def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, proposal="", legacy=False, prepared=None,
-             note="", bound=None, root=None):
+             note="", bound=None, root=None, outward=False):
     """Run an operation; ``query`` when called through the ``read`` endpoint, whose changes are discarded; ``legacy``
     marks a legacy codex's effect (``Call.legacy``). A delegate's call that asks the member each time is filed as a
     pending action with the delegate's ``note`` instead of run (core.pending), unless a task makes it; ``prepared`` is
     the pending action whose approval this call is, which the audit log names. A delegate acts under the grant it holds
     now, or under ``bound`` (a Delegation) when the call carries out something it wrote under that grant: a task.
     ``root`` is the origin of the outermost call that led here (``origin`` when none did): a call made through the shell
-    or an extension by a task is a task's, and asks nobody.
+    or an extension by a task is a task's, and asks nobody. ``outward`` marks the reply of the ``read`` and ``run``
+    endpoints, which leave the canister: they write money and GGG Dates as GGG's JSON does (ggg_api.json_reply), where
+    a call from Python is given the numbers the operation computes with.
 
     A refusal replies ``ok`` false with the ``error`` for people and its ``kind`` for programs: GGG's error in
     snake case (``not_found``, ``forbidden``, ``conflict``, ...), see core.db.Fail."""
-    name = fn if isinstance(fn, str) else fn.__name__
+    name, arg = renamed(fn if isinstance(fn, str) else fn.__name__, arg)
     spec = OPS.get(name) or ops().get(name)
     if spec is None:
         return json.dumps({"ok": False, "error": f"unknown operation '{name}'", "kind": Fail.kind})
@@ -139,6 +161,8 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
             raise Fail(f"the arguments of {name} are a record, not {type(args).__name__}")
         if not isinstance(arg, str) or surrogates.may_hold(arg):  # a text that says no escape has none to look for
             refuse_lone_surrogates(args)
+        args = ranges.dated(name, args)  # a GGG Date, YYYY-MM-DD, as the seconds the operation keeps it in
+        args = ranges.in_units(name, args)  # GGG Money, a string of digits, as the integer the operation keeps
         by = signer or chain.caller()
         claimed = args.pop("on_behalf_of", None)
         if claimed == by and spec["tier"] == "member":  # not even for oneself: a member's own act takes no claim
@@ -186,6 +210,10 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         else:
             out = yield from legislation.run(name, call, args, governing, lambda: spec["fn"](call, args), record,
                                              reading)
+        if outward:
+            import ggg_api
+
+            out = ggg_api.json_reply(name, out, args)
         return json.dumps({"ok": True, **out})
     except auth.Denied as e:
         return json.dumps({"ok": False, "error": str(e), "kind": e.kind, "permission": e.permission, "denied": True})
@@ -287,6 +315,13 @@ def on_behalf(user, by, args):
     for ``user`` whatever ``args`` claim, and meets the grant like any call of the delegate's own. The operations that
     run others (tasks, the shell, extension calls) pass the delegate on with this."""
     return {**args, "on_behalf_of": user} if by != user else args
+
+
+def endpoint_reply():
+    """Whether the ``read`` and ``run`` endpoints reply to this caller in GGG's JSON (``dispatch``'s ``outward``): to
+    people and their programs. A canister calling them, a quarter, the capital, another realm or a registry, is given
+    the numbers, as before 0.8.3: its code reads them, and a release does not reach every canister at once."""
+    return not chain.is_canister(chain.caller())
 
 
 def call(name, args=None, user=None, origin="user", by=None, root=None):

@@ -6,6 +6,10 @@ operation touched. The conversion follows the types of ggg_did: GGG has nanoseco
 references as records, where Realms GOS has seconds, text, lower-case text and ``Kind:id``. Ratios are
 in hundred-millionths on both sides. Types are ggg_did.SCHEMA's type expressions (``"opt vec Ref"``): the canister's
 Python keeps no types at run time. tests/ggg/test_candid.py checks the methods against ggg.did.
+
+A GGG Date (``YYYY-MM-DD``, a day in the realm's time zone) is the second Realms GOS keeps it as: the day's start, or for
+a day something is due by, the start of the next day (core.localtime.date_seconds, which names the exceptions). GGG's Entitlement is the row Realms
+GOS calls License, which keeps its name so that stored licences stay where they are.
 """
 import json
 
@@ -17,7 +21,7 @@ from api import crypto, links, tasks
 from api.treasury import EPOCHS
 from api.proposals import settings
 from api.setup import VERSION
-from core import chain, change_list, compliance, db, pending
+from core import chain, change_list, compliance, db, localtime, pending
 from core.candid import Principal as ParsedPrincipal, Reader, idl_hash, quote
 from core.op import dispatch, ops, run as drive
 from core.ratio import ONE
@@ -31,7 +35,12 @@ RENAME = {("DelegationGrantArgs", "scope"): "operations", ("DelegationRequestArg
           ("DelegationDecideArgs", "scope"): "operations", ("QuarterRegisterArgs", "canister"): "quarter",
           ("ResolutionQueryArgs", "search"): "text", ("Land", "zones"): "lies_in",
           # The member a delegate calls for is not who the call_for operation acts as: the delegate acts as itself.
-          ("CallForArgs", "on_behalf_of"): "grantor", ("ReadForArgs", "on_behalf_of"): "grantor"}
+          ("CallForArgs", "on_behalf_of"): "grantor", ("ReadForArgs", "on_behalf_of"): "grantor",
+          # GGG 0.3.1 renamed licences entitlements; the rows keep their fields' names (api.entitlements).
+          ("Court", "entitlement"): "license", ("NFTToken", "required_entitlement"): "required_license",
+          ("NFTTokenRegisterArgs", "required_entitlement"): "required_license",
+          ("Calendar", "entitlement_review_cycle"): "license_review_cycle", ("FilingMessage", "from"): "sender",
+          ("FederalVoteLeg", "voter"): "quarter"}
 # GGG times that Realms GOS rounds up to the second, where it rounds every other time down: a time something must not
 # precede (a proposal's effective_at), not one it must not outlast (an expiry, a deadline).
 CEIL = {("ProposalCreateArgs", "effective_at")}
@@ -41,10 +50,15 @@ MAPS = {("TenderCreateArgs", "rubric"): ("criterion", "weight"), ("Tender", "rub
         ("CredentialVerifyArgs", "header"): (0, 1), ("KeyGrantArgs", "keys"): ("principal", "wrapped_dek"),
         ("DocumentStoreArgs", "keys"): ("principal", "wrapped_dek"),
         ("DocumentShareArgs", "keys"): ("principal", "wrapped_dek"), ("BidScoreArgs", "scores"): ("criterion", "score"),
-        ("Fund", "balances"): ("symbol", "amount"), ("Release", "chapters"): ("domain", "checksum"),
+        ("Fund", "balances"): ("symbol", "amount"), ("Release", "chapters"): ("subject_matter", "checksum"),
         ("QuarterReportArgs", "zones"): (0, 1)}
 # GGG lists of records that Realms GOS keeps as a map from one field to the rest.
 KEYED = {("BidsRevealArgs", "openings"): "bid"}
+# GGG entities that are Realms GOS rows of another name, and the other way: a Ref names the GGG entity.
+ENTITIES = {"Entitlement": "License"}
+REF_KINDS = {row: entity for entity, row in ENTITIES.items()}
+# GGG Dates that Realms GOS keeps as the date's text, not as a second.
+TEXT_DATES = {"date_of_birth"}
 # Set to a list by the tests: every required field a reply had no value for is added to it.
 STRICT = None
 KINDS = {}
@@ -67,6 +81,8 @@ def kind(t):
             KINDS[t] = ("tuple", t[1:-1].split(", "))
         elif t in ("Timestamp", "Duration"):
             KINDS[t] = ("time", t)
+        elif t == "Date":
+            KINDS[t] = ("date", t)
         else:
             KINDS[t] = (SCHEMA[t][0], t) if t in SCHEMA else ("prim", t)
     return KINDS[t]
@@ -98,7 +114,7 @@ def snake(name):
 
 def entity(t):
     """The ggg entity class a GGG record type stands for, or None."""
-    cls = getattr(ggg, t, None) if is_record(t) else None
+    cls = getattr(ggg, ENTITIES.get(t, t), None) if is_record(t) else None
     return cls if isinstance(cls, type) and hasattr(cls, "load_some") else None
 
 
@@ -163,15 +179,33 @@ def ref(x):
     if isinstance(x, dict):
         return {"kind": str(x.get("kind", "")), "id": str(x.get("id", ""))}
     if hasattr(x, "_id"):
-        return {"kind": type(x).__name__, "id": ident(x)}
+        return {"kind": REF_KINDS.get(type(x).__name__, type(x).__name__), "id": ident(x)}
     kind, _, key = str(x or "").rpartition(":")
     if not kind and key:  # Realms GOS takes a bare id for an organization of that name, or else a user
         kind = "Organization" if ggg.Organization[key] else "User"
-    return {"kind": kind, "id": key}
+    return {"kind": REF_KINDS.get(kind, kind), "id": key}
 
 
 def unset(x, t):
-    return x is None or x == "" or (x == 0 and kind(t)[0] == "time")
+    return x is None or x == "" or (x == 0 and kind(t)[0] in ("time", "date"))
+
+
+def date_out(x, field, record=""):
+    """The GGG Date that Realms GOS keeps as ``x`` for the date ``field`` of GGG record ``record``: a second, or the
+    date's text."""
+    if isinstance(x, str) and not x.isdigit():
+        return x
+    return localtime.date_text(int(x or 0), field, record)
+
+
+def date_in(x, field, record=""):
+    """A GGG Date as Realms GOS takes it, for the date ``field`` of GGG record ``record``; BadArgument for a text that
+    is no real date."""
+    try:
+        seconds = localtime.date_seconds(x, field, record)
+    except ValueError as e:
+        raise BadArgument(str(e))
+    return x if field in TEXT_DATES else seconds
 
 
 def to_ggg(x, t):
@@ -179,6 +213,8 @@ def to_ggg(x, t):
     k, detail = kind(t)
     if k == "time":
         return int(EPOCHS.get(x, x) or 0) * NS  # Realms GOS names some periods ("monthly")
+    if k == "date":
+        return date_out(x, "")
     if k == "opt":
         return None if unset(x, detail) else to_ggg(x, detail)
     if k == "vec":
@@ -223,7 +259,10 @@ def record(x, name):
             raw = [(key, val) if k == 0 else {k: key, v: val} for key, val in raw.items()]
         if STRICT is not None and raw is None and kind(ft)[0] not in ("opt", "vec"):
             STRICT.append(f"{name}.{w}")
-        out[w] = to_ggg(raw, ft)
+        if unwrap(ft) == "Date":
+            out[w] = None if ft != "Date" and unset(raw, "Date") else date_out(raw, w, name)
+        else:
+            out[w] = to_ggg(raw, ft)
     return out
 
 
@@ -253,7 +292,16 @@ def realm_fix(r):
             "voting_quorum": int(rules.get("voting_quorum", 0)), "casting_vote": rules.get("casting_vote"),
             "sync_sources": list(links.sources()),
             "installed_version": get(r, "installed_version") or VERSION,
-            "accounting_currency_decimals": get(r, "accounting_currency_decimals") if get(r, "accounting_currency") else None}
+            "accounting_currency_decimals": get(r, "accounting_currency_decimals") if get(r, "accounting_currency") else None,
+            "accounting_currency_rounding": rounding(get(r, "accounting_currency_rounding"),
+                                                    get(r, "accounting_currency_decimals"))
+            if get(r, "accounting_currency") else None}
+
+
+def rounding(stored, decimals):
+    """A token's rounding as GGG has it: the stored one, or 2 (the cent, at most its decimals), which legislation rounds
+    to when none is stored (api.treasury.rounding_of)."""
+    return stored if stored is not None else min(2, int(decimals or 0))
 
 
 # Whether the caller is on a department's staff, (department, caller) -> bool, for the length of one reply: a page of
@@ -357,16 +405,20 @@ def named(row):
 
 FIX = {
     "Realm": realm_fix,
+    "Token": lambda t: {"rounding": rounding(get(t, "rounding"), get(t, "decimals"))},
     "SyncSource": lambda s: {"source": links.source_ref(s), "status": links.link_status(s)},
     "Follower": lambda f: {"capital": get(f, "id"), "status": links.link_status(f),
                            "compliance": compliance.of(get(f, "compliance"))},
-    "Quarter": lambda q: {"compliance": compliance.of(get(q, "compliance"))},
+    # A quarter left splitting or merging by a release before 0.8.3 is active to GGG 0.3.1, which has neither.
+    "Quarter": lambda q: {"compliance": compliance.of(get(q, "compliance")),
+                          "status": "active" if get(q, "status") in ("splitting", "merging") else get(q, "status")},
     "Member": lambda m: {"user": get(m, "user") or ident(m)},
     "User": lambda u: {"private_data": get(u, "private_data") if ident(u) == chain.caller() else None},
     "ProposalAction": action,
     "Mandate": lambda m: {"max_value": get(m, "max_value") or scope(m, "max_value"),
                           "symbol": get(m, "symbol") or scope(m, "symbol")},
-    "FederalVote": lambda v: {"title": get(v, "title") or (get(v, "action") or {}).get("title", "")},
+    "FederalVote": lambda v: {"title": get(v, "title") or (get(v, "action") or {}).get("title", ""),
+                              "voters": "quarters"},  # member realms are not in this release
     "Event": lambda e: {"agent": bool(get(e, "agent"))},
     # The ciphertext of a document stays with its staff and key holders (I-PRV-4), as in crypto.document_get.
     "Document": lambda d: {} if reads_document(d) else crypto.CONCEALED,
@@ -385,7 +437,9 @@ FIX = {
                          "quorum": int(get(p, "quorum") or 0)},
     "UserEntry": lambda e: entry(get(e, "user") or e),
     "Verdict": lambda v: {"issued_by": get(v, "issued_by") or ""},
-    "License": lambda lic: {"issued_by": get(lic, "issued_by") or ""},
+    # The department an application is with is the one that issues it; an application filed before 0.8.3 was filed by
+    # its holder.
+    "Entitlement": lambda e: {"department": ident(get(e, "issued_by")) or None, "by": get(e, "by") or get(e, "holder")},
     "CodexSource": lambda c: c if "Package" in c or "Registry" in c or "Release" in c else
     {"Package": c} if "manifest" in c else {"Registry": c} if "codex" in c else {"Release": c},
     "SetupStep": lambda s: s if len(s) == 1 else {camel(s.get("step")): {k: v for k, v in s.items() if k != "step"}},
@@ -459,6 +513,8 @@ def to_candid(v, t):
     k, detail = kind(t)
     if k == "time":
         return f"({v} : nat64)"  # parenthesised, so that `opt` takes the number and not the annotation
+    if k == "date":
+        return quote(v)
     if k == "opt":
         return "null" if v is None else f"opt {to_candid(v, detail)}"
     if k == "vec":
@@ -515,6 +571,8 @@ class BinaryTypes:
         k, detail = kind(t)
         if k == "time":
             return PRIMITIVE_CODES["nat64"]
+        if k == "date":
+            return PRIMITIVE_CODES["text"]
         if k == "prim" and t != "blob":
             return PRIMITIVE_CODES[t]
         if t not in self.index:
@@ -536,6 +594,8 @@ class BinaryTypes:
         k, detail = kind(t)
         if k == "time":
             return int(v).to_bytes(8, "little")
+        if k == "date":
+            return primitive(v, "text")
         if k == "opt":
             return b"\x00" if v is None else b"\x01" + self.value(v, detail)
         if k == "vec":
@@ -614,7 +674,7 @@ def from_candid(v, t):
         return {f: from_candid(got.get(f), ft) for f, ft in fields(t).items()}
     if t == "principal" and isinstance(v, ParsedPrincipal):
         return Principal.from_str(v)
-    if t == "text" and isinstance(v, str) and not isinstance(v, ParsedPrincipal):
+    if (t == "text" or k == "date") and isinstance(v, str) and not isinstance(v, ParsedPrincipal):
         return v
     if (t == "blob" and isinstance(v, bytes)) or (t == "bool" and isinstance(v, bool)) or (t == "null" and v is None):
         return v
@@ -642,6 +702,8 @@ def to_realms(x, t):
     k, detail = kind(t)
     if k == "time":
         return int(x) // NS
+    if k == "date":
+        return date_in(x, "")
     if k == "opt":
         return to_realms(x, detail)
     if k == "vec":
@@ -651,14 +713,16 @@ def to_realms(x, t):
     if t == "Value":
         return unvalue(x)
     if t == "Ref":
-        return f"{x['kind']}:{x['id']}"
+        return f"{ENTITIES.get(x['kind'], x['kind'])}:{x['id']}"
     if k == "record":
         out = {}
         for w, ft in fields(t).items():
             v = x.get(w)
             if v is None:
                 continue
-            if (t, w) in CEIL:
+            if unwrap(ft) == "Date":
+                out[RENAME.get((t, w), w)] = date_in(v, w, t)
+            elif (t, w) in CEIL:
                 out[w] = -(-int(v) // NS)
             elif (t, w) in KEYED:
                 key = KEYED[t, w]
@@ -1008,3 +1072,121 @@ def signing():
     themselves, whatever a codex says (core.auth.GUARDRAILS), so no signing permission is open to an agent or to a
     delegate. ``delegable_operations`` lists what a power of attorney can cover."""
     return {"agents": [], "delegable": [], "supervision": "required"}
+
+
+# ---- read and run, in GGG's JSON
+
+def json_reply(op, out, args=None):
+    """``out``, the reply of operation ``op`` to ``read`` or ``run``, with what ``ggg.did`` types as Money or SignedMoney
+    as a string of digits, and as a Date as the day in the realm's time zone (``YYYY-MM-DD``), as GGG's JSON writes
+    them: a number in JavaScript is exact only up to 2^53. The rest of a reply is Realms GOS's own and stays as it is,
+    times in seconds included. Only the replies that leave the canister change: an operation called from Python (a
+    codex, an extension's backend, a task, a replay) is given the numbers it computes with. ``call_for`` and
+    ``read_for`` reply what their ``method`` replies."""
+    if op in ("call_for", "read_for") and isinstance((args or {}).get("method"), str):
+        return json_reply(args["method"], out, args.get("args") if isinstance(args.get("args"), dict) else {})
+    if op in REPLIES:
+        return {**out, **{key: as_json(out[key], t) if isinstance(t, str) else t(out[key])
+                          for key, t in REPLIES[op].items() if key in out}}
+    reply_t = METHODS.get(op, (None, None))[1]
+    if op in LOCAL or not is_variant(reply_t) or "Ok" not in fields(reply_t):  # realm_info replies its own record
+        return out
+    t = unwrap(fields(reply_t)["Ok"])
+    if t == "Governed":  # what a governed operation replies under its key is the id of what it made
+        return out
+    key = None if op in BUILD else ops()[op]["returns"]
+    if key is None:
+        return as_json(out, t)
+    if key not in out:
+        return out
+    if is_record(t) and "items" in fields(t) and "next" in fields(t):
+        t = fields(t)["items"]
+    if is_record(t) and not isinstance(out[key], dict):  # the id of the record, and some of its fields beside it
+        return {**as_json(out, t), key: out[key]}
+    return {**out, key: as_json(out[key], t)}
+
+
+def budget_funds(funds):
+    """budget_view's funds: each a Fund, with the Budgets in force in the period chosen."""
+    return [{**as_json(f, "Fund"), "budgets": as_json(f.get("budgets"), "vec Budget")} if isinstance(f, dict) else f
+            for f in funds]
+
+
+def fund_balances(funds):
+    """treasury_view's funds: each fund's balances, a map of symbol to amount."""
+    return {k: {symbol: digits(amount) for symbol, amount in b.items()} if isinstance(b, dict) else b
+            for k, b in funds.items()} if isinstance(funds, dict) else funds
+
+
+def treasury_config(config):
+    """The treasury's settings: its sweep rules carry money."""
+    return {**config, "sweep": as_json(config["sweep"], "vec SweepRule")} \
+        if isinstance(config, dict) and isinstance(config.get("sweep"), list) else config
+
+
+def verdicts(rows):
+    """resolution_query's verdicts: each with its penalties."""
+    return [{**v, "penalties": as_json(v["penalties"], "vec Penalty")} if isinstance(v, dict) and "penalties" in v
+            else v for v in rows] if isinstance(rows, list) else rows
+
+
+def tender(t):
+    """tender_get's tender, with its bids."""
+    return {**as_json(t, "Tender"), "bids": as_json(t["bids"], "vec Bid")} if isinstance(t, dict) and "bids" in t \
+        else as_json(t, "Tender")
+
+
+# What the operations without a ggg.did method, and those whose reply is not the shape of their GGG type
+# (ggg_api.BUILD), reply with money or days in it: each part, by its GGG type, or a function that converts it.
+REPLIES = {
+    "license_list": {"licenses": "vec Entitlement"},
+    "license_verify": {"license": "opt Entitlement"},
+    "contract_list": {"contracts": "vec Contract"},
+    "invoice_collect": {"invoice": "Invoice"},
+    "budget_view": {"funds": budget_funds, "periods": "vec FiscalPeriod", "config": treasury_config},
+    "tax_policy_view": {"declarations": "vec TaxDeclaration", "policy": "opt TaxPolicy", "drafts": "vec TaxPolicy"},
+    "my_invoices": {"invoices": "vec Invoice"},
+    "resolution_query": {"verdicts": verdicts},
+    "tender_get": {"tender": tender},
+    "treasury_view": {"funds": fund_balances, "tokens": "vec Token", "config": treasury_config},
+}
+
+
+def as_json(x, t, field="", record=""):
+    """``x``, Realms GOS data that stands for a value of GGG type ``t`` (in field ``field`` of GGG record ``record``),
+    in GGG's JSON."""
+    k, detail = kind(t)
+    if k == "opt":
+        return None if x is None or (kind(detail)[0] == "date" and unset(x, detail)) \
+            else as_json(x, detail, field, record)
+    if k == "vec":
+        return [as_json(i, detail, field, record) for i in x] if isinstance(x, list) else x
+    if k == "date":
+        return date_out(x, field, record) if isinstance(x, (int, str)) and not isinstance(x, bool) else x
+    if k == "record" and isinstance(x, dict):
+        return {**x, **{RENAME.get((t, w), w): part(x[RENAME.get((t, w), w)], t, w, ft)
+                        for w, ft in fields(t).items() if RENAME.get((t, w), w) in x}}
+    if k == "variant" and isinstance(x, dict) and len(x) == 1 and next(iter(x)) in fields(t):
+        case, payload = next(iter(x.items()))
+        return {case: part(payload, t, case, fields(t)[case])}
+    return x
+
+
+def part(x, t, w, ft):
+    """Field (or case) ``w`` of type ``ft`` of a value of GGG type ``t``, in GGG's JSON."""
+    if w in ggg_did.MONEY.get(t, ()):
+        return digits(x)
+    each = unwrap(ft)[4:] if unwrap(ft).startswith("vec ") else None
+    if each and isinstance(x, dict) and (t, w) in MAPS and MAPS[t, w][1] != 1:  # a list of pairs kept as a map
+        value = MAPS[t, w][1]
+        return {key: part(v, each, value, fields(each)[value]) for key, v in x.items()}
+    if each and isinstance(x, dict) and (t, w) in KEYED:  # a list of records kept as a map from one field
+        return {key: as_json(v, each) for key, v in x.items()}
+    return as_json(x, ft, w, t)
+
+
+def digits(x):
+    """Money as GGG's JSON writes it: a string of digits, with a minus sign if it is SignedMoney below zero."""
+    if isinstance(x, list):
+        return [digits(i) for i in x]
+    return str(x) if isinstance(x, int) and not isinstance(x, bool) else x

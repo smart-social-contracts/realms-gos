@@ -47,7 +47,9 @@ OTHER_PHASES = frozenset((
     "action_get", "action_list", "shell", "task_add_schedule", "task_cancel", "task_create", "task_delete", "task_edit",
     "task_list", "task_logs", "task_reschedule", "task_run", "task_schedule",
     "document_delete", "document_get", "document_list", "document_publish", "document_revoke", "document_share",
-    "document_store", "invite_create", "orchestration_decide", "organization_edit", "representative_add"))
+    "document_store", "invite_create", "orchestration_decide", "organization_edit", "representative_add",
+    # GGG 0.3.1's own filings: the holder accepts an offered entitlement, the two sides of a filing write to each other.
+    "entitlement_accept", "filing_message", "filing_messages"))
 SWITCHED_ON = sorted(n for n in poa.ENABLED if poa.row(n)[1] in GROUPS)
 
 

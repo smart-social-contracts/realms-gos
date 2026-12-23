@@ -43,3 +43,16 @@ def valid(text):
     if not CRC_BYTES <= size <= CRC_BYTES + MAX_BYTES:
         return False
     return text_of((bits >> spare).to_bytes(size, "big")[CRC_BYTES:]) == text
+
+
+def is_canister(text):
+    """Whether the principal ``text`` is a canister's: an opaque id, whose last byte is 1. People and their programs sign
+    with self-authenticating principals (2), and nobody calls as the anonymous one (4) or the management canister."""
+    if not valid(text):
+        return False
+    letters = text.replace("-", "")
+    bits = 0
+    for letter in letters:
+        bits = bits << 5 | INDEX[letter]
+    size, spare = divmod(len(letters) * 5, 8)
+    return size > CRC_BYTES and (bits >> spare) & 0xFF == 1

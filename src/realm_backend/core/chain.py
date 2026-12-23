@@ -24,6 +24,11 @@ def is_controller(principal):
     return principal != ANONYMOUS and ic.is_controller(Principal.from_str(principal))
 
 
+def is_canister(text):
+    """Whether the principal ``text`` is a canister's (core.principal.is_canister)."""
+    return principal.is_canister(text)
+
+
 def is_principal(text):
     """Whether ``text`` is the text form of a principal, checksum included (core.principal). The in-process tests' chain
     accepts the names of their fixtures too."""

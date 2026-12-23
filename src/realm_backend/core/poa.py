@@ -101,15 +101,20 @@ OWN = {
     "email_queue": ("none", None, None, None),
     "email_done": ("none", None, None, None),
     "email_sender_key": ("none", None, None, None),
+    # GGG 0.2's names of entitlement_list and entitlement_verify, kept for the extensions that still call them.
+    "license_list": ("none", None, None, None),
+    "license_verify": ("none", None, None, None),
 }
 
-# The operations that were delegable once phase 0 had closed its holes (GGG lists them, the model's "Power of
-# attorney"), less attribute_list: a grant of self.data_view was consented as "profile, notifications and invoices", and
-# attributes are personal data. A grant that names permissions covers exactly these, with the behaviour they had then,
-# however many operations later releases make delegable.
+# The operations that were delegable once phase 0 had closed its holes (GGG listed them until 0.3.0; docs/ggg/spec.md
+# keeps the list), less attribute_list: a grant of self.data_view was consented as "profile, notifications and
+# invoices", and attributes are personal data. A grant that names permissions covers exactly these, with the behaviour
+# they had then, however many operations later releases make delegable. GGG 0.3.1 renamed license_apply and
+# license_renew entitlement_apply and entitlement_renew: the same acts, under the same permission.
 LEGACY = frozenset((
     "me", "profile_update", "zone_set", "zone_clear", "proposal_create", "proposal_withdraw",
-    "proposal_vote", "transfer_create", "invoice_check", "my_invoices", "tax_declare", "license_apply", "license_renew",
+    "proposal_vote", "transfer_create", "invoice_check", "my_invoices", "tax_declare", "entitlement_apply",
+    "entitlement_renew",
     "request_file", "request_get", "dispute_file", "dispute_withdraw", "dispute_get", "evidence_submit", "appeal_file",
     "bid_submit", "bid_withdraw", "notification_list", "notification_read"))
 
@@ -119,6 +124,8 @@ LEGACY = frozenset((
 # for the member: each of those is held to the grant (core.op.on_behalf).
 ENABLED = LEGACY | {"payment_account_add", "payment_account_remove", "identity_submit", "self_change_quarter",
                     "federal_vote_propose", "action_get", "action_list",
+                    # GGG 0.3.1's filings: accepting an offered entitlement, and the messages on one's own filing.
+                    "entitlement_accept", "filing_message", "filing_messages",
                     # A member's own affairs, office work, organizations and administration: the direct operations
                     # of those groups that no other phase owns, and contract_create, which is prepared. Not
                     # realm_export: a full export is the member's own act, and no delegate gets a part of it.
@@ -253,9 +260,9 @@ ENABLED = LEGACY | {"payment_account_add", "payment_account_remove", "identity_s
                     "land_freeze",
                     "land_transfer",
                     "land_unfreeze",
-                    "license_decide",
-                    "license_revoke",
-                    "license_suspend",
+                    "entitlement_decide",
+                    "entitlement_revoke",
+                    "entitlement_suspend",
                     "penalty_execute",
                     "report_issue",
                     "tender_award",
@@ -579,7 +586,8 @@ def vocabulary(principal):
                             "label": f"{label}: {place}" if place else label, "summary": summary, "risk": risk,
                             "longest": seconds,
                             "confirms": any(spec["tier"] == "confirm" or spec["confirm_if"] for _, spec in mine),
-                            "operations": [{"operation": name, "permission": spec["perm"], "tier": spec["tier"],
+                            # An operation no permission covers (a filing's, which checks who calls it) needs "".
+                            "operations": [{"operation": name, "permission": spec["perm"] or "", "tier": spec["tier"],
                                             "confirm_if": spec["confirm_if"]} for name, spec in mine]})
     return sorted(out, key=lambda g: list(GROUPS).index(split(g["id"])[0]))
 

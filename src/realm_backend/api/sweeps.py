@@ -7,7 +7,7 @@ transfer is fixed when the sweep is recorded (its memo and ``created_at_time`` i
 answers ``Duplicate`` with the block and the money moves once."""
 
 from api import quarters, treasury
-from core import candid, chain
+from core import candid, chain, ranges
 from core.db import Conflict, Fail, each, find, next_id, page, view
 from core.op import op
 from ggg import Fund, Sweep, Token, Treasury
@@ -35,6 +35,7 @@ def refuse_bad_rules(rules):
         raise Fail(f"sweep is a list of rules, each with {', '.join(RULE)}")
     seen = set()
     for rule in rules:
+        rule["keep"] = rule["keep"] if ranges.units(rule["keep"]) is None else ranges.units(rule["keep"])  # GGG's digits too
         if type(rule["keep"]) is not int or rule["keep"] < 0:
             raise Fail("what a quarter keeps is a whole number, not negative")
         find(Fund, rule["into"])

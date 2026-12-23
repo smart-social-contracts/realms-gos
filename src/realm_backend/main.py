@@ -18,7 +18,7 @@ fastjson.install()
 
 from api import setup  # noqa: E402
 from core import journal_signing  # noqa: E402
-from core.op import dispatch, run as drive  # noqa: E402
+from core.op import dispatch, endpoint_reply, run as drive  # noqa: E402
 # basilisk calls a method by looking its name up among main's globals. Reading ``__all__`` loads the module.
 from ggg_methods import *  # noqa: E402, F401, F403
 
@@ -44,12 +44,12 @@ def post_upgrade_() -> void:
 
 @query
 def read(name: text, args: text) -> text:
-    return drive(dispatch(name, args, query=True))
+    return drive(dispatch(name, args, query=True, outward=endpoint_reply()))
 
 
 @update
 def run(name: text, args: text) -> Async[text]:
-    return (yield from dispatch(name, args))
+    return (yield from dispatch(name, args, outward=endpoint_reply()))
 
 
 @update

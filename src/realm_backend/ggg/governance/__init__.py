@@ -9,6 +9,7 @@ from .contract_amendment import ContractAmendment
 from .license import License
 from .procedure import Procedure
 from .request import Request
+from .filing_message import FilingMessage
 from .guest_user import GuestUser
 from .realm import Realm
 from .calendar import Calendar

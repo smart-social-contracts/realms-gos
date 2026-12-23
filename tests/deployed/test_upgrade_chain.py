@@ -17,19 +17,28 @@ What it does not reach: 14 entity types change their version between that build 
 of 5 of them (Realm, Department, Proposal, Invoice, Notification). The migrate()s of AllocationRule, Budget, Codex,
 Contract, FederalVote, Land, TaxPolicy, Tender and Transfer run on no row here.
 
+**Every licence is an entitlement.** GGG 0.3.1 calls a licence an entitlement; the rows keep their entity, License,
+and nothing is migrated (docs/ggg/spec.md, "GGG 0.3.1"). A realm of the earlier build, and of a release candidate this
+release replaces when ``REALM_RC_WASM`` names its wasm (v0.8.3-rc3's, ``realm-backend-v0.8.3-rc3.wasm.gz``
+unpacked), grants, waits on and revokes licences through its own licence operations; after the upgrade
+``entitlement_list`` lists each, value for value, as does ``license_list``, which stays for the extensions that call it.
+
 Each skips when its variable names no wasm. Without a replica, tests/ggg/test_release_realms.py checks the refusal and
 tests/ggg/test_schema_upgrade.py the schema check.
 """
 
 import json
+import operator
 import os
 
 import pytest
 from ic.candid import Types, encode
-from pic import CONTROLLER, Canister
+from pic import CONTROLLER, Canister, day
 
 RELEASE = os.environ.get("REALM_PREVIOUS_WASM")
 BUILD = os.environ.get("REALM_PREVIOUS_BUILD_WASM")
+RC = os.environ.get("REALM_RC_WASM")
+LICENSED = [wasm for wasm in (BUILD, RC) if wasm]
 RATE_LIMIT = 600  # seconds the replica wants between install_code messages as dear as installing this wasm
 REFUSED = "Upgrade refused, and nothing was changed: the realm keeps the release it runs and all of its data."
 STORED = "import json\nfrom ic_python_db import Database\nprint(json.dumps(Database.get_instance().load('_system', '_schema')['%s']))"
@@ -129,15 +138,27 @@ def export(realm, entities):
     return rows
 
 
-def lost(before, after, path=""):
+def same_in_ggg_json(before, after):
+    """Whether ``after`` is ``before`` written as ``read`` and ``run`` write GGG 0.3.1's JSON, where the earlier
+    release wrote numbers: money as its digits, a Date as its day, and an unset Date (0) as null. A Date's day is the
+    one its stored second falls in, or the one before for an end stored as the start of the next day."""
+    if before == after:
+        return True
+    if isinstance(before, bool) or not isinstance(before, int) or not isinstance(after, (str, type(None))):
+        return False
+    return after == str(before) or (before == 0 and after is None) or after in (day(before), day(before - 1))
+
+
+def lost(before, after, path="", same=operator.eq):
     """What of ``before`` ``after`` no longer holds, as ``path: before -> after`` lines. A record may gain fields and
-    keys (an upgrade adds them with their defaults) but keeps each one it had, with its value; a list, its items."""
+    keys (an upgrade adds them with their defaults) but keeps each one it had, with its value; a list, its items.
+    ``same`` compares two values: a reply of the earlier release is compared with ``same_in_ggg_json``."""
     if isinstance(before, dict) and isinstance(after, dict):
-        return [line for k, v in before.items()
-                for line in (lost(v, after[k], f"{path}.{k}") if k in after else [f"{path}.{k}: {v!r} -> missing"])]
+        return [line for k, v in before.items() for line in (
+            lost(v, after[k], f"{path}.{k}", same) if k in after else [f"{path}.{k}: {v!r} -> missing"])]
     if isinstance(before, list) and isinstance(after, list) and len(before) == len(after):
-        return [line for i, (b, a) in enumerate(zip(before, after)) for line in lost(b, a, f"{path}[{i}]")]
-    return [] if before == after else [f"{path}: {before!r} -> {after!r}"]
+        return [line for i, (b, a) in enumerate(zip(before, after)) for line in lost(b, a, f"{path}[{i}]", same)]
+    return [] if same(before, after) else [f"{path}: {before!r} -> {after!r}"]
 
 
 @pytest.mark.skipif(not RELEASE, reason="REALM_PREVIOUS_WASM names no wasm")
@@ -170,7 +191,7 @@ def test_a_realm_of_an_earlier_build_upgraded_before_keeps_every_row(wasm_of, pe
         pass
     after = export(realm, entities)
     for (op, who, args), reply in zip(LISTS, listed):
-        changed = lost(reply, ok(realm, op, people[who], query=True, **args))
+        changed = lost(reply, ok(realm, op, people[who], query=True, **args), same=same_in_ggg_json)
         assert not changed, (op, changed)
     for entity, rows in before.items():
         assert len(after[entity]) >= len(rows), f"{entity}: {len(rows)} rows before, {len(after[entity])} after"
@@ -198,3 +219,58 @@ def test_a_realm_of_an_earlier_build_upgraded_before_keeps_every_row(wasm_of, pe
     # The check ran against the earlier build's schema and stored this release's: Event.grant is new, and Event has a
     # migrate().
     assert json.loads(realm.shell(STORED % "Event"))["has_migrate"] is True
+
+
+def seed_licences(realm, people):
+    """A realm with a department, Health, that grants Alice a licence with conditions and an expiry, while Bob's
+    application waits and Mallory's licence, granted, is revoked: through the earlier wasm's own licence operations."""
+    founder, ctl = people["founder"], people["ctl"]
+    alice, bob, mallory = (people[n] for n in ("alice", "bob", "mallory"))
+    ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
+    ok(realm, "setup_step", founder, step="realm", name="Agora", manifesto="Bikes first", open_registration=True)
+    ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
+    ok(realm, "setup_launch", founder)
+    for member in (alice, bob, mallory):
+        ok(realm, "realm_join", member)
+    ok(realm, "department_create", ctl, department="Health")
+    granted = ok(realm, "license_apply", alice, kind="professional", department="Health",
+                 evidence_ref="file:diploma")["license"]
+    ok(realm, "license_decide", ctl, license=granted, approve=True, expires_at=2_000_000_000,
+       conditions={"scope": "clinic"})
+    ok(realm, "license_apply", bob, kind="business", department="Health")
+    revoked = ok(realm, "license_apply", mallory, kind="health", department="Health")["license"]
+    ok(realm, "license_decide", ctl, license=revoked, approve=True)
+    ok(realm, "license_revoke", ctl, license=revoked)
+
+
+@pytest.mark.skipif(not LICENSED, reason="neither REALM_PREVIOUS_BUILD_WASM nor REALM_RC_WASM names a wasm")
+@pytest.mark.parametrize("earlier", LICENSED or [None], ids=lambda wasm: os.path.basename(wasm or "none"))
+def test_every_licence_of_an_earlier_realm_is_an_entitlement_after_the_upgrade(wasm_of, people, earlier):
+    realm = Canister(earlier, installer=people["installer"])
+    seed_licences(realm, people)
+    realm.wait(RATE_LIMIT)
+    realm.upgrade()  # the earlier wasm over itself: its schema is stored now, as on a realm upgraded before
+    licences = ok(realm, "license_list", CONTROLLER, query=True, count=100)["licenses"]
+    rows = export(realm, ["License"])["License"]
+    realm.wait(RATE_LIMIT)
+    realm.upgrade(wasm_of("production"))
+    while not ok(realm, "db_convert_indexes", CONTROLLER)["done"]:
+        pass
+    entitlements = ok(realm, "entitlement_list", CONTROLLER, query=True, count=100)["entitlements"]
+    alice, bob, mallory = (f"User:{people[n]}" for n in ("alice", "bob", "mallory"))
+    assert [(x["holder"], x["status"]) for x in licences] == [(alice, "active"), (bob, "applied"), (mallory, "revoked")]
+    assert [x["id"] for x in entitlements] == [x["id"] for x in licences]
+    for licence, entitlement in zip(licences, entitlements):
+        changed = lost(licence, entitlement, same=same_in_ggg_json)  # it may show more than the licence did, never less
+        assert not changed, (licence["id"], changed)
+    assert ok(realm, "license_list", CONTROLLER, query=True, count=100)["licenses"] == entitlements
+    stored = export(realm, ["License"])["License"]
+    changed = lost(rows, stored)
+    assert not changed, changed
+    (granted,) = [x for x in entitlements if x["holder"] == alice]
+    (row,) = [x for x in stored if x["id"] == granted["id"]]
+    # the row keeps its second; the reply writes the Date as the day of its last second
+    assert (granted["expires_at"], row["expires_at"], row["conditions"]["scope"]) == (
+        day(2_000_000_000 - 1), 2_000_000_000, "clinic")
+    verified = ok(realm, "entitlement_verify", people["bob"], query=True, holder=alice, kind="professional")
+    assert verified["valid"] and verified["entitlement"]["id"] == granted["id"]

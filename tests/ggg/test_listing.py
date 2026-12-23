@@ -9,7 +9,7 @@ import world
 from api import assets, listing, quarters, setup
 from ggg import Case, Department, Member, Proposal, Quarter, Realm, Registry
 from core import op
-from kit import call, denied, later, ok
+from kit import call, denied, direct, later, ok
 
 REGISTRY = "realm-registry"
 TAKEN = {"success": True, "id": fake_chain.SELF, "revision": 0}
@@ -472,7 +472,8 @@ def test_under_a_voting_policy_unlisting_is_a_proposal_the_members_decide():
 
 @pytest.mark.parametrize("wrong", ["yes", 1, None])
 def test_unlisted_is_true_or_false(registry, wrong):
-    out = call("realm_configure", "ctl", unlisted=wrong)
+    # Through ggg.did a null is no argument, which leaves the listing as it is: only read/run can send a null.
+    out = (direct if wrong is None else call)("realm_configure", "ctl", unlisted=wrong)
     assert not out["ok"] and out["kind"] == "invalid_argument", out
     assert Realm["1"].unlisted is False
 

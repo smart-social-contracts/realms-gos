@@ -4,12 +4,13 @@ Every ratio is an integer in hundred-millionths: 100 % is 100 000 000, 1 % is 1 
 is 123 456. Integers inside, decimals for people: a chapter writes a rate as the legislation does,
 ``pct("1.10")``, and the library stores the integer.
 
-Money computed from a rate is **rounded to the cent**, an exact half away from zero, because
-legislation states amounts in cents. A Money amount is an integer in the token's smallest unit, so a
-cent is ``10 ** (decimals - 2)`` of those units and the rounded result is a multiple of it. Rounding
-therefore needs the token's ``decimals``: ``times`` takes them where they are known (a Money carries
-them) and refuses to guess when they are not. GGG states the money kind so every implementation rounds
-the same way; the token's decimals come from GGG too (ggg#2).
+Money computed from a rate is **rounded to the token's rounding unit**, an exact half away from zero:
+``10 ** (decimals - rounding)`` of its smallest units, where ``rounding`` is the decimals legislation counts
+the token in (GGG 0.3.1's ``Token.rounding``), 2 unless the token says otherwise, because legislation
+states amounts in cents. The rounded result is a multiple of that unit. Rounding therefore needs the
+token's ``decimals``: ``times`` takes them where they are known (a Money carries them, and its rounding)
+and refuses to guess when they are not. GGG states the money kind so every implementation rounds the same
+way; the token's decimals and rounding come from GGG too (ggg#2).
 """
 
 from realms.legislation.errors import LegislationError
@@ -50,26 +51,35 @@ def pct(text):
     )
 
 
-def cent(decimals):
-    """One cent, in the token's smallest units: ``10 ** (decimals - 2)``. A token with fewer than two
-    decimals cannot express a cent finer than its own unit, so rounding falls back to that unit.
+CENTS = 2  # the rounding of a token that names none: legislation counts money in cents
+
+
+def cent(decimals, rounding=CENTS):
+    """The token's rounding unit, in its smallest units: ``10 ** (decimals - rounding)``, one cent by
+    default. A token with fewer decimals than ``rounding`` cannot express a unit finer than its own, so
+    rounding falls back to that unit.
     """
     if type(decimals) is not int or not 0 <= decimals <= MAX_DECIMALS:
         raise LegislationError(
             f"a token's decimals is an integer from 0 to {MAX_DECIMALS}, not {decimals!r}"
         )
-    return 10 ** (decimals - 2) if decimals >= 2 else 1
+    if type(rounding) is not int or not 0 <= rounding <= MAX_DECIMALS:
+        raise LegislationError(
+            f"a token's rounding is an integer from 0 to {MAX_DECIMALS}, not {rounding!r}"
+        )
+    return 10 ** (decimals - rounding) if decimals >= rounding else 1
 
 
-def times(units, rate, decimals):
+def times(units, rate, decimals, rounding=CENTS):
     """``units`` (an integer amount in the token's smallest unit) times ``rate`` (hundred-millionths),
-    rounded to the nearest cent, an exact half away from zero: 2.345 becomes 2.35 and -2.345 becomes -2.35.
+    rounded to the token's rounding unit (a cent unless ``rounding`` says otherwise), an exact half away
+    from zero: 2.345 becomes 2.35 and -2.345 becomes -2.35.
 
-    The result is a multiple of ``cent(decimals)`` smallest units."""
+    The result is a multiple of ``cent(decimals, rounding)`` smallest units."""
     for value in (units, rate):
         if type(value) is not int:
             raise LegislationError(f"money times a rate takes integers, not {value!r}")
-    step = cent(decimals)
+    step = cent(decimals, rounding)
     product = units * rate
     whole_cents, remainder = divmod(abs(product), SCALE * step)
     if remainder * 2 >= SCALE * step:
@@ -87,17 +97,18 @@ class Money(metaclass=Sealed):
     them), is false when it is nothing, and never changes once written. ``sum`` needs a start of its own,
     ``sum(amounts, Money(0, decimals))``: its default start, the integer 0, is no Money."""
 
-    __slots__ = ("units", "decimals")
+    __slots__ = ("units", "decimals", "rounding")
 
-    def __init__(self, units, decimals=None):
+    def __init__(self, units, decimals=None, rounding=CENTS):
         if type(units) is not int:
             raise LegislationError(
                 f"money is an integer amount in the smallest unit, not {units!r}"
             )
         if decimals is not None:
-            cent(decimals)  # validates
+            cent(decimals, rounding)  # validates
         object.__setattr__(self, "units", units)
         object.__setattr__(self, "decimals", decimals)
+        object.__setattr__(self, "rounding", rounding)
 
     def __setattr__(self, name, value):
         raise LegislationError("money never changes: compute a new amount")
@@ -111,7 +122,7 @@ class Money(metaclass=Sealed):
                 "money times a rate rounds to the cent, so it needs the token's decimals: only a compute_ method knows "
                 "the token, and the amounts it reads carry it; or write Money(units, decimals)"
             )
-        return Money(times(self.units, rate, self.decimals), self.decimals)
+        return Money(times(self.units, rate, self.decimals, self.rounding), self.decimals, self.rounding)
 
     def to_json(self):
         return self.units
@@ -128,18 +139,22 @@ class Money(metaclass=Sealed):
             )
         return self.decimals if self.decimals is not None else other.decimals
 
+    def _rounding(self, other):
+        """The rounding the result carries: that of the amount whose decimals are known."""
+        return self.rounding if self.decimals is not None else other.rounding
+
     def __add__(self, other):
         if type(other) is not Money:
             return NotImplemented
-        return Money(self.units + other.units, self._decimals(other))
+        return Money(self.units + other.units, self._decimals(other), self._rounding(other))
 
     def __sub__(self, other):
         if type(other) is not Money:
             return NotImplemented
-        return Money(self.units - other.units, self._decimals(other))
+        return Money(self.units - other.units, self._decimals(other), self._rounding(other))
 
     def __neg__(self):
-        return Money(-self.units, self.decimals)
+        return Money(-self.units, self.decimals, self.rounding)
 
     def __bool__(self):
         return self.units != 0
@@ -178,8 +193,8 @@ class Money(metaclass=Sealed):
         return self.units
 
     def __repr__(self):
-        return (
-            f"Money({self.units})"
-            if self.decimals is None
-            else f"Money({self.units}, {self.decimals})"
-        )
+        if self.decimals is None:
+            return f"Money({self.units})"
+        if self.rounding == CENTS:
+            return f"Money({self.units}, {self.decimals})"
+        return f"Money({self.units}, {self.decimals}, {self.rounding})"

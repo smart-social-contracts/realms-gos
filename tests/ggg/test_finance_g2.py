@@ -445,8 +445,8 @@ def test_an_invoice_has_items_that_sum_to_its_amount():
     out = ok("invoice_create", "bob", payer="alice", amount=120, items=WATER, facts={"parcel": "L-17"})
     inv = Invoice[out["invoice"]]
     assert (inv.amount, inv.items, inv.facts) == (120, WATER, {"parcel": "L-17"})
-    assert [i["amount"] for i in ok("my_invoices", "alice")["invoices"]] == [120]
-    assert ok("my_invoices", "alice")["invoices"][0]["items"] == WATER
+    assert [i["amount"] for i in ok("my_invoices", "alice")["invoices"]] == ["120"]  # money as GGG's JSON writes it
+    assert ok("my_invoices", "alice")["invoices"][0]["items"] == [{**i, "amount": str(i["amount"])} for i in WATER]
 
 
 @pytest.mark.parametrize("items, amount", [([], 5), (None, 5), (one_item(5), 6), ("fee", 5),
