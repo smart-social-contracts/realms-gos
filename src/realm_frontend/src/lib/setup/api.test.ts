@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 type Op = (args: Record<string, unknown>) => unknown;
@@ -125,6 +128,26 @@ describe('fetchSetupState', () => {
 
 		expect(state.status).toBe('alpha');
 		expect(state.is_caller_authorized).toBe(false);
+	});
+});
+
+describe('pollSetupStatus', () => {
+	it("watches the realm with the public status query, never the paid setup_state", async () => {
+		useOps({ status: () => ({ ok: true, status: 'setup', name: 'Agora' }) });
+		const { pollSetupStatus } = await import('./api');
+		expect(await pollSetupStatus()).toEqual({ status: 'setup', launch: null });
+		expect(read.mock.calls.map(([name]) => name)).toEqual(['status']);
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	it("is what the open wizard's timer calls", () => {
+		const page = readFileSync(
+			join(dirname(fileURLToPath(import.meta.url)), '../../routes/(no-sidebar)/setup/+page.svelte'),
+			'utf8'
+		);
+		const timer = page.slice(page.indexOf('const timer = setInterval('), page.indexOf('}, 8000);'));
+		expect(timer).toContain('pollSetupStatus()');
+		expect(timer).not.toContain('fetchSetupState');
 	});
 });
 
@@ -311,6 +334,7 @@ function brandingRealm(overrides: Record<string, Op> = {}) {
 			return { ok: true };
 		},
 		setup_state: () => setupState(realm),
+		realm_image: ({ image }) => ({ ok: true, image, value: realm[image as string] }),
 		setup_launch: () => ({ ok: true, status: 'alpha' }),
 		...overrides
 	});
@@ -420,6 +444,49 @@ describe('setup draft and launch', () => {
 			{ step: 'branding', logo_url: LOGO, background_image_url: BACKGROUND },
 			{ step: 'branding', background_image_url: `${BACKGROUND}A` }
 		]);
+	});
+
+	it("launches with the realm's image, not an older one this browser cached", async () => {
+		const realm = brandingRealm();
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO, background_data_url: BACKGROUND } });
+		// The founder replaces the logo in another browser, then comes back here and launches.
+		realm.logo_url = `${LOGO}Y`;
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(realm).toMatchObject({ logo_url: `${LOGO}Y`, background_image_url: BACKGROUND });
+		const launchBranding = run.mock.calls.filter(([name, args]) => name === 'setup_step' && args?.step === 'branding');
+		expect(launchBranding.at(-1)?.[1]).toEqual({ step: 'branding' });
+	});
+
+	it('launches with the cached images where the realm has none (a draft an older release kept)', async () => {
+		const realm = brandingRealm();
+		localStorage.setItem(
+			'realm_setup_draft:',
+			JSON.stringify({ draft: { codex: CODEX, branding: { logo: true } }, assets: { logo: LOGO } })
+		);
+		const { startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(realm).toMatchObject({ logo_url: LOGO, background_image_url: '' });
+	});
+
+	it('keeps a save made while an image is on its way to the realm', async () => {
+		let arrive = () => {};
+		brandingRealm({
+			setup_step: () => new Promise((resolve) => (arrive = () => resolve({ ok: true })))
+		});
+		const { saveSetupDraft } = await import('./api');
+		const withImage = saveSetupDraft({ codex: CODEX, branding: { logo_data_url: LOGO } });
+		await vi.waitFor(() => expect(run).toHaveBeenCalledWith('setup_step', expect.anything()));
+		await saveSetupDraft({ identity: { manifesto: 'We share' } });
+		arrive();
+		await withImage;
+
+		const stored = JSON.parse(localStorage.getItem('realm_setup_draft:') ?? 'null');
+		expect(stored.draft).toMatchObject({ identity: { manifesto: 'We share' }, branding: { logo: true } });
 	});
 
 	it('applies the draft step by step, then opens the realm', async () => {

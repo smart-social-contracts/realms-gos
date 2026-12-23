@@ -95,10 +95,13 @@ function storeDraft({ draft, assets }: StoredDraft): void {
 }
 
 export async function saveSetupDraft(partial: SetupDraftPartial): Promise<SetupDraftSaveResult> {
-	const { draft, assets } = loadDraft();
 	const { branding, ...rest } = partial;
-	const next: SetupDraft = { ...draft, ...(rest as SetupDraft) };
 	const images = { logo: branding?.logo_data_url, background: branding?.background_data_url };
+	const sent = await sendBrandingImages(images, loadDraft().assets);
+	if (sent && !sent.ok) return { success: false, error: sent.error };
+	// Read the draft after the send, which can take seconds: a save made meanwhile is kept, not overwritten.
+	const { draft, assets } = loadDraft();
+	const next: SetupDraft = { ...draft, ...(rest as SetupDraft) };
 	if (branding) {
 		const markers = { ...(draft.branding ?? {}) };
 		if (images.logo !== undefined) Object.assign(markers, { logo: true, logo_size: images.logo.length });
@@ -108,8 +111,6 @@ export async function saveSetupDraft(partial: SetupDraftPartial): Promise<SetupD
 		if (branding.colors) markers.colors = branding.colors;
 		next.branding = markers;
 	}
-	const sent = await sendBrandingImages(images, assets);
-	if (sent && !sent.ok) return { success: false, error: sent.error };
 	if (images.logo !== undefined) assets.logo = images.logo;
 	if (images.background !== undefined) assets.background = images.background;
 	try {
@@ -417,6 +418,17 @@ export function launchLanguages(chosen: SetupLanguages | null | undefined): stri
 	return primary && list.includes(primary) ? [primary, ...list.filter((id) => id !== primary)] : list;
 }
 
+/** ``cached`` as ``value`` when the realm holds no ``image`` (``realm_image``: a query, one image a reply), else none. */
+async function imageTheRealmLacks(
+	image: 'logo_url' | 'background_image_url',
+	cached: string | undefined
+): Promise<{ ok: true; value?: string } | { ok: false; error: string }> {
+	if (cached === undefined) return { ok: true };
+	const held = await setupRead('realm_image', { image });
+	if (!held.ok) return held;
+	return { ok: true, value: held.value ? undefined : cached };
+}
+
 async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 	const codex = draft.codex!;
 	const phases: Record<string, () => Promise<Reply | null>> = {
@@ -430,15 +442,23 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 			const payload = configureTokenPayload(draft.token, await fetchTokenCatalog());
 			return payload ? setupRun('setup_step', await tokenStep(payload)) : null;
 		},
-		// The images this browser has; an image it lacks is left out of the call (JSON drops it), so the realm keeps
-		// the one it took when the founder saved it.
-		upload_branding: () =>
-			setupRun('setup_step', {
+		// The realm's images win: the founder may have replaced one in another browser since this one cached it. A
+		// cached image goes only where the realm has none (a draft saved by a release that kept images in the browser
+		// until launch); an image left out of the call (JSON drops it) stays as the realm has it.
+		upload_branding: async () => {
+			const [logo, background] = await Promise.all([
+				imageTheRealmLacks('logo_url', assets.logo),
+				imageTheRealmLacks('background_image_url', assets.background)
+			]);
+			if (!logo.ok) return logo;
+			if (!background.ok) return background;
+			return setupRun('setup_step', {
 				step: 'branding',
-				logo_url: assets.logo,
-				background_image_url: assets.background,
+				logo_url: logo.value,
+				background_image_url: background.value,
 				primary_color: draft.branding?.colors?.primary
-			}),
+			});
+		},
 		apply_identity: () =>
 			setupRun('setup_step', {
 				step: 'realm',
@@ -471,9 +491,17 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 
 export async function fetchSetupLaunchStatus(): Promise<SetupLaunchState> {
 	if (launch) return launch;
-	const state = await setupRun('setup_state');
-	const status = state.ok && state.status === 'setup' ? 'idle' : 'completed';
-	return { status, phase: null, steps: [], updated_at: null };
+	const { status } = await pollSetupStatus();
+	return { status: status === 'setup' ? 'idle' : 'completed', phase: null, steps: [], updated_at: null };
+}
+
+/**
+ * What the wizard watches while it is open: the realm's ``status`` (a public query), and this page's own launch.
+ * Not ``setup_state``: that is an update, paid in cycles, and its reply carries the branding images (up to 2 MB).
+ */
+export async function pollSetupStatus(): Promise<{ status: string; launch: SetupLaunchState | null }> {
+	const reply = await must(setupRead('status'));
+	return { status: reply.status, launch };
 }
 
 /** Start applying the draft in the background; fetchSetupLaunchStatus reports its progress. */

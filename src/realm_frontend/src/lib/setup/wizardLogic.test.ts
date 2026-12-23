@@ -3,6 +3,8 @@ import {
 	canAdvanceFromCodexStep,
 	canAdvanceFromWelcomeStep,
 	canNavigateToWizardStep,
+	codexDefaultsApply,
+	holdsOwnImages,
 	getCodexStepPrimaryLabel,
 	getNextWizardStep,
 	getPreviousWizardStep,
@@ -417,5 +419,36 @@ describe('wizardLogic', () => {
 			expect(isSetupCatalogCodex('westminster')).toBe(false);
 			expect(isSetupCatalogCodex('_common')).toBe(false);
 		});
+	});
+});
+
+describe('codex default branding', () => {
+	const shown = { hasLogo: true, hasBackground: true };
+
+	it("keeps the realm's images when a fresh browser picks another codex", () => {
+		// A fresh browser shows the realm's images, bound to no codex ('') and marked customized by the page.
+		const realmHoldsImages = holdsOwnImages(['data:logo', 'data:background'], new Set());
+		expect(realmHoldsImages).toBe(true);
+		for (const codexId of ['syntropia', 'agora']) {
+			expect(codexDefaultsApply({ codexId, boundCodexId: '', customized: true, ...shown, realmHoldsImages })).toBe(false);
+		}
+	});
+
+	it("swaps one codex's defaults for another's when the realm holds only defaults this page applied", () => {
+		const applied = new Set(['data:logo-a', 'data:background-a']);
+		const realmHoldsImages = holdsOwnImages(['data:logo-a', 'data:background-a'], applied);
+		expect(realmHoldsImages).toBe(false);
+		const picked = { codexId: 'agora', boundCodexId: 'syntropia', customized: true };
+		expect(codexDefaultsApply({ ...picked, ...shown, realmHoldsImages })).toBe(true);
+	});
+
+	it('applies defaults to a realm without images, once per codex', () => {
+		const realmHoldsImages = holdsOwnImages([undefined, ''], new Set());
+		expect(realmHoldsImages).toBe(false);
+		const fresh = { customized: false, realmHoldsImages };
+		const none = { hasLogo: false, hasBackground: false };
+		expect(codexDefaultsApply({ codexId: 'syntropia', boundCodexId: '', ...fresh, ...none })).toBe(true);
+		expect(codexDefaultsApply({ codexId: 'syntropia', boundCodexId: 'syntropia', ...fresh, ...shown })).toBe(false);
+		expect(codexDefaultsApply({ codexId: '', boundCodexId: '', ...fresh, ...none })).toBe(false);
 	});
 });
