@@ -54,7 +54,7 @@ labelled `main-test.*` / `<version>+test`, so a production rollout never picks i
 ## Which artifact does a live canister run?
 
 `status()` reports `build_variant`, but that is the canister speaking about itself.
-The proof is the module hash: `icp canister info <id>` (or the IC dashboard) shows
+The proof is the module hash: `icp canister status <id> -n ic` (or the IC dashboard) shows
 the installed module's SHA-256, and `checksums-<tag>.txt` of the release lists two
 hashes for each wasm: of the `.wasm.gz` file, and of the decompressed "module"
 (`realm-backend-<tag>` for production, `realm-backend-test-<tag>` for test). The
