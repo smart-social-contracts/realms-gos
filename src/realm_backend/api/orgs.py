@@ -1,4 +1,4 @@
-from core import chain
+from core import auth, chain
 from core import it_team
 from api import members
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, ref, view
@@ -435,8 +435,8 @@ def authority_revoke(c, args):
 def administered(user, args):
     """The active organization named in ``args``, which ``user`` administers."""
     org = find(Organization, args["organization"])
-    if user not in org.admins:
-        raise Forbidden(f"only {org.id}'s admins can do this")
+    if not auth.acting_admin(org, user):
+        raise Forbidden(f"only {org.id}'s admins can do this, and not while suspended")
     if org.status != "active":
         raise Conflict(f"{org.id} is {org.status}")
     return org

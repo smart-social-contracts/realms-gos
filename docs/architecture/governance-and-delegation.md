@@ -175,16 +175,20 @@ can only read. Who occupies a seat and who acts in it are two questions, with tw
 seat) count every holder; `acting_holders` and `acting_seats` (and `auth.seats`) skip a member whose status is suspended
 or banned, never one with no membership, such as an agent. So a suspended or banned holder gets nothing from the seat,
 office reads included; is not eligible in the department and not counted in its electorate when a vote opens (a vote
-already open keeps the electorate it opened with, and a vote they cast before stays in the tally); holds no veto and no
-deciding vote as head; and does not count when `appointing` asks whether a department has enough people to pass its own
-vote. A suspended member keeps of their member profile alone what concerns themselves (`auth.SUSPENDED_KEEP`: the
-`self.*` permissions, reading the realm, extensions, their disputes, identity and attributes, filings, tax declarations
-and licence applications), acts for nobody as a delegate (reads aside; what they prepared reads `void`), and their own
-delegates and tasks do only what they still can. A suspended member cannot move to another quarter, as only an active
-member moves. Reinstated, they have everything back at once, grants included. A seat's salary is pay, not a power:
-payroll pays a suspended holder as before. Documents a department seals while a holder is suspended are sealed for every
-occupant, them included, by the department's screen, so they open them once reinstated and nobody seals again; while
-suspended they no longer read the department's documents as its staff, but still those whose key was wrapped for them.
+already open keeps the electorate it opened with, and a vote they cast before stays in the tally; one reinstated while a
+vote is open waits for the next, as a member does); holds no veto and no deciding vote as head; and does not count when
+`appointing` asks whether a department has enough people to pass its own vote. A suspended member keeps of their member
+profile alone what concerns themselves (`auth.SUSPENDED_KEEP`: the `self.*` permissions, reading the realm, extensions,
+their disputes, identity and attributes, filings, tax declarations and licence applications), acts for nobody as a
+delegate (reads aside; what they prepared reads `void`), and their own delegates and tasks do only what they still can.
+A suspended member acts for no organization, as its admin or in one of its seats, while its other admins do; they still
+answer for it as a party, as a conflict of interest does not end with a suspension. A verified guardian keeps acting for
+the person in their care. A suspended member cannot move to another quarter, as only an active member moves. Reinstated,
+they have everything back at once, grants included. A seat's salary is pay, not a power: payroll pays a suspended holder
+as before. Documents a department seals while a holder is suspended are sealed for every occupant, them included, by the
+department's screen, so they open them once reinstated and nobody seals again; while suspended they no longer read the
+department's documents as its staff, but still those whose key was wrapped for them: a key given stays until it is taken
+back (`document_revoke`), as GGG has it.
 
 **A seat is filled by its department's decision.** A department seat is filled in two ways, and both take the same:
 `appoint` (and `appoint_acting`), and an invite that carries the seat, `invite_create` with a `position`, redeemed by

@@ -9,9 +9,9 @@ from core import auth, localtime
 from core import picture
 import fake_chain
 import world
-from core.db import Conflict, each
-from ggg import (Appointment, Attribute, Delegation, Department, Event, Human, Identity, Invite, Member, Permission,
-                 Position, Proposal, Realm, User, UserProfile, Zone)
+from core.db import Conflict, Forbidden, each
+from ggg import (Appointment, Attribute, Delegation, Department, Event, Human, Identity, Invite, Member, Organization,
+                 Permission, Position, Proposal, Realm, User, UserProfile, Zone)
 from kit import call, denied, fire_timers, later, ok
 from test_user_pictures import data_url
 
@@ -623,3 +623,75 @@ def test_a_task_a_suspended_member_made_runs_with_no_more_than_they_still_hold()
     later(3600)
     fire_timers()
     assert Task["rename"].status == "failed" and User["alice"].nickname != "A"
+
+
+def civil_registry_of_three(veto=()):
+    """Civil Registry deciding 2 of 3, its seats held by dana, bob and alice."""
+    depts = world.build()
+    world.seat("civil-registry.registrar", "alice", depts["Civil Registry"])
+    world.policy(depts["Civil Registry"], 2, 3, veto=list(veto))
+    return depts
+
+
+def test_a_holder_reinstated_while_a_vote_is_open_waits_for_the_next_one_and_the_others_all_vote():
+    civil_registry_of_three()
+    ok("user_set_status", "ctl", user="dana", status="suspended")
+    p = ok("proposal_create", "bob", title="Hours", department="Civil Registry")["proposal"]
+    later(60)
+    ok("user_set_status", "ctl", user="dana", status="active")
+    assert not proposals.eligible(Proposal[p], "dana") and ok("proposal_get", "bob", proposal=p)["eligible"] == 2
+    assert not call("proposal_vote", "dana", proposal=p, choice="no")["ok"]
+    ok("proposal_vote", "bob", proposal=p, choice="yes")
+    assert Proposal[p].status == "voting"  # alice still votes
+    ok("proposal_vote", "alice", proposal=p, choice="yes")
+    assert Proposal[p].status == "accepted"
+    later(1)
+    assert proposals.eligible(Proposal[ok("proposal_create", "bob", title="Fees", department="Civil Registry")
+                                       ["proposal"]], "dana")  # a vote opened after she was reinstated counts her
+
+
+def test_a_holder_suspended_and_reinstated_before_a_vote_opens_votes_in_it():
+    civil_registry_of_three()
+    ok("user_set_status", "ctl", user="dana", status="suspended")
+    ok("user_set_status", "ctl", user="dana", status="active")
+    later(60)
+    p = ok("proposal_create", "bob", title="Hours", department="Civil Registry")["proposal"]
+    ok("proposal_vote", "dana", proposal=p, choice="yes")
+    assert ok("proposal_get", "bob", proposal=p)["eligible"] == 3
+
+
+def test_a_veto_holder_reinstated_while_a_vote_is_open_does_not_hold_it_open():
+    civil_registry_of_three(veto=["dana"])
+    ok("user_set_status", "ctl", user="dana", status="suspended")
+    p = ok("proposal_create", "bob", title="Hours", department="Civil Registry")["proposal"]
+    later(60)
+    ok("user_set_status", "ctl", user="dana", status="active")
+    ok("proposal_vote", "bob", proposal=p, choice="yes")
+    ok("proposal_vote", "alice", proposal=p, choice="yes")
+    assert Proposal[p].status == "accepted"
+
+
+def test_a_suspended_admin_acts_for_no_organization_and_its_other_admins_still_do():
+    world.build()
+    Organization["buildco"].admins = ["bob", "carla"]
+    ok("user_set_status", "ctl", user="bob", status="suspended")
+    account = dict(organization="buildco", network="ICP", address="buildco-wallet", symbol="REALM")
+    assert "act for it again once reinstated" in denied("payment_account_add", "bob", **account)
+    assert not call("request_file", "bob", kind="petition", body={}, organization="buildco")["ok"]
+    with pytest.raises(Forbidden, match="not while suspended"):
+        orgs.administered("bob", {"organization": "buildco"})
+    ok("payment_account_add", "carla", **account)
+    from api.entitlements import principals
+
+    assert "bob" in principals("Organization:buildco")  # still a party to what concerns it
+
+
+def test_a_suspended_guardian_still_acts_for_the_person_in_their_care():
+    from api.entitlements import acts_for
+    from test_ggg_031 import reviewer
+
+    reviewer()
+    a = ok("dependant_register", "alice", date_of_birth="2018-03-02", ref="file:birth-certificate")["attribute"]
+    ok("attribute_review", "hector", attribute=a, status="verified")
+    ok("user_set_status", "ctl", user="alice", status="suspended")
+    assert acts_for("alice", f"Human:{Attribute[a].value}")

@@ -72,6 +72,17 @@ def answers_for(user, ref):
     return key == user
 
 
+def acts_for(user, ref):
+    """Whether ``user`` acts for `Entity:id` now: as ``answers_for``, but for an organization only an admin or a
+    representative who is not suspended (auth.acting_admin, auth.acts_in_office). A verified guardian keeps acting for
+    the person in their care: a child does not lose their filings because a parent is suspended."""
+    kind, _, key = ref.partition(":")
+    if kind == "Organization":
+        org = find(Organization, key)
+        return auth.acting_admin(org, user) or (user in representatives(org) and auth.acts_in_office(user))
+    return answers_for(user, ref)
+
+
 def principals(ref):
     """Who answers for `Entity:id`: the user, an organization's admins and representatives, or a person's own account
     and their verified guardians."""
@@ -90,7 +101,8 @@ def holders(args):
 
 
 def administers(org, user):
-    return org.status == "active" and user in (org.admins or [])
+    """Whether ``user`` acts for the active organization ``org`` as its admin (auth.acting_admin)."""
+    return org.status == "active" and auth.acting_admin(org, user)
 
 
 def applicant(ref, user):
@@ -180,7 +192,7 @@ def entitlement_accept(c, args):
     """Accept the offered ``entitlement`` by its ``accept_by`` day (enrol, pay a fee): its holder, or the holder's
     verified guardian, does. It is active from then; an offer not accepted in time is expired."""
     e = find(License, args["entitlement"])
-    if not answers_for(c.user, e.holder):
+    if not acts_for(c.user, e.holder):
         raise Forbidden(f"only the holder of {e.id} accepts it")
     if status_of(e) != "offered":
         raise Conflict(f"{e.id} is {status_of(e)}, not offered")

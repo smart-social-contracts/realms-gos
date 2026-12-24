@@ -10,7 +10,7 @@ with, whoever routes filings), so each is ``public`` to the permission check and
 from core import auth, chain
 from core.db import Conflict, Fail, Forbidden, find, next_id, page_by, view
 from ggg import Department, FilingMessage, License, Request
-from api.entitlements import answers_for, holds
+from api.entitlements import acts_for, answers_for, holds
 from core.op import op
 
 # The rows a filing can be, by the kind its Ref names. GGG names an application an Entitlement.
@@ -99,10 +99,11 @@ def filing_assign(c, args):
     raise Forbidden(f"only a member of {department} takes it, and only its head gives it to another")
 
 
-def side(row, user):
+def side(row, user, writing=False):
     """The Ref a message by ``user`` on the filing is from: the filer's (the filer, their guardian or an administrator
-    of the filing organization), or the department's it is with; None for anyone else."""
-    if row.by == f"User:{user}" or answers_for(user, filer(row)):
+    of the filing organization, who writes for it only while not suspended: ``writing``), or the department's it is
+    with; None for anyone else."""
+    if row.by == f"User:{user}" or (acts_for if writing else answers_for)(user, filer(row)):
         return filer(row)
     department = department_of(row)
     return f"Department:{department}" if staff(department, user) else None
@@ -114,7 +115,7 @@ def filing_message(c, args):
     encrypted document whenever it carries personal data, and ``reply_by`` (a date) asks the filer for something by
     that day, such as a missing document. Returns ``message``."""
     row = filing_of(args["filing"])
-    sender = side(row, c.user)
+    sender = side(row, c.user, writing=True)
     if sender is None:
         raise Forbidden("only the filer and the department the filing is with write on it")
     if not (isinstance(args.get("body"), str) and args["body"]):
