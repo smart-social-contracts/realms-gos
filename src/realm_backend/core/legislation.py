@@ -42,8 +42,8 @@ import ggg_facts  # GGG's fact schema: the sandbox imports it from text, and the
 # The operations no chapter may hook, guard or forbid, and those it may only hook, as realms.legislation.chapter lists
 # them; written here too because the realm compiles the library in its own interpreter only when an install checks a
 # change list, and the runtime needs the lists before that (a test keeps them equal).
-RESERVED = ("codex_revert", "codex_revert_fast", "it_team_set", "sync_source_remove", "codex_check_config",
-            "codex_check_now")
+RESERVED = ("codex_revert", "codex_revert_fast", "codex_uninstall", "it_team_set", "sync_source_remove",
+            "codex_check_config", "codex_check_now")
 HOOK_ONLY = ("link_notify", "email_done")
 # The federation_message topics that carry a codex across a realm's quarters (api.propagation): like the reserved
 # operations, no chapter, hook or forbid runs on a message that carries one, or a codex could refuse its own revert.

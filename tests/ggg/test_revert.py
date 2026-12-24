@@ -11,7 +11,7 @@ import fake_chain
 import world
 from core import auth, op
 from core import it_team as it_team_module
-from core.db import Forbidden, view
+from core.db import Fail, Forbidden, view
 from core.ratio import PERCENT
 from ggg import (Appointment, Authority, Codex, Department, Event, Invite, LayeredCodex, Member, Position, Proposal,
                  Realm, User, UserProfile)
@@ -655,6 +655,49 @@ def test_a_codex_that_forbids_and_guards_everything_is_reverted_by_the_team_unde
     assert call("proposal_create", "alice", title="x")["ok"]  # the first codex runs again
 
 
+
+
+STAY = '''
+from realms.legislation import above
+
+class Codices(above("codices")):
+    def check_codex_install(self, args):
+        return self.deny("no other codex")
+'''
+GUARD_THE_REMOVAL = STAY + '''
+    def check_codex_uninstall(self, args):
+        return self.deny("this codex stays")
+'''
+
+
+def staying_codex(chapter=STAY):
+    """A codex that refuses every proposal and vote and every other codex, written past the checker."""
+    first = town()
+    first.status = "inactive"
+    return activate(layered({(TOWN, "procedure"): DENY_ALL, (TOWN, "codices"): chapter}, layers=[TOWN],
+                            previous=first.id))
+
+
+def test_no_chapter_may_guard_the_removal_of_its_codex():
+    with pytest.raises(Fail, match="codex_uninstall is reserved"):
+        staying_codex(GUARD_THE_REMOVAL)
+
+
+def test_a_codex_that_refuses_every_proposal_and_every_install_is_removed_by_the_root():
+    stays = staying_codex()
+    assert "no other codex" in call("codex_install", "ctl", manifest=manifest(), source=SOURCE)["error"]
+    ok("codex_uninstall", "ctl")  # the root, deciding alone
+    assert LayeredCodex[stays.id].status == "inactive"
+
+
+def test_a_codex_that_refuses_every_proposal_is_removed_by_a_member_vote():
+    stays = staying_codex()
+    assert call("proposal_create", "alice", title="x")["kind"] == "forbidden"
+    filed = ok("proposal_create", "alice", title="Remove the codex", action={"op": "codex_uninstall", "args": {}})
+    for voter in world.PEOPLE:
+        ok("proposal_vote", voter, proposal=filed["proposal"], choice="yes")
+    assert Proposal[filed["proposal"]].status == "executed" and LayeredCodex[stays.id].status == "inactive"
+
 def test_the_guardrails_name_no_reserved_operation():
     from realms.legislation import RESERVED
 
@@ -665,7 +708,7 @@ def test_a_reserved_operation_and_a_proposal_about_one_are_reserved_and_the_list
     from core import legislation
     from realms.legislation import RESERVED
 
-    assert set(RESERVED) == {"codex_revert", "codex_revert_fast", "it_team_set", "sync_source_remove",
+    assert set(RESERVED) == {"codex_revert", "codex_revert_fast", "codex_uninstall", "it_team_set", "sync_source_remove",
                              "codex_check_config", "codex_check_now"}
     for name in RESERVED:
         assert legislation.is_reserved(name, {})
