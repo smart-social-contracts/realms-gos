@@ -41,7 +41,7 @@ def test_the_images_saved_before_the_codex_survive_the_launch(net, codex):
     realm.ok("setup_step", "founder", step="realm", manifesto="We share", languages=["ca", "en"])
     state = realm.ok("setup_state", "founder")["realm"]
     assert (state["logo_url"], state["background_image_url"]) == (LOGO, BACKGROUND)
-    realm.ok("setup_launch", "founder")
+    realm.launch(net.people["founder"])
 
     info = realm.ok("realm_info", "alice", query=True)["realm"]
     assert (info["logo_url"], info["background_image_url"], info["primary_color"]) == (LOGO, BACKGROUND, "#1E6B52")

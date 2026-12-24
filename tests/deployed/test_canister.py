@@ -32,7 +32,7 @@ def test_story(realm, people):
     out = ok(realm, "codex_install", founder, manifest=json.loads((dominion / "manifest.json").read_text()),
              source=(dominion / "backend" / "hooks.py").read_text())
     assert out["codex"].startswith("dominion@")
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     assert ok(realm, "realm_info", None, query=True)["realm"]["status"] == "alpha"
 
     code = ok(realm, "invite_create", ctl, max_uses=5)["invite"]["code"]

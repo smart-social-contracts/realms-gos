@@ -285,10 +285,10 @@ def test_a_quarter_launches_on_its_capitals_stage_once_it_knows_it_and_the_capit
     assert out["kind"] == "forbidden" and chief.cid in out["error"], out
     harbour.ok("setup_step", "founder", step="realm", open_registration=True)
 
-    chief.ok("setup_launch", "founder")  # it pushes its stage, as any change of a synced setting
+    chief.launch(net.people["founder"])  # it pushes its stage, as any change of a synced setting
     net.wait(5)
     assert (info(chief)["status"], info(harbour)["status"]) == ("alpha", "setup")  # a push does not end a setup
-    assert harbour.ok("setup_launch", "founder")["status"] == "alpha"  # the capital's, learned from its push
+    assert harbour.launch(net.people["founder"])["status"] == "alpha"  # the capital's, learned from its push
     net.wait(2)
     assert titles(harbour) == ["stage alpha"]  # setup_launch's hook gets the stage the quarter took
 

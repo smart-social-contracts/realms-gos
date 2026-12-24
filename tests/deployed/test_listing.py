@@ -44,7 +44,7 @@ def realm(wasm_of, people):
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=True)
     ok(realm, "zone_define", founder, zone=HILLSIDE, name="Hillside", kind="district")
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     ok(realm, "realm_join", people["alice"], home_zone=HILLSIDE)
     ok(realm, "realm_join", people["bob"])
     realm.registry = SimpleNamespace(pic=realm.pic, id=mock_registry.install(realm.pic))

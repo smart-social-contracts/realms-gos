@@ -22,6 +22,7 @@ from urllib3.util.retry import Retry
 
 CHUNK = 1_000_000
 UPGRADE_ATTEMPTS = 10
+QUORUM = 20_000_000  # 20 %: the realm-wide quorum the shipped codices declare, which a realm launches with
 CONTROLLER = "kber3-kmjak-kngoi-c3iyv-ix4le-p27yv-3fzmi-vnnab-xtjtf-ndfta-wqe"
 _HASH = Types.Record({"hash": Types.Vec(Types.Nat8)})
 _UPLOAD = Types.Record({"canister_id": Types.Principal, "chunk": Types.Vec(Types.Nat8)})
@@ -165,6 +166,15 @@ class Canister:
             "chunk_hashes_list": self.wasm.hashes, "wasm_module_hash": self.wasm.digest,
             "arg": arg, "sender_canister_version": [],
         })
+
+    def launch(self, founder, quorum=QUORUM):
+        """Give the realm a realm-wide ``quorum`` and launch it as ``founder`` (a principal): this release launches no
+        realm without one (api.setup.setup_launch), and an earlier build ignores the name. Returns setup_launch's
+        reply."""
+        for name, args in (("governance_update", {"voting_quorum": quorum}), ("setup_launch", {})):
+            out = self.call(name, args, sender=founder)
+            assert out["ok"], (name, out)
+        return out
 
     def call(self, name, args=None, sender=None, query=False):
         """Run operation ``name`` through ``read`` (query) or ``run``; returns the decoded JSON reply."""

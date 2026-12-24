@@ -53,7 +53,7 @@ def launched(wasm, people, image=""):
        welcome_message="Welcome", open_registration=True)
     ok(realm, "setup_step", founder, step="branding", logo_url=image, background_image_url=image,
        primary_color="#1E6B52")
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     return realm
 
 

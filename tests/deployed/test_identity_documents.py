@@ -87,7 +87,7 @@ def realm(wasm_of, people):
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=True)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     ok(realm, "realm_join", alice, nickname="Alice")
     ok(realm, "department_create", ctl, department="Health")
     ok(realm, "profile_create", ctl, profile="inspector", allowed_to=["document.manage"])

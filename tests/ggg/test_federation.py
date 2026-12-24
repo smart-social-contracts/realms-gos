@@ -62,6 +62,7 @@ def test_fv3_passes_with_3_of_4_quarters():
 
 
 def test_I_FED_2_rule_and_absence_policy_decide():
+    # The test capital has no quorum, so its own leg passes on one yes: this test is about how the legs are counted.
     v = open_fv(*QUARTERS, rule={"absent": "no"})
     assert FederalVote[v].rule["absent"] == "no"
     local_vote(v, "yes", "alice")

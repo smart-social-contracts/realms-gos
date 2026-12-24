@@ -82,7 +82,7 @@ def closed_realm(wasm, people, **settings):
     realm = install(wasm, people, network="local")
     out = set_flags(realm, people, name="Agora", open_registration=False, **settings)
     assert out["ok"], out
-    assert realm.call("setup_launch", sender=people["founder"])["ok"]
+    realm.launch(people["founder"])
     return realm
 
 

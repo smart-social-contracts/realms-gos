@@ -105,7 +105,7 @@ def seed(realm, people):
     ok(realm, "setup_step", founder, step="realm", name="Agora", manifesto="Bikes first", open_registration=True)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
     ok(realm, "governance_update", founder, threshold=60, quorum_percent=20)
-    ok(realm, "setup_launch", founder)
+    ok(realm, "setup_launch", founder)  # the earlier build, under its own names: not through Canister.launch
     for member in (alice, bob, mallory):
         ok(realm, "realm_join", member)
     ok(realm, "department_create", ctl, department="Council")
@@ -229,7 +229,7 @@ def seed_licences(realm, people):
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", manifesto="Bikes first", open_registration=True)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_launch", founder)
+    ok(realm, "setup_launch", founder)  # the earlier build, which launches with no quorum: not through Canister.launch
     for member in (alice, bob, mallory):
         ok(realm, "realm_join", member)
     ok(realm, "department_create", ctl, department="Health")

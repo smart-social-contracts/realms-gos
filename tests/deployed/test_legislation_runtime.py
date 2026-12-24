@@ -705,7 +705,7 @@ def agora(wasm_of, people):
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=True)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
     ok(realm, "setup_step", founder, step="tokens", accounting_currency="DOM", accounting_currency_decimals=8)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     ok(realm, "token_register", ctl, symbol="DOM", ledger=people["installer"], decimals=8, fee=10_000)
     ok(realm, "realm_join", alice)
     for owner, x in ((founder, 0), (alice, 1)):

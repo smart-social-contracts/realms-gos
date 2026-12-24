@@ -80,7 +80,7 @@ def test_the_wizard_launches_a_realm_whose_treasury_can_take_payments(realm, led
     ok(realm, "setup_step", founder, step="tokens", accounting_currency="DOM", accounting_currency_decimals=8,
        token_canister_id=ledger.id.to_str())
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     for member in ("alice", "bob"):
         ok(realm, "realm_join", people[member])
     treasury = ok(realm, "treasury_view", people["ctl"], query=True)
