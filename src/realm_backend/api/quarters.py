@@ -733,6 +733,9 @@ def federal_rule(args):
         raise Fail(f"the threshold is in hundred-millionths: 60 % is {60 * PERCENT}")
     if rule.get("kind", RULE["kind"]) not in KINDS or rule.get("absent", "wait") not in ABSENT or not 0 <= threshold < ONE:
         raise Fail(f"a federal rule has kind {KINDS}, absent {ABSENT} and a threshold below {ONE} (100 %)")
+    window = rule.get("window", 1)
+    if not (type(window) is int and 0 < window <= LONGEST):
+        raise Fail(f"a federal rule's window is the seconds a federal vote is open: above 0, up to {LONGEST} (a year)")
     for key in ("grace", "wait_at_most"):
         value = rule.get(key, 0)
         if not (value is None and key == "wait_at_most") and not (type(value) is int and 0 <= value <= LONGEST):

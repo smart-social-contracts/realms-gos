@@ -327,3 +327,11 @@ def test_a_quarter_that_has_reported_its_leg_takes_the_result_before_the_deadlin
     body = opened_here(monkeypatch)
     FederalVoteLeg[f"FV-1:{fake_chain.SELF}"].status = "reported"  # as federal_vote_finalize leaves it here
     assert result(body, "failed")["ok"] and FederalVote["FV-1"].status == "failed"
+
+
+@pytest.mark.parametrize("window", [0, -5, "3600", True, 2 * 365 * 86400])
+def test_a_federal_rule_gives_a_vote_a_window_it_can_be_voted_in(window):
+    capital("north")
+    refused = call("quarter_configure", "ctl", rule={"window": window})
+    assert refused["kind"] == "invalid_argument" and "window" in refused["error"]
+    assert ok("quarter_configure", "ctl", rule={"window": 3600})["rule"]["window"] == 3600
