@@ -109,7 +109,8 @@ def test_a_path_that_could_read_two_ways_is_refused_and_nothing_is_stored(path):
     assert Extension["board"] is None and stored.sent("store") == []
 
 
-@pytest.mark.parametrize("path", ["/manifest.json", "", "a\tb", "a\nb", "a/../b", "a//b", "a/", "./a", "\x00"])
+@pytest.mark.parametrize("path", ["/manifest.json", "", "a\tb", "a\nb", "a/../b", "a//b", "a/", "./a", "\x00",
+                                  "frontend/\ud800.js", "frontend/a\udfff"])
 def test_a_package_path_has_one_reading(path):
     with pytest.raises(extensions.Fail, match="file path the realm does not take"):
         extensions.package_path("ext/board/1.0.0", path)
@@ -248,3 +249,39 @@ def test_a_tool_reads_the_digest_of_what_the_registry_holds_as_the_realm_install
     assert digest == ok("extension_install", "ctl", extension="board", version="1.0.0", checksum=digest)["digest"]
     with pytest.raises(ValueError, match="not the sha256:0+ the release lists"):
         cli.registry_package_digest(call, "ext/board/1.0.0", expected="sha256:" + "0" * 64)
+
+
+def test_a_path_with_a_lone_surrogate_from_the_registry_is_a_refusal_not_a_trap():
+    held, stored = serve(files={"frontend/\ud800.js": b"x"})  # the listing's JSON escapes it, as a registry's can
+    out = call("extension_install", "ctl", extension="board", version="1.0.0")
+    assert not out["ok"] and "lone surrogate" in out["error"], out
+    assert Extension["board"] is None and stored.sent("store") == []
+
+
+def test_the_realm_decides_each_frontend_files_content_type_by_its_name_not_by_the_listing():
+    files = {"frontend/dist/index.js": b"x", "frontend/i18n/en.json": b"{}", "frontend/data.bin": b"\0",
+             "frontend/fonts/F.WOFF2": b"f", "frontend/style.css": b"a{}", "frontend/map.pbf": b"p"}
+    held, stored = serve(files=files)
+    claimed = [{"path": path, "content_type": "text/html"} for path in held]  # what a registry could claim
+    fake_chain.state["peers"]["registry"].answer("list_files", claimed)
+    ok("extension_install", "ctl", extension="board", version="1.0.0")
+    stored_as = {arg.split('key = "')[1].split('"')[0].removeprefix("/ext/board/1.0.0/"):
+                 arg.split('content_type = "')[1].split('"')[0] for arg in stored.sent("store")}
+    assert stored_as == {"frontend/dist/index.js": "application/javascript", "frontend/i18n/en.json": "application/json",
+                         "frontend/data.bin": "application/octet-stream", "frontend/fonts/F.WOFF2": "font/woff2",
+                         "frontend/style.css": "text/css", "frontend/map.pbf": "application/x-protobuf"}
+
+
+def test_the_types_are_those_the_cli_publishes_each_file_with():
+    """No screen changes: for every name the CLI gives a type, the realm stores the same."""
+    import importlib.util
+    import pathlib
+
+    path = pathlib.Path(__file__).resolve().parents[2] / "cli" / "realms" / "cli" / "commands" / "extension.py"
+    text = path.read_text()
+    start = text.index("def _content_type_for(name: str) -> str:")
+    namespace = {}
+    exec(text[start:text.index("\n\n\n", start)], namespace)
+    for name in ("a.json", "a.js", "a.mjs", "a.css", "a.html", "a.wasm", "a.wasm.gz", "a.svg", "a.png", "a.jpg",
+                 "a.jpeg", "a.webp", "a.md", "a.txt", "a.py", "a.bin", "A.JS"):
+        assert extensions.content_type_of(f"frontend/{name}") == namespace["_content_type_for"](name), name

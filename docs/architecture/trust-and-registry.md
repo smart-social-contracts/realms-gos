@@ -78,7 +78,11 @@ counted as each chunk arrives. These limits are about five times the largest ext
 files of about 1.6 MB, most of it maplibre-gl.
 
 The frontend files stay in the install until it is approved. Only then are the same bytes stored in the realm's
-frontend, so nothing is written for an install that is refused.
+frontend, so nothing is written for an install that is refused. The realm decides each file's content type from the
+end of its name (`CONTENT_TYPES` in `api/extensions.py`: the types `realms files publish` gives today, with fonts,
+icons, source maps and web manifests; anything else is `application/octet-stream`). It never takes the type the
+registry lists, because the digest fixes the bytes, not the type they would be served as. A path with a lone
+surrogate is refused with the other paths that have no single reading.
 
 The extension's row keeps the digest, and `extension_list` shows it. A codex of the registry keeps it as `digest` in
 `codex_status`. A codex sent with the call has none.

@@ -29,6 +29,17 @@ INSTALL_FILES_MAX = 100
 INSTALL_BYTES_MAX = 8_000_000
 # The first line of the text a package's digest is the SHA-256 of (``package_digest``).
 DIGEST_HEADER = "realms-gos/package-digest 1\n"
+# The content type the realm stores a frontend file with, by the end of its name: decided here, not taken from the
+# registry's listing, because the digest fixes a file's bytes and not the type it would be served as. These are the
+# types `realms files publish` gives each file today (cli/realms/cli/commands/extension.py, _content_type_for), with
+# the fonts, icons, source maps and web manifests a bundle may hold; any other file is application/octet-stream.
+CONTENT_TYPES = {".js": "application/javascript", ".mjs": "application/javascript", ".json": "application/json",
+                 ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png",
+                 ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",
+                 ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf",
+                 ".wasm": "application/wasm", ".wasm.gz": "application/wasm", ".map": "application/json",
+                 ".webmanifest": "application/manifest+json", ".pbf": "application/x-protobuf", ".txt": "text/plain",
+                 ".md": "text/plain", ".py": "text/x-python"}
 
 
 def registry():
@@ -42,15 +53,23 @@ def checksum(manifest, source):
     return sandbox.sha256(json.dumps(manifest, sort_keys=True) + "\n" + source)
 
 
+def content_type_of(path):
+    """The content type the realm stores frontend file ``path`` with (``CONTENT_TYPES``)."""
+    name = path.rsplit("/", 1)[-1].lower()
+    return next((kind for end, kind in sorted(CONTENT_TYPES.items(), key=lambda item: -len(item[0]))
+                 if name.endswith(end)), "application/octet-stream")
+
+
 def package_path(namespace, path):
     """``path`` names one file of a package in one way only, or a Fail: the digest's text has a line per file with its
     path and a tab, so a path with a control character (a tab or a line break among them), a ``..`` or empty part, or
-    a leading slash could make two packages read the same."""
+    a leading slash could make two packages read the same. A lone surrogate (U+D800 to U+DFFF) is no text: its UTF-8
+    bytes, which the digest hashes, do not exist, and the hash would raise where the install runs."""
     parts = path.split("/") if isinstance(path, str) else [""]
-    if any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in path or "\0") or "" in parts or ".." in parts \
-            or "." in parts:
+    if any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F or 0xD800 <= ord(ch) <= 0xDFFF for ch in path or "\0") \
+            or "" in parts or ".." in parts or "." in parts:
         raise Fail(f"{namespace} lists a file path the realm does not take: {str(path)[:200]!r} (no control "
-                   "characters, no empty, '.' or '..' part, no leading or trailing slash)")
+                   "characters or lone surrogates, no empty, '.' or '..' part, no leading or trailing slash)")
     return path
 
 
@@ -237,7 +256,7 @@ def fetch_frontend(package):
                 raise Fail(f"{what} comes in more than {CHUNKS_MAX} chunks, the most a file of {FRONTEND_FILE_MAX} "
                            f"bytes takes at {CHUNK_MAX} bytes a chunk")
         package.add(path, data)
-        package.frontend.append((path, entry.get("content_type") or "application/octet-stream", data))
+        package.frontend.append((path, content_type_of(path), data))  # never the type the listing claims
 
 
 def store_frontend(package, prefix):
