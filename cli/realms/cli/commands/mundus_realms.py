@@ -233,10 +233,43 @@ def mint(m, name: str) -> None:
 # -- launch
 
 
+def checkout_package(m, package: str):
+    """(version, digest) of ``package`` as `realms files publish` publishes it from the mundus's checkout, or None for
+    one the checkout does not hold: the install names that digest as its checksum, which the founder approves in
+    setup with marketplace approval kept on. A registry that kept an earlier publish of the same version with other
+    bytes is a refusal that names both digests."""
+    from .extension import checkout_package_digest
+
+    for folder in (m.realms_dir / "extensions" / "extensions", m.realms_dir / "codices" / "codices"):
+        if (folder / package / "manifest.json").is_file():
+            _, version, digest = checkout_package_digest(str(folder / package))
+            return version, digest
+    return None
+
+
+def install_one(call, args: dict, launched: bool) -> dict:
+    """``extension_install`` with ``args`` as the founder: in setup at once, the checksum it names approved by the
+    founder; after the launch, as a realm-wide proposal that names it, which the founder votes for (``ok`` once it ran;
+    one still open says so)."""
+    if not launched or "checksum" not in args:
+        return call("extension_install", args)
+    filed = call("proposal_create", {"title": f"Install {args['extension']} {args['version']}",
+                                     "action": {"op": "extension_install", "args": args}})
+    if not filed.get("ok"):
+        return filed
+    pid = filed["proposal"]
+    call("proposal_vote", {"proposal": pid, "choice": "yes"})
+    row = call("proposal_get", {"proposal": pid}, read=True)
+    status = row.get("status") or (row.get("proposal") or {}).get("status")
+    return {"ok": status == "executed", "proposal": pid,
+            "error": None if status == "executed" else f"proposal {pid} naming {args['checksum']} is {status}"}
+
+
 def install_extensions(m, call, codex: str, extra: list) -> list:
     """What the setup wizard installs first at launch: the core extensions, the codex's dependencies and the realm's
-    own extras, each at its newest version in the platform file registry; an installed one older than that is
-    upgraded. A realm's pages are extensions, the home screen included."""
+    own extras, each at the version the checkout publishes, naming its digest (``checkout_package``), or else at its
+    newest version in the platform file registry, which the trust policy then decides on; an installed one older than
+    that is upgraded. A realm's pages are extensions, the home screen included."""
     wanted = list(json.loads((m.realms_dir / "core-extensions.json").read_text())["core_extensions"])
     manifest = m.realms_dir / "codices" / "codices" / codex / "manifest.json"
     if codex and manifest.exists():
@@ -244,14 +277,17 @@ def install_extensions(m, call, codex: str, extra: list) -> list:
     wanted += extra
     have = {x["id"]: x.get("version") for x in call("extension_list", {"count": 500}, read=True).get("extensions", [])}
     available, results = published(m), []
+    launched = call("status", read=True).get("status") not in (None, "setup")
     for ext in dict.fromkeys(wanted):
-        version = newest(available.get(ext, []))
+        mine = checkout_package(m, ext)
+        version = mine[0] if mine else newest(available.get(ext, []))
         if ext in have and (not version or newest([have[ext] or "0", version]) == have[ext]):
             continue  # installed, and no newer version is published
-        if not version:
+        if not version or version not in available.get(ext, []):
             results.append({"extension": ext, "ok": False, "error": "not published in the file registry"})
             continue
-        out = call("extension_install", {"extension": ext, "version": version})
+        args = {"extension": ext, "version": version, **({"checksum": mine[1]} if mine else {})}
+        out = install_one(call, args, launched)
         ok = bool(out.get("ok")) and not out.get("requires_vote")
         results.append({"extension": ext, "version": version, "ok": ok,
                         "error": None if ok else out.get("error") or f"filed as proposal {out.get('proposal')}"})
@@ -376,7 +412,10 @@ def launch(m, name: str) -> bool:
         return out
 
     todo = do("setup_state").get("todo") or []
-    if "trust_policy" in todo:
+    # Marketplace approval stays on: each install names the digest of what the checkout published. A mundus file that
+    # sets ``local_no_approval`` turns it off, for a local network only, and says so.
+    if m.spec.get("local_no_approval") and "trust_policy" in todo:
+        print(f"    {name}: local_no_approval: marketplace approval off, this realm installs any code", flush=True)
         do("setup_step", step="trust_policy", require_marketplace_approval=False)
     symbol = currency(m, name)
     if "tokens" in todo:

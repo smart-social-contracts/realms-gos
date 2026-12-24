@@ -1112,6 +1112,96 @@ def _publish_namespace(
     return False
 
 
+def extension_uploads(
+    source_dir: str,
+    manifest: dict,
+    ext_id: str,
+    bundle_path: Optional[str] = None,
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """(registry path, local file) of every file a publish of the extension in ``source_dir`` uploads, in order, and the
+    warnings that fail the publish. ``checkout_package_digest`` reads the same list."""
+    specs: list[tuple[str, str]] = [("manifest.json", os.path.join(source_dir, "manifest.json"))]
+
+    # Backend Python files (flattened — backend/foo.py → backend/foo.py).
+    # JSON data files ship too (codex packages reference them via
+    # manifest.data_files — departments.json, zones.json, …; issue #244).
+    backend_dir = os.path.join(source_dir, "backend")
+    if os.path.isdir(backend_dir):
+        for root, _dirs, files in os.walk(backend_dir):
+            for fname in sorted(files):
+                if not fname.endswith((".py", ".json")):
+                    continue
+                local = os.path.join(root, fname)
+                rel = os.path.relpath(local, backend_dir).replace(os.sep, "/")
+                specs.append((f"backend/{rel}", local))
+
+    if bundle_path and not os.path.isfile(bundle_path):
+        console.print(
+            f"  [yellow]![/yellow] bundle not found, skipping: {bundle_path}"
+        )
+        bundle_path = None
+    specs += _frontend_shell_uploads(
+        os.path.join(source_dir, "frontend", "dist"),
+        os.path.join(source_dir, "frontend-rt", "dist"),
+        bundle_path,
+    )
+
+    # Frontend i18n must land at ext/<id>/<ver>/frontend/i18n/<locale>.json
+    # (realm_frontend fetch URL). Monorepo layout stores files under
+    # frontend/i18n/locales/extensions/<ext_id>/ — upload those with paths
+    # relative to that folder only. If only a shared locales/ tree exists,
+    # rewrite extensions/<this_ext_id>/... → ... and skip other extensions.
+    i18n_ext_dir = os.path.join(
+        source_dir, "frontend", "i18n", "locales", "extensions", ext_id
+    )
+    locales_root = os.path.join(source_dir, "frontend", "i18n", "locales")
+    i18n_legacy_root = os.path.join(source_dir, "i18n")
+
+    def _i18n_files(i18n_root: str, registry_rel_from_locale_rel) -> None:
+        for walk_root, _dirs, files in os.walk(i18n_root):
+            for fname in sorted(files):
+                if not fname.endswith(".json"):
+                    continue
+                local = os.path.join(walk_root, fname)
+                rel = os.path.relpath(local, i18n_root).replace(os.sep, "/")
+                registry_rel = registry_rel_from_locale_rel(rel)
+                if registry_rel is None:
+                    continue
+                specs.append((f"frontend/i18n/{registry_rel}", local))
+
+    if os.path.isdir(i18n_ext_dir):
+        _i18n_files(i18n_ext_dir, lambda r: r)
+    elif os.path.isdir(locales_root):
+        ext_prefix = f"extensions/{ext_id}/"
+
+        def _map_shared_locales(rel: str):
+            if rel.startswith(ext_prefix):
+                return rel[len(ext_prefix) :]
+            if rel.startswith("extensions/"):
+                return None
+            return rel
+
+        _i18n_files(locales_root, _map_shared_locales)
+    elif os.path.isdir(i18n_legacy_root):
+        _i18n_files(i18n_legacy_root, lambda r: r)
+
+    # Marketplace card + detail gallery — paths come from manifest.screenshots so
+    # a typo or missing capture fails publish instead of a broken listing.
+    screenshot_specs, warnings = _iter_manifest_screenshot_uploads(source_dir, manifest)
+    return specs + screenshot_specs, warnings
+
+
+def checkout_package_digest(source_dir: str, extension_id: Optional[str] = None) -> tuple[str, str, str]:
+    """(id, version, digest) of the package a publish of ``source_dir`` uploads, as a realm's install takes it: for a
+    tool that names the checksum of a package it published from its own checkout (``realms files publish``)."""
+    source_dir = os.path.abspath(source_dir)
+    with open(os.path.join(source_dir, "manifest.json"), "r") as fh:
+        manifest = json.load(fh)
+    ext_id = extension_id or manifest.get("id") or manifest.get("name") or os.path.basename(source_dir)
+    specs, _ = extension_uploads(source_dir, manifest, ext_id)
+    return ext_id, manifest.get("version") or "0.0.0", digest_of_published(dict(specs))
+
+
 def publish_extension_command(
     registry: str,
     source_dir: str,
@@ -1185,82 +1275,11 @@ def publish_extension_command(
             uploaded += 1
         sent[reg_path] = local
 
-    # Manifest
-    _upload("manifest.json", manifest_path)
-
-    # Backend Python files (flattened — backend/foo.py → backend/foo.py).
-    # JSON data files ship too (codex packages reference them via
-    # manifest.data_files — departments.json, zones.json, …; issue #244).
-    backend_dir = os.path.join(source_dir, "backend")
-    if os.path.isdir(backend_dir):
-        for root, _dirs, files in os.walk(backend_dir):
-            for fname in sorted(files):
-                if not fname.endswith((".py", ".json")):
-                    continue
-                local = os.path.join(root, fname)
-                rel = os.path.relpath(local, backend_dir).replace(os.sep, "/")
-                _upload(f"backend/{rel}", local)
-
-    if bundle_path and not os.path.isfile(bundle_path):
-        console.print(
-            f"  [yellow]![/yellow] bundle not found, skipping: {bundle_path}"
-        )
-        bundle_path = None
-    for reg_path, local in _frontend_shell_uploads(
-        os.path.join(source_dir, "frontend", "dist"),
-        os.path.join(source_dir, "frontend-rt", "dist"),
-        bundle_path,
-    ):
-        _upload(reg_path, local)
-
-    # Frontend i18n must land at ext/<id>/<ver>/frontend/i18n/<locale>.json
-    # (realm_frontend fetch URL). Monorepo layout stores files under
-    # frontend/i18n/locales/extensions/<ext_id>/ — upload those with paths
-    # relative to that folder only. If only a shared locales/ tree exists,
-    # rewrite extensions/<this_ext_id>/... → ... and skip other extensions.
-    i18n_ext_dir = os.path.join(
-        source_dir, "frontend", "i18n", "locales", "extensions", ext_id
-    )
-    locales_root = os.path.join(source_dir, "frontend", "i18n", "locales")
-    i18n_legacy_root = os.path.join(source_dir, "i18n")
-
-    def _publish_i18n_files(i18n_root: str, registry_rel_from_locale_rel) -> None:
-        for walk_root, _dirs, files in os.walk(i18n_root):
-            for fname in sorted(files):
-                if not fname.endswith(".json"):
-                    continue
-                local = os.path.join(walk_root, fname)
-                rel = os.path.relpath(local, i18n_root).replace(os.sep, "/")
-                registry_rel = registry_rel_from_locale_rel(rel)
-                if registry_rel is None:
-                    continue
-                _upload(f"frontend/i18n/{registry_rel}", local)
-
-    if os.path.isdir(i18n_ext_dir):
-        _publish_i18n_files(i18n_ext_dir, lambda r: r)
-    elif os.path.isdir(locales_root):
-        ext_prefix = f"extensions/{ext_id}/"
-
-        def _map_shared_locales(rel: str):
-            if rel.startswith(ext_prefix):
-                return rel[len(ext_prefix) :]
-            if rel.startswith("extensions/"):
-                return None
-            return rel
-
-        _publish_i18n_files(locales_root, _map_shared_locales)
-    elif os.path.isdir(i18n_legacy_root):
-        _publish_i18n_files(i18n_legacy_root, lambda r: r)
-
-    # Marketplace card + detail gallery — paths come from manifest.screenshots so
-    # a typo or missing capture fails publish instead of a broken listing.
-    screenshot_specs, screenshot_warnings = _iter_manifest_screenshot_uploads(
-        source_dir, manifest
-    )
-    for warning in screenshot_warnings:
+    specs, warnings = extension_uploads(source_dir, manifest, ext_id, bundle_path)
+    for warning in warnings:
         console.print(warning)
         failed += 1
-    for reg_path, local in screenshot_specs:
+    for reg_path, local in specs:
         _upload(reg_path, local)
 
     published = {"namespace": namespace, "id": ext_id, "version": ver, "digest": None}

@@ -64,6 +64,7 @@ commands act on; `--mundus NAME` picks another. Two mundi can run side by side, 
 | `name` | the mundus' folder under `~/.realms/mundi` (default: the file's name) |
 | `sources` | a git ref or a path for each of `gos-as-a-service`, `Casals`, `file-registry`, `geister` (default `main`) |
 | `voting_window` | seconds a proposal stays open (default 180): a week cannot pass on a live network |
+| `local_no_approval` | `true`: each realm, and each quarter the mundus furnishes, turns marketplace approval off and installs any code. The default keeps approval on: each install names the digest of the package as `realms files publish` publishes it from the checkout (in setup the founder approves it; after the launch it is a proposal the founder votes for), and a quarter's install names the digest the capital's row keeps |
 | `test_sign_in` | `true`: the realms and the portal show a picker of test identities; `false` (the default in both files): sign-in goes to the local Internet Identity, a test build that asks for a seed index instead of a passkey |
 | `day_seconds` | real seconds a simulated day of the swarm lasts |
 | `realms` | the realms, in the order they are minted |
