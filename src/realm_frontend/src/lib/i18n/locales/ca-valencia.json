@@ -672,5 +672,13 @@
     "built_on_ic": "Construït a Internet Computer",
     "local_deployment": "Desplegament local",
     "test_flags": "Banderes de prova"
+  },
+  "portal_session": {
+    "other_account_title": "Un altre compte",
+    "other_account_body": "El portal ha iniciat sessió amb un altre compte, així que esta pàgina es queda amb el compte amb què es va obrir fins que tanques la sessió."
+  },
+  "extension_runtime": {
+    "not_in_release": "Esta extensió no forma part de la versió d’este regne, així que només pot executar-se aïllada (\"runtime\": \"sandboxed\" en el seu manifest).",
+    "no_checksum": "Esta extensió es va instal·lar abans que el regne guardara sumes de verificació. Reinstal·la-la per a obrir-la ací."
   }
 }

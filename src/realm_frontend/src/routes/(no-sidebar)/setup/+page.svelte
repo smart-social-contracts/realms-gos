@@ -63,7 +63,7 @@
 		tokenDraftFromChoice
 	} from '$lib/setup/sharedTokens';
 	import { lookupLedgerSymbol } from '$lib/setup/ledgerSymbol';
-	import { fileToCompressedDataUrl, urlToCompressedDataUrl } from '$lib/utils/imageDataUrl';
+	import { fileToCompressedDataUrl, svgToRasterDataUrl, urlToCompressedDataUrl } from '$lib/utils/imageDataUrl';
 	import { setupStateStore } from '$lib/stores/setupState';
 	import {
 		demoNoticeBody,
@@ -1014,7 +1014,7 @@
 		});
 	}
 
-	function generateBrandingFromIdentity() {
+	async function generateBrandingFromIdentity() {
 		generatingBranding = true;
 		error = '';
 		try {
@@ -1022,10 +1022,15 @@
 				realmName: $realmName || 'Realm',
 				manifesto
 			});
-			logoDataUrl = assets.logoDataUrl;
-			logoPreview = assets.logoDataUrl;
-			backgroundDataUrl = assets.backgroundDataUrl;
-			backgroundPreview = assets.backgroundDataUrl;
+			// The realm's website takes raster images only (its tab icon and the portal's realm card read them there).
+			const [logo, background] = await Promise.all([
+				svgToRasterDataUrl(assets.logoDataUrl, { width: 512, height: 512 }),
+				svgToRasterDataUrl(assets.backgroundDataUrl, { width: 1600, height: 900 })
+			]);
+			logoDataUrl = logo;
+			logoPreview = logo;
+			backgroundDataUrl = background;
+			backgroundPreview = background;
 			primaryColor = assets.primaryColor;
 			brandingCustomized = true;
 			brandingBoundCodexId = selectedCodexId;

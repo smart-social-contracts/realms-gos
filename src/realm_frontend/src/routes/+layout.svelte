@@ -8,6 +8,7 @@
 	import '../app.pcss';
 	import { initializeTheme } from '$lib/theme/init';
 	import { restoreAuthSession, resetAuthSessionRestore, getPortalRedirectUrl } from '$lib/auth';
+	import { noticeOtherAccount } from '$lib/portal-account-notice';
 	import { isEmbeddedInPortal, portalNavPush, getPortalHostEmbeddedPath } from '$lib/portal-bridge.ts';
 	import { portalSharePathFromUrl, resolvePortalNavSyncHref, shouldPortalEnterPush } from '$lib/portal-redirect-path.ts';
 	import { dismissAppSplash } from '$lib/app-splash';
@@ -108,6 +109,7 @@
 				syncPortalIfHostStale(window.location);
 			};
 			window.addEventListener('portal:auth', onPortalAuth);
+			window.addEventListener('portal:other-account', noticeOtherAccount);
 			window.addEventListener('portal:nav-sync', onPortalNavSync);
 			window.addEventListener('portal:config', onPortalConfig);
 			void restoreAuthSession();
@@ -115,6 +117,7 @@
 			bridgeDispose = () => {
 				prevDispose?.();
 				window.removeEventListener('portal:auth', onPortalAuth);
+				window.removeEventListener('portal:other-account', noticeOtherAccount);
 				window.removeEventListener('portal:nav-sync', onPortalNavSync);
 				window.removeEventListener('portal:config', onPortalConfig);
 			};

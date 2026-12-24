@@ -136,8 +136,18 @@ Extension UIs run in the browser, inside the realm's frontend:
   allow-modals">`. It has an opaque origin, so it cannot read the realm's cookies, storage or
   identity. It talks to the host only through a `postMessage` bridge, which allows only the
   manifest's operations, with rate limits.
-- **In-process**: an ES module mounted into the page, with full access to it. Meant for
-  first-party extensions. A build sets the allow-list in `VITE_PRIVILEGED_EXTENSIONS`; any other
-  extension must be sandboxed. When the variable is unset, every extension may run in-process.
+- **In-process**: an ES module mounted into the page, with full access to it. Only an extension the
+  release vouches for runs this way: the build embeds the extensions of the release's list of packages
+  (`packages.lock.json`, see [Trust](trust-and-registry.md)) and of the lists of the releases it can be
+  upgraded from (`src/realm_frontend/release-lists/`), each an id, a version and a package digest. An
+  installed extension runs in the page only when its row in `extension_list` has the same three. The
+  realm's trust pins do not count: a vote may pin any package. Any other extension runs sandboxed if its
+  manifest asks for it, and otherwise does not open; the page says why. A build without a list vouches for
+  nothing. Its context reaches only the operations its manifest declares, through `read` / `run`,
+  `backend` and the host helpers alike, and `backend` calls only its own functions.
+
+  An operator who runs the platform with their own build and their own list keeps in-page extensions:
+  the build takes the list in `REALMS_PACKAGES_LOCK`. Locally, on a page served from a local host only, the
+  list `realms local` writes into the realm's local file registry counts too.
 
 Details are in [Frontend](frontend.md).

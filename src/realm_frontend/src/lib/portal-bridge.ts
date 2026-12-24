@@ -5,6 +5,7 @@ import { DelegationIdentity, DelegationChain, Ed25519KeyIdentity } from '@icp-sd
 import { SignIdentity, type HttpAgentRequest } from '@icp-sdk/core/agent';
 import { portalLoginHref, markPortalSigningIn } from '$lib/portal-redirect-path.ts';
 import { likelyQuarter } from '$lib/homeQuarter';
+import { isRealmPortal } from '$lib/portal-origins.js';
 import type { AssistantPromptContext } from '$lib/host-bridge';
 
 /** A question for the portal's assistant, with the text it is about. */
@@ -202,12 +203,19 @@ async function applyDelegation(payload: {
   // After a reload inside the frame the portal may still answer the document that was here before.
   if (!signedFor(chain, session)) return;
   const next = DelegationIdentity.fromDelegation(session, chain);
+  // The account this page signed in with stays until the member signs out (auth:logout, requestPortalLogout), or
+  // until its session ran out: then another account is a new sign-in.
+  if (delegationIdentity && delegationIdentity.getPrincipal().toText() !== next.getPrincipal().toText()) {
+    if (!expired(delegationIdentity)) {
+      window.dispatchEvent(new CustomEvent('portal:other-account'));
+      return;
+    }
+    clearPortalDelegation();
+  }
   // Silent auth probes, and the portal keeping an open embed fresh, re-deliver a freshly signed delegation for the
   // SAME principal. Absorb it into the identity every actor already holds, but don't re-dispatch portal:auth — each
   // dispatch makes listeners reset and re-restore session state, visible as a periodic UI flicker on /join.
-  const unchanged =
-    !!delegationIdentity &&
-    delegationIdentity.getPrincipal().toText() === next.getPrincipal().toText();
+  const unchanged = !!delegationIdentity;
   if (unchanged) delegationIdentity!.renew(next);
   else delegationIdentity = new PortalIdentity(next);
   delegationExpiresAt = payload.expiresAt || null;
@@ -231,6 +239,14 @@ async function applyDelegation(payload: {
       }
     })
   );
+}
+
+/** Whether the session in hand can no longer sign: one of its delegations has run out. */
+function expired(identity: PortalIdentity) {
+  const now = BigInt(Date.now()) * 1_000_000n;
+  return identity
+    .getDelegation()
+    .delegations.some((signed: { delegation: { expiration: bigint } }) => signed.delegation.expiration <= now);
 }
 
 /** Whether a delegation chain ends at this document's session key. */
@@ -387,6 +403,10 @@ export function initPortalBridge() {
 
   const onWindowMessage = (event: MessageEvent) => {
     if (event.data?.type !== 'bridge:init' || !event.ports?.[0]) return;
+    // Only the portal that embeds this page opens its channel: not a frame inside the page, nor a window that
+    // opened it or that it opened.
+    if (window.parent === window || event.source !== window.parent) return;
+    if (!isRealmPortal(event.origin)) return;
     port?.close?.();
     port = event.ports[0];
     if (port) {

@@ -19,6 +19,8 @@ export interface ExtensionManifestInfo {
 	entry_access?: { functions?: Record<string, string> };
 	/** The realm operations the installed extension may call. */
 	operations?: string[];
+	/** The package digest of the install, from the realm's row (none for one installed before the realm kept it). */
+	digest?: string;
 	[key: string]: unknown;
 }
 
@@ -104,6 +106,7 @@ async function withPublishedManifest(e: InstalledExtension): Promise<ExtensionMa
 		...e.sidebar,
 		id: e.id,
 		version: e.version,
+		digest: e.digest,
 		operations: e.operations ?? [],
 		profiles: e.access?.profiles ?? []
 	};
