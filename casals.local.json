@@ -11,7 +11,8 @@
       "marketplace_host": "",
       "casals_host": "",
       "principals": {
-        "operator": "$deployer"
+        "operator": "$deployer",
+        "reviewer": "7fmw5-dyg37-hqjg5-w3eyf-vqz6d-kzune-cfq7l-hawuw-ktesm-e3poz-7ae"
       },
       "cycles": {
         "budget_tc": 300
@@ -193,16 +194,28 @@
                     "principal": "$principal:operator",
                     "duration_seconds": 315360000,
                     "note": "operator (sheet)",
-                    "reviewer": true
+                    "reviewer": false
                   },
                   "converged_when": {
                     "query": "admin_status",
                     "contains": {
                       "licensed": [
                         "$principal:operator"
-                      ],
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$comment": "Another key reviews what the operator publishes: nobody reviews a listing of their own. On a local replica it is local-reviewer, from a public seed (scripts/local_reviewer_key.py), which no other sheet names.",
+                  "method": "admin_add_reviewer",
+                  "args": {
+                    "principal": "$principal:reviewer"
+                  },
+                  "converged_when": {
+                    "query": "admin_status",
+                    "contains": {
                       "reviewers": [
-                        "$principal:operator"
+                        "$principal:reviewer"
                       ]
                     }
                   }
