@@ -10,6 +10,7 @@ import pathlib
 
 import pytest
 
+import asset_canister
 import fake_chain
 from api import extensions
 from ggg import Codex, Extension, Realm
@@ -50,7 +51,7 @@ def serve(package):
                     get_file_chunk=chunk, list_files=[{"path": p, "content_type": "text/plain"} for p in held],
                     get_namespace_approval_icc={"namespace": package["namespace"], "approved": True,
                                                 "approver": "mkt", "digest": package["digest"]})
-    fake_chain.peer("frontend", store="()")
+    asset_canister.frontend()
     realm = Realm["1"]
     realm.file_registry_canister_id, realm.marketplace_canister_id, realm.frontend_canister_id = (
         "registry", "mkt", "frontend")
