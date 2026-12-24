@@ -4,8 +4,8 @@ import json
 from core import candid
 from core import auth, chain
 from core import compliance, ranges, sync_log
-from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, next_id, page, page_by,
-                     view, window)
+from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, named, next_id, page,
+                     page_by, view, window)
 from ggg import (AllocationRule, Budget, Contract, Department, External, FinancialReport, FiscalPeriod, Fund, Invoice,
                  LedgerEntry, Loan, NFTToken, Organization, PaymentAccount, Realm, TaxDeclaration, Token,
                  Transfer, Treasury)
@@ -152,14 +152,14 @@ def currency():
 
 
 def decimals_of(symbol):
-    token = Token[symbol] if symbol else None
+    token = Token["id", symbol] if symbol else None
     return token.decimals if token else 0
 
 
 def rounding_of(token):
     """The decimals legislation counts ``token`` (a Token, or a symbol) in: its own, or 2, the cent, at most its
     decimals. Money computed from a Ratio or a Rate is rounded to that (realms.legislation.rates)."""
-    token = Token[token] if isinstance(token, str) and token else token if not isinstance(token, str) else None
+    token = Token["id", token] if isinstance(token, str) and token else token if not isinstance(token, str) else None
     if not token:
         return 0
     from realms.legislation.rates import CENTS
@@ -295,7 +295,7 @@ def balance(fund, symbol):
 
 
 def adopted_rule(fund):
-    return AllocationRule[fund.allocation_rule] if fund.allocation_rule else None
+    return AllocationRule["id", fund.allocation_rule] if fund.allocation_rule else None
 
 
 # --- transfers ------------------------------------------------------------------------------------
@@ -338,7 +338,7 @@ def charged_line(p, fund, category):
 def standing_line(t):
     """The line that stands now for the one ``t`` was charged to: it, or the line that replaced it and carried its money;
     none once its period has closed."""
-    return next((b for b in each(Budget, "slot", Budget[t.budget].slot) if caps_spending(b)), None)
+    return next((b for b in each(Budget, "slot", Budget["id", t.budget].slot) if caps_spending(b)), None)
 
 
 def reserve(p, fund, to, symbol, amount, category, description="", payroll=None, committed=False, due_at=0, **refs):
@@ -618,7 +618,7 @@ def owns(inv, user):
     kind, _, key = inv.payer.partition(":")
     if kind == "User":
         return key == user
-    return kind == "Organization" and auth.acting_admin(Organization[key], user)
+    return kind == "Organization" and auth.acting_admin(Organization["id", key], user)
 
 
 def treasury_config():
@@ -629,9 +629,9 @@ def source_fund():
     """The fund invoice payments are booked into, the treasury's ``source_fund``; refused, in words that say how to fix
     it, while it does not exist."""
     code = treasury_config().get("source_fund", "ROOT")
-    if Fund[code] is None:
+    if Fund["id", code] is None:
         raise Unavailable(NO_SOURCE_FUND.format(code) + ". The payment waits on the ledger until then")
-    return Fund[code]
+    return Fund["id", code]
 
 
 def problems():
@@ -639,7 +639,7 @@ def problems():
     not exist, which a member meets only once they have paid, and payments booked but not yet moved into the realm's
     account. Both are read in constant time."""
     code = treasury_config().get("source_fund", "ROOT")
-    found = [] if Fund[code] else [NO_SOURCE_FUND.format(code)]
+    found = [] if Fund["id", code] else [NO_SOURCE_FUND.format(code)]
     t = Treasury["1"]
     if t is None:
         return found
@@ -696,7 +696,7 @@ def receive(inv, received, ledger):
         if share and code != source.id:
             lines += [("asset", "cash", 0, share, source), ("asset", "cash", share, 0, find(Fund, code))]
     kind, _, key = inv.payer.partition(":")
-    who = {"user": key} if kind == "User" else {"organization": Organization[key]} if kind == "Organization" else {}
+    who = {"user": key} if kind == "User" else {"organization": Organization["id", key]} if kind == "Organization" else {}
     post(p, lines, inv.symbol, f"payment of {inv.id}", invoice=inv, **who)
     inv.status, inv.paid_at = "paid", chain.now()
     inv.payment = {"received": received, "subaccount": pay_to(inv), "ledger": ledger, "fee": find(Token, inv.symbol).fee}
@@ -1057,9 +1057,9 @@ def treasury_configure(c, args):
 
 def registered(cls, symbol):
     """The entry for ``symbol`` in the token or NFT registry, added if the registry has room."""
-    if cls[symbol] is None and cls.count() >= REGISTRY:
+    if named(cls, symbol) is None and cls.count() >= REGISTRY:
         raise Conflict(f"{cls.__name__} registry is full ({REGISTRY})")
-    return cls[symbol] or cls(id=symbol)
+    return named(cls, symbol) or cls(id=symbol)
 
 
 def in_use(symbol):
@@ -1084,7 +1084,7 @@ def token_register(c, args):
     most ``decimals``). Omitted options keep their current value. At most 100 tokens. ``ledger`` and ``indexer`` are
     canister ids. A symbol moves to another ledger only while the realm holds none of it on its books and bills
     nothing in it: its balances and its open invoices are on the ledger it names now."""
-    old = Token[args["symbol"]]
+    old = Token["id", args["symbol"]]
     for key in ("ledger", "indexer"):
         if args.get(key) is not None and not chain.is_principal(args[key]):
             raise Fail(f"{key} is a canister id, such as ryjl3-tyaaa-aaaaa-aaaba-cai")
@@ -1119,7 +1119,7 @@ def nft_token_register(c, args):
 def fund_create(c, args):
     """Create the fund with code ``fund``, optional ``name``, ``kind`` (default general) and owning ``department``.
     A department owns at most one fund."""
-    if Fund[args["fund"]]:
+    if Fund["id", args["fund"]]:
         raise Conflict(f"fund {args['fund']} exists")
     dept = find(Department, args["department"]) if args.get("department") else None
     if dept is not None and dept.fund is not None:
@@ -1136,7 +1136,7 @@ def period_open(c, args):
     starts, ends = int(args["starts_at"]), int(args["ends_at"])
     if ends <= starts:
         raise Fail(f"period {args['period']} ends before it starts")
-    if FiscalPeriod[args["period"]]:
+    if FiscalPeriod["id", args["period"]]:
         raise Conflict(f"period {args['period']} exists")
     latest = FiscalPeriod.load_some(FiscalPeriod.max_id(), 1) if FiscalPeriod.max_id() else []
     if latest and starts < latest[0].ends_at:
@@ -1297,7 +1297,7 @@ def fix_lines(args, proposal):
 def release_lines(args, proposal):
     """A proposal that ended without adopting its lines gives them back: ``draft`` with no proposal, to be proposed
     again."""
-    period = FiscalPeriod[args["period"]] if args.get("period") else None  # a stored action may name no period
+    period = FiscalPeriod["id", args["period"]] if args.get("period") else None  # a stored action may name no period
     if period is None:
         return
     for b in lines_of(period):
@@ -1444,7 +1444,7 @@ def budget_list(c, args):
 
 
 def rule_department(args):
-    rule = AllocationRule[args["rule"]] if "rule" in args else None
+    rule = AllocationRule["id", args["rule"]] if "rule" in args else None
     return owner_of(find(Fund, rule.source_fund if rule else args["source_fund"]))
 
 
@@ -1740,7 +1740,7 @@ def token_force_transfer(c, args):
                  status="sending", at=chain.now())
     reply = yield from chain.call(token.ledger, "force_transfer", arg)
     # Read again after the call: the period read before it would write back the statements booked meanwhile.
-    t, p = find(Transfer, t.id), FiscalPeriod[p.id] if p else None
+    t, p = find(Transfer, t.id), FiscalPeriod["id", p.id] if p else None
     status, tx = outcome(reply)
     if status != "completed":
         t.status, t.reply = status, reply[:200]

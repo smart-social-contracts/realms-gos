@@ -282,7 +282,7 @@ def bid_score(c, args):
     marks = marks_of(b, args)
     for k, v in marks.items():
         key = f"{b.id}:{c.user}:{k}"
-        s = BidScore[key] or BidScore(id=key, bid=b, evaluator=c.user, criterion=k)
+        s = BidScore["id", key] or BidScore(id=key, bid=b, evaluator=c.user, criterion=k)
         s.score, s.scored_at = v, chain.now()
     b.score = total(b, rubric)
     return {"bid": b.id, "score": b.score}

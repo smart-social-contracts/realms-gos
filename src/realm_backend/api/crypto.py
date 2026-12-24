@@ -69,7 +69,7 @@ def manager(scope, principal):
 
 def grant(scope, keys, by):
     for principal, wrapped in keys.items():
-        e = KeyEnvelope[f"{scope}|{principal}"] or KeyEnvelope(id=f"{scope}|{principal}", scope=scope,
+        e = KeyEnvelope["id", f"{scope}|{principal}"] or KeyEnvelope(id=f"{scope}|{principal}", scope=scope,
                                                                principal=principal)
         e.wrapped_dek, e.granted_by, e.at = wrapped, by, chain.now()
     return sorted(keys)
@@ -77,7 +77,7 @@ def grant(scope, keys, by):
 
 def revoke(scope, principals):
     for p in principals:
-        e = KeyEnvelope[f"{scope}|{p}"]
+        e = KeyEnvelope["id", f"{scope}|{p}"]
         if e:
             e.delete()
     return sorted(principals)
@@ -302,7 +302,7 @@ def document_share(c, args):
 
 def sent_to(doc, journal):
     """Whether a dispatch of ``doc`` to ``journal`` is queued or confirmed. A failed one may be sent again."""
-    return any(p["journal"] == journal.id and Dispatch[p["dispatch"]].status != "failed" for p in doc.publications)
+    return any(p["journal"] == journal.id and Dispatch["id", p["dispatch"]].status != "failed" for p in doc.publications)
 
 
 def publishing(user, args, grant):
@@ -404,7 +404,7 @@ def on_staff(department, principal):
 
 
 def holds_key(doc, principal):
-    return KeyEnvelope[f"{scope_of(doc)}|{principal}"] is not None
+    return KeyEnvelope["id", f"{scope_of(doc)}|{principal}"] is not None
 
 
 def reads_ciphertext(doc, principal):
@@ -424,6 +424,6 @@ def document_get(c, args):
                 raise auth.SignIn("sign in first")
             raise Forbidden(f"{doc.id} was not shared with you")
         return {"document": {**view(doc), **CONCEALED}, "scope": scope_of(doc), "wrapped_dek": "", "envelope": None}
-    mine = KeyEnvelope[f"{scope_of(doc)}|{c.user}"]
+    mine = KeyEnvelope["id", f"{scope_of(doc)}|{c.user}"]
     return {"document": view(doc), "scope": scope_of(doc), "wrapped_dek": mine.wrapped_dek if mine else "",
             "envelope": mine.id if mine else None}

@@ -27,11 +27,11 @@ def people(ref):
     kind, _, key = (ref or "").partition(":")
     if kind == "User":
         return {key}
-    if kind == "Department" and Department[key]:
-        d = Department[key]
+    if kind == "Department" and Department["id", key]:
+        d = Department["id", key]
         return acting_holders(d) | ({d.head} - {""} if auth.acts_in_office(d.head) else set())
-    if kind == "Organization" and Organization[key]:
-        o = Organization[key]
+    if kind == "Organization" and Organization["id", key]:
+        o = Organization["id", key]
         return set(o.admins or []) | {a.user for p in o.positions for a in p.appointments if a.status == "active"}
     return set()
 

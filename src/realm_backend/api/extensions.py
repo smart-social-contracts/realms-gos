@@ -369,7 +369,7 @@ def installing_extension(user, args, grant):
 
 def holds(principal):
     """The profiles and departments through which ``principal`` gets extensions."""
-    user = User[principal]
+    user = User["id", principal]
     return ({p.id for p in user.profiles} if user else set(),
             {a.position.department.id for a in acting_seats(principal) if a.position.department})
 
@@ -442,7 +442,7 @@ def extension_install(c, args):
     manifest = yield from extension_manifest(namespace, package)
     if named:
         the_package_asked_for(namespace, manifest, ("name", "id"), args["extension"], args["version"])
-    if Extension[args["extension"]] is None:  # an upgrade keeps the access its row has
+    if Extension["id", args["extension"]] is None:  # an upgrade keeps the access its row has
         fits_a_row(namespace, "access", new_access(manifest))
     source = (yield from fetch(namespace, "backend/entry.py", package)) if manifest.get("backend") else ""
     yield from fetch_frontend(package)
@@ -452,7 +452,7 @@ def extension_install(c, args):
         approver = yield from trusted_or_founder(c, named, digest, namespace, checksum(manifest, source),
                                                  website=bool(package.frontend))
     yield from store_frontend(package, f"/{namespace}/")
-    ext = Extension[args["extension"]] or Extension(
+    ext = Extension["id", args["extension"]] or Extension(
         id=args["extension"], access=new_access(manifest), sidebar={k: manifest[k] for k in SIDEBAR if k in manifest})
     ext.version, ext.status, ext.manifest, ext.source = args["version"], "installed", manifest, source
     ext.operations, ext.digest = list(manifest.get("operations", [])), digest

@@ -53,11 +53,11 @@ def guardian(user, human):
 def guardians(human):
     """Who acts for the person ``human``: the members whose verified ``guardian_of`` attribute names them, found from
     the attributes the person's row lists (Human.guardian_attributes)."""
-    person, found = Human[human], set()
+    person, found = Human["id", human], set()
     for key in (person.guardian_attributes if person and isinstance(person.guardian_attributes, list) else []):
-        a = Attribute[key]
-        if a and guards(a, human) and Human[a.human]:
-            found.add(Human[a.human].user)
+        a = Attribute["id", key]
+        if a and guards(a, human) and Human["id", a.human]:
+            found.add(Human["id", a.human].user)
     return found - {""}
 
 
@@ -139,7 +139,7 @@ def decision_due(kind, applied_at):
     """When a decision on an application of ``kind``, made at ``applied_at``, is due by its Procedure: the end of the
     last day of the deadline on the realm's clock, because that day counts in full and positive silence applies only
     after it. 0 when the kind has no procedure, or none with a deadline."""
-    procedure = Procedure[kind]
+    procedure = Procedure["id", kind]
     deadline = procedure.decision_deadline if procedure else None
     return due_by(kind, deadline, applied_at, "decision") if deadline else 0
 
@@ -147,7 +147,7 @@ def decision_due(kind, applied_at):
 def routed_to(kind, chosen):
     """The department a filing of ``kind`` goes to: the filer's choice, else its Procedure's; None to wait for whoever
     routes filings."""
-    name = chosen or (Procedure[kind].department if Procedure[kind] else "")
+    name = chosen or (Procedure["id", kind].department if Procedure["id", kind] else "")
     return find(Department, name) if name else None
 
 
@@ -214,7 +214,7 @@ def deciding(user, args, grant):
         expires = f"{review_cycle() // 86400} days after you sign it"
     issuer = find(Department, args.get("department") or (e.issued_by.id if e.issued_by else ""))
     conditions = {**(e.conditions or {}), **args.get("conditions", {})}
-    renewed = License[conditions.get("renews") or "-"]
+    renewed = License["id", conditions.get("renews") or "-"]
     ends = f"; it ends entitlement {renewed.id}, which is active" if renewed and renewed.status == "active" else ""
     return you_sign(f"Grants {of_the_entitlement(e)}, which expires {expires}{ends}",
                     ("Conditions", readable(conditions)), ("Issuing department", quoted(issuer.id)))
@@ -224,7 +224,7 @@ def in_zones(args, proposal=""):
     """The fact of an entitlement_decide call that is not one of its arguments (GGG's derived facts): the zones of the
     parcel the entitlement is for, for the legislation of a plan that holds back the decisions on its parcels."""
     land = find(License, args["entitlement"]).land
-    return {"zones": Land[land].lies_in if land else []}
+    return {"zones": Land["id", land].lies_in if land else []}
 
 
 def review_cycle():
@@ -248,13 +248,13 @@ def entitlement_decide(c, args):
     if not args.get("approve"):
         e.status = "rejected"
         return {"entitlement": e.id, "status": e.status}
-    now, procedure = chain.now(), Procedure[e.kind]
+    now, procedure = chain.now(), Procedure["id", e.kind]
     acceptance = procedure.acceptance if procedure else None
     e.status, e.issued_at = ("offered" if acceptance else "active"), now
     e.accept_by = due_by(e.kind, acceptance, now, "acceptance") if acceptance else 0
     e.expires_at = int(args.get("expires_at") or now + review_cycle())
     e.conditions = {**(e.conditions or {}), **args.get("conditions", {})}
-    old = License[e.conditions.get("renews") or "-"]
+    old = License["id", e.conditions.get("renews") or "-"]
     if old and old.status == "active":
         old.status = "expired"
     return {"entitlement": e.id, "status": e.status, "expires_at": e.expires_at}
@@ -302,7 +302,7 @@ def shown(e):
 
 
 def private(e):
-    procedure = Procedure[e.kind]
+    procedure = Procedure["id", e.kind]
     return bool(procedure and procedure.private_filer)
 
 
@@ -404,7 +404,7 @@ def procedure_define(c, args):
     Returns ``procedure``, the kind."""
     if args.get("department"):
         find(Department, args["department"])
-    p = Procedure[args["kind"]] or Procedure(id=args["kind"])
+    p = Procedure["id", args["kind"]] or Procedure(id=args["kind"])
     p.initiated_by, p.matter = args["initiated_by"], args.get("matter", "")
     p.department, p.private_filer = args.get("department") or "", bool(args.get("private_filer"))
     p.decision_deadline, p.silence = args.get("decision_deadline"), args.get("silence", "")

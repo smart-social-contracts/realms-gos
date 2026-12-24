@@ -135,7 +135,7 @@ def start(installer=""):
     if shell_flags(flags) != flags:  # a realm that was configured before it renamed them
         Realm["1"].test_flags = shell_flags(flags)
     for name, allowed in PROFILES.items():
-        if UserProfile[name] is None:
+        if UserProfile["id", name] is None:
             UserProfile(id=name, allowed_to=allowed)
     founder = UserProfile["founder"]
     if Realm["1"].status == "setup" and list(founder.allowed_to or []) == EARLIER_FOUNDER:
@@ -347,10 +347,10 @@ def install(values):
     realm.network, realm.can_test_mode = values.get("network", realm.network), bool(values.get("can_test_mode"))
     founder = values.get("founder")
     if founder:
-        user = User[founder] or User(id=founder)
+        user = User["id", founder] or User(id=founder)
         held = [*user.profiles, UserProfile["member"], UserProfile["founder"]]
         user.profiles = list({p.id: p for p in held}.values())
-        Member[founder] or Member(id=founder, joined_at=chain.now())
+        Member["id", founder] or Member(id=founder, joined_at=chain.now())
     return founder or ""
 
 
@@ -547,7 +547,7 @@ def setup_launch(c, args):
     if not root_policy()["decided"]:
         raise Conflict(undecided_root(root()))
     if d.get("founder"):
-        founder = User[d["founder"]]
+        founder = User["id", d["founder"]]
         founder.profiles = [p for p in founder.profiles if p.id != "founder"]
     realm.status = stage
     remember("setup", {**d, "launched_at": chain.now()})
@@ -670,7 +670,7 @@ def realm_register(c, args):
     reply = yield from chain.call(args["registry"], "register_realm", "(" + ", ".join(map(text, fields)) + ")")
     if "Err" in reply:
         raise Fail(f"the registry refused: {reply}")
-    Registry[args["registry"]] or Registry(id=args["registry"], principal_id=args["registry"], description=realm.name)
+    Registry["id", args["registry"]] or Registry(id=args["registry"], principal_id=args["registry"], description=realm.name)
     listing.publish_soon()
     return {"registry": args["registry"]}
 

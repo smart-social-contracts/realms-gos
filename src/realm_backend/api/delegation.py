@@ -150,12 +150,12 @@ def reach(scope):
 
 def holder(delegate):
     """``delegate`` as the member reads it: a member, or an AI connection."""
-    return f"{principal(delegate)}, " + ("a member" if User[delegate] else "an AI connection")
+    return f"{principal(delegate)}, " + ("a member" if User["id", delegate] else "an AI connection")
 
 
 def granting(user, args, grant):
     delegate, scope, _, expires = terms(user, args)
-    waits = "; the grant waits until they accept it" if User[delegate] else ""
+    waits = "; the grant waits until they accept it" if User["id", delegate] else ""
     return [{"label": "Power goes to", "value": holder(delegate) + waits}, {"label": "Groups", "value": reach(scope)},
             {"label": "Lasts until", "value": moment(expires)},
             {"label": "What changes",
@@ -173,7 +173,7 @@ def delegation_grant(c, args):
     Returns ``delegation`` and ``status``: pending until a delegate who is a user accepts, otherwise active at once."""
     delegate, scope, starts, expires = terms(c.user, args)
     # An AI connection has no User row, hence no inbox: its grant is active at once.
-    return issue(c.user, delegate, scope, starts, expires, c.by, args, User[delegate] is not None)
+    return issue(c.user, delegate, scope, starts, expires, c.by, args, User["id", delegate] is not None)
 
 
 def acceptable(user, args):
@@ -321,7 +321,7 @@ def delegation_list(c, args):
     requests = open_requests("grantor", c.user) + open_requests("delegate", c.user)
     return {**mine(c.user, args), "requests": [{**view(r, "id", "grantor", "delegate", "scope", "label", "description",
                                                        "starts_at", "expires_at", "request_expires_at"),
-                                                "delegate_is_member": User[r.delegate] is not None} for r in requests]}
+                                                "delegate_is_member": User["id", r.delegate] is not None} for r in requests]}
 
 
 @op("self.data_view", read=True, returns="operations")
@@ -347,7 +347,7 @@ def delegation_groups(c, args):
 def activity_permission(args):
     """The delegate of a grant reads that grant's activity as itself, with no permission of its own: an AI connection
     has no profile. Anyone else needs ``self.data_view``."""
-    d = Delegation[str(args.get("delegation", ""))]
+    d = Delegation["id", str(args.get("delegation", ""))]
     return "self.join" if d and chain.caller() == d.delegate else "self.data_view"
 
 

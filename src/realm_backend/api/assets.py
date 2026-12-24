@@ -156,7 +156,7 @@ def land_zone_set(c, args):
     if len(zones) > ZONES_MAX or len(set(zones)) != len(zones):
         raise Fail(f"a parcel lies in at most {ZONES_MAX} zones, each named once")
     for zone in zones:
-        if not (Zone[zone] and Zone[zone].defined):
+        if not (Zone["id", zone] and Zone["id", zone].defined):
             raise NotFound(f"{zone} is not a zone of the realm")
     land.lies_in = zones
     return {"land": land.id}
@@ -307,7 +307,7 @@ def land_unfreeze(c, args):
 def zone_set(c, args):
     """Make ``zone`` (an h3 cell) your home, with optional ``name`` and ``kind``; it replaces your previous home. The
     cell is personal data: it reaches neither the legislation nor the audit log (``secret``)."""
-    zone = Zone[args["zone"]]
+    zone = Zone["id", args["zone"]]
     if zone and zone.defined:
         raise Fail(f"zone {zone.id} is a zone of the realm, not a cell to make your home")
     if zone and zone.user not in ("", c.user):
@@ -329,7 +329,7 @@ def zone_define(c, args):
 def define_zone(zone_id, name, kind):
     """The zone of the realm ``zone_id``, created or redefined in place (its population stays). A member's home cell
     is no zone of the realm."""
-    zone = Zone[zone_id]
+    zone = Zone["id", zone_id]
     if zone and not zone.defined:
         raise Conflict(f"zone {zone.id} is a member's home cell")
     created = zone is None
@@ -363,7 +363,7 @@ def counted(zone):
 
 def defined_zone(zone_id):
     """The zone of the realm called ``zone_id``; a member's home cell, or no zone at all, is a bad argument."""
-    zone = Zone[zone_id]
+    zone = Zone["id", zone_id]
     if zone is None or not zone.defined:
         raise Fail(f"'{zone_id}' is no zone of the realm: define it with zone_define")
     return zone
@@ -382,7 +382,7 @@ def move_home(user, zone_id):
 
 def leave_home(user):
     """Take ``user`` out of the population of their home zone, if they have one."""
-    home = Zone[user.home_zone] if user.home_zone else None
+    home = Zone["id", user.home_zone] if user.home_zone else None
     if home:
         home.population -= 1
         counted(home)
@@ -502,7 +502,7 @@ def credential_revoke(c, args):
 def credential_verify(c, args):
     """Check a token's `ggg:` ``header`` (as read from the ledger, with its ``frozen`` flag) against this realm."""
     h, now = args["header"], chain.now()
-    rule, used = schema_of(h["ggg:schema"]), License[h.get("ggg:license") or "-"]
+    rule, used = schema_of(h["ggg:schema"]), License["id", h.get("ggg:license") or "-"]
     genuine = bool(used and used.holder == h["ggg:issuer"] and used.kind == rule["license"]
                    and used.issued_at and used.issued_at <= int(h["ggg:issued_at"]))
     checks = {"ours": h.get("ggg:quarter") == chain.self_id(), "revoked": bool(args.get("frozen")),

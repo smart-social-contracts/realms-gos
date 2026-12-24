@@ -138,8 +138,18 @@ def bounded(reply, limit=JSON_MAX):
     return {**small, "error": note} if small.get("ok") is False else {**small, "cut": note}
 
 
+def named(cls, key):
+    """The row of ``cls`` that ``key`` names, or None: by the type's alias field alone (``Type["id", key]``), so that a
+    name made of digits is that name and never the row of that number, which ``Type[key]`` reads first. A type with no
+    alias is read by its row id."""
+    if key in (None, ""):
+        return None
+    alias = getattr(cls, "__alias__", None)
+    return cls[alias, str(key)] if alias else cls[str(key)]
+
+
 def find(cls, key):
-    row = cls[str(key)] if key not in (None, "") else None
+    row = named(cls, key)
     if row is None:
         raise NotFound(f"unknown {cls.__name__} '{key}'")
     return row

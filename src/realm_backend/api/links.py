@@ -16,7 +16,7 @@ from api import proposals, quarters
 from core import chain, journal
 from core import compliance
 from core import layered_codex as store
-from core.db import Conflict, Fail, Forbidden, Unavailable, each, find, page, view, window
+from core.db import Conflict, Fail, Forbidden, Unavailable, each, find, named, page, view, window
 from core.op import op
 from core.records import MOST_CHAPTERS, MOST_LAYERS, NOTES_MAX, VERSION_MAX, is_realm_key, no_at, pinned
 from ggg import ChapterSource, Follower, Release, SyncSource
@@ -109,7 +109,7 @@ def open_link(cls, key, **fields):
     vote cast at the same time on the other side sees it (I-NEST-2), and it is ``checking`` until the check is over:
     the other side's notice is refused meanwhile, as if this side had not voted yet, for the check may still undo the
     vote (I-NEST-1)."""
-    old = cls[key]
+    old = named(cls, key)
     before = view(old) if old is not None else None
     if old is not None:
         old.delete()
@@ -186,10 +186,10 @@ def vote_link(cls, key, cycle, **fields):
             raise Conflict(f"{key} and this realm would take legislation from each other, directly or through other "
                            f"realms: a cycle")
     except Exception:  # noqa: BLE001  whatever stops the vote, the record written before the first call goes
-        undo(cls[key], before)  # read again: the walk's calls ended the message
+        undo(named(cls, key), before)  # read again: the walk's calls ended the message
         raise
-    cls[key].checking = False
-    yield from tell(cls[key])  # their vote is in or it is not: this notice completes the link in either order
+    named(cls, key).checking = False
+    yield from tell(named(cls, key))  # their vote is in or it is not: this notice completes the link in either order
     return {}
 
 
@@ -201,9 +201,9 @@ def notify(link):
     try:
         reply = yield from quarters.ask(key, "link_notify", {"side": SIDES[cls], "status": link_status(link)})
     except Exception:  # noqa: BLE001  rejected: the realm is stopped, gone, or has no such method
-        cls[key].unsent = True
+        named(cls, key).unsent = True
         return False
-    link = cls[key]  # the link may have changed while the call was out
+    link = named(cls, key)  # the link may have changed while the call was out
     link.unsent = False
     if isinstance(reply, dict) and reply.get("ok") and reply.get("status") == "active" and link.status == "requested":
         link.status = "active"
@@ -226,7 +226,7 @@ def resend(cls, key):
     """A notice nobody answered, sent again with the link's status now, and the next timer set if nobody answers. The
     other side ending the link ends the chain: its notice (``received``) settles what this realm had to tell. A
     generator."""
-    link = cls[key]
+    link = named(cls, key)
     if link is not None and link.unsent and not (yield from notify(link)):
         retry_later(cls, key)
 
@@ -269,7 +269,7 @@ def sync_source_add(c, args):
 
     only_capital()
     ref, key = args["source"], source_key(args["source"])
-    old = SyncSource[key]
+    old = SyncSource["id", key]
     if "Record" in ref:
         if old is None:
             SyncSource(id=key, checksum=ref["Record"]["checksum"], name=args["name"], status="active")
@@ -304,7 +304,7 @@ def follower_accept(c, args):
     key = args["follower"]
     if key == chain.self_id():
         raise Conflict("a realm is not its own follower")
-    old = Follower[key]
+    old = Follower["id", key]
     refuse_standing(old, key, "follower")
     return (yield from vote_link(Follower, key, (chain.self_id(), key)))
 
@@ -360,7 +360,7 @@ def link_notify(c, args):
     ``{"Ended": {"by": <its capital>, "at": <seconds>}}``. Replies this realm's status of the link: ``active`` tells the
     caller its vote completed the link. Legislation may hook it (``on_link_notify``) and never guard or forbid it."""
     cls = Follower if args["side"] == "follower" else SyncSource
-    link = cls[c.by]
+    link = named(cls, c.by)
     if link is None or link.checking:
         raise Forbidden(f"{c.by} is not the capital at the other side of a link this realm has voted on")
     received(link, c.by, args["status"])
@@ -381,7 +381,7 @@ def follower_report(c, args):
     """From a follower's capital, over an active link: the ``layers`` it runs (each ``{version, checksum}``), its
     ``compliance`` against this realm and its ``population``, its own claims, kept as its last report with the time.
     This realm matches a layer by its checksum in its record; one the record does not list matches nothing."""
-    follower = Follower[c.by]
+    follower = Follower["id", c.by]
     if follower is None:
         raise Forbidden(f"{c.by} is not a follower this realm has accepted")
     if follower.status != "active":
@@ -484,10 +484,10 @@ def legislation_release_publish(c, args):
     own = published_as()
     if own is not None and own != source:
         raise Fail(f"this realm publishes as {own}")
-    if Release[f"{source}@{version}"] is not None:
+    if Release["id", f"{source}@{version}"] is not None:
         raise Conflict(f"{source} {version} is published already")
     stored = [c["checksum"] for c in args["chapters"]] + ([args["calendar"]] if args.get("calendar") else [])
-    held = next((s for s in stored if ChapterSource[s] is None), None)
+    held = next((s for s in stored if ChapterSource["sha256", s] is None), None)
     if held is not None:
         raise Fail(f"{held} is not stored by this realm: it cannot serve what it publishes")
     release = Release(id=f"{source}@{version}", source=source, version=version, published=chain.now(),

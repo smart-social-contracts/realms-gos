@@ -114,7 +114,7 @@ def count(v):
 
 
 def withdraw(leg):
-    p = Proposal[leg.proposal_id]
+    p = Proposal["id", leg.proposal_id]
     if p is not None and p.status in proposals.OPEN:
         proposals.end(p, "withdrawn")
     leg.status = "cancelled"
@@ -224,7 +224,7 @@ def on_open(c, body):
     quarters.from_capital(c)
     if freeze(body["action"], body["rule"], body["deadline"]) != body["hash"]:
         raise Fail("the vote's hash does not match its action, rule and deadline")
-    if FederalVote[body["vote"]]:
+    if FederalVote["id", body["vote"]]:
         raise Conflict(f"{body['vote']} is already open here")
     v = FederalVote(id=body["vote"], origin_quarter=body["origin"], action=body["action"], rule=body["rule"],
                     hash=body["hash"], deadline=body["deadline"])
@@ -283,7 +283,7 @@ def federation_message(c, args):
     (core.letters), which neither the audit log nor the record of the message keeps. From a local holder of quarter.sync: send it out, to quarter ``to`` or by
     default to every active quarter."""
     topic, body = args["topic"], args.get("body", {})
-    if Quarter[c.by] is None:
+    if Quarter["id", c.by] is None:
         if topic in OWN:
             raise Forbidden(f"{topic} is the realm's own: only its own operations send it, it is never relayed")
         targets = [find(Quarter, args["to"]).id] if args.get("to") else [
@@ -295,7 +295,7 @@ def federation_message(c, args):
                               body=recorded(topic, body), response=replies, codex=quarters.codex()["id"],
                               compliance=quarters.own_compliance())
         return {"message": m.id, "replies": replies}
-    flag, handler = Quarter[c.by].compliance, TOPICS.get(topic)  # read first: a quarter that secedes is forgotten
+    flag, handler = Quarter["id", c.by].compliance, TOPICS.get(topic)  # read first: a quarter that secedes is forgotten
     out = handler(c, {**body, "census": args.get("census")} if topic == "user.arrive" else body) if handler else {}
     if isinstance(out, GENERATOR):
         out = yield from out

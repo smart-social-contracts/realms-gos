@@ -131,7 +131,7 @@ def status_of(principal):
     """``principal``'s membership status, or "" for one who has no membership, such as an agent."""
     from ggg import Member
 
-    member = Member[principal]
+    member = Member["id", principal]
     return member.status if member else ""
 
 
@@ -178,7 +178,7 @@ def permissions(principal):
         return {"all"}  # the host sets a realm up; after the launch only the realm's rules decide (GGG, Onboarding)
 
     held = {"self.join"}
-    user = User[principal]
+    user = User["id", principal]
     if status_of(principal) == "suspended":
         return kept_while_suspended(user)
     if user:
@@ -186,11 +186,11 @@ def permissions(principal):
         for profile in user.profiles:
             held |= set(profile.allowed_to or [])
         held |= {p.id for p in user.permissions}
-    guest = GuestUser[principal]
+    guest = GuestUser["id", principal]
     if guest:
         held |= set(guest.permissions or [])
-    held |= {"quarter.sync"} if Quarter[principal] else set()
-    held |= {"link.sync"} if Follower[principal] or SyncSource[principal] else set()  # the capitals of its links
+    held |= {"quarter.sync"} if Quarter["id", principal] else set()
+    held |= {"link.sync"} if Follower["id", principal] or SyncSource["id", principal] else set()  # the capitals of its links
     for a in seats(principal):
         held |= seat_permissions(a)
     held.discard(email_senders.PERMISSION)  # whatever grants it: only the senders list does
@@ -261,7 +261,7 @@ def is_agent(principal):
 def is_banned(principal):
     from ggg import Member
 
-    member = Member[principal]
+    member = Member["id", principal]
     return bool(member and member.status == "banned")
 
 

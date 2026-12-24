@@ -105,7 +105,7 @@ def current_epoch(args):
 
 def own_row(c):
     """The caller's address, which they must have given."""
-    row = MemberEmail[c.user]
+    row = MemberEmail["id", c.user]
     if row is None:
         raise NotFound("[email_none] you gave no email address")
     return row
@@ -131,7 +131,7 @@ def drop_mail(member):
 def forget(member):
     """Delete ``member``'s address and the mail waiting for it: they left, or moved to a quarter whose key the address
     is not encrypted with."""
-    row = MemberEmail[member]
+    row = MemberEmail["id", member]
     if row is not None:
         drop_mail(member)
         row.delete()
@@ -156,7 +156,7 @@ def email_status(c, args):
     (``code_expires``, ``tries_left``); null when you gave none."""
     r = realm()
     return {"senders": r.email_senders or [], "epoch": r.email_epoch, "topics": r.email_topics or [],
-            "email": address(MemberEmail[c.user])}
+            "email": address(MemberEmail["id", c.user])}
 
 
 @op("self.data_manage", secret=("for_senders", "own_copy"))
@@ -167,13 +167,13 @@ def email_set(c, args):
     only the two, unverified until you type the code a sender mails to the address (email_verify); at most CODES_A_DAY
     codes a day. Each is at most ADDRESS_CIPHERTEXT_MAX hex characters, what an address of ADDRESS_MAX characters
     encrypts to. Only a member kept on this canister has an address here. Returns ``email``, as email_status."""
-    if Member[c.user] is None:
+    if Member["id", c.user] is None:
         raise Forbidden("[email_not_member] only a member of this quarter keeps an address here")
     named_senders()
     epoch = current_epoch(args)
     for_senders = hex_text(args.get("for_senders"), "for_senders", ADDRESS_CIPHERTEXT_MAX)
     own_copy = hex_text(args.get("own_copy"), "own_copy", ADDRESS_CIPHERTEXT_MAX)
-    row = MemberEmail[c.user] or MemberEmail(id=c.user)
+    row = MemberEmail["id", c.user] or MemberEmail(id=c.user)
     asked = row.asked if row.asked_day == today() else 0
     if asked >= CODES_A_DAY:
         raise Fail(f"[email_too_many_codes] at most {CODES_A_DAY} codes a day: try again tomorrow")
@@ -217,7 +217,7 @@ def email_enable(c, args):
 @op("self.data_manage")
 def email_delete(c, args):
     """Delete your address: both copies, and any mail still waiting for it. Returns ``deleted``."""
-    found = MemberEmail[c.user] is not None
+    found = MemberEmail["id", c.user] is not None
     forget(c.user)
     return {"deleted": found}
 
@@ -242,7 +242,7 @@ def valid_senders(senders):
         seen.add(principal)
         if chain.is_controller(principal) or principal in (chain.self_id(), realm().installer_canister_id):
             raise Fail(f"{principal} controls or installed the realm: it holds all, and cannot be an Email sender")
-        if User[principal] is not None or Member[principal] is not None:
+        if User["id", principal] is not None or Member["id", principal] is not None:
             raise Fail(f"{principal} is a member here: an Email sender is a principal of its own")
         if not (isinstance(name, str) and 0 < len(name.strip()) <= NAME_MAX and name.isprintable()):
             raise Fail(f"sender {principal}: name is the text members see, 1 to {NAME_MAX} characters on one line")
@@ -294,7 +294,7 @@ def email_configure(c, args):
 def email_test(c, args):
     """Have the Email senders mail you a test, with their fixed text, to your own verified address: no other recipient,
     no subject and no text can be given. At most TESTS_A_DAY a day for this canister. Returns ``queued``."""
-    row = MemberEmail[c.user]
+    row = MemberEmail["id", c.user]
     if row is None or not row.verified_at or row.bounced:
         raise Conflict("[email_test_needs_address] verify your own address first: a test goes only there")
     named_senders()
@@ -309,7 +309,7 @@ def email_invite_send(c, args):
     used, and ``ciphertext``, the recipient's address and the invite's code as JSON (``{"to", "code"}``), encrypted
     for ``email-senders:<epoch>`` with ``epoch`` the current one. The senders mail it only if the code is the invite's.
     At most JOINS_A_DAY a day for this canister. Returns ``queued``."""
-    inv = Invite[str(args.get("invite") or "")]
+    inv = Invite["id", str(args.get("invite") or "")]
     if not inv or inv.revoked or inv.uses >= inv.max_uses or (inv.expires_at and chain.now() >= inv.expires_at):
         raise Fail("this invite cannot be used")
     named_senders()
@@ -339,7 +339,7 @@ def takes_mail(row):
 
 def home_elsewhere(member):
     """The quarter that keeps ``member`` and their address, when it is not this canister."""
-    guest = GuestUser[member]
+    guest = GuestUser["id", member]
     home = guest.home_quarter if guest else ""
     return home if home and home != chain.self_id() else ""
 
@@ -352,10 +352,10 @@ def notice_mail(n, topics):
     kind, _, member = n.recipient.partition(":")
     if kind != "User" or not mails_topic(n.topic, topics) or member in n.read_by:
         return None
-    user = User[member]
+    user = User["id", member]
     title = (in_language(n, user.language if user else "").get("title") or n.title)[:TITLE_MAX]
     mail = {"notice": n.id, "seq": int(n._id), "member": member, "title": title, "link": link(n.href)}
-    row = MemberEmail[member]
+    row = MemberEmail["id", member]
     if row is None and home_elsewhere(member):
         return {**mail, "quarter": home_elsewhere(member), "at": n.at}
     if not takes_mail(row) or n.at < row.verified_at:
@@ -368,7 +368,7 @@ def addresses(members):
     ``verified_at``, before which no notice is mailed to it."""
     if not isinstance(members, list) or len(members) > QUEUE:
         raise Fail(f"members is a list of at most {QUEUE} principals")
-    rows = [MemberEmail[str(m)] for m in members]
+    rows = [MemberEmail["id", str(m)] for m in members]
     return [{"member": r.id, "for_senders": r.for_senders, "epoch": r.epoch, "verified_at": r.verified_at}
             for r in rows if takes_mail(r)]
 
@@ -393,7 +393,7 @@ def item_mail(item):
     if item.kind == "join":
         return {"item": item.id, "kind": "join", "ciphertext": item.ciphertext, "epoch": item.epoch,
                 "invite": item.invite}
-    row = MemberEmail[item.member]  # deleting an address deletes its mail (forget)
+    row = MemberEmail["id", item.member]  # deleting an address deletes its mail (forget)
     return {"item": item.id, "kind": item.kind, "for_senders": row.for_senders, "epoch": row.epoch}
 
 
@@ -449,7 +449,7 @@ def results(args):
     out, given, skipped = [], *entries(args, "items")
     seen = set()
     for result in given:
-        item = EmailOut[str(result.get("item") or "")] if isinstance(result, dict) else None
+        item = EmailOut["id", str(result.get("item") or "")] if isinstance(result, dict) else None
         if item is None:
             continue
         if item.id in seen:
@@ -466,13 +466,13 @@ def results(args):
 
 def sent(item, result):
     """A sender mailed ``item``: for a code, keep the hash it reported, which the code the member types must match."""
-    row = MemberEmail[item.member] if item.kind == "code" else None
+    row = MemberEmail["id", item.member] if item.kind == "code" else None
     if row is not None and row.code_item == item.id:
         put(row, code_hash=result["code_hash"], code_expires=chain.now() + CODE_TTL, tries_left=CODE_TRIES)
 
 
 def bounced(member):
-    row = MemberEmail[member]
+    row = MemberEmail["id", member]
     if row is not None:
         put(row, bounced=True, code_item="", code_hash="", code_expires=0, tries_left=0)
 
@@ -510,7 +510,7 @@ def bounced_members(args):
 
 def rewrap(entry):
     """A sender encrypted ``entry``'s address for the current epoch again: kept if the row is still as it read it."""
-    row = MemberEmail[str(entry.get("member") or "")]
+    row = MemberEmail["id", str(entry.get("member") or "")]
     if row is not None and row.epoch == entry.get("epoch") and row.epoch < realm().email_epoch:
         put(row, for_senders=entry["for_senders"], epoch=realm().email_epoch)
 

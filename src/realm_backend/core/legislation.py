@@ -34,7 +34,7 @@ from core import it_team
 from core import localtime
 from core import sandbox
 from core import surrogates
-from core.db import PAGE, Fail, Forbidden, first, next_id, view
+from core.db import PAGE, Fail, Forbidden, first, named, next_id, view
 from core.op import FORWARDING, GENERATOR, Call, awaitable, filing, ops
 import core.legislation_sandbox  # bundled with the realm for its text (core.sandbox.module_source); the realm runs only its pure ``readable``
 import ggg_facts  # GGG's fact schema: the sandbox imports it from text, and the realm builds the Cedar schema from it
@@ -334,7 +334,7 @@ def _action_about(op, args):
     if op.startswith("federal_vote_"):
         return _vote_action(args.get("vote"))
     if op.startswith("proposal_") and isinstance(args.get("proposal"), str):
-        proposal = Proposal[args["proposal"]]
+        proposal = Proposal["id", args["proposal"]]
         if proposal is None:
             return None
         if proposal.action is not None:
@@ -347,7 +347,7 @@ def _action_about(op, args):
 def _vote_action(vote_id):
     from ggg import FederalVote
 
-    vote = FederalVote[vote_id] if isinstance(vote_id, str) else None
+    vote = FederalVote["id", vote_id] if isinstance(vote_id, str) else None
     return vote.action if vote is not None else None
 
 
@@ -359,7 +359,7 @@ def _approvals(call, department):
     if call.proposal:
         from ggg import Proposal
 
-        proposal = Proposal[call.proposal]
+        proposal = Proposal["id", call.proposal]
         if proposal is not None and proposal.department is not None:
             return [proposal.department.id]
     return []
@@ -516,7 +516,7 @@ def _call(fn, **kwargs):
     stopped = _state["reads"]["stopped"]
     from ggg import LayeredCodex
 
-    warm(LayeredCodex[_state["codex"]])
+    warm(LayeredCodex["id", _state["codex"]])
     if stopped:
         raise Fail(stopped)
     if _state["box"] is None:
@@ -626,7 +626,7 @@ def _texts(codex):
 
     found = {}
     for entry in codex.chapters.values():
-        row = ChapterSource[entry["sha256"]]
+        row = ChapterSource["sha256", entry["sha256"]]
         if row is None:
             raise Fail(f"the text of {entry['sha256']} is not stored")
         found[entry["sha256"]] = row.source
@@ -730,7 +730,7 @@ def _read(kw):
         raise Fail(f"a chapter does not read {entity}")
     cls = getattr(ggg, entity)
     if kw["method"] == "get":
-        row = cls[str(kw["id"])]
+        row = named(cls, kw["id"])
         return _shown(entity, row, fields) if _seen(entity, row) else None
     start = int(kw.get("start") or 1)
     if kw["method"] == "page":
@@ -828,7 +828,7 @@ def _clear(files, method):
 def _row_of_running():
     from ggg import LayeredCodex
 
-    return LayeredCodex[_state["codex"]] if isinstance(_state["codex"], str) else None
+    return LayeredCodex["id", _state["codex"]] if isinstance(_state["codex"], str) else None
 
 
 def _drop():

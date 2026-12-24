@@ -168,14 +168,14 @@ def check_grant(grant_id, grantor, action, filed_at):
 
 def filer(p):
     """The delegate that filed ``p`` under a power of attorney, or prepared it for the member who approved it, if any."""
-    grant = Delegation[p.filed_under] if p.filed_under else None
+    grant = Delegation["id", p.filed_under] if p.filed_under else None
     return grant.delegate if grant else p.prepared_by
 
 
 def filed_for(p, member):
     """Whether a delegate of ``member`` filed ``p``: under a grant of theirs, whoever holds it and whatever its status
     is now, or prepared it as a pending action the member approved (I-ID-13)."""
-    grant = Delegation[p.filed_under] if p.filed_under else None
+    grant = Delegation["id", p.filed_under] if p.filed_under else None
     return grant.grantor == member if grant else bool(p.prepared_by) and p.proposer == member
 
 
@@ -315,7 +315,7 @@ def new_proposal(title, user, by, department, action=None, description="", effec
     for link in links:
         ProposalEdge(id=next_id(ProposalEdge, "L"), source=p.id, target=link["proposal"], kind=link["kind"])
         if link["kind"] == "replaces":
-            Proposal[link["proposal"]].replaced_by = p.id
+            Proposal["id", link["proposal"]].replaced_by = p.id
     open_vote(p)
     if p.deadline:
         arm(p)
@@ -342,7 +342,7 @@ def arm(p):
 def expire(pid, deadline):
     """At its deadline, a proposal still open is settled. The timer of a first vote that tied and ended early finds the
     second vote's deadline instead of its own, and leaves it."""
-    p = Proposal[pid]
+    p = Proposal["id", pid]
     if p is not None and p.status == "voting" and p.deadline == deadline:
         yield from settle(p, True)
 
@@ -410,7 +410,7 @@ def status_at_effective_time(p):
 def schedule(p):
     """Run the action at ``effective_at`` as a one-step task of the realm's task scheduler, which arms its timer again
     after an upgrade (tasks.rearm). The step runs as the realm itself: the vote is the authority, not the proposer."""
-    if Task[scheduled_task_name(p)]:
+    if Task["name", scheduled_task_name(p)]:
         raise Conflict(f"task '{scheduled_task_name(p)}' exists")
     task = Task(name=scheduled_task_name(p), metadata=json.dumps({"creator": chain.self_id()}), status="pending")
     tasks.define(task, [("proposal_run_scheduled", {"proposal": p.id}, 0)])
@@ -489,7 +489,7 @@ def eligible(p, principal):
     if p.department is None:
         return False
     if p.department.is_root:
-        m = Member[principal]
+        m = Member["id", principal]
         return m is not None and m.status == "active" and in_electorate(p, m)
     return acting_when_it_opened(p, principal) and any(
         a.position.department and a.position.department.id == p.department.id and seated_when_it_opened(p, a)
@@ -529,7 +529,7 @@ def acting_when_it_opened(p, principal):
     """Whether ``principal`` acted in their seats when the vote of ``p`` opened: one suspended or banned then and
     reinstated since waits for the next vote, as a member does (``in_electorate``). One with no membership, such as an
     agent, acted."""
-    m = Member[principal]
+    m = Member["id", principal]
     return m is None or m.active_since < (electorate_second(p) if carried_over(p) else p.electorate_at)
 
 
@@ -553,7 +553,7 @@ def count(p):
     size = (p.tally or {}).get("eligible")
     if size is None:  # a vote opened before the count was kept: count now
         size = electorate_size(p)
-    vetoes = (Vote[f"{p.id}:{v}"] for v in (p.tally or {}).get("veto", []))
+    vetoes = (Vote['id', f"{p.id}:{v}"] for v in (p.tally or {}).get("veto", []))
     return tally, size, any(v is not None and v.choice == "no" for v in vetoes)
 
 
@@ -567,7 +567,7 @@ def quorum_met(p, tally, size):
 def veto_pending(p):
     """Whether a veto holder of the department proposal ``p`` who can still vote has yet to vote. One who has left the
     department cannot, and does not hold the vote open."""
-    return any(Vote[f"{p.id}:{v}"] is None and eligible(p, v) for v in (p.tally or {}).get("veto", []))
+    return any(Vote['id', f"{p.id}:{v}"] is None and eligible(p, v) for v in (p.tally or {}).get("veto", []))
 
 
 def department_outcome(p, tally, size, vetoed, final):
@@ -636,7 +636,7 @@ def exceeds(p, tally, size):
 
 def casting_yes(p):
     """Whether the casting member of ``p``, who is still one of the voters, voted yes."""
-    caster = Vote[f"{p.id}:{p.casting_vote}"] if p.casting_vote and eligible(p, p.casting_vote) else None
+    caster = Vote['id', f"{p.id}:{p.casting_vote}"] if p.casting_vote and eligible(p, p.casting_vote) else None
     return caster is not None and caster.choice == "yes"
 
 
@@ -837,7 +837,7 @@ def proposal_vote(c, args):
     if not eligible(p, c.user):
         raise Forbidden(f"you are not eligible to vote on {p.id}")
     key = f"{p.id}:{c.user}"
-    v = Vote[key] or Vote(id=key, proposal=p, proposal_id=p.id, voter=c.user)
+    v = Vote["id", key] or Vote(id=key, proposal=p, proposal_id=p.id, voter=c.user)
     tally = p.tally or {}
     if v.choice:
         tally[v.choice] -= 1
@@ -899,7 +899,7 @@ def proposal_stop(c, args):
     p = find(Proposal, args["proposal"])
     if p.status != "execution_scheduled":
         raise Conflict(f"{p.id} is {p.status}; only a proposal waiting for its effective time can be stopped")
-    task = Task[scheduled_task_name(p)]
+    task = Task["name", scheduled_task_name(p)]
     if task:
         tasks.stop(task)
     end(p, "withdrawn")
@@ -1213,7 +1213,7 @@ def contract_owner(args):
     k = find(Contract, args["contract"])
     if k.mandate is not None and k.mandate.executor is not None:
         return k.mandate.executor
-    tender = Tender[k.tender] if k.tender else None
+    tender = Tender["id", k.tender] if k.tender else None
     return tender.requester if tender is not None and tender.requester is not None else root()
 
 
@@ -1244,7 +1244,7 @@ def contract_amend(c, args):
 def charged_lines(k):
     """The budget lines the payments counted on contract ``k`` are charged to, each once: ``id``, ``fund``, ``period``
     and ``category``."""
-    lines = [Budget[line] for line in dict.fromkeys(t.budget for t in Transfer.counted_on(k.id) if t.budget)]
+    lines = [Budget["id", line] for line in dict.fromkeys(t.budget for t in Transfer.counted_on(k.id) if t.budget)]
     return [{"id": b.id, "fund": b.fund.id, "period": b.period.id, "category": b.category} for b in lines]
 
 
@@ -1290,7 +1290,7 @@ def contract_terminate(c, args):
 def casting_member(principal):
     """The casting member a ``governance_update`` names, as ``department_edit`` names a head: the principal of an active
     member, or "" for nobody."""
-    member = Member[principal] if isinstance(principal, str) and principal else None
+    member = Member["id", principal] if isinstance(principal, str) and principal else None
     if principal != "" and (member is None or member.status != "active"):
         raise Fail('casting_vote is the principal of an active member, or "" for nobody')
     return principal

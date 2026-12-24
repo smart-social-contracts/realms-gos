@@ -99,7 +99,7 @@ def profile_of(c, args):
 def department_create(c, args):
     """Create ``department`` (a new name) under ``parent`` (default the root), with an optional ``description`` and
     ``kind`` (what the body is, such as plenary). Returns ``department``."""
-    if Department[args["department"]]:
+    if Department["id", args["department"]]:
         raise Conflict(f"department {args['department']} exists")
     d = Department(id=args["department"], description=args.get("description", ""), kind=args.get("kind", ""),
                    parent=parent_of(args))
@@ -228,7 +228,7 @@ def declared_policies(manifest):
     entries = (manifest.get("seed") or {}).get("departments") if isinstance(manifest.get("seed"), dict) else None
     found = {}
     for entry in entries if isinstance(entries, list) else ():
-        d = Department[entry.get("name")] if isinstance(entry, dict) and isinstance(entry.get("name"), str) else None
+        d = Department["id", entry.get("name")] if isinstance(entry, dict) and isinstance(entry.get("name"), str) else None
         if d is not None and isinstance(entry.get("policy"), dict):
             try:
                 found[d.id] = checked_policy(d, entry["policy"])
@@ -251,7 +251,7 @@ def bring_policies(declared):
         choose(top, "")
     notes = []
     for name, policy in declared.items():
-        d, by = Department[name], policy_chosen_by(Department[name])
+        d, by = Department["id", name], policy_chosen_by(Department["id", name])
         if not by or (in_setup and by == "codex"):
             d.policy = policy
             choose(d, "codex")
@@ -315,7 +315,7 @@ def position_create(c, args):
     """Open seat ``position`` (a new key) in ``department``: ``headcount`` (default 1), optional ``title``, ``salary``,
     ``salary_period`` and ``profile`` its holders get (one whose permissions you hold). Returns ``position``."""
     d = dept(args)
-    if Position[args["position"]]:
+    if Position["id", args["position"]]:
         raise Conflict(f"position {args['position']} exists")
     if int(args.get("headcount", 1)) < 1:
         raise Fail("headcount must be at least 1")
@@ -373,7 +373,7 @@ def appointing(args):
 
 
 def appoint_as(args, kind):
-    if not args.get("agent") and not User[args["user"]]:
+    if not args.get("agent") and not User["id", args["user"]]:
         raise NotFound(f"{args['user']} is not a user of this realm")
     return fill(dept_seat(args), args["user"], kind, args.get("agent", False), args.get("supervisor", ""))
 
@@ -458,7 +458,7 @@ def kind_of(args, default):
 def organization_register(c, args):
     """Register ``organization`` (a new name) with an optional ``description`` and ``kind`` (company, party, union,
     association, or other, the default); you become its only admin. Returns ``organization``."""
-    if Organization[args["organization"]]:
+    if Organization["id", args["organization"]]:
         raise Conflict(f"organization {args['organization']} exists")
     Organization(id=args["organization"], description=args.get("description", ""), admins=[c.user],
                  kind=kind_of(args, "other"))
@@ -489,7 +489,7 @@ def organization_edit(c, args):
 
 def seating(user, args, grant):
     """Who will act for the organisation, and in which seat."""
-    org, pos = administered(user, args), Position[args["position"]]
+    org, pos = administered(user, args), Position["id", args["position"]]
     seat = quoted(pos.title or pos.id) if pos else f"a new seat {quoted(args.get('title') or args['position'])}"
     person = principal(args["user"])
     agent = f", as an agent supervised by {principal(args.get('supervisor'))}" if args.get("agent") else ""
@@ -502,7 +502,7 @@ def representative_add(c, args):
     """As an admin of ``organization``, seat ``user`` in its seat ``position``, created if new with ``title``,
     ``profile`` and ``headcount`` (default 1); ``agent`` true needs a ``supervisor`` holding a non-agent seat there.
     Returns ``appointment``."""
-    org, pos = admin_of(c, args), Position[args["position"]]
+    org, pos = admin_of(c, args), Position["id", args["position"]]
     if pos is not None and ref(pos.organization) != ref(org):
         raise Fail(f"{pos.id} is not a seat of {org.id}")
     if pos is None:

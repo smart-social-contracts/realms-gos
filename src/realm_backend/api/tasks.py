@@ -150,9 +150,9 @@ def finish(task, ex, status, out, name):
 
 
 def resume(name, start, execution):
-    task = Task[name]
+    task = Task["name", name]
     if task and task.status == "waiting":
-        yield from execute(task, start, TaskExecution[execution])
+        yield from execute(task, start, TaskExecution["name", execution])
 
 
 def arm(schedule):
@@ -160,7 +160,7 @@ def arm(schedule):
 
 
 def fire(name):
-    s = TaskSchedule[name]
+    s = TaskSchedule["name", name]
     # A schedule moved to a later time (task_reschedule) leaves its first timer behind: that one is too early.
     if s is None or s.disabled or chain.now() < s.run_at:
         return
@@ -205,7 +205,7 @@ def task_create(c, args):
         raise Forbidden(f"task names starting with '{OWN}' are the realm's own")
     if args["name"].startswith(f"{SCHEDULED}-"):
         raise Forbidden(f"task names starting with '{SCHEDULED}-' are named by task_schedule")
-    if Task[args["name"]]:
+    if Task["name", args["name"]]:
         raise Conflict(f"task '{args['name']}' exists")
     task = Task(name=args["name"], metadata=json.dumps({"creator": c.user, "grant": c.grant}), status="pending")
     define(task, steps)
