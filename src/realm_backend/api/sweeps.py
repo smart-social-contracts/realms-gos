@@ -204,6 +204,8 @@ def attempt(s):
         if found is None:
             if s.log_from < 0:  # a ledger without ICRC-3, or one that did not say where its log stood
                 s.status, s.reason = "needs_check", "no answer, and the ledger keeps no log to look in"
+            elif chain.now() >= s.created_at + RESEND_LIMIT:
+                s.status, s.reason = "needs_check", "no answer, and the ledger's log could not show where it went"
             return s
     if chain.now() >= s.created_at + RESEND_LIMIT:
         s.status = "needs_check"
@@ -220,7 +222,9 @@ def attempt(s):
     s.sent_at = chain.now()  # before any call: another attempt meanwhile sends nothing
     if first:  # where the log stands now: the transfer's block comes after it
         log_from = yield from log_length(token.ledger)
-        s = Sweep[s.id]
+        s = Sweep[s.id]  # read again after the call, as below
+        if s.status != "sending":
+            return s
         s.log_from = log_from
     try:
         reply = yield from chain.call(token.ledger, "icrc1_transfer", arg)
@@ -464,7 +468,9 @@ def log_length(ledger):
 def sent_before(s, token):
     """Look in the ledger's log for the transfer of ``s``, a sweep of this quarter whose answer was lost: from where the
     log stood before it was first sent, SEARCHED_AT_ONCE blocks at most each attempt. Returns its block when it is
-    there, False once the whole log since is read and it is not, None while that cannot be told yet. A generator."""
+    there, False once the whole log since is read and it is not, None while that cannot be told yet: a reply whose
+    blocks do not run on from where it asked without a gap (the ledger archived some), or with a block it cannot read,
+    may hide it. A generator."""
     if s.log_from < 0:
         return None
     start = max(s.log_from, s.searched_to)
@@ -478,24 +484,24 @@ def sent_before(s, token):
             entries = [named(e) for e in fields.get(candid.idl_hash("blocks")) or []]
         except Exception:  # noqa: BLE001  no answer, or one that says nothing: look again at the next attempt
             return None
-        for e in entries:
-            index = e.get(candid.idl_hash("id"))
+        if type(length) is not int:
+            return None
+        ids = [e.get(candid.idl_hash("id")) for e in entries]
+        if ids != list(range(start, start + len(ids))) or (not ids and start < length):
+            return None  # blocks it did not give from ``start`` on, archived or left out, may hold the transfer
+        for index, e in zip(ids, entries):
             try:
                 block = plain(e.get(candid.idl_hash("block")))
-            except ValueError:
-                continue
-            if type(index) is int and index >= s.log_from and is_transfer(block, chain.self_id(), s.to, s.amount,
-                                                                          s.id.encode()):
+            except Exception:  # noqa: BLE001  a block it cannot read may be the transfer
+                return None
+            if is_transfer(block, chain.self_id(), s.to, s.amount, s.id.encode()):
                 return index
-        read = [e.get(candid.idl_hash("id")) for e in entries if type(e.get(candid.idl_hash("id"))) is int]
-        start = max(read) + 1 if read else start
+        start += len(ids)
         current = Sweep[s.id]
         if current is not None:
             current.searched_to = start
-        if type(length) is not int or start >= length:
-            return False if type(length) is int else None
-        if not read:  # the blocks asked for are archived: they cannot be read here
-            return None
+        if start >= length:
+            return False
     return None
 
 

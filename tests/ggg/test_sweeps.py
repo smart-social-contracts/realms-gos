@@ -422,6 +422,24 @@ def test_a_sweep_the_ledgers_log_shows_did_not_arrive_is_sent_again(monkeypatch)
     assert first == second  # the same transfer, which a ledger that knows it answers with Duplicate
 
 
+UNREADABLE_77 = ("(record { log_length = 78 : nat; blocks = vec { record { id = 77 : nat; block = variant { Weird = 1 : nat } "
+                 "} }; archived_blocks = vec {} })")
+
+
+@pytest.mark.parametrize("log", [blocks_reply(80, memo="SW-0", sender=REAL_NORTH, to=REAL_CAPITAL), UNREADABLE_77],
+                         ids=["archived from where it looks", "a block it cannot read"])
+def test_a_sweep_is_not_sent_again_while_part_of_the_log_it_looks_in_cannot_be_read(monkeypatch, log):
+    _, s = lost_answer(monkeypatch)
+    fake_chain.state["replies"][BLOCKS] = log
+    ledger_ok(81)
+    for _ in range(3):
+        later(sweeps.IN_FLIGHT)
+        assert [x.status for x in sweep_now()] == ["sending"]
+    assert len(transfers()) == 1 and Sweep[s.id].searched_to in (-1, 77)
+    later(sweeps.RESEND_LIMIT)
+    assert [x.status for x in sweep_now()] == ["needs_check"] and len(transfers()) == 1  # a person settles it
+
+
 def test_a_sweep_is_neither_sent_again_nor_looked_for_while_its_answer_may_still_come(monkeypatch):
     _, s = lost_answer(monkeypatch)
     asked = len(fake_chain.state["calls"])

@@ -139,8 +139,10 @@ def rule_of(v):
 
 
 def count(v):
-    """Apply the vote's frozen rule to the legs (I-FED-2). A vote that waited for absent quarters until its wait ended
-    counts them as no: they cannot pass it by keeping silent, nor hold it open for ever."""
+    """Apply the vote's frozen rule to the legs (I-FED-2). Under majority_of_quarters, a vote that waited for absent
+    quarters until its wait ended counts each of them as a quarter against: they cannot pass it by keeping silent,
+    nor hold it open for ever. Under majority_of_members their members' votes are not in the pool, as under any
+    ``absent``."""
     rule, legs = rule_of(v), list(v.legs)
     reported = [leg for leg in legs if leg.status == "reported"]
     absent = len(legs) - len(reported)
@@ -228,8 +230,8 @@ def federal_vote_finalize(c, args):
     """On a quarter: settle and report the local leg of ``vote``. On the capital: decide the vote and announce it; a
     passed vote runs its action. The capital decides once every quarter has reported, or once the deadline and the
     grace for the quarters to report have passed (reporting_ends): absent quarters then count as the rule says, and
-    under ``wait`` the vote waits for them until its wait ends (waiting_ends), then counts them as no. Whoever calls,
-    and when, the outcome is the same."""
+    under ``wait`` the vote waits for them until its wait ends (waiting_ends), then counts them as ``count`` says.
+    Whoever calls, and when, the outcome is the same."""
     v = find(FederalVote, args["vote"])
     if v.status != "open":
         raise Conflict(f"{v.id} is already {v.status}")
