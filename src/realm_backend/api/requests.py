@@ -4,7 +4,7 @@ The kinds are the realm's. Legislation sets a request's due date and says what s
 ``request_decide``. A ``body`` or ``reply`` that holds personal data is the id of an encrypted Document. A request is a
 filing: it goes to the department the filer chose or its kind's Procedure names, or waits for whoever routes filings
 (api.filings)."""
-from core import chain
+from core import auth, chain
 from core.db import Conflict, Fail, Forbidden, NotFound, find, next_id, page, view
 from ggg import Department, Organization, Request
 from api.entitlements import administers, on_its_department, principals, routed_to
@@ -55,8 +55,8 @@ def request_get(c, args):
     """``request`` (an id), if it is yours or your organization's; any other is not found. Anyone who decides
     requests lists them with request_list. Returns the ``request``."""
     r = find(Request, args["request"])
-    if c.user not in principals(r.by):
-        raise NotFound(f"unknown Request '{r.id}'")
+    if c.user not in principals(r.by) or (auth.is_banned(c.user) and r.by != f"User:{c.user}"):
+        raise NotFound(f"unknown Request '{r.id}'")  # a banned member reads only their own, not an organization's
     return {"request": view(r)}
 
 

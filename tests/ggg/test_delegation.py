@@ -150,6 +150,27 @@ def test_expired_requests_are_cleared_and_open_ones_capped_each_way():
     assert len(ok("delegation_list", "alice")["requests"]) == 1
 
 
+
+def test_strangers_filling_a_members_requests_leave_room_for_those_she_knows():
+    world.build()
+    ask = dict(operations=["proposal.vote"], expires_in=DAY)
+    for i in range(10):
+        ok("delegation_request", f"agent-{i}", grantor="alice", **ask)
+    assert "too many open requests" in denied("delegation_request", "agent-10", grantor="alice", **ask)
+    ok("delegation_request", "bob", grantor="alice", **ask)  # a member of the realm
+    Delegation(id="D-9", grantor="alice", delegate="her-assistant", status="revoked", scope={"operations": []},
+               expires_at=fake_chain.now())
+    ok("delegation_request", "her-assistant", grantor="alice", **ask)  # one she granted before
+    assert len(ok("delegation_list", "alice")["requests"]) == 12
+
+
+def test_a_requests_texts_are_short():
+    world.build()
+    ask = dict(grantor="alice", operations=["proposal.vote"], expires_in=DAY)
+    assert "at most 256" in denied("delegation_request", "agent-1", label="x" * 257, **ask)
+    assert "at most 2048" in denied("delegation_request", "agent-1", description="x" * 2049, **ask)
+    ok("delegation_request", "agent-1", label="x" * 256, description="y" * 2048, **ask)
+
 def test_auth():
     world.build()
     for name in ("delegation_grant", "delegation_accept", "delegation_revoke", "delegation_request_decide",

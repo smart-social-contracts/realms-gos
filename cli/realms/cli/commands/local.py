@@ -36,7 +36,6 @@ ICP_CLI_NPM = "@icp-sdk/icp-cli@1.3.0"
 IC_WASM_NPM = "@icp-sdk/ic-wasm"
 LOCAL_IDENTITY = "realms-local"
 DEFAULT_PORT = 8000
-LOCAL_ICP_LEDGER = "ryjl3-tyaaa-aaaaa-aaaba-cai"
 CANISTERS = ("realm_backend", "realm_frontend", "file_registry")
 # The ICP ledger and its index, which the local network runs at their mainnet ids: the token a local realm can launch
 # with (a launch needs a treasury token), and the default of `realms local setup --token-canister`.

@@ -61,6 +61,20 @@ def register(owner="alice", x=12, y=40, w=3, h=2):
     return ok("land_register", "ctl", owner=owner, x=x, y=y, width=w, height=h, kind="residential")["land"]
 
 
+def test_a_mint_the_ledger_cannot_take_changes_nothing_and_can_be_made_again():
+    """A ledger that traps on the mint (one that cannot decode its argument, say) fails the call: the land keeps no token
+    and the collection counts none, so the same land is minted once the ledger takes it."""
+    agora()
+    land = register("mallory")
+    before = (Land[land].status, Land[land].owner, Land[land].token_id, NFTToken["LAND"].total_supply)
+    fake_chain.state["replies"][("land-ledger", "mint")] = fake_chain.traps("Deserialize error: trailing value")
+    assert not call("land_mint_nft", "ctl", land=land)["ok"]
+    assert (Land[land].status, Land[land].owner, Land[land].token_id, NFTToken["LAND"].total_supply) == before
+    fake_chain.state["replies"][("land-ledger", "mint")] = OK
+    assert ok("land_mint_nft", "ctl", land=land)["token_id"] == 4412
+    assert Land[land].token_id == "4412" and NFTToken["LAND"].total_supply == before[3] + 1
+
+
 def test_story_land_registered_minted_disputed_and_moved_by_court_order():
     agora()
     land = register("mallory")

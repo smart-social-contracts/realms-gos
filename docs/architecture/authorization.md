@@ -70,10 +70,12 @@ forbid (principal, action, resource) when { context.delegated && !context.covere
 // Nobody decides a matter they are a party to.
 forbid (principal, action, resource)
   when { context.parties.contains(context.user) || context.parties.contains(context.signer) };
-// A banned member can still read, but changes nothing: neither for themselves nor as anyone's delegate.
+// A banned member changes nothing: neither for themselves nor as anyone's delegate.
 forbid (principal, action, resource) when { (principal.banned || context.signer_banned) && !context.read };
 // A suspended member acts for nobody: their delegates' grants from others rest, reads aside.
 forbid (principal, action, resource) when { context.delegated && context.signer_suspended && !context.read };
+// A banned member reads for nobody either: only what is public and their own records.
+forbid (principal, action, resource) when { context.delegated && context.signer_banned };
 // Extensions and codices reach only the operations their manifest declares.
 forbid (principal, action, resource)
   when { (context.origin == "extension" || context.origin == "codex") && !context.declared.contains(context.op) };

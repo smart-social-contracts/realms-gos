@@ -680,5 +680,8 @@
   "extension_runtime": {
     "not_in_release": "This extension is not part of this realm's release, so it can run only sandboxed (\"runtime\": \"sandboxed\" in its manifest).",
     "no_checksum": "This extension was installed before the realm kept checksums. Reinstall it to open it here."
+  },
+  "extension_dialog": {
+    "from": "From the extension {extension}"
   }
 }

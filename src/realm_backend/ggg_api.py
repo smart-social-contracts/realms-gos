@@ -858,7 +858,7 @@ def load(t, key):
         return None
     if isinstance(key, dict):
         key = key.get("id")
-    return (db.LISTING or {}).get((cls, str(key))) or cls[str(key)]  # a row the operation just listed is not read again
+    return (db.LISTING or {}).get((cls, str(key))) or db.named(cls, key)  # a row the operation just listed is not read again
 
 
 def result(op, out, t):

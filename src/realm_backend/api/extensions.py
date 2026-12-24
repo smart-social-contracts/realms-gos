@@ -377,7 +377,7 @@ def installing_extension(user, args, grant):
 
 def holds(principal):
     """The profiles and departments through which ``principal`` gets extensions."""
-    user = User[principal]
+    user = User["id", principal]
     return ({p.id for p in user.profiles} if user else set(),
             {a.position.department.id for a in acting_seats(principal) if a.position.department})
 
@@ -450,7 +450,7 @@ def extension_install(c, args):
     manifest = yield from extension_manifest(namespace, package)
     if named:
         the_package_asked_for(namespace, manifest, ("name", "id"), args["extension"], args["version"])
-    if Extension[args["extension"]] is None:  # an upgrade keeps the access its row has
+    if Extension["id", args["extension"]] is None:  # an upgrade keeps the access its row has
         fits_a_row(namespace, "access", new_access(manifest))
     source = (yield from fetch(namespace, "backend/entry.py", package)) if manifest.get("backend") else ""
     yield from fetch_frontend(package)
@@ -460,7 +460,7 @@ def extension_install(c, args):
         approver = yield from trusted_or_founder(c, named, digest, namespace, checksum(manifest, source),
                                                  website=bool(package.frontend))
     yield from store_frontend(package, f"/{namespace}/")
-    ext = Extension[args["extension"]] or Extension(
+    ext = Extension["id", args["extension"]] or Extension(
         id=args["extension"], access=new_access(manifest), sidebar={k: manifest[k] for k in SIDEBAR if k in manifest})
     ext.version, ext.status, ext.manifest, ext.source = args["version"], "installed", manifest, source
     ext.operations, ext.digest = list(manifest.get("operations", [])), digest
@@ -478,7 +478,9 @@ def extension_call(c, args):
     """Run ``function`` of ``extension``'s backend with ``args`` (its keyword arguments); it can call only its declared
     operations, as you (I-EXT-1), in this one message: an operation that has to wait for another canister (a payment
     to a ledger, a vote whose action calls one) traps the message, so that nothing it or the backend did stands and the
-    backend cannot catch it. Called by your delegate, it calls them as the delegate for you, so under the grant.
+    backend cannot catch it. Such a function cannot be a task's step or a proposal's action either: the schedule stops,
+    the proposal stays open; cancel the task (``task_cancel``), withdraw the proposal (``proposal_withdraw``, its
+    proposer) or vote it down, which run no action. Called by your delegate, it calls them as the delegate for you, so under the grant.
     The extension must be available to you, or you a controller, who holds every permission: a quarter's capital,
     the only principal a quarter it grew answers to, is no member there and has no profile. Returns ``result``."""
     ext = find(Extension, args["extension"])

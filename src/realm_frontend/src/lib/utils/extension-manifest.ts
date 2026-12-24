@@ -1,4 +1,5 @@
 import { read, must } from '$lib/realm';
+import { httpsOnly } from '$lib/outside-links';
 import {
 	getExtensionManifest as getPublishedManifest,
 	getFileRegistryCanisterIds
@@ -46,7 +47,15 @@ export function extensionRepoUrl(extensionId: string): string {
 	return `${EXTENSIONS_REPO_PREFIX}${extensionId}`;
 }
 
+/** Where the extension's code and documentation are: an https address only, whatever the manifest names. */
 export function resolveExtensionRepoUrl(
+	manifest: ExtensionManifestInfo | null,
+	extensionId?: string,
+): string | null {
+	return httpsOnly(namedRepoUrl(manifest, extensionId));
+}
+
+function namedRepoUrl(
 	manifest: ExtensionManifestInfo | null,
 	extensionId?: string,
 ): string | null {

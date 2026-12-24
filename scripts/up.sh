@@ -409,9 +409,7 @@ else
 fi
 # One listing must be verified end to end (the CI assertion). Prefer an id we published.
 probe="${EXTENSIONS%%,*}"; [ -n "$probe" ] || probe=hello_world
-if [ -z "$REVIEWER_IDENTITY" ]; then
-  note "marketplace: listings published, waiting for a review (no --reviewer-identity)"
-elif [[ " ${PUBLISH_FILTER[*]:-} " != *" --codices-only "* ]]; then
+if [[ " ${PUBLISH_FILTER[*]:-} " != *" --codices-only "* ]]; then
   listing="$(icp canister call "$MARKETPLACE" get_extension_details "(\"$probe\")" --query "${icp_net[@]}" --identity anonymous 2>&1 || true)"
   # icp prints the field as its candid hash (1_933_258_390) when it cannot fetch the .did.
   if printf '%s' "$listing" | grep -Eq '(verification_status|1_933_258_390) = "verified"'; then

@@ -160,7 +160,7 @@ def record(to, rule):
     """This epoch's sweep of ``rule``, recorded before any money moves: what the fund holds above what it keeps and the
     ledger's fee, when that is more than nothing. A rule has at most one a treasury epoch (I-FED-5)."""
     epoch = epoch_start(chain.now())
-    fund, token = Fund[rule["fund"]], Token[rule["symbol"]]
+    fund, token = Fund["id", rule["fund"]], Token["id", rule["symbol"]]
     if fund is None or token is None or any(s.epoch == epoch for s in of_rule(rule)):
         return None
     amount = treasury.balance(fund, token.id) - rule["keep"] - token.fee
@@ -178,7 +178,7 @@ def attempt(s):
     if chain.now() >= s.created_at + RESEND_LIMIT:
         s.status = "needs_check"
         return s
-    token = Token[s.symbol]
+    token = Token["id", s.symbol]
     try:
         sub = bytes.fromhex(s.to["subaccount"]) if s.to.get("subaccount") else None
         arg = treasury.icrc1_arg(treasury.account(s.to.get("owner"), sub), s.amount, s.id.encode(), s.fee, s.created_at)
@@ -191,7 +191,7 @@ def attempt(s):
         reply = yield from chain.call(token.ledger, "icrc1_transfer", arg)
     except Exception:  # noqa: BLE001  no answer: the outcome is unknown, and the same transfer is sent again at the next sweep
         return s
-    s = Sweep[s.id]  # read again: the instance read before the call cannot see what another message wrote meanwhile
+    s = Sweep["id", s.id]  # read again: the instance read before the call cannot see what another message wrote meanwhile
     if s.status != "sending":  # another call settled it while the ledger answered
         return s
     status, detail = answer(reply)
@@ -236,7 +236,7 @@ def mark_sent(s, block):
     """The ledger gave a block: the quarter books the sweep, ``amount`` out of its fund in the category ``sweep`` and the
     ledger's ``fee`` in ``ledger_fee`` (ggg I-FED-7). The money has moved, so the entries are booked even where the period
     that covers now has closed."""
-    fund = Fund[s.fund]
+    fund = Fund["id", s.fund]
     lines = [("asset", "cash", 0, s.amount + s.fee, fund), ("equity", CATEGORY, s.amount, 0, fund),
              ("expense", treasury.FEE, s.fee, 0, fund)]
     treasury.post(treasury.booking_period(), lines, s.symbol, f"sweep {s.id} (block {block})", sweep=s)
@@ -252,7 +252,7 @@ def report(s):
                                         {**view(s, *SWEEP), "block": int(s.block)})
     except Exception:  # noqa: BLE001  the capital cannot be reached
         return s
-    s = Sweep[s.id]  # read again after the call, as in attempt
+    s = Sweep["id", s.id]  # read again after the call, as in attempt
     if reply.get("ok") and s.status == "sent":
         s.status, s.reported_at = "booked", chain.now()
     return s
@@ -272,7 +272,7 @@ def quarter_sweep_report(c, args):
     moved = {"fund": args["fund"], "symbol": args["symbol"], "into": args["into"], "to": account_of(args["to"]),
              "epoch": args["epoch"], "amount": args["amount"], "fee": args["fee"], "created_at": args["created_at"],
              "block": str(args["block"])}
-    earlier = Sweep[key]
+    earlier = Sweep["id", key]
     if earlier is not None:
         if {k: getattr(earlier, k) for k in moved} != moved:
             raise Conflict(f"the sweep {key} was booked with other figures")

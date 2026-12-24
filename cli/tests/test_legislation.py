@@ -543,7 +543,7 @@ def test_without_the_operation_list_names_are_not_checked():
 
 
 @pytest.mark.parametrize(
-    "op", ["codex_revert", "codex_revert_fast", "it_team_set", "sync_source_remove"]
+    "op", ["codex_revert", "codex_revert_fast", "codex_uninstall", "it_team_set", "sync_source_remove"]
 )
 @pytest.mark.parametrize(
     "form",

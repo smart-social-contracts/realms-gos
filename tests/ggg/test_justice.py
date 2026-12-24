@@ -117,6 +117,30 @@ def test_penalties_suspend_and_terminate_a_contract():
     assert Member["mallory"].status == "suspended" and Contract["C-9"].status == "terminated"
 
 
+
+def test_a_penalty_never_lowers_a_ban_nor_reopens_what_has_ended():
+    a = agora()
+    Contract(id="C-9", title="Done works", parties=["Organization:buildco"], status="active")
+    case, v = trial(a, "alice", "mallory", "Spam and fraud", [
+        {"target": "mallory", "kind": "suspension"}, {"target": "Organization:buildco", "kind": "suspension"},
+        {"target": "Contract:C-9", "kind": "termination"}, {"target": "dr-ana", "kind": "suspension"}])
+    later(15 * DAY)
+    ok("verdict_finalize", "elena", verdict=v)
+    member, org, contract, inactive = Verdict[v].penalties
+    world.seat("justice.enforcer", "carla", a["depts"]["Justice"], "access.revoke", "contract.terminate")
+    Member["mallory"].status, Organization["buildco"].status, Contract["C-9"].status = "banned", "dissolved", "fulfilled"
+    Member["dr-ana"].status = "inactive"
+    for p, kept in ((member, "banned"), (org, "dissolved"), (contract, "fulfilled")):
+        out = ok("penalty_execute", "carla", penalty=p.id)
+        assert f"is {kept} already" in out["note"] and Penalty[p.id].status == "executed"
+    assert (Member["mallory"].status, Organization["buildco"].status, Contract["C-9"].status) == (
+        "banned", "dissolved", "fulfilled")
+    assert "cannot become suspended" in denied("penalty_execute", "carla", penalty=inactive.id)
+    assert Penalty[inactive.id].status == "pending" and Member["dr-ana"].status == "inactive"
+    Member["dr-ana"].status = "active"  # back: the suspension is carried out now
+    assert "note" not in ok("penalty_execute", "carla", penalty=inactive.id)
+    assert Member["dr-ana"].status == "suspended"
+
 def test_penalty_execute_needs_the_permission_of_its_kind():
     a = agora()
     case, v = trial(a, "alice", "mallory", "Spam", [

@@ -126,10 +126,11 @@ export class SandboxBridgeService {
 				return deps.navigate(target);
 			},
 			onNotify: (level, message) => {
-				void showBridgeNotify(level, message);
+				void showBridgeNotify(level, message, deps.extensionId);
 			},
 			onOpenModal: (payload) =>
 				requestBridgeModal({
+					from: deps.extensionId,
 					title: payload.title,
 					body: payload.body,
 					actions: payload.actions.map(
