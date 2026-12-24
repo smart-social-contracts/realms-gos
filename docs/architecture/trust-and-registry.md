@@ -53,8 +53,12 @@ sha256(json.dumps(manifest, sort_keys=True) + "\n" + source)
 
 and accepts it when either:
 
-1. `sha256:<checksum>`, or the package digest below, is pinned in `trusted_approvers`, or
+1. the package digest below is pinned in `trusted_approvers`, or `sha256:<checksum>` is and the package has no
+   frontend files (the checksum covers the manifest and the backend only, so it never lets the files the realm serves
+   from its own site in), or
 2. the registry says the namespace is approved, and the approver is one the realm trusts.
+
+An install refused because its pin covers no frontend files says which package digest to pin instead.
 
 ### The package digest
 

@@ -147,22 +147,27 @@ def pinned(digest):
     return not realm.require_marketplace_approval or f"sha256:{digest}" in (realm.trusted_approvers or [])
 
 
-def trust(digest, namespace=None, path=None, package=None):
-    """I-EXT-3, I-ADM-3: code is accepted when ``sha256:<digest>`` is pinned in the realm's ``trusted_approvers``, or the
-    ``package`` digest of every file fetched (``package_digest``, ``sha256:<hex>``) is, or when the file registry
-    reports ``namespace`` approved by a trusted approver (the other entries, by default the marketplace). With ``path``,
-    that file of ``namespace`` must hash to ``digest``: the registry's approval holds only while the namespace's files
-    are the ones approved, but it does not say which hash that is.
+def trust(digest, namespace=None, path=None, package=None, website=False):
+    """I-EXT-3, I-ADM-3: code is accepted when the ``package`` digest of every file fetched (``package_digest``,
+    ``sha256:<hex>``) is pinned in the realm's ``trusted_approvers``, or ``sha256:<digest>`` is, or when the file
+    registry reports ``namespace`` approved by a trusted approver (the other entries, by default the marketplace). A pin
+    of ``digest`` alone, the older checksum of a manifest and a backend, covers no other file: it trusts a package with
+    no ``website`` files (frontend files the realm serves from its own site) and no other, and a refusal then names the
+    package digest to pin instead. With ``path``, that file of ``namespace`` must hash to ``digest``: the registry's
+    approval holds only while the namespace's files are the ones approved, but it does not say which hash that is.
     A generator; returns the pin or the approver ("" when the realm requires no approval)."""
     realm = Realm["1"]
     if not realm.require_marketplace_approval:
         return ""
     pins = [a for a in realm.trusted_approvers or [] if a.startswith("sha256:")]
     approvers = [a for a in realm.trusted_approvers or [] if a not in pins] or [realm.marketplace_canister_id]
-    if f"sha256:{digest}" in pins:
-        return f"sha256:{digest}"
     if package is not None and package in pins:
         return package
+    old_pin = f"sha256:{digest}" in pins
+    if old_pin and not website:
+        return f"sha256:{digest}"
+    hint = (f"; its pin sha256:{digest} covers its manifest and backend, not its website files: pin its package "
+            f"digest {package} to trust it" if old_pin else "")
     if namespace is None:
         raise Forbidden(f"code sha256:{digest} is neither allowlisted nor approved by the marketplace")
     if path is not None:
@@ -173,9 +178,9 @@ def trust(digest, namespace=None, path=None, package=None):
                                f"get_namespace_approval_icc {namespace}")
     if not approval.get("approved"):
         raise Forbidden(f"{namespace} is not approved by the marketplace "
-                   f"({approval.get('status') or approval.get('error') or 'unapproved'})")
+                        f"({approval.get('status') or approval.get('error') or 'unapproved'}){hint}")
     if approval.get("approver") not in approvers:
-        raise Forbidden(f"{namespace} is approved by {approval.get('approver')}, whom this realm does not trust")
+        raise Forbidden(f"{namespace} is approved by {approval.get('approver')}, whom this realm does not trust{hint}")
     return approval["approver"]
 
 
@@ -335,11 +340,12 @@ def approve_named(c, named, digest, namespace):
     return None
 
 
-def trusted_or_founder(c, named, digest, namespace, legacy_digest):
+def trusted_or_founder(c, named, digest, namespace, legacy_digest, website=False):
     """``trust`` for an install that no vote and no setup authority approved; a delegate's call in setup that names a
-    checksum it refuses says that the founder can install it. A generator; returns the approval."""
+    checksum it refuses says that the founder can install it. ``website``: the package has frontend files. A
+    generator; returns the approval."""
     try:
-        return (yield from trust(legacy_digest, namespace, package=digest))
+        return (yield from trust(legacy_digest, namespace, package=digest, website=website))
     except Forbidden as e:
         if named and Realm["1"].status == "setup" and (c.grant or c.delegated):
             raise Forbidden(f"{e}; {FOUNDER_APPROVES}")
@@ -443,7 +449,8 @@ def extension_install(c, args):
     digest = package.digest()
     approver = approve_named(c, named, digest, namespace) if named else None
     if approver is None:
-        approver = yield from trusted_or_founder(c, named, digest, namespace, checksum(manifest, source))
+        approver = yield from trusted_or_founder(c, named, digest, namespace, checksum(manifest, source),
+                                                 website=bool(package.frontend))
     yield from store_frontend(package, f"/{namespace}/")
     ext = Extension[args["extension"]] or Extension(
         id=args["extension"], access=new_access(manifest), sidebar={k: manifest[k] for k in SIDEBAR if k in manifest})
