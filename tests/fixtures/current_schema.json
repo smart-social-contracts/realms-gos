@@ -2284,6 +2284,41 @@
   "relationships": {},
   "version": 1
  },
+ "HomeQuarter": {
+  "alias": "id",
+  "fields": {
+   "also": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "moving_to": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "quarter": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "since": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Human": {
   "alias": "id",
   "fields": {
@@ -4151,6 +4186,11 @@
     "default": "\"unknown\"",
     "kind": "property",
     "type": "String"
+   },
+   "homes_listed": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    },
    "id": {
     "has_default": false,

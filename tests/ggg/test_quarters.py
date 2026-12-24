@@ -32,6 +32,7 @@ def quarter(monkeypatch, me, *peers):
     r.status, r.is_quarter, r.is_capital, r.federation_realm_id = "beta", True, False, CAPITAL
     for i, cid in enumerate((CAPITAL,) + peers):
         Quarter(id=cid, name=cid.title(), index=i, status="active")
+    reply(CAPITAL, "quarter_home")  # the capital keeps the directory of homes and takes every step
 
 
 def test_register_south_story():
@@ -255,7 +256,7 @@ def test_a_quarter_applies_its_zone_from_its_capital_only_and_no_member_relays_o
     assert "cannot configure name" in denied("federation_message", CAPITAL, topic=quarters.LOCAL_SETTINGS,
                                              body={"name": "Mine"})
     refused = call("federation_message", "ctl", topic=quarters.LOCAL_SETTINGS, body=body, to="north")
-    assert refused["kind"] == "forbidden" and "never relayed" in refused["error"]
+    assert refused["kind"] == "forbidden" and "nobody sends one by hand" in refused["error"]
     assert Realm["1"].timezone == "Asia/Tokyo"
 
 

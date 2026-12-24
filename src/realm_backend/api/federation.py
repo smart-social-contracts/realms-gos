@@ -260,15 +260,17 @@ def on_cancel(c, body):
     return {"status": "cancelled"}
 
 
-TOPICS = {"user.arrive": quarters.on_arrive, "quarter.secede": quarters.on_secede, "codex": quarters.on_codex,
+# Every message between the canisters of a realm, by its topic, and the operation that sends it: a move
+# (self_change_quarter), a secession (quarter_secede), the settings (quarter_configure, a change of a synced setting),
+# a codex (its install and revert) and a federal vote (its own operations). The realm's own code sends each of them,
+# and nothing else does: no person, an admin or a controller included, and no chapter. The capital's codex reaches a
+# quarter in every quarter_sync answer.
+TOPICS = {"user.arrive": quarters.on_arrive, "quarter.secede": quarters.on_secede,
           quarters.LOCAL_SETTINGS: quarters.on_local_settings, quarters.SETTINGS_TOPIC: quarters.on_settings,
           propagation.STAGE: propagation.on_stage, propagation.UNSTAGE: propagation.on_unstage,
           propagation.REVERT: propagation.on_revert,
           "federal_vote.propose": on_propose, "federal_vote.open": on_open, "federal_vote.result": on_result,
           "federal_vote.cancel": on_cancel}
-# The realm's own messages: only its own operations send them (an install, a revert, a realm-wide vote's
-# quarter_configure, a change of a synced setting), so federation_message never relays one for a member, or a chapter.
-OWN = propagation.OWN + (quarters.LOCAL_SETTINGS, quarters.SETTINGS_TOPIC)
 
 
 def recorded(topic, body):
@@ -278,25 +280,19 @@ def recorded(topic, body):
 
 @op("quarter.sync", secret=("census",))
 def federation_message(c, args):
-    """From a registered quarter: handle ``topic`` with ``body``, and record the checksum of the codex the sender ran,
-    the ``codex`` it carries, and its flag. A ``user.arrive`` also carries the arriving member's ``census`` record
-    (core.letters), which neither the audit log nor the record of the message keeps. From a local holder of quarter.sync: send it out, to quarter ``to`` or by
-    default to every active quarter."""
+    """From a registered canister of this federation: handle ``topic`` (one of ``TOPICS``) with ``body``, and record
+    the checksum of the codex the sender ran, the ``codex`` it carries, and its flag. A ``user.arrive`` also carries
+    the arriving member's ``census`` record (core.letters), which neither the audit log nor the record of the message
+    keeps. The realm's own operations send these messages; anyone else, a holder of quarter.sync here included, is
+    refused, and so is a topic this realm does not handle."""
     topic, body = args["topic"], args.get("body", {})
     if Quarter[c.by] is None:
-        if topic in OWN:
-            raise Forbidden(f"{topic} is the realm's own: only its own operations send it, it is never relayed")
-        targets = [find(Quarter, args["to"]).id] if args.get("to") else [
-            q.id for q in each(Quarter, "status", "active")]
-        replies = {}
-        for cid in targets:
-            replies[cid] = yield from quarters.ask(cid, "federation_message", {"topic": topic, "body": body})
-        m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=chain.self_id(),
-                              body=recorded(topic, body), response=replies, codex=quarters.codex()["id"],
-                              compliance=quarters.own_compliance())
-        return {"message": m.id, "replies": replies}
+        raise Forbidden("federation messages are sent by this realm's own operations, from one of its canisters to "
+                        "another: nobody sends one by hand")
     flag, handler = Quarter[c.by].compliance, TOPICS.get(topic)  # read first: a quarter that secedes is forgotten
-    out = handler(c, {**body, "census": args.get("census")} if topic == "user.arrive" else body) if handler else {}
+    if handler is None:
+        raise Fail(f"{topic!r} is no federation message this realm handles")
+    out = handler(c, {**body, "census": args.get("census")} if topic == "user.arrive" else body)
     if isinstance(out, GENERATOR):
         out = yield from out
     m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=c.by, body=recorded(topic, body),
