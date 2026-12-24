@@ -1,10 +1,11 @@
 import hashlib
 
 from core import chain
-from core.db import Conflict, Fail, Forbidden, find, next_id, page, view
+from core.db import Conflict, Fail, Forbidden, find, next_id, page, sized, view
 from ggg import Bid, BidScore, Contract, Department, External, Organization, Tender
 from api.external import REALM_JOURNAL
 from api.justice import people
+from api.proposals import texts_of
 from api.treasury import currency
 from core.op import op
 from core.pending import quoted, you_sign
@@ -89,6 +90,7 @@ def lots_of(args):
 
 
 def tender_terms(args):
+    texts_of(args)
     rubric_of(args)
     lots_of(args)
 
@@ -170,9 +172,11 @@ def tender_notice(c, args):
 def tender_list(c, args):
     """List tenders, or only those whose ``status`` is draft, open, closed, evaluation, contracted or cancelled, from
     row ``from`` (default 1) over ``count`` rows (default 100, at most 500); a filtered page may hold fewer.
-    Returns ``tenders`` and ``next``, the ``from`` of the next page (null at the end)."""
+    A page also ends before the tender that would take it past about a million characters (core.db.sized): it holds at
+    least one, and ``next`` goes on. Returns ``tenders`` and ``next``, the ``from`` of the next page (null at the end)."""
     rows, nxt = page(Tender, args, keep=lambda t: not args.get("status") or t.status == args["status"])
-    return {"tenders": [{**view(t, *SHOWN), "requester": t.requester.id} for t in rows], "next": nxt}
+    shown, nxt = sized(rows, lambda t: {**view(t, *SHOWN), "requester": t.requester.id}, nxt)
+    return {"tenders": shown, "next": nxt}
 
 
 @op("realm.data_view", read=True)

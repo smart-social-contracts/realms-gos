@@ -5,7 +5,7 @@ from core import candid
 from core import auth, chain
 from core import compliance, ranges, sync_log
 from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, named, next_id, page,
-                     page_by, view, window)
+                     page_by, sized, view, window)
 from ggg import (AllocationRule, Budget, Contract, Department, External, FinancialReport, FiscalPeriod, Fund, Invoice,
                  LedgerEntry, Loan, NFTToken, Organization, PaymentAccount, Realm, TaxDeclaration, Token,
                  Transfer, Treasury)
@@ -989,9 +989,11 @@ def invoice_fee_rebook(c, args):
 @op("self.data_view", read=True)
 def my_invoices(c, args):
     """One page of your ``invoices`` (``from``, ``count``), each with its status and ``pay_to``, the ledger account to
-    pay it into; ``next`` continues it."""
+    pay it into; ``next`` continues it. A page ends before the invoice that would take it past about a million
+    characters (core.db.sized), and then holds fewer than ``count``."""
     rows, nxt = page_by(Invoice, "payer", f"User:{c.user}", args)
-    return {"invoices": [show(i) for i in rows], "next": nxt}
+    shown, nxt = sized(rows, show, nxt)
+    return {"invoices": shown, "next": nxt}
 
 
 # --- treasury -------------------------------------------------------------------------------------
@@ -1035,12 +1037,14 @@ def ledger_view(c, args):
 def report_view(c, args):
     """The financial ``report`` in full (also as a page of one) or, when ``report`` is omitted, one page of
     ``reports`` (``from``, ``count``), each in full as well, since whoever reads the page reads each of them; ``next``
-    continues it."""
+    continues it. A page ends before the report that would take it past about a million characters (core.db.sized),
+    and then holds fewer than ``count``."""
     if args.get("report"):
         report = view(find(FinancialReport, args["report"]))
         return {"report": report, "reports": [report], "next": None}
     rows, nxt = page(FinancialReport, args)
-    return {"reports": [view(r) for r in rows], "next": nxt}
+    shown, nxt = sized(rows, view, nxt)
+    return {"reports": shown, "next": nxt}
 
 
 def configuring(args):

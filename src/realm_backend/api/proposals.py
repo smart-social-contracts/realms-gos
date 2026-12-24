@@ -3,7 +3,7 @@ import json
 from core import auth, chain, legislation, ranges
 from core.civil import civil_from_days
 from core.db import (Conflict, Fail, Forbidden, Unavailable, bounded, each, find, first, has_indexed, indexed_ids,
-                     next_id, page, page_by, listed, view, window as page_window)
+                     next_id, page, page_by, listed, sized, view, window as page_window)
 from ggg import (Appointment, Budget, Calendar, Contract, ContractAmendment, Delegation, Department, External, Mandate,
                  Member, Proposal, ProposalEdge, Realm, Task, TaskSchedule, Tender, Transfer, Vote)
 from api import tasks
@@ -738,9 +738,23 @@ def proposing_action(user, args, grant):
     return lines + [{"label": "What changes", "value": effect}]
 
 
-@op("proposal.create", returns="proposal", summary=proposing_action, title="File a proposal that carries an action")
+TITLE_MAX, DESCRIPTION_MAX = 256, 65_536  # code points: what a proposal or a tender is filed with
+
+
+def texts_of(args):
+    """Refuse a ``title`` or ``description`` that is not text or is longer than a filing takes (TITLE_MAX,
+    DESCRIPTION_MAX). Rows stored before stay as they are."""
+    for name, most in (("title", TITLE_MAX), ("description", DESCRIPTION_MAX)):
+        text = args.get(name, "")
+        if not isinstance(text, str) or len(text) > most:
+            raise Fail(f"a {name} is a text of at most {most} characters")
+
+
+@op("proposal.create", returns="proposal", summary=proposing_action, title="File a proposal that carries an action",
+    check=texts_of)
 def proposal_create(c, args):
-    """File a proposal: ``title``, optional ``description``, ``department`` (default the whole realm) and ``action``
+    """File a proposal: ``title`` (at most 256 characters), optional ``description`` (at most 65,536), ``department``
+    (default the whole realm) and ``action``
     (``{op, args}``, run once accepted; a department's proposal may only carry actions that department or one under it
     governs; an extension's function that has to wait for another canister cannot be one: the vote that would accept it
     traps and the proposal stays open, which its proposer's ``proposal_withdraw``, or a vote against it, ends). Voting opens at once. Optional ``kind`` and ``matter``: what it is and what it decides, in the realm's words.
@@ -1043,7 +1057,9 @@ def proposal_list(c, args):
     checked. So is a page with ``tags`` in the minutes after an upgrade, while the realm puts its proposals on the lists
     of their tags again: follow ``next``. With ``newest_first`` true the list goes the other way: from id ``from``
     (default the newest proposal) down, and ``next`` is the id the next page starts at, going down; a page then stops
-    after about 2,000 index reads whatever it filters by, short or even empty, and ``next`` goes on."""
+    after about 2,000 index reads whatever it filters by, short or even empty, and ``next`` goes on. Any page, either
+    way, also ends before the proposal that would take it past about a million characters (core.db.sized): it is then
+    shorter than ``count``, holds at least one proposal, and ``next`` is the first it left out, where the list goes on."""
     tags, status = args.get("tags") or [], args.get("status")
     newest = args.get("newest_first", False)
     if not isinstance(newest, bool):
@@ -1061,7 +1077,8 @@ def proposal_list(c, args):
     else:
         rows, nxt = page_by(Proposal, "status", status, args) if status else page(Proposal, args)
         rows = [p for p in rows if not tags or set(tags) & set(p.tags or [])]
-    return {"proposals": [legislation.proposal_shown(view(listed(p))) for p in rows], "next": nxt}
+    shown, nxt = sized(rows, lambda p: legislation.proposal_shown(view(listed(p))), nxt)
+    return {"proposals": shown, "next": nxt}
 
 
 @op("mandate.create", governed=realm_wide, returns="mandate")
