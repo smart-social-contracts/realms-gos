@@ -226,10 +226,18 @@ def whole(name, value):
     return number
 
 
+# GGG: the yes votes exceed the threshold, so at 100 % none can. A unit less is unanimity: one no fails a vote of fewer
+# than 100 million votes cast.
+NEVER_MET = ("of 100 % can never be met: the yes votes must exceed it, so no proposal would pass, not even one that "
+             f"lowers it. For everyone who votes to agree, set {ONE - 1} (100 % less one unit): a single no fails "
+             "the vote")
+
+
 def stricter_rule(department, stated, recorded=None):
     """The default rule of ``department`` (for a revert, the rule ``recorded`` with the codex it restores), with what
     ``stated`` (a proposer's ``threshold``, ``quorum``, ``threshold_of``) makes stricter. A weaker one is refused:
-    legislation's guards may demand a stricter rule and must not be undone."""
+    legislation's guards may demand a stricter rule and must not be undone. So is a stated threshold of 100 % where the
+    yes votes must exceed it (``NEVER_MET``): a realm-wide proposal's, or a department's that counts the votes cast."""
     rule = default_rule(department, recorded)
     for name in ("threshold", "quorum"):
         if stated.get(name) is not None:
@@ -244,6 +252,10 @@ def stricter_rule(department, stated, recorded=None):
         if BASES.index(basis) < BASES.index(rule["threshold_of"]):
             raise Fail(f"threshold_of {basis} is weaker than {rule['threshold_of']}, which decides {department.id}")
         rule["threshold_of"] = basis
+    # The yes votes exceed a realm-wide threshold, and a department's of the votes cast; they reach one of its n seats.
+    over_cast = department.is_root or (rule.get("majority_of_cast") and rule["threshold_of"] == "cast")
+    if stated.get("threshold") is not None and over_cast and rule["threshold"] >= ONE:
+        raise Fail(f"a threshold {NEVER_MET}")
     return rule
 
 
@@ -1250,7 +1262,8 @@ def casting_member(principal):
 
 def voting_rules(args):
     """The rules of a ``governance_update`` call, as they are stored: the ratios, refused if they are not between 0 and
-    100 %, or the old names, and the casting vote, refused unless it names an active member. The voting window is kept
+    100 % or the threshold is 100 % (``NEVER_MET``), or the old names, and the casting vote, refused unless it names an
+    active member. The voting window is kept
     elsewhere and only checked here, to be a whole number."""
     refuse_renamed(args, {"threshold": "voting_threshold", "quorum_percent": "voting_quorum"})
     if "voting_window" in args:
@@ -1258,6 +1271,8 @@ def voting_rules(args):
     rules = {k: whole(k, args[k]) for k in ("voting_threshold", "voting_quorum") if k in args}
     if any(not 0 <= v <= ONE for v in rules.values()):
         raise Fail(f"a threshold and a quorum are between 0 and {ONE} (100 %)")
+    if rules.get("voting_threshold") == ONE:
+        raise Fail(f"a voting_threshold {NEVER_MET}; a quorum of 100 % can be met")
     if args.get("casting_vote") is not None:
         rules["casting_vote"] = casting_member(args["casting_vote"])
     return rules

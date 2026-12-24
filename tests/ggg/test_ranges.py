@@ -109,8 +109,11 @@ def test_a_proposal_cannot_carry_an_action_out_of_range():
 
 def test_the_bounds_themselves_are_in_range():
     world.build()
-    ok("governance_update", "ctl", voting_threshold=ONE, voting_quorum=0)
-    assert Realm["1"].manifest_data["governance"]["voting_threshold"] == ONE
+    ok("governance_update", "ctl", voting_threshold=0, voting_quorum=ONE)
+    assert Realm["1"].manifest_data["governance"]["voting_quorum"] == ONE
+    # A threshold of 100 % is in range too, and refused for what it means: no proposal's yes votes can exceed it.
+    out = call("governance_update", "ctl", voting_threshold=ONE)
+    assert "can never be met" in out["error"] and "must be between" not in out["error"]
 
 
 @pytest.mark.parametrize("value", [1_000_001, -1, 10**30, "1000001", 1e9, float("nan")])

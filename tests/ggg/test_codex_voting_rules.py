@@ -88,6 +88,7 @@ def test_a_codex_that_declares_a_quorum_of_0_launches_with_it():
     ({"quorum_percent": "twenty"}, "governance.quorum_percent is a number"),
     ({"approval_threshold": True}, "governance.approval_threshold is a number"),
     ({"quorum_percent": 150}, "between 0 and"),
+    ({"approval_threshold": 1}, "a voting_threshold of 100 % can never be met"),
     ({"voting_window_days": -1}, "voting_window"),
 ])
 def test_a_codex_whose_voting_values_cannot_be_rules_is_not_installed(governance, refused):

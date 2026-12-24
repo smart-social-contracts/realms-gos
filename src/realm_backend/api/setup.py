@@ -10,7 +10,8 @@ from api.extensions import trust
 from ggg import Calendar, Department, Event, Fund, Member, Realm, Registry, Treasury, User, UserProfile
 from ic_python_db import Database, Entity
 from api import codex, installs, proposals
-from core.op import call, op, ops
+from core.op import audit, call, op, ops
+from core.ratio import ONE
 from core.pending import quoted, without_secrets
 from api.proposals import root
 
@@ -138,6 +139,7 @@ def start(installer=""):
     if Realm["1"].timezone != "UTC":  # a UTC realm needs no zone file, nor the reader
         localtime.use(Realm["1"].timezone)
     journal.fix_first_day()  # on the realm's clock
+    ease_threshold_never_met()
     if not Realm["1"].manifest_data.get(LEG_INDEX):
         from api import federation
 
@@ -155,6 +157,17 @@ def start(installer=""):
     quarters.resume()
     sync_checks.resume()
     treasury.resume()
+
+
+def ease_threshold_never_met():
+    """A realm-wide threshold of 100 %, which an earlier release accepted, can never be met (proposals.NEVER_MET): it
+    becomes 100 % less one unit, which keeps its meaning, as a single no still fails a vote, and the audit log says so.
+    A proposal already open keeps the rule it opened with."""
+    rules = Realm["1"].manifest_data.get("governance") or {}
+    if rules.get("voting_threshold") == ONE:
+        remember("governance", {**rules, "voting_threshold": ONE - 1})
+        audit("governance_update", "", chain.self_id(), "upgrade", {"voting_threshold": ONE - 1},
+              {"voting_threshold_before": ONE})
 
 
 @op(None, read=True, public=True)

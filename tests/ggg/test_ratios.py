@@ -154,7 +154,7 @@ def test_a_ratio_is_at_most_a_hundred_percent():
     for args in ({"voting_threshold": ONE + 1}, {"voting_quorum": -1}):
         assert not call("governance_update", "ctl", **args)["ok"]
     assert not call("department_set_policy", "ctl", department="Finance", m=1, n=1, quorum=ONE + 1)["ok"]
-    ok("governance_update", "ctl", voting_threshold=ONE, voting_quorum=0)
+    ok("governance_update", "ctl", voting_threshold=ONE - 1, voting_quorum=ONE)  # 100 %: test_voting_rule
     ok("department_set_policy", "ctl", department="Finance", m=1, n=2, quorum=ONE)
 
 

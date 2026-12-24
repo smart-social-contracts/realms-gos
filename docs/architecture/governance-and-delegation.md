@@ -120,6 +120,14 @@ default rule is the scope's own:
   at that moment;
 - a department: m/n of its policy's `n` seats, with the policy's `quorum`, and no casting vote.
 
+Where the yes votes must *exceed* the threshold (realm-wide, and in a department that counts the votes cast), a
+threshold of 100 % can never be met, so no proposal would pass, not even one that lowers it: `governance_update`, a
+codex's `approval_threshold` of 1 and a proposal's stated threshold refuse it, and say that 99 999 999 (100 % less one
+unit) asks everyone who votes to agree, since one no fails the vote. Where they *reach* it (a department's m of n),
+100 % is every one of the n seats, and stands; so does a quorum of 100 %. An upgrade turns a realm-wide threshold of
+100 % stored by an earlier release into 99 999 999 and notes it in the audit log (origin `upgrade`); a proposal already
+open keeps the rule it opened with.
+
 A proposer may state a stricter rule in `proposal_create`, never a weaker one (`InvalidArgument`): a higher
 `threshold` or `quorum`, or `eligible` where the default is `cast`. A proposal a governed call files takes its scope's
 default rule. A stricter department threshold `t` needs ceil(`t` · `n`) yes votes. The electorate is counted when the

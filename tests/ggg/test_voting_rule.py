@@ -339,3 +339,45 @@ def test_a_proposal_of_the_last_release_gets_the_rule_it_was_decided_by(voters):
     assert Proposal[department].status == "voting"
     vote(department, "yes", "dana")
     assert Proposal[department].status == "accepted"
+
+
+# ---- a threshold that can never be met (GGG: the yes votes exceed it)
+
+
+def test_a_realm_wide_threshold_of_100_percent_is_refused_and_one_unit_less_asks_everyone_to_agree():
+    world.build()
+    refused = call("governance_update", "ctl", voting_threshold=ONE)
+    assert not refused["ok"] and "can never be met" in refused["error"] and str(ONE - 1) in refused["error"]
+    assert "voting_threshold" not in (Realm["1"].manifest_data.get("governance") or {})
+    ok("governance_update", "ctl", voting_threshold=ONE - 1, voting_quorum=ONE)  # a quorum of 100 % can be met
+    agreed, one_against = file(), file()
+    vote(agreed, "yes", *world.PEOPLE)
+    vote(one_against, "no", "mallory")
+    vote(one_against, "yes", *world.PEOPLE[:-1])
+    assert (Proposal[agreed].status, Proposal[one_against].status) == ("accepted", "rejected")
+
+
+def test_a_proposal_states_a_threshold_of_100_percent_only_where_the_yes_votes_reach_it():
+    civil_registry(2)
+    assert "can never be met" in file(threshold=ONE)["error"]  # realm-wide, the yes votes exceed it
+    assert Proposal[file("Civil Registry", threshold=ONE)].threshold == ONE  # every one of the n seats
+    Department["Civil Registry"].policy = {**Department["Civil Registry"].policy, "threshold_of": "cast"}
+    assert "can never be met" in file("Civil Registry", threshold=ONE)["error"]  # a majority of the votes cast
+    assert Proposal[file("Civil Registry", threshold=ONE, threshold_of="eligible")].threshold == ONE
+    assert Proposal.count() == 2
+
+
+def test_an_upgrade_turns_a_stored_threshold_of_100_percent_into_one_unit_less_and_the_log_says_so():
+    from api import proposals, setup
+
+    world.build()
+    data = Realm["1"].manifest_data
+    Realm["1"].manifest_data = {**data, "governance": {"voting_threshold": ONE, "voting_quorum": 0}}  # stored before
+    opened = file()
+    setup.start()
+    assert proposals.realm_rule()["threshold"] == ONE - 1 and Proposal[opened].threshold == ONE  # its own rule stays
+    event = ok("events", "ctl")["events"][0]
+    assert (event["op"], event["origin"]) == ("governance_update", "upgrade")
+    assert event["args"] == {"voting_threshold": ONE - 1}
+    setup.start()
+    assert ok("events", "ctl")["events"][0]["id"] == event["id"]  # once

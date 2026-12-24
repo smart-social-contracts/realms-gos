@@ -118,11 +118,11 @@ def test_a_revert_vote_follows_the_rule_recorded_with_the_codex_restored_whateve
     two, = installed("1.1.0")
     assert two.voting_rule == {"threshold": 50 * PERCENT, "quorum": 0, "threshold_of": "cast", "casting_vote": "",
                                "window": 7 * DAY}
-    settings(100 * PERCENT, 100 * PERCENT)  # the rules the codex now running left behind
+    settings(100 * PERCENT - 1, 100 * PERCENT)  # the rules the codex now running left behind
     revert = ok("proposal_create", "alice", title="back", action={"op": "codex_revert", "args": {"codex": "test@1.0.0"}})
     assert rule_of(revert["proposal"]) == (60 * PERCENT, 25 * PERCENT, "dana")
     other = ok("proposal_create", "alice", title="other")
-    assert rule_of(other["proposal"]) == (100 * PERCENT, 100 * PERCENT, "")
+    assert rule_of(other["proposal"]) == (100 * PERCENT - 1, 100 * PERCENT, "")
     stricter = ok("proposal_create", "alice", title="back", threshold=80 * PERCENT,
                   action={"op": "codex_revert", "args": {"codex": "test@1.0.0"}})
     assert rule_of(stricter["proposal"])[0] == 80 * PERCENT
