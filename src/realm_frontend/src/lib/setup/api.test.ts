@@ -167,22 +167,25 @@ describe('listAvailableCodices', () => {
 	});
 });
 
-describe('codexQuorumPercent', () => {
-	it('reads the quorum the chosen version of the codex declares, 0 included', async () => {
-		const { codexQuorumPercent } = await import('./api');
-		registry.getExtensionManifest.mockResolvedValue({ governance: { quorum_percent: 20 } });
-		expect(await codexQuorumPercent({ package: 'agora', version: '1.4.2' })).toBe(20);
+describe('codexVoting', () => {
+	it('reads the voting rules the chosen version of the codex declares, 0 included', async () => {
+		const { codexVoting } = await import('./api');
+		registry.getExtensionManifest.mockResolvedValue({ governance: { quorum_percent: 20, voting_window_days: 14 } });
+		expect(await codexVoting({ package: 'agora', version: '1.4.2' })).toEqual({ quorumPercent: 20, windowDays: 14 });
 		expect(registry.getExtensionManifest).toHaveBeenCalledWith('registry-id', 'agora', '1.4.2');
 		registry.getExtensionManifest.mockResolvedValue({ governance: { quorum_percent: 0 } });
-		expect(await codexQuorumPercent({ package: 'agora', version: '1.4.2' })).toBe(0);
+		expect(await codexVoting({ package: 'agora', version: '1.4.2' })).toEqual({ quorumPercent: 0, windowDays: null });
 	});
 
-	it('is null when the codex declares none, or its manifest cannot be read: the founder chooses', async () => {
-		const { codexQuorumPercent } = await import('./api');
-		registry.getExtensionManifest.mockResolvedValue({ governance: { voting_window_days: 7 } });
-		expect(await codexQuorumPercent({ package: 'layered', version: '1.0.0' })).toBeNull();
+	it('tells a codex that declares none from a manifest that could not be read', async () => {
+		const { codexVoting } = await import('./api');
+		registry.getExtensionManifest.mockResolvedValue({ governance: { approval_threshold: 0.5 } });
+		expect(await codexVoting({ package: 'layered', version: '1.0.0' })).toEqual({
+			quorumPercent: null,
+			windowDays: null
+		});
 		registry.getExtensionManifest.mockResolvedValue(null);
-		expect(await codexQuorumPercent({ package: 'layered', version: '1.0.0' })).toBeNull();
+		expect(await codexVoting({ package: 'layered', version: '1.0.0' })).toBeNull();
 	});
 });
 
@@ -624,6 +627,52 @@ describe('setup draft and launch', () => {
 		expect(run.mock.calls.find(([name]) => name === 'governance_update')?.[1]).toEqual({
 			voting_window: 3 * 86400,
 			voting_quorum: 0
+		});
+	});
+
+	it('sends no voting rule when the founder chose none, as when the codex could not be read', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			governance_update: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'agora', version: '1.4.2' },
+			token: 'AAA',
+			governance: {}
+		});
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		const names = run.mock.calls.map(([name]) => name);
+		expect(names).toContain('setup_launch');
+		expect(names).not.toContain('governance_update');
+	});
+
+	it('keeps whether the founder changed the window in the draft, and never sends it', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			governance_update: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'agora', version: '1.4.2' },
+			token: 'AAA',
+			governance: { voting_window: 3 * 86400, window_chosen: true }
+		});
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(run.mock.calls.find(([name]) => name === 'governance_update')?.[1]).toEqual({
+			voting_window: 3 * 86400
 		});
 	});
 

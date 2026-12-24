@@ -9,7 +9,7 @@ import {
 import coreExtensions from '../../../../../core-extensions.json';
 import { lookupLedgerSymbol } from './ledgerSymbol';
 import { catalogTokenOptions, configureTokenPayload, type SharedTokenOption } from './sharedTokens';
-import { LAUNCH_PHASES, declaredQuorumPercent } from './wizardLogic';
+import { LAUNCH_PHASES, declaredVoting, type DeclaredVoting } from './wizardLogic';
 import type {
 	AvailableCodex,
 	SetupActionResult,
@@ -213,13 +213,13 @@ export async function listAvailableCodices(): Promise<AvailableCodex[]> {
 }
 
 /**
- * The realm-wide quorum ``codex`` declares, a percentage, or null when it declares none or its manifest cannot be read:
- * the wizard then asks the founder for one.
+ * The voting rules ``codex`` declares, read from its manifest in the realm's file registry, or null when the manifest
+ * could not be read: the wizard then asks nothing and sends nothing over what the codex may declare.
  */
-export async function codexQuorumPercent(codex: { package: string; version: string }): Promise<number | null> {
-	const registry = await setupRegistry();
+export async function codexVoting(codex: { package: string; version: string }): Promise<DeclaredVoting | null> {
+	const registry = await setupRegistry().catch(() => '');
 	const manifest = registry ? await getExtensionManifest(registry, codex.package, codex.version) : null;
-	return declaredQuorumPercent(manifest);
+	return manifest ? declaredVoting(manifest) : null;
 }
 
 export function isAmbiguousInstallError(error: unknown): boolean {
@@ -476,8 +476,9 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 				welcome_message: draft.identity?.welcome_message,
 				languages: launchLanguages(draft.languages)
 			}),
-		// The voting window new proposals get (seconds; 0: open until the outcome is certain), and the quorum the founder
-		// chose when the codex declares none. It comes after install_codex: a quorum the codex declares is not overridden.
+		// The voting window new proposals get (seconds; 0: open until the outcome is certain) when the founder changed it or
+		// the codex declares none, and the quorum the founder chose when the codex declares none. It comes after
+		// install_codex, and sends only those: a rule it leaves out stays the one the codex declares.
 		configure_governance: async () => {
 			const { voting_window, voting_quorum } = draft.governance ?? {};
 			const rules = {

@@ -22,6 +22,9 @@ export interface SetupGovernance {
 	voting_window?: number;
 	/** The realm-wide quorum the founder chose, in hundred-millionths, when the codex declares none; 0 is a choice. */
 	voting_quorum?: number;
+	/** Whether the founder changed the window, so that it is theirs and not the one the codex declares; kept in the
+	 * draft only, never sent. A draft saved before this was kept counts a window other than 7 days as theirs. */
+	window_chosen?: boolean;
 }
 
 export interface SetupLanguages {

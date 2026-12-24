@@ -1,4 +1,4 @@
-import type { SetupState } from './types';
+import type { SetupGovernance, SetupState } from './types';
 import { configureTokenPayload, type CatalogTokenDraftInput } from './sharedTokens';
 
 export type WizardStep = 'welcome' | 'codex' | 'token' | 'branding' | 'languages' | 'review';
@@ -43,15 +43,42 @@ export const LAUNCH_PHASES = [
 /** The realm-wide quorum the wizard fills in when the codex declares none: 20 %, what the shipped codices declare. */
 export const DEFAULT_QUORUM_PERCENT = 20;
 
+/** The voting rules a codex declares, as the review shows them; null for each it does not declare. */
+export interface DeclaredVoting {
+	quorumPercent: number | null;
+	windowDays: number | null;
+}
+
 /**
- * The realm-wide quorum a codex manifest declares (``governance.quorum_percent``), a percentage, 0 included: the realm
- * applies it when the codex is installed. Null when the manifest declares none, or a value the realm would refuse.
+ * What a codex manifest declares under ``governance``, which the realm applies when the codex is installed: the
+ * realm-wide quorum (``quorum_percent``, a percentage, 0 included) and the voting window (``voting_window_days``). Null
+ * for one it does not declare, or a value the realm would refuse.
  */
-export function declaredQuorumPercent(manifest: Record<string, unknown> | null | undefined): number | null {
-	const governance = manifest?.governance;
-	if (!governance || typeof governance !== 'object') return null;
-	const value = (governance as Record<string, unknown>).quorum_percent;
-	return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+export function declaredVoting(manifest: Record<string, unknown>): DeclaredVoting {
+	const governance = manifest.governance;
+	const declared = governance && typeof governance === 'object' ? (governance as Record<string, unknown>) : {};
+	const quorum = declared.quorum_percent;
+	const window = declared.voting_window_days;
+	return {
+		quorumPercent: typeof quorum === 'number' && Number.isFinite(quorum) && quorum >= 0 && quorum <= 100 ? quorum : null,
+		windowDays: typeof window === 'number' && Number.isFinite(window) && window >= 0 ? window : null
+	};
+}
+
+/**
+ * The voting window, in seconds, that the launch sends, or undefined to leave the codex's: the founder's ``days``
+ * when they differ from what the codex declares, or when the codex declares none. When the codex could not be read
+ * (``declared`` undefined), only a window the founder ``touched`` is sent.
+ */
+export function votingWindowToSend(
+	days: number,
+	declared: DeclaredVoting | null | undefined,
+	touched: boolean
+): number | undefined {
+	const seconds = Math.round(days * 86400);
+	if (declared === undefined || declared === null) return touched ? seconds : undefined;
+	if (declared.windowDays === null) return seconds;
+	return seconds === Math.round(declared.windowDays * 86400) ? undefined : seconds;
 }
 
 /** The founder's quorum, a percentage from 0 to 100, as governance_update takes it (hundred-millionths), or why not. */
@@ -61,6 +88,34 @@ export function quorumFromPercent(value: unknown): { quorum: number } | { error:
 		return { error: 'The quorum is a share of the members, a percentage from 0 to 100' };
 	}
 	return { quorum: Math.round(percent * 1_000_000) };
+}
+
+/**
+ * The voting rules the launch keeps in the draft and sends with governance_update: the window from
+ * ``votingWindowToSend`` (with whether the founder changed it, kept in the draft only), and the founder's quorum only
+ * when the codex was read and declares none. A codex that could not be read (``declared`` null) gets no quorum: the
+ * realm applies what the codex declares. Or why the founder's values cannot be sent.
+ */
+export function launchGovernance(choice: {
+	days: unknown;
+	quorumPercent: unknown;
+	declared: DeclaredVoting | null;
+	windowTouched: boolean;
+}): { governance: SetupGovernance } | { error: string } {
+	const days = Number(choice.days);
+	if (choice.days === null || choice.days === '' || !Number.isFinite(days) || days < 0) {
+		return { error: 'The voting window is a number of days, 0 or more' };
+	}
+	const asked = choice.declared !== null && choice.declared.quorumPercent === null;
+	const quorum = asked ? quorumFromPercent(choice.quorumPercent) : null;
+	if (quorum && 'error' in quorum) return quorum;
+	const window = votingWindowToSend(days, choice.declared, choice.windowTouched);
+	return {
+		governance: {
+			...(window === undefined ? {} : { voting_window: window, window_chosen: choice.windowTouched }),
+			...(quorum ? { voting_quorum: quorum.quorum } : {})
+		}
+	};
 }
 
 /** What a failed launch step tells the founder: the realm's refusal, in words the founder can act on. */

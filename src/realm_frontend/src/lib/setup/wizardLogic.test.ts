@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
 	DEFAULT_QUORUM_PERCENT,
-	declaredQuorumPercent,
+	declaredVoting,
 	founderLaunchError,
+	launchGovernance,
 	quorumFromPercent,
+	votingWindowToSend,
 	canAdvanceFromCodexStep,
 	canAdvanceFromWelcomeStep,
 	canNavigateToWizardStep,
@@ -457,15 +459,89 @@ describe('codex default branding', () => {
 	});
 });
 
+describe('the voting window of realm-wide votes', () => {
+	it('is the one the codex declares, such as 14 days, and none for a manifest without one', () => {
+		expect(declaredVoting({ governance: { voting_window_days: 14 } }).windowDays).toBe(14);
+		expect(declaredVoting({ governance: { voting_window_days: 0 } }).windowDays).toBe(0);
+		expect(declaredVoting({ governance: { quorum_percent: 20 } }).windowDays).toBeNull();
+		expect(declaredVoting({ governance: { voting_window_days: -1 } }).windowDays).toBeNull();
+	});
+
+	it('is left to the codex while the founder keeps the one it declares', () => {
+		const fortnight = { quorumPercent: 20, windowDays: 14 };
+		expect(votingWindowToSend(14, fortnight, false)).toBeUndefined();
+		expect(votingWindowToSend(14, fortnight, true)).toBeUndefined();
+		expect(votingWindowToSend(3, fortnight, true)).toBe(3 * 86400);
+		expect(votingWindowToSend(0, fortnight, true)).toBe(0);
+	});
+
+	it('is sent when the codex declares none, the 7 days filled in included', () => {
+		const none = { quorumPercent: null, windowDays: null };
+		expect(votingWindowToSend(7, none, false)).toBe(7 * 86400);
+		expect(votingWindowToSend(2.5, none, true)).toBe(2.5 * 86400);
+	});
+
+	it('is sent only when the founder changed it, when the codex could not be read', () => {
+		expect(votingWindowToSend(7, null, false)).toBeUndefined();
+		expect(votingWindowToSend(7, undefined, false)).toBeUndefined();
+		expect(votingWindowToSend(3, null, true)).toBe(3 * 86400);
+	});
+});
+
+describe('the voting rules the launch sends', () => {
+	const declaresBoth = { quorumPercent: 20, windowDays: 14 };
+	const declaresNone = { quorumPercent: null, windowDays: null };
+
+	it('sends no quorum and no window when the codex could not be read and the founder changed nothing', () => {
+		const launch = { days: 7, quorumPercent: 20, declared: null, windowTouched: false };
+		expect(launchGovernance(launch)).toEqual({ governance: {} });
+		expect(launchGovernance({ ...launch, quorumPercent: 'many' })).toEqual({ governance: {} });
+	});
+
+	it('sends the window the founder changed, never a quorum, when the codex could not be read', () => {
+		expect(launchGovernance({ days: 3, quorumPercent: 20, declared: null, windowTouched: true })).toEqual({
+			governance: { voting_window: 3 * 86400, window_chosen: true }
+		});
+	});
+
+	it('leaves both rules to the codex that declares them while the founder keeps its window', () => {
+		expect(launchGovernance({ days: 14, quorumPercent: 20, declared: declaresBoth, windowTouched: false })).toEqual({
+			governance: {}
+		});
+		expect(launchGovernance({ days: 2, quorumPercent: 20, declared: declaresBoth, windowTouched: true })).toEqual({
+			governance: { voting_window: 2 * 86400, window_chosen: true }
+		});
+	});
+
+	it("sends the founder's quorum, 0 included, and the window when the codex declares neither", () => {
+		expect(launchGovernance({ days: 7, quorumPercent: 0, declared: declaresNone, windowTouched: false })).toEqual({
+			governance: { voting_window: 7 * 86400, window_chosen: false, voting_quorum: 0 }
+		});
+		expect(launchGovernance({ days: 7, quorumPercent: 150, declared: declaresNone, windowTouched: false })).toEqual({
+			error: 'The quorum is a share of the members, a percentage from 0 to 100'
+		});
+	});
+
+	it('refuses a window that is no number of days', () => {
+		for (const days of [-1, 'soon', null, '', undefined]) {
+			expect(launchGovernance({ days, quorumPercent: 20, declared: declaresBoth, windowTouched: true })).toEqual({
+				error: 'The voting window is a number of days, 0 or more'
+			});
+		}
+	});
+});
+
 describe('the quorum of realm-wide votes', () => {
 	it('is the one the codex declares, 0 included, and none for a manifest without one', () => {
-		expect(declaredQuorumPercent({ governance: { quorum_percent: 20 } })).toBe(20);
-		expect(declaredQuorumPercent({ governance: { quorum_percent: 0 } })).toBe(0);
-		expect(declaredQuorumPercent({ governance: { voting_window_days: 7 } })).toBeNull();
-		expect(declaredQuorumPercent({})).toBeNull();
-		expect(declaredQuorumPercent(null)).toBeNull();
-		expect(declaredQuorumPercent({ governance: { quorum_percent: 'twenty' } })).toBeNull();
-		expect(declaredQuorumPercent({ governance: { quorum_percent: 150 } })).toBeNull();
+		const quorum = (manifest: Record<string, unknown>) => declaredVoting(manifest).quorumPercent;
+		expect(quorum({ governance: { quorum_percent: 20 } })).toBe(20);
+		expect(quorum({ governance: { quorum_percent: 0 } })).toBe(0);
+		expect(quorum({ governance: { voting_window_days: 7 } })).toBeNull();
+		expect(quorum({})).toBeNull();
+		expect(quorum({ governance: null })).toBeNull();
+		expect(quorum({ governance: { quorum_percent: 'twenty' } })).toBeNull();
+		expect(quorum({ governance: { quorum_percent: 150 } })).toBeNull();
+		expect(quorum({ governance: { quorum_percent: true } })).toBeNull();
 	});
 
 	it('takes the founder\'s percentage from 0 to 100, as hundred-millionths', () => {
