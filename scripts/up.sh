@@ -15,7 +15,7 @@
 #                               `icp identity delegation` (Casals/docs/OPERATIONS.md, "Hardware keys")
 #   --reviewer-identity NAME    the marketplace reviewer: another key than --identity, since nobody
 #                               reviews a listing of their own (or REVIEWER_IDENTITY). Required except on
-#                               local, where without it the listings end published, waiting for a review
+#                               local, where it is local-reviewer, from a public seed (local replica only)
 #   --packages-lock FILE        a release's packages.lock.json: the reviews name the digests it lists
 #                               (or PACKAGES_LOCK; the form for staging and production)
 #   --skip-build                reuse the artifacts already on disk
@@ -152,12 +152,21 @@ BINDINGS_FILE="$ORCH_HOME/$ORCHESTRA.$ENV.json"
 # Another key reviews what --identity publishes: nobody reviews a listing of their own. Checked before anything is
 # built or published. These checks compare names and the sheet's text; the marketplace compares principals, and
 # refuses a review by a listing's own developer.
-if [ "$ENV" != local ]; then
+# The local replica's reviewer, local-reviewer, comes from a public seed (scripts/local_reviewer_key.py): its principal,
+# which casals.local.json names, counts on a local replica only.
+LOCAL_REVIEWER_PRINCIPAL="$(python3 -c 'import json, sys
+print(json.load(open(sys.argv[1]))["environments"]["local"].get("principals", {}).get("reviewer") or "")' \
+  "$REALMS_DIR/casals.local.json")"
+SHEET_REVIEWER="$(sheet_get 'env.get("principals", {}).get("reviewer")')"
+if [ "$ENV" = local ]; then
+  REVIEWER_IDENTITY="${REVIEWER_IDENTITY:-local-reviewer}"
+else
   [ -n "$REVIEWER_IDENTITY" ] || die "--reviewer-identity (or REVIEWER_IDENTITY) is required for -e $ENV: the key that reviews the listings $IDENTITY publishes. Nothing was built or published"
   [ "$REVIEWER_IDENTITY" != local-reviewer ] || die "local-reviewer is the local replica's reviewer: never on -e $ENV"
-  SHEET_REVIEWER="$(sheet_get 'env.get("principals", {}).get("reviewer")')"
   [[ "$SHEET_REVIEWER" =~ ^[a-z0-9]{1,5}(-[a-z0-9]{1,5})+$ ]] \
     || die "principals.reviewer of $ENV in $SHEET is not a principal (${SHEET_REVIEWER:-none}): fill in the reviewer's (docs/deployment/README.md, \"Content\")"
+  [ -z "$LOCAL_REVIEWER_PRINCIPAL" ] || [ "$SHEET_REVIEWER" != "$LOCAL_REVIEWER_PRINCIPAL" ] \
+    || die "$SHEET names the local replica's reviewer ($LOCAL_REVIEWER_PRINCIPAL), from a public seed, as principals.reviewer of $ENV: name the $ENV reviewer"
 fi
 [ -z "$REVIEWER_IDENTITY" ] || [ "$REVIEWER_IDENTITY" != "$IDENTITY" ] \
   || die "--reviewer-identity is --identity ($IDENTITY): nobody reviews a listing of their own, so the reviewer is another key"
@@ -187,6 +196,17 @@ if [ "$ENV" = local ]; then
   if ! icp identity list 2>/dev/null | awk '{print $1=="*"?$2:$1}' | grep -qx "$IDENTITY"; then
     icp identity new "$IDENTITY" --storage plaintext
   fi
+  # The local reviewer, from its public seed, for this local replica only; the default identity stays as it is
+  if [ "$REVIEWER_IDENTITY" = local-reviewer ] \
+     && ! icp identity list 2>/dev/null | awk '{print $1=="*"?$2:$1}' | grep -qx local-reviewer; then
+    reviewer_pem="$(mktemp)"
+    python3 "$REALMS_DIR/scripts/local_reviewer_key.py" --pem > "$reviewer_pem"
+    icp identity import local-reviewer --from-pem "$reviewer_pem" --storage plaintext
+    rm -f "$reviewer_pem"
+  fi
+  reviewer_principal="$(icp identity principal --identity "$REVIEWER_IDENTITY")"
+  [ "$reviewer_principal" = "$SHEET_REVIEWER" ] \
+    || die "--reviewer-identity $REVIEWER_IDENTITY is $reviewer_principal, but $SHEET names $SHEET_REVIEWER as principals.reviewer"
   # A sidecar replica (CASALS_REPLICA_PORT) leaves its coordinates under CASALS_HOME.
   if [ -f "$CASALS_HOME/.replica/env" ] && [ -z "${CASALS_REPLICA_HOME:-}" ]; then
     set -a

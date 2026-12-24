@@ -9,6 +9,7 @@ import json
 import pathlib
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -108,13 +109,67 @@ def test_a_production_run_with_its_reviewer_goes_on_to_the_preflight(tmp_path):
     assert "reviewer" not in proc.stderr
 
 
-def test_a_local_run_needs_no_reviewer(tmp_path):
-    """Without one its listings end published, waiting for a review: the script says so at the end."""
+def test_no_other_sheet_may_name_the_local_replicas_reviewer(tmp_path):
+    local = json.loads((REPO / "casals.local.json").read_text())["environments"]["local"]["principals"]["reviewer"]
+    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "reviewer-key", reviewer=local)
+    assert proc.returncode == 1 and "names the local replica's reviewer" in proc.stderr
+    assert called == []
+
+
+def test_a_local_run_needs_no_reviewer_named(tmp_path):
     proc, called = up(tmp_path, "-e", "local")
     assert proc.returncode == 1 and "missing tool: node" in proc.stderr
     assert "reviewer" not in proc.stderr
-    text = UP.read_text()
-    assert 'note "marketplace: listings published, waiting for a review (no --reviewer-identity)"' in text
+
+
+def local_preflight(tmp_path, held, reviewer_is=None):
+    """The local preflight up to its pip install, which the stub python3 refuses: with an icp that holds the identities
+    ``held`` and says that any reviewer is ``reviewer_is`` (the principal of the key it was given, by default)."""
+    pytest.importorskip("ic")  # local_reviewer_key.py makes the key with it
+    realms, bin_dir, calls = sandbox(tmp_path, node=True)
+    (realms / "scripts").mkdir()
+    shutil.copy(REPO / "scripts" / "local_reviewer_key.py", realms / "scripts" / "local_reviewer_key.py")
+    for tool in ("npm", "curl", "make"):
+        shutil.copy(bin_dir / "node", bin_dir / tool)
+    for tool in ("awk", "grep", "mktemp", "rm"):
+        (bin_dir / tool).symlink_to(shutil.which(tool))
+    (bin_dir / "python3").unlink()
+    (bin_dir / "python3").write_text(f'#!/bin/sh\n[ "$2" = pip ] && exit 9\nexec "{sys.executable}" "$@"\n')
+    (bin_dir / "python3").chmod(0o755)
+    (tmp_path / "stubs").mkdir()
+    (tmp_path / "stubs" / "basilisk.py").write_text("")
+    is_principal = reviewer_is or subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "local_reviewer_key.py"), "--principal"],
+        capture_output=True, text=True, check=True).stdout.strip()
+    (bin_dir / "icp").write_text(
+        f'#!/bin/sh\necho "icp $*" >> "{calls}"\n'
+        f'case "$2" in\n  list) printf "%s\\n" {" ".join(held)} ;;\n  principal) echo {is_principal} ;;\nesac\n')
+    env = {"PATH": str(bin_dir), "HOME": str(tmp_path / "home"), "REALMS_DIR": str(realms),
+           "CASALS_DIR": str(tmp_path / "Casals"), "FILE_REGISTRY_DIR": str(tmp_path / "file-registry"),
+           "CASALS_HOME": str(tmp_path / "casals-home"), "PYTHONPATH": str(tmp_path / "stubs"),
+           "TMPDIR": str(tmp_path)}
+    proc = subprocess.run(["bash", str(UP), "-e", "local"], capture_output=True, text=True, env=env, timeout=60)
+    return proc, [line for line in calls.read_text().splitlines() if line.startswith("icp identity")]
+
+
+def test_a_local_run_takes_the_local_reviewer_from_its_public_seed_once(tmp_path):
+    proc, called = local_preflight(tmp_path, held=["local-dev"])
+    assert proc.returncode == 9, proc.stderr  # it got as far as the pip install
+    imports = [line for line in called if line.startswith("icp identity import")]
+    assert len(imports) == 1 and imports[0].startswith("icp identity import local-reviewer --from-pem ")
+    assert not any("default" in line or line.startswith("icp identity new") for line in called)
+    assert not list(tmp_path.glob("tmp.*"))  # the key file is gone
+
+
+def test_a_local_run_keeps_the_local_reviewer_it_has(tmp_path):
+    proc, called = local_preflight(tmp_path, held=["local-dev", "local-reviewer"])
+    assert proc.returncode == 9, proc.stderr
+    assert not any("import" in line for line in called)
+
+
+def test_a_local_reviewer_the_sheet_does_not_name_is_refused(tmp_path):
+    proc, _ = local_preflight(tmp_path, held=["local-dev", "local-reviewer"], reviewer_is=REVIEWER)
+    assert proc.returncode == 1 and f"local-reviewer is {REVIEWER}, but" in proc.stderr
 
 
 def test_the_reviewer_and_the_list_reach_the_marketplace_publish(tmp_path):
