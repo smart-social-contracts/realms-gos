@@ -28,8 +28,12 @@ from realms.legislation.subset import CLASS_BODY
 RESERVED = ("codex_revert", "codex_revert_fast", "it_team_set", "sync_source_remove", "codex_check_config",
             "codex_check_now")
 # Operations a chapter may hook but never guard or forbid: a realm must always learn that a link ended, so the source
-# of a follower that leaves hooks link_notify (on_link_notify), and nothing can refuse the notice.
-HOOK_ONLY = ("link_notify",)
+# of a follower that leaves hooks link_notify (on_link_notify), and nothing can refuse the notice; and that a mail was
+# sent, so nothing can refuse the report of an Email sender (email_done).
+HOOK_ONLY = ("link_notify", "email_done")
+# Of those, the ones made hook-only once realms could already run codices that guard them: such a codex, installed
+# before (Codex(installed=True)), still loads, and its guard never runs.
+NEWLY_HOOK_ONLY = ("email_done",)
 KINDS = (("on_", "hook"), ("check_", "guard"), ("compute_", "compute"))
 METHODS = ("hook", "guard", "compute", "helper")
 _NOTHING = object()
@@ -422,7 +426,11 @@ def _member(key, value, load, refuse):
         refuse(
             f"{key}: {op} is reserved; no chapter may hook, guard or forbid it", line
         )
-    if op in HOOK_ONLY and kind != "hook":
+    if op in NEWLY_HOOK_ONLY and kind == "guard" and load.codex.installed:
+        load.codex.ignored.append(
+            {"file": load.file, "method": key, "error": f"{op} can be hooked only: this guard does not run"}
+        )
+    elif op in HOOK_ONLY and kind != "hook":
         refuse(
             f"{key}: {op} can be hooked only; no chapter may guard or forbid it", line
         )

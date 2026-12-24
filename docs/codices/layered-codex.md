@@ -1882,6 +1882,9 @@ proposal's `effective_at` (§5.2).
      operation, `link_notify`, runs on the sync source and is not reserved: a chapter may hook it
      (`on_link_notify`, reading the new `status`, such as `Ended`) and may never guard or forbid it, so a
      side always learns that a link ended. The checker refuses a guard or a forbid on it.
+   - The report of an Email sender, `email_done`, is hook-only in the same way: a realm always learns that a mail
+     was sent. A new codex with a guard on it is refused; one installed before it became hook-only still loads,
+     its guard never runs, and its failures in `codex_status` say so.
 5. **History:** every codex ever active is kept, with its chapters in `ChapterSource`, so a revert
    needs no download. A checksum names a layered codex by its id, and a legacy codex by its `checksum` or by
    the `name@version` the history lists it by; one that is not in the history is not found, and neither

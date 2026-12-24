@@ -8,7 +8,7 @@ import fake_chain
 import pytest
 import world
 from api import quarters
-from core import op
+from core import legislation, op
 from ggg import Department, EmailOut, EmailState, Event, GuestUser, Invite, MemberEmail, Notification, Realm
 from kit import call, denied, later, ok, rows
 from test_quarters import CAPITAL, capital, quarter
@@ -247,8 +247,10 @@ def test_an_address_that_bounces_gets_no_more_mail_until_it_is_given_again(agora
     assert ok("email_status", "alice")["email"]["code"] == "" and MemberEmail["alice"].bounced
     give("alice")
     (item,) = rows(EmailOut)
-    assert "status is sent or bounced" in denied("email_done", SENDER, items=[{"item": item.id, "status": "x"}])
-    assert "code_hash" in denied("email_done", SENDER, items=[{"item": item.id, "status": "sent"}])
+    assert ok("email_done", SENDER, items=[{"item": item.id, "status": "x"}])["skipped"] == \
+        [{"item": item.id, "error": "status is sent or bounced"}]
+    assert "code_hash" in ok("email_done", SENDER, items=[{"item": item.id, "status": "sent"}])["skipped"][0]["error"]
+    assert rows(EmailOut) == [item]  # it waits for a report that says what became of it
 
 
 def test_the_admin_test_mail_goes_only_to_the_admins_own_verified_address(agora):
@@ -407,7 +409,8 @@ def test_the_capital_keeps_the_senders_in_sync_and_lists_its_quarters(monkeypatc
     values = quarters.synced_values()
     assert values["email_senders"][0]["principal"] == SENDER and values["email_epoch"] == 1
     assert values["email_topics"] == ["*"]
-    assert ok("email_queue", SENDER)["quarters"] == ["south"]
+    q = ok("email_queue", SENDER)
+    assert (q["quarters"], q["capital"]) == (["south"], CAPITAL)
 
 
 def test_a_quarter_takes_the_senders_from_its_capital_and_refuses_its_own(monkeypatch):
@@ -418,7 +421,8 @@ def test_a_quarter_takes_the_senders_from_its_capital_and_refuses_its_own(monkey
     r = Realm["1"]
     assert (r.email_senders, r.email_epoch, r.email_topics) == (listed, 3, ["poa"])
     assert "kept in sync from the capital" in denied("email_configure", "ctl", topics=["*"])
-    assert "quarters" not in ok("email_queue", SENDER)
+    q = ok("email_queue", SENDER)
+    assert "quarters" not in q and q["capital"] == CAPITAL  # the sender serves it only as a quarter of this capital
     give("alice", epoch=3)
     assert ok("email_queue", SENDER)["items"][0]["epoch"] == 3
 
@@ -450,15 +454,72 @@ def test_a_quarter_gives_the_senders_the_addresses_of_its_members_that_take_mail
     assert "at most 100 principals" in denied("email_queue", SENDER, members=["alice"] * 101)
 
 
-def test_a_report_of_the_senders_is_applied_whole_or_not_at_all(agora):
+def test_a_report_of_the_senders_applies_its_good_entries_and_names_those_it_skips(agora):
+    give("alice")
+    give("bob", "bob@example.org")
+    alice_item, bob_item = rows(EmailOut)
+    senders(OTHER)  # SENDER is removed: epoch 2, and carla's address of epoch 1 waits to be encrypted again
+    MemberEmail(id="carla", for_senders=ct("senders:1:carla@example.org"), own_copy=ct("own"), epoch=1)
+    MemberEmail(id="dave", for_senders=ct("senders:1:dave@example.org"), own_copy=ct("own"), epoch=1)
+    reply = ok("email_done", OTHER, notices_until="12", bounced="bob",
+               items=[{"item": alice_item.id, "status": "sent", "code_hash": hashed(alice_item.id)},
+                      {"item": bob_item.id, "status": "sent", "code_hash": "not hex"},
+                      {"item": "MAIL-404", "status": "sent"}],
+               rewrapped=[{"member": "carla", "epoch": 1, "for_senders": ct("senders:2:carla@example.org")},
+                          "dave", {"member": "dave", "epoch": 1, "for_senders": "ff" * 2000}])
+    assert reply["done"] == 1
+    assert reply["skipped"] == [
+        {"item": bob_item.id, "error": "code_hash is the sha256 (hex) of <item>:<code>"},
+        {"rewrapped": 1, "error": "each rewrapped entry is {member, epoch, for_senders}"},
+        {"rewrapped": 2, "error": "for_senders is hex (lower case), at most 1796 characters"},
+        {"field": "bounced", "error": "bounced is a list"},
+        {"field": "notices_until", "error": "notices_until is the queue's until"},
+    ]
+    assert MemberEmail["alice"].code_hash == hashed(alice_item.id) and rows(EmailOut) == [bob_item]
+    assert (MemberEmail["carla"].epoch, MemberEmail["dave"].epoch) == (2, 1)
+    assert not MemberEmail["bob"].bounced
+
+
+def test_a_report_that_names_a_mail_or_a_member_twice_applies_the_first_and_skips_the_rest(agora):
     give("alice")
     (item,) = rows(EmailOut)
-    good = [{"item": item.id, "status": "sent", "code_hash": hashed(item.id)}]
-    assert "notices_until" in denied("email_done", SENDER, items=good, notices_until="12")
-    assert "rewrapped" in denied("email_done", SENDER, items=good, rewrapped=[{"member": "alice", "for_senders": "x"}])
-    assert "rewrapped" in denied("email_done", SENDER, items=good, rewrapped=["alice"])
-    assert rows(EmailOut) == [item] and MemberEmail["alice"].code_hash == ""
-    assert ok("email_done", SENDER, items=good + [{"item": "MAIL-404", "status": "sent"}]) == {"ok": True, "done": 1}
+    sent = {"item": item.id, "status": "sent", "code_hash": hashed(item.id)}
+    reply = ok("email_done", SENDER, items=[sent, sent, {"item": item.id, "status": "bounced"}])
+    assert reply["done"] == 1
+    assert reply["skipped"] == [{"item": item.id, "error": "named twice: the first is applied"}] * 2
+    assert rows(EmailOut) == [] and MemberEmail["alice"].code_hash == hashed(item.id)
+    assert not MemberEmail["alice"].bounced
+
+    give("bob", "bob@example.org")
+    (bob_item,) = rows(EmailOut)
+    reply = ok("email_done", SENDER, items=[{"item": bob_item.id, "status": "bounced"}, sent | {"item": bob_item.id}])
+    assert reply["done"] == 1 and MemberEmail["bob"].bounced and MemberEmail["bob"].code_hash == ""
+
+    senders(OTHER)  # epoch 2: carla's address of epoch 1 waits to be encrypted again
+    MemberEmail(id="carla", for_senders=ct("senders:1:carla@example.org"), own_copy=ct("own"), epoch=1)
+    first, again = (ct(f"senders:2:carla{n}@example.org") for n in (1, 2))
+    reply = ok("email_done", OTHER, bounced=["alice", "alice"],
+               rewrapped=[{"member": "carla", "epoch": 1, "for_senders": first},
+                          {"member": "carla", "epoch": 1, "for_senders": again}])
+    assert reply["skipped"] == [{"rewrapped": 1, "error": "named twice: the first is applied"},
+                                {"bounced": 1, "error": "named twice: the first is applied"}]
+    assert (MemberEmail["carla"].for_senders, MemberEmail["carla"].epoch) == (first, 2)
+    assert MemberEmail["alice"].bounced
+
+
+def test_an_address_is_refused_when_its_ciphertext_is_longer_than_a_plain_address_encrypts_to(agora):
+    longest = "ab" * 898  # 1796 hex characters: an address of 254 characters of 3 bytes each
+    assert give("alice", epoch=1)["code"] == "asked"
+    assert ok("email_set", "alice", for_senders=longest, own_copy=longest, epoch=1)
+    for too_long in ("ff" * (136 + 850), "ab" * 899):  # 850 bytes of text: no address the Settings page gives
+        assert "at most 1796 characters" in denied("email_set", "bob", for_senders=too_long, own_copy=ct("own"),
+                                                   epoch=1)
+        assert "at most 1796 characters" in denied("email_set", "bob", for_senders=ct("x"), own_copy=too_long, epoch=1)
+    assert MemberEmail["bob"] is None
+
+
+def test_a_realm_without_quarters_names_itself_its_capital(agora):
+    assert ok("email_queue", SENDER)["capital"] == fake_chain.SELF
 
 
 def test_a_realm_that_never_set_email_reads_its_defaults():
@@ -466,3 +527,69 @@ def test_a_realm_that_never_set_email_reads_its_defaults():
     stored = Realm["1"]
     assert (stored.email_senders, stored.email_epoch, stored.email_topics) == ([], 1, ["*"])
     assert EmailState["1"] is None and ok("email_status", "alice")["senders"] == []
+
+
+# ---- No codex refuses a sender's report
+
+GUARDS_THE_REPORT = '''
+from realms.legislation import above
+
+class Realm(above("realm")):
+    def check_email_done(self, args):
+        return self.deny("no reports")
+
+    def on_email_done(self, event):
+        raise ValueError("the hook ran")
+'''
+
+
+@pytest.fixture
+def codex_world(agora):
+    legislation._state.update(codex=legislation.UNKNOWN, box=None, failing=False)
+    yield
+    legislation.load(None)
+
+
+def a_codex(text):
+    from test_legislation_runtime import layered
+
+    return layered({("x/agora", "realm"): text}, layers=["x/agora"])
+
+
+def report_alices_code():
+    (item,) = rows(EmailOut)
+    return ok("email_done", SENDER, items=[{"item": item.id, "status": "sent", "code_hash": hashed(item.id)}])
+
+
+def test_a_new_codex_that_guards_the_senders_report_is_refused(codex_world):
+    stored = a_codex(GUARDS_THE_REPORT)
+    new = {**legislation._plan_of(stored), "installed": False}  # as an install builds it, from the change list
+    built = legislation.build(new, legislation._texts(stored))
+    assert built["errors"] == ["x/agora/realm.py:5: check_email_done: email_done can be hooked only; no chapter may "
+                               "guard or forbid it"]
+
+
+def test_an_installed_codex_that_guards_the_report_still_loads_and_its_guard_never_runs(codex_world):
+    from test_legislation_runtime import activate, failures
+
+    activate(a_codex(GUARDS_THE_REPORT))
+    assert legislation._state["codex"] is not None  # it loads, and its other legislation runs
+    give("alice")
+    assert report_alices_code()["done"] == 1
+    assert MemberEmail["alice"].code_hash
+    recorded = failures()["x/agora/realm.py"]
+    assert recorded["check_email_done"]["error"] == "email_done can be hooked only: this guard does not run"
+    assert recorded["on_email_done"]["error"] == "ValueError: the hook ran"  # its hook runs
+
+
+def test_a_codex_that_does_not_load_does_not_stop_the_report(codex_world):
+    from test_legislation_runtime import failures
+
+    give("alice")
+    stored = a_codex("this is not python")
+    stored.status = "active"
+    legislation.warm(stored)
+    assert "load" in failures()["codex"]
+    assert "is not loaded" in denied("email_set", "alice", for_senders=ct("x"), own_copy=ct("x"), epoch=1)
+    assert report_alices_code()["done"] == 1  # every operation its legislation could guard denies, but this one
+

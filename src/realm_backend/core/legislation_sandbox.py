@@ -118,9 +118,10 @@ def ggg_module(entities, money):
     return module
 
 
-def setup(operations, layers, realm, calendars, entities, money):
+def setup(operations, layers, realm, calendars, entities, money, installed=False):
     """An empty codex of ``layers`` with its calendars, ready to load chapters into. Installs the library first when
-    the realm appended its sources (``LIBRARY``); on a laptop the library is importable as it is."""
+    the realm appended its sources (``LIBRARY``); on a laptop the library is importable as it is. ``installed``: the
+    chapters passed an install's checks already (realms.legislation's ``Codex``)."""
     sources = globals().get("LIBRARY")
     if sources:
         sys.meta_path.insert(0, Finder({name: tuple(v) for name, v in sources.items()}))
@@ -128,7 +129,8 @@ def setup(operations, layers, realm, calendars, entities, money):
     from realms.legislation.errors import LegislationError
 
     try:
-        codex = Codex(layers, realm=realm, operations=operations, modules={"ggg": ggg_module(entities, money)})
+        codex = Codex(layers, realm=realm, operations=operations, modules={"ggg": ggg_module(entities, money)},
+                      installed=installed)
         for source, data in calendars:
             codex.calendar_layer(source, data)
     except LegislationError as e:
@@ -162,6 +164,11 @@ def finish():
         return {"ok": False, "error": str(e)}
     STATE["ready"] = True
     return {"ok": True, "subject_matters": sorted(STATE["codex"].chapters)}
+
+
+def ignored():
+    """The guards the loaded codex holds that never run: each ``{file, method, error}``."""
+    return {"ok": True, "ignored": STATE["codex"].ignored}
 
 
 def views():

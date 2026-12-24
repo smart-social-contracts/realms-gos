@@ -137,9 +137,11 @@ class Codex(metaclass=Sealed):
     GGG's entities the realm supplies (D3, #488), any object whose attributes are the entity names with
     their read methods. Without one, importing ``ggg`` is refused. ``facts`` is GGG's fact schema, as
     ``cedar.FactSchema`` reads it: the forbids are checked against it, and the Cedar is generated from it.
+    ``installed``: the chapters passed the checks of an install already, so a guard of an operation that became
+    hook-only since (chapter.NEWLY_HOOK_ONLY) is listed in ``ignored`` instead of refused.
     """
 
-    def __init__(self, layers, realm=None, operations=None, modules=None, facts=None):
+    def __init__(self, layers, realm=None, operations=None, modules=None, facts=None, installed=False):
         self.layers = tuple(source_id(s) for s in layers)
         if len(set(self.layers)) != len(self.layers):
             raise LegislationError("a source appears once in the layers")
@@ -151,6 +153,8 @@ class Codex(metaclass=Sealed):
         self.modules = dict(modules or {})
         self.chapters = {}  # subject matter -> classes, top to bottom
         self.calendars = {}  # source -> its calendar.json
+        self.installed = installed
+        self.ignored = []  # {file, method, error} of each guard that never runs
         self._calendar = None
 
     def index(self, source):

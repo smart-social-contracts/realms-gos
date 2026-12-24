@@ -44,7 +44,7 @@ import ggg_facts  # GGG's fact schema: the sandbox imports it from text, and the
 # change list, and the runtime needs the lists before that (a test keeps them equal).
 RESERVED = ("codex_revert", "codex_revert_fast", "it_team_set", "sync_source_remove", "codex_check_config",
             "codex_check_now")
-HOOK_ONLY = ("link_notify",)
+HOOK_ONLY = ("link_notify", "email_done")
 # The federation_message topics that carry a codex across a realm's quarters (api.propagation): like the reserved
 # operations, no chapter, hook or forbid runs on a message that carries one, or a codex could refuse its own revert.
 PROPAGATION = ("codex.stage", "codex.unstage", "codex.revert")
@@ -162,7 +162,9 @@ def warm(codex=UNKNOWN):
 def load(codex):
     """Make ``codex`` (a LayeredCodex row, or None for none) the one the runtime runs, its chapters loaded into a
     fresh sandbox, and run no hook. A codex that does not load raises Fail and leaves the running one as it was:
-    the install task calls this before the switch, so that a switch to it never happens (§9.2 step 6)."""
+    the install task calls this before the switch, so that a switch to it never happens (§9.2 step 6). Its chapters
+    passed an install's checks (``_plan_of``): a guard of an operation that became hook-only since does not stop it,
+    and is recorded among its failures, as a guard that does not run."""
     box = _spawn(_plan_of(codex), _texts(codex)) if codex is not None else None
     try:
         generated = _generated(box) if box is not None else None
@@ -177,6 +179,8 @@ def load(codex):
     _state.update(codex=codex.id if codex is not None else None, box=box, failing=bool(codex.failures) if codex else False)
     if codex is not None:
         _clear(["codex"], "load")
+        for guard in _ok(box.call("ignored"))["ignored"]:
+            _record(guard["file"], guard["method"], guard["error"])
 
 
 def build(plan, sources):
@@ -238,7 +242,8 @@ def run(op, call, args, department, perform, record, read=False):
     (the operation itself, or the filing of the proposal that carries a governed call), then ``record(out)``, the
     audit of the operation, then its hooks, whose effects are audited after it. ``department`` is the one deciding
     a governed call directly, if any. A read runs no legislation. A hook-only operation (``HOOK_ONLY``) runs no guard,
-    which fails closed when the codex is not loaded: nothing may refuse the notice that a link ended. A generator, as
+    which fails closed when the codex is not loaded: nothing may refuse the notice that a link ended, or the report of
+    an Email sender. A generator, as
     the operation and the effects may call other canisters."""
     legislated = not read and call.origin != "codex" and not is_reserved(op, args) and _ensure()
     if legislated and op not in HOOK_ONLY and not proposes_release(op, args):
@@ -545,7 +550,7 @@ def _spawn(plan, sources):
     try:
         _ok(box.call("setup", operations=sorted(ops()), layers=list(plan["layers"]), realm=plan["realm"],
                      calendars=[[c["source"], _calendar(sources, c)] for c in plan["calendars"]],
-                     entities=sorted(VIEWS), money=MONEY))
+                     entities=sorted(VIEWS), money=MONEY, installed=bool(plan.get("installed"))))
         for c in plan["chapters"]:
             _ok(box.call("load", source=c["source"], subject_matter=c["subject_matter"], text=_text(sources, c)))
         _ok(box.call("finish"))
@@ -602,10 +607,11 @@ def _ok(reply):
 
 def _plan_of(codex):
     """What the sandbox loads for a stored codex: its layers, its own source (the last layer), the chapters of each
-    layer path top to bottom, and the calendars (``<source>/calendar`` entries)."""
+    layer path top to bottom, and the calendars (``<source>/calendar`` entries). ``installed``: its chapters passed
+    an install's checks (realms.legislation's ``Codex``)."""
     chapters = codex.chapters
     return {
-        "realm": codex.layers[-1], "layers": codex.layers,
+        "realm": codex.layers[-1], "layers": codex.layers, "installed": True,
         "chapters": [{"source": source, "subject_matter": subject_matter,
                       "sha256": chapters[f"{source}/{subject_matter}"]["sha256"]}
                      for subject_matter in sorted(codex.layer_paths) for source in codex.layer_paths[subject_matter]],

@@ -39,7 +39,12 @@ KEYS_A_DAY = 20  # senders' keys a canister derives in a day, each a vetKD deriv
 SENDERS_MAX = 5
 NAME_MAX = 80
 TOPICS_MAX = 50
-CIPHERTEXT_MAX = 2048  # hex characters: an address of 254 characters encrypts to about 800
+CIPHERTEXT_MAX = 2048  # hex characters of a join link's ciphertext: an address and an invite's code, as JSON
+# An address is kept as the vetKeys IBE ciphertext of its UTF-8 bytes, 136 bytes longer than the text, in hex. The
+# Settings page takes an address of at most ADDRESS_MAX UTF-16 units (memberEmail.ts), at most 3 bytes of UTF-8 each:
+# a longer ciphertext holds no address it gives.
+ADDRESS_MAX = 254
+ADDRESS_CIPHERTEXT_MAX = 2 * (136 + 3 * ADDRESS_MAX)
 TITLE_MAX = 200  # characters of a notice's title in a mail
 SCAN = 500  # notifications one email_queue reads at most
 QUEUE = 100  # mails of each kind one email_queue gives at most
@@ -71,9 +76,13 @@ def counted(name, most):
     setattr(s, name, getattr(s, name) + 1)
 
 
+def is_hex(value, most):
+    return isinstance(value, str) and 0 < len(value) <= most and len(value) % 2 == 0 and set(value) <= HEX
+
+
 def hex_text(value, name, most=CIPHERTEXT_MAX):
     """``value``, which must be hex of at most ``most`` characters."""
-    if not (isinstance(value, str) and 0 < len(value) <= most and len(value) % 2 == 0 and set(value) <= HEX):
+    if not is_hex(value, most):
         raise Fail(f"{name} is hex (lower case), at most {most} characters")
     return value
 
@@ -156,12 +165,14 @@ def email_set(c, args):
     ``email-senders:<epoch>``, and ``own_copy``, encrypted for your own principal, both with this canister's
     ``crypto_public_key`` (vetKeys IBE, in hex); ``epoch`` is the realm's current one (email_status). The realm keeps
     only the two, unverified until you type the code a sender mails to the address (email_verify); at most CODES_A_DAY
-    codes a day. Only a member kept on this canister has an address here. Returns ``email``, as email_status."""
+    codes a day. Each is at most ADDRESS_CIPHERTEXT_MAX hex characters, what an address of ADDRESS_MAX characters
+    encrypts to. Only a member kept on this canister has an address here. Returns ``email``, as email_status."""
     if Member[c.user] is None:
         raise Forbidden("[email_not_member] only a member of this quarter keeps an address here")
     named_senders()
     epoch = current_epoch(args)
-    for_senders, own_copy = hex_text(args.get("for_senders"), "for_senders"), hex_text(args.get("own_copy"), "own_copy")
+    for_senders = hex_text(args.get("for_senders"), "for_senders", ADDRESS_CIPHERTEXT_MAX)
+    own_copy = hex_text(args.get("own_copy"), "own_copy", ADDRESS_CIPHERTEXT_MAX)
     row = MemberEmail[c.user] or MemberEmail(id=c.user)
     asked = row.asked if row.asked_day == today() else 0
     if asked >= CODES_A_DAY:
@@ -404,35 +415,53 @@ def email_queue(c, args):
     (``join``: ``ciphertext`` holds the recipient and a code, mailed only if it is ``invite``'s); ``notices``: the
     notices to mail, each with its ``title`` in the member's language, its ``link``, a path in the realm, and its
     ``seq``, and ``until``, to report once they are dealt with (or the ``seq`` before one that could not be sent yet); ``rewrap``: addresses encrypted for an earlier epoch, to encrypt
-    for ``epoch`` again; ``realm``: its ``name`` and ``frontend`` canister; on a capital, its ``quarters``, which keep
-    their members' addresses and are asked the same. ``members``, optional: the members of the capital's notices kept
-    here, whose ``addresses`` the reply gives."""
+    for ``epoch`` again; ``realm``: its ``name`` and ``frontend`` canister; ``capital``: the realm's capital, this
+    canister unless it is a quarter, so that a sender serves a canister as a quarter only of the capital it names; on a
+    capital, its ``quarters``, which keep their members' addresses and are asked the same. ``members``, optional: the
+    members of the capital's notices kept here, whose ``addresses`` the reply gives."""
     sender_only(c)
     r = realm()
     items = [item_mail(i) for i in EmailOut.load_some(1, QUEUE)]
     mails, until = notices()
     out = {"epoch": r.email_epoch, "items": items, "notices": mails, "until": until, "rewrap": rewraps(),
-           "realm": {"name": r.name, "frontend": r.frontend_canister_id},
+           "realm": {"name": r.name, "frontend": r.frontend_canister_id}, "capital": quarters.capital(),
            "addresses": addresses(args.get("members") or [])}
     if not quarters.federated():
         out["quarters"] = [q.id for q in each(Quarter, "status", "active")]
     return out
 
 
+def entries(args, name):
+    """The list ``name`` of email_done; skipped (``[]`` and why) when it is not a list."""
+    value = args.get(name)
+    if value is None:
+        return [], []
+    return (value, []) if isinstance(value, list) else ([], [{"field": name, "error": f"{name} is a list"}])
+
+
+TWICE = "named twice: the first is applied"
+
+
 def results(args):
-    """The ``items`` of email_done with the mail each names, refused whole if one of them is malformed, so that a call
-    does all it says or nothing. An item already dealt with is left out."""
-    out = []
-    for result in args.get("items") or []:
+    """The well-formed ``items`` of email_done with the mail each names, and the others, each named with why it is
+    skipped: one malformed item keeps no other from being applied. An item already dealt with is left out; one the
+    report names again after its first entry is skipped."""
+    out, given, skipped = [], *entries(args, "items")
+    seen = set()
+    for result in given:
         item = EmailOut[str(result.get("item") or "")] if isinstance(result, dict) else None
         if item is None:
             continue
-        if result.get("status") not in ("sent", "bounced"):
-            raise Fail(f"item {item.id}: status is sent or bounced")
-        if result["status"] == "sent" and item.kind == "code":
-            hex_text(result.get("code_hash"), f"item {item.id}: code_hash", 64)
-        out.append((item, result))
-    return out
+        if item.id in seen:
+            skipped.append({"item": item.id, "error": TWICE})
+        elif result.get("status") not in ("sent", "bounced"):
+            skipped.append({"item": item.id, "error": "status is sent or bounced"})
+        elif result["status"] == "sent" and item.kind == "code" and not is_hex(result.get("code_hash"), 64):
+            skipped.append({"item": item.id, "error": "code_hash is the sha256 (hex) of <item>:<code>"})
+        else:
+            out.append((item, result))
+        seen.add(item.id)
+    return out, skipped
 
 
 def sent(item, result):
@@ -449,13 +478,34 @@ def bounced(member):
 
 
 def rewrapped(args):
-    """The ``rewrapped`` entries of email_done, refused whole if one of them is malformed, as ``items``."""
-    entries = args.get("rewrapped") or []
-    for entry in entries:
+    """The well-formed ``rewrapped`` entries of email_done, and the others, each named by its place in the list with
+    why it is skipped, as ``items``."""
+    out, given, skipped = [], *entries(args, "rewrapped")
+    seen = set()
+    for i, entry in enumerate(given):
         if not isinstance(entry, dict):
-            raise Fail("each rewrapped entry is {member, epoch, for_senders}")
-        hex_text(entry.get("for_senders"), "rewrapped for_senders")
-    return entries
+            skipped.append({"rewrapped": i, "error": "each rewrapped entry is {member, epoch, for_senders}"})
+        elif str(entry.get("member")) in seen:
+            skipped.append({"rewrapped": i, "error": TWICE})
+        elif not is_hex(entry.get("for_senders"), ADDRESS_CIPHERTEXT_MAX):
+            skipped.append({"rewrapped": i, "error": f"for_senders is hex (lower case), at most "
+                                                      f"{ADDRESS_CIPHERTEXT_MAX} characters"})
+        else:
+            out.append(entry)
+            seen.add(str(entry.get("member")))
+    return out, skipped
+
+
+def bounced_members(args):
+    """The members of email_done's ``bounced``, each once, and the later entries naming one again, skipped."""
+    given, skipped = entries(args, "bounced")
+    out = []
+    for i, member in enumerate(given):
+        if str(member) in out:
+            skipped.append({"bounced": i, "error": TWICE})
+        else:
+            out.append(str(member))
+    return out, skipped
 
 
 def rewrap(entry):
@@ -472,25 +522,31 @@ def email_done(c, args):
     of "<item>:<code>". ``bounced``: the members whose notice mail bounced. ``notices_until``: the queue's ``until``
     once its notices are dealt with, or less, to leave a notice still to send for the next call. ``rewrapped``: each
     ``member``'s address encrypted for the current epoch again (``for_senders``), from the ``epoch`` the queue gave.
-    A mail it does not name waits for the next call. Returns ``done``."""
+    A mail it does not name waits for the next call. A malformed entry is skipped, and the others are applied: returns
+    ``done``, how many items were, and ``skipped``, each entry left out with its ``error``, named by its ``item``, its
+    place in ``rewrapped``, or its ``field``."""
     sender_only(c)
-    dealt, entries, until = results(args), rewrapped(args), args.get("notices_until")
+    (dealt, bad_items), (rewraps_given, bad_rewraps) = results(args), rewrapped(args)
+    members, bad_bounced = bounced_members(args)
+    skipped = bad_items + bad_rewraps + bad_bounced
+    until = args.get("notices_until")
     if until is not None and (isinstance(until, bool) or not isinstance(until, int)):
-        raise Fail("notices_until is the queue's until")
+        skipped.append({"field": "notices_until", "error": "notices_until is the queue's until"})
+        until = None
     for item, result in dealt:
         if result["status"] == "sent":
             sent(item, result)
         elif item.member:
             bounced(item.member)
         item.delete()
-    for member in args.get("bounced") or []:
-        bounced(str(member))
-    for entry in entries:
+    for member in members:
+        bounced(member)
+    for entry in rewraps_given:
         rewrap(entry)
     if until is not None:
         s = state()
         s.notices_after = max(s.notices_after, min(until, Notification.max_id()))
-    return {"done": len(dealt)}
+    return {"done": len(dealt), "skipped": skipped}
 
 
 @op(email_senders.PERMISSION, secret=("encrypted_key",))
