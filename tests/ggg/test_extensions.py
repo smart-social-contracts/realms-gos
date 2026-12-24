@@ -8,6 +8,7 @@ import sys
 
 import pytest
 
+import asset_canister
 import fake_chain
 import world
 from api.extensions import checksum
@@ -118,14 +119,13 @@ def test_install_copies_the_frontend_files_to_the_realms_frontend(registry, monk
 
     monkeypatch.setattr(fake_chain, "call_text", call_text)
     Realm["1"].frontend_canister_id = "frontend"
-    fake_chain.state["calls"].clear()
+    stored = asset_canister.frontend()
     ok("extension_install", "ctl", extension="board", version="1.0.0")
-    [(cid, method, candid)] = fake_chain.state["calls"]
-    assert (cid, method) == ("frontend", "store")
-    assert 'key = "/ext/board/1.0.0/frontend/dist/index.js"' in candid
-    assert 'content_type = "application/javascript"' in candid
+    [file] = asset_canister.stored(stored)
+    assert file["key"] == "/ext/board/1.0.0/frontend/dist/index.js"
+    assert file["content_type"] == "application/javascript"
     escaped = "".join("\\%02x" % b for b in bundle)
-    assert 'content = blob "' + escaped + '"' in candid
+    assert file["content"] == 'blob "' + escaped + '"'
 
 
 def test_I_EXT_1_an_extension_calls_only_declared_ops_as_the_caller(registry):

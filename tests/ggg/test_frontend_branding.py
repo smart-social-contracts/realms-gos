@@ -4,6 +4,7 @@ them (core.frontend_branding): local València was a "V" on the portal's globe w
 import base64
 import json
 
+import asset_canister
 import fake_chain
 import world
 from api import listing
@@ -26,11 +27,20 @@ def data_url(kind, content):
 
 
 def blob(content):
-    return 'content = blob "' + "".join("\\%02x" % b for b in content) + '"'
+    return 'blob "' + "".join("\\%02x" % b for b in content) + '"'
 
 
 def frontend_calls():
     return [(method, candid) for cid, method, candid in fake_chain.state["calls"] if cid == "frontend"]
+
+
+def images():
+    """What the frontend was given to serve: ``(key, content_type, content)``, in order."""
+    return [(f["key"], f["content_type"], f["content"]) for f in asset_canister.stored(fake_chain.state["peers"]["frontend"])]
+
+
+def deleted():
+    return [candid for method, candid in frontend_calls() if method == "delete_asset"]
 
 
 def setting_up(frontend="frontend"):
@@ -38,16 +48,16 @@ def setting_up(frontend="frontend"):
     world.build()
     ok("setup_step", "ctl", step="install", network="local", founder="frank")
     Realm["1"].frontend_canister_id = frontend
+    asset_canister.frontend("frontend")
     fake_chain.state["calls"].clear()
 
 
 def test_the_wizard_s_images_are_stored_on_the_frontend_at_the_paths_its_readers_know():
     setting_up()
     ok("setup_step", "frank", step="branding", logo_url=LOGO, background_image_url=PHOTO, primary_color="#1E6B52")
-    [(m1, logo), (m2, photo)] = frontend_calls()
-    assert m1 == m2 == "store"
-    assert 'key = "/custom/logo.png"' in logo and 'content_type = "image/png"' in logo and blob(PNG) in logo
-    assert 'key = "/custom/background.png"' in photo and 'content_type = "image/jpeg"' in photo and blob(JPEG) in photo
+    assert images() == [("/custom/logo.png", "image/png", blob(PNG)), ("/custom/background.png", "image/jpeg", blob(JPEG))]
+    assert all(f["headers"] == 'opt vec { record { "X-Content-Type-Options"; "nosniff" } }'
+               for f in asset_canister.stored(fake_chain.state["peers"]["frontend"]))
     assert Realm["1"].logo_url == LOGO and Realm["1"].background_image_url == PHOTO
 
 
@@ -66,9 +76,9 @@ def test_an_image_taken_away_or_given_as_a_url_is_deleted_from_the_frontend_not_
 
 def test_a_frontend_that_refuses_leaves_the_branding_set():
     setting_up()
-    fake_chain.peer("frontend", store=fake_chain.rejects("Caller does not have Commit permission"))
+    asset_canister.frontend("frontend", create_batch=fake_chain.rejects("Caller does not have Commit permission"))
     ok("realm_configure_branding", "frank", logo_url=LOGO)
-    assert Realm["1"].logo_url == LOGO and [m for m, _ in frontend_calls()] == ["store"]
+    assert Realm["1"].logo_url == LOGO and [m for m, _ in frontend_calls()] == ["create_batch"]
 
 
 def test_a_realm_without_a_frontend_sets_its_branding_and_calls_nobody():
@@ -88,8 +98,8 @@ def test_images_decode_without_re_and_only_a_base64_image_is_stored(monkeypatch)
     ok("realm_configure_branding", "frank", logo_url=LOGO)
     ok("realm_configure_branding", "frank", logo_url="data:image/svg+xml,<svg/>")
     ok("realm_configure_branding", "frank", logo_url="data:text/html;base64,PGI+")
-    [(m1, logo), (m2, _), (m3, _)] = frontend_calls()
-    assert m1 == "store" and blob(PNG) in logo and m2 == m3 == "delete_asset"
+    assert images() == [("/custom/logo.png", "image/png", blob(PNG))]
+    assert len(deleted()) == 2
 
 
 def test_a_launched_realm_changes_its_images_by_vote_and_the_frontend_gets_them_when_it_passes():
@@ -106,8 +116,7 @@ def test_a_launched_realm_changes_its_images_by_vote_and_the_frontend_gets_them_
             ok("proposal_vote", v, proposal=asked["proposal"], choice="yes")
     assert Proposal[asked["proposal"]].status == "executed", Proposal[asked["proposal"]].result
     assert Realm["1"].logo_url == LOGO
-    [(method, candid)] = frontend_calls()
-    assert method == "store" and 'key = "/custom/logo.png"' in candid and blob(PNG) in candid
+    assert images() == [("/custom/logo.png", "image/png", blob(PNG))]
 
 
 def test_the_listing_carries_an_https_background_as_it_carries_an_https_logo():
@@ -124,11 +133,10 @@ def test_the_listing_carries_an_https_background_as_it_carries_an_https_logo():
 def test_the_website_takes_png_jpeg_webp_and_gif_served_as_their_bytes_say():
     setting_up()
     for content, served_as in ((PNG, "image/png"), (JPEG, "image/jpeg"), (WEBP, "image/webp"), (GIF, "image/gif")):
-        fake_chain.state["calls"].clear()
+        asset_canister.frontend("frontend")
         # The type the data URL names is the sender's word: the bytes decide.
         reply = ok("realm_configure_branding", "frank", logo_url=data_url("image/svg+xml", content))
-        [(method, candid)] = frontend_calls()
-        assert method == "store" and f'content_type = "{served_as}"' in candid and blob(content) in candid
+        assert images() == [("/custom/logo.png", served_as, blob(content))]
         assert "notes" not in reply
 
 

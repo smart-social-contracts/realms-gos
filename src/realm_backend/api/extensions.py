@@ -4,7 +4,7 @@ import json
 from core import chain
 from core import sandbox
 from core import surrogates
-from core.frontend import store
+from core.frontend import EXT_HEADERS, store_files
 from core.db import JSON_MAX, Fail, Forbidden, Unavailable, find, page, view
 from ggg import Department, Extension, Realm, User, UserProfile
 from core.op import WouldWait, dispatch, on_behalf, op, run
@@ -274,16 +274,17 @@ def fetch_frontend(package):
 
 def store_frontend(package, prefix):
     """Copy the frontend files ``package`` holds, the bytes it hashed, into the realm's frontend under ``prefix``, where
-    the realm frontend loads extension bundles from: one call a file. The realm holds ``Commit`` on its frontend for
-    this. Nothing to do when the realm has no frontend of its own. A generator; returns how many files it copied."""
+    the realm frontend loads extension bundles from, in one batch (core.frontend.store_files) and served as a sandboxed
+    page of their own (``EXT_HEADERS``). The realm holds ``Commit`` on its frontend for this. Nothing to do when the
+    realm has no frontend of its own. A generator; returns how many files it copied."""
     frontend = Realm["1"].frontend_canister_id
-    if not frontend:
+    if not frontend or not package.frontend:
         return 0
-    for path, content_type, data in package.frontend:
-        try:
-            yield from store(frontend, prefix + path, content_type, data)
-        except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
-            raise Fail(f"the realm's frontend did not store {prefix + path}: {str(e)[:200]}")
+    try:
+        yield from store_files(frontend, [(prefix + path, content_type, data)
+                                          for path, content_type, data in package.frontend], EXT_HEADERS)
+    except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
+        raise Fail(f"the realm's frontend did not store the files under {prefix}: {str(e)[:200]}")
     return len(package.frontend)
 
 

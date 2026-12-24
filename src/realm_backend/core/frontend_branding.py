@@ -58,7 +58,7 @@ def publish(values):
                            f"JPEG, WebP or GIF image is published there.")
         try:
             if image:
-                yield from frontend.store(canister, path, image[0], image[1])
+                yield from frontend.store_files(canister, [(path, image[0], image[1])], frontend.CUSTOM_HEADERS)
             else:
                 yield from frontend.delete(canister, path)
         except Exception:  # noqa: BLE001  the frontend refused or ran out of cycles
