@@ -34,7 +34,7 @@ call and checks every cell.
 | delegation_activity | refused | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_view`; only the grant's parties, the grant's delegate with `self.join` alone |
 | action_get | refused | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.join` |
 | action_list | refused | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.join` |
-| read_for | refused | allowed | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `self.join` |
+| read_for | refused | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.join` |
 | me | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_view` |
 | realm_join | refused | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.join` |
 | profile_update | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | invalid | `self.update_public_profile`; the caller's own record; a controller has none |
@@ -67,11 +67,11 @@ call and checks every cell.
 | action_withdraw | refused | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.join` |
 | action_collect | refused | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.join` |
 | call_for | refused | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.join` |
-| department_get | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| department_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| department_chart | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| organization_get | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| organization_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| department_get | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| department_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| department_chart | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| organization_get | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| organization_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | department_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.create`; governed: codex or founder decides (a vote where the policy asks one) |
 | department_edit | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `org.set_policy`; governed: codex or founder decides (a vote where the policy asks one) |
 | department_delete | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `org.set_policy`; governed: codex or founder decides (a vote where the policy asks one) |
@@ -108,7 +108,7 @@ call and checks every cell.
 | contract_create | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `contract.create_under_mandate`; under a mandate, only its executor department's staff |
 | contract_terminate | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `contract.terminate` |
 | contract_amend | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `contract.amend`; governed: codex or founder decides (a vote where the policy asks one) |
-| contract_get | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| contract_get | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | governance_update | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `governance.update`; governed: codex or founder decides (a vote where the policy asks one) |
 | treasury_view | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
 | ledger_view | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
@@ -151,8 +151,8 @@ call and checks every cell.
 | payment_account_remove | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
 | token_force_transfer | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `token.force_transfer`; governed: codex or founder decides (a vote where the policy asks one) |
 | token_freeze | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `token.freeze`; governed: codex or founder decides (a vote where the policy asks one) |
-| land_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| land_map | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| land_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| land_map | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | credential_verify | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | land_register | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `nft.mint`; governed: codex or founder decides (a vote where the policy asks one) |
 | land_zone_set | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
@@ -168,7 +168,7 @@ call and checks every cell.
 | credential_revoke | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `credential.sign`; only a seat of the issuing organization that signs the schema; the officer column holds it |
 | entitlement_list | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | entitlement_verify | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
-| procedure_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| procedure_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | request_get | refused | refused | invalid | allowed | allowed | invalid | invalid | invalid | refused | invalid | `self.data_view`; only the filer and the department the request is with; another's request answers not found |
 | request_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `request.decide`; lists the requests of the departments the caller holds it for, and those not routed yet |
 | request_list [one department] | refused | refused | refused | refused | allowed | refused | allowed | refused | refused | allowed | `request.decide`; a department the caller does not hold it for is refused |
@@ -210,8 +210,8 @@ call and checks every cell.
 | court_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.create`; governed: codex or founder decides (a vote where the policy asks one) |
 | judge_appoint | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
 | judge_revoke | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
-| tender_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| tender_get | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| tender_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| tender_get | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | tender_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | tender_create [root votes] | refused | refused | refused | refused | allowed | vote | vote | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one); the root decides by a vote of all members, the department 1 of 1 |
 | tender_open | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
@@ -243,9 +243,9 @@ call and checks every cell.
 | federal_vote_propose | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `federal_vote.propose` |
 | federal_vote_cancel | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `federal_vote.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | federal_vote_finalize | allowed | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | public |
-| federal_vote_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| federal_vote_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | federation_message | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered canister of the federation, from the realm's own operations |
-| follower_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| follower_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | sync_source_add | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `sync_source.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | sync_source_remove | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `sync_source.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | follower_accept | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `follower.manage`; governed: codex or founder decides (a vote where the policy asks one) |
@@ -257,13 +257,13 @@ call and checks every cell.
 | member_realm_accept | refused | refused | refused | refused | unavailable | unavailable | unavailable | refused | refused | unavailable | `follower.manage`; governed: codex or founder decides (a vote where the policy asks one); member realms are not in this release |
 | member_realm_remove | refused | refused | refused | refused | unavailable | unavailable | unavailable | refused | refused | unavailable | `follower.manage`; governed: codex or founder decides (a vote where the policy asks one); member realms are not in this release |
 | member_realm_report | refused | refused | refused | refused | unavailable | unavailable | unavailable | refused | refused | unavailable | `link.sync` |
-| member_realm_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| member_realm_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | codex_status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | legislation_releases | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | legislation_chapter | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | notification_list | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_view` |
 | events | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `realm.monitor` |
-| external_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| external_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | dispatch_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `dispatch.confirm` |
 | task_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `realm.monitor` |
 | codex_install | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `codex.install`; governed: codex or founder decides (a vote where the policy asks one) |
@@ -292,7 +292,7 @@ call and checks every cell.
 | realm_configure_trust_policy | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure.trust_policy`; governed: codex or founder decides (a vote where the policy asks one) |
 | realm_register | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.register`; governed: codex or founder decides (a vote where the policy asks one) |
 | realm_upgrade | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `realm.upgrade`; governed: codex or founder decides (a vote where the policy asks one) |
-| crypto_envelope | refused | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage`; only the caller's own envelope, with `self.join` alone |
+| crypto_envelope | refused | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage`; only the caller's own envelope, with `self.join` alone; a banned member only at a `user:` scope of their own |
 | crypto_scopes | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
 | crypto_access | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
 | document_list | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `document.manage`; only the staff of the document's department |
@@ -357,9 +357,9 @@ call and checks every cell.
 | db_convert_indexes | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `db.convert` |
 | invoice_collect | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | invoice_fee_rebook | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| tax_policy_view | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| budget_view | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| contract_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| tax_policy_view | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| budget_view | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
+| contract_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | email_status | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_view` |
 | email_set | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | refused | `self.data_manage`; only a member of this realm keeps an address here |
 | email_verify | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | invalid | `self.data_manage`; the caller's own address |
