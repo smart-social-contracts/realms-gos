@@ -374,18 +374,82 @@ def test_a_ledger_that_refuses_the_transfer_moves_nothing_and_the_next_epoch_swe
     assert (next_epoch.id, next_epoch.status) == ("SW-2", "booked") and held() == 100
 
 
-def test_a_ledger_that_does_not_answer_gets_the_same_transfer_again_and_a_duplicate_is_its_block(monkeypatch):
+LOG_AT_77 = "(record { log_length = 77 : nat; blocks = vec {}; archived_blocks = vec {} })"
+
+
+def real_north(monkeypatch):
+    """North by a real canister id, holding 1,000 in ROOT, whose capital, by a real id too, books what it is told. Its
+    ledger's log stands at block 77 before the sweep is sent."""
+    monkeypatch.setattr(fake_chain, "SELF", REAL_NORTH)
+    setup_finance()
+    receive(1_000)
+    realm = Realm["1"]
+    realm.is_quarter, realm.is_capital, realm.federation_realm_id = True, False, REAL_CAPITAL
+    Quarter(id=REAL_CAPITAL, name="Capital", index=0, status="active")
+    reply = sync_reply(RULE)
+    reply["directory"] = [{**row, "id": i} for row, i in zip(reply["directory"], (REAL_CAPITAL, REAL_NORTH))]
+    reply["sweep"]["to"] = {"owner": REAL_CAPITAL, "subaccount": None}
+    fake_chain.state["replies"][BLOCKS] = LOG_AT_77
+    return fake_chain.peer(REAL_CAPITAL, quarter_sync=reply, quarter_sweep_report={"ok": True, "status": "booked"})
+
+
+def lost_answer(monkeypatch):
+    """North sends its sweep SW-1 of 890, and the ledger's answer is lost."""
+    capital = real_north(monkeypatch)
+    fake_chain.state["replies"][ICRC1] = Exception("no answer")
+    (s,) = sweep_now()
+    assert (s.status, s.log_from, held()) == ("sending", 77, 1_000)
+    return capital, s
+
+
+def test_a_sweep_whose_answer_was_lost_is_found_in_the_ledgers_log_and_never_sent_again(monkeypatch):
+    _, s = lost_answer(monkeypatch)
+    fake_chain.state["replies"][ICRC1] = "(variant { Ok = 99 : nat })"
+    fake_chain.state["replies"][BLOCKS] = blocks_reply(77, sender=REAL_NORTH, to=REAL_CAPITAL)
+    later(sweeps.IN_FLIGHT)
+    assert [x.status for x in sweep_now()] == ["booked"]
+    assert (Sweep[s.id].block, held()) == ("77", 100) and len(transfers()) == 1
+
+
+def test_a_sweep_the_ledgers_log_shows_did_not_arrive_is_sent_again(monkeypatch):
+    _, s = lost_answer(monkeypatch)
+    fake_chain.state["replies"][BLOCKS] = blocks_reply(77, memo="SW-0", sender=REAL_NORTH, to=REAL_CAPITAL)
+    ledger_ok(78)
+    later(sweeps.IN_FLIGHT)
+    assert [x.status for x in sweep_now()] == ["booked"]
+    assert Sweep[s.id].block == "78" and len(transfers()) == 2
+    first, second = transfers()
+    assert first == second  # the same transfer, which a ledger that knows it answers with Duplicate
+
+
+def test_a_sweep_is_neither_sent_again_nor_looked_for_while_its_answer_may_still_come(monkeypatch):
+    _, s = lost_answer(monkeypatch)
+    asked = len(fake_chain.state["calls"])
+    later(sweeps.IN_FLIGHT - 1)
+    assert [x.status for x in sweep_now()] == ["sending"]
+    assert [c for c in fake_chain.state["calls"][asked:] if c[0] == LEDGER] == []
+
+
+def test_on_a_ledger_without_icrc3_a_lost_answer_is_settled_by_a_person_and_never_sent_again(monkeypatch):
+    real_north(monkeypatch)
+    del fake_chain.state["replies"][BLOCKS]
+    fake_chain.state["replies"][ICRC1] = Exception("no answer")
+    (s,) = sweep_now()
+    assert s.log_from == -1
+    ledger_ok()
+    later(sweeps.IN_FLIGHT)
+    assert [x.status for x in sweep_now()] == ["needs_check"] and len(transfers()) == 1
+    assert ok("sweep_resolve", "ctl", sweep=s.id, block=90_877)["status"] == "sent"
+
+
+def test_a_sweep_the_release_before_left_sending_is_settled_by_a_person(monkeypatch):
     north(monkeypatch)
     fake_chain.state["replies"][ICRC1] = Exception("no answer")
     (s,) = sweep_now()
-    assert s.status == "sending" and held() == 1_000
-
+    Sweep[s.id].sent_at = 0  # as the release before kept it
     later(3_600)
-    fake_chain.state["replies"][ICRC1] = DUPLICATE  # the ledger applied the first one
-    assert [x.status for x in sweep_now()] == ["booked"]
-    assert (Sweep[s.id].block, held()) == ("77", 100)
-    first, second = transfers()
-    assert first == second
+    ledger_ok()
+    assert [x.status for x in sweep_now()] == ["needs_check"] and len(transfers()) == 1
 
 
 def test_a_sweep_still_unknown_after_23_hours_is_never_sent_again_until_a_person_resolves_it(monkeypatch):
@@ -417,15 +481,15 @@ def test_a_sweep_the_ledger_never_applied_is_resolved_as_failed(monkeypatch):
     assert call("sweep_resolve", "ctl", sweep="SW-404")["kind"] == "not_found"
 
 
-def test_two_calls_at_once_record_one_sweep_and_book_it_once(monkeypatch):
+def test_two_calls_at_once_record_one_sweep_send_it_once_and_book_it_once(monkeypatch):
     north(monkeypatch)
     monkeypatch.setattr(fake_chain, "call", suspended)
-    first = start("quarter_sweep", "bob")
-    second = start("quarter_sweep", "bob")  # the ledger has not answered the first
-    assert Sweep.count() == 1
+    first = start("quarter_sweep", "bob")  # it asks where the ledger's log stands, then sends
+    first.send(LOG_AT_77)
+    assert ok("quarter_sweep", "bob")["sweeps"] == ["SW-1"]  # the ledger has not answered the first: nothing is sent
+    assert Sweep.count() == 1 and len(transfers()) == 1
 
     assert [s for s in finish(first, "(variant { Ok = 5 : nat })")["sweeps"]] == ["SW-1"]
-    assert finish(second, DUPLICATE)["ok"]
     s = Sweep["SW-1"]
     assert (s.status, s.block, held()) == ("booked", "5", 100)
     assert len([e for e in LedgerEntry.load_some(1, LedgerEntry.max_id()) if e.sweep]) == 3

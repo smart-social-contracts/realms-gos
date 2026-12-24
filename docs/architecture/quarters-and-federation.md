@@ -453,6 +453,14 @@ vote's published rule. Everything else is the quarter's word.
 | a sweep of its funds to the capital (`quarter_sweep_report`) | the ledger shows it: the block the quarter names is, by ICRC-3 (`icrc3_get_blocks`), its transfer of that amount to the capital's own account with the sweep's id as memo; on a ledger without ICRC-3, the capital's account holds the amount beyond what its books hold. Until then the sweep is recorded as `sent`, not booked, and the quarter reports it again at each sweep; `sweep_confirm` looks again. | nothing: what the ledger does not show is not booked |
 | its population and zones | nothing it can count: a quarter that has listed its members is held to the directory where it matters, in a vote | the figures, used to place newcomers and to see when the realm needs another quarter |
 
+A quarter sends a sweep's transfer once at a time, never while an answer may still come (ten
+minutes). When an answer is lost, it looks for the transfer in the ledger's ICRC-3 log, from where
+the log stood before the first send. If it finds the block, that is the sweep's. Only once it has read
+the log to its end without finding it does it send the same transfer again. It does not count on the
+ledger to answer `Duplicate`, which not every ledger does. On a ledger without ICRC-3 a lost answer
+makes the sweep `needs_check`, which a person settles with `sweep_resolve`, as with a sweep the
+release before left `sending`.
+
 A block the ledger has already moved to an archive canister is not followed in this release. Such a
 sweep stays `sent` on the capital: the money is on its account, but not in its books. The capital
 looks for the block when the quarter reports it, moments after the transfer, so this is rare.

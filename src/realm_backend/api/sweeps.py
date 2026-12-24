@@ -5,7 +5,9 @@ quarter pushes: when its treasury epoch ends, and whenever ``quarter_sweep`` ask
 sends its ICRC-1 transfer, books it when the ledger gives a block and reports it to the capital. The capital books it
 once, when the ledger shows it (``confirm``); until then the sweep is ``sent`` there, as the quarter announced it. The
 transfer is fixed when the sweep is recorded (its memo and ``created_at_time`` included), so a ledger that has applied it
-answers ``Duplicate`` with the block and the money moves once."""
+answers ``Duplicate`` with the block. The quarter does not count on that, since not every ledger does: it never sends a
+sweep twice at once, and one whose answer was lost is sent again only once the ledger's ICRC-3 log shows it did not
+arrive (``attempt``). The money moves once."""
 
 from api import quarters, treasury
 from core import candid, chain, principal, ranges
@@ -14,8 +16,12 @@ from core.op import op
 from ggg import Fund, Sweep, Token, Treasury
 
 # A quarter sends a sweep's transfer again only until 23 hours after it was recorded, an hour inside the 24 hours in which
-# an ICRC-1 ledger recognises a repeat (ggg I-FED-6).
+# an ICRC-1 ledger recognises a repeat (ggg I-FED-6), and only once the ledger's log shows the first one did not arrive.
 RESEND_LIMIT = 23 * 3600
+# How long an answer to a sweep's transfer may still come: until then the sweep is not sent again, nor looked for.
+IN_FLIGHT = 600
+SEARCHED_AT_ONCE = 1000  # the blocks of the ledger's log one attempt reads, looking for a transfer whose answer was lost
+BLOCKS_A_CALL = 100
 CATEGORY = "sweep"  # the category of a sweep in the books: money moved between a quarter and its capital, neither revenue nor spending
 RULE = ("fund", "symbol", "into", "keep")
 SWEEP = ("id", "quarter", "fund", "symbol", "into", "to", "epoch", "amount", "fee", "created_at", "block", "status", "reason",
@@ -173,13 +179,35 @@ def record(to, rule):
 
 def attempt(s):
     """Send the ledger transfer of a sweep that is ``sending``, the same one every time (I-FED-5), and only until
-    RESEND_LIMIT after it was recorded (I-FED-6). The answer of the ledger decides the sweep."""
+    RESEND_LIMIT after it was recorded (I-FED-6). The answer of the ledger decides the sweep. It is never sent twice at
+    once: while an answer may still come (IN_FLIGHT) it is not sent again. One whose answer was lost is looked for in
+    the ledger's log first (``sent_before``), and sent again only once the log shows it did not arrive; on a ledger
+    without ICRC-3 nothing can show that, and a person settles it (sweep_resolve). A generator."""
     if s.status != "sending":
         return s
+    if s.sent_at and chain.now() < s.sent_at + IN_FLIGHT:
+        return s
+    if not s.sent_at and s.created_at < chain.now():
+        # Recorded and sent at once by the release before, which kept no sent_at: its answer was lost, and nothing here
+        # says where to look for it.
+        s.status, s.reason = "needs_check", "sent by the release before with no answer, and the realm cannot look for it"
+        return s
+    token = Token[s.symbol]
+    if s.sent_at:
+        found = yield from sent_before(s, token)
+        s = Sweep[s.id]  # read again after the calls, as below
+        if s.status != "sending":
+            return s
+        if found is not None and found is not False:
+            mark_sent(s, found)
+            return (yield from report(s))
+        if found is None:
+            if s.log_from < 0:  # a ledger without ICRC-3, or one that did not say where its log stood
+                s.status, s.reason = "needs_check", "no answer, and the ledger keeps no log to look in"
+            return s
     if chain.now() >= s.created_at + RESEND_LIMIT:
         s.status = "needs_check"
         return s
-    token = Token[s.symbol]
     try:
         sub = bytes.fromhex(s.to["subaccount"]) if s.to.get("subaccount") else None
         arg = treasury.icrc1_arg(treasury.account(s.to.get("owner"), sub), s.amount, s.id.encode(), s.fee, s.created_at)
@@ -188,9 +216,15 @@ def attempt(s):
         # the reason, and the money stays in its fund.
         s.status, s.reason = "failed", str(e)[:200]
         return s
+    first = not s.sent_at
+    s.sent_at = chain.now()  # before any call: another attempt meanwhile sends nothing
+    if first:  # where the log stands now: the transfer's block comes after it
+        log_from = yield from log_length(token.ledger)
+        s = Sweep[s.id]
+        s.log_from = log_from
     try:
         reply = yield from chain.call(token.ledger, "icrc1_transfer", arg)
-    except Exception:  # noqa: BLE001  no answer: the outcome is unknown, and the same transfer is sent again at the next sweep
+    except Exception:  # noqa: BLE001  no answer: the outcome is unknown, and the ledger's log says later where it went
         return s
     s = Sweep[s.id]  # read again: the instance read before the call cannot see what another message wrote meanwhile
     if s.status != "sending":  # another call settled it while the ledger answered
@@ -400,13 +434,69 @@ def is_account(value, owner, sub=None):
     return sub is ... or given.ljust(32, b"\0") == (bytes.fromhex(sub) if sub else b"").ljust(32, b"\0")
 
 
-def transfer_shown(block, s):
-    """Whether ICRC-3 ``block`` is the transfer of sweep ``s``, which a quarter reported to this capital."""
+def is_transfer(block, sender, to, amount, memo):
+    """Whether ICRC-3 ``block`` is a transfer from one of ``sender``'s accounts of ``amount`` to the account ``to``
+    (``{"owner", "subaccount"}``), with ``memo``."""
     tx = block.get("tx") if isinstance(block, dict) else None
     if not isinstance(tx, dict) or (tx.get("op") or block.get("btype")) not in ("xfer", "1xfer"):
         return False
-    return (tx.get("amt") == s.amount and tx.get("memo") == s.id.split("/", 1)[1].encode()
-            and is_account(tx.get("from"), s.quarter, ...) and is_account(tx.get("to"), s.to["owner"], s.to.get("subaccount")))
+    return (tx.get("amt") == amount and tx.get("memo") == memo and is_account(tx.get("from"), sender, ...)
+            and is_account(tx.get("to"), to["owner"], to.get("subaccount")))
+
+
+def transfer_shown(block, s):
+    """Whether ICRC-3 ``block`` is the transfer of sweep ``s``, which a quarter reported to this capital."""
+    return is_transfer(block, s.quarter, s.to, s.amount, s.id.split("/", 1)[1].encode())
+
+
+def log_length(ledger):
+    """Where the ledger's ICRC-3 log stands: the index its next block takes; -1 for a ledger without ICRC-3, or one
+    that does not answer. A generator."""
+    try:
+        reply = yield from chain.call(ledger, "icrc3_get_blocks", "(vec {})")
+        (result,) = candid.Reader(reply).args()
+        length = named(result).get(candid.idl_hash("log_length"))
+    except Exception:  # noqa: BLE001  a reject, or an answer that says nothing
+        return -1
+    return length if type(length) is int and length >= 0 else -1
+
+
+def sent_before(s, token):
+    """Look in the ledger's log for the transfer of ``s``, a sweep of this quarter whose answer was lost: from where the
+    log stood before it was first sent, SEARCHED_AT_ONCE blocks at most each attempt. Returns its block when it is
+    there, False once the whole log since is read and it is not, None while that cannot be told yet. A generator."""
+    if s.log_from < 0:
+        return None
+    start = max(s.log_from, s.searched_to)
+    for _ in range(SEARCHED_AT_ONCE // BLOCKS_A_CALL):
+        try:
+            reply = yield from chain.call(token.ledger, "icrc3_get_blocks",
+                                          f"(vec {{ record {{ start = {start} : nat; length = {BLOCKS_A_CALL} : nat }} }})")
+            (result,) = candid.Reader(reply).args()
+            fields = named(result)
+            length = fields.get(candid.idl_hash("log_length"))
+            entries = [named(e) for e in fields.get(candid.idl_hash("blocks")) or []]
+        except Exception:  # noqa: BLE001  no answer, or one that says nothing: look again at the next attempt
+            return None
+        for e in entries:
+            index = e.get(candid.idl_hash("id"))
+            try:
+                block = plain(e.get(candid.idl_hash("block")))
+            except ValueError:
+                continue
+            if type(index) is int and index >= s.log_from and is_transfer(block, chain.self_id(), s.to, s.amount,
+                                                                          s.id.encode()):
+                return index
+        read = [e.get(candid.idl_hash("id")) for e in entries if type(e.get(candid.idl_hash("id"))) is int]
+        start = max(read) + 1 if read else start
+        current = Sweep[s.id]
+        if current is not None:
+            current.searched_to = start
+        if type(length) is not int or start >= length:
+            return False if type(length) is int else None
+        if not read:  # the blocks asked for are archived: they cannot be read here
+            return None
+    return None
 
 
 def held_beyond_books(s, token):
