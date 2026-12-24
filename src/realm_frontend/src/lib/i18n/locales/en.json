@@ -659,5 +659,9 @@
     "built_on_ic": "Built on the Internet Computer",
     "local_deployment": "Local deployment",
     "test_flags": "Test flags"
+  },
+  "portal_session": {
+    "other_account_title": "Another account",
+    "other_account_body": "The portal is now signed in to another account, so this page stays with the account it opened with until you sign out."
   }
 }

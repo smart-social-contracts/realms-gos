@@ -7,6 +7,10 @@
  * port may be `*` for any port. Our hosts are only the default: a build for another platform names its own
  * portals in VITE_PORTAL_ORIGINS (separated by commas or spaces), in the environment or in the repo's .env.
  * The portal this realm was deployed for (`portal_url` in /canister_ids.js) always counts.
+ *
+ * The local entries (localhost, *.localhost, 127.0.0.1) count for the page's code only when the realm page is itself
+ * served from a local host. Its frame-ancestors keep them in every build, since a build does not know where it will
+ * be served: a local page may frame a deployed realm, but it is never handed its channel.
  */
 
 export const DEFAULT_PORTAL_ORIGINS = [
@@ -60,13 +64,20 @@ function matchesHostSource(url, entry) {
 
 const BUILT_FOR = portalOriginList(import.meta.env ? import.meta.env.VITE_PORTAL_ORIGINS : undefined);
 
+/** @param {string} hostname */
+function isLocalHost(hostname) {
+	return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '127.0.0.1';
+}
+
 /**
- * Whether `origin` is a portal this realm takes a session from: one this build names, or the one the realm was
- * deployed for.
+ * Whether `origin` is a portal this realm takes a session from: one this build names (a local one only while the page
+ * is served from a local host), or the one the realm was deployed for.
  * @param {string} origin
  */
 export function isRealmPortal(origin) {
-	if (isPortalOrigin(origin, BUILT_FOR)) return true;
+	const local = isLocalHost(globalThis.location?.hostname ?? '');
+	const portals = local ? BUILT_FOR : BUILT_FOR.filter((entry) => !isLocalHost(HOST_SOURCE.exec(entry)?.[3] ?? ''));
+	if (isPortalOrigin(origin, portals)) return true;
 	const deployedFor = globalThis.__CANISTER_IDS?.portal_url;
 	try {
 		return Boolean(deployedFor) && new URL(deployedFor).origin === origin;

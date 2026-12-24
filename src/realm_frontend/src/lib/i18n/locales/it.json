@@ -659,5 +659,9 @@
     "built_on_ic": "Costruito su Internet Computer",
     "local_deployment": "Distribuzione locale",
     "test_flags": "Flag di test"
+  },
+  "portal_session": {
+    "other_account_title": "Un altro account",
+    "other_account_body": "Il portale ora ha effettuato l’accesso con un altro account, quindi questa pagina resta con l’account con cui è stata aperta finché non esci."
   }
 }

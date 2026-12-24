@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { DEFAULT_PORTAL_ORIGINS, isPortalOrigin, portalOriginList } from './portal-origins.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_PORTAL_ORIGINS, isPortalOrigin, isRealmPortal, portalOriginList } from './portal-origins.js';
 
 describe('the portals that may embed this realm', () => {
 	const ours = portalOriginList(undefined);
@@ -72,5 +72,28 @@ describe('the frame-ancestors a build writes', () => {
 			assets.replace(/frame-ancestors [^;]+;/, '')
 		);
 		expect(withFrameAncestors(assets, portalOriginList(undefined))).toEqual(assets);
+	});
+});
+
+describe('the portals the page takes its channel from', () => {
+	afterEach(() => {
+		delete (globalThis as any).location;
+	});
+
+	const servedFrom = (hostname: string) => {
+		(globalThis as any).location = { hostname };
+	};
+
+	it('include the local ones only while the realm page is served from a local host', () => {
+		servedFrom('bkyz2-fmaaa-aaaaa-qaaaq-cai.raw.icp0.io');
+		expect(isRealmPortal('https://staging.gos.earth')).toBe(true);
+		for (const origin of ['http://localhost:8000', 'http://u6s2n-gx777-77774-qaaba-cai.localhost:8000', 'http://127.0.0.1:8000']) {
+			expect(isRealmPortal(origin), origin).toBe(false);
+		}
+		for (const hostname of ['bkyz2-fmaaa-aaaaa-qaaaq-cai.localhost', 'localhost', '127.0.0.1']) {
+			servedFrom(hostname);
+			expect(isRealmPortal('http://127.0.0.1:8000'), hostname).toBe(true);
+			expect(isRealmPortal('http://u6s2n-gx777-77774-qaaba-cai.localhost:8000'), hostname).toBe(true);
+		}
 	});
 });

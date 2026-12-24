@@ -659,5 +659,9 @@
     "built_on_ic": "基于 Internet Computer 构建",
     "local_deployment": "本地部署",
     "test_flags": "测试标志"
+  },
+  "portal_session": {
+    "other_account_title": "另一个账户",
+    "other_account_body": "门户现在登录的是另一个账户，因此在你退出登录之前，此页面仍保持打开时使用的账户。"
   }
 }

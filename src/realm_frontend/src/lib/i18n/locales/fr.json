@@ -659,5 +659,9 @@
     "built_on_ic": "Construit sur Internet Computer",
     "local_deployment": "Déploiement local",
     "test_flags": "Drapeaux de test"
+  },
+  "portal_session": {
+    "other_account_title": "Un autre compte",
+    "other_account_body": "Le portail est maintenant connecté à un autre compte : cette page garde le compte avec lequel elle a été ouverte jusqu’à ce que vous vous déconnectiez."
   }
 }

@@ -659,5 +659,9 @@
     "built_on_ic": "Auf dem Internet Computer gebaut",
     "local_deployment": "Lokale Bereitstellung",
     "test_flags": "Test-Flags"
+  },
+  "portal_session": {
+    "other_account_title": "Anderes Konto",
+    "other_account_body": "Das Portal ist jetzt mit einem anderen Konto angemeldet, deshalb bleibt diese Seite beim Konto, mit dem sie geöffnet wurde, bis du dich abmeldest."
   }
 }

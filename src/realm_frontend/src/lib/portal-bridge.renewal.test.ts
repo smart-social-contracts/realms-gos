@@ -110,14 +110,35 @@ describe('a renewed portal delegation', () => {
 		const visitor = Ed25519KeyIdentity.generate();
 		const other = Ed25519KeyIdentity.generate();
 
+		const ignored = vi.fn();
+		window.addEventListener('portal:other-account', ignored);
 		await host.deliver(visitor, 5);
 		const before = bridge.getPortalDelegationIdentity();
 		await host.deliver(other, 5);
+		window.removeEventListener('portal:other-account', ignored);
+		expect(ignored).toHaveBeenCalledTimes(1);
 		expect(bridge.getPortalDelegationIdentity()).toBe(before);
 		expect(before!.getPrincipal().toText()).toBe(visitor.getPrincipal().toText());
 		expect(auths).toHaveLength(1);
 
 		await host.logout();
+		await host.deliver(other, 5);
+		dispose();
+
+		const after = bridge.getPortalDelegationIdentity();
+		expect(after).not.toBe(before);
+		expect(after!.getPrincipal().toText()).toBe(other.getPrincipal().toText());
+		expect(auths).toHaveLength(2);
+	});
+
+	it('for another principal, once the first session ran out, is a new sign-in', async () => {
+		const bridge = await freshBridge();
+		const dispose = bridge.initPortalBridge();
+		const host = await portal(() => bridge);
+		const other = Ed25519KeyIdentity.generate();
+
+		await host.deliver(Ed25519KeyIdentity.generate(), -1);
+		const before = bridge.getPortalDelegationIdentity();
 		await host.deliver(other, 5);
 		dispose();
 

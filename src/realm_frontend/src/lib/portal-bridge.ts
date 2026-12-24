@@ -203,10 +203,14 @@ async function applyDelegation(payload: {
   // After a reload inside the frame the portal may still answer the document that was here before.
   if (!signedFor(chain, session)) return;
   const next = DelegationIdentity.fromDelegation(session, chain);
-  // The account this page signed in with stays until the member signs out (auth:logout, requestPortalLogout).
+  // The account this page signed in with stays until the member signs out (auth:logout, requestPortalLogout), or
+  // until its session ran out: then another account is a new sign-in.
   if (delegationIdentity && delegationIdentity.getPrincipal().toText() !== next.getPrincipal().toText()) {
-    console.warn('[portal-bridge] ignored a delegation for another account; sign out first');
-    return;
+    if (!expired(delegationIdentity)) {
+      window.dispatchEvent(new CustomEvent('portal:other-account'));
+      return;
+    }
+    clearPortalDelegation();
   }
   // Silent auth probes, and the portal keeping an open embed fresh, re-deliver a freshly signed delegation for the
   // SAME principal. Absorb it into the identity every actor already holds, but don't re-dispatch portal:auth — each
@@ -235,6 +239,14 @@ async function applyDelegation(payload: {
       }
     })
   );
+}
+
+/** Whether the session in hand can no longer sign: one of its delegations has run out. */
+function expired(identity: PortalIdentity) {
+  const now = BigInt(Date.now()) * 1_000_000n;
+  return identity
+    .getDelegation()
+    .delegations.some((signed: { delegation: { expiration: bigint } }) => signed.delegation.expiration <= now);
 }
 
 /** Whether a delegation chain ends at this document's session key. */
