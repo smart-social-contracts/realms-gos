@@ -19,6 +19,8 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from ..package_digest import digest_of_published
+
 console = Console()
 
 # Allowlisted extensions under frontend-rt/dist/ (recursive). Source maps excluded.
@@ -1122,7 +1124,9 @@ def publish_extension_command(
     identity: Optional[str] = None,
 ):
     """Publish an extension (manifest, backend/, optional frontend-rt bundle, i18n)
-    to a file_registry canister under ``{namespace_prefix}/<id>/<version>/``.
+    to a file_registry canister under ``{namespace_prefix}/<id>/<version>/``. Returns ``{namespace, id, version,
+    digest}``: ``digest`` is the package digest a realm computes when it installs it (``package_digest``), over the
+    files published here, for an install that names it as its ``checksum``.
 
     Layout uploaded:
       manifest.json
@@ -1167,6 +1171,7 @@ def publish_extension_command(
     existing = _fetch_namespace_hashes(registry, namespace, network, identity)
     failed = 0
     uploaded = 0
+    sent: dict = {}  # registry path → local file: what this publish holds, for its package digest
 
     def _upload(reg_path, local):
         nonlocal failed, uploaded
@@ -1178,6 +1183,7 @@ def publish_extension_command(
             failed += 1
         elif result == "uploaded":
             uploaded += 1
+        sent[reg_path] = local
 
     # Manifest
     _upload("manifest.json", manifest_path)
@@ -1257,11 +1263,13 @@ def publish_extension_command(
     for reg_path, local in screenshot_specs:
         _upload(reg_path, local)
 
+    published = {"namespace": namespace, "id": ext_id, "version": ver, "digest": None}
     if uploaded == 0 and failed == 0:
         console.print(
             f"[green]✓ {ext_id}@{ver} already up-to-date on {registry}[/green]"
         )
-        return
+        published["digest"] = digest_of_published(sent)
+        return published
 
     if not skip_publish and uploaded > 0:
         if not _publish_namespace(registry, namespace, network, identity):
@@ -1271,9 +1279,11 @@ def publish_extension_command(
         console.print(f"[red]Publish completed with {failed} failures[/red]")
         raise typer.Exit(1)
 
+    published["digest"] = digest_of_published(sent)
     console.print(
-        f"[green]✓ Published {ext_id}@{ver} to {registry}:{namespace}[/green]"
+        f"[green]✓ Published {ext_id}@{ver} to {registry}:{namespace}[/green]  {published['digest']}"
     )
+    return published
 
 
 def publish_codex_command(

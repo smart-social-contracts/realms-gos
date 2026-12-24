@@ -123,5 +123,16 @@ profiles and departments see an extension.
 
 ## Locally
 
-`realms local start` sets `require_marketplace_approval: false` on the local realm, so anything
-you publish to the local registry installs without review. Production realms keep the default.
+`realms local start` keeps marketplace approval on. The local file registry has no approval API, so the tool computes
+the package digest of each package it publishes itself (the core extensions, and what `realms local publish`
+publishes), over the same files the realm will take, and handles them like this:
+
+- **In setup**, it pins those digests in the realm's trust policy (`setup_step trust_policy`). The setup wizard, which
+  names no checksum, then installs exactly those packages and nothing else.
+- **Its own installs** (`realms local setup`, `realms local publish --install`) name the digest as their `checksum`.
+  In setup the founder's call approves it. After the launch the tool files a realm-wide proposal that names it and
+  votes for it as the founder.
+- **`realms local start --local-no-approval`** keeps the old behaviour. It turns approval off with a visible
+  `setup_step trust_policy`, and the realm then installs any code its registry holds.
+
+Production realms keep the default.

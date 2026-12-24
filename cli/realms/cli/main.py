@@ -1946,11 +1946,17 @@ def local_start(
         True, "--core-ui/--no-core-ui", help="Build the core extensions' UI bundles (npm, cached)"
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Install missing tools without asking"),
+    local_no_approval: bool = typer.Option(
+        False, "--local-no-approval",
+        help="Turn marketplace approval off on this local realm, so it installs any code its registry holds. "
+             "Without it, approval stays on and the realm pins the packages this tool publishes.",
+    ),
 ) -> None:
     """Start the local network and deploy a realm (in setup), a file registry and core extensions."""
     from .commands.local import start_command
 
-    start_command(port=port, version=version, yes=yes, fresh=fresh, core_ui=core_ui)
+    start_command(port=port, version=version, yes=yes, fresh=fresh, core_ui=core_ui,
+                  local_no_approval=local_no_approval)
 
 
 @local_app.command("publish")

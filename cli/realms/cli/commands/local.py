@@ -333,14 +333,59 @@ def seed_core_extensions(state: Dict[str, Any], build_ui: bool) -> List[str]:
         console.print("  [yellow]npm not found: core extensions are published without UI bundles[/yellow]")
 
     console.print(f"  publish {len(ids)} core extensions to the local registry")
+    published = state.setdefault("published", {})
     for ext_id in ids:
-        publish_extension_command(
+        out = publish_extension_command(
             state["canisters"]["file_registry"],
             str(src / ext_id),
             network=network_url(state),
             identity=LOCAL_IDENTITY,
         )
+        if out:
+            published[ext_id] = {"kind": "extension", "version": out["version"], "dependencies": [],
+                                 "path": str(src / ext_id), "digest": out["digest"]}
     return ids
+
+
+# ── what this tool published, and installs that name it ──────────────────
+
+
+def pin_published(state: Dict[str, Any]) -> None:
+    """In setup, pin the digests of the packages this tool published in the realm's trust policy, so that the setup
+    wizard (which names no checksum) installs exactly those packages, with approval kept on. Nothing to do once the
+    realm has launched (its trust policy is then governed: an install names the checksum in a vote instead) or on a
+    realm started with ``--local-no-approval``."""
+    if state.get("local_no_approval"):
+        return
+    setup = op(state, "setup_state", timeout=60)
+    if setup.get("status") != "setup":
+        return
+    digests = sorted({p["digest"] for p in (state.get("published") or {}).values() if p.get("digest")})
+    have = list((setup.get("realm") or {}).get("trusted_approvers") or [])
+    pins = have + [d for d in digests if d not in have]
+    if pins != have:
+        console.print(f"  trust policy: pin the {len(pins) - len(have)} packages this tool published "
+                      "(marketplace approval stays on)")
+        op(state, "setup_step", {"step": "trust_policy", "trusted_approvers": pins})
+
+
+def install(state: Dict[str, Any], op_name: str, args: Dict[str, Any], package: str) -> Dict[str, Any]:
+    """``extension_install`` or ``codex_install`` of ``package`` with ``args``, naming the digest of the package this
+    tool published at that version as its ``checksum``. In setup the founder's call approves that digest; after the
+    launch it is a realm-wide proposal that names it, which the founder votes for (it runs once the realm accepts it)."""
+    entry = (state.get("published") or {}).get(package) or {}
+    if entry.get("digest") and entry.get("version") == args.get("version"):
+        args = {**args, "checksum": entry["digest"]}
+    if "checksum" not in args or op(state, "setup_state", timeout=60).get("status") == "setup":
+        return op(state, op_name, args, timeout=600)
+    filed = op(state, "proposal_create", {"title": f"Install {package} {args.get('version')}",
+                                          "action": {"op": op_name, "args": args}}, timeout=300)
+    pid = filed["proposal"]
+    op(state, "proposal_vote", {"proposal": pid, "choice": "yes"}, timeout=600)
+    row = op(state, "proposal_get", {"proposal": pid}, read=True, timeout=60)
+    status = row.get("status") or (row.get("proposal") or {}).get("status")
+    console.print(f"  {op_name} {package}: proposal {pid} names {args['checksum']} ({status})")
+    return {"ok": True, "proposal": pid, "status": status}
 
 
 # ── project ──────────────────────────────────────────────────────────────
@@ -487,7 +532,7 @@ def op(
 
 
 def start_command(
-    port: int, version: str, yes: bool, fresh: bool, core_ui: bool = True
+    port: int, version: str, yes: bool, fresh: bool, core_ui: bool = True, local_no_approval: bool = False
 ) -> Dict[str, Any]:
     if core_ui:
         from .scaffold import require_node
@@ -516,6 +561,7 @@ def start_command(
             console.print("[bold]Resuming[/bold]: the core extensions were not published yet")
             state["core_extensions"] = seed_core_extensions(state, build_ui=core_ui)
             save_state(state)
+            pin_published(state)
             console.print("[green]✓ Local realm deployed (in setup)[/green]")
             print_status(state)
             return state
@@ -577,13 +623,19 @@ def start_command(
             "file_registry_canister_id": ids["file_registry"],
         },
     )
-    # file-registry has no namespace approval API, so registry installs must not wait on it.
-    op(state, "setup_step", {"step": "trust_policy", "require_marketplace_approval": False})
+    # The local file-registry has no namespace approval API: the realm keeps marketplace approval on and pins the
+    # digests of the packages this tool publishes (pin_published), unless --local-no-approval turns approval off.
+    state["local_no_approval"] = bool(local_no_approval)
+    if local_no_approval:
+        console.print("  [yellow]--local-no-approval: setup_step trust_policy require_marketplace_approval=false: "
+                      "this realm installs any code its registry holds[/yellow]")
+        op(state, "setup_step", {"step": "trust_policy", "require_marketplace_approval": False})
     state["deployed"] = True
     save_state(state)
 
     state["core_extensions"] = seed_core_extensions(state, build_ui=core_ui)
     save_state(state)
+    pin_published(state)
 
     console.print("[green]✓ Local realm deployed (in setup)[/green]")
     print_status(state)
@@ -674,16 +726,18 @@ def publish_command(paths: List[str], install: bool = False) -> None:
                     and not (path / "frontend" / "dist" / "index.html").is_file():
                 _fail(f"{path}: frontend/dist is missing; run `npm install && npm run build` first")
             console.print(f"[bold]publish extension[/bold] {path}")
-            publish_extension_command(
+            out = publish_extension_command(
                 registry, str(path), network=network_url(state), identity=LOCAL_IDENTITY
             )
         else:
             console.print(f"[bold]publish codex[/bold] {path}")
-            publish_codex_command(
+            out = publish_codex_command(
                 registry, str(path), network=network_url(state), identity=LOCAL_IDENTITY
             )
+        published[_package_id(manifest, path)]["digest"] = (out or {}).get("digest")
         save_state(state)
     console.print("[green]✓ Published[/green]")
+    pin_published(state)
     if install:
         for path in ordered:
             ext_id = _package_id(json.loads((path / "manifest.json").read_text()), path)
@@ -704,7 +758,7 @@ def _version(state: Dict[str, Any], package: str) -> str:
 
 
 def _install_extension(state: Dict[str, Any], ext_id: str) -> None:
-    op(state, "extension_install", {"extension": ext_id, "version": _version(state, ext_id)}, timeout=600)
+    install(state, "extension_install", {"extension": ext_id, "version": _version(state, ext_id)}, ext_id)
 
 
 def install_codex_dependencies(state: Dict[str, Any], codex: str) -> None:
@@ -741,7 +795,7 @@ def setup_command(codex: str, codex_version: Optional[str], token_canister: str)
     install_codex_dependencies(state, codex)
     version = codex_version or _version(state, codex)
     console.print(f"  codex_install {codex} {version}")
-    res = op(state, "codex_install", {"codex": codex, "version": version}, timeout=600)
+    res = install(state, "codex_install", {"codex": codex, "version": version}, codex)
     init = res.get("init")
     if init and not init.get("ok"):
         console.print(f"  [yellow]init hook: {init.get('error')}[/yellow]")

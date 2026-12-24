@@ -200,3 +200,51 @@ def test_a_codex_sent_with_the_call_has_no_package_digest():
     Realm["1"].require_marketplace_approval = False
     out = ok("codex_install", "ctl", manifest=manifest(hooks=["init"], capabilities=[]), source=SOURCE)
     assert Codex[out["codex"]].digest == ""
+
+
+def cli_package_digest():
+    """The CLI's digest module, loaded from cli/realms/cli by its path: the tools name what they install with it."""
+    import importlib.util
+    import pathlib
+
+    path = pathlib.Path(__file__).resolve().parents[2] / "cli" / "realms" / "cli" / "package_digest.py"
+    spec = importlib.util.spec_from_file_location("cli_package_digest", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_cli_computes_the_digest_the_realm_computes_on_the_same_files():
+    cli = cli_package_digest()
+    files = {"manifest.json": b'{"name": "board"}', "backend/entry.py": b"x = 1\n", "frontend/dist/index.js": BUNDLE,
+             "frontend/i18n/ca-valència.json": "{\"hola\": \"Hola\"}".encode(), "frontend/Z.js": b"z", "frontend/a.js": b"a"}
+    hashes = {path: hashlib.sha256(data).hexdigest() for path, data in files.items()}
+    assert cli.package_digest(files) == extensions.package_digest(hashes) == digest_of_files(files)
+
+
+def test_the_cli_takes_the_files_the_realm_takes():
+    cli = cli_package_digest()
+    extension, codex = {"name": "board", "backend": True}, {"id": "lex", "kind": "codex"}
+    assert [p for p in ("manifest.json", "backend/entry.py", "backend/other.py", "frontend/dist/a.js", "README.md",
+                        "screenshots/1.png", "backend/hooks.py") if cli.taken(p, extension)] == [
+        "manifest.json", "backend/entry.py", "frontend/dist/a.js"]
+    assert not cli.taken("backend/entry.py", {"name": "board"})  # no backend: the realm fetches no entry.py
+    assert [p for p in ("manifest.json", "backend/hooks.py", "backend/entry.py") if cli.taken(p, codex)] == [
+        "manifest.json", "backend/hooks.py"]
+
+
+def test_a_tool_reads_the_digest_of_what_the_registry_holds_as_the_realm_installs_it():
+    """``realms new`` and the e2e script install packages they did not publish: they read the registry as the realm
+    does and name what they found, and a digest a release lists stops them on a difference."""
+    cli = cli_package_digest()
+    held, _ = serve()
+
+    def call(method, payload):
+        peer = fake_chain.state["peers"]["registry"]
+        reply = peer.receive(method, json.dumps(payload))
+        return json.loads(reply)
+
+    digest = cli.registry_package_digest(call, "ext/board/1.0.0")
+    assert digest == ok("extension_install", "ctl", extension="board", version="1.0.0", checksum=digest)["digest"]
+    with pytest.raises(ValueError, match="not the sha256:0+ the release lists"):
+        cli.registry_package_digest(call, "ext/board/1.0.0", expected="sha256:" + "0" * 64)
