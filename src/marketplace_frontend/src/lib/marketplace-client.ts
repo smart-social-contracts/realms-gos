@@ -470,6 +470,17 @@ function fallbackCodices(canisterItems: CodexListing[], verifiedOnly: boolean): 
   return listingsOrBuiltinFallback(canisterItems, builtinCodices, verifiedOnly);
 }
 
+/** A listing its owner offered to another principal, until it is accepted or expires_at (nanoseconds). */
+export interface TransferOffer {
+  item_kind: ItemKind;
+  item_id: string;
+  offered_by: string;
+  offered_to: string;
+  expires_at: number;
+  /** The listing of the other kind that changes hands with it ("codex:<id>"), or "". */
+  along: string;
+}
+
 /** What a reviewer approves: a version's package as the marketplace's registry holds it, hashed in the browser. */
 export interface PackageForReview {
   registry: string;
@@ -954,6 +965,27 @@ export const marketplaceClient = {
   },
   async transferListing(kind: ItemKind, id: string, newDeveloper: string): Promise<string> {
     return unwrap<string>(await marketplace.transfer_listing(kind, id, newDeveloper));
+  },
+  /** The offers of listings that still hold to the signed-in principal, and those it made. */
+  async getMyTransferOffers(): Promise<{ to_me: TransferOffer[]; by_me: TransferOffer[] }> {
+    const r: any = await marketplace.get_my_transfer_offers();
+    const norm = (o: any): TransferOffer => ({
+      item_kind: String(o.item_kind) as ItemKind,
+      item_id: String(o.item_id),
+      offered_by: String(o.offered_by),
+      offered_to: String(o.offered_to),
+      expires_at: toNumber(o.expires_at),
+      along: String(o.along ?? ''),
+    });
+    return { to_me: (r.to_me as any[]).map(norm), by_me: (r.by_me as any[]).map(norm) };
+  },
+  /** Take over a listing offered to the signed-in principal (needs a developer licence). */
+  async acceptListingTransfer(kind: ItemKind, id: string): Promise<string> {
+    return unwrap<string>(await marketplace.accept_listing_transfer(kind, id));
+  },
+  /** Withdraw an offer one made, or decline one made to oneself. */
+  async cancelListingTransfer(kind: ItemKind, id: string): Promise<string> {
+    return unwrap<string>(await marketplace.cancel_listing_transfer(kind, id));
   },
   /**
    * Every user, read a page at a time, and every owner of one of ``listings`` (adminListListings), with what each

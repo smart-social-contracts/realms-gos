@@ -14,6 +14,7 @@ from core.models import (
     CodexListingEntity,
     ExtensionListingEntity,
     LikeEntity,
+    by_alias,
     likes_of,
 )
 from ic_python_logging import get_logger
@@ -42,17 +43,17 @@ def _safe_assistant_alias(assistant_id: str) -> str:
 
 def _adjust_counter(item_kind: str, item_id: str, delta: int) -> None:
     if item_kind == "ext":
-        ext = ExtensionListingEntity[item_id]
+        ext = by_alias(ExtensionListingEntity, item_id)
         if ext is not None:
             new_val = max(0, int(ext.likes or 0) + delta)
             ext.likes = new_val
     elif item_kind == "codex":
-        c = CodexListingEntity[_safe_codex_alias(item_id)]
+        c = by_alias(CodexListingEntity, _safe_codex_alias(item_id))
         if c is not None:
             new_val = max(0, int(c.likes or 0) + delta)
             c.likes = new_val
     elif item_kind == "assistant":
-        a = AssistantListingEntity[_safe_assistant_alias(item_id)]
+        a = by_alias(AssistantListingEntity, _safe_assistant_alias(item_id))
         if a is not None:
             new_val = max(0, int(a.likes or 0) + delta)
             a.likes = new_val
@@ -68,7 +69,7 @@ def like_item(principal: str, item_kind: str, item_id: str) -> Dict:
         return {"success": False, "error": "item_id is required"}
 
     lid = _like_id(principal, item_kind, item_id)
-    existing = LikeEntity[lid]
+    existing = by_alias(LikeEntity, lid)
     if existing is not None:
         return {"success": True, "like_id": lid, "action": "exists"}
 
@@ -92,7 +93,7 @@ def unlike_item(principal: str, item_kind: str, item_id: str) -> Dict:
         return {"success": False, "error": f"item_kind must be one of {VALID_KINDS}"}
 
     lid = _like_id(principal, item_kind, item_id)
-    existing = LikeEntity[lid]
+    existing = by_alias(LikeEntity, lid)
     if existing is None:
         return {"success": True, "like_id": lid, "action": "noop"}
 
@@ -103,7 +104,7 @@ def unlike_item(principal: str, item_kind: str, item_id: str) -> Dict:
 
 
 def has_liked(principal: str, item_kind: str, item_id: str) -> bool:
-    return LikeEntity[_like_id(principal, item_kind, item_id)] is not None
+    return by_alias(LikeEntity, _like_id(principal, item_kind, item_id)) is not None
 
 
 def my_likes(principal: str) -> List[Dict[str, Any]]:

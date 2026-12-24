@@ -82,7 +82,7 @@ _short_aliases = ["core", "core.models", "api"]
 _api_short_modules = [
     "api.config", "api.developers", "api.extensions", "api.codices", "api.assistants",
     "api.likes", "api.rankings", "api.licenses", "api.verification",
-    "api.status", "api.approval", "api.admin", "api.uploads",
+    "api.status", "api.approval", "api.admin", "api.uploads", "api.transfers",
 ]
 
 # 1. Install short-name aliases pointing at marketplace_backend.*.
@@ -181,6 +181,7 @@ def _reset_state():
         MarketplaceConfigEntity,
         PurchaseEntity,
         RetiredListingEntity,
+        TransferOfferEntity,
     )
     for cls in (
         ExtensionListingEntity,
@@ -192,6 +193,7 @@ def _reset_state():
         DeveloperProfileEntity,
         MarketplaceConfigEntity,
         RetiredListingEntity,
+        TransferOfferEntity,
     ):
         try:
             for inst in list(cls.instances()):

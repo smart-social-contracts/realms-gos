@@ -12,6 +12,8 @@ let pricing = { license_price_usd_cents: 0, license_duration_seconds: 0 };
 let myExtensions = [];
 let myCodices = [];
 let myAssistants = [];
+let offers = { to_me: [], by_me: [] };
+let offerBusy = "";
 let buyingLicense = false;
 let licenseError = "";
 $: void load($isAuthenticated);
@@ -31,10 +33,24 @@ async function load(_authed) {
     myExtensions = await marketplaceClient.getMyExtensions();
     myCodices = await marketplaceClient.getMyCodices();
     myAssistants = await marketplaceClient.getMyAssistants();
+    offers = await marketplaceClient.getMyTransferOffers();
   } catch (e) {
     error = e?.message ?? String(e);
   } finally {
     loading = false;
+  }
+}
+async function onOffer(o, accept) {
+  if (offerBusy) return;
+  offerBusy = `${o.item_kind}:${o.item_id}`;
+  try {
+    if (accept) await marketplaceClient.acceptListingTransfer(o.item_kind, o.item_id);
+    else await marketplaceClient.cancelListingTransfer(o.item_kind, o.item_id);
+    await load(true);
+  } catch (e) {
+    alert($_("developer.offer_failed", { values: { error: e?.message ?? String(e) } }));
+  } finally {
+    offerBusy = "";
   }
 }
 async function buyLicense() {
@@ -138,6 +154,28 @@ async function delist(kind, id) {
       {/if}
     {/if}
   </section>
+
+  {#if offers.to_me.length || offers.by_me.length}
+    <section class="card">
+      <h2>{$_('developer.offers_h')}</h2>
+      {#each offers.to_me as o (o.item_kind + ':' + o.item_id)}
+        <p>
+          {$_('developer.offer_to_me', { values: { id: o.item_id, kind: o.item_kind, from: o.offered_by } })}
+          {#if o.along}{$_('developer.offer_along', { values: { along: o.along } })}{/if}
+          <button class="btn primary tiny" disabled={!!offerBusy} on:click={() => onOffer(o, true)}>{$_('developer.offer_accept')}</button>
+          <button class="btn tiny" disabled={!!offerBusy} on:click={() => onOffer(o, false)}>{$_('developer.offer_decline')}</button>
+        </p>
+      {/each}
+      {#each offers.by_me as o (o.item_kind + ':' + o.item_id)}
+        <p>
+          {$_('developer.offer_by_me', { values: { id: o.item_id, kind: o.item_kind, to: o.offered_to } })}
+          {#if o.along}{$_('developer.offer_along', { values: { along: o.along } })}{/if}
+          <button class="btn tiny" disabled={!!offerBusy} on:click={() => onOffer(o, false)}>{$_('developer.offer_withdraw')}</button>
+        </p>
+      {/each}
+      <p class="muted">{$_('developer.offer_note')}</p>
+    </section>
+  {/if}
 
   <section class="card">
     <h2>{$_('developer.my_extensions', { values: { count: myExtensions.length } })}</h2>

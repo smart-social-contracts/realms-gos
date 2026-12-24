@@ -30,6 +30,19 @@ from ic_python_db import (
 
 
 # ---------------------------------------------------------------------------
+# Lookups by id
+# ---------------------------------------------------------------------------
+
+def by_alias(entity_cls, key):
+    """The row of ``entity_cls`` whose alias field (``__alias__``) holds ``key``, or None. ``Entity[key]`` tries the
+    row number first and the alias second, so a key made of digits, an extension id "5" or a principal "5", would
+    name whatever row has that number; every lookup by id here goes through this instead."""
+    if key is None:
+        return None
+    return entity_cls[entity_cls.__alias__, str(key)]
+
+
+# ---------------------------------------------------------------------------
 # Listings
 # ---------------------------------------------------------------------------
 
@@ -219,7 +232,7 @@ class CodexListingEntity(Entity, TimestampedMixin):
 
 def is_retired(kind: str, key: str) -> bool:
     """Whether an admin deleted the listing of ``kind`` whose alias is ``key`` (RetiredListingEntity)."""
-    return RetiredListingEntity[f"{kind}:{key}"] is not None
+    return by_alias(RetiredListingEntity, f"{kind}:{key}") is not None
 
 
 class RetiredListingEntity(Entity):
@@ -230,6 +243,25 @@ class RetiredListingEntity(Entity):
     retired_id = String(max_length=160)
     retired_by = String(max_length=128)
     retired_at = Float()
+
+
+# ---------------------------------------------------------------------------
+# Listings offered to another developer
+# ---------------------------------------------------------------------------
+
+class TransferOfferEntity(Entity):
+    """A listing its owner offered to another principal, until that principal accepts it (api.developers): one offer
+    per listing, ``offer_id`` "<kind>:<alias>". An offer holds while the listing still belongs to whoever made it,
+    and until ``expires_at``."""
+    __alias__ = "offer_id"
+
+    offer_id   = String(max_length=160)
+    item_kind  = String(max_length=16)
+    item_id    = String(max_length=128)
+    offered_by = String(max_length=128, indexed=True)
+    offered_to = String(max_length=128, indexed=True)
+    offered_at = Float()
+    expires_at = Float()
 
 
 # ---------------------------------------------------------------------------

@@ -105,7 +105,10 @@ whatever it finds.
 | admin_grant_publisher | refused | refused | refused | refused | refused | allowed | refused | allowed | admins: a licence, and with `reviewer` the right to review |
 | admin_add_reviewer | refused | refused | refused | refused | refused | allowed | refused | allowed | an admin appoints a reviewer, for a sheet row; no licence comes with it |
 | admin_set_developer_name | refused | refused | refused | refused | refused | allowed | refused | allowed | admins |
-| transfer_listing | refused | refused | refused | allowed | refused | allowed | refused | allowed | the owner, or an admin |
+| transfer_listing | refused | refused | refused | allowed | refused | allowed | refused | allowed | the owner offers, an admin hands over at once |
+| accept_listing_transfer | refused | refused | allowed | refused | refused | refused | refused | refused | whoever the listing is offered to, with a licence |
+| cancel_listing_transfer | refused | refused | allowed | allowed | refused | allowed | refused | allowed | the owner withdraws, the recipient declines, an admin withdraws |
+| get_my_transfer_offers | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | the caller's own offers |
 | admin_status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
 | revoke_license | refused | refused | refused | refused | refused | allowed | refused | allowed | admins |
 | request_audit | refused | refused | refused | allowed | refused | refused | refused | refused | the licensed owner |

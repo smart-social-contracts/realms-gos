@@ -20,6 +20,7 @@ from api.licenses import publishing_refusal
 from core.models import (
     AssistantListingEntity,
     PurchaseEntity,
+    by_alias,
     is_retired,
     listings_newest_first,
     purchases_of,
@@ -129,7 +130,7 @@ def create_assistant(
 
     alias = _safe_assistant_alias(assistant_id)
     now = _now()
-    existing = AssistantListingEntity[alias]
+    existing = by_alias(AssistantListingEntity, alias)
     if existing is None and is_retired("assistant", alias):
         return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:
@@ -198,7 +199,7 @@ def create_assistant(
 
 def delist_assistant(developer: str, assistant_id: str) -> Dict:
     alias = _safe_assistant_alias(assistant_id)
-    a = AssistantListingEntity[alias]
+    a = by_alias(AssistantListingEntity, alias)
     if a is None:
         return {"success": False, "error": "Assistant not found"}
     if str(a.developer) != developer and not caller_is_admin():
@@ -213,7 +214,7 @@ def delist_assistant(developer: str, assistant_id: str) -> Dict:
 
 def get_assistant_details(assistant_id: str) -> Dict:
     alias = _safe_assistant_alias(assistant_id)
-    a = AssistantListingEntity[alias]
+    a = by_alias(AssistantListingEntity, alias)
     if a is None or not (a.is_active if a.is_active is not None else True):
         return {"success": False, "error": "Assistant not found"}
     return {"success": True, "assistant": _to_dict(a)}
@@ -314,7 +315,7 @@ def buy_assistant(realm_principal: str, assistant_id: str) -> Dict:
     if refused:
         return {"success": False, "error": refused}
     alias = _safe_assistant_alias(assistant_id)
-    a = AssistantListingEntity[alias]
+    a = by_alias(AssistantListingEntity, alias)
     if a is None or not (a.is_active if a.is_active is not None else True):
         return {"success": False, "error": "Assistant not found"}
 

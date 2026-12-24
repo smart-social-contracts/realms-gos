@@ -20,6 +20,7 @@ from api.verification import twin_refusal
 from core.models import (
     CodexListingEntity,
     PurchaseEntity,
+    by_alias,
     is_retired,
     listings_newest_first,
     purchases_of,
@@ -107,7 +108,7 @@ def create_codex(
 
     alias = _safe_codex_alias(codex_id)
     now = _now()
-    existing = CodexListingEntity[alias]
+    existing = by_alias(CodexListingEntity, alias)
     twin = twin_refusal("codex", codex_id, str(existing.developer) if existing is not None else developer)
     if twin:
         return {"success": False, "error": twin}
@@ -168,7 +169,7 @@ def create_codex(
 
 def delist_codex(developer: str, codex_id: str) -> Dict:
     alias = _safe_codex_alias(codex_id)
-    c = CodexListingEntity[alias]
+    c = by_alias(CodexListingEntity, alias)
     if c is None:
         return {"success": False, "error": "Codex not found"}
     if str(c.developer) != developer and not caller_is_admin():
@@ -183,7 +184,7 @@ def delist_codex(developer: str, codex_id: str) -> Dict:
 
 def get_codex_details(codex_id: str) -> Dict:
     alias = _safe_codex_alias(codex_id)
-    c = CodexListingEntity[alias]
+    c = by_alias(CodexListingEntity, alias)
     if c is None or not (c.is_active if c.is_active is not None else True):
         return {"success": False, "error": "Codex not found"}
     return {"success": True, "codex": _to_dict(c)}
@@ -271,7 +272,7 @@ def buy_codex(realm_principal: str, codex_id: str) -> Dict:
     if refused:
         return {"success": False, "error": refused}
     alias = _safe_codex_alias(codex_id)
-    c = CodexListingEntity[alias]
+    c = by_alias(CodexListingEntity, alias)
     if c is None or not (c.is_active if c.is_active is not None else True):
         return {"success": False, "error": "Codex not found"}
 

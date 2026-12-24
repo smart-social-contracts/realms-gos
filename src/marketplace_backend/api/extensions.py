@@ -17,6 +17,7 @@ from api.verification import twin_refusal
 from core.models import (
     ExtensionListingEntity,
     PurchaseEntity,
+    by_alias,
     is_retired,
     listings_newest_first,
     purchases_of,
@@ -116,7 +117,7 @@ def create_extension(
         return {"success": False, "error": refusal}
 
     now = _now()
-    existing = ExtensionListingEntity[extension_id]
+    existing = by_alias(ExtensionListingEntity, extension_id)
     twin = twin_refusal("ext", extension_id, str(existing.developer) if existing is not None else developer)
     if twin:
         return {"success": False, "error": twin}
@@ -183,7 +184,7 @@ def create_extension(
 
 
 def delist_extension(developer: str, extension_id: str) -> Dict:
-    ext = ExtensionListingEntity[extension_id]
+    ext = by_alias(ExtensionListingEntity, extension_id)
     if ext is None:
         return {"success": False, "error": "Extension not found"}
     if str(ext.developer) != developer and not caller_is_admin():
@@ -197,7 +198,7 @@ def delist_extension(developer: str, extension_id: str) -> Dict:
 
 
 def get_extension_details(extension_id: str) -> Dict:
-    ext = ExtensionListingEntity[extension_id]
+    ext = by_alias(ExtensionListingEntity, extension_id)
     if ext is None or not (ext.is_active if ext.is_active is not None else True):
         return {"success": False, "error": "Extension not found"}
     return {"success": True, "extension": _to_dict(ext)}
@@ -284,7 +285,7 @@ def buy_extension(realm_principal: str, extension_id: str) -> Dict:
     refused = anonymous_refusal(realm_principal)
     if refused:
         return {"success": False, "error": refused}
-    ext = ExtensionListingEntity[extension_id]
+    ext = by_alias(ExtensionListingEntity, extension_id)
     if ext is None or not (ext.is_active if ext.is_active is not None else True):
         return {"success": False, "error": "Extension not found"}
 

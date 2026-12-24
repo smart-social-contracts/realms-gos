@@ -15,10 +15,11 @@ from api.config import is_reviewer
 from api.developers import is_suspended
 from api.licenses import has_active_license
 from core.models import (
-    QUEUED_STATUSES,
     AssistantListingEntity,
     CodexListingEntity,
     ExtensionListingEntity,
+    QUEUED_STATUSES,
+    by_alias,
     index_newest_first,
     join_cursor,
     listing_indexes_ready,
@@ -61,11 +62,11 @@ def _safe_assistant_alias(assistant_id: str) -> str:
 
 def _get_listing(item_kind: str, item_id: str):
     if item_kind == "ext":
-        return ExtensionListingEntity[item_id]
+        return by_alias(ExtensionListingEntity, item_id)
     if item_kind == "codex":
-        return CodexListingEntity[_safe_codex_alias(item_id)]
+        return by_alias(CodexListingEntity, _safe_codex_alias(item_id))
     if item_kind == "assistant":
-        return AssistantListingEntity[_safe_assistant_alias(item_id)]
+        return by_alias(AssistantListingEntity, _safe_assistant_alias(item_id))
     return None
 
 

@@ -26,6 +26,7 @@ from core.models import (
     ExtensionListingEntity,
     RetiredListingEntity,
     SCAN_BUDGET,
+    by_alias,
     join_cursor,
     newest_first,
     split_cursor,
@@ -165,8 +166,8 @@ def delete_listing(item_kind: str, item_id: str) -> Dict:
 
 def _user(principal: str, admins, reviewers) -> Dict[str, Any]:
     """What the admin page shows of ``principal``, apart from what they own: the page counts that from the listings."""
-    profile = DeveloperProfileEntity[principal]
-    lic = DeveloperLicenseEntity[principal]
+    profile = by_alias(DeveloperProfileEntity, principal)
+    lic = by_alias(DeveloperLicenseEntity, principal)
     lic_d = _license_dict(lic) if lic is not None else None
     return {
         "principal": principal,
@@ -212,13 +213,13 @@ def list_users_page(cursor: int, count: int) -> Dict[str, Any]:
             read += len(rows)
             for row in rows:
                 principal = str(row.principal or "")
-                if principal and (part == 0 or DeveloperLicenseEntity[principal] is None):
+                if principal and (part == 0 or by_alias(DeveloperLicenseEntity, principal) is None):
                     out.append(_user(principal, admins, reviewers))
         else:
             batch = staff[position:position + room]
             read += len(batch)
             for principal in batch:
-                if DeveloperLicenseEntity[principal] is None and DeveloperProfileEntity[principal] is None:
+                if by_alias(DeveloperLicenseEntity, principal) is None and by_alias(DeveloperProfileEntity, principal) is None:
                     out.append(_user(principal, admins, reviewers))
             next_position = position + len(batch) if position + len(batch) < len(staff) else None
         if next_position is None:
