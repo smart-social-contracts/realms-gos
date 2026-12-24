@@ -514,6 +514,16 @@ class TestSetupSteps:
         decided = {"ok": True, "root_policy": {"department": "Administration", "decided": True}}
         assert [name for name, _ in self._launch(decided)] == ["setup_state", "setup_launch"]
 
+    def test_a_root_of_one_officer_nobody_could_be_launches_with_an_empty_root_and_only_then(self):
+        nobody = {"department": "Administration", "decided": False, "by_one": True, "officer": ""}
+        calls = self._launch({"ok": True, "root_policy": nobody})
+        assert calls[-1] == ("setup_launch", {"empty_root": True})
+        co_admin = {**nobody, "officer": "co-admin-principal"}  # --co-admin was made administrator first
+        assert self._launch({"ok": True, "root_policy": co_admin})[-1] == ("setup_launch", None)
+        assert self._launch({"ok": True, "root_policy": nobody}, "vote")[-1] == ("setup_launch", None)
+        earlier = {"department": "Administration", "decided": False}  # a release that does not report the officer
+        assert self._launch({"ok": True, "root_policy": earlier})[-1] == ("setup_launch", None)
+
     def test_the_setup_stage_leaves_the_launch_to_its_own_stage(self):
         names = [
             args["step"] if name == "setup_step" else name
