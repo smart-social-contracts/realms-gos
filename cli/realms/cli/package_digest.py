@@ -191,18 +191,24 @@ def build_lock(packages: list, gos_version: str) -> bytes:
     return data
 
 
-def registry_lock(call, version: str) -> Optional[dict]:
-    """The list of the release ``version`` that a file registry holds (``read_lock``), or None only where ``list_files``
-    of release/<version> names no ``packages.lock.json``. Any other answer is a ValueError: a list that exists and
-    cannot be read stops the tool, so that it never falls back to the registry's newest versions."""
-    gos_version = bare_version(version)
-    namespace = lock_namespace(gos_version)
+def registry_lock_file(call, version: str) -> Optional[bytes]:
+    """The bytes of the list of the release ``version`` that a file registry holds, or None only where ``list_files``
+    of release/<version> names no ``packages.lock.json``; any other answer is a ValueError."""
+    namespace = lock_namespace(bare_version(version))
     listing = call("list_files", {"namespace": namespace})
     if not isinstance(listing, list):
         raise ValueError(f"list_files {namespace}: {listing}")
     if not any(isinstance(entry, dict) and entry.get("path") == LOCK_NAME for entry in listing):
         return None
-    return read_lock(registry_file(call, namespace, LOCK_NAME), gos_version)
+    return registry_file(call, namespace, LOCK_NAME)
+
+
+def registry_lock(call, version: str) -> Optional[dict]:
+    """The list of the release ``version`` that a file registry holds (``read_lock``), or None only where ``list_files``
+    of release/<version> names no ``packages.lock.json``. Any other answer is a ValueError: a list that exists and
+    cannot be read stops the tool, so that it never falls back to the registry's newest versions."""
+    data = registry_lock_file(call, version)
+    return None if data is None else read_lock(data, bare_version(version))
 
 
 # ── a release's packages as one file ─────────────────────────────────────────
