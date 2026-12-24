@@ -141,7 +141,7 @@ function isOwner() {
           {#if item.realm_type} · {$_('detail.realm_badge', { values: { value: item.realm_type } })}{/if}
         </p>
         <div class="badges">
-          <span class="badge">{$_('detail.installs', { values: { count: formatCount(item.installs) } })}</span>
+          <span class="badge" title={$_('card.installs_note')}>{$_('detail.installs', { values: { count: formatCount(item.installs) } })}</span>
           <span class="badge">{item.price_e8s ? formatPrice(item.price_e8s) : $_('card.free')}</span>
           {#each categories(item.categories) as c}
             <span class="badge cat">{c.replace(/_/g, ' ')}</span>

@@ -79,6 +79,7 @@
     "by": "di",
     "free": "Gratis",
     "installs": "{count} installazioni",
+    "installs_note": "Le installazioni contano ogni account con accesso una sola volta, per quante volte installi.",
     "like": "Mi piace",
     "unlike": "Non mi piace più",
     "sign_in_to_like": "Accedi per mettere mi piace"

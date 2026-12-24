@@ -109,6 +109,7 @@ async function delist(kind, id) {
 <header class="head">
   <h1>{$_('developer.title')}</h1>
   <p>{$_('developer.subtitle')}</p>
+  <p class="muted small">{$_('card.installs_note')}</p>
 </header>
 
 {#if !$isAuthenticated}
@@ -186,7 +187,7 @@ async function delist(kind, id) {
       <p class="muted">{$_('developer.none_ext')} <a href="/upload">{$_('developer.upload_one')}</a></p>
     {:else}
       <table>
-        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
+        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th title={$_('card.installs_note')}>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
         <tbody>
           {#each myExtensions as e (e.extension_id)}
             <tr>
@@ -215,7 +216,7 @@ async function delist(kind, id) {
       <p class="muted">{$_('developer.none_codex')} <a href="/upload">{$_('developer.upload_one')}</a></p>
     {:else}
       <table>
-        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
+        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th title={$_('card.installs_note')}>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
         <tbody>
           {#each myCodices as c (c.codex_id)}
             <tr>
@@ -244,7 +245,7 @@ async function delist(kind, id) {
       <p class="muted">{$_('developer.none_assistant')} <a href="/upload">{$_('developer.upload_one')}</a></p>
     {:else}
       <table>
-        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
+        <thead><tr><th>{$_('developer.col_id')}</th><th>{$_('developer.col_version')}</th><th>{$_('developer.col_verified')}</th><th title={$_('card.installs_note')}>{$_('developer.col_installs')}</th><th>{$_('developer.col_likes')}</th><th>{$_('developer.col_updated')}</th><th></th></tr></thead>
         <tbody>
           {#each myAssistants as a (a.assistant_id)}
             <tr>

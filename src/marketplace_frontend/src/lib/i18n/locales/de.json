@@ -79,6 +79,7 @@
     "by": "von",
     "free": "Kostenlos",
     "installs": "{count} Installationen",
+    "installs_note": "Installationen zählen jedes angemeldete Konto einmal, wie oft es auch installiert.",
     "like": "Gefällt mir",
     "unlike": "Gefällt mir nicht mehr",
     "sign_in_to_like": "Zum Liken anmelden"

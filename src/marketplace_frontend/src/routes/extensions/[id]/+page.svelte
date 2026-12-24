@@ -166,7 +166,7 @@ function isOwner() {
           v{item.version} · {$_('card.by')} {#if item.developer_name}{item.developer_name}{:else}<code>{shortPrincipal(item.developer)}</code>{/if} · {$_('detail.updated', { values: { time: formatTimeAgo(item.updated_at) } })}
         </p>
         <div class="badges">
-          <span class="badge">{$_('detail.installs', { values: { count: formatCount(item.installs) } })}</span>
+          <span class="badge" title={$_('card.installs_note')}>{$_('detail.installs', { values: { count: formatCount(item.installs) } })}</span>
           <span class="badge">{item.price_e8s ? formatPrice(item.price_e8s) : $_('card.free')}</span>
           {#each categories(item.categories) as c (c)}
             <span class="badge cat">{c.replace(/_/g, ' ')}</span>

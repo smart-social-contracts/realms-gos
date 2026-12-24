@@ -79,6 +79,7 @@
     "by": "par",
     "free": "Gratuit",
     "installs": "{count} installations",
+    "installs_note": "Les installations comptent chaque compte connecté une seule fois, quel que soit le nombre de ses installations.",
     "like": "J’aime",
     "unlike": "Je n’aime plus",
     "sign_in_to_like": "Connectez-vous pour aimer"

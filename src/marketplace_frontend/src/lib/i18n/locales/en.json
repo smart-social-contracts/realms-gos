@@ -88,6 +88,7 @@
     "by": "by",
     "free": "Free",
     "installs": "{count} installs",
+    "installs_note": "Installs count each signed-in account once, however often it installs.",
     "like": "Like",
     "unlike": "Unlike",
     "sign_in_to_like": "Sign in to like"

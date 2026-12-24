@@ -79,6 +79,7 @@
     "by": "作者",
     "free": "免费",
     "installs": "{count} 次安装",
+    "installs_note": "安装次数按已登录账户计算，每个账户只计一次，无论安装多少次。",
     "like": "点赞",
     "unlike": "取消点赞",
     "sign_in_to_like": "登录后点赞"
