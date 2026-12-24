@@ -346,3 +346,63 @@ class TestCompare:
         assert next(r for r in rows if r["orchestra"] == "realms-product" and r["canister"] == "casals-backend")["result"] \
             == "unreproducible"
         assert not local.comparison_failed(rows) and local.comparison_failed(rows, strict=True)
+
+
+# ── the monitor's key ────────────────────────────────────────────────────────
+
+
+class _Reply:
+    def __init__(self, status, body=None):
+        self.status_code, self._body = status, body or {}
+
+    def json(self):
+        return self._body
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+def _monitor(monkeypatch, accepts):
+    """A monitor that answers /cycles to a bearer in ``accepts`` (None: to anyone) and 401 otherwise."""
+    seen = []
+
+    def get(url, headers=None, timeout=None):
+        seen.append(dict(headers or {}))
+        given = (headers or {}).get("Authorization", "").removeprefix("Bearer ")
+        return _Reply(200, {"canisters": []}) if accepts is None or given in accepts else _Reply(401)
+
+    monkeypatch.setattr(d.requests, "get", get)
+    return seen
+
+
+def test_the_monitor_gets_the_key_from_the_environment_as_a_bearer_and_no_record_keeps_it(monkeypatch):
+    monkeypatch.setenv(d.MONITOR_KEY_ENV, "read-key-1")
+    seen = _monitor(monkeypatch, {"read-key-1"})
+    reader = d.ProdReader("https://monitor.test")
+    assert reader.monitor("cond-1") == {"canisters": []}
+    assert seen == [{"Authorization": "Bearer read-key-1"}]
+    assert "read-key-1" not in json.dumps(reader.record)
+
+
+def test_without_a_key_a_monitor_that_asks_for_one_says_what_is_missing(monkeypatch):
+    monkeypatch.delenv(d.MONITOR_KEY_ENV, raising=False)
+    seen = _monitor(monkeypatch, {"read-key-1"})
+    with pytest.raises(d.MonitorKeyMissing, match="set CASALS_MONITOR_KEY to the operator's token, or to this "
+                                                  "conductor's read key"):
+        d.ProdReader("https://monitor.test").monitor("cond-1")
+    assert seen == [{}]  # nothing was sent in its place
+
+
+def test_a_key_the_monitor_refuses_is_named_as_refused(monkeypatch):
+    monkeypatch.setenv(d.MONITOR_KEY_ENV, "rotated")
+    _monitor(monkeypatch, {"read-key-1"})
+    with pytest.raises(d.MonitorKeyMissing, match="refused the key in CASALS_MONITOR_KEY for cond-1"):
+        d.ProdReader("https://monitor.test").monitor("cond-1")
+
+
+def test_a_monitor_that_asks_for_no_key_is_read_as_before(monkeypatch):
+    monkeypatch.delenv(d.MONITOR_KEY_ENV, raising=False)
+    seen = _monitor(monkeypatch, None)
+    assert d.ProdReader("https://monitor.test").monitor("cond-1") == {"canisters": []}
+    assert seen == [{}]

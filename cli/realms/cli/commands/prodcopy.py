@@ -39,7 +39,8 @@ def describe_cmd(
     monitor_url: str = typer.Option(describe_mod.MONITOR_URL, "--monitor-url"),
     record: Optional[Path] = typer.Option(None, "--record", help="Also save every reply read (a test fixture)"),
 ) -> None:
-    """Read prod into one manifest, as anonymous: canisters, pins, live hashes, drift, registry settings."""
+    """Read prod into one manifest, as anonymous: canisters, pins, live hashes, drift, registry settings. The monitor's
+    key, when it asks for one, comes from CASALS_MONITOR_KEY (the operator's token, or the conductor's read key)."""
     reader = describe_mod.ProdReader(monitor_url)
     specs = []
     for path in sheets:
@@ -49,6 +50,9 @@ def describe_cmd(
                       "conductor": bound["backend_id"], "deployer": bound.get("deployer")})
     try:
         manifest = describe_mod.describe(reader, specs)
+    except describe_mod.MonitorKeyMissing as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
     finally:
         if record:
             record.write_text(json.dumps(reader.record, indent=1) + "\n")

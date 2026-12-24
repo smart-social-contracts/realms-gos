@@ -4,9 +4,13 @@ A *minimum copy of prod* starts from exactly what prod runs: the same release of
 every canister, the same sheet, the same settings. ``describe`` writes that down,
 with anonymous reads only:
 
-- **membership** of each orchestra from the Casals monitor's public
+- **membership** of each orchestra from the Casals monitor's
   ``/v1/<conductor>/cycles`` (the conductor's own ``orchestra_get`` refuses
-  anonymous callers);
+  anonymous callers). A monitor that asks for a key gets the one in
+  ``CASALS_MONITOR_KEY``: the operator's token, which reads every orchestra, or
+  one conductor's read key (``monitor_key_get``, or Settings → Monitor in
+  Casals), which reads that orchestra only. It is sent as a bearer, never
+  recorded, and a monitor that refuses says which is missing;
 - **what runs** from ``icp canister status --public`` (module hash, controllers);
 - **what the sheet pins** from the sheet itself, and **which published artifact
   produces the live hash**, from the releases' ``checksums.txt``. The IC reports
@@ -27,6 +31,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -38,6 +43,8 @@ import requests
 
 MANIFEST_VERSION = 1
 MONITOR_URL = "https://service.ic-casals.tech"
+# The environment variable that holds the key the monitor asks for on its per-instance routes.
+MONITOR_KEY_ENV = "CASALS_MONITOR_KEY"
 HTTP_TIMEOUT = 30
 # How many of a repository's releases to search, newest first, for a live hash
 # that the sheet's own release does not produce (an upgrade made from a copy of
@@ -53,18 +60,39 @@ CONDUCTOR_CANISTERS = {"backend": "casals-backend", "frontend": "casals-frontend
 # ── reading ──────────────────────────────────────────────────────────────────
 
 
+class MonitorKeyMissing(RuntimeError):
+    """The monitor refused ``/v1/<conductor>/cycles``: without a key, or with one it does not take for that orchestra."""
+
+    def __init__(self, conductor: str, sent: bool):
+        if sent:
+            text = (f"the Casals monitor refused the key in {MONITOR_KEY_ENV} for {conductor}: a conductor's read key "
+                    "reads only its own orchestra and stops working once rotated; set the operator's token, or the "
+                    "current read key of this conductor")
+        else:
+            text = (f"the Casals monitor asks for a key to read {conductor}: set {MONITOR_KEY_ENV} to the operator's "
+                    "token, or to this conductor's read key (the query monitor_key_get, or Settings → Monitor in "
+                    "Casals)")
+        super().__init__(text)
+
+
 class ProdReader:
     """Anonymous reads of mainnet, and of GitHub releases.
 
     Every reply is also stored in ``self.record`` under the same keys
     ``ReplayReader`` answers from, so one live run makes a test fixture."""
 
-    def __init__(self, monitor_url: str = MONITOR_URL):
+    def __init__(self, monitor_url: str = MONITOR_URL, monitor_key: Optional[str] = None):
         self.monitor_url = monitor_url.rstrip("/")
+        self.monitor_key = os.environ.get(MONITOR_KEY_ENV, "") if monitor_key is None else monitor_key
         self.record: dict = {"monitor": {}, "status": {}, "query": {}, "checksums": {}, "releases": {}}
 
     def monitor(self, conductor: str) -> dict:
-        resp = requests.get(f"{self.monitor_url}/v1/{conductor}/cycles", timeout=HTTP_TIMEOUT)
+        """The monitor's ``/cycles`` of ``conductor``, with the key (``MONITOR_KEY_ENV``) as a bearer when there is one.
+        A refusal says what is missing; the key is in no record."""
+        headers = {"Authorization": f"Bearer {self.monitor_key}"} if self.monitor_key else {}
+        resp = requests.get(f"{self.monitor_url}/v1/{conductor}/cycles", headers=headers, timeout=HTTP_TIMEOUT)
+        if resp.status_code in (401, 403):
+            raise MonitorKeyMissing(conductor, bool(self.monitor_key))
         resp.raise_for_status()
         self.record["monitor"][conductor] = reply = resp.json()
         return reply
