@@ -18,42 +18,36 @@
   "onboarding": {
     "territory_mode": "greenfield",
     "registration": {
-      "open_registration": true,
-      "admin_requires_invite": true,
-      "member_requires_invite": false,
-      "default_profile": "member"
+      "open_registration": true
     },
     "identity_requirements": []
   },
   "lifecycle": {
-    "critical_mass": 10,
-    "beta_proving_days": 30,
-    "transitions": {
-      "alpha_to_beta": {
-        "mode": "checklist"
-      },
-      "beta_to_production": {
-        "mode": "admin_approval"
-      }
-    }
+    "critical_mass": 10
   },
   "fees": {
     "registration": 0,
-    "monthly_membership": 0,
-    "proposal_submission": 0
+    "monthly_membership": 0
   },
   "governance": {
     "voting_window_days": 7,
     "quorum_percent": 20,
-    "approval_threshold": 0.5,
-    "proposal_types": [
-      "codex_change"
-    ]
+    "approval_threshold": 0.5
   },
   "membership": {
-    "activation_requires": [
-      "registered"
-    ],
     "invoice_validity_days": 30
+  },
+  "seed": {
+    "departments": [
+      {
+        "name": "Administration",
+        "policy": {
+          "m": 2,
+          "n": 2,
+          "threshold_of": "cast",
+          "quorum": 20000000
+        }
+      }
+    ]
   }
 }

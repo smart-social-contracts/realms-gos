@@ -17,6 +17,11 @@ __CODEX_ID__/
     └── hooks.py        # @hook init, on_user_register
 ```
 
+`seed` decides how the root department, `Administration`, decides: as written, by a vote of the whole realm (a
+majority of the votes cast, with the same 20 % quorum as `governance`). The realm applies it when the codex is
+installed, and launches only once somebody has decided it. With 1 of 1 and no quorum one officer would act alone for
+the whole realm, its money included.
+
 Each name in `hooks` must be a `@hook` function in `backend/hooks.py`, and each
 operation a hook asks for (`realm.configure` is `realm_configure`,
 `realm.notify` is `notification_send`) must be in `capabilities`: the realm

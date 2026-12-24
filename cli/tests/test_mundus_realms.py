@@ -145,7 +145,7 @@ def test_after_the_launch_an_install_is_a_proposal_naming_the_digest_that_the_fo
     call, calls = founder({"status": {"ok": True, "status": "alpha", "installs_by_checksum": True},
                            "extension_list": {"ok": True, "extensions": [{"id": "voting", "version": "1.1.0"}]},
                            "proposal_create": {"ok": True, "proposal": "P-9"},
-                           "proposal_get": {"ok": True, "status": "executed"}})
+                           "proposal_get": {"ok": True, "proposal": {"status": "executed"}}})
     [result] = mundus_realms.install_extensions(m, call, "", [])
     assert result["ok"] and "extension_install" not in [op for op, _ in calls]
     filed = dict(calls)["proposal_create"]

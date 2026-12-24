@@ -22,7 +22,7 @@ import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import typer
 from rich.console import Console
@@ -425,15 +425,24 @@ def install(state: Dict[str, Any], op_name: str, args: Dict[str, Any], package: 
     if entry.get("digest") and entry.get("version") == args.get("version") and require_checksum_checks(state):
         args = {**args, "checksum": entry["digest"]}
     if "checksum" not in args or op(state, "setup_state", timeout=60).get("status") == "setup":
-        return op(state, op_name, args, timeout=600)
-    filed = op(state, "proposal_create", {"title": f"Install {package} {args.get('version')}",
-                                          "action": {"op": op_name, "args": args}}, timeout=300)
-    pid = filed["proposal"]
-    op(state, "proposal_vote", {"proposal": pid, "choice": "yes"}, timeout=600)
-    row = op(state, "proposal_get", {"proposal": pid}, read=True, timeout=60)
-    status = row.get("status") or (row.get("proposal") or {}).get("status")
-    console.print(f"  {op_name} {package}: proposal {pid} names {args['checksum']} ({status})")
-    return {"ok": True, "proposal": pid, "status": status}
+        reply = op(state, op_name, args, timeout=600)
+    else:
+        filed = op(state, "proposal_create", {"title": f"Install {package} {args.get('version')}",
+                                              "action": {"op": op_name, "args": args}}, timeout=300)
+        reply = {**filed, "requires_vote": True}
+    ran, said = decided(state, reply)
+    if not ran or reply.get("requires_vote"):
+        console.print(f"  {op_name} {package}: {said}")
+    return {**reply, "ran": ran}
+
+
+def decided(state: Dict[str, Any], reply: Dict[str, Any]) -> Tuple[bool, str]:
+    """``realm_api.outcome`` of a reply of the local realm: its identity is the founder, a member who votes, so a
+    call the realm filed as a proposal gets the founder's yes, which decides it while the founder is its only voter."""
+    from ..realm_api import outcome
+
+    return outcome(reply, lambda name, args=None, read=False: op(state, name, args, read=read, check=False,
+                                                                  timeout=600), vote=True)
 
 
 # ── project ──────────────────────────────────────────────────────────────
@@ -884,12 +893,21 @@ def setup_command(codex: str, codex_version: Optional[str], token_canister: str)
 
 
 def add_admin_command(principal: str) -> None:
+    """``principal`` a user with the admin profile: at once in setup; after the launch each step is the realm's vote,
+    which the founder's yes decides only while the founder is its only voter."""
     state = require_state()
     for name, args, already in (("user_add", {"user": principal}, "already a user"),
                                 ("role_assign", {"user": principal, "profile": "admin"}, "already has")):
         reply = op(state, name, args, check=False, timeout=180)
-        if not reply.get("ok") and already not in str(reply.get("error")):
-            _fail(f"{name}: {reply.get('error')}")
+        if not reply.get("ok"):
+            if already not in str(reply.get("error")):
+                _fail(f"{name}: {reply.get('error')}")
+            continue
+        ran, said = decided(state, reply)
+        if not ran:
+            console.print(f"[yellow]{name} {principal}: {said}[/yellow]")
+            console.print(f"{principal} is not an admin yet: it takes the realm's vote")
+            return
     console.print(f"[green]✓ {principal} is an admin of the local realm[/green]")
 
 
