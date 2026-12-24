@@ -190,6 +190,7 @@ def test_an_upgrade_reads_only_the_rows_written_since_the_last(as_caller, monkey
 def test_status_counts_without_loading_tables(as_caller):
     _publish("a")
     ext_api.buy_extension("realm-1", "a")
+    as_caller("controller", controller=True)  # the purchase and like counts are an admin's to read
     s = status_api.get_status()
     assert s["extensions_count"] == 1
     assert s["purchases_count"] == 1

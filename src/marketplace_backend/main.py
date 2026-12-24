@@ -945,7 +945,8 @@ def get_marketplace_config() -> ConfigResult:
         cfg = get_config()["config"]
         return {"Ok": ConfigRecord(
             file_registry_canister_id=cfg["file_registry_canister_id"],
-            billing_service_principal=cfg["billing_service_principal"],
+            # Who the billing relay is: an admin's answer only
+            billing_service_principal=cfg["billing_service_principal"] if caller_is_admin_impl() else "",
             license_price_usd_cents=int(cfg["license_price_usd_cents"]),
             license_duration_seconds=int(cfg["license_duration_seconds"]),
         )}
@@ -989,9 +990,10 @@ def set_casals_frontend_canister_id(canister_id: text) -> GenericResult:
 
 @query
 def list_reviewers() -> Vec[text]:
-    """Principals allowed to decide on submissions (issue #267)."""
+    """Principals allowed to decide on submissions (issue #267). Admins only: anyone else gets an empty list
+    (get_my_roles says what the caller itself is)."""
     try:
-        return get_reviewers()
+        return get_reviewers() if caller_is_admin_impl() else []
     except Exception as e:
         logger.error(f"list_reviewers: {e}")
         return []
@@ -1018,9 +1020,10 @@ def remove_reviewer(principal: text) -> GenericResult:
 @query
 def list_admins() -> Vec[text]:
     """Principals who may use the marketplace Admin section (controllers are
-    admins without being listed)."""
+    admins without being listed). Admins only: anyone else gets an empty list
+    (get_my_roles says what the caller itself is)."""
     try:
-        return get_admins()
+        return get_admins() if caller_is_admin_impl() else []
     except Exception as e:
         logger.error(f"list_admins: {e}")
         return []
@@ -1885,9 +1888,17 @@ def top_assistants_by_likes(n: nat64, verified_only: bool) -> Vec[AssistantListi
 
 @query
 def check_license(principal: text) -> LicenseResult:
+    """Whether ``principal`` holds an active developer licence, and until when. The licence's payment (its id, amount
+    and method) and its note are in the answer for the principal itself and for an admin only; anyone else's answer has
+    them empty."""
     try:
         r = check_license_impl(principal)
-        return {"Ok": _license_record(r["license"])} if r["success"] else {"Err": r["error"]}
+        if not r["success"]:
+            return {"Err": r["error"]}
+        lic = r["license"]
+        if str(ic.caller()) != principal and not caller_is_admin_impl():
+            lic = {**lic, "last_payment_id": "", "last_payment_amount_usd_cents": 0, "payment_method": "", "note": ""}
+        return {"Ok": _license_record(lic)}
     except Exception as e:
         return {"Err": str(e)}
 
@@ -2020,13 +2031,14 @@ def get_my_transfer_offers() -> TransferOffers:
 
 @query
 def admin_status() -> text:
-    """{"reviewers": [...], "admins": [...], "licensed": [...], "names": [...]}
-    as JSON, for a sheet's `converged_when`. An admin's answer has "reindex" too: where the reindex an upgrade started
-    stands (core.models.reindex_status)."""
+    """{"reviewers": [...], "admins": [...], "licensed": [...], "names": [...], "reindex": {...}}
+    as JSON, for a sheet's `converged_when` (the conductor, a controller, asks) and the admin page: who may publish,
+    review and administer, and where the reindex an upgrade started stands (core.models.reindex_status). Admins only."""
     try:
+        if not caller_is_admin_impl():
+            return json.dumps({"error": "Unauthorized: admins only"})
         status = publishing_status_impl()
-        if caller_is_admin_impl():
-            status["reindex"] = reindex_status()
+        status["reindex"] = reindex_status()
         return json.dumps(status)
     except Exception as e:
         return json.dumps({"error": str(e)})

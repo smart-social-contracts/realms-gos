@@ -268,6 +268,9 @@ def answer(reply, own=False):
         if "Err" in reply:
             message = str(reply["Err"])
             return "refused" if REFUSAL.search(message) else f"error: {message[:100]}"
+        if set(reply) == {"error"}:  # a JSON text reply that is only an error
+            message = str(reply["error"])
+            return "refused" if REFUSAL.search(message) else f"error: {message[:100]}"
         if reply.get("success") is False or reply.get("ok") is False:
             message = str(reply.get("error", ""))
             return "refused" if REFUSAL.search(message) else f"error: {message[:100]}"
