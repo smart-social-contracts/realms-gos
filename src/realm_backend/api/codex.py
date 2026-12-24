@@ -300,7 +300,7 @@ def switch(waiting):
 def hooks(codex_id):
     """The ``on_codex_activate`` hooks of the codex just switched to, once per realm, unless it was switched away
     from again before this message ran. A generator: a hook's effects may call other canisters."""
-    row = LayeredCodex[codex_id]
+    row = LayeredCodex["id", codex_id]
     if row is not None and row.status == "active":
         yield from legislation.activate(row)
 
@@ -533,7 +533,7 @@ def codex_install(c, args):
     from api import orgs  # it imports this module through api.members
 
     policies = orgs.declared_policies(configured(manifest))
-    row = Codex[key] or Codex(id=key)
+    row = Codex["id", key] or Codex(id=key)
     row.version, row.checksum, row.manifest, row.source = manifest["version"], digest, manifest, source
     row.digest = package.digest() if package else ""
     row.capabilities, row.installed_at = manifest.get("capabilities", []), chain.now()
@@ -592,7 +592,7 @@ def named(value):
     its ``checksum`` (with or without the ``sha256:`` GGG writes) or by the ``name@version`` the history lists it by."""
     if not isinstance(value, str) or not value:
         raise Fail("codex is the checksum of the codex to restore")
-    found = Codex[value] if "@" in value else LayeredCodex[value] or legacy_with_checksum(value.removeprefix("sha256:"))
+    found = Codex["id", value] if "@" in value else LayeredCodex["id", value] or legacy_with_checksum(value.removeprefix("sha256:"))
     if found is None:
         raise NotFound(f"{value} is not in the history of this realm's codices")
     return found

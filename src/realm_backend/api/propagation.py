@@ -59,7 +59,7 @@ def announce(job):
     Both ends keep the message in a ``FederationMessage``, whose body holds at most ``JSON_MAX`` characters: a body
     above it would be lost in the quarter with no trace, and the quarter would drift. So a capital with quarters
     refuses to stage a codex it cannot announce, and its install fails with the reason."""
-    row = LayeredCodex[job.staged["codex"]]
+    row = LayeredCodex["id", job.staged["codex"]]
     body = {"codex": row.id, "checksum": job.change_list["checksum"], "at": row.activates_at or job.started_at,
             "proposal": job.proposal, "layers": for_quarters(job.staged["layers"])}
     size = len(json.dumps(body))
@@ -98,7 +98,7 @@ def correct(quarter, reported):
     current = runtime.active()
     if current is None or quarter.codex_id in ("", current.id):
         return
-    running = LayeredCodex[quarter.codex_id]
+    running = LayeredCodex["id", quarter.codex_id]
     if running is not None and running.status == "reverted":
         chain.set_timer(0, lambda cid=quarter.id, codex_id=current.id: tell(cid, REVERT, {"codex": codex_id}))
 
@@ -125,7 +125,7 @@ def bring(quarter):
 def send_whole(cid, codex_id):
     """Tell the quarter ``cid`` to stage the codex ``codex_id`` whole (``bring``), unless it has gone since (a pending
     codex the capital dropped). A generator."""
-    target = LayeredCodex[codex_id]
+    target = LayeredCodex["id", codex_id]
     if target is None:
         return
     realm = store.own_source()
@@ -286,7 +286,7 @@ def schedule(job, at):
 
 def unschedule(job):
     """``job`` ended without the switch (it failed, or a newer announcement replaced it): its task does not fire."""
-    task = Task[task_name(job)]
+    task = Task["name", task_name(job)]
     if task is not None:
         tasks.stop(task)
 
@@ -358,7 +358,7 @@ def judge(quarter, reported, target):
         return compliance.valid("compliant")
     before = compliance.of(quarter.compliance)
     since = before["NonCompliant"]["since"] if isinstance(before, dict) else took_effect(target)
-    theirs = LayeredCodex[reported] if reported else None
+    theirs = LayeredCodex["id", reported] if reported else None
     return compliance.valid({"NonCompliant": {"since": since, "stale": behind(target, theirs)}})
 
 

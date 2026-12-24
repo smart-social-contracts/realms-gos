@@ -11,7 +11,7 @@ import fake_chain
 from api import treasury
 import world
 from ggg import (Proposal, AllocationRule, Budget, Delegation, Department, Event, FinancialReport, FiscalPeriod, Fund,
-                 Invoice, LedgerEntry, PaymentAccount, Position, Token, Transfer, Realm)
+                 Invoice, LedgerEntry, Organization, PaymentAccount, Position, Token, Transfer, Realm)
 from kit import call, denied, ok, rows
 
 LEDGER = "realm-ledger"
@@ -179,6 +179,14 @@ def test_I_FIN_2_money_leaves_a_fund_only_by_transfer_under_the_owners_policy():
     assert "needs transfer.create" in denied("transfer_create", "alice", fund="ROADS", to="buildco", amount=1)
     assert "party" in denied("transfer_create", "carla", fund="ROADS", to="carla", amount=1)
     assert "party" in denied("transfer_create", "carla", fund="ROADS", to="User:carla", amount=1)
+    assert "party" in denied("transfer_create", "carla", fund="ROADS", to="Follower:carla", amount=1)
+    Organization(id="carla-works", description="Carla's own firm", admins=["carla"])
+    for to in ("carla-works", "Organization:carla-works"):
+        assert "party" in denied("transfer_create", "carla", fund="ROADS", to=to, amount=1)
+    account = next(a for a in rows(PaymentAccount) if a.owner == "Organization:buildco")
+    account.address = "carla"  # BuildCo is paid to her
+    assert "party" in denied("transfer_create", "carla", fund="ROADS", to="buildco", amount=1)
+    account.address = "buildco"
     assert "less than" in call("transfer_create", "carla", fund="ROADS", to="buildco", amount=5_000)["error"]
     world.policy(depts["Infrastructure"], 2, 3)
     out = ok("transfer_create", "carla", fund="ROADS", to="buildco", amount=500)
@@ -644,6 +652,34 @@ def test_treasury_view_reads_funds_a_page_at_a_time():
     assert (list(second["funds"]), second["next"]) == (["WELFARE"], None)
 
 
+def moved_before_the_refusal(symbol, ledger):
+    """``symbol`` moved to ``ledger`` while the realm held it, as token_register let a realm do before it refused that
+    (test_a_symbol_moves_to_another_ledger_only_while_nothing_is_held_or_billed_in_it): what such a realm still does."""
+    Token[symbol].ledger = ledger
+
+
+def test_a_symbol_moves_to_another_ledger_only_while_nothing_is_held_or_billed_in_it():
+    setup_finance()
+    inv = billed(120)
+    refused = call("token_register", "bob", symbol="REALM", ledger="new-ledger")
+    assert not refused["ok"] and "an invoice in REALM is pending" in refused["error"]
+    Invoice[inv].status = "cancelled"
+    fund = treasury.source_fund()
+    treasury.post(None, [("asset", "cash", 50, 0, fund), ("revenue", "fees", 0, 50, fund)], "REALM")
+    refused = call("token_register", "bob", symbol="REALM", ledger="new-ledger")
+    assert not refused["ok"] and "REALM is held by ROOT" in refused["error"]
+    assert Token["REALM"].ledger == LEDGER
+    ok("token_register", "bob", symbol="REALM", ledger=LEDGER, fee=20)  # the same ledger: its options still change
+    assert Token["REALM"].fee == 20
+
+
+def test_a_ledger_and_an_indexer_are_canister_ids():
+    setup_finance()
+    for args in ({"ledger": "not a canister"}, {"ledger": "new-ledger", "indexer": "idx: 1"}, {"ledger": 5}):
+        assert "is a canister id" in call("token_register", "bob", symbol="ckUSDC", **args)["error"]
+    ok("token_register", "bob", symbol="ckUSDC", ledger="ckusdc-ledger", indexer="ckusdc-index")
+
+
 def test_registries_are_bounded(monkeypatch):
     setup_finance()
     monkeypatch.setattr(treasury, "REGISTRY", 2)
@@ -778,7 +814,7 @@ def test_a_payment_left_on_a_ledger_its_token_has_moved_from_is_never_marked_col
     balance_reply(120)
     fake_chain.state["replies"][(LEDGER, "icrc1_transfer")] = Exception("canister stopped")
     assert ok("invoice_check", "alice", invoice=inv)["status"] == "paid"
-    ok("token_register", "bob", symbol="REALM", ledger="new-ledger")
+    moved_before_the_refusal("REALM", "new-ledger")
     calls = len(fake_chain.state["calls"])
     assert ok("invoice_check", "alice", invoice=inv)["status"] == "paid"
     assert len(fake_chain.state["calls"]) == calls, "the new ledger's empty account is not read for the payment"
@@ -1206,7 +1242,7 @@ def test_a_payment_read_on_a_ledger_its_token_moved_from_meanwhile_is_not_booked
     inv = billed(120)
     monkeypatch.setattr(fake_chain, "call", suspended)
     check = start("invoice_check", "alice", invoice=inv)  # reads the invoice's account on realm-ledger
-    ok("token_register", "bob", symbol="REALM", ledger="new-ledger")
+    moved_before_the_refusal("REALM", "new-ledger")
     assert finish(check, "(120 : nat)")["status"] == "pending"
     assert not Invoice[inv].ledger_entries and funds()["ROOT"] == 0, "neither booked nor marked as on the new ledger"
 
@@ -1219,7 +1255,7 @@ def test_a_payment_whose_token_moved_while_its_retry_read_the_old_ledger_stays_u
     assert ok("invoice_check", "alice", invoice=inv)["status"] == "paid"
     monkeypatch.setattr(fake_chain, "call", suspended)
     check = start("invoice_check", "alice", invoice=inv)  # the retry reads the account on realm-ledger
-    ok("token_register", "bob", symbol="REALM", ledger="new-ledger")
+    moved_before_the_refusal("REALM", "new-ledger")
     assert finish(check, "(120 : nat)")["status"] == "paid"
     assert fake_chain.state["calls"][-1][1] == "icrc1_balance_of", "no move on either ledger"
     assert Invoice[inv].payment["collected"] is False and Invoice[inv].payment["ledger"] == LEDGER
@@ -1327,7 +1363,7 @@ def test_a_token_moved_while_its_account_is_read_changes_nothing(monkeypatch):
     inv = paid_before_collection(120)
     monkeypatch.setattr(fake_chain, "call", suspended)
     collecting = start("invoice_collect", "bob", invoice=inv)  # reads the invoice's account on realm-ledger
-    ok("token_register", "bob", symbol="REALM", ledger="new-ledger")
+    moved_before_the_refusal("REALM", "new-ledger")
     assert "moved to another ledger" in finish(collecting, "(120 : nat)")["error"]
     assert funds()["ROOT"] == 120 and "collected" not in Invoice[inv].payment
 

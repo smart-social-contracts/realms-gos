@@ -12,7 +12,7 @@ import fake_chain
 import world
 from api.extensions import checksum
 from ggg import Department, Event, Extension, Proposal, Realm, Vote
-from kit import call, denied, ok, rows
+from kit import call, denied, fire_timers, later, ok, rows
 from registry_digest import approved_for
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -321,3 +321,44 @@ def test_a_backend_still_calls_what_needs_no_wait():
     Extension(id="lister", version="1.0.0", source="def ls():\n    return rpc('proposal_list')\n",
               operations=["proposal_list"], manifest={}, access={"profiles": ["admin"], "departments": []})
     assert ok("extension_call", "tina", extension="lister", function="ls")["result"]["ok"]
+
+
+def test_a_proposal_or_a_schedule_of_a_backend_call_that_has_to_wait_can_still_be_ended(monkeypatch):
+    """A deciding vote on such an action, and a timer that runs such a step, trap (on the IC nothing of them stands).
+    What ends them runs no action: the proposer's withdrawal, a vote that rejects it, and cancelling the task."""
+    from api import treasury
+    from ggg import Task
+
+    world.build()
+    world.person("tina", "admin")
+    Realm["1"].accounting_currency, Realm["1"].accounting_currency_decimals = "REALM", 8
+    fund = treasury.source_fund()
+    treasury.post(None, [("asset", "cash", 1000, 0, fund), ("revenue", "fees", 0, 1000, fund)], "REALM")
+
+    def awaiting_call(cid, method, candid="()", cycles=0):
+        yield ("future", cid, method)
+        return "(variant { Ok = 5 : nat })"
+    monkeypatch.setattr(fake_chain, "call", awaiting_call)
+    Extension(id="pay", version="1.0.0", source=PAYS, operations=["transfer_create"], manifest={},
+              access={"profiles": ["admin", "member"], "departments": []})
+    pays = {"op": "extension_call", "args": {"extension": "pay", "function": "pay",
+                                             "args": {"fund": fund.id, "to": "bob", "amount": 100}}}
+    ok("governance_update", "ctl", voting_window=3600)
+    withdrawn = ok("proposal_create", "tina", title="Pay", action=pays)["proposal"]
+    ok("proposal_withdraw", "tina", proposal=withdrawn)
+    assert Proposal[withdrawn].status == "withdrawn"
+    rejected = ok("proposal_create", "tina", title="Pay again", action=pays)["proposal"]
+    for voter in world.PEOPLE:
+        if Proposal[rejected].status != "voting":
+            break
+        ok("proposal_vote", voter, proposal=rejected, choice="no")
+    if Proposal[rejected].status == "voting":  # closed after its window
+        later(3601)
+        ok("proposal_finalize", "tina", proposal=rejected)
+    assert Proposal[rejected].status == "rejected"
+    ok("task_create", "tina", name="pays", steps=[pays])
+    ok("task_add_schedule", "tina", task="pays", run_at=fake_chain.now() + 60, repeat_every=86400)
+    ok("task_cancel", "tina", task="pays")
+    assert Task["pays"].status == "cancelled"
+    later(61)
+    fire_timers()  # the cancelled schedule does not run the step

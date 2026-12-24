@@ -699,3 +699,24 @@ def test_a_proposal_stored_with_both_is_described_as_the_code_sent_and_installs_
         ok("proposal_vote", v, proposal=pid, choice="yes")
     assert Proposal[pid].status == "failed" and SENT_AND_NAMED in Proposal[pid].result["error"]
     assert Codex.count() == 0
+
+
+def test_proposal_get_describes_each_install_as_the_install_takes_it():
+    build()
+    ok("governance_update", "ctl", voting_window=3600)
+    shapes = {
+        "sent": ({"manifest": manifest(), "source": SOURCE}, "Codex source", "the code sent with the proposal"),
+        "package": ({"codex": "agora", "version": "1.0.1"}, "Codex to install", '"agora"'),
+        "package with its digest": ({"codex": "agora", "version": "1.0.1", "checksum": "sha256:" + "b" * 64},
+                                    "Package checksum", '"sha256:' + "b" * 64 + '"'),
+        "change list": ({"url": "https://example.org/l.json", "checksum": "sha256:" + "c" * 64}, "Codex source",
+                        '"https://example.org/l.json"'),
+    }
+    for name, (args, label, value) in shapes.items():
+        pid = ok("proposal_create", "alice", title=name, action={"op": "codex_install", "args": args})["proposal"]
+        lines = {line["label"]: line["value"] for line in ok("proposal_get", "bob", proposal=pid)["install"]}
+        assert value in lines[label], (name, lines)  # what the proposer wrote is quoted, as the realm quotes it
+    sent = ok("proposal_get", "bob", proposal="P-1")["install"]
+    assert sent[1]["label"] == "Codex checksum" and sent[1]["value"].startswith("sha256:")
+    poll = ok("proposal_create", "alice", title="A poll")["proposal"]
+    assert "install" not in ok("proposal_get", "bob", proposal=poll)

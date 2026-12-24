@@ -122,6 +122,12 @@ Unlike a codex, an extension acts **as the user** who called it. Each `rpc(...)`
 operation call: Cedar checks that the user holds the permission and that the extension declared
 the operation. An extension can do less than its user, never more.
 
+A backend runs in the message that called it and cannot wait for another canister. An operation that has to (a payment
+to a ledger, a vote whose action calls one) traps that message: nothing the operation or the backend did stands, and
+the backend cannot catch it. Such a function cannot be a task's step or a proposal's action either: the schedule stops
+and the proposal stays open. Cancel the task (`task_cancel`), and withdraw the proposal (`proposal_withdraw`, by its
+proposer) or vote it down: neither runs the action.
+
 ## Determinism
 
 Every replica of the canister must compute the same result. So the sandbox has no clock (use

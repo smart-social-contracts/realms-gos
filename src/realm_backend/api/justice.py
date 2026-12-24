@@ -1,8 +1,8 @@
 from core import auth, chain
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, page_by, view, window
 from core.pending import money, quoted, you_sign
-from ggg import (Appeal, Case, Contract, Court, Department, Dispute, Judge, Member, Notification, Organization, Penalty,
-                 User, Verdict)
+from ggg import (Appeal, Case, Contract, Court, Department, Dispute, Judge, License, Member, Notification, Organization,
+                 Penalty, User, Verdict)
 from api.entitlements import active
 from core.op import op
 from api.proposals import acting_holders, day_of, realm_wide
@@ -27,11 +27,11 @@ def people(ref):
     kind, _, key = (ref or "").partition(":")
     if kind == "User":
         return {key}
-    if kind == "Department" and Department[key]:
-        d = Department[key]
+    if kind == "Department" and Department["id", key]:
+        d = Department["id", key]
         return acting_holders(d) | ({d.head} - {""} if auth.acts_in_office(d.head) else set())
-    if kind == "Organization" and Organization[key]:
-        o = Organization[key]
+    if kind == "Organization" and Organization["id", key]:
+        o = Organization["id", key]
         return set(o.admins or []) | {a.user for p in o.positions for a in p.appointments if a.status == "active"}
     return set()
 
@@ -169,9 +169,15 @@ def dispute_withdraw(c, args):
 def dispute_get(c, args):
     """Show ``dispute`` in full, if you filed it or act for its respondent. Returns ``dispute``."""
     d = find(Dispute, args["dispute"])
-    if c.user not in dispute_people(d):
-        raise Forbidden(f"{d.id} is not your dispute")
+    if c.user not in dispute_people(d) or (auth.is_banned(c.user) and c.user not in (d.claimant, user_of(d.respondent))):
+        raise Forbidden(f"{d.id} is not your dispute")  # a banned member reads only their own, not an organization's
     return {"dispute": view(d)}
+
+
+def user_of(ref):
+    """The principal a ``User:`` party is, or "" for an organization or a department."""
+    kind, _, key = (ref or "").partition(":")
+    return key if kind == "User" else ""
 
 
 @op("dispute.view_all", read=True, returns="disputes")
@@ -479,8 +485,9 @@ def executing_penalty(user, args, grant):
     summary=executing_penalty, title="Carry out a penalty")
 def penalty_execute(c, args):
     """Carry out pending ``penalty`` once its verdict is final: a fine or restitution becomes an invoice (due in 30 days
-    unless set), a suspension, revocation or termination changes its target's status, other kinds are only marked
-    executed. Returns ``penalty`` and ``invoice``. The permission depends on the kind: fine.apply for a fine or
+    unless set), a suspension, revocation or termination changes its target's status as the target's own operation
+    would (``carry_out``), other kinds are only marked executed. Returns ``penalty`` and ``invoice``, and a ``note`` when
+    the target holds that status or a final one already. The permission depends on the kind: fine.apply for a fine or
     restitution, access.revoke for a suspension or revocation, contract.terminate for a termination, instrument.lock
     for a freeze, enforcement.record for an injunction or community service."""
     p = find(Penalty, args["penalty"])
@@ -491,15 +498,42 @@ def penalty_execute(c, args):
     target, now = deref(p.target), chain.now()
     if p.kind == "suspension" and isinstance(target, User):
         target = find(Member, target.id)
+    note = carry_out(p.kind, target) if p.kind in TARGETS else ""  # refused before anything is written
     p.due_at = p.due_at or now + PAY_WITHIN
     if p.kind in ("fine", "restitution"):
         p.invoice = new_invoice(p.target, [{"concept": p.kind, "amount": p.amount}], p.symbol, p.due_at,
                                 f"Penalty:{p.id}").id
-    elif p.kind in TARGETS:
-        target.status = {"suspension": "suspended", "revocation": "revoked", "termination": "terminated"}[p.kind]
     # freeze, injunction and community service are recorded here and carried out by their own operations.
     p.status, p.executed_at = "executed", now
-    return {"penalty": p.id, "invoice": p.invoice}
+    return {"penalty": p.id, "invoice": p.invoice, **({"note": note} if note else {})}
+
+
+# What each kind of penalty makes of its target, and the statuses that leave it nothing to change: the one it gives, or
+# one that is final (a ban, a dissolution, an entitlement or a contract that has ended).
+GIVES = {"suspension": "suspended", "revocation": "revoked", "termination": "terminated"}
+SETTLED = {"Member": {"banned"}, "Organization": {"dissolved"}, "License": {"rejected", "expired"},
+           "Contract": {"fulfilled"}}
+
+
+def carry_out(kind, target):
+    """Give ``target`` the status a penalty of ``kind`` gives, by the rule of the operation that gives it otherwise
+    (user_set_status, organization_set_status, entitlement_revoke, contract_terminate), so that no penalty lowers a ban or
+    reopens what has ended. A target that holds that status or a final one already keeps it: returns why. One that
+    cannot take it now (an inactive member) is refused (Conflict), and the penalty waits."""
+    from api import entitlements, members, orgs, proposals  # they import this module, or what imports it
+
+    now = entitlements.status_of(target) if isinstance(target, License) else target.status
+    if now == GIVES[kind] or now in SETTLED.get(type(target).__name__, ()):
+        return f"{target.id} is {now} already, which a {kind} does not change"
+    if isinstance(target, Member):
+        members.change_status(target, GIVES[kind])
+    elif isinstance(target, Organization):
+        orgs.change_status(target, GIVES[kind])
+    elif isinstance(target, License):
+        entitlements.revoke(target)
+    else:
+        proposals.terminate(target)
+    return ""
 
 
 def enforceable(args):

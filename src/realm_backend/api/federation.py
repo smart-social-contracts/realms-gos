@@ -40,9 +40,19 @@ def ballot(vote, action, deadline, proposer, by, prepared_by=""):
     return p
 
 
+def federal_rule():
+    """The rule a federal vote opens with: the published one, whose ``window`` is the realm's own voting window unless
+    the federal rule sets one. A federal vote has a deadline (ggg FederalVote), and a window of 0 or less would close it
+    before anyone could vote: such a window, a realm's own "no deadline" among them, gives the default window instead."""
+    rule = quarters.published_rule()
+    if int(rule.get("window") or 0) <= 0:
+        rule = {**rule, "window": proposals.DEFAULT_WINDOW}
+    return rule
+
+
 def open_vote(action, proposer, by, origin, prepared_by=""):
     proposals.check_action(action)
-    rule = quarters.published_rule()
+    rule = federal_rule()
     deadline = chain.now() + rule["window"]
     vid, h = next_id(FederalVote, "FV"), freeze(action, rule, deadline)
     # Recorded before the first call, so that a vote opened while the quarters answer takes the next id, not this one.
@@ -145,7 +155,7 @@ def count(v):
 
 
 def withdraw(leg):
-    p = Proposal[leg.proposal_id]
+    p = Proposal["id", leg.proposal_id]
     if p is not None and p.status in proposals.OPEN:
         proposals.end(p, "withdrawn")
     leg.status = "cancelled"
@@ -263,7 +273,7 @@ def on_open(c, body):
     quarters.from_capital(c)
     if freeze(body["action"], body["rule"], body["deadline"]) != body["hash"]:
         raise Fail("the vote's hash does not match its action, rule and deadline")
-    if FederalVote[body["vote"]]:
+    if FederalVote["id", body["vote"]]:
         raise Conflict(f"{body['vote']} is already open here")
     v = FederalVote(id=body["vote"], origin_quarter=body["origin"], action=body["action"], rule=body["rule"],
                     hash=body["hash"], deadline=body["deadline"])
@@ -325,10 +335,10 @@ def federation_message(c, args):
     keeps. The realm's own operations send these messages; anyone else, a holder of quarter.sync here included, is
     refused, and so is a topic this realm does not handle."""
     topic, body = args["topic"], args.get("body", {})
-    if Quarter[c.by] is None:
+    if Quarter["id", c.by] is None:
         raise Forbidden("federation messages are sent by this realm's own operations, from one of its canisters to "
                         "another: nobody sends one by hand")
-    flag, handler = Quarter[c.by].compliance, TOPICS.get(topic)  # read first: a quarter that secedes is forgotten
+    flag, handler = Quarter["id", c.by].compliance, TOPICS.get(topic)  # read first: a quarter that secedes is forgotten
     if handler is None:
         raise Fail(f"{topic!r} is no federation message this realm handles")
     out = handler(c, {**body, "census": args.get("census")} if topic == "user.arrive" else body)

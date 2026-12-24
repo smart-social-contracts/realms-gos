@@ -195,7 +195,7 @@ def for_quarter(c, args):
     """On a capital: the quarter calling and the verifier the realm trusts for its ``issuer`` and ``kind``."""
     if in_quarter():
         raise Forbidden("a quarter asks no verifier for another: its capital does, for the whole realm")
-    if Quarter[c.by] is None:
+    if Quarter["id", c.by] is None:
         raise Forbidden(f"{c.by} is not a registered quarter canister")
     quarter = c.by
     v = trusted(args.get("issuer", ""), args.get("kind", ""))
@@ -221,7 +221,7 @@ def answer_for(c, args):
     request = args.get("request")
     if not isinstance(request, int) or isinstance(request, bool):
         raise Fail("request is the request's number at the verifier")
-    kept = VerifierRequest[f"{v['canister']}:{request}"]
+    kept = VerifierRequest['id', f"{v['canister']}:{request}"]
     if kept is None or kept.quarter != quarter:
         raise Forbidden(f"request {request} at {v['issuer']} was not made for quarter {quarter}")
     info, answer = yield from read(v, request)

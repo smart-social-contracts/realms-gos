@@ -28,7 +28,7 @@ def may_act_now(principal):
     to its end (``Member.moving_to``), when the realm's directory of homes says where they live. Whatever asks whether
     someone may vote or move asks this; their status is for core.auth and the electorate's rules
     (api.proposals.in_electorate) to read."""
-    m = Member[principal]
+    m = Member["id", principal]
     return m is None or not m.moving_to
 
 
@@ -41,7 +41,7 @@ def within(c, perms):
     if c.legacy:
         return
     if c.origin == "replay":
-        proposal = Proposal[c.proposal]
+        proposal = Proposal["id", c.proposal]
         if proposal is None or proposal.department is None:
             raise Forbidden("the proposal's department no longer exists")
         if proposal.department.is_root:
@@ -78,7 +78,7 @@ def subject(args):
 
 
 def card(user):
-    m = Member[user.id]
+    m = Member["id", user.id]
     return {**view(user, "id", "nickname", "avatar", "home_quarter", "language", "home_zone"), "status": m.status if m else "",
             "profiles": [p.id for p in user.profiles]}
 
@@ -93,8 +93,8 @@ def give(user, profile):
 
 
 def enroll(principal, nickname=""):
-    user = User[principal] or User(id=principal, nickname=nickname)
-    Member[principal] or Member(id=principal, status="active", joined_at=chain.now())
+    user = User["id", principal] or User(id=principal, nickname=nickname)
+    Member["id", principal] or Member(id=principal, status="active", joined_at=chain.now())
     give(user, find(UserProfile, "member"))
     return user
 
@@ -138,21 +138,21 @@ def new_avatar(user, args):
 def set_avatar(user, value):
     """Keep ``value`` as ``user``'s picture, outside the User row, or remove it ("")."""
     if value:
-        (UserPicture[user.id] or UserPicture(id=user.id)).data = value
+        (UserPicture["id", user.id] or UserPicture(id=user.id)).data = value
         user.avatar = picture.reference(value)
     else:
         forget_picture(user)
 
 
 def forget_picture(user):
-    if UserPicture[user.id]:
-        UserPicture[user.id].delete()
+    if UserPicture["id", user.id]:
+        UserPicture["id", user.id].delete()
     user.avatar = ""
 
 
 def held_picture(user):
     """``user``'s avatar with the picture itself in place of its reference: what a move to another quarter carries."""
-    kept = UserPicture[user.id] if user.avatar.startswith(picture.REFERENCE) else None
+    kept = UserPicture["id", user.id] if user.avatar.startswith(picture.REFERENCE) else None
     return kept.data if kept else user.avatar
 
 
@@ -183,7 +183,7 @@ def capitals_code(code):
     quarter its invitations stopped working)."""
     from api import quarters
 
-    return bool(code) and Invite[digest(code)] is None and quarters.federated()
+    return bool(code) and Invite["id", digest(code)] is None and quarters.federated()
 
 
 def redeemed_at_capital(code, principal):
@@ -218,7 +218,7 @@ def quarter_invite_redeem(c, args):
 
 
 def redeemable(code, principal):
-    inv = Invite[digest(code)]
+    inv = Invite["id", digest(code)]
     if not inv or inv.revoked or inv.uses >= inv.max_uses or (inv.expires_at and chain.now() >= inv.expires_at):
         raise Fail("this invite code is not valid")
     if principal in inv.redeemed_by:
@@ -285,7 +285,7 @@ def admission(c, args):
     """realm_join's checks for ``c.user`` and ``args``, made before the capital is asked and again once it has answered.
     Returns the membership they hold here, the invite of this canister's own they use and whether their code is the
     capital's."""
-    member, realm = Member[c.user], Realm["1"]
+    member, realm = Member["id", c.user], Realm["1"]
     code = args.get("code") or ""
     at_capital = capitals_code(code)
     inv = redeemable(code, c.user) if code and not at_capital else None
@@ -315,7 +315,7 @@ def enter(c, args, inv, profile=None, record=""):
         letters.verify(c.user, record)
     yield from codex.hook("on_user_register", {"user": c.user})
     joined()
-    return {"user": c.user, "status": Member[c.user].status, "profiles": [p.id for p in user.profiles]}
+    return {"user": c.user, "status": Member["id", c.user].status, "profiles": [p.id for p in user.profiles]}
 
 
 @op("user.view", read=True)
@@ -343,7 +343,7 @@ def user_picture(c, args):
     """The picture of ``user`` (a principal) as ``value``, a data URL, "" when the realm keeps none. A card names a
     picture by its reference in ``avatar`` (``picture:`` and 8 hex digits of its fingerprint), so that a list of users
     carries no picture: a page reads each one here, and the reference changes with the picture."""
-    kept = UserPicture[args["user"]]
+    kept = UserPicture["id", args["user"]]
     return {"user": args["user"], "value": kept.data if kept else ""}
 
 
@@ -352,7 +352,7 @@ def me(c, args):
     """Your card, permissions and the first page of your delegations each way (``next`` in it continues them with
     delegation_list), plus, when you call it yourself (not as a delegate), your private data and your identity
     proofs: ``identities``, each its ``id``, ``kind``, ``issuer`` and ``status`` (not where the proof is kept)."""
-    user = User[c.user]
+    user = User["id", c.user]
     out = {"user": card(user) if user else {"id": c.user}, "permissions": sorted(auth.permissions(c.user)),
            "delegations": delegation.mine(c.user)}
     if user and not c.delegated:
@@ -397,11 +397,11 @@ def user_add(c, args):
     An optional ``department`` (one that handles adding users) decides instead of the root department."""
     from api import quarters  # it imports this module
 
-    if User[args["user"]]:
+    if User["id", args["user"]]:
         raise Conflict(f"{args['user']} is already a user")
     yield from quarters.take_home(args["user"])
     try:
-        if User[args["user"]]:  # again: another addition may have come in while the capital answered
+        if User["id", args["user"]]:  # again: another addition may have come in while the capital answered
             raise Conflict(f"{args['user']} is already a user")
         enroll(args["user"], args.get("nickname", ""))
     except Fail:
@@ -435,7 +435,7 @@ def user_import(c, args):
 
 
 def known_or_repeated(ids):
-    taken = sorted(i for i in set(ids) if User[i]) or sorted({i for i in ids if ids.count(i) > 1})
+    taken = sorted(i for i in set(ids) if User["id", i]) or sorted({i for i in ids if ids.count(i) > 1})
     if taken:
         raise Conflict(f"already known or repeated: {', '.join(taken)}")
 
@@ -474,17 +474,23 @@ def user_set_status(c, args):
     ``note`` then says how it ended (api.quarters.status_on_the_move).
     Example: ``{"user": "mallory", "status": "suspended"}`` → proposal ``P-9``."""
     m = find(Member, args["user"])
-    if args["status"] not in MOVES[m.status]:
-        raise Conflict(f"a {m.status} member cannot become {args['status']}")
-    if args["status"] == "active":
-        m.active_since = chain.now()  # back from inactive or suspended: a vote open now does not count them
-    m.status = args["status"]
+    change_status(m, args["status"])
     if not m.moving_to:
         return {"status": m.status}
     from api import quarters  # it imports this module
 
     note = yield from quarters.status_on_the_move(m)  # the move ends as the realm's directory says
     return {"status": args["status"], **({"note": note} if note else {})}
+
+
+def change_status(m, status):
+    """Member ``m``'s membership status moved to ``status`` as MOVES allows, whoever moves it (user_set_status, a
+    penalty): a ban is final, and inactive and suspended return only to active. Conflict otherwise."""
+    if status not in MOVES[m.status]:
+        raise Conflict(f"a {m.status} member cannot become {status}")
+    if status == "active":
+        m.active_since = chain.now()  # back from inactive or suspended: a vote open now does not count them
+    m.status = status
 
 
 @op("user.delete", governed=in_charge("user.delete"), parties=subject)
@@ -497,8 +503,8 @@ def user_remove(c, args):
     user = find(User, args["user"])
     if any(a.status == "active" for a in each(Appointment, "user", user.id)):
         raise Conflict(f"{user.id} still holds appointments; end them first")
-    if Member[user.id]:
-        Member[user.id].delete()
+    if Member["id", user.id]:
+        Member["id", user.id].delete()
     assets.leave_home(user)
     forget_picture(user)
     from api import email  # it imports api.quarters, which imports this module
@@ -615,20 +621,20 @@ def dependant_register(c, args):
 
 def names_guardian(a):
     """List a ``guardian_of`` attribute on the person it names, so that who acts for them can be found."""
-    named = Human[a.value] if a.kind == "guardian_of" else None
+    named = Human["id", a.value] if a.kind == "guardian_of" else None
     if named is not None:
         kept = named.guardian_attributes if isinstance(named.guardian_attributes, list) else []
         named.guardian_attributes = [*kept, a.id]
 
 
 def attribute_owner(args):
-    return {Human[find(Attribute, args["attribute"]).human].user}
+    return {Human["id", find(Attribute, args["attribute"]).human].user}
 
 
 def reviewing_attribute(user, args, grant):
     a = find(Attribute, args["attribute"])
     # Its kind and value are personal data (I-PRV-1), and the delegate reads this card: they stay out of it.
-    return you_sign(f"Marks attribute {a.id} of {quoted(Human[a.human].user)} as {quoted(args['status'])}",
+    return you_sign(f"Marks attribute {a.id} of {quoted(Human['id', a.human].user)} as {quoted(args['status'])}",
                     ("Attribute details", "Its kind and value are personal data, so they are not shown here: "
                                           "read them where you review attributes before you approve"))
 
@@ -736,7 +742,7 @@ def invite_create(c, args):
         within(c, profile.allowed_to or [])
     if pos and c.origin != "replay":  # an accepted vote is the department's decision, as for an appointment
         within(c, ["org.appoint", *sorted(auth.position_permissions(pos))])
-    if Invite[digest(code)]:
+    if Invite["id", digest(code)]:
         raise Conflict("this code is taken")
     Invite(id=digest(code), profile=profile.id, department=department, position=pos.id if pos else "",
            max_uses=int(args.get("max_uses", 1)), expires_at=invite_expiry(args), created_by=c.user)
@@ -783,7 +789,7 @@ def census_record_get(c, args):
     """What became of the registration letter of ``record``, your census's own id of a person: ``status`` (none,
     waiting, lapsed, cancelled or joined), its ``invite`` and, once joined, the ``user`` and the ``quarter`` they joined.
     This is how an office finds the account behind a stolen letter. Only on the realm's capital."""
-    kept = CensusRecord[letters.fingerprint(args["record"])] if letters.has_key() else None
+    kept = CensusRecord["id", letters.fingerprint(args["record"])] if letters.has_key() else None
     if kept is None:
         return {"status": "none", "invite": "", "user": "", "quarter": ""}
     return {"status": letters.status(kept), "invite": kept.invite, "user": kept.user or "", "quarter": kept.quarter}
@@ -813,7 +819,7 @@ def invite_list(c, args):
 def profile_create(c, args):
     """Create ``profile`` (a new name) with an optional ``description`` and ``allowed_to``, a list of permissions you
     hold. Returns ``profile``. An optional ``department`` decides as in user_add."""
-    if UserProfile[args["profile"]]:
+    if UserProfile["id", args["profile"]]:
         raise Conflict(f"profile {args['profile']} exists")
     within(c, args.get("allowed_to", []))
     it_team.refuse_grant(args.get("allowed_to"))
