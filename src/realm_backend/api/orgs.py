@@ -241,14 +241,14 @@ def bring_policies(declared):
     """What the codex that becomes active brings of the policies it ``declared`` for departments that exist
     (``declared_policies``; the seed sets those of the ones it makes). Each is set where nobody chose that department's
     policy, and in setup also where an earlier codex did: what the founder, a vote or a capital chose stands. In setup,
-    a policy an earlier codex chose that this one does not declare goes back to the default, nobody's choice. Returns
-    the notes on the policies the realm keeps instead of the one declared."""
-    in_setup = Realm["1"].status == "setup"
-    for name, by in chosen_policies().items() if in_setup else ():
-        d = Department[name]
-        if by == "codex" and name not in declared and d is not None:
-            d.policy = dict(DEFAULT_POLICY)
-            choose(d, "")
+    the root's policy that an earlier codex chose and this one does not declare goes back to the default, nobody's
+    choice, which the launch then asks for; another department an earlier codex made keeps the policy it came with,
+    still the codex's, so that a later codex may set its own. Returns the notes on the policies the realm keeps instead
+    of the one declared."""
+    in_setup, top = Realm["1"].status == "setup", root()
+    if in_setup and top.id not in declared and policy_chosen_by(top) == "codex":
+        top.policy = dict(DEFAULT_POLICY)
+        choose(top, "")
     notes = []
     for name, policy in declared.items():
         d, by = Department[name], policy_chosen_by(Department[name])

@@ -605,6 +605,25 @@ def test_a_second_codex_that_declares_no_policy_leaves_the_root_undecided_again(
     assert "nobody has decided how Administration" in call("setup_launch", "frank")["error"]
 
 
+def test_a_department_an_earlier_codex_made_keeps_its_policy_when_the_next_codex_has_none_for_it():
+    from api import orgs
+
+    in_setup_with({"m": 2, "n": 3})
+    assert Department["Economy"].policy["m"] == 2  # Agora's seed made it 2 of 3
+    pkg = another(package("agora"))
+    seed = pkg["manifest"]["seed"]
+    pkg["manifest"]["seed"] = {**seed, "departments": [d for d in seed["departments"] if d["name"] != "Economy"]}
+    ok("codex_install", "frank", **pkg)
+    economy = Department["Economy"]
+    assert (economy.policy["m"], economy.policy["n"], orgs.policy_chosen_by(economy)) == (2, 3, "codex")
+    third = agora_declaring({"m": 2, "n": 3})
+    seed = third["manifest"]["seed"]
+    economy_policy = [{**d, "policy": {"m": 3, "n": 5}} if d["name"] == "Economy" else d for d in seed["departments"]]
+    third["manifest"]["seed"] = {**seed, "departments": economy_policy}
+    ok("codex_install", "frank", **another(third, "9.9.10"))
+    assert Department["Economy"].policy["m"] == 3  # a later codex sets its own, as the policy is still a codex's
+
+
 def test_uninstalling_the_codex_in_setup_takes_back_the_policy_it_brought():
     in_setup_with({"m": 2, "n": 3})
     ok("codex_uninstall", "ctl")
