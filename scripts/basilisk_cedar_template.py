@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 from pathlib import Path
 from typing import Mapping, MutableMapping, Optional, Union
 
@@ -102,15 +103,40 @@ def _require_cedar_template(template_path: Path) -> None:
 
 
 def _require_pinned_sha256(path: Path) -> None:
+    _require_sha256(path, CEDAR_TEMPLATE_SHA256, "Cedar template", CEDAR_TEMPLATE_BASILISK_VERSION)
+
+
+def _require_sha256(path: Path, pinned: str, what: str, version: str) -> None:
     got = _sha256(path)
-    if got != CEDAR_TEMPLATE_SHA256:
+    if got != pinned:
         raise SystemExit(
-            f"Cedar template {path} has sha256 {got}, not the pinned "
-            f"{CEDAR_TEMPLATE_SHA256} of ic-basilisk "
-            f"{CEDAR_TEMPLATE_BASILISK_VERSION}: refusing to pack with it. "
+            f"{what} {path} has sha256 {got}, not the pinned "
+            f"{pinned} of ic-basilisk "
+            f"{version}: refusing to pack with it. "
             f"Delete it to fetch it again. If a fresh download does not match "
             f"either, the published asset has changed: stop and report it."
         )
+
+
+def _fetch_pinned(dest: Path, url: str, check) -> None:
+    """Download *url* to *dest* unless it is there. The download goes to a
+    temporary name and reaches *dest* only once ``check`` accepts it: an
+    interrupted or wrong one never lands there."""
+    if dest.exists():
+        return
+    import urllib.request
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    # On stderr: a shell build takes the path from stdout, and that line alone
+    print(f"   ⬇️  fetching template: {url}", file=sys.stderr)
+    urllib.request.urlretrieve(url, part)
+    try:
+        check(part)
+    except SystemExit:
+        part.unlink()
+        raise
+    part.replace(dest)
 
 
 def _sha256(path: Path) -> str:
@@ -130,19 +156,7 @@ def ensure_cedar_template() -> str:
     it matches: an interrupted or wrong one never lands there.
     """
     dest = cedar_template_cache_path()
-    if not dest.exists():
-        import urllib.request
-
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        part = dest.with_name(dest.name + ".part")
-        print(f"   ⬇️  fetching Cedar template: {CEDAR_TEMPLATE_URL}")
-        urllib.request.urlretrieve(CEDAR_TEMPLATE_URL, part)
-        try:
-            _require_pinned_sha256(part)
-        except SystemExit:
-            part.unlink()
-            raise
-        part.replace(dest)
+    _fetch_pinned(dest, CEDAR_TEMPLATE_URL, _require_pinned_sha256)
     _require_cedar_template(dest)
     return str(dest)
 
@@ -175,3 +189,75 @@ def require_cedar_build(wasm: PathLike) -> None:
             f"template, silently, when BASILISK_TEMPLATE_WASM names no file. "
             f"Refusing the build."
         )
+
+
+# ── the marketplace's template ───────────────────────────────────────────────
+#
+# marketplace_backend packs on basilisk's plain CPython template, of the
+# ic-basilisk its own environment pins (src/marketplace_backend/requirements.txt;
+# a test keeps the two in step). Left to itself basilisk takes whatever it
+# cached in ~/.config/basilisk/<version>/, unchecked; every marketplace build
+# (scripts/up.sh, release.yml, scripts/marketplace_candid.py) names this pinned
+# one instead, checked on every use and cached outside ~/.config/basilisk.
+
+MARKETPLACE_TEMPLATE_BASILISK_VERSION = "0.17.0"
+MARKETPLACE_TEMPLATE_URL = (
+    "https://github.com/smart-social-contracts/basilisk/releases/download/"
+    f"v{MARKETPLACE_TEMPLATE_BASILISK_VERSION}/{PLAIN_TEMPLATE_NAME}"
+)
+# sha256 of that release's plain template, taken from the asset itself on
+# 24 Dec 2026 and the same in three places: what GitHub reports for the asset
+# (uploaded by github-actions on 19 Nov 2026, unchanged since), the release's
+# checksums.txt (whose signature, checksums.txt.asc, this does not check), and
+# the copy basilisk cached on 20 Nov 2026. Change it only with
+# MARKETPLACE_TEMPLATE_BASILISK_VERSION, from that release's checksums.txt.
+MARKETPLACE_TEMPLATE_SHA256 = "3a73d2eae0e24c1dc289e8de786a4a5486b32bd85f4e3866f2ece37040860595"
+
+
+def marketplace_template_cache_path() -> Path:
+    return (
+        Path.home()
+        / ".cache"
+        / "realms"
+        / "templates"
+        / f"v{MARKETPLACE_TEMPLATE_BASILISK_VERSION}"
+        / PLAIN_TEMPLATE_NAME
+    )
+
+
+def _require_marketplace_template(path: Path) -> None:
+    _require_sha256(path, MARKETPLACE_TEMPLATE_SHA256, "marketplace template", MARKETPLACE_TEMPLATE_BASILISK_VERSION)
+
+
+def ensure_marketplace_template() -> str:
+    """Fetch the marketplace's pinned template into the local cache and return
+    its path, checked against ``MARKETPLACE_TEMPLATE_SHA256`` on every call."""
+    dest = marketplace_template_cache_path()
+    _fetch_pinned(dest, MARKETPLACE_TEMPLATE_URL, _require_marketplace_template)
+    if not dest.is_file():
+        raise SystemExit(f"marketplace template not found: {dest}")
+    _require_marketplace_template(dest)
+    return str(dest)
+
+
+def apply_marketplace_template_env(
+    env: Optional[Mapping[str, str]] = None,
+) -> MutableMapping[str, str]:
+    """Copy *env* with ``BASILISK_TEMPLATE_WASM`` set to the marketplace's pinned template."""
+    out: MutableMapping[str, str] = dict(os.environ if env is None else env)
+    out["BASILISK_TEMPLATE_WASM"] = ensure_marketplace_template()
+    return out
+
+
+def main(argv) -> int:
+    """``basilisk_cedar_template.py marketplace`` prints the marketplace's template path, and nothing else on stdout,
+    for a shell build to put in BASILISK_TEMPLATE_WASM; it fails, and prints nothing there, when the template does not
+    check out."""
+    if argv != ["marketplace"]:
+        raise SystemExit("usage: basilisk_cedar_template.py marketplace")
+    print(ensure_marketplace_template())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
