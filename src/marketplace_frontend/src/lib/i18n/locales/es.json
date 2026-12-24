@@ -50,7 +50,8 @@
     "verified_help": "Las publicaciones verificadas han sido revisadas por el equipo de Realms en cuanto a seguridad y autenticidad. Actívalo para ocultar los envíos sin revisar.",
     "verified_help_label": "¿Qué significa verificado?",
     "all": "Todos",
-    "language": "Idioma"
+    "language": "Idioma",
+    "reindexing": "El marketplace está reindexando sus publicaciones tras una actualización. Durante unos instantes, esta lista puede omitir publicaciones verificadas."
   },
   "landing": {
     "product_name": "Realms GOS",
@@ -361,6 +362,15 @@
     "relist": "Volver a publicar",
     "transfer": "Transferir",
     "approve_prompt": "Notas de aprobación (opcional):",
+    "review_title": "Revisar {name} {version}",
+    "review_loading": "Leyendo el paquete del registro de archivos del marketplace…",
+    "review_failed": "No se pudo leer el paquete: {error}",
+    "review_namespace": "Espacio de nombres del registro",
+    "review_version": "Versión",
+    "review_digest": "Resumen del paquete",
+    "review_files": "Archivos que instala un realm",
+    "review_confirm": "Aprobar este paquete",
+    "review_cancel": "Cancelar",
     "reject_prompt": "Motivo del rechazo:",
     "reset_note": "Devuelto a la cola de revisión por un administrador",
     "delist_confirm": "¿Retirar '{id}'? Desaparecerá del marketplace hasta que se vuelva a publicar.",
@@ -385,6 +395,7 @@
     "grant_days_prompt": "Días que añadir a la licencia:",
     "revoke_confirm": "¿Revocar la licencia de {who}?",
     "suspend_prompt": "Motivo de la suspensión (visible para administradores):",
+    "suspend_listings_up": "{count} de sus publicaciones siguen visibles tras la suspensión. ¿Retirarlas también? Aceptar las retira; Cancelar las deja.",
     "rename_prompt": "Nombre público (vacío para eliminarlo):",
     "listings_legend": "Columna Listados: extensiones / códices / asistentes. Un usuario suspendido no puede publicar, actualizar ni solicitar auditorías; retira sus listados por separado.",
     "grant_h": "Conceder una licencia a cualquier principal",

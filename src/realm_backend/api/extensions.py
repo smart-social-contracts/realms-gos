@@ -150,7 +150,8 @@ def pinned(digest):
 def trust(digest, namespace=None, path=None, package=None):
     """I-EXT-3, I-ADM-3: code is accepted when ``sha256:<digest>`` is pinned in the realm's ``trusted_approvers``, or the
     ``package`` digest of every file fetched (``package_digest``, ``sha256:<hex>``) is, or when the file registry
-    reports ``namespace`` approved by a trusted approver (the other entries, by default the marketplace). With ``path``,
+    reports ``namespace`` approved by a trusted approver (the other entries, by default the marketplace) for the
+    ``package`` digest itself (the approval's ``digest``), when there is one. With ``path``,
     that file of ``namespace`` must hash to ``digest``: the registry's approval holds only while the namespace's files
     are the ones approved, but it does not say which hash that is.
     A generator; returns the pin or the approver ("" when the realm requires no approval)."""
@@ -176,6 +177,13 @@ def trust(digest, namespace=None, path=None, package=None):
                    f"({approval.get('status') or approval.get('error') or 'unapproved'})")
     if approval.get("approver") not in approvers:
         raise Forbidden(f"{namespace} is approved by {approval.get('approver')}, whom this realm does not trust")
+    if package is not None and approval.get("digest") != package:
+        # The registry's approval names the package digest it checked against its files; the install's digest is the
+        # one computed here over the bytes fetched. Only the two together say the approved bytes are the ones installed.
+        approved = approval.get("digest")
+        raise Forbidden(f"{namespace} is approved for {approved}, not the {package} this install fetched" if approved
+                        else f"{namespace} is approved without a package digest, so not for the {package} this install "
+                             "fetched: it needs a review that names it")
     return approval["approver"]
 
 

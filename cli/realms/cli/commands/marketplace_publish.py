@@ -3,12 +3,16 @@
 For each extension in ``extensions/extensions/*`` and codex in
 ``codices/codices/*`` (the same set ``realms files publish`` uploads) this
 creates or updates the marketplace listing pointing at the package's file
-registry namespace, then — as a reviewer — approves it, which stamps the
-approval on the registry and marks the listing ``verified``.
+registry namespace, signed by ``--identity``, the publisher. A reviewer then
+approves it, which stamps the approval on the registry and marks the listing
+``verified``: ``--reviewer-identity``, another key, since nobody reviews a
+listing of their own. Without it the listings wait for a review, and the
+command says how to give it (``--review-only``, from any machine that holds
+the reviewer's key).
 
 Authorization comes from the Casals sheet, not from being a controller: the
-``admin_grant_publisher`` config row licenses the operator and makes it a
-reviewer. Everything here is a plain ingress call signed by ``--identity``.
+``admin_grant_publisher`` config row licenses the publisher, and a row of its
+own makes the reviewer one. Everything here is a plain ingress call.
 """
 
 from __future__ import annotations
@@ -168,7 +172,7 @@ def discover(root: Path, *, extensions: Optional[set[str]] = None, codices: Opti
 
 
 def item_kind_for(listing: Listing) -> str:
-    """The marketplace's ``item_kind`` vocabulary (``review_listing``,
+    """The marketplace's ``item_kind`` vocabulary (``review_package``,
     approval APIs): ``ext`` / ``codex`` — the listing's kind, not the
     registry namespace prefix (a unified codex is listed as a codex but
     stored under ``ext/``)."""
@@ -208,7 +212,7 @@ def parse_generic_result(raw: str) -> tuple[bool, str]:
 
 
 def parse_review_result(raw: str) -> tuple[bool, str]:
-    """``review_listing`` returns JSON text."""
+    """``review_package`` returns JSON text."""
     try:
         data = json.loads(raw)
     except (TypeError, ValueError):
@@ -221,6 +225,15 @@ def parse_review_result(raw: str) -> tuple[bool, str]:
 # ── the command ──────────────────────────────────────────────────────────────
 
 
+WAITING = "waiting for a review"
+
+
+def review_command_for(marketplace: str, registry: str, network: str, filters: str = "") -> str:
+    """The command that gives the reviews the listings wait for, from a machine that holds the reviewer's key."""
+    return (f"realms marketplace publish --review-only -m {marketplace} -r {registry} -n {network}{filters} "
+            f"--reviewer-identity <reviewer>")
+
+
 def publish_listings(
     listings: Iterable[Listing],
     *,
@@ -229,10 +242,25 @@ def publish_listings(
     network: str,
     identity: Optional[str],
     approve: bool,
+    reviewer_identity: Optional[str] = None,
+    review_only: bool = False,
     call=_dfx_call,
-) -> tuple[int, int]:
-    """Create/update and (optionally) approve each listing. Returns (ok, failed)."""
+    digest_of=None,
+) -> tuple[int, int, list]:
+    """Create/update each listing as ``identity`` (unless ``review_only``), then, with ``approve``, review it as
+    ``reviewer_identity``. Returns (ok, failed, waiting): ``waiting`` lists the listings published that wait for a
+    review, because no reviewer was named.
+
+    A review names the listing's version and the package digest of what the registry holds in its namespace now, read
+    and hashed here as a realm's install will (``digest_of(namespace)``, by default
+    ``package_digest.registry_package_digest``): the registry refuses it if its files are not those."""
+    if digest_of is None:
+        from ..package_digest import registry_caller, registry_package_digest
+
+        def digest_of(namespace):
+            return registry_package_digest(registry_caller(registry, network, reviewer_identity), namespace)
     ok = failed = 0
+    waiting = []
     table = Table(title=f"Marketplace {marketplace} ({network})")
     table.add_column("kind")
     table.add_column("id")
@@ -240,25 +268,39 @@ def publish_listings(
     table.add_column("listing")
     table.add_column("review")
     for lst in listings:
-        method = "create_extension" if lst.kind == "extension" else "create_codex"
-        raw = call(marketplace, method, listing_input(lst, registry), network, identity, raise_on_error=False)
-        created, msg = parse_generic_result(str(raw))
+        if review_only:
+            created, msg = True, "-"
+        else:
+            method = "create_extension" if lst.kind == "extension" else "create_codex"
+            raw = call(marketplace, method, listing_input(lst, registry), network, identity, raise_on_error=False)
+            created, msg = parse_generic_result(str(raw))
         review = "-"
-        if created and approve:
-            args = f'({candid_text(item_kind_for(lst))}, {candid_text(lst.item_id)}, true, {candid_text("first-party package")})'
-            raw2 = call(marketplace, "review_listing", args, network, identity, raise_on_error=False)
-            approved, detail = parse_review_result(str(raw2))
+        done = created
+        if created and approve and reviewer_identity is None:
+            review = f"[yellow]{WAITING}[/yellow]"
+            waiting.append(lst)
+        elif created and approve:
+            try:
+                digest = digest_of(namespace_for(lst))
+            except (ValueError, KeyError) as exc:
+                approved, detail = False, f"no digest of {namespace_for(lst)}: {exc}"
+            else:
+                args = (f'({candid_text(item_kind_for(lst))}, {candid_text(lst.item_id)}, '
+                        f'{candid_text(lst.fields["version"])}, {candid_text(digest)}, true, '
+                        f'{candid_text("first-party package")})')
+                raw2 = call(marketplace, "review_package", args, network, reviewer_identity, raise_on_error=False)
+                approved, detail = parse_review_result(str(raw2))
             review = f"[green]{detail or 'verified'}[/green]" if approved else f"[red]{detail}[/red]"
-            created = approved
+            done = approved
         table.add_row(lst.kind, lst.item_id, lst.fields["version"],
                       f"[green]{msg}[/green]" if created or msg.startswith(("created", "updated")) else f"[red]{msg}[/red]",
                       review)
-        if created:
+        if done:
             ok += 1
         else:
             failed += 1
     console.print(table)
-    return ok, failed
+    return ok, failed, waiting
 
 
 def marketplace_publish_command(
@@ -271,9 +313,19 @@ def marketplace_publish_command(
     extensions_filter: str,
     codices_filter: str,
     approve: bool,
+    reviewer_identity: Optional[str] = None,
+    review_only: bool = False,
     project_root: Optional[Path] = None,
 ) -> None:
     from .files import _find_project_root
+
+    if reviewer_identity is not None and reviewer_identity == identity:
+        console.print("[red]--reviewer-identity names the publisher: the marketplace refuses a review of one's own "
+                      "listing, so name another key[/red]")
+        raise typer.Exit(code=2)
+    if review_only and reviewer_identity is None:
+        console.print("[red]--review-only needs --reviewer-identity: the key that reviews[/red]")
+        raise typer.Exit(code=2)
 
     root = project_root or _find_project_root()
     ext_names = {s.strip() for s in extensions_filter.split(",") if s.strip()} if extensions_filter else None
@@ -288,9 +340,21 @@ def marketplace_publish_command(
         console.print("[yellow]nothing to list[/yellow]")
         raise typer.Exit(code=1)
     console.print(f"{len(listings)} listing(s) → registry {registry}")
-    ok, failed = publish_listings(listings, marketplace=marketplace, registry=registry, network=network,
-                                  identity=identity, approve=approve)
+    ok, failed, waiting = publish_listings(listings, marketplace=marketplace, registry=registry, network=network,
+                                           identity=identity, approve=approve, reviewer_identity=reviewer_identity,
+                                           review_only=review_only)
     if failed:
         console.print(f"[red]{failed} listing(s) failed, {ok} ok[/red]")
         raise typer.Exit(code=1)
-    console.print(f"[green]{ok} listing(s) live[/green]")
+    if waiting:
+        filters = "".join(f" --{flag} {','.join(names)}" for flag, names in (
+            ("extensions", [lst.item_id for lst in waiting if lst.kind == "extension"]),
+            ("codices", [lst.item_id for lst in waiting if lst.kind == "codex"])) if names)
+        names = ", ".join(f"{lst.kind} {lst.item_id} {lst.fields.get('version', '')}" for lst in waiting)
+        console.print(f"[yellow]{len(waiting)} listing(s) published, {WAITING}: {names}[/yellow]")
+        console.print(f"Review them with: {review_command_for(marketplace, registry, network, filters)}")
+        return
+    if approve:
+        console.print(f"[green]{ok} listing(s) verified[/green]")
+    else:
+        console.print(f"[green]{ok} listing(s) published, not reviewed (--no-approve)[/green]")

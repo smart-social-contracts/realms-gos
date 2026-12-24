@@ -13,10 +13,17 @@ Lookups accept the original id; we convert before hitting the entity.
 from typing import Any, Dict, List, Optional
 
 from _cdk import ic
-from api.config import caller_is_admin, purchase_refusal
-from api.developers import developer_name, is_suspended
-from api.licenses import has_active_license
-from core.models import CodexListingEntity, PurchaseEntity, newest_first, purchases_of
+from api.config import anonymous_refusal, caller_is_admin, purchase_refusal
+from api.developers import developer_name
+from api.licenses import publishing_refusal
+from api.verification import twin_refusal
+from core.models import (
+    CodexListingEntity,
+    PurchaseEntity,
+    is_retired,
+    listings_newest_first,
+    purchases_of,
+)
 from ic_python_logging import get_logger
 
 logger = get_logger("api.codices")
@@ -94,17 +101,18 @@ def create_codex(
     if err:
         return {"success": False, "error": err}
 
-    if is_suspended(developer) and not _is_controller():
-        return {"success": False, "error": "This account is suspended from publishing"}
-    if not has_active_license(developer) and not _is_controller():
-        return {
-            "success": False,
-            "error": "An active developer license is required to publish to the marketplace",
-        }
+    refusal = publishing_refusal(developer)
+    if refusal:
+        return {"success": False, "error": refusal}
 
     alias = _safe_codex_alias(codex_id)
     now = _now()
     existing = CodexListingEntity[alias]
+    twin = twin_refusal("codex", codex_id, str(existing.developer) if existing is not None else developer)
+    if twin:
+        return {"success": False, "error": twin}
+    if existing is None and is_retired("codex", alias):
+        return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:
         if str(existing.developer) != developer and not _is_controller():
             return {"success": False, "error": "Not the owner of this codex"}
@@ -117,7 +125,7 @@ def create_codex(
         existing.categories = categories
         existing.file_registry_canister_id = file_registry_canister_id
         existing.file_registry_namespace = file_registry_namespace
-        existing.is_active = True
+        existing.is_active = not existing.admin_delisted  # an owner's update never undoes an admin's takedown
         existing.updated_at = now
         # New bytes, new review (issue #267).
         was_verified = existing.verification_status == "verified"
@@ -166,6 +174,8 @@ def delist_codex(developer: str, codex_id: str) -> Dict:
     if str(c.developer) != developer and not caller_is_admin():
         return {"success": False, "error": "Not the owner"}
     c.is_active = False
+    if str(c.developer) != developer:  # an admin took it down: only an admin lists it again
+        c.admin_delisted = True
     c.updated_at = _now()
     logger.info(f"delisted codex {codex_id}")
     return {"success": True, "message": f"Codex '{codex_id}' delisted"}
@@ -227,9 +237,9 @@ def search_codices(query: str, verified_only: bool) -> List[Dict]:
 
 def list_codices_page(cursor: int, count: int, verified_only: bool) -> Dict:
     """One page of listings, newest first, with a bounded read per call
-    (see core.models.newest_first). Returns listings and next_cursor."""
-    items, next_cursor = newest_first(
-        CodexListingEntity, cursor, count, lambda c: _visible(c, verified_only)
+    (see core.models.listings_newest_first). Returns listings and next_cursor."""
+    items, next_cursor = listings_newest_first(
+        CodexListingEntity, cursor, count, verified_only, lambda c: _visible(c, verified_only)
     )
     return {"listings": [_to_dict(c) for c in items], "next_cursor": next_cursor}
 
@@ -238,8 +248,8 @@ def search_codices_page(query: str, cursor: int, count: int, verified_only: bool
     """One page of search matches, newest first, with a bounded read per call.
     A page can be short or empty while next_cursor is non-zero."""
     q = (query or "").lower().strip()
-    items, next_cursor = newest_first(
-        CodexListingEntity, cursor, count,
+    items, next_cursor = listings_newest_first(
+        CodexListingEntity, cursor, count, verified_only,
         lambda c: _visible(c, verified_only) and _matches(c, q),
     )
     return {"listings": [_to_dict(c) for c in items], "next_cursor": next_cursor}
@@ -257,6 +267,9 @@ def get_developer_codices(developer: str) -> List[Dict]:
 # ---------------------------------------------------------------------------
 
 def buy_codex(realm_principal: str, codex_id: str) -> Dict:
+    refused = anonymous_refusal(realm_principal)
+    if refused:
+        return {"success": False, "error": refused}
     alias = _safe_codex_alias(codex_id)
     c = CodexListingEntity[alias]
     if c is None or not (c.is_active if c.is_active is not None else True):

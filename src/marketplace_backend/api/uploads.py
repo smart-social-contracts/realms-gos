@@ -12,16 +12,15 @@ import json
 from typing import Dict
 
 from _cdk import Async, CallResult, Principal, Service, ic, service_update, text
-from api.approval import _unwrap_call_result
-from api.config import get_file_registry_canister_id
+from api.approval import _unwrap_call_result, package_namespace
+from api.config import ANONYMOUS, get_file_registry_canister_id
 from api.developers import is_suspended
 from api.licenses import has_active_license
-from api.verification import VALID_KINDS, _get_listing
+from api.verification import VALID_KINDS, _get_listing, twin_refusal
 from ic_python_logging import get_logger
 
 logger = get_logger("api.uploads")
 
-ANONYMOUS = "2vxsx-fae"
 # basilisk's CPython has no `re` (its import hook hands back an empty stub).
 _ALNUM = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
 
@@ -53,7 +52,8 @@ def _is_controller() -> bool:
 
 
 def upload_namespace(item_kind: str, item_id: str, version: str) -> str:
-    return f"{item_kind}/{item_id}/{version}"
+    """Where an upload goes: the namespace a review stamps and a realm installs from (api.approval.package_namespace)."""
+    return package_namespace(item_kind, item_id, version)
 
 
 def check_upload(*, caller: str, item_kind: str, item_id: str, version: str) -> Dict:
@@ -86,6 +86,11 @@ def check_upload(*, caller: str, item_kind: str, item_id: str, version: str) -> 
         listing = _get_listing(item_kind, item_id)
         if listing is not None and str(listing.developer) != caller:
             return {"success": False, "error": f"'{item_id}' belongs to another developer"}
+
+    listing = _get_listing(item_kind, item_id)
+    twin = twin_refusal(item_kind, item_id, str(listing.developer) if listing is not None else caller)
+    if twin:
+        return {"success": False, "error": twin}
 
     registry_id = get_file_registry_canister_id()
     if not registry_id:

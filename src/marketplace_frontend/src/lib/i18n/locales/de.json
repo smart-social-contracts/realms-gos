@@ -41,7 +41,8 @@
     "verified_help": "Verifizierte Einträge wurden vom Realms-Team auf Sicherheit und Echtheit geprüft. Aktivieren Sie dies, um ungeprüfte Einreichungen auszublenden.",
     "verified_help_label": "Was bedeutet verifiziert?",
     "all": "Alle",
-    "language": "Sprache"
+    "language": "Sprache",
+    "reindexing": "Der Marktplatz indexiert seine Einträge nach einem Update neu. Für einige Augenblicke kann diese Liste verifizierte Einträge auslassen."
   },
   "landing": {
     "product_name": "Realms GOS",
@@ -352,6 +353,15 @@
     "relist": "Wieder einstellen",
     "transfer": "Übertragen",
     "approve_prompt": "Anmerkungen zur Freigabe (optional):",
+    "review_title": "{name} {version} prüfen",
+    "review_loading": "Paket wird aus der Dateiregistrierung des Marktplatzes gelesen…",
+    "review_failed": "Das Paket konnte nicht gelesen werden: {error}",
+    "review_namespace": "Namensraum in der Registrierung",
+    "review_version": "Version",
+    "review_digest": "Paket-Digest",
+    "review_files": "Dateien, die ein Realm installiert",
+    "review_confirm": "Dieses Paket genehmigen",
+    "review_cancel": "Abbrechen",
     "reject_prompt": "Grund der Ablehnung:",
     "reset_note": "Von einem Admin zurück in die Prüfwarteschlange gelegt",
     "delist_confirm": "'{id}' entfernen? Der Eintrag verschwindet vom Marktplatz, bis er wieder eingestellt wird.",
@@ -376,6 +386,7 @@
     "grant_days_prompt": "Tage, um die die Lizenz verlängert wird:",
     "revoke_confirm": "Lizenz von {who} widerrufen?",
     "suspend_prompt": "Grund der Sperre (für Admins sichtbar):",
+    "suspend_listings_up": "{count} der Einträge bleiben nach der Sperre online. Auch sie zurückziehen? OK zieht sie zurück; Abbrechen lässt sie online.",
     "rename_prompt": "Öffentlicher Anzeigename (leer lassen zum Entfernen):",
     "listings_legend": "Spalte Einträge: Erweiterungen / Codices / Assistenten. Gesperrte Nutzer können nicht veröffentlichen, aktualisieren oder Audits anfragen; ihre Einträge werden separat entfernt.",
     "grant_h": "Beliebigem Principal eine Lizenz erteilen",

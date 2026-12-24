@@ -129,8 +129,9 @@ approved, or that they pinned by checksum. See
    realms extension publish --source-dir ./hello --registry <file_registry id> --network ic --identity <you>
    ```
 
-3. **Review.** A marketplace reviewer approves the listing (`review_listing`), which stamps the
-   approval onto the registry namespace.
+3. **Review.** Another marketplace reviewer (nobody reviews their own listing) approves the version on offer
+   (`review_package`), naming the package digest of the files it saw; the registry records the approval only for the
+   digest of the files it holds ([What a review vouches for](../architecture/trust-and-registry.md#what-a-review-vouches-for)).
 4. **Install.** A realm runs `extension_install {"extension": "hello", "version": "1.0.0"}`. It is
    governed: in a realm with a root policy, this becomes a vote.
 

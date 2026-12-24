@@ -8,6 +8,7 @@ carries a denormalised counter that mirrors the row count in the
 from typing import Any, Dict, List
 
 from _cdk import ic
+from api.config import anonymous_refusal
 from core.models import (
     AssistantListingEntity,
     CodexListingEntity,
@@ -58,6 +59,9 @@ def _adjust_counter(item_kind: str, item_id: str, delta: int) -> None:
 
 
 def like_item(principal: str, item_kind: str, item_id: str) -> Dict:
+    refused = anonymous_refusal(principal)
+    if refused:
+        return {"success": False, "error": refused}
     if item_kind not in VALID_KINDS:
         return {"success": False, "error": f"item_kind must be one of {VALID_KINDS}"}
     if not item_id or not item_id.strip():
@@ -81,6 +85,9 @@ def like_item(principal: str, item_kind: str, item_id: str) -> Dict:
 
 
 def unlike_item(principal: str, item_kind: str, item_id: str) -> Dict:
+    refused = anonymous_refusal(principal)
+    if refused:
+        return {"success": False, "error": refused}
     if item_kind not in VALID_KINDS:
         return {"success": False, "error": f"item_kind must be one of {VALID_KINDS}"}
 

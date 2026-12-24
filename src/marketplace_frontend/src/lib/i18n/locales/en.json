@@ -50,7 +50,8 @@
     "verified_help": "Verified listings have been reviewed by the Realms team for safety and authenticity. Enable this to hide unreviewed submissions.",
     "verified_help_label": "What does verified mean?",
     "all": "All",
-    "language": "Language"
+    "language": "Language",
+    "reindexing": "The marketplace is re-indexing its listings after an update. For a few moments this list can leave out verified listings."
   },
   "landing": {
     "product_name": "Realms GOS",
@@ -361,6 +362,15 @@
     "relist": "Relist",
     "transfer": "Transfer",
     "approve_prompt": "Approval notes (optional):",
+    "review_title": "Review {name} {version}",
+    "review_loading": "Reading the package from the marketplace's file registry…",
+    "review_failed": "The package could not be read: {error}",
+    "review_namespace": "Registry namespace",
+    "review_version": "Version",
+    "review_digest": "Package digest",
+    "review_files": "Files a realm installs",
+    "review_confirm": "Approve this package",
+    "review_cancel": "Cancel",
     "reject_prompt": "Reason for rejection:",
     "reset_note": "Sent back to the review queue by an admin",
     "delist_confirm": "Delist '{id}'? It disappears from the marketplace until relisted.",
@@ -385,6 +395,7 @@
     "grant_days_prompt": "Days to add to the license:",
     "revoke_confirm": "Revoke the license of {who}?",
     "suspend_prompt": "Reason for the suspension (shown to admins):",
+    "suspend_listings_up": "{count} of their listings stay up after the suspension. Take them down too? OK takes them down; Cancel leaves them up.",
     "rename_prompt": "Public display name (leave empty to remove):",
     "listings_legend": "Listings column: extensions / codices / assistants. A suspended user can't publish, update or request audits; delist their listings separately.",
     "grant_h": "Grant a license to any principal",

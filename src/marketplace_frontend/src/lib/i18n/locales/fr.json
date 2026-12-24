@@ -41,7 +41,8 @@
     "verified_help": "Les annonces vérifiées ont été examinées par l’équipe Realms pour leur sécurité et leur authenticité. Activez cette option pour masquer les soumissions non examinées.",
     "verified_help_label": "Que signifie « vérifié » ?",
     "all": "Tous",
-    "language": "Langue"
+    "language": "Langue",
+    "reindexing": "La place de marché réindexe ses annonces après une mise à jour. Pendant quelques instants, cette liste peut omettre des annonces vérifiées."
   },
   "landing": {
     "product_name": "Realms GOS",
@@ -352,6 +353,15 @@
     "relist": "Republier",
     "transfer": "Transférer",
     "approve_prompt": "Notes d'approbation (facultatif) :",
+    "review_title": "Examiner {name} {version}",
+    "review_loading": "Lecture du paquet depuis le registre de fichiers de la place de marché…",
+    "review_failed": "Le paquet n'a pas pu être lu : {error}",
+    "review_namespace": "Espace de noms du registre",
+    "review_version": "Version",
+    "review_digest": "Empreinte du paquet",
+    "review_files": "Fichiers qu'un realm installe",
+    "review_confirm": "Approuver ce paquet",
+    "review_cancel": "Annuler",
     "reject_prompt": "Motif du rejet :",
     "reset_note": "Remise dans la file de revue par un admin",
     "delist_confirm": "Retirer '{id}' ? La fiche disparaît de la place de marché jusqu'à sa republication.",
@@ -376,6 +386,7 @@
     "grant_days_prompt": "Jours à ajouter à la licence :",
     "revoke_confirm": "Révoquer la licence de {who} ?",
     "suspend_prompt": "Motif de la suspension (visible des admins) :",
+    "suspend_listings_up": "{count} de ses annonces restent en ligne après la suspension. Les retirer aussi ? OK les retire ; Annuler les laisse.",
     "rename_prompt": "Nom public (laisser vide pour le supprimer) :",
     "listings_legend": "Colonne Fiches : extensions / codex / assistants. Un utilisateur suspendu ne peut ni publier, ni mettre à jour, ni demander d'audit ; retirez ses fiches séparément.",
     "grant_h": "Accorder une licence à n'importe quel principal",

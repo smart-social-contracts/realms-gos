@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+import typer
 
 from realms.cli.commands import marketplace_publish as mp
 
@@ -133,25 +134,59 @@ class TestPublish:
 
         def fake_call(canister, method, arg, network, identity, **kw):
             calls.append((method, arg))
+            signers.append((method, identity))
             if method.startswith("create_"):
                 return '(variant { Ok = "created:x" })'
             return json.dumps({"success": True, "verification_status": "verified"})
 
-        ok, failed = mp.publish_listings(mp.discover(_tree(tmp_path)), marketplace="mp", registry="reg",
-                                         network="ic", identity="op", approve=True, call=fake_call)
-        assert (ok, failed) == (2, 0)
-        assert [m for m, _ in calls] == ["create_codex", "review_listing", "create_extension", "review_listing"]
-        assert calls[1][1] == '("codex", "agora", true, "first-party package")'
-        # review_listing speaks the marketplace's item_kind vocabulary: ext, not extension
-        assert calls[3][1] == '("ext", "llm_chat", true, "first-party package")'
+        signers = []
+        digests = {}
+
+        def digest_of(namespace):
+            digests[namespace] = "sha256:" + f"{len(digests):02x}" * 32
+            return digests[namespace]
+
+        root = _tree(tmp_path)
+        ok, failed, waiting = mp.publish_listings(mp.discover(root), marketplace="mp", registry="reg",
+                                                  network="ic", identity="op", approve=True, call=fake_call,
+                                                  digest_of=digest_of, reviewer_identity="rev")
+        assert (ok, failed, waiting) == (2, 0, [])
+        assert [m for m, _ in calls] == ["create_codex", "review_package", "create_extension", "review_package"]
+        # Published by one key, reviewed by the other: nobody reviews a listing of their own
+        assert signers == [("create_codex", "op"), ("review_package", "rev"), ("create_extension", "op"),
+                           ("review_package", "rev")]
+        agora, llm_chat = digests.values()
+        # The review names the version on offer and the digest of what the registry holds in its namespace
+        assert list(digests) == [mp.namespace_for(lst) for lst in mp.discover(root)]
+        assert calls[1][1].startswith('("codex", "agora", ') and calls[1][1].endswith(
+            f', "{agora}", true, "first-party package")')
+        # review_package speaks the marketplace's item_kind vocabulary: ext, not extension
+        assert calls[3][1] == f'("ext", "llm_chat", "1.0.22", "{llm_chat}", true, "first-party package")'
+
+    def test_a_package_the_registry_cannot_hash_is_not_approved(self, tmp_path):
+        calls = []
+
+        def fake_call(canister, method, arg, network, identity, **kw):
+            calls.append(method)
+            return '(variant { Ok = "created:x" })'
+
+        def digest_of(namespace):
+            raise ValueError("list_files: no such namespace")
+
+        ok, failed, waiting = mp.publish_listings(mp.discover(_tree(tmp_path)), marketplace="mp", registry="reg",
+                                                  network="ic", identity="op", approve=True, call=fake_call,
+                                                  digest_of=digest_of, reviewer_identity="rev")
+        assert (ok, failed, waiting) == (0, 2, [])
+        assert "review_package" not in calls
 
     def test_failed_create_skips_review_and_counts(self, tmp_path):
         def fake_call(canister, method, arg, network, identity, **kw):
             return '(variant { Err = "An active developer license is required" })'
 
-        ok, failed = mp.publish_listings(mp.discover(_tree(tmp_path)), marketplace="mp", registry="reg",
-                                         network="ic", identity="op", approve=True, call=fake_call)
-        assert (ok, failed) == (0, 2)
+        ok, failed, waiting = mp.publish_listings(mp.discover(_tree(tmp_path)), marketplace="mp", registry="reg",
+                                                  network="ic", identity="op", approve=True, call=fake_call,
+                                                  reviewer_identity="rev")
+        assert (ok, failed, waiting) == (0, 2, [])
 
     def test_no_approve_only_creates(self, tmp_path):
         methods = []
@@ -163,3 +198,61 @@ class TestPublish:
         mp.publish_listings(mp.discover(_tree(tmp_path)), marketplace="mp", registry="reg",
                             network="ic", identity=None, approve=False, call=fake_call)
         assert methods == ["create_codex", "create_extension"]
+
+
+class TestWithoutAReviewer:
+    def test_listings_are_published_and_wait_for_a_review(self, tmp_path):
+        methods = []
+
+        def fake_call(canister, method, arg, network, identity, **kw):
+            methods.append(method)
+            return '(variant { Ok = "created:x" })'
+
+        ok, failed, waiting = mp.publish_listings(mp.discover(_tree(tmp_path)), marketplace="mp", registry="reg",
+                                                  network="ic", identity="op", approve=True, call=fake_call)
+        assert methods == ["create_codex", "create_extension"]
+        assert (ok, failed) == (2, 0) and [lst.item_id for lst in waiting] == ["agora", "llm_chat"]
+
+    def test_the_command_says_what_waits_and_how_to_review_it_and_never_calls_it_verified(self, tmp_path, monkeypatch,
+                                                                                         capsys):
+        root = _tree(tmp_path)
+
+        def fake_publish(listings, **kwargs):
+            listings = list(listings)
+            return len(listings), 0, listings
+
+        monkeypatch.setattr(mp, "publish_listings", fake_publish)
+        mp.marketplace_publish_command(marketplace="mp", registry="reg", network="ic", identity="op",
+                                       extensions_only=False, codices_only=False, extensions_filter="",
+                                       codices_filter="", approve=True, project_root=root)
+        out = capsys.readouterr().out
+        assert "waiting for a review" in out and "verified" not in out and "live" not in out
+        assert "--review-only" in out and "--codices agora" in out and "--extensions llm_chat" in out
+
+    def test_review_only_reviews_as_the_reviewer_and_creates_nothing(self, tmp_path):
+        calls = []
+
+        def fake_call(canister, method, arg, network, identity, **kw):
+            calls.append((method, identity))
+            return json.dumps({"success": True, "verification_status": "verified"})
+
+        ok, failed, waiting = mp.publish_listings(mp.discover(_tree(tmp_path)), marketplace="mp", registry="reg",
+                                                  network="ic", identity=None, approve=True, call=fake_call,
+                                                  reviewer_identity="rev", review_only=True,
+                                                  digest_of=lambda ns: "sha256:" + "0" * 64)
+        assert calls == [("review_package", "rev"), ("review_package", "rev")]
+        assert (ok, failed, waiting) == (2, 0, [])
+
+    def test_a_reviewer_who_is_the_publisher_is_refused_before_anything_is_sent(self, tmp_path):
+        with pytest.raises(typer.Exit):
+            mp.marketplace_publish_command(marketplace="mp", registry="reg", network="ic", identity="op",
+                                           extensions_only=False, codices_only=False, extensions_filter="",
+                                           codices_filter="", approve=True, reviewer_identity="op",
+                                           project_root=_tree(tmp_path))
+
+    def test_review_only_needs_the_reviewer(self, tmp_path):
+        with pytest.raises(typer.Exit):
+            mp.marketplace_publish_command(marketplace="mp", registry="reg", network="ic", identity="op",
+                                           extensions_only=False, codices_only=False, extensions_filter="",
+                                           codices_filter="", approve=True, review_only=True,
+                                           project_root=_tree(tmp_path))

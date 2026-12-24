@@ -12,6 +12,9 @@
 import { marketplace } from './canisters';
 import { builtinExtensions, builtinCodices } from './builtin-catalog';
 import { listingsOrBuiltinFallback, paginateList } from './verified-filter';
+import { collectAll, usersWithListings, type UserRow } from './admin-pages';
+import { fileUrl, listFiles } from './file-registry-client';
+import { packageDigest, packageNamespace, taken, type PackageFile } from './package-digest';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -418,6 +421,22 @@ function normAdminListing(raw: any): AdminListing {
   };
 }
 
+function normUserRow(raw: any): UserRow {
+  return {
+    principal: String(raw.principal ?? ''),
+    display_name: String(raw.display_name ?? ''),
+    is_admin: Boolean(raw.is_admin),
+    is_reviewer: Boolean(raw.is_reviewer),
+    is_suspended: Boolean(raw.is_suspended),
+    suspended_reason: String(raw.suspended_reason ?? ''),
+    has_license: Boolean(raw.has_license),
+    license_active: Boolean(raw.license_active),
+    license_expires_at: toNumber(raw.license_expires_at),
+    license_payment_method: String(raw.license_payment_method ?? ''),
+    license_note: String(raw.license_note ?? ''),
+  };
+}
+
 function normAdminUser(raw: any): AdminUser {
   return {
     principal: String(raw.principal ?? ''),
@@ -449,6 +468,15 @@ function fallbackExtensions(canisterItems: ExtensionListing[], verifiedOnly: boo
 
 function fallbackCodices(canisterItems: CodexListing[], verifiedOnly: boolean): CodexListing[] {
   return listingsOrBuiltinFallback(canisterItems, builtinCodices, verifiedOnly);
+}
+
+/** What a reviewer approves: a version's package as the marketplace's registry holds it, hashed in the browser. */
+export interface PackageForReview {
+  registry: string;
+  namespace: string;
+  version: string;
+  digest: string;
+  files: PackageFile[];
 }
 
 /** One page of a paged list or search, newest first. */
@@ -838,13 +866,44 @@ export const marketplaceClient = {
   async setVerificationStatus(kind: 'ext' | 'codex' | 'assistant', id: string, status: string, notes: string): Promise<string> {
     return unwrap<string>(await marketplace.set_verification_status(kind, id, status, notes));
   },
+  /** The whole reviewer queue, most recently changed first, read a page at a time. */
   async listPendingAudits(): Promise<PendingAudit[]> {
-    const r = await marketplace.list_pending_audits();
-    return (r as any[]).map(normPendingAudit);
+    const rows = await collectAll(async (cursor) => {
+      const r: any = await marketplace.list_pending_audits_page(cursor, 100n);
+      return { rows: r.listings as any[], next_cursor: BigInt(r.next_cursor) };
+    });
+    return rows.map(normPendingAudit).sort((a, b) => b.updated_at - a.updated_at);
   },
-  /** Approve or reject, stamping the decision onto the file registry so realms honour it. */
+  /** Reject the version on offer, stamping the decision onto the file registry. */
   async reviewListing(kind: ItemKind, id: string, approve: boolean, notes: string): Promise<any> {
     return unwrapJson(String(await marketplace.review_listing(kind, id, approve, notes)));
+  },
+  /** Approve or reject `version` of a listing, naming the package digest the reviewer saw (packageForReview). */
+  async reviewPackage(kind: ItemKind, id: string, version: string, digest: string, approve: boolean, notes: string): Promise<any> {
+    return unwrapJson(String(await marketplace.review_package(kind, id, version, digest, approve, notes)));
+  },
+  /**
+   * The package a review of `version` vouches for: the files a realm installs from the marketplace's own registry, in
+   * the namespace of that version, fetched and hashed here. Never the canister or namespace a listing names.
+   */
+  async packageForReview(kind: ItemKind, id: string, version: string): Promise<PackageForReview> {
+    const registry = await this.getFileRegistryCanisterId();
+    if (!registry) throw new Error('the marketplace has no file registry configured');
+    const namespace = packageNamespace(kind, id, version);
+    const fetchBytes = async (path: string) => {
+      const resp = await fetch(fileUrl(registry, namespace, path));
+      if (!resp.ok) throw new Error(`${namespace}/${path}: HTTP ${resp.status}`);
+      return new Uint8Array(await resp.arrayBuffer());
+    };
+    const listed = await listFiles(registry, namespace);
+    const manifestBytes = await fetchBytes('manifest.json');
+    const manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
+    const files = new Map<string, Uint8Array>([['manifest.json', manifestBytes]]);
+    for (const f of listed) {
+      if (f.path !== 'manifest.json' && taken(f.path, manifest)) files.set(f.path, await fetchBytes(f.path));
+    }
+    const { digest, files: hashed } = await packageDigest(files);
+    return { registry, namespace, version, digest, files: hashed };
   },
 
   // --- browser uploads -------------------------------------------------
@@ -882,8 +941,13 @@ export const marketplaceClient = {
   async removeReviewer(principal: string): Promise<string> {
     return unwrap<string>(await marketplace.remove_reviewer(principal));
   },
+  /** Every listing of every kind, delisted ones included, read a page at a time. */
   async adminListListings(): Promise<AdminListing[]> {
-    return ((await marketplace.admin_list_listings()) as any[]).map(normAdminListing);
+    const rows = await collectAll(async (cursor) => {
+      const r: any = await marketplace.admin_list_listings_page(cursor, 100n);
+      return { rows: r.listings as any[], next_cursor: BigInt(r.next_cursor) };
+    });
+    return rows.map(normAdminListing);
   },
   async adminSetListingActive(kind: ItemKind, id: string, active: boolean): Promise<string> {
     return unwrap<string>(await marketplace.admin_set_listing_active(kind, id, active));
@@ -891,8 +955,24 @@ export const marketplaceClient = {
   async transferListing(kind: ItemKind, id: string, newDeveloper: string): Promise<string> {
     return unwrap<string>(await marketplace.transfer_listing(kind, id, newDeveloper));
   },
-  async adminListUsers(): Promise<AdminUser[]> {
-    return ((await marketplace.admin_list_users()) as any[]).map(normAdminUser);
+  /**
+   * Every user, read a page at a time, and every owner of one of ``listings`` (adminListListings), with what each
+   * owns counted from them.
+   */
+  async adminListUsers(listings: AdminListing[]): Promise<AdminUser[]> {
+    const rows = await collectAll(async (cursor) => {
+      const r: any = await marketplace.admin_list_users_page(cursor, 100n);
+      return { rows: r.users as any[], next_cursor: BigInt(r.next_cursor) };
+    });
+    return usersWithListings(rows.map(normUserRow), listings).map(normAdminUser);
+  },
+  /** False while an upgrade's reindex runs: the verified views can then leave listings out. */
+  async listingIndexesReady(): Promise<boolean> {
+    try {
+      return Boolean(await marketplace.listing_indexes_ready());
+    } catch {
+      return true; // a marketplace without the call has no such reindex
+    }
   },
   async adminSetUserSuspended(principal: string, suspended: boolean, reason: string): Promise<string> {
     return unwrap<string>(await marketplace.admin_set_user_suspended(principal, suspended, reason));
