@@ -10,7 +10,8 @@ sweep twice at once, and one whose answer was lost is sent again only once the l
 arrive (``attempt``). The money moves once."""
 
 from api import quarters, treasury
-from core import candid, chain, principal, ranges
+from core import candid, chain, ranges
+from core.ledger_log import NoBlocks, is_transfer, ledger_block, log_length, named, plain
 from core.db import Conflict, Fail, Unavailable, each, find, next_id, page, view
 from core.op import op
 from ggg import Fund, Sweep, Token, Treasury
@@ -263,14 +264,6 @@ def answer(reply):
     return ("failed", reply[:200]) if err else ("unknown", None)
 
 
-def named(value):
-    """The fields of a parsed record or variant by their Candid number: a decoder that does not know the names prints a
-    number for each."""
-    if not isinstance(value, dict):
-        return {}
-    return {candid.idl_hash(k) if isinstance(k, str) else k: v for k, v in value.items()}
-
-
 def mark_sent(s, block):
     """The ledger gave a block: the quarter books the sweep, ``amount`` out of its fund in the category ``sweep`` and the
     ledger's ``fee`` in ``ledger_fee`` (ggg I-FED-7). The money has moved, so the entries are booked even where the period
@@ -343,13 +336,6 @@ def sweep_confirm(c, args):
 
 # --- what the ledger shows ------------------------------------------------------------------------
 
-ICRC3 = {candid.idl_hash(k): k for k in ("Map", "Array", "Blob", "Text", "Nat", "Int")}
-
-
-class NoBlocks(Exception):
-    """The ledger keeps no ICRC-3 log of its blocks."""
-
-
 def confirm(s):
     """On the capital: book ``s``, a sweep a quarter reported, once the ledger shows it (``shown``). A ledger that does
     not answer leaves it as it is. A generator; returns the sweep."""
@@ -382,87 +368,9 @@ def shown(s, token):
     return block is not None and transfer_shown(block, s)
 
 
-def ledger_block(ledger, index):
-    """Block ``index`` of ``ledger`` by ICRC-3 (``icrc3_get_blocks``), as plain data (``plain``); None when the ledger
-    does not show it: not in its log yet, archived, or an answer that says nothing. Raises NoBlocks for a ledger without
-    ICRC-3, Unavailable for one that does not answer. A generator."""
-    try:
-        reply = yield from chain.call(ledger, "icrc3_get_blocks",
-                                      f"(vec {{ record {{ start = {int(index)} : nat; length = 1 : nat }} }})")
-    except Exception as e:  # noqa: BLE001  a reject
-        if no_such_method(str(e)):
-            raise NoBlocks()
-        raise Unavailable(f"the ledger did not answer ({str(e)[:120]})")
-    try:
-        (result,) = candid.Reader(reply).args()
-        for entry in named(result).get(candid.idl_hash("blocks")) or []:
-            entry = named(entry)
-            if entry.get(candid.idl_hash("id")) == int(index):
-                return plain(entry.get(candid.idl_hash("block")))
-    except Exception:  # noqa: BLE001  a hostile or unexpected answer shows nothing
-        return None
-    return None
-
-
-def no_such_method(reject):
-    """Whether ``reject`` says the canister has no such method ("has no update method", "has no query method"): a
-    ledger without icrc3_get_blocks. Without ``re``, whose ``compile`` a canister lacks."""
-    at = reject.find("has no ")
-    return at >= 0 and "method" in reject[at:at + 30]
-
-
-def plain(value, depth=0):
-    """An ICRC-3 value as Python data: a Map as a dict, an Array as a list, a Blob as bytes, Text, Nat and Int as they
-    are."""
-    if depth > 32 or not isinstance(value, dict) or len(value) != 1:
-        raise ValueError("not an ICRC-3 value")
-    ((key, inner),) = value.items()
-    kind = ICRC3.get(key if isinstance(key, int) else candid.idl_hash(key))
-    if kind == "Map":
-        return {str(e[0]): plain(e[1], depth + 1) for e in inner}
-    if kind == "Array":
-        return [plain(v, depth + 1) for v in inner]
-    if kind is None:
-        raise ValueError("not an ICRC-3 value")
-    return inner
-
-
-def is_account(value, owner, sub=None):
-    """Whether ``value``, an ICRC-3 account (an Array of the owner's bytes and, optionally, the subaccount's), is the
-    account ``sub`` (hex, None for the default one) of ``owner``; any of its accounts when ``sub`` is ``...``."""
-    if not isinstance(value, list) or not 1 <= len(value) <= 2 or not all(isinstance(b, bytes) for b in value):
-        return False
-    if len(value[0]) > principal.MAX_BYTES or principal.text_of(value[0]) != owner:
-        return False
-    given = value[1] if len(value) == 2 else b""
-    return sub is ... or given.ljust(32, b"\0") == (bytes.fromhex(sub) if sub else b"").ljust(32, b"\0")
-
-
-def is_transfer(block, sender, to, amount, memo):
-    """Whether ICRC-3 ``block`` is a transfer from one of ``sender``'s accounts of ``amount`` to the account ``to``
-    (``{"owner", "subaccount"}``), with ``memo``."""
-    tx = block.get("tx") if isinstance(block, dict) else None
-    if not isinstance(tx, dict) or (tx.get("op") or block.get("btype")) not in ("xfer", "1xfer"):
-        return False
-    return (tx.get("amt") == amount and tx.get("memo") == memo and is_account(tx.get("from"), sender, ...)
-            and is_account(tx.get("to"), to["owner"], to.get("subaccount")))
-
-
 def transfer_shown(block, s):
     """Whether ICRC-3 ``block`` is the transfer of sweep ``s``, which a quarter reported to this capital."""
     return is_transfer(block, s.quarter, s.to, s.amount, s.id.split("/", 1)[1].encode())
-
-
-def log_length(ledger):
-    """Where the ledger's ICRC-3 log stands: the index its next block takes; -1 for a ledger without ICRC-3, or one
-    that does not answer. A generator."""
-    try:
-        reply = yield from chain.call(ledger, "icrc3_get_blocks", "(vec {})")
-        (result,) = candid.Reader(reply).args()
-        length = named(result).get(candid.idl_hash("log_length"))
-    except Exception:  # noqa: BLE001  a reject, or an answer that says nothing
-        return -1
-    return length if type(length) is int and length >= 0 else -1
 
 
 def sent_before(s, token):
