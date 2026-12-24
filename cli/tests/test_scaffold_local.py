@@ -152,10 +152,12 @@ def test_start_resumes_core_extensions_after_a_failed_build(tmp_path, monkeypatc
     with patch.object(local, "ensure_icp"), \
          patch.object(local, "network_running", return_value=True), \
          patch.object(local, "pin_published") as pin, \
+         patch.object(local, "write_local_list") as listed, \
          patch.object(local, "seed_core_extensions", return_value=["voting"]) as seed:
         state = local.start_command(port=8000, version="", yes=True, fresh=False, core_ui=False)
     seed.assert_called_once()
-    pin.assert_called_once()  # the resumed realm pins what it published, as a first start does
+    pin.assert_called_once()  # the resumed realm lists and pins what it published, as a first start does
+    listed.assert_called_once()
     assert state["core_extensions"] == ["voting"]
     assert json.loads((tmp_path / "state.json").read_text())["core_extensions"] == ["voting"]
 
@@ -295,3 +297,48 @@ def test_with_the_explicit_flag_it_installs_on_such_a_realm_without_naming_a_che
     with patch.object(local, "op", op):
         local.install(state, "extension_install", {"extension": "voting", "version": "1.2.0"}, "voting")
     assert ("extension_install", {"extension": "voting", "version": "1.2.0"}) in calls  # no check claimed
+
+
+def test_the_tool_writes_the_list_of_what_it_published_where_the_wizard_reads_it(tmp_path):
+    from realms.cli import package_digest as pd
+
+    state = {"canisters": {"file_registry": "reg"}, "port": 8031,
+             "published": {"voting": {"kind": "extension", "version": "1.2.0", "digest": D1, "dependencies": []},
+                           "lex": {"kind": "codex", "version": "1.0.0", "digest": D2, "dependencies": ["voting"]},
+                           "agora": {"kind": "codex", "version": "1.0.0", "digest": "sha256:" + "3" * 64,
+                                     "dependencies": ["land_registry"]},
+                           "old": {"kind": "extension", "version": "0.1.0"}}}
+    op, _ = _ops({"status": {**CHECKS, "version": "v0.8.4-dev"}})
+    uploads = []
+    with patch.object(local, "op", op), \
+         patch("realms.cli.commands.extension._upload_one_file",
+               side_effect=lambda r, ns, path, local_path, *a: uploads.append((r, ns, path, open(local_path, "rb").read()))
+               or "uploaded"), \
+         patch("realms.cli.commands.extension._publish_namespace", return_value=True):
+        local.write_local_list(state)
+    [(registry, namespace, path, data)] = uploads
+    assert (registry, namespace, path) == ("reg", "release/0.8.4-dev", "packages.lock.json")
+    assert pd.read_lock(data, "0.8.4-dev") == {  # agora waits for land_registry; a package with no digest is not listed
+        "lex": {"kind": "codex", "version": "1.0.0", "digest": D2},
+        "voting": {"kind": "extension", "version": "1.2.0", "digest": D1}}
+
+
+def test_with_the_flag_no_list_is_written():
+    op, calls = _ops({})
+    with patch.object(local, "op", op):
+        local.write_local_list({"local_no_approval": True, "published": {}})
+    assert calls == []
+
+
+def test_publishing_a_codex_whose_dependencies_are_not_published_says_which_before_uploading(tmp_path, monkeypatch):
+    _half_started(tmp_path, monkeypatch, deployed=True, published={"voting": {"version": "1.2.0", "digest": D1}})
+    codex = tmp_path / "lex"
+    (codex / "backend").mkdir(parents=True)
+    (codex / "manifest.json").write_text(json.dumps({"id": "lex", "kind": "codex", "version": "1.0.0",
+                                                    "dependencies": ["voting", "land_registry"]}))
+    with patch("realms.cli.commands.extension.publish_codex_command") as publish, \
+         patch.object(local, "_fail", side_effect=SystemExit) as fail:
+        with pytest.raises(SystemExit):
+            local.publish_command([str(codex)])
+    assert "depends on land_registry: publish it first" in fail.call_args[0][0]
+    publish.assert_not_called()

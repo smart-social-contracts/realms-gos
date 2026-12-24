@@ -176,8 +176,13 @@ profiles and departments see an extension.
 the package digest of each package it publishes itself (the core extensions, and what `realms local publish`
 publishes), over the same files the realm will take, and handles them like this:
 
-- **In setup**, it pins those digests in the realm's trust policy (`setup_step trust_policy`). The setup wizard, which
-  names no checksum, then installs exactly those packages and nothing else.
+- **In setup**, it writes the list of the packages it published to the local registry, at
+  `release/<the realm's version>/packages.lock.json`, and pins their digests in the realm's trust policy
+  (`setup_step trust_policy`), as an installer does. The setup wizard then installs from the list, exactly those
+  packages and nothing else. A codex is listed only with every package it depends on: `realms local publish` names a
+  missing one before it uploads anything. A local realm that has pins from before the list existed stops the wizard
+  with "the list of release … is not in its file registry". Publishing again (`realms local publish`, or rerunning
+  `realms local start`) writes the list.
 - **Its own installs** (`realms local setup`, `realms local publish --install`) name the digest as their `checksum`.
   In setup the founder's call approves it. After the launch the tool files a realm-wide proposal that names it and
   votes for it as the founder.

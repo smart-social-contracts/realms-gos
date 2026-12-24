@@ -350,6 +350,40 @@ def seed_core_extensions(state: Dict[str, Any], build_ui: bool) -> List[str]:
 # ── what this tool published, and installs that name it ──────────────────
 
 
+def write_local_list(state: Dict[str, Any]) -> None:
+    """Write the list of the packages this tool published (package_digest.build_lock) to the local registry, at
+    release/<the realm's status version, without its v>/packages.lock.json: the tool is the local realm's installer,
+    so its setup wizard installs from a list and the digests pinned with it, as on a realm an installer made. A codex
+    whose dependencies this tool has not published is not listed, and the tool says to publish them first. Nothing to
+    do on a realm started with ``--local-no-approval``."""
+    import tempfile
+
+    from ..package_digest import LOCK_NAME, bare_version, build_lock, lock_namespace
+    from .extension import _publish_namespace, _upload_one_file
+
+    if state.get("local_no_approval"):
+        return
+    version = bare_version(str(op(state, "status", read=True, timeout=60).get("version") or ""))
+    if not version:
+        _fail("the local realm's status names no version: its list cannot be written")
+    published = {pid: p for pid, p in (state.get("published") or {}).items() if p.get("digest")}
+    entries = [{"id": pid, "kind": p.get("kind", "extension"), "version": p["version"], "digest": p["digest"],
+                "dependencies": p.get("dependencies") or []} for pid, p in published.items()]
+    missing = {e["id"]: [d for d in e["dependencies"] if d not in published] for e in entries if e["kind"] == "codex"}
+    for pid, deps in missing.items():
+        if deps:
+            console.print(f"  [yellow]{pid} is not listed: publish its dependencies first ({', '.join(deps)})[/yellow]")
+    data = build_lock([e for e in entries if not missing.get(e["id"])], version)
+    namespace, registry = lock_namespace(version), state["canisters"]["file_registry"]
+    with tempfile.TemporaryDirectory() as tmp:
+        local = Path(tmp) / LOCK_NAME
+        local.write_bytes(data)
+        if _upload_one_file(registry, namespace, LOCK_NAME, str(local), network_url(state), LOCAL_IDENTITY) == "failed":
+            _fail(f"the list of {version} did not reach the local registry")
+    _publish_namespace(registry, namespace, network_url(state), LOCAL_IDENTITY)
+    console.print(f"  list of release {version}: {len(json.loads(data)['packages'])} packages ({namespace}/{LOCK_NAME})")
+
+
 def pin_published(state: Dict[str, Any]) -> None:
     """In setup, pin the digests of the packages this tool published in the realm's trust policy, so that the setup
     wizard (which names no checksum) installs exactly those packages, with approval kept on. Nothing to do once the
@@ -575,6 +609,7 @@ def start_command(
             console.print("[bold]Resuming[/bold]: the core extensions were not published yet")
             state["core_extensions"] = seed_core_extensions(state, build_ui=core_ui)
             save_state(state)
+            write_local_list(state)
             pin_published(state)
             console.print("[green]✓ Local realm deployed (in setup)[/green]")
             print_status(state)
@@ -649,6 +684,7 @@ def start_command(
 
     state["core_extensions"] = seed_core_extensions(state, build_ui=core_ui)
     save_state(state)
+    write_local_list(state)
     pin_published(state)
 
     console.print("[green]✓ Local realm deployed (in setup)[/green]")
@@ -725,6 +761,18 @@ def publish_command(paths: List[str], install: bool = False) -> None:
     published = state.setdefault("published", {})
     # Extensions first: a codex lists them as dependencies.
     ordered = sorted((Path(p).expanduser().resolve() for p in paths), key=lambda p: _package_kind(p) == "codex")
+    # A codex goes into the realm's list only with every package it depends on: say which are missing before
+    # anything is uploaded (write_local_list).
+    coming = {_package_id(json.loads((p / "manifest.json").read_text()), p) for p in ordered}
+    for path in ordered:
+        if _package_kind(path) != "codex" or state.get("local_no_approval"):
+            continue
+        deps = json.loads((path / "manifest.json").read_text()).get("dependencies") or []
+        names = [d if isinstance(d, str) else str(d.get("id") or d.get("name") or "") for d in deps]
+        missing = [d for d in names if d not in published and d not in coming]
+        if missing:
+            _fail(f"{path.name} depends on {', '.join(missing)}: publish {'them' if len(missing) > 1 else 'it'} first "
+                  f"(realms local publish <dir> for each), or with it in one call; nothing was published")
     for path in ordered:
         kind = _package_kind(path)
         manifest = json.loads((path / "manifest.json").read_text())
@@ -751,6 +799,7 @@ def publish_command(paths: List[str], install: bool = False) -> None:
         published[_package_id(manifest, path)]["digest"] = (out or {}).get("digest")
         save_state(state)
     console.print("[green]✓ Published[/green]")
+    write_local_list(state)
     pin_published(state)
     if install:
         for path in ordered:

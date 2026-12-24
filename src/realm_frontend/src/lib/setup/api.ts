@@ -198,19 +198,30 @@ async function setupRegistry(): Promise<string> {
 
 /**
  * The list of the packages of the realm's release that its file registry holds (release/<the version the realm's
- * status says, without its v>/packages.lock.json), with the digests the realm pins (``trusted_approvers``), or null
- * where the registry holds no list: the wizard then installs as before and the trust policy decides. A list that
- * cannot be read is an Error.
+ * status says, without its v>/packages.lock.json), with the digests the realm pins (``trusted_approvers``). Null, so
+ * that the wizard installs as before and the trust policy decides, only where both reads worked, the realm pins no
+ * digest, and the registry holds no list. A realm that pins digests was set up from a list: that list missing is an
+ * Error, as is a read that failed, a status without a version, or a list that cannot be read.
  */
 export async function realmReleaseList(): Promise<{ list: ReleaseList; pins: string[] } | null> {
-	const state = await setupRun('setup_state');
-	const registry = (state.ok && state.realm.file_registry_canister_id) || getFileRegistryCanisterIds()[0];
-	const status = await setupRead('status');
-	const version = bareVersion(String((status.ok && status.version) || ''));
-	if (!registry || !version) return null;
+	const state = await must(setupRun('setup_state'));
+	const status = await must(setupRead('status'));
+	if (typeof status.version !== 'string' || !status.version) {
+		throw new Error("The realm's status names no version, so the list of its release cannot be found");
+	}
+	const version = bareVersion(status.version);
+	const pins: string[] = Array.isArray(state.realm.trusted_approvers) ? state.realm.trusted_approvers : [];
+	const registry = state.realm.file_registry_canister_id || getFileRegistryCanisterIds()[0];
+	if (!registry) throw new Error('This realm has no file registry configured');
 	const text = await getReleaseListText(registry, version);
-	if (text === null) return null;
-	const pins = state.ok && Array.isArray(state.realm.trusted_approvers) ? state.realm.trusted_approvers : [];
+	if (text === null) {
+		if (pins.some((pin) => typeof pin === 'string' && pin.startsWith('sha256:'))) {
+			throw new Error(
+				`The list of release ${version}, which this realm was set up from, is not in its file registry`
+			);
+		}
+		return null;
+	}
 	return { list: readLock(text, version), pins };
 }
 
@@ -221,7 +232,8 @@ export async function realmReleaseList(): Promise<{ list: ReleaseList; pins: str
 export async function listAvailableCodices(): Promise<AvailableCodex[]> {
 	const registry = await setupRegistry();
 	if (!registry) return [];
-	const release = await realmReleaseList();
+	// A caller who may not configure the realm browses this build's registry and can install nothing: no list applies.
+	const release = (await setupRun('setup_state')).ok ? await realmReleaseList() : null;
 	const listed = (id: string) => release?.list.packages.get(id);
 	const codices = (await listRegistryCodices(registry))
 		.filter((c) => !HIDDEN_CODICES.has(c.codex_id))

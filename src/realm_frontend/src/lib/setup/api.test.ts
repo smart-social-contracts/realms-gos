@@ -845,6 +845,29 @@ describe('the list of the packages of the realm\'s release', () => {
 		expect(run.mock.calls.some(([name]) => name === 'extension_install' || name === 'codex_install')).toBe(false);
 	});
 
+	it('stops where the realm pins digests and its list is gone, since it was set up from one', async () => {
+		useOps({ setup_state: pinned([D('1')]) });
+		const { realmReleaseList } = await import('./api');
+		await expect(realmReleaseList()).rejects.toThrow(
+			'The list of release 0.8.4, which this realm was set up from, is not in its file registry'
+		);
+	});
+
+	it('passes a failed read on, never taking it for "no list"', async () => {
+		useOps({ setup_state: () => ({ ok: false, error: 'the realm is out of cycles' }) });
+		const { realmReleaseList } = await import('./api');
+		await expect(realmReleaseList()).rejects.toThrow('the realm is out of cycles');
+		useOps({ status: () => ({ ok: false, error: 'status is unavailable' }) });
+		await expect(realmReleaseList()).rejects.toThrow('status is unavailable');
+		expect(registry.getReleaseListText).not.toHaveBeenCalled();
+	});
+
+	it('stops on a status without a version', async () => {
+		useOps({ status: () => ({ ok: true }) });
+		const { realmReleaseList } = await import('./api');
+		await expect(realmReleaseList()).rejects.toThrow("The realm's status names no version");
+	});
+
 	it('works as before where the registry holds no list', async () => {
 		registry.listRegistryCodices.mockResolvedValue([
 			{ codex_id: 'syntropia', versions: ['1.1.0', '1.2.0'], latest: '1.2.0' },
