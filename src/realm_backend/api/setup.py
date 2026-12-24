@@ -364,13 +364,17 @@ def undecided_root(department):
 
 def root_policy():
     """The root department's policy, and whether somebody has decided it, for the setup wizard, with the policy in
-    words as a notice reads it (``shown``: ``orgs.shown_policy``)."""
+    words as a notice reads it (``shown``: ``orgs.shown_policy``), and ``realm_rule``: the realm's own rule, its
+    threshold and its words (``proposals.rule_words``), which decides the root's calls once its policy puts them to a
+    vote (``proposals.default_rule``), whatever m of n or quorum the policy names."""
     from api import orgs  # it imports this module through api.members
 
     department = root()
     by = orgs.policy_chosen_by(department)
+    rule = proposals.realm_rule()  # what decides the root's votes: proposals.default_rule
     return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by,
-            "shown": orgs.shown_policy({"m": 1, "n": 1, **(department.policy or {})})}
+            "shown": orgs.shown_policy({"m": 1, "n": 1, **(department.policy or {})}),
+            "realm_rule": {"threshold": rule["threshold"], "words": proposals.rule_words(rule)}}
 
 
 def notes():

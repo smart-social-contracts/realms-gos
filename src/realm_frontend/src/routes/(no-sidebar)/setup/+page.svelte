@@ -32,6 +32,7 @@
 		rootChoiceOf,
 		rootPolicyBlocksLaunch,
 		rootPolicyToSend,
+		rootVoteThreshold,
 		type RootChoice,
 		type DeclaredVoting,
 		canNavigateToWizardStep,
@@ -1327,7 +1328,7 @@
 								class="{toolbarNativeClass} {primaryButtonClass}"
 								style={primaryColor ? `background:${primaryColor};border-color:${primaryColor}` : ''}
 								disabled={busy || !summaryCodexPackage || !!rootBlocked}
-								title={rootBlocked ?? undefined}
+								title={rootBlocked ? $_('setup.wizard.review_root_policy_choose') : undefined}
 								onclick={handleLaunch}
 							>
 								{busy ? $_('setup.wizard.launch_starting') : $_('setup.wizard.launch_start')}
@@ -1814,6 +1815,11 @@
 								<RootPolicyRow
 									root={rootPolicy}
 									bind:choice={rootChoice}
+									thresholdPercent={rootVoteThreshold(
+										rootPolicy,
+										founderRules(setupState?.voting_rules),
+										codexRules
+									)}
 									quorumPercent={rootVoteQuorum}
 									disabled={!!launchState && !launchIdle}
 									onpick={() => (rootChoiceTouched = true)}

@@ -2,32 +2,44 @@
 	/**
 	 * Who decides for the realm after the launch: the root department's policy in the setup review. A codex's decision
 	 * is shown, with what it means; otherwise the founder picks one officer or a vote of all members, nothing picked
-	 * for them, and a policy set before the wizard (one that is neither) is shown and left alone unless they pick.
+	 * for them, and a policy set before the wizard (one that is neither) is shown and left alone unless they pick. A
+	 * root that votes is decided by the realm's own rule, its threshold and its quorum, whatever the policy names.
 	 */
 	import { _ } from 'svelte-i18n';
 	import type { SetupRootPolicy } from './types';
-	import {
-		OFFICER_SENTENCE,
-		rootChoiceOf,
-		rootPolicyBlocksLaunch,
-		rootPolicyIsVote,
-		voteSentence,
-		type RootChoice
-	} from './wizardLogic';
+	import { rootChoiceOf, rootPolicyIsVote, type RootChoice } from './wizardLogic';
 
 	let {
 		root,
 		choice = $bindable(null),
+		thresholdPercent,
 		quorumPercent,
 		disabled = false,
 		onpick = () => {}
 	}: {
 		root: SetupRootPolicy;
 		choice?: RootChoice | null;
+		thresholdPercent: number | null;
 		quorumPercent: number | null;
 		disabled?: boolean;
 		onpick?: () => void;
 	} = $props();
+
+	const rule = $derived(
+		thresholdPercent === null
+			? $_('setup.wizard.review_root_policy_rule_codex')
+			: $_('setup.wizard.review_root_policy_rule', { values: { percent: thresholdPercent } })
+	);
+	const quorum = $derived(
+		quorumPercent === null
+			? $_('setup.wizard.review_root_policy_quorum_codex')
+			: quorumPercent === 0
+				? $_('setup.wizard.review_root_policy_quorum_zero')
+				: $_('setup.wizard.review_root_policy_quorum', { values: { percent: quorumPercent } })
+	);
+	const votes = $derived($_('setup.wizard.review_root_policy_vote_means', { values: { rule, quorum } }));
+	const officer = $derived($_('setup.wizard.review_root_policy_officer_means'));
+	const otherwise = $derived(root.decided && root.chosen_by !== 'codex' && rootChoiceOf(root.policy) === null);
 
 	function pick(next: RootChoice) {
 		choice = next;
@@ -36,21 +48,19 @@
 </script>
 
 <li data-testid="review-root-policy">
-	<span>{$_('setup.wizard.review_root_policy', { default: 'Who decides for the realm' })}</span>
+	<span>{$_('setup.wizard.review_root_policy')}</span>
+	{#if root.chosen_by === 'codex' || otherwise}
+		<!-- A root that votes is read as the rule that decides it, not the m of n or quorum its policy names. -->
+		<strong>{rootPolicyIsVote(root.policy) ? rule : root.shown}</strong>
+	{/if}
 	{#if root.chosen_by === 'codex'}
-		<strong>{root.shown}</strong>
 		<em data-testid="review-root-policy-meaning">
-			{$_('setup.wizard.review_root_policy_from_codex', { default: 'Set by the codex.' })}
-			{rootPolicyIsVote(root.policy) ? voteSentence(root.shown, quorumPercent) : OFFICER_SENTENCE}
+			{$_('setup.wizard.review_root_policy_from_codex')}
+			{rootPolicyIsVote(root.policy) ? votes : officer}
 		</em>
 	{:else}
-		{#if root.decided && rootChoiceOf(root.policy) === null}
-			<strong>{root.shown}</strong>
-			<em>
-				{$_('setup.wizard.review_root_policy_set_otherwise', {
-					default: 'Set before the wizard. It stays unless you pick one of the two below.'
-				})}
-			</em>
+		{#if otherwise}
+			<em>{$_('setup.wizard.review_root_policy_set_otherwise')}</em>
 		{/if}
 		<div class="setup-wizard__root-choices" role="radiogroup">
 			<label>
@@ -62,7 +72,7 @@
 					{disabled}
 					onchange={() => pick('officer')}
 				/>
-				{$_('setup.wizard.review_root_policy_officer', { default: 'One officer decides' })}
+				{$_('setup.wizard.review_root_policy_officer')}
 			</label>
 			<label>
 				<input
@@ -73,16 +83,18 @@
 					{disabled}
 					onchange={() => pick('vote')}
 				/>
-				{$_('setup.wizard.review_root_policy_vote', { default: 'A vote of all members decides' })}
+				{$_('setup.wizard.review_root_policy_vote')}
 			</label>
 		</div>
 		<em data-testid="review-root-policy-meaning">
 			{#if choice === 'officer'}
-				{OFFICER_SENTENCE}
+				{officer}
 			{:else if choice === 'vote'}
-				{voteSentence('a majority of the votes cast', quorumPercent)}
+				{votes}
+			{:else if otherwise}
+				{rootPolicyIsVote(root.policy) ? votes : officer}
 			{:else}
-				{rootPolicyBlocksLaunch(root, choice)}
+				{$_('setup.wizard.review_root_policy_choose')}
 			{/if}
 		</em>
 	{/if}

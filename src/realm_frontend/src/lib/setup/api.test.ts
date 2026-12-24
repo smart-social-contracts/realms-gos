@@ -199,10 +199,18 @@ describe('codexVoting', () => {
 	it('reads the voting rules the chosen version of the codex declares, 0 included', async () => {
 		const { codexVoting } = await import('./api');
 		registry.getExtensionManifest.mockResolvedValue({ governance: { quorum_percent: 20, voting_window_days: 14 } });
-		expect(await codexVoting({ package: 'agora', version: '1.4.2' })).toEqual({ quorumPercent: 20, windowDays: 14 });
+		expect(await codexVoting({ package: 'agora', version: '1.4.2' })).toEqual({
+			quorumPercent: 20,
+			windowDays: 14,
+			thresholdPercent: null
+		});
 		expect(registry.getExtensionManifest).toHaveBeenCalledWith('registry-id', 'agora', '1.4.2');
 		registry.getExtensionManifest.mockResolvedValue({ governance: { quorum_percent: 0 } });
-		expect(await codexVoting({ package: 'agora', version: '1.4.2' })).toEqual({ quorumPercent: 0, windowDays: null });
+		expect(await codexVoting({ package: 'agora', version: '1.4.2' })).toEqual({
+			quorumPercent: 0,
+			windowDays: null,
+			thresholdPercent: null
+		});
 	});
 
 	it('tells a codex that declares none from a manifest that could not be read', async () => {
@@ -210,7 +218,8 @@ describe('codexVoting', () => {
 		registry.getExtensionManifest.mockResolvedValue({ governance: { approval_threshold: 0.5 } });
 		expect(await codexVoting({ package: 'layered', version: '1.0.0' })).toEqual({
 			quorumPercent: null,
-			windowDays: null
+			windowDays: null,
+			thresholdPercent: 50
 		});
 		registry.getExtensionManifest.mockResolvedValue(null);
 		expect(await codexVoting({ package: 'layered', version: '1.0.0' })).toBeNull();

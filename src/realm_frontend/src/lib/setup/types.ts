@@ -68,6 +68,8 @@ export interface SetupRootPolicy {
 	decided: boolean;
 	chosen_by: 'codex' | 'governance' | '';
 	shown?: string;
+	/** The realm's own rule, which decides the root's votes: its threshold (hundred-millionths) and its words. */
+	realm_rule?: { threshold: number; words: string };
 }
 
 export interface SetupDraft {

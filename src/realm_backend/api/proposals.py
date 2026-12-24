@@ -9,7 +9,7 @@ from ggg import (Appointment, Budget, Calendar, Contract, ContractAmendment, Del
 from api import tasks
 from core.op import direct, dispatch, op, ops
 from core.pending import quoted, readable, you_sign
-from core.ratio import ONE, refuse_renamed
+from core.ratio import ONE, PERCENT, refuse_renamed
 
 CHOICES = ("yes", "no", "abstain")
 # What a threshold is a share of, the looser first: a stricter rule can only move to the right (ggg I-GOV-3).
@@ -196,6 +196,13 @@ def realm_rule():
     rules = settings()
     return {"threshold": int(rules.get("voting_threshold", ONE // 2)), "quorum": int(rules.get("voting_quorum", 0)),
             "threshold_of": "cast", "casting_vote": rules.get("casting_vote", "")}
+
+
+def rule_words(rule):
+    """The realm's own ``rule`` (``realm_rule``) as people read it: the share of the votes cast the yes votes must
+    exceed, and whether a tie goes to a casting vote. Its quorum is said where it is shown."""
+    words = f"more than {round(rule['threshold'] / PERCENT, 1):g} % of the votes cast"
+    return words + ("; a tie goes to the casting vote" if rule.get("casting_vote") else "")
 
 
 def rule_to_record():

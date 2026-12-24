@@ -47,6 +47,8 @@ export const DEFAULT_QUORUM_PERCENT = 20;
 export interface DeclaredVoting {
 	quorumPercent: number | null;
 	windowDays: number | null;
+	/** The share of the votes cast the yes votes must exceed, as a percentage (``approval_threshold`` 0.5 → 50). */
+	thresholdPercent?: number | null;
 }
 
 /**
@@ -59,9 +61,14 @@ export function declaredVoting(manifest: Record<string, unknown>): DeclaredVotin
 	const declared = governance && typeof governance === 'object' ? (governance as Record<string, unknown>) : {};
 	const quorum = declared.quorum_percent;
 	const window = declared.voting_window_days;
+	const threshold = declared.approval_threshold;
 	return {
 		quorumPercent: typeof quorum === 'number' && Number.isFinite(quorum) && quorum >= 0 && quorum <= 100 ? quorum : null,
-		windowDays: typeof window === 'number' && Number.isFinite(window) && window >= 0 ? window : null
+		windowDays: typeof window === 'number' && Number.isFinite(window) && window >= 0 ? window : null,
+		thresholdPercent:
+			typeof threshold === 'number' && Number.isFinite(threshold) && threshold > 0 && threshold < 1
+				? Math.round(threshold * 1000) / 10
+				: null
 	};
 }
 
@@ -77,9 +84,11 @@ export function founderRules(rules: Record<string, SetupVotingRule> | null | und
 	};
 	const quorum = chosen('voting_quorum');
 	const window = chosen('voting_window');
+	const threshold = chosen('voting_threshold');
 	return {
 		quorumPercent: quorum === null ? null : quorum / 1_000_000,
-		windowDays: window === null ? null : window / 86400
+		windowDays: window === null ? null : window / 86400,
+		thresholdPercent: threshold === null ? null : Math.round(threshold / 100_000) / 10
 	};
 }
 
@@ -500,32 +509,27 @@ export function rootPolicyToSend(
 	return ROOT_POLICIES[choice];
 }
 
-/** Why the launch waits on the root policy, or null: nobody has decided it, and the founder has not picked. */
+/** Whether the launch waits on the root policy: nobody has decided it, and the founder has not picked. */
 export function rootPolicyBlocksLaunch(
 	root: SetupRootPolicy | null | undefined,
 	choice: RootChoice | null
-): string | null {
-	if (!root || root.decided || choice !== null) return null;
-	return 'Choose who decides for the realm after the launch: one officer, or a vote of all members.';
+): boolean {
+	return !!root && !root.decided && choice === null;
 }
 
-/** What one officer deciding means, in the realm's own words (setup.undecided_root). */
-export const OFFICER_SENTENCE =
-	'After the launch, one officer who holds a permission acts alone for the whole realm, its money included.';
-
 /**
- * What a root that votes means: its calls are votes of all members under ``shown`` (the policy in words), with the
- * realm-wide quorum ``quorumPercent`` that root votes use (null: the codex's, not read yet), said plainly at 0.
+ * The share of the votes cast a root vote must exceed, as a percentage: the realm's own rule decides the root's votes
+ * (proposals.default_rule), whatever the policy names. The founder's threshold where they set one; else the one the
+ * codex declares, which its install brings; else the realm's as it stands (``realm_rule``). Null while the codex's
+ * cannot be known (its manifest unread).
  */
-export function voteSentence(shown: string | undefined, quorumPercent: number | null): string {
-	const quorum =
-		quorumPercent === null
-			? 'the quorum the codex declares applies'
-			: quorumPercent === 0
-				? 'with a quorum of 0, a single vote can decide for everybody'
-				: `at least ${quorumPercent} % of all members must vote`;
-	return (
-		"After the launch, the realm's root calls (payments from the General fund, installs, configuration, roles) " +
-		`are votes of all members: ${shown || 'a majority of the votes cast'}; ${quorum}.`
-	);
+export function rootVoteThreshold(
+	root: SetupRootPolicy | null | undefined,
+	founder: DeclaredVoting,
+	codex: DeclaredVoting | null | undefined
+): number | null {
+	const realm = root?.realm_rule ? Math.round(root.realm_rule.threshold / 100_000) / 10 : 50;
+	if (founder.thresholdPercent != null) return founder.thresholdPercent;
+	if (codex === null) return null;
+	return codex?.thresholdPercent ?? realm;
 }

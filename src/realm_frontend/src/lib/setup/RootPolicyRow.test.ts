@@ -21,7 +21,7 @@ const radio = (value: string) => screen.getByDisplayValue(value) as HTMLInputEle
 
 describe('who decides for the realm, in the setup review', () => {
 	it('picks nothing for the founder and says why the launch waits', () => {
-		render(RootPolicyRow, { root: undecided, quorumPercent: 20 });
+		render(RootPolicyRow, { root: undecided, thresholdPercent: 50, quorumPercent: 20 });
 		expect(radio('officer').checked).toBe(false);
 		expect(radio('vote').checked).toBe(false);
 		expect(meaning()).toContain('Choose who decides for the realm after the launch');
@@ -29,16 +29,16 @@ describe('who decides for the realm, in the setup review', () => {
 
 	it('says what each choice means, the vote with the quorum root votes use', async () => {
 		let picked = 0;
-		render(RootPolicyRow, { root: undecided, quorumPercent: 20, onpick: () => (picked += 1) });
+		render(RootPolicyRow, { root: undecided, thresholdPercent: 50, quorumPercent: 20, onpick: () => (picked += 1) });
 		await fireEvent.click(radio('vote'));
-		expect(meaning()).toContain('are votes of all members: a majority of the votes cast; at least 20 % of all members');
+		expect(meaning()).toContain('are votes of all members: more than 50 % of the votes cast; at least 20 % of all members');
 		await fireEvent.click(radio('officer'));
 		expect(meaning()).toContain('one officer who holds a permission acts alone for the whole realm, its money included');
 		expect(picked).toBe(2);
 	});
 
 	it('tells the founder plainly when a single vote can decide for everybody', async () => {
-		render(RootPolicyRow, { root: undecided, quorumPercent: 0 });
+		render(RootPolicyRow, { root: undecided, thresholdPercent: 50, quorumPercent: 0 });
 		await fireEvent.click(radio('vote'));
 		expect(meaning()).toContain('with a quorum of 0, a single vote can decide for everybody');
 	});
@@ -51,10 +51,10 @@ describe('who decides for the realm, in the setup review', () => {
 			chosen_by: 'codex',
 			shown: 'a majority of the votes cast'
 		};
-		render(RootPolicyRow, { root: byCodex, quorumPercent: 20 });
+		render(RootPolicyRow, { root: byCodex, thresholdPercent: 50, quorumPercent: 20 });
 		expect(screen.queryByDisplayValue('officer')).toBeNull();
 		expect(meaning()).toContain('Set by the codex.');
-		expect(meaning()).toContain('are votes of all members: a majority of the votes cast; at least 20 %');
+		expect(meaning()).toContain('are votes of all members: more than 50 % of the votes cast; at least 20 %');
 	});
 
 	it('shows a policy set before the wizard and leaves it to the founder to replace', () => {
@@ -65,8 +65,10 @@ describe('who decides for the realm, in the setup review', () => {
 			chosen_by: 'governance',
 			shown: '2 of 3'
 		};
-		render(RootPolicyRow, { root: twoOfThree, quorumPercent: 20 });
-		expect(screen.getByTestId('review-root-policy').textContent).toContain('2 of 3');
+		render(RootPolicyRow, { root: twoOfThree, thresholdPercent: 66.7, quorumPercent: 20 });
+		// a root that votes is decided by the realm's own rule, not by the 2 of 3 its policy names
+		expect(screen.getByTestId('review-root-policy').textContent).toContain('more than 66.7 % of the votes cast');
+		expect(screen.getByTestId('review-root-policy').textContent).not.toContain('2 of 3');
 		expect(screen.getByTestId('review-root-policy').textContent).toContain('It stays unless you pick');
 		expect(radio('officer').checked).toBe(false);
 	});
@@ -79,8 +81,31 @@ describe('who decides for the realm, in the setup review', () => {
 			chosen_by: 'governance',
 			shown: 'a majority of the votes cast'
 		};
-		render(RootPolicyRow, { root: earlier, choice: 'vote', quorumPercent: 25 });
+		render(RootPolicyRow, { root: earlier, choice: 'vote', thresholdPercent: 50, quorumPercent: 25 });
 		expect(radio('vote').checked).toBe(true);
 		expect(meaning()).toContain('at least 25 % of all members must vote');
+	});
+});
+
+
+describe('the rule a root vote follows, whatever its policy names', () => {
+	it("shows a codex's root quorum of 40 % as the realm-wide 10 % that applies", () => {
+		const byCodex: SetupRootPolicy = {
+			department: 'Administration',
+			policy: { m: 1, n: 1, threshold_of: 'cast', quorum: 40_000_000 },
+			decided: true,
+			chosen_by: 'codex',
+			shown: 'a majority of the votes cast, quorum 40 %'
+		};
+		render(RootPolicyRow, { root: byCodex, thresholdPercent: 50, quorumPercent: 10 });
+		const row = screen.getByTestId('review-root-policy').textContent ?? '';
+		expect(row).toContain('at least 10 % of all members must vote');
+		expect(row).not.toContain('40 %');
+	});
+
+	it('shows the two thirds a realm votes by, not a majority', async () => {
+		render(RootPolicyRow, { root: undecided, thresholdPercent: 66.7, quorumPercent: 20 });
+		await fireEvent.click(radio('vote'));
+		expect(meaning()).toContain('more than 66.7 % of the votes cast; at least 20 %');
 	});
 });

@@ -148,7 +148,8 @@ def governance_notice(manifest):
     each key the core reads (``DECLARED_VOTING``), with the ``rule`` it sets, the value the codex ``declares``, the
     rule ``in_force`` as governance_update takes it and who chose it, and a ``note`` when the realm keeps another value.
     ``unused``: the keys the core does not read. A codex's own hooks may read them (``realm.setting``), so they are
-    not refused. ``rules``: the realm's voting rules in force (``rules_in_force``)."""
+    not refused. ``rules``: the realm's voting rules in force (``rules_in_force``). ``notes``: for the codex's author,
+    a root quorum it declares that the realm-wide quorum replaces (``root_quorum_notes``)."""
     block = configured(manifest or {}).get("governance")
     block = block if isinstance(block, dict) else {}
     rules, read = rules_in_force(), {key: (name, unit) for name, key, unit in DECLARED_VOTING}
@@ -162,7 +163,27 @@ def governance_notice(manifest):
         if number and round(value * unit) != rule["value"]:
             entry["note"] = kept_note(name, round(value * unit), rule)
         applied.append(entry)
-    return {"applied": applied, "unused": sorted(set(block) - set(read)), "rules": rules}
+    return {"applied": applied, "unused": sorted(set(block) - set(read)), "rules": rules,
+            "notes": root_quorum_notes(manifest, rules)}
+
+
+def root_quorum_notes(manifest, rules):
+    """A note for the codex's author when ``manifest`` declares a quorum for the root department that is not the
+    realm-wide quorum: the root's votes are realm-wide and use the realm's own rule (proposals.default_rule), so the
+    realm-wide quorum applies. It changes and blocks nothing; a policy that is no policy is left to the install."""
+    from api import orgs  # it imports this module through api.members
+    from api.proposals import root
+
+    try:
+        declared = orgs.declared_policies(configured(manifest or {})).get(root().id) or {}
+    except Fail:
+        return []
+    quorum, applies = declared.get("quorum"), rules["voting_quorum"]["value"]
+    if not quorum or quorum == applies:
+        return []
+    realm_wide = f"{round(applies / PERCENT, 1):g} %" if applies is not None else "the one the realm decides"
+    return [f"the codex declares a quorum of {round(quorum / PERCENT, 1):g} % for {root().id}, the root department; "
+            f"its votes are realm-wide and use the realm-wide quorum, {realm_wide}"]
 
 
 def fetch(namespace, package=None):
