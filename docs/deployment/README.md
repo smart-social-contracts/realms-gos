@@ -219,9 +219,10 @@ before installing ([Trust](../architecture/trust-and-registry.md)).
 
 `scripts/up.sh` takes the two keys as `--identity` and `--reviewer-identity` (or `REVIEWER_IDENTITY`), and the list as
 `--packages-lock` (or `PACKAGES_LOCK`). Outside local it stops before the build without a reviewer, with
-`local-reviewer`, with a reviewer named as the operator, or with a sheet whose `principals.reviewer` is no principal.
-It compares names and the sheet's text; the marketplace compares principals. A local run without a reviewer ends with
-its listings published, waiting for a review.
+`local-reviewer`, with a reviewer named as the operator, or with a sheet whose `principals.reviewer` is no principal
+or the local replica's reviewer. It compares names and the sheet's text; the marketplace compares principals. A local
+run reviews as `local-reviewer`, an icp identity it imports from a public seed (`scripts/local_reviewer_key.py`) and
+that counts on a local replica only; your default identity stays as it is.
 
 Realms created through GaaS install from the GaaS orchestra's own file registry, so first-party
 packages are published there too.
