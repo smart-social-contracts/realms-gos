@@ -170,18 +170,19 @@ call and checks every cell.
 | entitlement_verify | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | procedure_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | request_get | refused | refused | invalid | allowed | allowed | invalid | invalid | invalid | refused | invalid | `self.data_view`; only the filer and the department the request is with; another's request answers not found |
-| request_list | refused | refused | refused | refused | allowed | refused (not yet) | allowed | refused | refused | allowed | `request.decide` |
+| request_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `request.decide`; lists the requests of the departments the caller holds it for, and those not routed yet |
+| request_list [one department] | refused | refused | refused | refused | allowed | refused | allowed | refused | refused | allowed | `request.decide`; a department the caller does not hold it for is refused |
 | filing_messages | refused | refused | allowed | allowed | allowed | refused | refused | refused | refused | refused | public; only the filer and the department the filing is with |
 | entitlement_apply | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | invalid | `license.apply`; a caller with a User record |
 | entitlement_accept | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `license.apply`; only the holder; the officer column is the holder |
 | entitlement_renew | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `license.apply`; only the applicant; the officer column is the applicant |
-| entitlement_decide | refused | refused | refused | refused | allowed | refused (not yet) | allowed | refused | refused | allowed | `license.issue` |
-| entitlement_suspend | refused | refused | refused | refused | allowed | refused (not yet) | allowed | refused | refused | allowed | `license.revoke` |
-| entitlement_revoke | refused | refused | refused | refused | allowed | refused (not yet) | allowed | refused | refused | allowed | `license.revoke` |
+| entitlement_decide | refused | refused | refused | refused | allowed | refused | allowed | refused | refused | allowed | `license.issue`; only who holds it for the department the filing is with, and anyone while it is not routed |
+| entitlement_suspend | refused | refused | refused | refused | allowed | refused | allowed | refused | refused | allowed | `license.revoke`; only who holds it for the department the filing is with, and anyone while it is not routed |
+| entitlement_revoke | refused | refused | refused | refused | allowed | refused | allowed | refused | refused | allowed | `license.revoke`; only who holds it for the department the filing is with, and anyone while it is not routed |
 | procedure_define | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `procedure.define`; governed: codex or founder decides (a vote where the policy asks one) |
 | request_file | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `request.file` |
-| request_set_due | refused | refused | refused | refused | allowed | refused (not yet) | allowed | refused | refused | allowed | `request.decide` |
-| request_decide | refused | refused | refused | refused | allowed | refused (not yet) | allowed | refused | refused | allowed | `request.decide` |
+| request_set_due | refused | refused | refused | refused | allowed | refused | allowed | refused | refused | allowed | `request.decide`; only who holds it for the department the filing is with, and anyone while it is not routed |
+| request_decide | refused | refused | refused | refused | allowed | refused | allowed | refused | refused | allowed | `request.decide`; only who holds it for the department the filing is with, and anyone while it is not routed |
 | filing_route | refused | refused | refused | refused | allowed | refused | refused | refused | refused | allowed | public; only whoever routes filings, or the department the filing is with |
 | filing_assign | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | public; a member of the filing's department takes it; only its head gives it to another |
 | filing_message | refused | refused | allowed | refused | allowed | refused | refused | refused | refused | refused | public; only the filer and the department the filing is with |

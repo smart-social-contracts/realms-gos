@@ -9,7 +9,7 @@ from core import auth, chain, localtime
 from core.db import Conflict, Fail, Forbidden, Unavailable, deref, each, find, next_id, page, page_by, view
 from core.pending import quoted, readable, you_sign
 from ggg import Attribute, Calendar, Department, Human, Land, License, Organization, Procedure
-from core.op import op
+from core.op import holds_for, op
 from api.proposals import realm_wide, whole
 
 SHOWN = ("id", "kind", "holder", "subject", "assignee", "decision_due", "issued_at", "accept_by", "expires_at", "land")
@@ -227,6 +227,16 @@ def in_zones(args, proposal=""):
     return {"zones": Land[land].lies_in if land else []}
 
 
+def on_its_department(c, department, permission, what):
+    """Refuse a decision on the filing ``what`` to a caller who does not hold ``permission`` for ``department``, the one
+    the filing is with (op.holds_for): a department decides on its own filings. One that waits to be routed, with no
+    department yet, is any holder's; a replay of a decision the realm voted and a codex's call act for the realm."""
+    if department is None or c.origin in ("replay", "codex"):
+        return
+    if not holds_for(department, c.user, permission):
+        raise Forbidden(f"{what} is with {department.id}: you hold {permission} through no seat of it")
+
+
 def review_cycle():
     cal = Calendar["1"]
     return cal.license_review_cycle if cal else 2 * 365 * 86400
@@ -244,7 +254,11 @@ def entitlement_decide(c, args):
         raise Conflict(f"{e.id} is {status_of(e)}, not an application")
     if not (args.get("department") or e.issued_by):
         raise Conflict(f"{e.id} waits to be routed to a department")
-    e.issued_by = find(Department, args.get("department") or e.issued_by.id)
+    if e.issued_by and args.get("department") and args["department"] != e.issued_by.id:
+        raise Forbidden(f"{e.id} is with {e.issued_by.id}, which decides it, not {args['department']}")
+    department = e.issued_by or find(Department, args["department"])
+    on_its_department(c, department, "license.issue", e.id)
+    e.issued_by = department
     if not args.get("approve"):
         e.status = "rejected"
         return {"entitlement": e.id, "status": e.status}
@@ -272,6 +286,7 @@ def suspending(user, args, grant):
 def entitlement_suspend(c, args):
     """Suspend the active ``entitlement``, or with ``resume`` true reinstate a suspended one."""
     e = find(License, args["entitlement"])
+    on_its_department(c, e.issued_by, "license.revoke", e.id)
     before, after = ("suspended", "active") if args.get("resume") else ("active", "suspended")
     if status_of(e) != before:
         raise Conflict(f"{e.id} is {status_of(e)}")
@@ -289,6 +304,7 @@ def revoking(user, args, grant):
 def entitlement_revoke(c, args):
     """Revoke the active or suspended ``entitlement`` for good."""
     e = find(License, args["entitlement"])
+    on_its_department(c, e.issued_by, "license.revoke", e.id)
     if status_of(e) not in ("active", "suspended"):
         raise Conflict(f"{e.id} is {status_of(e)}")
     e.status = "revoked"

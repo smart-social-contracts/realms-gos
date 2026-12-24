@@ -256,18 +256,32 @@ def decides(department, user, permission):
     A holder through any other seat files the call as a proposal of ``department``, as under a vote, and so does
     everyone where the department votes. The root of a realm in setup decides as ``direct`` says, for whoever holds the
     permission."""
-    from ggg import Authority, Realm
+    from ggg import Realm
 
     if not direct(department):
         return False
     if department.is_root and Realm["1"] and Realm["1"].status == "setup":
         return True
-    deciding = {d.id for d in above(department) if direct(d)}
+    return holds_through({d.id for d in above(department) if direct(d)}, user, permission)
+
+
+def holds_for(department, user, permission):
+    """Whether ``user`` holds ``permission`` for ``department``, whatever its policy: through one of its seats, a seat of
+    a department above it, the root included (GGG I-ORG-14), or of a department one of those granted the authority to
+    use it (I-ORG-1); or through no seat, a profile, a direct grant or as a controller, in this release. A decision a
+    department makes without a vote, such as one on a filing it has, is made so (api.entitlements, api.requests)."""
+    return holds_through({d.id for d in above(department)}, user, permission)
+
+
+def holds_through(departments, user, permission):
+    """Whether ``user`` holds ``permission`` through a seat of one of ``departments`` (ids), of a department one of them
+    granted the authority to use it, or through no seat at all."""
+    from ggg import Authority
 
     def seated(a):
         d = a.position.department
-        return d is not None and (d.id in deciding or any(
-            g.grantor and g.grantor.id in deciding and permission in (g.operations or [])
+        return d is not None and (d.id in departments or any(
+            g.grantor and g.grantor.id in departments and permission in (g.operations or [])
             for g in each(Authority, "target", f"Department:{d.id}")))
 
     held = auth.permissions(user, seated=seated)

@@ -202,6 +202,7 @@ CALLS = {
     "procedure_list": (None, {}, None),
     "request_get": (officer_requests, lambda who: {"request": ID["banned" if who == "banned" else "officers"]}, None),
     "request_list": (None, {}, "Civil Registry"),
+    "request_list [one department]": (None, {"department": "Civil Registry"}, "Civil Registry"),
     "filing_messages": (banned_files, lambda who: {"filing": f"Request:{ID['banned']}" if who == "banned"
                                                    else ID["filing"]}, "Civil Registry"),
     "entitlement_apply": (None, {"kind": "building_permit", "subject": "Porch on plot 3"}, None),
