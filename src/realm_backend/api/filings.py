@@ -101,10 +101,15 @@ def filing_assign(c, args):
 
 def side(row, user, writing=False):
     """The Ref a message by ``user`` on the filing is from: the filer's (the filer, their guardian or an administrator
-    of the filing organization, who writes for it only while not suspended: ``writing``), or the department's it is
-    with; None for anyone else."""
-    if row.by == f"User:{user}" or (acts_for if writing else answers_for)(user, filer(row)):
-        return filer(row)
+    of the filing organization), or the department's it is with; None for anyone else. Who writes (``writing``) for an
+    organization's filing acts for it now (``acts_for``), whoever filed it; a filing of their own stays theirs."""
+    who = filer(row)
+    if writing:
+        mine = who == f"User:{user}" or acts_for(user, who)
+    else:
+        mine = row.by == f"User:{user}" or answers_for(user, who)
+    if mine:
+        return who
     department = department_of(row)
     return f"Department:{department}" if staff(department, user) else None
 
