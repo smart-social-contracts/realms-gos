@@ -21,10 +21,13 @@ FINANCE = ("treasury.view", "treasury.manage", "invoice.refresh", "org.manage_bu
 
 
 def setup_finance():
-    """Agora with Bob as Finance treasurer and an open FY2026. BuildCo, which Bob administers, is paid at its payout
-    account, as an organization is: the principal ``buildco``."""
+    """Agora with Bob as Finance treasurer and an open FY2026. He keeps Infrastructure's budget too, in a seat of
+    Infrastructure: a department at 1 of 1 decides through its own seats (GGG I-ORG-10), and the roads fund is
+    Infrastructure's. BuildCo, which Bob administers, is paid at its payout account, as an organization is: the
+    principal ``buildco``."""
     depts = world.build()
     world.seat("finance.treasurer", "bob", depts["Finance"], *FINANCE)
+    world.seat("infrastructure.budget_officer", "bob", depts["Infrastructure"], *FINANCE)
     ok("period_open", "bob", **FY2026)
     ok("payment_account_add", "bob", organization="buildco", network="ICP", address="buildco", symbol="REALM")
     return depts
@@ -898,7 +901,7 @@ def test_a_vote_for_a_fee_difference_the_fee_has_changed_since_books_nothing():
     Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     p = ok("invoice_fee_rebook", "bob", invoice=inv, fee=12, difference=2)["proposal"]
     world.policy(Department["Administration"], 0, 0)
-    ok("token_register", "bob", symbol="REALM", ledger=LEDGER, fee=13)  # the fee moved again before the vote
+    ok("token_register", "ctl", symbol="REALM", ledger=LEDGER, fee=13)  # the fee moved again before the vote
     world.policy(Department["Administration"], 2, 3)
     for voter in world.PEOPLE:
         if Proposal[p].status == "voting":
@@ -933,7 +936,7 @@ def test_a_stale_proposal_cannot_book_a_later_change_of_the_same_size():
         if Proposal[first].status == "voting":
             ok("proposal_vote", voter, proposal=first, choice="yes")
     world.policy(Department["Administration"], 0, 0)
-    ok("token_register", "bob", symbol="REALM", ledger=LEDGER, fee=14)  # 12 to 14: the same size as 10 to 12
+    ok("token_register", "ctl", symbol="REALM", ledger=LEDGER, fee=14)  # 12 to 14: the same size as 10 to 12
     world.policy(Department["Administration"], 2, 3)
     for voter in world.PEOPLE:
         if Proposal[stale].status == "voting":
@@ -1008,7 +1011,7 @@ def test_the_fee_difference_count_is_the_number_of_differences_the_payments_reco
     overtaken = ok("invoice_fee_rebook", "bob", invoice=late, fee=11, difference=2)["proposal"]
     again = ok("invoice_fee_rebook", "bob", invoice=late, fee=11, difference=2)["proposal"]
     world.policy(Department["Administration"], 0, 0)
-    ok("token_register", "bob", symbol="REALM", ledger=LEDGER, fee=12)  # the fee moves before the votes
+    ok("token_register", "ctl", symbol="REALM", ledger=LEDGER, fee=12)  # the fee moves before the votes
     world.policy(Department["Administration"], 2, 3)
     for p in (overtaken, again):
         for voter in world.PEOPLE:
@@ -1018,7 +1021,7 @@ def test_the_fee_difference_count_is_the_number_of_differences_the_payments_reco
     assert agrees() == 2
     ledger_ok()
     world.policy(Department["Administration"], 0, 0)
-    ok("invoice_fee_rebook", "bob", invoice=late, fee=12, difference=3)
+    ok("invoice_fee_rebook", "ctl", invoice=late, fee=12, difference=3)
     assert agrees() == 3
 
 

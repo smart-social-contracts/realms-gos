@@ -173,7 +173,8 @@ def summary_of(user, name, spec, args, grant):
     if spec["summary"]:
         lines += spec["summary"](user, args, grant)
     department = spec["governed"](args) if spec["governed"] else None
-    lines.append({"label": "What happens next", "value": consequence(department, name)})
+    lines.append({"label": "What happens next",
+                  "value": consequence(department, name, user, auth.permission_needed(spec, args))})
     return lines
 
 
@@ -270,14 +271,15 @@ def amount(units, decimals):
     return f"{whole}.{part:0{decimals}d}".rstrip("0").rstrip(".") if decimals else str(whole)
 
 
-def consequence(department, name):
-    """What approving the call of ``name`` does: a call no department governs, or one a department decides alone, runs
-    at once. One that carries an action only starts the vote that decides whether the action runs."""
-    from core.op import direct
+def consequence(department, name, user, permission):
+    """What approving the call of ``name`` does: a call no department governs, or one ``department`` decides as
+    ``user``'s, who approves it, runs at once (op.decides). One that carries an action only starts the vote that
+    decides whether the action runs."""
+    from core.op import decides
 
     if name in CARRIES:
         return f"{OPENS[name]} when you approve; the action runs only if the vote passes"
-    if department is None or direct(department):
+    if department is None or decides(department, user, permission):
         return "Runs at once when you approve"
     return f"Files a proposal under {department.id}; the realm votes"
 

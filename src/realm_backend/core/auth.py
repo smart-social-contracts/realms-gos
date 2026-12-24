@@ -166,7 +166,9 @@ def kept_while_suspended(user):
     return ((set(member.allowed_to or []) if has else set()) | {"self.join", "self.confirm"}) & SUSPENDED_KEEP
 
 
-def permissions(principal):
+def permissions(principal, seated=None):
+    """What ``principal`` holds, from every source; with ``seated``, a test of an appointment, only the seats it passes
+    count among their sources (op.decides)."""
     if chain.is_controller(principal):
         return {"all"}
     if principal == chain.ANONYMOUS:
@@ -192,7 +194,8 @@ def permissions(principal):
     held |= {"quarter.sync"} if Quarter[principal] else set()
     held |= {"link.sync"} if Follower[principal] or SyncSource[principal] else set()  # the capitals of its links
     for a in seats(principal):
-        held |= seat_permissions(a)
+        if seated is None or seated(a):
+            held |= seat_permissions(a)
     held.discard(email_senders.PERMISSION)  # whatever grants it: only the senders list does
     if email_senders.listed(principal):
         held.add(email_senders.PERMISSION)
@@ -284,6 +287,11 @@ def active_grant(grantor, delegate):
     raise Denied(f"{delegate} holds no active power of attorney from {grantor}")
 
 
+def permission_needed(spec, args):
+    """The permission a call of the operation ``spec`` with ``args`` needs (None for a public one)."""
+    return spec["perm_for"](args) if spec.get("perm_for") else spec["perm"]
+
+
 def authorize(user, by, name, spec, args, origin="user", declared=(), grant=None, at=None):
     """Refuse the call with Denied, or return the id of the power of attorney a delegate acts under ("" for no one).
     A delegate acts under its active grant from ``user``, or under ``grant`` when one is given. The grant's longest
@@ -294,7 +302,7 @@ def authorize(user, by, name, spec, args, origin="user", declared=(), grant=None
         raise SignIn("sign in first")
     held, banned = permissions(user), is_banned(user)
     grant = (grant or active_grant(user, by)) if user != by else None
-    needed = spec["perm_for"](args) if spec.get("perm_for") else spec["perm"]
+    needed = permission_needed(spec, args)
     context = {
         "op": name, "permission": needed or "", "user": user, "signer": by, "origin": origin,
         "read": spec["read"], "public": spec["public"], "signing": spec["signing"],

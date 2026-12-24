@@ -44,8 +44,14 @@ def user_add(c, args): ...
 
 When someone calls a governed operation:
 
-- If the governing department's policy is **direct**, the operation runs at once (it is still
-  authorized by Cedar and audited).
+- If the governing department's policy is **direct** and the caller decides for that department, the operation runs
+  at once (it is still authorized by Cedar and audited). One of the department's own seats decides for it (GGG
+  I-ORG-10, I-ORG-15), and so does a seat of a department above it whose policy is direct too, the root included
+  (I-ORG-14), or a seat of a department it granted the authority to use the permission with `authority_grant`
+  (I-ORG-1). A holder of the permission through any other seat files the call as a proposal of the governing
+  department, as under a vote. In this release a permission held through a profile, a direct grant or as a controller
+  decides too. GGG has the department's seats decide, so that is a known gap of the release, until the `admin` profile
+  ends (`core.op.decides`).
 - Otherwise the call **does not run**. It files a proposal instead and replies
   `{"ok": true, "proposal": "P-12", "requires_vote": true}`. If the proposal passes, the exact call
   is replayed.
@@ -58,7 +64,7 @@ founder configure a realm in setup without votes, so while the realm is in setup
 whatever its policy says; every other department keeps its own policy, and a delegate's call is filed or prepared as at
 any time. The root's policy holds from the launch, and `setup_launch` refuses a realm whose root policy nobody has
 decided: `department_set_policy` on the root (the founder holds `org.set_policy` in setup), an explicit 1 of 1 included,
-or a codex that declares one. Under 1 of 1 one officer who holds a permission acts alone for the whole realm, its money
+or a codex that declares one. Under 1 of 1 one officer of the root who holds a permission acts alone for the whole realm, its money
 included; with more than 1, each such act is a realm-wide vote. The realm records who chose each department's policy, as
 it does for the voting rules: a codex, or governance (`department_set_policy` by the founder, a vote, or a capital for
 its new quarter); a policy other than the default (1 of 1, no quorum, no veto) kept before the realm recorded it counts

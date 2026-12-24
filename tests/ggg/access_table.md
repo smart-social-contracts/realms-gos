@@ -12,7 +12,8 @@ call and checks every cell.
 - **(not yet)**: what the rule says where the realm still allows the call in this release.
 - A governed call is decided by its department's policy, which the codex or the founder sets: a vote where the policy
   asks one. Where the department decides 1 of 1, one of its own seats decides, or a seat of a department above it
-  that also decides 1 of 1, the root included.
+  that also decides 1 of 1, the root included, or of a department it granted the authority to use the permission.
+  Anyone else holding the permission through a seat files the call as a proposal of the department.
 - The columns: the **officer** holds the operation's permission through a seat in the department the call belongs to;
   the **other officer** the same through a seat in another department; the **root officer** through a seat in the
   root department. The **delegate** acts for the officer under a grant of a group the operation is not in. Where an
@@ -37,12 +38,12 @@ call and checks every cell.
 | realm_join | refused | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.join` |
 | profile_update | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | invalid | `self.update_public_profile`; the caller's own record; a controller has none |
 | private_data_update | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | invalid | `self.update_private_data`; the caller's own record; a controller has none |
-| user_add | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `user.add`; governed: codex or founder decides (a vote where the policy asks one) |
-| user_add [root votes] | refused | refused | refused | refused | allowed | vote (not yet) | vote (not yet) | refused | refused | allowed (open) | `user.add`; governed: codex or founder decides (a vote where the policy asks one); the root decides by a vote of all members, the department 1 of 1 |
-| user_import | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `user.add`; governed: codex or founder decides (a vote where the policy asks one) |
+| user_add | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `user.add`; governed: codex or founder decides (a vote where the policy asks one) |
+| user_add [root votes] | refused | refused | refused | refused | allowed | vote | vote | refused | refused | allowed (open) | `user.add`; governed: codex or founder decides (a vote where the policy asks one); the root decides by a vote of all members, the department 1 of 1 |
+| user_import | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `user.add`; governed: codex or founder decides (a vote where the policy asks one) |
 | user_edit | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `user.edit` |
-| user_set_status | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `user.update_status`; governed: codex or founder decides (a vote where the policy asks one) |
-| user_remove | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `user.delete`; governed: codex or founder decides (a vote where the policy asks one) |
+| user_set_status | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `user.update_status`; governed: codex or founder decides (a vote where the policy asks one) |
+| user_remove | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `user.delete`; governed: codex or founder decides (a vote where the policy asks one) |
 | identity_submit | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `identity.submit` |
 | identity_review | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `identity.review` |
 | attribute_submit | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `attribute.submit` |
@@ -50,10 +51,10 @@ call and checks every cell.
 | attribute_review | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `attribute.review` |
 | invite_create | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `invite.manage` |
 | invite_revoke | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `invite.manage` |
-| profile_create | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `permission.grant`; governed: codex or founder decides (a vote where the policy asks one) |
-| profile_edit | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `permission.grant`; governed: codex or founder decides (a vote where the policy asks one) |
-| role_assign | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `role.assign`; governed: codex or founder decides (a vote where the policy asks one) |
-| role_revoke | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `role.revoke`; governed: codex or founder decides (a vote where the policy asks one) |
+| profile_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `permission.grant`; governed: codex or founder decides (a vote where the policy asks one) |
+| profile_edit | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `permission.grant`; governed: codex or founder decides (a vote where the policy asks one) |
+| role_assign | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `role.assign`; governed: codex or founder decides (a vote where the policy asks one) |
+| role_revoke | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `role.revoke`; governed: codex or founder decides (a vote where the policy asks one) |
 | delegation_grant | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.delegate` |
 | delegation_accept | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.delegate` |
 | delegation_revoke | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.delegate` |
@@ -70,25 +71,25 @@ call and checks every cell.
 | department_chart | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | organization_get | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | organization_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| department_create | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.create`; governed: codex or founder decides (a vote where the policy asks one) |
-| department_edit | refused | refused | refused | refused | allowed | vote (not yet) | allowed | allowed | refused | allowed (open) | `org.set_policy`; governed: codex or founder decides (a vote where the policy asks one) |
-| department_delete | refused | refused | refused | refused | allowed | vote (not yet) | allowed | allowed | refused | allowed (open) | `org.set_policy`; governed: codex or founder decides (a vote where the policy asks one) |
-| department_set_policy | refused | refused | refused | refused | allowed | vote (not yet) | allowed | allowed | refused | allowed (open) | `org.set_policy`; governed: codex or founder decides (a vote where the policy asks one) |
-| position_create | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_members`; governed: codex or founder decides (a vote where the policy asks one) |
-| position_edit | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_members`; governed: codex or founder decides (a vote where the policy asks one) |
-| position_close | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_members`; governed: codex or founder decides (a vote where the policy asks one) |
-| appoint | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
-| appoint [root votes] | refused | refused | refused | refused | allowed | vote (not yet) | vote (not yet) | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one); the root decides by a vote of all members, the department 1 of 1 |
-| appoint_acting | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
-| appointment_end | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
-| department_expel | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.expel`; governed: codex or founder decides (a vote where the policy asks one) |
-| authority_grant | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.grant_authority`; governed: codex or founder decides (a vote where the policy asks one) |
-| authority_revoke | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.revoke_authority`; governed: codex or founder decides (a vote where the policy asks one) |
+| department_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.create`; governed: codex or founder decides (a vote where the policy asks one) |
+| department_edit | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `org.set_policy`; governed: codex or founder decides (a vote where the policy asks one) |
+| department_delete | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `org.set_policy`; governed: codex or founder decides (a vote where the policy asks one) |
+| department_set_policy | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `org.set_policy`; governed: codex or founder decides (a vote where the policy asks one) |
+| position_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_members`; governed: codex or founder decides (a vote where the policy asks one) |
+| position_edit | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_members`; governed: codex or founder decides (a vote where the policy asks one) |
+| position_close | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_members`; governed: codex or founder decides (a vote where the policy asks one) |
+| appoint | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
+| appoint [root votes] | refused | refused | refused | refused | allowed | vote | vote | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one); the root decides by a vote of all members, the department 1 of 1 |
+| appoint_acting | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
+| appointment_end | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
+| department_expel | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.expel`; governed: codex or founder decides (a vote where the policy asks one) |
+| authority_grant | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.grant_authority`; governed: codex or founder decides (a vote where the policy asks one) |
+| authority_revoke | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.revoke_authority`; governed: codex or founder decides (a vote where the policy asks one) |
 | organization_register | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `organization.add` |
 | organization_edit | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `organization.edit`; only the organization's admins; the officer column is its admin |
 | representative_add | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `organization.edit`; only the organization's admins; the officer column is its admin |
 | representative_remove | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `organization.edit`; only the organization's admins; the officer column is its admin |
-| organization_set_status | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `organization.delete`; governed: codex or founder decides (a vote where the policy asks one) |
+| organization_set_status | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `organization.delete`; governed: codex or founder decides (a vote where the policy asks one) |
 | proposal_get | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | proposal_linked_from | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | proposal_list | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
@@ -99,25 +100,25 @@ call and checks every cell.
 | proposal_open | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `proposal.manage` |
 | proposal_finalize | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `proposal.manage` |
 | proposal_execute | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `proposal.manage` |
-| proposal_stop | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `proposal.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| mandate_create | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `mandate.create`; governed: codex or founder decides (a vote where the policy asks one) |
-| mandate_revoke | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `mandate.create`; governed: codex or founder decides (a vote where the policy asks one) |
-| mandate_assign_executor | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `mandate.assign_executor`; governed: codex or founder decides (a vote where the policy asks one) |
+| proposal_stop | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `proposal.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| mandate_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `mandate.create`; governed: codex or founder decides (a vote where the policy asks one) |
+| mandate_revoke | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `mandate.create`; governed: codex or founder decides (a vote where the policy asks one) |
+| mandate_assign_executor | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `mandate.assign_executor`; governed: codex or founder decides (a vote where the policy asks one) |
 | contract_create | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `contract.create_under_mandate`; under a mandate, only its executor department's staff |
 | contract_terminate | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `contract.terminate` |
-| contract_amend | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `contract.amend`; governed: codex or founder decides (a vote where the policy asks one) |
+| contract_amend | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `contract.amend`; governed: codex or founder decides (a vote where the policy asks one) |
 | contract_get | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| governance_update | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `governance.update`; governed: codex or founder decides (a vote where the policy asks one) |
+| governance_update | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `governance.update`; governed: codex or founder decides (a vote where the policy asks one) |
 | treasury_view | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
 | ledger_view | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
 | report_view | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
 | loan_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
-| treasury_configure | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| token_register | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| nft_token_register | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| transfer_create | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `transfer.create`; governed: codex or founder decides (a vote where the policy asks one) |
-| transfer_create [root votes] | refused | refused | refused | refused | allowed | vote (not yet) | vote (not yet) | refused | refused | allowed (open) | `transfer.create`; governed: codex or founder decides (a vote where the policy asks one); the root decides by a vote of all members, the department 1 of 1 |
-| transfer_revert | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `transfer.delete`; governed: codex or founder decides (a vote where the policy asks one) |
+| treasury_configure | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| token_register | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| nft_token_register | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| transfer_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `transfer.create`; governed: codex or founder decides (a vote where the policy asks one) |
+| transfer_create [root votes] | refused | refused | refused | refused | allowed | vote | vote | refused | refused | allowed (open) | `transfer.create`; governed: codex or founder decides (a vote where the policy asks one); the root decides by a vote of all members, the department 1 of 1 |
+| transfer_revert | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `transfer.delete`; governed: codex or founder decides (a vote where the policy asks one) |
 | transfer_pay | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `transfer.create` |
 | transfer_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
 | invoice_create | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.manage` |
@@ -125,41 +126,41 @@ call and checks every cell.
 | my_invoices | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_view` |
 | invoice_refresh | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `invoice.refresh` |
 | invoice_item_add | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.manage` |
-| fund_create | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
-| period_open | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
-| period_close | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
-| budget_draft | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
-| budget_draft [root votes] | refused | refused | refused | refused | allowed | vote (not yet) | vote (not yet) | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one); the root decides by a vote of all members, the department 1 of 1 |
-| budget_propose | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
+| fund_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
+| period_open | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
+| period_close | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
+| budget_draft | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
+| budget_draft [root votes] | refused | refused | refused | refused | allowed | vote | vote | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one); the root decides by a vote of all members, the department 1 of 1 |
+| budget_propose | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
 | budget_extend | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `org.manage_budget` |
-| budget_amend | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
-| budget_stage | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
+| budget_amend | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
+| budget_stage | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
 | budget_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
-| allocation_rule_draft | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
-| allocation_rule_propose | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
-| payroll_run | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
-| loan_create | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
+| allocation_rule_draft | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
+| allocation_rule_propose | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
+| payroll_run | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
+| loan_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.manage_budget`; governed: codex or founder decides (a vote where the policy asks one) |
 | loan_repay | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `org.manage_budget` |
 | report_issue | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.manage` |
-| tax_policy_draft | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `tax.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| tax_policy_propose | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `tax.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| tax_policy_draft | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `tax.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| tax_policy_propose | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `tax.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | tax_assess | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `tax.assess` |
 | tax_declare | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `tax.declare` |
 | payment_account_add | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
 | payment_account_remove | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
-| token_force_transfer | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `token.force_transfer`; governed: codex or founder decides (a vote where the policy asks one) |
-| token_freeze | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `token.freeze`; governed: codex or founder decides (a vote where the policy asks one) |
+| token_force_transfer | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `token.force_transfer`; governed: codex or founder decides (a vote where the policy asks one) |
+| token_freeze | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `token.freeze`; governed: codex or founder decides (a vote where the policy asks one) |
 | land_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | land_map | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | credential_verify | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
-| land_register | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `nft.mint`; governed: codex or founder decides (a vote where the policy asks one) |
-| land_zone_set | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
-| land_transfer | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `nft.force_transfer`; governed: codex or founder decides (a vote where the policy asks one) |
+| land_register | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `nft.mint`; governed: codex or founder decides (a vote where the policy asks one) |
+| land_zone_set | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
+| land_transfer | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `nft.force_transfer`; governed: codex or founder decides (a vote where the policy asks one) |
 | land_mint_nft | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `nft.mint` |
 | land_assess | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `land.assess` |
 | land_freeze | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `nft.freeze` |
 | land_unfreeze | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `nft.freeze` |
-| zone_define | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
+| zone_define | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
 | zone_set | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
 | zone_clear | refused | refused | allowed | refused | refused | refused | refused | refused | refused | refused | `self.data_manage`; only the caller's own home cell |
 | credential_issue | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `credential.sign`; only a seat of the issuing organization that signs the schema; the officer column holds it |
@@ -176,7 +177,7 @@ call and checks every cell.
 | entitlement_decide | refused | refused | refused | refused | allowed | refused (not yet) | allowed | refused | refused | allowed | `license.issue` |
 | entitlement_suspend | refused | refused | refused | refused | allowed | refused (not yet) | allowed | refused | refused | allowed | `license.revoke` |
 | entitlement_revoke | refused | refused | refused | refused | allowed | refused (not yet) | allowed | refused | refused | allowed | `license.revoke` |
-| procedure_define | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `procedure.define`; governed: codex or founder decides (a vote where the policy asks one) |
+| procedure_define | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `procedure.define`; governed: codex or founder decides (a vote where the policy asks one) |
 | request_file | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `request.file` |
 | request_set_due | refused | refused | refused | refused | allowed | refused (not yet) | allowed | refused | refused | allowed | `request.decide` |
 | request_decide | refused | refused | refused | refused | allowed | refused (not yet) | allowed | refused | refused | allowed | `request.decide` |
@@ -204,22 +205,22 @@ call and checks every cell.
 | enforcement_record | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `enforcement.record` |
 | enforcement_escalate | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `enforcement.escalate` |
 | enforcement_notify | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `notification.send` |
-| court_create | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `org.create`; governed: codex or founder decides (a vote where the policy asks one) |
-| judge_appoint | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
-| judge_revoke | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
+| court_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.create`; governed: codex or founder decides (a vote where the policy asks one) |
+| judge_appoint | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
+| judge_revoke | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `org.appoint`; governed: codex or founder decides (a vote where the policy asks one) |
 | tender_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | tender_get | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| tender_create | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| tender_create [root votes] | refused | refused | refused | refused | allowed | vote (not yet) | vote (not yet) | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one); the root decides by a vote of all members, the department 1 of 1 |
-| tender_open | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| tender_close | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| tender_cancel | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| tender_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| tender_create [root votes] | refused | refused | refused | refused | allowed | vote | vote | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one); the root decides by a vote of all members, the department 1 of 1 |
+| tender_open | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| tender_close | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| tender_cancel | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | bid_submit | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `bid.submit` |
 | bid_withdraw | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `bid.submit` |
-| bids_reveal | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| bids_reveal | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | bid_score | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `bid.evaluate` |
-| tender_award | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| tender_lot_void | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| tender_award | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| tender_lot_void | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `tender.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | tender_notice | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `tender.manage` |
 | quarter_directory | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | join_targets | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
@@ -227,24 +228,24 @@ call and checks every cell.
 | quarter_report | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered quarter canister |
 | quarter_sweep | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.manage` |
 | quarter_sweep_report | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered quarter canister |
-| sweep_resolve | refused | refused | refused | refused | allowed | vote (not yet) | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| sweep_resolve | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | sweep_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
-| quarter_register | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `quarter.register`; governed: codex or founder decides (a vote where the policy asks one) |
-| quarter_deregister | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `quarter.deregister`; governed: codex or founder decides (a vote where the policy asks one) |
-| quarter_configure | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `quarter.configure`; governed: codex or founder decides (a vote where the policy asks one) |
-| quarter_secede | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `quarter.secede`; governed: codex or founder decides (a vote where the policy asks one) |
-| quarter_join_federation | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `quarter.join_federation`; governed: codex or founder decides (a vote where the policy asks one) |
+| quarter_register | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.register`; governed: codex or founder decides (a vote where the policy asks one) |
+| quarter_deregister | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.deregister`; governed: codex or founder decides (a vote where the policy asks one) |
+| quarter_configure | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.configure`; governed: codex or founder decides (a vote where the policy asks one) |
+| quarter_secede | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.secede`; governed: codex or founder decides (a vote where the policy asks one) |
+| quarter_join_federation | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.join_federation`; governed: codex or founder decides (a vote where the policy asks one) |
 | self_change_quarter | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | refused | `self.change_quarter`; only an active member of the quarter |
 | federal_vote_propose | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `federal_vote.propose` |
-| federal_vote_cancel | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `federal_vote.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| federal_vote_cancel | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `federal_vote.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | federal_vote_finalize | allowed | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | public |
 | federal_vote_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | federation_message | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `quarter.sync` |
 | follower_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| sync_source_add | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `sync_source.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| sync_source_remove | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `sync_source.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| follower_accept | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `follower.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| follower_remove | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `follower.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| sync_source_add | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `sync_source.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| sync_source_remove | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `sync_source.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| follower_accept | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `follower.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| follower_remove | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `follower.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | follower_report | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `link.sync`; only a follower realm this realm accepted |
 | link_notify | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `link.sync`; only the capital at the other side of an accepted link |
 | membership_add | refused | refused | refused | refused | unavailable | unavailable | unavailable | refused | refused | unavailable | `sync_source.manage`; governed: codex or founder decides (a vote where the policy asks one); member realms are not in this release |
@@ -261,14 +262,14 @@ call and checks every cell.
 | external_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | dispatch_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `dispatch.confirm` |
 | task_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `realm.monitor` |
-| codex_install | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `codex.install`; governed: codex or founder decides (a vote where the policy asks one) |
-| codex_uninstall | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `codex.uninstall`; governed: codex or founder decides (a vote where the policy asks one) |
-| codex_revert | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `codex.revert`; governed: codex or founder decides (a vote where the policy asks one) |
-| codex_activate | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `codex.install`; governed: codex or founder decides (a vote where the policy asks one) |
-| legislation_release_publish | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `legislation.publish`; governed: codex or founder decides (a vote where the policy asks one) |
+| codex_install | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `codex.install`; governed: codex or founder decides (a vote where the policy asks one) |
+| codex_uninstall | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `codex.uninstall`; governed: codex or founder decides (a vote where the policy asks one) |
+| codex_revert | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `codex.revert`; governed: codex or founder decides (a vote where the policy asks one) |
+| codex_activate | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `codex.install`; governed: codex or founder decides (a vote where the policy asks one) |
+| legislation_release_publish | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `legislation.publish`; governed: codex or founder decides (a vote where the policy asks one) |
 | notification_read | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
 | notification_send | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `notification.send` |
-| external_add | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `external.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| external_add | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `external.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | external_report | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `external.report` |
 | dispatch_confirm | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `dispatch.confirm` |
 | task_schedule | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `task.schedule` |
@@ -281,12 +282,12 @@ call and checks every cell.
 | setup_launch | refused | refused | refused | refused | invalid | invalid | invalid | allowed | refused | invalid | `realm.configure`; in setup only; a launched realm answers invalid |
 | host_install | refused | refused | refused | refused | refused | refused | refused | refused | refused | invalid | `realm.host`; only the realm's host, once |
 | host_infrastructure | refused | refused | refused | refused | refused | refused | refused | refused | refused | invalid | `realm.host`; only the realm's host |
-| realm_configure | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
-| realm_configure_branding | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `realm.configure.branding`; governed: codex or founder decides (a vote where the policy asks one) |
-| realm_configure_tokens | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `realm.configure.tokens`; governed: codex or founder decides (a vote where the policy asks one) |
-| realm_configure_trust_policy | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `realm.configure.trust_policy`; governed: codex or founder decides (a vote where the policy asks one) |
-| realm_register | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `realm.register`; governed: codex or founder decides (a vote where the policy asks one) |
-| realm_upgrade | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `realm.upgrade`; governed: codex or founder decides (a vote where the policy asks one) |
+| realm_configure | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
+| realm_configure_branding | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure.branding`; governed: codex or founder decides (a vote where the policy asks one) |
+| realm_configure_tokens | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure.tokens`; governed: codex or founder decides (a vote where the policy asks one) |
+| realm_configure_trust_policy | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure.trust_policy`; governed: codex or founder decides (a vote where the policy asks one) |
+| realm_register | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.register`; governed: codex or founder decides (a vote where the policy asks one) |
+| realm_upgrade | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `realm.upgrade`; governed: codex or founder decides (a vote where the policy asks one) |
 | crypto_envelope | refused | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage`; only the caller's own envelope, with `self.join` alone |
 | crypto_scopes | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
 | crypto_access | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
@@ -313,11 +314,11 @@ call and checks every cell.
 | license_list | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | license_verify | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | orchestration_decide | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `orchestration.approve` |
-| extension_install | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `extension.install`; governed: codex or founder decides (a vote where the policy asks one) |
-| extension_uninstall | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `extension.uninstall`; governed: codex or founder decides (a vote where the policy asks one) |
+| extension_install | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `extension.install`; governed: codex or founder decides (a vote where the policy asks one) |
+| extension_uninstall | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `extension.uninstall`; governed: codex or founder decides (a vote where the policy asks one) |
 | extension_call | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | allowed | allowed | `extension.call` |
-| extension_set_access | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
-| sidebar_configure | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
+| extension_set_access | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
+| sidebar_configure | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
 | extension_list | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | journal_issue | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | signature_proof | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
@@ -334,24 +335,24 @@ call and checks every cell.
 | scale_status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | realm_numbers | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | host_registry | refused | refused | refused | refused | refused | refused | refused | refused | refused | allowed | `realm.host`; only the realm's host |
-| quarter_add | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `quarter.register`; governed: codex or founder decides (a vote where the policy asks one) |
-| quarter_extension_call | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `quarter.configure`; governed: codex or founder decides (a vote where the policy asks one) |
+| quarter_add | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.register`; governed: codex or founder decides (a vote where the policy asks one) |
+| quarter_extension_call | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.configure`; governed: codex or founder decides (a vote where the policy asks one) |
 | quarter_invite_redeem | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered quarter canister |
 | identity_invite_create | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `identity.review` + `invite.manage` |
 | census_record_get | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `identity.review` |
-| realm_configure_infrastructure | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `realm.configure.infrastructure`; governed: codex or founder decides (a vote where the policy asks one) |
+| realm_configure_infrastructure | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure.infrastructure`; governed: codex or founder decides (a vote where the policy asks one) |
 | frontend_pin | refused | refused | refused | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.configure.infrastructure` |
 | realm_export | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `db.export` |
 | codex_install_resume | refused | refused | refused | refused | allowed | allowed | allowed | allowed | refused | allowed | `codex.install` |
-| it_team_set | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `it_team.set`; governed: codex or founder decides (a vote where the policy asks one) |
+| it_team_set | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `it_team.set`; governed: codex or founder decides (a vote where the policy asks one) |
 | codex_revert_fast | refused | refused | refused | refused | allowed | refused | refused | refused | refused | allowed | `codex.revert_fast`; governed: codex or founder decides (a vote where the policy asks one); only a seat of the IT team: no profile carries `codex.revert_fast` |
 | codex_check_config | refused | refused | refused | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.configure` |
 | codex_check_now | refused | refused | refused | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.configure` |
 | codex_views | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | codex_releases_found | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | db_convert_indexes | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `db.convert` |
-| invoice_collect | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
-| invoice_fee_rebook | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| invoice_collect | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| invoice_fee_rebook | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | tax_policy_view | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | budget_view | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | contract_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
@@ -360,7 +361,7 @@ call and checks every cell.
 | email_verify | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | invalid | `self.data_manage`; the caller's own address |
 | email_enable | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | invalid | `self.data_manage`; the caller's own address |
 | email_delete | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
-| email_configure | refused | refused | refused | refused | vote (not yet) | vote (not yet) | allowed | allowed | refused | allowed (open) | `realm.configure.trust_policy`; governed: codex or founder decides (a vote where the policy asks one) |
+| email_configure | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure.trust_policy`; governed: codex or founder decides (a vote where the policy asks one) |
 | email_test | refused | refused | refused | refused | allowed | allowed | allowed | allowed | refused | invalid | `realm.configure`; the caller's own address, verified first |
 | email_invite_send | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `invite.manage` |
 | email_queue | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `email.deliver` |

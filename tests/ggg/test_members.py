@@ -447,7 +447,13 @@ def test_an_invite_to_a_seat_takes_what_appointing_to_it_takes():
     ok("invite_create", "bob", profile="member", code="PLAIN-JOIN")  # an invite with no seat needs no more than before
     world.grant(depts["Finance"], "transfer.create")  # Finance's own permission, which its seats give
     Position(id="finance.treasurer", department=depts["Finance"], headcount=1)
-    assert "you do not hold transfer.create" in denied("invite_create", "dana", position="finance.treasurer",
+    # dana holds org.appoint through a seat of Civil Registry, which does not decide for Finance
+    assert "Finance's decision: file a proposal in Finance" in denied("invite_create", "dana",
+                                                                      position="finance.treasurer", department="Finance")
+    # mallory holds it through a profile, which counts in this release, but not what the seat gives
+    UserProfile(id="appointer", allowed_to=["org.appoint", "invite.manage"])
+    User["mallory"].profiles = [UserProfile["member"], UserProfile["appointer"]]
+    assert "you do not hold transfer.create" in denied("invite_create", "mallory", position="finance.treasurer",
                                                        department="Finance")
 
 
