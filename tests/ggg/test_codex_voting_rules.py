@@ -200,7 +200,7 @@ def test_codex_install_says_which_governance_keys_the_core_applied_and_which_it_
         ("quorum_percent", "voting_quorum", 20 * PERCENT, "codex"),
         ("voting_window_days", "voting_window", 7 * DAY, "codex")]
     assert not any("note" in a for a in notice["applied"])  # the realm runs what the codex declares
-    assert notice["unused"] == ["proposal_types", "stage"]  # for the codex's own hooks, if any read them
+    assert notice["unused"] == ["stage"]  # for the codex's own hooks, if any read them
     assert ok("codex_status", "alice")["governance"] == notice
 
 

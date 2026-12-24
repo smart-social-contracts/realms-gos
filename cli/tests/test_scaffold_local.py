@@ -244,10 +244,10 @@ def test_in_setup_an_install_names_the_digest_the_tool_published():
 def test_after_the_launch_an_install_is_a_proposal_that_names_the_digest_and_the_founder_votes_for_it():
     state = {"published": {"lex": {"version": "1.0.0", "digest": D1}}}
     op, calls = _ops({"setup_state": {"ok": True, "status": "alpha"}, "proposal_create": {"ok": True, "proposal": "P-3"},
-                      "proposal_get": {"ok": True, "status": "executed"}})
+                      "proposal_get": {"ok": True, "proposal": {"status": "executed"}}})
     with patch.object(local, "op", op):
         out = local.install(state, "codex_install", {"codex": "lex", "version": "1.0.0"}, "lex")
-    assert out == {"ok": True, "proposal": "P-3", "status": "executed"}
+    assert (out["proposal"], out["ran"]) == ("P-3", True)
     filed = dict(calls)["proposal_create"]
     assert filed["action"] == {"op": "codex_install", "args": {"codex": "lex", "version": "1.0.0", "checksum": D1}}
     assert ("proposal_vote", {"proposal": "P-3", "choice": "yes"}) in calls

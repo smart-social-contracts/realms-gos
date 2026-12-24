@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import typer
 
 from .. import release_assets
-from ..realm_api import call_op
+from ..realm_api import call_op, outcome
 from ..utils import console, get_project_root
 from ..runlog import get_run_log
 
@@ -127,23 +127,26 @@ GAAS_STAGES: Tuple[Tuple[str, str], ...] = (
     ("confirm", "Confirm before deploy"),
     ("deploy", "Enqueue installer job"),
     ("poll", "Wait for the installer"),
-    ("setup", "Complete founder wizard (codex / token / branding / launch)"),
+    ("setup", "Complete founder wizard (codex / token / branding)"),
     ("co-admin", "Register co-admin principal"),
     ("config", "Apply runtime config"),
     ("data", "Import data overlay"),
+    ("launch", "Launch the realm"),
     ("members", "Join geister members"),
 )
+# What can be done in setup is done before the launch: from it, what the codex puts to a vote is only proposed.
 STANDALONE_STAGES: Tuple[Tuple[str, str], ...] = (
     ("validate", "Validate spec and identity"),
     ("confirm", "Confirm before deploy"),
     ("deploy", "Mint standalone canisters"),
-    ("setup", "Complete founder wizard (codex / token / branding / launch)"),
+    ("setup", "Complete founder wizard (codex / token / branding)"),
     ("co-admin", "Register co-admin principal"),
     ("config", "Apply runtime config"),
     ("data", "Import data overlay"),
+    ("launch", "Launch the realm"),
     ("members", "Join geister members"),
 )
-POST_DEPLOY_STAGES = frozenset({"setup", "co-admin", "config", "data", "members"})
+POST_DEPLOY_STAGES = frozenset({"setup", "co-admin", "config", "data", "launch", "members"})
 
 
 class StageError(Exception):
@@ -1225,7 +1228,8 @@ def _realm_op(
     timeout: int = 300,
     stage: str = "setup",
 ) -> Dict[str, Any]:
-    """Run realm operation ``name``; a failed call or a refusal fails ``stage``."""
+    """Run realm operation ``name``; a failed call or a refusal fails ``stage``. A call the realm files as a proposal
+    says so (``proposed``), and the reply's ``ran`` is whether it has run."""
     try:
         reply = call_op(
             backend_id, name, args, network=network, identity=identity, read=read, timeout=timeout
@@ -1234,7 +1238,21 @@ def _realm_op(
         _fail(stage, f"{name}: the call to {backend_id} failed")
     if not reply.get("ok"):
         _fail(stage, reply.get("error") or f"{name} failed")
-    return reply
+    return {**reply, "ran": proposed(reply, name, backend_id, network, identity)}
+
+
+def proposed(reply: Dict[str, Any], name: str, backend_id: str, network: str, identity: str) -> bool:
+    """Whether the call that gave ``reply`` ran; one the realm filed as a proposal is said to be proposed. On a realm
+    on this machine the identity is its founder, a member, whose yes it casts and whose outcome it reports."""
+    ran, said = outcome(
+        reply,
+        lambda op, args=None, read=False: call_op(backend_id, op, args, network=network, identity=identity,
+                                                  read=read, timeout=300),
+        vote=network == "local",
+    )
+    if reply.get("requires_vote"):
+        console.print(f"  [yellow]{name}: {said}[/yellow]")
+    return ran
 
 
 def get_setup_state(
@@ -1435,10 +1453,13 @@ def register_admin_principal(
         ("role_assign", {"user": principal, "profile": "admin"}, "already has admin"),
     ):
         reply = call_op(backend_id, name, args, network=network, identity=identity, timeout=180)
-        if not reply.get("ok") and done not in str(reply.get("error")):
-            _fail("co-admin", reply.get("error") or f"{name} failed")
-        if reply.get("requires_vote"):
-            console.print(f"  {name} needs a vote: filed as proposal {reply['proposal']}")
+        if not reply.get("ok"):
+            if done not in str(reply.get("error")):
+                _fail("co-admin", reply.get("error") or f"{name} failed")
+            continue
+        if not proposed(reply, name, backend_id, network, identity):
+            console.print(f"  {principal} is not an admin yet: it takes the realm's vote")
+            return
     console.print(f"  co-admin {principal} (admin profile)")
 
 
@@ -1798,14 +1819,18 @@ def run_setup_stage(
             identity,
         )
 
+
+def launch_realm(backend_id: str, network: str, identity: str) -> None:
+    """``setup_launch``, once co-admin, config and data are in: from the launch what the codex puts to a vote is only
+    proposed. A codex that decides no root policy leaves it to the founder, who decides 1 of 1 here."""
     root = get_setup_state(backend_id, network, identity).get("root_policy") or {}  # an earlier release does not say
     if root and not root.get("decided"):  # no codex decided it, and a realm launches only once somebody has
         console.print(f"  department_set_policy {root['department']} 1 of 1: one officer acts alone "
                       "until a vote changes it")
         _realm_op(backend_id, "department_set_policy", {"department": root["department"], "m": 1, "n": 1}, network,
-                  identity)
+                  identity, stage="launch")
     console.print("  setup_launch")
-    _realm_op(backend_id, "setup_launch", None, network, identity)
+    _realm_op(backend_id, "setup_launch", None, network, identity, stage="launch")
 
 
 def setup_already_complete(backend_id: str, network: str, identity: str) -> bool:
@@ -1922,6 +1947,15 @@ def _existing_geister_indexes() -> List[int]:
     return indexes
 
 
+def members_invite(backend_id: str, network: str, identity: str, uses: int) -> str:
+    """The code of an invite for ``uses`` members, made by the deploy identity, who may invite there (the founder's
+    admin profile, or a controller): a realm whose registration is closed takes members by invitation only."""
+    console.print(f"  invite_create for {uses} members")
+    reply = _realm_op(backend_id, "invite_create", {"max_uses": uses, "expires_in": 3600}, network, identity,
+                      stage="members")
+    return reply["invite"]["code"]
+
+
 def join_geister_members(
     merged: Dict[str, Any],
     backend_id: str,
@@ -1956,6 +1990,8 @@ def join_geister_members(
         )
 
     invite_codes = merged.get("invite_codes") or []
+    if not invite_codes and not merged.get("open_registration"):
+        invite_codes = [members_invite(backend_id, network, identity, count)]
     created: List[Dict[str, str]] = []
     for i in range(count):
         agent_name = geister_agent_name(start + i)
@@ -2524,6 +2560,12 @@ def new_command(
             if "data" in run_ids:
                 stage = "data"
                 import_data_overlay(merged, backend_id, network, identity)
+            if "launch" in run_ids:
+                stage = "launch"
+                if setup_already_complete(backend_id, network, identity):
+                    console.print("  realm already launched — skipping")
+                else:
+                    launch_realm(backend_id, network, identity)
             member_rows: List[Dict[str, str]] = []
             if "members" in run_ids:
                 stage = "members"
@@ -2680,6 +2722,13 @@ def new_command(
         if "data" in run_ids:
             stage = "data"
             import_data_overlay(merged, backend_id, network, identity)
+
+        if "launch" in run_ids:
+            stage = "launch"
+            if setup_already_complete(backend_id, network, identity):
+                console.print("  realm already launched — skipping")
+            else:
+                launch_realm(backend_id, network, identity)
 
         member_rows = []
         if "members" in run_ids:

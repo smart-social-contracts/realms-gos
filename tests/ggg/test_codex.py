@@ -266,7 +266,7 @@ def test_story_agora_upgrade_by_realm_wide_vote_then_revert():
 
 
 def test_a_community_adopting_agora_staffs_its_economy_department():
-    """Agora seeds Economy with a 2 of 3 policy and nobody in it, so it cannot pass a vote of its own: its first seats
+    """Agora seeds Economy with a 2 of 5 policy and nobody in it, so it cannot pass a vote of its own: its first seats
     are filled by the department above it (the root, which decides directly here), then Economy decides the rest."""
     build()
     ok("codex_install", "ctl", **package("agora"))
@@ -526,10 +526,12 @@ def test_codex_compute_gives_no_answer_until_the_layered_runtime_gives_one():
 
 
 def agora_declaring(policy):
-    """Agora, with ``policy`` declared for Administration, the root department every realm starts with."""
+    """Agora, with ``policy`` declared for Administration, the root department every realm starts with, or with
+    none for it (None)."""
     pkg = package("agora")
     seed = pkg["manifest"]["seed"]
-    departments = [{**d, "policy": policy} if d["name"] == "Administration" else d for d in seed["departments"]]
+    administration = {"name": "Administration", **({"policy": policy} if policy else {})}
+    departments = [administration if d["name"] == "Administration" else d for d in seed["departments"]]
     return {**pkg, "manifest": {**pkg["manifest"], "seed": {**seed, "departments": departments}}}
 
 
@@ -599,7 +601,7 @@ def test_a_second_codex_picked_in_setup_brings_its_own_policy_in_place_of_the_fi
 
 def test_a_second_codex_that_declares_no_policy_leaves_the_root_undecided_again():
     in_setup_with({"m": 2, "n": 3})
-    ok("codex_install", "frank", **another(package("agora")))
+    ok("codex_install", "frank", **another(agora_declaring(None)))
     root = ok("setup_state", "frank")["root_policy"]
     assert (root["policy"], root["decided"]) == ({"m": 1, "n": 1, "quorum": 0, "veto": []}, False)
     assert "nobody has decided how Administration" in call("setup_launch", "frank")["error"]
@@ -609,13 +611,13 @@ def test_a_department_an_earlier_codex_made_keeps_its_policy_when_the_next_codex
     from api import orgs
 
     in_setup_with({"m": 2, "n": 3})
-    assert Department["Economy"].policy["m"] == 2  # Agora's seed made it 2 of 3
+    assert Department["Economy"].policy["m"] == 2  # Agora's seed made it 2 of 5
     pkg = another(package("agora"))
     seed = pkg["manifest"]["seed"]
     pkg["manifest"]["seed"] = {**seed, "departments": [d for d in seed["departments"] if d["name"] != "Economy"]}
     ok("codex_install", "frank", **pkg)
     economy = Department["Economy"]
-    assert (economy.policy["m"], economy.policy["n"], orgs.policy_chosen_by(economy)) == (2, 3, "codex")
+    assert (economy.policy["m"], economy.policy["n"], orgs.policy_chosen_by(economy)) == (2, 5, "codex")
     third = agora_declaring({"m": 2, "n": 3})
     seed = third["manifest"]["seed"]
     economy_policy = [{**d, "policy": {"m": 3, "n": 5}} if d["name"] == "Economy" else d for d in seed["departments"]]
