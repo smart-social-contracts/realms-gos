@@ -6,7 +6,8 @@ The script plays the installer: it creates the canisters, writes the frontend's
 ``canister_ids.js``, lets the backend publish into the frontend, then runs the installer's setup
 steps: ``install`` (network ``local``, the founder), ``realm`` (the name) and ``infrastructure`` (the
 product's file registry and marketplace). The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
-file so the browser test can sign as the founder. Marketplace approval stays on.
+file so the browser test can sign as the founder. Marketplace approval stays on. Still in setup, it chooses that one
+officer decides for the root department, and makes the invite code the specs' people join with (``invite_code``).
 
 Then it installs the extensions, as an operator does with `realms extension install`: the core ones
 and the ``--codex``'s dependencies, each at its newest published version (``extension_install``), naming as its
@@ -224,6 +225,21 @@ def main() -> None:
     # The fleet registry has no namespace-approval API: approval stays on, and each install names the digest of what
     # the registry holds, which the setup authority approves.
 
+    def setup_op(name, args):
+        reply = call_op(ids["realm_backend"], name, args, network=url, identity=opts.identity, timeout=300)
+        if not reply.get("ok") or reply.get("requires_vote"):
+            sys.exit(f"{name}: {reply.get('error') or reply}")
+        return reply
+
+    # The journeys are about land, budgets and courts, not about who decides: in setup one officer is chosen to decide
+    # for the root department, as a founder may choose, and that choice stands over the policy the codex declares
+    # when the wizard installs it (api.orgs.bring_policies). root-vote.spec.ts puts the root to a vote and back.
+    root = setup_op("setup_state", {})["root_policy"]["department"]
+    setup_op("department_set_policy", {"department": root, "m": 1, "n": 1})
+    print(f"department_set_policy {root} 1 of 1")
+    # The realm takes members by invitation (syntropia): one code, made in setup, for the people the specs make.
+    invite_code = setup_op("invite_create", {"max_uses": 50})["invite"]["code"]
+
     installed = {}
     if not opts.no_extensions:
         wanted = list(CORE_EXTENSIONS) + [e for e in (codex_dependencies(opts.codex) if opts.codex else [])
@@ -261,6 +277,7 @@ def main() -> None:
         "token_ledger": ids["test_ledger"],
         "founder": founder,
         "founder_seed": seed,
+        "invite_code": invite_code,
         "name": opts.name,
         "identity": opts.identity,
         "codex": opts.codex,
