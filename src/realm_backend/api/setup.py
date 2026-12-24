@@ -364,31 +364,35 @@ def undecided_root(department):
             f"or install a codex that declares it")
 
 
+# What lets somebody fill the root department or change how it decides: every permission, appointing to it, or setting
+# its policy. A holder of anything less acts for it only in that, and cannot hand the rest on.
+ROOT_KEYS = frozenset({"all", "org.appoint", "org.set_policy"})
+
+
 def root_officer(department):
-    """Somebody other than a controller of the canister who can act for the root ``department`` once the realm has
-    launched, or "": a holder of one of its seats who acts in it, or a user who holds every permission, or one of the
-    root's own (``members.powers``), through the admin profile, the profile of one of its positions or a direct grant;
-    the founder's profile, which the launch ends, does not count. Those are the profiles looked in, not every profile
-    (a read of a whole collection): a profile a codex made elsewhere that holds a root permission is not, and such a
-    realm launches with ``empty_root`` or once its host gives somebody the admin profile. A holder who is suspended or
-    banned acts in nothing (``auth.acts_in_office``), as in ``acting_holders``."""
-    from api import members  # it imports this module
+    """Somebody other than a controller of the canister who, once the realm has launched, could fill the root
+    ``department`` or change how it decides, or "": a holder of one of its seats whose seat gives every permission,
+    org.appoint or org.set_policy (``auth.seat_permissions``), or a user who holds one of them through the admin
+    profile, the profile of one of the root's positions or a direct grant; the founder's profile, which the launch ends,
+    does not count. Those are the profiles looked in, not every profile (a read of a whole collection): a profile a codex
+    made elsewhere is not, and such a realm launches with ``empty_root`` or once its host gives somebody the admin
+    profile. A holder who is suspended or banned acts in nothing (``auth.acts_in_office``), as in ``acting_holders``."""
     from ggg import Permission
 
     def able(principal):
         return not chain.is_controller(principal) and auth.acts_in_office(principal)
 
-    seated = sorted(p for p in proposals.acting_holders(department) if not chain.is_controller(p))
-    if seated:
-        return seated[0]
-    wanted = {"all"} | members.powers(department)
+    for pos in sorted(department.positions, key=lambda pos: pos.id):
+        for a in pos.appointments:
+            if a.status == "active" and able(a.user) and ROOT_KEYS & auth.seat_permissions(a):
+                return a.user
     profiles = [UserProfile["admin"]] + [pos.profile for pos in department.positions]
     for profile in profiles:
-        if profile is not None and profile.id != "founder" and wanted & set(profile.allowed_to or []):
+        if profile is not None and profile.id != "founder" and ROOT_KEYS & set(profile.allowed_to or []):
             for user in profile.users:
                 if able(user.id):
                     return user.id
-    for name in sorted(wanted):
+    for name in sorted(ROOT_KEYS):
         permission = Permission[name]
         for user in (permission.users if permission else []):
             if able(user.id):
@@ -397,15 +401,15 @@ def root_officer(department):
 
 
 def empty_root(department):
-    """Why a realm whose root ``department`` decides by one officer, and nobody could act for, does not launch, and the
-    ways out."""
-    return (f"after the launch nobody could act for {department.id}, the root department: it decides by one officer, and "
-            f"nobody but a controller of the canister holds a seat in it, every permission or one of its own. Seat an "
-            f"officer in {department.id}, give somebody a profile that holds them (role_assign, which takes a holder of "
-            f"every permission it gives: the realm's host can make the founder its administrator), or let the members "
-            f"vote (department_set_policy on {department.id} with threshold_of cast); or launch with empty_root true: "
-            f"the realm opens with a root nobody can act for until somebody is given it, and nobody gets its powers "
-            f"instead")
+    """Why a realm whose root ``department`` decides by one officer, and no single officer could fill or re-decide, does
+    not launch, and the ways out."""
+    return (f"after the launch no single officer could fill {department.id}, the root department, or change how it "
+            f"decides: it decides by one officer, and nobody but a controller of the canister holds a seat in it, or "
+            f"every permission, org.appoint or org.set_policy, that would let them. Seat an officer who holds one of "
+            f"them, give somebody such a profile (role_assign, which takes a holder of every permission it gives: the "
+            f"realm's host can make the founder its administrator), or let the members vote (department_set_policy on "
+            f"{department.id} with threshold_of cast); or launch with empty_root true: then only a vote of all members "
+            f"could fill the root or change how it decides")
 
 
 def root_policy():
@@ -422,7 +426,7 @@ def root_policy():
     return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by,
             "shown": orgs.shown_policy({"m": 1, "n": 1, **(department.policy or {})}),
             "realm_rule": {"threshold": rule["threshold"], "words": proposals.rule_words(rule)},
-            "by_one": alone, "officer": root_officer(department) if alone else ""}
+            "by_one": alone, "officer": root_officer(department)}
 
 
 def notes():
@@ -581,9 +585,10 @@ def host_infrastructure(c, args):
 def setup_launch(c, args):
     """Open the realm (status ``alpha``; a quarter takes its capital's stage). The founder's setup rights end;
     configuration is governed from now on. Returns ``realm`` and its ``status``.
-    A root department that decides by one officer needs somebody to be that officer: a realm whose root nobody but a
-    controller of the canister could act for (``root_officer``) launches only with ``empty_root`` true, which the audit
-    log keeps with the call and the reply repeats (GGG: a root may be empty, and nobody gets its powers instead)."""
+    A root department that decides by one officer needs somebody who could fill it or change how it decides: a realm
+    where nobody but a controller of the canister could (``root_officer``) launches only with ``empty_root`` true, which
+    the audit log keeps with the call and the reply repeats. Only a vote of all members can then fill the root or change
+    how it decides."""
     from api import listing, quarters  # they import this module
 
     realm, d = Realm["1"], draft()

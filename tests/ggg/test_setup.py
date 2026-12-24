@@ -391,8 +391,8 @@ def test_a_founder_who_decides_one_of_one_launches():
 
 
 def one_officer_nobody_holds():
-    """Ready to launch with a root that decides by one officer, and nobody but the controller holds a seat in it,
-    every permission or one of its own."""
+    """Ready to launch with a root that decides by one officer, and nobody but the controller holds a seat in it or
+    what would let them fill it or change how it decides."""
     ready_to_launch()
     ok("department_set_policy", "frank", department="Administration", m=1, n=1)
     Department["Administration"].permissions = []  # the root's own permissions: none, so only "all" would do
@@ -402,8 +402,10 @@ def test_a_root_that_decides_by_one_officer_nobody_holds_does_not_launch_and_say
     one_officer_nobody_holds()
     assert ok("setup_state", "frank")["root_policy"]["officer"] == ""
     refused = call("setup_launch", "frank")
-    assert refused["kind"] == "conflict" and "after the launch nobody could act for Administration" in refused["error"]
-    for way in ("Seat an officer in Administration", "role_assign", "threshold_of cast", "empty_root true"):
+    assert refused["kind"] == "conflict"
+    assert "after the launch no single officer could fill Administration" in refused["error"]
+    for way in ("Seat an officer who holds one of them", "role_assign", "threshold_of cast", "empty_root true",
+                "only a vote of all members could fill the root or change how it decides"):
         assert way in refused["error"], way
     assert Realm["1"].status == "setup"
     # The founder's setup profile holds org.set_policy, but the launch ends it: it does not count
@@ -418,9 +420,11 @@ def test_with_empty_root_it_launches_and_the_audit_log_and_the_setup_record_keep
     from ggg import Event
     event = Event[str(Event.max_id())]
     assert (event.op, event.args, event.result.get("empty_root")) == ("setup_launch", {"empty_root": True}, True)
-    # Nobody gets the root's powers instead: the founder, a member now, is refused what the root decides
+    # No single member fills the root or changes how it decides: the founder, a member now, is refused both, and a
+    # call that the root decides becomes a vote of all members
     assert call("role_assign", "frank", user="frank", profile="admin")["ok"] is False
-    assert call("department_set_policy", "frank", department="Administration", m=1, n=1, threshold_of="cast")["ok"] is False
+    filed = call("department_set_policy", "frank", department="Administration", m=1, n=1, threshold_of="cast")
+    assert filed.get("requires_vote") or filed["ok"] is False
 
 
 def test_empty_root_is_true_or_false():
@@ -430,24 +434,43 @@ def test_empty_root_is_true_or_false():
         assert reply["ok"] is False and "empty_root is true or false" in reply["error"], value
 
 
-@pytest.mark.parametrize("who", ["seat", "admin profile", "direct grant", "position profile"])
-def test_somebody_who_can_act_for_the_root_lets_it_launch(who):
+@pytest.mark.parametrize("who", ["seat", "admin profile", "direct grant", "position profile", "root's own permission"])
+def test_somebody_who_could_fill_the_root_or_change_how_it_decides_lets_it_launch(who):
     one_officer_nobody_holds()
     root = Department["Administration"]
-    if who == "seat":
-        world.seat("administration.officer", "alice", root, "role.assign")
+    if who == "seat":  # a seat whose profile appoints
+        world.seat("administration.officer", "alice", root, "org.appoint")
     elif who == "admin profile":
         ok("role_assign", "ctl", user="alice", profile="admin")
     elif who == "direct grant":
-        root.permissions = [Permission["role.assign"] or Permission(id="role.assign")]
-        User["alice"].permissions = [Permission["role.assign"]]
-    else:  # a profile of one of the root's positions, given without the seat
-        pos = world.seat("administration.clerk", "bob", root, "realm.configure").position
+        User["alice"].permissions = [Permission["org.set_policy"] or Permission(id="org.set_policy")]
+    elif who == "position profile":  # a profile of one of the root's positions, given without the seat
+        pos = world.seat("administration.clerk", "bob", root, "org.appoint").position
         Appointment["administration.clerk:bob"].status = "ended"
         User["alice"].profiles = list(User["alice"].profiles) + [pos.profile]
+    else:  # a seat with no profile, in a root whose own permissions set its policy: the seat gives them
+        world.seat("administration.officer", "alice", root)
+        root.permissions = [Permission["org.set_policy"] or Permission(id="org.set_policy")]
     assert ok("setup_state", "frank")["root_policy"]["officer"] == "alice"
     out = ok("setup_launch", "frank")
     assert out["status"] == "alpha" and "empty_root" not in out
+
+
+@pytest.mark.parametrize("who", ["seat with nothing", "direct grant of a lesser permission", "member profile"])
+def test_somebody_who_could_neither_fill_the_root_nor_change_how_it_decides_counts_for_nobody(who):
+    """Each of these acts for the root in something at most, and could neither appoint to it nor set its policy."""
+    one_officer_nobody_holds()
+    root = Department["Administration"]
+    if who == "seat with nothing":  # a seat with no profile, in a root with no permissions of its own
+        world.seat("administration.officer", "alice", root)
+    elif who == "direct grant of a lesser permission":  # the root holds user.view, and so does alice
+        root.permissions = [Permission["user.view"] or Permission(id="user.view")]
+        User["alice"].permissions = [Permission["user.view"]]
+    else:  # a root position with the member profile: every member would count
+        pos = world.seat("administration.greeter", "bob", root).position
+        pos.profile = UserProfile["member"]
+    assert ok("setup_state", "frank")["root_policy"]["officer"] == ""
+    assert "no single officer could fill" in call("setup_launch", "frank")["error"]
 
 
 def test_a_controller_with_the_admin_profile_is_nobody_who_can_act():
@@ -455,16 +478,16 @@ def test_a_controller_with_the_admin_profile_is_nobody_who_can_act():
     controller = User["ctl"] or User(id="ctl")
     controller.profiles = list(controller.profiles) + [UserProfile["admin"]]
     assert ok("setup_state", "frank")["root_policy"]["officer"] == ""
-    assert "nobody could act" in call("setup_launch", "frank")["error"]
+    assert "no single officer could fill" in call("setup_launch", "frank")["error"]
 
 
 def test_a_suspended_or_banned_holder_is_nobody_who_can_act():
     one_officer_nobody_holds()
     root = Department["Administration"]
-    world.seat("administration.officer", "alice", root, "role.assign")
+    world.seat("administration.officer", "alice", root, "org.appoint")
     ok("user_set_status", "ctl", user="alice", status="suspended")
     assert ok("setup_state", "frank")["root_policy"]["officer"] == ""
-    assert "nobody could act" in call("setup_launch", "frank")["error"]
+    assert "no single officer could fill" in call("setup_launch", "frank")["error"]
     ok("user_set_status", "ctl", user="alice", status="active")
     assert ok("setup_state", "frank")["root_policy"]["officer"] == "alice"
     ok("user_set_status", "ctl", user="alice", status="banned")

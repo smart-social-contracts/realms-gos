@@ -954,10 +954,11 @@ def setup_command(codex: str, codex_version: Optional[str], token_canister: str)
             _fail(f"role_assign {founder} admin: {given.get('error')}")
     root = op(state, "setup_state").get("root_policy") or {}
     empty = bool(root.get("by_one")) and not root.get("officer")
-    if empty:  # the founder is the local identity, which controls the canisters: a controller acts for nobody
-        console.print(f"[yellow]  nobody but the controller of the local canisters could act for {root['department']}"
-                      ": it launches with an empty root (empty_root). Name another founder with realms local start "
-                      "--founder to have one[/yellow]")
+    if empty:  # the founder is the local identity, which controls the canisters: a controller counts for nobody
+        console.print(f"[yellow]  no single officer but the controller of the local canisters could fill "
+                      f"{root['department']} or change how it decides: it launches with an empty root (empty_root), "
+                      "and only a vote of all members could. Name another founder with realms local start --founder "
+                      "to have one[/yellow]")
 
     console.print("  setup_launch" + (" empty_root" if empty else ""))
     op(state, "setup_launch", {"empty_root": True} if empty else None, timeout=600)
