@@ -250,16 +250,62 @@ jobs:
           fi
           echo "✅ The realm bundles tz database $bundled"
 
+  # The release's packages (docs/architecture/trust-and-registry.md): every codex and extension, as a publish uploads
+  # them, in one deterministic tar, and the list of their digests (packages.lock.json). The extension bundles are built
+  # here with `npm install`, which runs other people's install scripts, so this job can read and nothing more: no
+  # write permission, no token kept in the checkout. The release job takes the tar and the list as an artifact, runs
+  # no npm, and signs them only if the list it computes from the tar is the same.
+  packages:
+    name: The release's packages and their list
+    needs: tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.10'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Build the bundles, the tar and the list
+        run: |
+          pip install -e cli/
+          realms files build
+          realms files pack-packages --out "packages-${RELEASE_TAG}.tar.gz"
+          realms files lock --version "${RELEASE_TAG#v}" --from-tar "packages-${RELEASE_TAG}.tar.gz" \
+            --out "packages-${RELEASE_TAG}.lock.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: packages
+          path: |
+            packages-${{ env.RELEASE_TAG }}.tar.gz
+            packages-${{ env.RELEASE_TAG }}.lock.json
+          if-no-files-found: error
+
   # Runs only when tag, tzdata and the gate each succeeded: not when one failed, was skipped or was cancelled, and not
   # in a cancelled run. Each by name, because the default rule (success()) also looks at the jobs before the gate:
   # a release candidate's failed test would skip its build.
   release:
-    needs: [tag, tzdata, gate]
+    needs: [tag, tzdata, gate, packages]
     if: >-
       ${{ !cancelled()
           && needs.tag.result == 'success'
           && needs.tzdata.result == 'success'
-          && needs.gate.result == 'success' }}
+          && needs.gate.result == 'success'
+          && needs.packages.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -435,14 +481,21 @@ jobs:
           fi
           twine check cli-dist/*
 
-      # The list of the packages this release offers (packages.lock.json, docs/architecture/trust-and-registry.md):
-      # each codex and extension of the checkout with the digest a realm's install computes. It is built from this
-      # tree after its extension bundles, so the digests are of the bytes a publish from this tree uploads, and
-      # `realms files publish --lock` refuses a package built otherwise. The version is the tag without its "v".
-      - name: The release's list of packages
+      # The packages job's tar and list. No npm runs here: the list is computed again from the tar, and the release
+      # stops if it differs from the one that job wrote. Both are then signed with the other assets; the packages are
+      # published from the tar (`realms files publish-packages`), so the registry gets the bytes the list names.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages
+
+      - name: The release's list of packages, computed again from its tar
         run: |
-          realms files build
-          realms files lock --version "${RELEASE_TAG#v}" --out "packages-${RELEASE_TAG}.lock.json"
+          realms files lock --version "${RELEASE_TAG#v}" --from-tar "packages-${RELEASE_TAG}.tar.gz" \
+            --out "$RUNNER_TEMP/packages.lock.json"
+          if ! cmp "$RUNNER_TEMP/packages.lock.json" "packages-${RELEASE_TAG}.lock.json"; then
+            echo "::error::The packages job's list is not the one its tar gives"
+            exit 1
+          fi
 
       # The tag is already in the download URL. The filename carries it too, so a
       # downloaded copy is identifiable: realm-backend-v0.6.0.wasm.gz. v0.6.0 and
@@ -491,7 +544,7 @@ jobs:
             [ -f "$f" ] && sha256sum "$f" >> "$CHECKSUMS"
           done
           sha256sum "token-backend-${TOKEN_RELEASE}.wasm.gz" "nft-backend-${NFT_RELEASE}.wasm.gz" >> "$CHECKSUMS"
-          sha256sum "packages-${RELEASE_TAG}.lock.json" >> "$CHECKSUMS"
+          sha256sum "packages-${RELEASE_TAG}.lock.json" "packages-${RELEASE_TAG}.tar.gz" >> "$CHECKSUMS"
           (cd cli-dist && sha256sum realms_gos-*) >> "$CHECKSUMS"
           cat "$CHECKSUMS"
           RELEASE_TAG="$RELEASE_TAG" python3 - << 'PY' >> "$CHECKSUMS"
@@ -568,6 +621,7 @@ jobs:
             marketplace-frontend-${{ env.RELEASE_TAG }}.manifest.json
             cli-dist/realms_gos-*
             packages-${{ env.RELEASE_TAG }}.lock.json
+            packages-${{ env.RELEASE_TAG }}.tar.gz
             checksums-${{ env.RELEASE_TAG }}.txt
 
       - name: Dry run summary

@@ -134,8 +134,8 @@ def read_lock(data: bytes, gos_version: Optional[str] = None) -> dict:
     """The packages a release's list holds, ``{id: {"kind", "version", "digest"}}``, read with the installer's rules: a
     ValueError for a list larger than ``LOCK_MAX`` bytes, one that is not a JSON record, another ``format``, a package
     that is not a record, an id twice or empty, a kind other than codex or extension, an empty version, a digest that is
-    not sha256: and 64 lowercase hex digits; and, with ``gos_version``, a list of another version. Unknown keys are
-    ignored."""
+    not sha256: and 64 lowercase hex digits, an id or version holding a "/"; and, with ``gos_version``, a list of
+    another version. Unknown keys are ignored."""
     if len(data) > LOCK_MAX:
         raise ValueError(f"the list is {len(data)} bytes, more than {LOCK_MAX}")
     try:
@@ -156,6 +156,8 @@ def read_lock(data: bytes, gos_version: Optional[str] = None) -> dict:
         pid, kind, version, digest = (entry.get(k) for k in ("id", "kind", "version", "digest"))
         if not isinstance(pid, str) or not pid:
             raise ValueError("a package of the list has no id")
+        if "/" in pid or (isinstance(version, str) and "/" in version):
+            raise ValueError(f"{pid}: an id or a version holds a '/' (they name the namespace ext/<id>/<version>)")
         if pid in found:
             raise ValueError(f"the list names {pid} twice")
         if kind not in KINDS:
@@ -190,10 +192,101 @@ def build_lock(packages: list, gos_version: str) -> bytes:
 
 
 def registry_lock(call, version: str) -> Optional[dict]:
-    """The list of the release ``version`` that a file registry holds (``read_lock``), or None where it holds none."""
+    """The list of the release ``version`` that a file registry holds (``read_lock``), or None only where ``list_files``
+    of release/<version> names no ``packages.lock.json``. Any other answer is a ValueError: a list that exists and
+    cannot be read stops the tool, so that it never falls back to the registry's newest versions."""
     gos_version = bare_version(version)
-    try:
-        data = registry_file(call, lock_namespace(gos_version), LOCK_NAME)
-    except ValueError:
+    namespace = lock_namespace(gos_version)
+    listing = call("list_files", {"namespace": namespace})
+    if not isinstance(listing, list):
+        raise ValueError(f"list_files {namespace}: {listing}")
+    if not any(isinstance(entry, dict) and entry.get("path") == LOCK_NAME for entry in listing):
         return None
-    return read_lock(data, gos_version)
+    return read_lock(registry_file(call, namespace, LOCK_NAME), gos_version)
+
+
+# ── a release's packages as one file ─────────────────────────────────────────
+
+
+def _package_path_ok(path: str) -> bool:
+    parts = path.split("/")
+    return (bool(path) and not path.startswith("/") and "" not in parts and ".." not in parts and "." not in parts
+            and not any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in path))
+
+
+def write_packages_tar(packages: Mapping, out) -> None:
+    """``packages``, ``{(id, version): {path: bytes}}``, as a gzip tar of regular files named
+    ``ext/<id>/<version>/<path>``: sorted, with no time, owner or mode of the machine, so the same files always give the
+    same bytes."""
+    import gzip
+    import io
+    import tarfile
+
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for (pid, version), files in sorted(packages.items()):
+            for path in sorted(files, key=str.encode):
+                info = tarfile.TarInfo(f"ext/{pid}/{version}/{path}")
+                info.size, info.mtime, info.mode, info.uid, info.gid = len(files[path]), 0, 0o644, 0, 0
+                info.uname = info.gname = ""
+                tar.addfile(info, io.BytesIO(files[path]))
+    with open(out, "wb") as fh, gzip.GzipFile(fileobj=fh, mode="wb", mtime=0, filename="") as gz:
+        gz.write(raw.getvalue())
+
+
+def read_packages_tar(data: bytes) -> dict:
+    """The packages a tar of ``write_packages_tar`` holds, ``{(id, version): {path: bytes}}``, read in memory: a
+    ValueError for an entry that is not a regular file, a name not under ext/<id>/<version>/, an absolute path, an
+    empty, "." or ".." part, a control character, or a name twice. Nothing is written to disk."""
+    import io
+    import tarfile
+
+    found: dict = {}
+    seen = set()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tar:
+        for member in tar:
+            if not member.isreg():
+                raise ValueError(f"{member.name}: not a regular file")
+            if member.name in seen:
+                raise ValueError(f"{member.name}: in the tar twice")
+            seen.add(member.name)
+            parts = member.name.split("/")
+            if not _package_path_ok(member.name) or len(parts) < 4 or parts[0] != "ext":
+                raise ValueError(f"{member.name}: not a file under ext/<id>/<version>/")
+            found.setdefault((parts[1], parts[2]), {})["/".join(parts[3:])] = tar.extractfile(member).read()
+    return found
+
+
+def lock_entries(packages: Mapping) -> list:
+    """The entries of a release's list (``build_lock``) for ``packages``, ``{(id, version): {path: bytes}}``: the kind
+    from each manifest (a codex must hold backend/hooks.py), the digest over the files a realm's install takes, and the
+    ids a codex depends on."""
+    entries = []
+    for (pid, version), files in sorted(packages.items()):
+        if "manifest.json" not in files:
+            raise ValueError(f"{pid} {version} has no manifest.json")
+        manifest = json.loads(files["manifest.json"])
+        kind = "codex" if manifest.get("kind") == "codex" else "extension"
+        if kind == "codex" and "backend/hooks.py" not in files:
+            raise ValueError(f"{pid}: a codex of a release is a package with \"kind\": \"codex\" and backend/hooks.py")
+        deps = [d if isinstance(d, str) else str(d.get("id") or d.get("name") or "")
+                for d in (manifest.get("dependencies") or [] if kind == "codex" else [])]
+        digest = package_digest({path: data for path, data in files.items() if taken(path, manifest)})
+        entries.append({"id": pid, "kind": kind, "version": version, "digest": digest, "dependencies": deps})
+    return entries
+
+
+def check_packages(packages: Mapping, listed: Mapping) -> None:
+    """Every package of a release's list in ``packages``, at its listed version and with its listed digest, and nothing
+    else: a ValueError names the first that is not."""
+    entries = {e["id"]: e for e in lock_entries(packages)}
+    for pid, entry in listed.items():
+        held = entries.get(pid)
+        if held is None:
+            raise ValueError(f"{pid} {entry['version']} is listed and not in the packages")
+        if (held["version"], held["digest"]) != (entry["version"], entry["digest"]):
+            raise ValueError(f"{pid} is {held['version']} {held['digest']}, not the listed {entry['version']} "
+                             f"{entry['digest']}")
+    extra = sorted(set(entries) - set(listed))
+    if extra:
+        raise ValueError(f"{', '.join(extra)} not in the list")

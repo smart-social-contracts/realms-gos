@@ -137,14 +137,21 @@ Each release has `packages.lock.json`: every codex and extension it offers, with
  "packages": [{"id": "agora", "kind": "codex", "version": "1.0.0", "digest": "sha256:<hex>"}, ...]}
 ```
 
-- **Building it.** `realms files lock --version <version> --out packages.lock.json` writes it from the checkout, after
-  `realms files build` has built the extension bundles. Each id appears once, every package a codex depends on is
-  listed, and the version has no leading "v" (`0.8.3`, `main`). The release workflow writes it as
-  `packages-<tag>.lock.json` and signs it in `checksums-<tag>.txt`.
-- **Publishing from the same tree.** The digests are of the files as that tree holds them. A bundle built again
-  elsewhere may not be byte for byte the same, because `realms files build` runs `npm install`. So the packages are
-  published from the tree the list was made from, and `realms files publish --lock packages.lock.json` refuses a
-  package whose digest is not the one the list gives.
+- **Building it.** `realms files pack-packages --out packages.tar.gz` writes every package of the checkout, after
+  `realms files build` has built the extension bundles. It holds the files a publish uploads, as one deterministic tar
+  of `ext/<id>/<version>/<path>`. `realms files lock --version <version> --from-tar packages.tar.gz` computes the list
+  from that tar, without building anything. Each id appears once, every package a codex depends on is listed, and the
+  version has no leading "v" (`0.8.3`, `main`).
+- **In a release.** A job that may only read, with no token in its checkout, builds the bundles (its `npm install`
+  runs other people's scripts), the tar and the list. The release job runs no npm: it computes the list again from
+  the tar, stops if it differs, and adds `packages-<tag>.tar.gz` and `packages-<tag>.lock.json` to the assets and to
+  the signed `checksums-<tag>.txt`.
+- **Publishing the packages.** `realms files publish-packages packages.tar.gz --lock packages.lock.json` publishes them
+  exactly as the tar holds them. Before the first upload it checks, in memory, that the tar holds only regular files
+  under `ext/<id>/<version>/`, with no absolute path, `..`, link or name twice. It also checks that every listed
+  package is there at its listed version and digest, and nothing else. A bundle built again elsewhere may differ byte
+  for byte, so a release's packages are published from its tar. `realms files publish --lock` compares every chosen
+  package of a checkout with the list before it uploads any.
 - **Publishing the list.** `realms files publish-release --version <version> --packages-lock packages.lock.json
   --registry-backend <id>` uploads it to the file registry as `release/<version>/packages.lock.json` and sends its
   sha256 to `publish_version` as `packages_lock_sha256`. The version must be the list's `gos_version`, which is the

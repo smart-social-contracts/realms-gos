@@ -889,12 +889,40 @@ def files_publish(
 def files_lock(
     version: str = typer.Option(..., "--version", help="The release, without a leading v: 0.8.3, or main"),
     out: str = typer.Option("packages.lock.json", "--out", help="Where to write the list"),
+    from_tar: Optional[str] = typer.Option(
+        None, "--from-tar", help="Compute it from a tar of `realms files pack-packages` instead of the checkout"
+    ),
 ) -> None:
-    """Write the list of the packages a release offers (packages.lock.json): each codex and extension of the checkout
-    with its version and the digest a realm's install computes. Build the bundles first and publish from this tree."""
+    """Write the list of the packages a release offers (packages.lock.json): each codex and extension with its version
+    and the digest a realm's install computes, from the checkout (bundles built) or from its packages' tar."""
     from .commands.files import files_lock_command
 
-    files_lock_command(version, out)
+    files_lock_command(version, out, from_tar)
+
+
+@files_app.command("pack-packages")
+def files_pack_packages(
+    out: str = typer.Option("packages.tar.gz", "--out", help="Where to write the tar"),
+) -> None:
+    """Write every package of the checkout, as a publish uploads it (bundles built), as one deterministic tar of
+    ext/<id>/<version>/<path>: what a release's packages are published from."""
+    from .commands.files import files_pack_packages_command
+
+    files_pack_packages_command(out)
+
+
+@files_app.command("publish-packages")
+def files_publish_packages(
+    tar: str = typer.Argument(..., help="The release's packages tar (`realms files pack-packages`)"),
+    lock: str = typer.Option(..., "--lock", help="The release's packages.lock.json"),
+    network: str = typer.Option("ic", "--network", "-n", help="network the file registry lives on (ic, local)"),
+    registry: Optional[str] = typer.Option(None, "--registry", "-r", help="File registry canister ID"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity to use"),
+) -> None:
+    """Publish a release's packages exactly as its tar holds them, once every one is checked against its list."""
+    from .commands.files import files_publish_packages_command
+
+    files_publish_packages_command(tar, lock, network, registry, identity)
 
 
 @files_app.command("publish-assistant")

@@ -182,44 +182,87 @@ def files_build_command(
     console.print(f"\n[bold green]All {len(ext_dirs)} extension bundles built successfully.[/bold green]")
 
 
-def release_packages(root: Path) -> list:
-    """Every package a release offers, from the checkout at ``root``: the codices of codices/codices and the extensions
-    of extensions/extensions (not the ``_`` folders), each with its kind, id, version, the digest a realm's install
-    computes over the files a publish of it uploads (``checkout_package_digest``) and, for a codex, the ids it depends
-    on. A codex must be a package a realm installs by name (``"kind": "codex"`` and a ``backend/``)."""
-    from .extension import checkout_package_digest
+def checkout_packages(root: Path, codex_names=None, extension_names=None, codices=True, extensions=True) -> dict:
+    """The packages of the checkout at ``root``, ``{(id, version): {registry path: bytes}}``: every codex of
+    codices/codices and extension of extensions/extensions (not the ``_`` folders, and only those named when names are
+    given), each with the files a publish of it uploads (``extension_uploads``), as they are now."""
+    from .extension import extension_uploads
 
-    found = []
-    for folder, kind in ((root / "codices" / "codices", "codex"), (root / "extensions" / "extensions", "extension")):
-        for d in sorted(folder.iterdir()) if folder.is_dir() else []:
+    found: dict = {}
+    folders = ((root / "codices" / "codices", "codex", codices, codex_names),
+               (root / "extensions" / "extensions", "extension", extensions, extension_names))
+    for folder, kind, wanted, names in folders:
+        if not wanted or not folder.is_dir():
+            continue
+        for d in sorted(folder.iterdir()):
             if not d.is_dir() or d.name.startswith("_") or not (d / "manifest.json").is_file():
                 continue
+            if names is not None and d.name not in names:
+                continue
             manifest = json.loads((d / "manifest.json").read_text())
-            if kind == "codex" and (manifest.get("kind") != "codex" or not (d / "backend").is_dir()):
-                raise ValueError(f"{d.name}: a codex of a release is a package with \"kind\": \"codex\" and a backend/")
-            pid, version, digest = checkout_package_digest(str(d), manifest.get("id") if kind == "codex" else None)
-            deps = []
-            for dep in manifest.get("dependencies") or [] if kind == "codex" else []:
-                deps.append(dep if isinstance(dep, str) else str(dep.get("id") or dep.get("name") or ""))
-            found.append({"id": pid, "kind": kind, "version": version, "digest": digest, "dependencies": deps})
+            pid = (manifest.get("id") if kind == "codex" else None) or manifest.get("id") or manifest.get("name") or d.name
+            specs, _ = extension_uploads(str(d), manifest, pid)
+            found[(pid, manifest.get("version") or "0.0.0")] = {path: Path(local).read_bytes() for path, local in specs}
     return found
 
 
-def files_lock_command(version: str, out: str) -> None:
-    """Write the list of the packages of release ``version`` (written without a leading "v": 0.8.3, main) from the
-    checkout, as ``packages.lock.json`` (package_digest.build_lock). Build the frontend bundles first (``realms files
-    build``) and publish from the same tree: the digests are of the files as they are now, so a bundle built again
-    elsewhere may not match, and a realm then installs nothing of it (``realms files publish --lock`` refuses it)."""
-    from ..package_digest import build_lock
+def files_lock_command(version: str, out: str, from_tar: Optional[str] = None) -> None:
+    """Write the list of the packages of release ``version`` (written without a leading "v": 0.8.3, main) as
+    ``packages.lock.json`` (package_digest.build_lock): from the checkout, or from a tar of ``realms files
+    pack-packages`` (``from_tar``), which runs no build."""
+    from ..package_digest import build_lock, lock_entries, read_packages_tar
 
     try:
-        data = build_lock(release_packages(_find_project_root()), version)
+        packages = read_packages_tar(Path(from_tar).read_bytes()) if from_tar else checkout_packages(
+            _find_project_root())
+        data = build_lock(lock_entries(packages), version)
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1)
     Path(out).write_bytes(data)
     count = len(json.loads(data)["packages"])
     console.print(f"[green]✓ {out}: {count} packages of {version}[/green]")
+
+
+def files_pack_packages_command(out: str) -> None:
+    """Write every package of the checkout, the files a publish uploads as they are now (bundles built), as one tar of
+    ext/<id>/<version>/<path> (package_digest.write_packages_tar): what a release's packages are published from, by
+    ``realms files publish-packages``, so that the registry gets the bytes its list names."""
+    from ..package_digest import write_packages_tar
+
+    packages = checkout_packages(_find_project_root())
+    write_packages_tar(packages, out)
+    console.print(f"[green]✓ {out}: {len(packages)} packages[/green]")
+
+
+def files_publish_packages_command(tar: str, lock: str, network: str, registry: Optional[str] = None,
+                                   identity: Optional[str] = None) -> None:
+    """Publish a release's packages from its tar (``pack-packages``) with its list (``lock``): everything is checked
+    before the first upload (only regular files under ext/<id>/<version>/, no absolute path, "..", link or name twice;
+    every listed package there at its listed version and digest, nothing else), and then each package's files are
+    uploaded as the tar holds them."""
+    from ..package_digest import check_packages, read_lock, read_packages_tar
+
+    try:
+        listed = read_lock(Path(lock).read_bytes())
+        packages = read_packages_tar(Path(tar).read_bytes())
+        check_packages(packages, listed)
+    except ValueError as e:
+        console.print(f"[red]{tar}: {e}: nothing was published[/red]")
+        raise typer.Exit(1)
+    reg = _resolve_registry(network, registry)
+    with tempfile.TemporaryDirectory() as tmp:
+        for (pid, version), files in sorted(packages.items()):
+            namespace = f"ext/{pid}/{version}"
+            existing = _fetch_namespace_hashes(reg, namespace, network, identity)
+            for path, data in sorted(files.items()):
+                local = os.path.join(tmp, "file")
+                Path(local).write_bytes(data)
+                if _upload_one_file(reg, namespace, path, local, network, identity, existing) == "failed":
+                    console.print(f"[red]{namespace}/{path} did not upload[/red]")
+                    raise typer.Exit(1)
+            _publish_namespace(reg, namespace, network, identity)
+            console.print(f"[green]✓ {namespace}[/green]")
 
 
 def files_publish_command(
@@ -238,16 +281,18 @@ def files_publish_command(
     lock: a release's packages.lock.json; a package whose digest is not the one it lists is a failure, so what is
     published is what the list names.
     """
-    from ..package_digest import read_lock
+    from ..package_digest import lock_entries, read_lock
 
-    listed = read_lock(Path(lock).read_bytes()) if lock else None
-
-    def check_listed(out) -> None:
-        entry = (listed or {}).get((out or {}).get("id"))
-        if listed is not None and (not entry or entry["digest"] != out["digest"] or entry["version"] != out["version"]):
-            console.print(f"[red]{out['id']} {out['version']} is {out['digest']}, not what {lock} lists: "
-                          f"{entry}[/red]")
-            raise typer.Exit(1)
+    if lock:  # every chosen package against the list, before anything is uploaded
+        listed = read_lock(Path(lock).read_bytes())
+        chosen = checkout_packages(_find_project_root(), codex_names, extension_names, codices=not extensions_only,
+                                   extensions=not codices_only)
+        for entry in lock_entries(chosen):
+            want = listed.get(entry["id"])
+            if not want or (want["version"], want["digest"]) != (entry["version"], entry["digest"]):
+                console.print(f"[red]{entry['id']} {entry['version']} is {entry['digest']}, not what {lock} lists "
+                              f"({want}): nothing was published[/red]")
+                raise typer.Exit(1)
 
     reg = _resolve_registry(network, registry)
     root = _find_project_root()
@@ -268,12 +313,15 @@ def files_publish_command(
             console.print(f"\n[bold]Publishing {len(codex_dirs)} codices to {reg} ({network})[/bold]\n")
             for cd in codex_dirs:
                 try:
-                    check_listed(publish_codex_command(
+                    publish_codex_command(
                         registry=reg,
                         source_dir=str(cd),
                         network=network,
                         identity=identity,
-                    ))
+                    )
+                    if lock:  # a release publishes what its list names, and main is not in it
+                        successes += 1
+                        continue
                     console.print(f"also publishing {cd.name}@main")
                     publish_codex_command(
                         registry=reg,
@@ -304,12 +352,12 @@ def files_publish_command(
                     console.print(f"[dim]  Skipping {ed.name} (no manifest.json)[/dim]")
                     continue
                 try:
-                    check_listed(publish_extension_command(
+                    publish_extension_command(
                         registry=reg,
                         source_dir=str(ed),
                         network=network,
                         identity=identity,
-                    ))
+                    )
                     successes += 1
                 except (typer.Exit, SystemExit):
                     failures += 1

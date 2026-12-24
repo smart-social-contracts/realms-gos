@@ -97,22 +97,6 @@ def test_the_reader_ignores_unknown_keys_and_checks_the_version_it_is_asked_for(
         pd.read_lock(data, "0.8.5")
 
 
-def test_publish_with_the_list_refuses_a_package_whose_digest_is_not_listed(tmp_path):
-    root, out = written(tmp_path)
-    listed = json.loads(out.read_text())
-    listed["packages"][1]["digest"] = DIGEST  # voting, as a rebuild elsewhere could make it
-    out.write_text(json.dumps(listed))
-    published = {"id": "voting", "version": "2.1.0", "digest": pd.read_lock(
-        json.dumps(json.loads((tmp_path / "packages.lock.json").read_text())).encode())["voting"]["digest"]}
-    with patch.object(files, "_find_project_root", return_value=root), \
-         patch.object(files, "_resolve_registry", return_value="reg"), \
-         patch.object(files, "publish_codex_command", return_value={"id": "lex", "version": "1.0.0",
-                                                                    "digest": listed["packages"][0]["digest"]}), \
-         patch.object(files, "publish_extension_command", return_value={**published, "digest": "sha256:" + "0" * 64}):
-        with pytest.raises(typer.Exit):
-            files.files_publish_command("local", lock=str(out), extensions_only=True)
-
-
 def test_publish_release_uploads_the_list_and_sends_its_sha256_to_the_catalog(tmp_path):
     _, out = written(tmp_path)
     uploads, calls = [], []
@@ -158,13 +142,162 @@ def test_realms_new_installs_the_listed_version_and_compares_with_the_listed_dig
             new.call_codex_install("be", "dominion", None, "test", "alice")
 
 
-def test_the_list_is_read_where_the_release_is_written_without_its_v():
+def registry_holding(files_listed, file_text=None):
+    """A registry whose release/0.8.4 lists ``files_listed`` and serves ``file_text`` for packages.lock.json."""
+    import base64
+
     seen = []
 
     def call(method, payload):
-        seen.append(payload)
-        return {"content_b64": "", "eof": True} if method == "get_file_chunk" else []
+        seen.append((method, payload))
+        if method == "list_files":
+            return files_listed
+        data = (file_text or "").encode()
+        return {"content_b64": base64.b64encode(data[payload["offset"]:]).decode(), "eof": True}
 
-    with pytest.raises(ValueError):  # an empty file is no list
-        pd.registry_lock(call, "v0.8.4")
-    assert seen[0] == {"namespace": "release/0.8.4", "path": "packages.lock.json", "offset": 0}
+    return call, seen
+
+
+def test_no_list_only_where_the_release_folder_names_none():
+    call, seen = registry_holding([])
+    assert pd.registry_lock(call, "v0.8.4") is None
+    assert seen == [("list_files", {"namespace": "release/0.8.4"})]  # read without the v
+
+
+def test_a_list_that_exists_and_cannot_be_read_stops_the_tool():
+    call, _ = registry_holding([{"path": "packages.lock.json"}], "{broken")
+    with pytest.raises(ValueError, match="not JSON"):
+        pd.registry_lock(call, "0.8.4")
+    call, _ = registry_holding({"error": "the registry is out of cycles"})
+    with pytest.raises(ValueError, match="out of cycles"):
+        pd.registry_lock(call, "0.8.4")
+
+
+def test_a_list_the_registry_holds_is_read():
+    call, _ = registry_holding([{"path": "packages.lock.json"}], lock_of([ENTRY]).decode())
+    assert pd.registry_lock(call, "v0.8.4") == {"voting": {"kind": "extension", "version": "2.1.0", "digest": DIGEST}}
+
+
+def test_an_id_or_version_with_a_slash_is_refused_as_the_installer_refuses_it():
+    with pytest.raises(ValueError, match="holds a '/'"):
+        pd.read_lock(lock_of([{**ENTRY, "id": "a/b"}]))
+    with pytest.raises(ValueError, match="holds a '/'"):
+        pd.read_lock(lock_of([{**ENTRY, "version": "1/0"}]))
+
+
+# ── the release's packages as one tar ────────────────────────────────────────
+
+
+def packed(tmp_path):
+    root = checkout(tmp_path / "repo")
+    tar = tmp_path / "packages.tar.gz"
+    with patch.object(files, "_find_project_root", return_value=root):
+        files.files_pack_packages_command(str(tar))
+    return root, tar
+
+
+def test_the_tar_is_the_same_bytes_each_time_and_gives_the_same_list_as_the_checkout(tmp_path):
+    root, tar = packed(tmp_path)
+    again = tmp_path / "again.tar.gz"
+    with patch.object(files, "_find_project_root", return_value=root):
+        files.files_pack_packages_command(str(again))
+        files.files_lock_command("0.8.4", str(tmp_path / "from-checkout.json"))
+    assert tar.read_bytes() == again.read_bytes()
+    files.files_lock_command("0.8.4", str(tmp_path / "from-tar.json"), from_tar=str(tar))
+    assert (tmp_path / "from-tar.json").read_bytes() == (tmp_path / "from-checkout.json").read_bytes()
+    names = sorted(pd.read_packages_tar(tar.read_bytes()))
+    assert names == [("lex", "1.0.0"), ("voting", "2.1.0")]
+
+
+def tar_of(entries):
+    """A gzip tar of ``entries``: (name, bytes) regular files, or (name, kind) for a link or a folder."""
+    import gzip
+    import io
+    import tarfile
+
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as tar:
+        for name, what in entries:
+            info = tarfile.TarInfo(name)
+            if what == "link":
+                info.type, info.linkname = tarfile.SYMTYPE, "/etc/passwd"
+                tar.addfile(info)
+            elif what == "dir":
+                info.type = tarfile.DIRTYPE
+                tar.addfile(info)
+            else:
+                info.size = len(what)
+                tar.addfile(info, io.BytesIO(what))
+    return gzip.compress(raw.getvalue())
+
+
+MANIFEST = json.dumps({"name": "voting", "version": "2.1.0"}).encode()
+
+
+@pytest.mark.parametrize("entries, refused", [
+    ([("ext/voting/2.1.0/manifest.json", MANIFEST), ("ext/voting/2.1.0/frontend/x.js", "link")], "not a regular file"),
+    ([("ext/voting/2.1.0/frontend", "dir")], "not a regular file"),
+    ([("/ext/voting/2.1.0/manifest.json", MANIFEST)], "not a file under ext/"),
+    ([("ext/voting/2.1.0/../../x", MANIFEST)], "not a file under ext/"),
+    ([("voting/2.1.0/manifest.json", MANIFEST)], "not a file under ext/"),
+    ([("ext/voting/2.1.0/manifest.json", MANIFEST), ("ext/voting/2.1.0/manifest.json", MANIFEST)], "twice"),
+])
+def test_a_tar_holding_anything_else_is_refused_in_memory(entries, refused):
+    with pytest.raises(ValueError, match=refused):
+        pd.read_packages_tar(tar_of(entries))
+
+
+def publishing(tmp_path, tar, lock):
+    uploads = []
+    with patch.object(files, "_resolve_registry", return_value="reg"), \
+         patch.object(files, "_fetch_namespace_hashes", return_value={}), \
+         patch.object(files, "_upload_one_file", side_effect=lambda r, ns, path, local, *a: uploads.append(
+             (ns, path, Path(local).read_bytes())) or "uploaded"), \
+         patch.object(files, "_publish_namespace", return_value=True):
+        files.files_publish_packages_command(str(tar), str(lock), "local")
+    return uploads
+
+
+def test_publish_packages_uploads_exactly_what_the_tar_holds_once_all_is_checked(tmp_path):
+    root, tar = packed(tmp_path)
+    lock = tmp_path / "list.json"
+    files.files_lock_command("0.8.4", str(lock), from_tar=str(tar))
+    uploads = publishing(tmp_path, tar, lock)
+    assert {(ns, path) for ns, path, _ in uploads} == {
+        ("ext/lex/1.0.0", "manifest.json"), ("ext/lex/1.0.0", "backend/hooks.py"),
+        ("ext/voting/2.1.0", "manifest.json"), ("ext/voting/2.1.0", "backend/entry.py")}
+    assert dict(((ns, p), b) for ns, p, b in uploads)[("ext/voting/2.1.0", "backend/entry.py")] == b"x = 1\n"
+
+
+@pytest.mark.parametrize("change", ["digest", "missing", "extra", "version"])
+def test_publish_packages_uploads_nothing_when_one_package_is_not_as_listed(tmp_path, change):
+    root, tar = packed(tmp_path)
+    lock = tmp_path / "list.json"
+    files.files_lock_command("0.8.4", str(lock), from_tar=str(tar))
+    listed = json.loads(lock.read_text())
+    if change == "digest":
+        listed["packages"][1]["digest"] = DIGEST
+    elif change == "missing":
+        listed["packages"].append({**ENTRY, "id": "vault"})
+    elif change == "extra":
+        listed["packages"] = listed["packages"][:1]
+    else:
+        listed["packages"][1]["version"] = "2.2.0"
+    lock.write_text(json.dumps(listed))
+    with pytest.raises(typer.Exit):
+        publishing(tmp_path, tar, lock)
+
+
+def test_publish_with_the_list_checks_every_package_before_it_uploads_one(tmp_path):
+    root, out = written(tmp_path)
+    listed = json.loads(out.read_text())
+    listed["packages"][1]["digest"] = DIGEST  # voting, as a rebuild elsewhere could make it
+    out.write_text(json.dumps(listed))
+    with patch.object(files, "_find_project_root", return_value=root), \
+         patch.object(files, "_resolve_registry", return_value="reg"), \
+         patch.object(files, "publish_codex_command") as codex, \
+         patch.object(files, "publish_extension_command") as extension:
+        with pytest.raises(typer.Exit):
+            files.files_publish_command("local", lock=str(out))
+    codex.assert_not_called()  # lex is as listed, and still nothing was published
+    extension.assert_not_called()
