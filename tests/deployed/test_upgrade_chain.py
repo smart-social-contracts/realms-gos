@@ -74,6 +74,10 @@ CONVERTED = {"Realm": ("manifest_data",), "Department": ("policy",),
 # The many-to-many sides this release's export leaves out (``Row.unexported``): the other side lists the same links, and
 # is compared like any other field (a User's profiles).
 UNEXPORTED = {"UserProfile": ("users",), "Permission": ("users",), "Judge": ("cases",)}
+# What this release's export leaves out of an event stored before, as the audit log does: the secrets of the call the
+# event records (core.op ``secret``), here the cell of zone_set. Exactly these, and the row itself keeps them.
+EXPORT_LEAVES_OUT = {"zone_set": (".args.zone", ".result.zone")}
+STORED_EVENT = "import json\nfrom ggg import Event\ne = Event['%s']\nprint(json.dumps({'args': e.args, 'result': e.result}))"
 # What members read, as lists: several go through the index lists ic-python-db 0.12 saved, which db_convert_indexes
 # converts after the upgrade. Each must list what it listed before, as it did.
 LISTS = (("proposal_list", "alice", {"status": "voting"}), ("user_list", "ctl", {}), ("department_list", "alice", {}),
@@ -198,6 +202,13 @@ def test_a_realm_of_an_earlier_build_upgraded_before_keeps_every_row(wasm_of, pe
         skipped = CONVERTED.get(entity, ()) + UNEXPORTED.get(entity, ())
         for old, new in zip(rows, after[entity]):
             changed = lost({k: v for k, v in old.items() if k not in skipped}, new)
+            secret = EXPORT_LEAVES_OUT.get(old.get("op")) if entity == "Event" else None
+            if secret:  # the export leaves out exactly these, and nothing else of the event
+                assert sorted(line.split(":")[0] for line in changed) == sorted(secret), (entity, changed)
+                assert all(line.endswith("-> missing") for line in changed), (entity, changed)
+                stored = json.loads(realm.shell(STORED_EVENT % old["id"]))  # the row keeps what the export leaves out
+                assert stored["args"]["zone"] == old["args"]["zone"] and stored["result"]["zone"] == old["result"]["zone"]
+                continue
             assert not changed, (entity, changed)
     as_text = json.loads(realm.shell(JSON_AS_TEXT))
     assert not as_text, as_text
