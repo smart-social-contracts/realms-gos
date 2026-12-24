@@ -108,5 +108,5 @@ def test_http_transform_returns_the_reply_without_its_headers():
     space = {"HttpTransformArgs": dict, "HttpResponse": dict}
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(MAIN), "exec"), space)
     reply = {"status": 200, "headers": [{"name": "date", "value": "Thu, 24 Dec 2026"}], "body": b'{"ok": true}'}
-    assert space["http_transform"]({"response": reply, "context": b""}) == {"status": 200, "headers": [],
-                                                                           "body": b'{"ok": true}'}
+    expected = {"status": 200, "headers": [], "body": b'{"ok": true}'}
+    assert space["http_transform"]({"response": reply, "context": b""}) == expected
