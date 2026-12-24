@@ -420,6 +420,11 @@ def check_hooks(manifest, code):
             raise Fail(f"the manifest lists the hook {name}, which the code does not define as a top-level function")
 
 
+SENT_AND_NAMED = ("an install sends its code (manifest and source) or names a codex of the file registry (codex and "
+                  "version), not both: the realm would install the code sent, and a reader shown the name would be told "
+                  "another install")
+
+
 def check_install_args(args):
     """``codex_install``'s ``args`` are of the types the install reads, or a Fail names the one that is not. Without it
     an argument of another type raises inside the install (a manifest that is null, an empty string or a list, sent
@@ -431,7 +436,9 @@ def check_install_args(args):
     disagree. A release is judged by its ``source`` and ``version`` alone: a change list beside it is never read, so
     its types do not matter (a release with one is refused when it is filed, core.change_list.names_both, and still
     runs, as the release, when stored). Of code the realm takes without asking anyone it also asks that the manifest's
-    hooks are functions the code defines (``check_hooks``); code it would refuse as untrusted is not compiled."""
+    hooks are functions the code defines (``check_hooks``); code it would refuse as untrusted is not compiled. Code sent
+    with a ``codex`` or ``version`` beside it is refused (``SENT_AND_NAMED``): filed, called, or run by a vote stored
+    before, since the realm would run the code and a reader shown the name another install."""
     if not isinstance(args, dict):
         raise Fail("an install takes a record of arguments")
     if change_list.names_release(args):
@@ -445,6 +452,8 @@ def check_install_args(args):
     elif "manifest" in args:
         manifest = args["manifest"]
         manifest_is_record(manifest)
+        if "codex" in args or "version" in args:  # GGG's CodexSource is a Package or a Registry entry, not both
+            raise Fail(SENT_AND_NAMED)
         text_arg(args, "source", "the codex's code: text")
         check_manifest_fields(manifest)
         # Code the realm would refuse as untrusted is refused for that, without compiling it (``trust``): the compiler
