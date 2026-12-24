@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { frameInPortal, sendBridgeInit } from './test-stubs/portal-frame';
 import { DelegationChain, Ed25519KeyIdentity, Ed25519PublicKey } from '@icp-sdk/core/identity';
 
 /**
@@ -12,6 +13,7 @@ import { DelegationChain, Ed25519KeyIdentity, Ed25519PublicKey } from '@icp-sdk/
 /** A fresh module instance: portal-bridge keeps the port and the identity in module state. */
 async function freshBridge() {
 	vi.resetModules();
+	frameInPortal();
 	return await import('./portal-bridge.ts');
 }
 
@@ -24,9 +26,7 @@ async function portal(bridge: () => Awaited<ReturnType<typeof freshBridge>>) {
 	const sent: Array<Record<string, any>> = [];
 	channel.port1.onmessage = (event) => sent.push(event.data);
 	channel.port1.start?.();
-	window.dispatchEvent(
-		new MessageEvent('message', { data: { type: 'bridge:init', version: '1' }, ports: [channel.port2] })
-	);
+	sendBridgeInit(channel.port2);
 	let ask: Record<string, any> | undefined;
 	for (let tick = 0; tick < 50 && !ask; tick++) {
 		await delivered();
@@ -50,6 +50,10 @@ async function portal(bridge: () => Awaited<ReturnType<typeof freshBridge>>) {
 				if (held && JSON.stringify(held.getDelegation().toJSON()) === expected) break;
 			}
 			return chain;
+		},
+		async logout() {
+			channel.port1.postMessage({ type: 'auth:logout' });
+			for (let tick = 0; tick < 50 && bridge().getPortalDelegationIdentity(); tick++) await delivered();
 		}
 	};
 }
@@ -99,14 +103,21 @@ describe('a renewed portal delegation', () => {
 		expect(auths).toHaveLength(1);
 	});
 
-	it('for another principal is a new identity, announced again', async () => {
+	it('for another principal is refused until the member signs out, then is a new identity, announced again', async () => {
 		const bridge = await freshBridge();
 		const dispose = bridge.initPortalBridge();
 		const host = await portal(() => bridge);
-
-		await host.deliver(Ed25519KeyIdentity.generate(), 5);
-		const before = bridge.getPortalDelegationIdentity();
+		const visitor = Ed25519KeyIdentity.generate();
 		const other = Ed25519KeyIdentity.generate();
+
+		await host.deliver(visitor, 5);
+		const before = bridge.getPortalDelegationIdentity();
+		await host.deliver(other, 5);
+		expect(bridge.getPortalDelegationIdentity()).toBe(before);
+		expect(before!.getPrincipal().toText()).toBe(visitor.getPrincipal().toText());
+		expect(auths).toHaveLength(1);
+
+		await host.logout();
 		await host.deliver(other, 5);
 		dispose();
 

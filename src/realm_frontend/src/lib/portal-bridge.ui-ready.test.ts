@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { frameInPortal, sendBridgeInit } from './test-stubs/portal-frame';
 
 /**
  * `ui:ready` lifts the portal's splash. The portal opens a new channel for every `bridge:hello` and closes the one
@@ -8,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 async function freshBridge() {
 	vi.resetModules();
+	frameInPortal();
 	return await import('./portal-bridge.ts');
 }
 
@@ -23,7 +25,7 @@ function handshake(): { sent: Array<Record<string, unknown>>; delivered: () => P
 		else sent.push(event.data);
 	};
 	channel.port1.start?.();
-	window.dispatchEvent(new MessageEvent('message', { data: { type: 'bridge:init', version: '1' }, ports: [channel.port2] }));
+	sendBridgeInit(channel.port2);
 	// Everything the realm has posted on this port so far has arrived. The channel is Node's (jsdom has none), and a
 	// setTimeout(0) can run before it delivers; a port keeps its order, so a marker posted after arrives after.
 	const delivered = () =>
