@@ -170,7 +170,8 @@ on realm admins.
 
 **A suspended or banned member holds a seat but acts in none.** GGG: a suspended member keeps what concerns only
 themselves, and until reinstated holds none of the powers of their profiles and seats and does not vote; a banned member
-can only read. Who occupies a seat and who acts in it are two questions, with two functions each: `holders` and
+reads only what is public and their own records (`auth.BANNED_KEEP`): not what members read, not for anyone they act
+for, not an organization's they run, not with a key given to them in an office. Who occupies a seat and who acts in it are two questions, with two functions each: `holders` and
 `appointed` (occupancy: the headcount, a full seat, ending an appointment, expelling, a veto holder who must hold a
 seat) count every holder; `acting_holders` and `acting_seats` (and `auth.seats`) skip a member whose status is suspended
 or banned, never one with no membership, such as an agent. So a suspended or banned holder gets nothing from the seat,

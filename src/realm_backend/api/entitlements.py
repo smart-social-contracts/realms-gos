@@ -64,9 +64,9 @@ def guardians(human):
 def answers_for(user, ref):
     """Whether ``user`` answers for `Entity:id` (``principals``), asked of one user."""
     kind, _, key = ref.partition(":")
-    if kind == "Organization":
+    if kind == "Organization":  # a banned member reads only their own records, not an organization's
         org = find(Organization, key)
-        return user in (org.admins or []) or user in representatives(org)
+        return (user in (org.admins or []) or user in representatives(org)) and not auth.is_banned(user)
     if kind == "Human":
         return find(Human, key).user == user or guardian(user, key)
     return key == user

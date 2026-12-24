@@ -169,9 +169,15 @@ def dispute_withdraw(c, args):
 def dispute_get(c, args):
     """Show ``dispute`` in full, if you filed it or act for its respondent. Returns ``dispute``."""
     d = find(Dispute, args["dispute"])
-    if c.user not in dispute_people(d):
-        raise Forbidden(f"{d.id} is not your dispute")
+    if c.user not in dispute_people(d) or (auth.is_banned(c.user) and c.user not in (d.claimant, user_of(d.respondent))):
+        raise Forbidden(f"{d.id} is not your dispute")  # a banned member reads only their own, not an organization's
     return {"dispute": view(d)}
+
+
+def user_of(ref):
+    """The principal a ``User:`` party is, or "" for an organization or a department."""
+    kind, _, key = (ref or "").partition(":")
+    return key if kind == "User" else ""
 
 
 @op("dispute.view_all", read=True, returns="disputes")

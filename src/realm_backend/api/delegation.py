@@ -379,6 +379,8 @@ def delegation_activity(c, args):
     d = find(Delegation, args["delegation"])
     if c.user not in (d.grantor, d.delegate) or (c.delegated and c.by != d.delegate):  # another delegate's is not yours
         raise Forbidden(f"{d.id} is not yours")
+    if c.user != d.grantor and auth.is_banned(c.user):  # the grantor's acts are theirs, not the delegate's
+        raise Forbidden(f"{c.user} is banned, and a banned member reads for nobody")
     last, count = int(args.get("from") or Event.max_id()), paging(args)[1]
     newest = [e for e in reversed(list(each(Event, "grant", d.id))) if int(e.id) <= last]
     oldest = oldest_event()

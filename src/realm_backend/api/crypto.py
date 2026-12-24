@@ -184,6 +184,8 @@ def own_envelope(args):
 def crypto_envelope(c, args):
     """Your wrapped key at ``scope``: nobody can read another principal's envelope."""
     e = find(KeyEnvelope, f"{args['scope']}|{c.user}")
+    if not kept(e.scope, c.user):
+        raise Forbidden(f"{c.user} is banned, and keeps only the keys of their own records")
     return {"envelope": e.id, "wrapped_dek": e.wrapped_dek, "granted_by": e.granted_by, "at": e.at}
 
 
@@ -192,7 +194,7 @@ def crypto_scopes(c, args):
     """The scopes where you hold a wrapped key, ``count`` at a time (default 100, at most 500) from row ``from``
     (default 1). Returns ``scopes`` and ``next`` (null at the end)."""
     rows, nxt = page_by(KeyEnvelope, "principal", c.user, args)
-    return {"scopes": [e.scope for e in rows], "next": nxt}
+    return {"scopes": [e.scope for e in rows if kept(e.scope, c.user)], "next": nxt}
 
 
 @op("self.data_manage", read=True, returns="principals")
@@ -404,7 +406,13 @@ def on_staff(department, principal):
 
 
 def holds_key(doc, principal):
-    return KeyEnvelope["id", f"{scope_of(doc)}|{principal}"] is not None
+    return KeyEnvelope["id", f"{scope_of(doc)}|{principal}"] is not None and kept(scope_of(doc), principal)
+
+
+def kept(scope, principal):
+    """Whether ``principal`` uses the key they hold at ``scope``: a banned member only the keys of their own records, at a
+    ``user:`` scope of theirs, not those given to them in an office or by another member."""
+    return not auth.is_banned(principal) or (scope.partition(":")[0] == "user" and managers(scope) == {principal})
 
 
 def reads_ciphertext(doc, principal):
