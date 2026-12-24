@@ -318,9 +318,11 @@ def set_purchases_enabled(enabled: bool) -> Dict:
 
 
 def purchase_refusal(price_e8s: int) -> Optional[Dict]:
-    """The error result for buying a listing at ``price_e8s`` while purchases
-    are off, or None when the purchase may go ahead. Free listings always may."""
-    if int(price_e8s or 0) > 0 and not purchases_enabled():
+    """The error result for buying a listing at ``price_e8s``, or None when the
+    purchase may go ahead. Free listings always may. A paid one may not, whatever
+    ``purchases_enabled`` says: nothing checks a payment yet, so a buy would
+    record a sale no money backs."""
+    if int(price_e8s or 0) > 0:
         return {"success": False, "error": PURCHASES_COMING_SOON}
     return None
 

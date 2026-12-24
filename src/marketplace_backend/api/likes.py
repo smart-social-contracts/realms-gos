@@ -59,7 +59,26 @@ def _adjust_counter(item_kind: str, item_id: str, delta: int) -> None:
             a.likes = new_val
 
 
+# The longest id a listing has (extension_id, codex_id, assistant_id): a like names one
+MAX_ITEM_ID_LENGTH = 128
+
+
+def _listed(item_kind: str, item_id: str):
+    """The listing a like may name: one that exists and is up; None otherwise."""
+    if item_kind == "ext":
+        listing = by_alias(ExtensionListingEntity, item_id)
+    elif item_kind == "codex":
+        listing = by_alias(CodexListingEntity, _safe_codex_alias(item_id))
+    else:
+        listing = by_alias(AssistantListingEntity, _safe_assistant_alias(item_id))
+    if listing is None or not (listing.is_active if listing.is_active is not None else True):
+        return None
+    return listing
+
+
 def like_item(principal: str, item_kind: str, item_id: str) -> Dict:
+    """One like per principal and listing, of a listing that exists and is up: a like of anything else is refused, so
+    no row is kept for it."""
     refused = anonymous_refusal(principal)
     if refused:
         return {"success": False, "error": refused}
@@ -67,6 +86,10 @@ def like_item(principal: str, item_kind: str, item_id: str) -> Dict:
         return {"success": False, "error": f"item_kind must be one of {VALID_KINDS}"}
     if not item_id or not item_id.strip():
         return {"success": False, "error": "item_id is required"}
+    if len(item_id) > MAX_ITEM_ID_LENGTH:
+        return {"success": False, "error": f"item_id is longer than {MAX_ITEM_ID_LENGTH} characters"}
+    if _listed(item_kind, item_id) is None:
+        return {"success": False, "error": f"{item_kind}:{item_id} is not listed"}
 
     lid = _like_id(principal, item_kind, item_id)
     existing = by_alias(LikeEntity, lid)
