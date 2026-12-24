@@ -56,6 +56,7 @@ realms realm call capital quarter_configure '{"quarter": "<canister id>", "statu
   `Forward` record and makes you a guest there. Only an active member moves. Where you are a member
   already, the move changes nothing of your membership, status or profiles there: a suspension there
   stays, and a ban there refuses the move. Elsewhere you arrive as a new member with the member profile.
+  How a move ends is in [A member on the move](#a-member-on-the-move).
 
 The UI calls the active quarter with `quarter.read` / `quarter.run` from
 [`realm.ts`](../../src/realm_frontend/src/lib/realm.ts), and the capital with `read` / `run`.
@@ -93,6 +94,50 @@ returns): the quarter each member of its quarters lives in. Its own members need
   sync names the row it keeps of the quarter (`registered_row`).
 - A realm without quarters makes no call and writes no row. A quarter whose capital is of the release
   before (no `quarter_home`) works as before, without a directory.
+
+## A member on the move
+
+GGG gives each member one home quarter, and fixes the electorate of a vote when it opens. A move keeps
+both, with the directory of homes as the one place that orders what happens to a person:
+
+- From the first call of `self_change_quarter` to the end of the move the member is **on the move**
+  (`Member.moving_to` and `moving_since`, the realm's own fields, which no `ggg_` read returns). The
+  mark is written before any call. Until the move ends a second move is refused, they cast no vote
+  (`members.may_act_now`, which `proposal_vote` asks), and the population the quarter reports leaves
+  them out. They stay in the electorate meanwhile: a vote they cast before still counts, and a veto
+  holder on the move still holds a vote open, since the move may end here.
+- A vote cast before the move stays where it was cast, in the tally of the quarter left. The quarter
+  entered counts them from its next vote, since the membership there is new, or active again, from the
+  arrival. So a person counts once in a federal vote, in the leg of the quarter where they voted. A
+  move neither carries a vote nor takes one out.
+- The move ends with the destination's answer. Without one (a reject, a lost reply), the capital's
+  directory says how it ended (step `cancel`). If they still live here, the move ends and they act here
+  again; if they were taken in there, the move is made. If the capital doesn't answer either, they
+  stay on the move until `move_cancel` (their own) or a catch-up at least an hour later
+  (`MOVE_WAIT`) asks the directory again. The mark is stored, so this holds after a trap or an
+  upgrade. On the capital the directory is its own, so a move ends within its call; only a trap
+  leaves one, which `move_cancel` ends.
+- A status given during a move (suspended, banned, inactive) holds here, and it ends the move unless
+  the destination has already taken them in. The directory's order decides: an arrival the capital
+  hears of after the move was ended is refused. If they were taken in first, they live there now, and
+  the reply's `note` says so. A removal during a move works as at any other time, and the arrival is
+  then refused.
+- Joining a second quarter directly (`realm_join`) is the same question, and the directory answers it
+  the same way: a person who lives in one quarter is refused in another.
+- A passport proof stays with the quarter left. The verifier gives one answer per passport for the whole
+  realm, whose capital is the requester, so it does not give it again for the new quarter. The move's
+  confirmation says so to a member who holds one.
+
+Between releases:
+
+- A destination of this release says in its answer that the directory has taken the home
+  (`home_taken`). For one of the release before, which keeps no directory, the quarter left tells the
+  capital instead (step `moved`), and tells it again at each catch-up while the capital does not answer.
+  The capital takes it only from the quarter its directory has the member living in, only for the move
+  that quarter let them make, and only to a quarter registered there. Said twice, or after the
+  destination took them in itself, it changes nothing.
+- A quarter whose capital is of the release before keeps no directory: a move without an answer
+  leaves the member here, as before.
 
 ## Keeping in sync
 

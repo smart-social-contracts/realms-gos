@@ -3305,6 +3305,16 @@
     "kind": "property",
     "type": "Integer"
    },
+   "moving_to": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "moving_since": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "status": {
     "default": "active",
     "kind": "property",

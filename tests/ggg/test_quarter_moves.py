@@ -6,11 +6,12 @@ import pytest
 
 import fake_chain
 import world
-from api import quarters
+from api import members, proposals, quarters
 from fake_chain import Peer, rejects
 from core.db import each
-from ggg import Appointment, GuestUser, HomeQuarter, Invite, Member, Quarter, Realm, User
-from kit import call, denied, ok
+from ggg import (Appointment, Forward, GuestUser, HomeQuarter, Human, Identity, Invite, Member, Proposal, Quarter, Realm,
+                 User)
+from kit import call, denied, ok, rows
 from sites import Site
 
 
@@ -75,6 +76,25 @@ def meanwhile(site, action):
         return answer(args)
     fake_chain.state["peers"]["capital"].answer("quarter_home", later)
     return seen
+
+
+def hold(sender, receiver, meanwhile=None, taken=True, after=None, answer=None):
+    """Calls of ``sender`` to ``receiver``'s federation_message wait: ``meanwhile`` runs on ``sender`` while the call is
+    out, then ``receiver`` takes the message unless not ``taken``, then ``after`` runs on ``sender``; ``answer`` (such as
+    a lost one, ``rejects(...)``) replaces what ``receiver`` answered."""
+    def deliver(args):
+        if meanwhile:
+            with sender.here():
+                meanwhile()
+        out = None
+        if taken:
+            with receiver.here():
+                out = call("federation_message", sender.cid, **args)
+        if after:
+            with sender.here():
+                after()
+        return out if answer is None else answer
+    fake_chain.state["peers"][receiver.cid] = Peer(receiver.cid, {"federation_message": deliver})
 
 
 def arrival(who, sender, to, moved_at=1, **over):
@@ -412,3 +432,274 @@ def test_a_move_counts_only_from_the_quarter_it_names_and_for_someone_who_lives_
         refused = call("federation_message", "north", topic="user.arrive", body=arrival("pau", "north", "south"))
         assert refused["kind"] == "forbidden" and "lives in harbor" in refused["error"]
         assert Member["eve"] is None and Member["pau"] is None
+
+
+# ---- One person, one quarter, one vote: a member on the move acts nowhere until the move ends, as the directory says
+
+
+def test_a_member_on_the_move_moves_no_further_until_the_move_ends(federation):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    second = {}
+    hold(north, south, meanwhile=lambda: second.update(out=call("self_change_quarter", "zoe", quarter=capital.cid)))
+    with north.here():
+        assert ok("self_change_quarter", "zoe", quarter="south")["home_quarter"] == "south"
+        assert second["out"]["kind"] == "conflict" and "move to south is under way" in second["out"]["error"]
+        assert [(f.origin, f.destination) for f in rows(Forward)] == [("north", "south")]
+    assert home(capital, "zoe") == ("south", "", [])
+
+
+def test_a_member_on_the_move_votes_nowhere_and_a_vote_cast_before_stays_where_it_was_cast(federation):
+    _, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+        cast = ok("proposal_create", "alice", title="Bike lane")["proposal"]
+        still_open = ok("proposal_create", "alice", title="Trees")["proposal"]
+        ok("proposal_vote", "zoe", proposal=cast, choice="yes")
+        counted = quarters.population()
+    with south.here():
+        there = ok("proposal_create", "alice", title="Benches")["proposal"]
+    during = {}
+
+    def meanwhile():
+        during.update(vote=call("proposal_vote", "zoe", proposal=still_open, choice="yes"),
+                      population=quarters.population(), acts=members.may_act_now("zoe"),
+                      waited_for=proposals.eligible(Proposal[still_open], "zoe"))
+    hold(north, south, meanwhile=meanwhile)
+    with north.here():
+        ok("self_change_quarter", "zoe", quarter="south")
+        assert Proposal[cast].tally["yes"] == 1 and Proposal[still_open].tally["yes"] == 0
+    assert "on the move" in during["vote"]["error"] and during["population"] == counted - 1 and not during["acts"]
+    assert during["waited_for"]  # still one of the electorate: a veto or casting vote of theirs counts as before
+    with south.here():
+        assert "not eligible" in denied("proposal_vote", "zoe", proposal=there, choice="yes")
+
+
+@pytest.mark.parametrize("taken", [False, True])
+def test_a_move_whose_answer_is_lost_ends_at_once_as_the_directory_says(federation, taken):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    hold(north, south, taken=taken, answer=rejects("the answer was lost"))
+    with north.here():
+        out = call("self_change_quarter", "zoe", quarter="south")
+        if taken:
+            assert out["ok"] and out["home_quarter"] == "south" and Member["zoe"] is None
+            assert GuestUser["zoe"].home_quarter == "south" and len(rows(Forward)) == 1
+        else:
+            assert "south did not answer" in out["error"] and "you live here still" in out["error"]
+            assert Member["zoe"].status == "active" and members.may_act_now("zoe") and not rows(Forward)
+        assert (Realm["1"].sync_state or {}).get("moves_to") == []
+    assert home(capital, "zoe") == ("south" if taken else "north", "", [])
+    with south.here():
+        assert (Member["zoe"] is not None) == taken
+
+
+@pytest.mark.parametrize("ending", ["move_cancel", "catch_up"])
+def test_a_move_neither_the_destination_nor_the_capital_answers_ends_with_move_cancel_or_a_catch_up(federation,
+                                                                                                    ending):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    peer, capital_answers = fake_chain.state["peers"]["capital"], north.ask_capital("quarter_home")
+    hold(north, south, taken=False, answer=rejects("south is stopped"),
+         meanwhile=lambda: peer.answer("quarter_home", rejects("the capital is upgrading")))
+    with north.here():
+        assert "stays under way" in denied("self_change_quarter", "zoe", quarter="south")
+        assert Member["zoe"].moving_to == "south" and not members.may_act_now("zoe")
+        assert "under way" in denied("self_change_quarter", "zoe", quarter="south")
+    peer.answer("quarter_home", capital_answers)
+    if ending == "move_cancel":
+        with north.here():
+            assert ok("move_cancel", "zoe") == {"ok": True, "home_quarter": "north"}
+    else:
+        assert north.catch_up() == ""
+        with north.here():
+            assert Member["zoe"].moving_to == "south"  # it may still have an answer coming
+        fake_chain.state["now"] += quarters.MOVE_WAIT
+        assert north.catch_up() == ""
+    with north.here():
+        assert Member["zoe"].status == "active" and members.may_act_now("zoe")
+        assert "no move under way" in denied("move_cancel", "zoe")
+        assert (Realm["1"].sync_state or {}).get("moves_to") == []
+    assert home(capital, "zoe") == ("north", "", [])
+
+
+@pytest.mark.parametrize("taken", [False, True])
+def test_a_move_left_without_its_end_by_a_trap_or_an_upgrade_ends_at_a_catch_up_as_the_directory_says(federation,
+                                                                                                     taken):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+        quarters.start_move(Member["zoe"], "south", fake_chain.now())  # what is left of a move whose call never ended
+    with capital.here():
+        quarters.let_go("north", "zoe", "south")
+        if taken:
+            quarters.come_in("south", "zoe", "north")
+    fake_chain.state["now"] += quarters.MOVE_WAIT
+    assert north.catch_up() == ""
+    with north.here():
+        if taken:
+            assert Member["zoe"] is None and GuestUser["zoe"].home_quarter == "south"
+            assert [(f.origin, f.destination) for f in rows(Forward)] == [("north", "south")]
+        else:
+            assert Member["zoe"].status == "active" and members.may_act_now("zoe") and not rows(Forward)
+    assert home(capital, "zoe") == ("south" if taken else "north", "", [])
+
+
+@pytest.mark.parametrize("status", ["suspended", "banned", "inactive"])
+def test_a_status_given_during_a_move_wins_over_it_before_the_destination_has_taken_them(federation, status):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    hold(north, south, meanwhile=lambda: ok("user_set_status", "ctl", user="zoe", status=status))
+    with north.here():
+        refused = call("self_change_quarter", "zoe", quarter="south")
+        assert not refused["ok"] and "you live here still" in refused["error"]
+        assert Member["zoe"].status == status and not Member["zoe"].moving_to and not rows(Forward)
+    with south.here():
+        assert Member["zoe"] is None
+    assert home(capital, "zoe") == ("north", "", [])
+
+
+def test_a_status_given_once_the_destination_has_taken_them_ends_with_the_membership_here(federation):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    given = {}
+    hold(north, south, after=lambda: given.update(out=ok("user_set_status", "ctl", user="zoe", status="banned")))
+    with north.here():
+        assert ok("self_change_quarter", "zoe", quarter="south")["home_quarter"] == "south"
+        assert "zoe lives in south now" in given["out"]["note"] and Member["zoe"] is None
+        assert len(rows(Forward)) == 1
+    with south.here():
+        assert Member["zoe"].status == "active"
+    assert home(capital, "zoe") == ("south", "", [])
+
+
+def test_a_member_on_the_move_can_still_be_removed_and_the_move_then_ends(federation):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    hold(north, south, meanwhile=lambda: ok("user_remove", "ctl", user="zoe"))
+    with north.here():
+        refused = call("self_change_quarter", "zoe", quarter="south")
+        assert "membership here ended" in refused["error"] and Member["zoe"] is None and User["zoe"] is None
+    with south.here():
+        assert Member["zoe"] is None
+    assert home(capital, "zoe") is None
+
+
+def test_with_a_capital_that_keeps_no_directory_a_move_without_an_answer_leaves_the_member_here(federation):
+    _, north, south = federation
+    opened(north)
+    old = {"ok": False, "error": "unknown operation 'quarter_home'", "kind": "invalid_argument"}
+    fake_chain.state["peers"]["capital"].answer("quarter_home", old)
+    with north.here():
+        ok("realm_join", "zoe")
+    hold(north, south, taken=False, answer=rejects("south is stopped"))
+    with north.here():
+        assert "south did not answer" in denied("self_change_quarter", "zoe", quarter="south")
+        assert Member["zoe"].status == "active" and members.may_act_now("zoe")
+
+
+def test_a_move_to_a_quarter_of_the_release_before_gives_the_home_there_on_the_word_of_the_quarter_left(federation):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    hold(north, south, taken=False, answer={"ok": True, "message": "FM-1", "member": "zoe"})  # no directory there
+    with north.here():
+        assert ok("self_change_quarter", "zoe", quarter="south")["home_quarter"] == "south"
+    assert home(capital, "zoe") == ("south", "", [])
+
+
+def letting_zoe_go(capital, north, to="south"):
+    """zoe joins north, which lets her go ``to``: the directory has her on the move."""
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    with capital.here():
+        quarters.let_go("north", "zoe", to)
+
+
+def moved(capital, caller, to="south", who="zoe"):
+    with capital.here():
+        return call("quarter_home", caller, step="moved", user=who, to=to)
+
+
+@pytest.mark.parametrize("caller", ["south", "eve", "harbor"])
+def test_the_capital_takes_moved_only_from_the_quarter_the_member_lives_in(federation, caller):
+    capital, north, _ = federation
+    letting_zoe_go(capital, north)
+    capital.register(Site("harbor", capital))
+    with capital.here():
+        ok("quarter_deregister", "ctl", quarter="harbor")
+    assert not moved(capital, caller)["ok"]
+    assert home(capital, "zoe") == ("north", "south", [])
+
+
+@pytest.mark.parametrize("to", ["south", "harbor", "capital"])
+def test_the_capital_takes_moved_only_to_a_registered_quarter(federation, to):
+    capital, north, _ = federation
+    letting_zoe_go(capital, north)
+    if to == "south":
+        with capital.here():
+            ok("quarter_deregister", "ctl", quarter="south")
+    refused = moved(capital, "north", to=capital.cid if to == "capital" else to)
+    assert refused["kind"] == "forbidden" and "not a registered quarter" in refused["error"]
+    assert home(capital, "zoe") == ("north", "south", [])
+
+
+def test_moved_said_twice_or_after_the_destination_took_them_in_changes_nothing(federation):
+    capital, north, _ = federation
+    letting_zoe_go(capital, north)
+    for _ in range(2):
+        assert moved(capital, "north")["ok"]
+        assert home(capital, "zoe") == ("south", "", [])
+    with north.here():
+        ok("realm_join", "pau")
+    with capital.here():
+        quarters.let_go("north", "pau", "south")
+        quarters.come_in("south", "pau", "north")  # the destination's own word
+    assert moved(capital, "north", who="pau")["ok"]
+    assert home(capital, "pau") == ("south", "", [])
+
+
+def test_a_moved_the_capital_misses_is_told_again_at_the_next_catch_up(federation):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    peer, capital_answers = fake_chain.state["peers"]["capital"], north.ask_capital("quarter_home")
+    hold(north, south, taken=False, answer={"ok": True, "message": "FM-1", "member": "zoe"},
+         after=lambda: peer.answer("quarter_home", rejects("the capital is upgrading")))
+    with north.here():
+        assert ok("self_change_quarter", "zoe", quarter="south")["home_quarter"] == "south"
+        assert Realm["1"].sync_state["moved"] == [["zoe", "south"]]
+    assert home(capital, "zoe") == ("north", "south", [])
+    peer.answer("quarter_home", capital_answers)
+    assert north.catch_up() == ""
+    assert home(capital, "zoe") == ("south", "", [])
+    with north.here():
+        assert Realm["1"].sync_state["moved"] == []
+
+
+def test_the_move_tells_a_member_with_a_passport_proof_that_it_stays_with_the_quarter(federation):
+    _, north, _ = federation
+    with north.here():
+        labels = [line["label"] for line in quarters.moving("bob", {"quarter": "south"}, None)]
+        assert "Your passport proof" not in labels
+        Identity(id="ID-1", human=Human(id="H-1", user="bob"), kind="passport", issuer="ic-passport-proof",
+                 status="verified", subject="ab12")
+        lines = {line["label"]: line["value"] for line in quarters.moving("bob", {"quarter": "south"}, None)}
+        assert "does not give it again" in lines["Your passport proof"]

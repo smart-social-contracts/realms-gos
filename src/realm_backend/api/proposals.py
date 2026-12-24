@@ -828,6 +828,12 @@ def proposal_vote(c, args):
                         "member's delegates filed")
     if not eligible(p, c.user):
         raise Forbidden(f"you are not eligible to vote on {p.id}")
+    from api import members  # it imports this module
+
+    if not members.may_act_now(c.user):
+        # A vote cast before stays where it was cast, and still counts; the quarter they move to does not count them in
+        # a vote open when they arrive. A veto holder on the move still holds the vote open: the move may end here.
+        raise Forbidden(f"you are on the move to another quarter: you vote on {p.id} once the move has ended here")
     key = f"{p.id}:{c.user}"
     v = Vote[key] or Vote(id=key, proposal=p, proposal_id=p.id, voter=c.user)
     tally = p.tally or {}
