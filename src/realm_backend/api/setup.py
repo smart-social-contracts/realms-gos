@@ -194,6 +194,26 @@ def version(c, args):
     return {"version": VERSION}
 
 
+def public_facts(realm):
+    """What anyone reads of ``realm`` beyond its profile, as GGG's Realm has it: its id, its voting rules, the members
+    it counts (a quarter its own, a capital also what its quarters last reported), the release it runs, its calendar and
+    treasury, its rounding, and its federation and trust settings."""
+    from api import quarters
+
+    rules = proposals.settings()
+    members = quarters.population() + (0 if quarters.federated() else sum(q.population for q in quarters.known()))
+    decimals = realm.accounting_currency_decimals if realm.accounting_currency else None
+    rounding = realm.accounting_currency_rounding if realm.accounting_currency_rounding is not None else \
+        min(2, int(decimals or 0))
+    return {"id": realm.id, "member_count": members, "voting_threshold": int(rules.get("voting_threshold", ONE // 2)),
+            "voting_quorum": int(rules.get("voting_quorum", 0)), "casting_vote": rules.get("casting_vote"),
+            "installed_version": realm.installed_version or VERSION,
+            "accounting_currency_rounding": rounding if realm.accounting_currency else None,
+            "calendar": realm.calendar.id if realm.calendar else "", "treasury": realm.treasury.id if realm.treasury else "",
+            **view(realm, "is_quarter", "federation_realm_id", "federation_codex", "quarter_join_mode", "memberships",
+                   "trusted_principals", "require_marketplace_approval", "trusted_approvers")}
+
+
 @op(None, read=True, public=True)
 def realm_info(c, args):
     """The realm's public profile: name, manifesto, terms, welcome message, status, branding, accounting currency and
@@ -201,7 +221,8 @@ def realm_info(c, args):
     registries' directory and globe), its network, time zone and languages, and its test mode and test flags, and its
     ``sync_sources``: the realms it takes legislation from, each with the status
     of its link. ``official_timezone`` is the zone of the realm's official time: its own, or on a quarter its
-    capital's as of the last sync (``timezone`` is the quarter's own)."""
+    capital's as of the last sync (``timezone`` is the quarter's own). Also what anyone reads of it beyond its profile
+    (``public_facts``): its voting rules, member count, release, calendar, treasury and federation and trust settings."""
     from api import links, quarters
 
     realm = Realm["1"]
@@ -209,7 +230,7 @@ def realm_info(c, args):
                              "background_image_url", "primary_color", "accounting_currency",
                              "accounting_currency_decimals", "open_registration", "is_capital", "network", "timezone",
                              "languages", "journal_signing", "test_mode", "test_flags", "unlisted"),
-                      "official_timezone": quarters.official_timezone()} if realm else {},
+                      "official_timezone": quarters.official_timezone(), **public_facts(realm)} if realm else {},
             "sync_sources": [links.source_view(s) for s in links.sources()]}
 
 

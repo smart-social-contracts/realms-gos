@@ -71,7 +71,7 @@ def subject(args):
 def card(user):
     m = Member["id", user.id]
     return {**view(user, "id", "nickname", "avatar", "home_quarter", "language", "home_zone"), "status": m.status if m else "",
-            "profiles": [p.id for p in user.profiles]}
+            "joined_at": m.joined_at if m else 0, "profiles": [p.id for p in user.profiles]}
 
 
 def has(user, profile):

@@ -941,7 +941,7 @@ def proposal_get(c, args):
     tally, size, _ = count(p)
     votes, nxt = page_by(Vote, "proposal_id", p.id, args) if auth.sees_members_view(c.user) else ([], None)
     shown = {"proposal": legislation.proposal_shown(view(p)), "tally": tally, "eligible": size,
-             "votes": [view(v, "voter", "choice", "cast_by") for v in votes], "next": nxt}
+             "votes": [view(v, "voter", "choice", "cast_by", "cast_at") for v in votes], "next": nxt}
     change = sync_checks.release_change(p.action)
     if change:
         shown["release_change"] = change
@@ -988,7 +988,8 @@ def listed_by_tags(tags, status, args):
 
 @op("realm.data_view", read=True, public=True, returns="proposals")
 def proposal_list(c, args):
-    """Proposals, which are public (id, title, status, deadline, effective_at, proposer, tags), or only those with
+    """Proposals, which are public, each as proposal_get shows it to anyone (its tally among them, not who voted how),
+    or only those with
     ``status`` (e.g. voting) and carrying at least one of ``tags`` (at most 16, compared exactly), ``count`` at a time
     (default 100, at most 500) from row ``from`` (default 1). Returns ``proposals`` and ``next`` (null at the end). A page by ``tags``
     is full unless it is the last, however few proposals carry them, and ``next`` is the id of the next proposal that
@@ -1008,8 +1009,7 @@ def proposal_list(c, args):
     else:
         rows, nxt = page_by(Proposal, "status", status, args) if status else page(Proposal, args)
         rows = [p for p in rows if not tags or set(tags) & set(p.tags or [])]
-    return {"proposals": [view(listed(p), "id", "title", "status", "deadline", "effective_at", "proposer", "tags")
-                          for p in rows], "next": nxt}
+    return {"proposals": [legislation.proposal_shown(view(listed(p))) for p in rows], "next": nxt}
 
 
 @op("mandate.create", governed=realm_wide, returns="mandate")

@@ -13,6 +13,7 @@ from core.ratio import ONE, PERCENT
 MAX_MARK = 10
 MAX_LOTS = 64  # the lots of a tender (ggg I-PRC-5)
 LISTED = ("id", "title", "kind", "procedure", "estimated_value", "status", "opens_at", "closes_at", "notices", "lots")
+SHOWN = LISTED + ("description", "rubric", "winner", "contract")  # a tender as tender_get and tender_list show it
 
 
 def seal(price, nonce):
@@ -38,8 +39,8 @@ def representing(c, org):
 def shown(bid):
     """A bid as tender_get shows it: a sealed one without its price or score, and without its encrypted reference until
     its tender has closed, so that its requester can open it then (``bids_reveal``)."""
-    data = {"id": bid.id, "vendor": bid.vendor.id, "submitted_at": bid.submitted_at, "sealed": bool(bid.sealed),
-            "payload_hash": bid.payload_hash, "lot": bid.lot}
+    data = {"id": bid.id, "tender": bid.tender.id, "vendor": bid.vendor.id, "submitted_at": bid.submitted_at,
+            "sealed": bool(bid.sealed), "payload_hash": bid.payload_hash, "lot": bid.lot}
     if not bid.sealed:
         data.update(payload_ref=bid.payload_ref, price=bid.price, score=bid.score)
     elif chain.now() >= bid.tender.closes_at:
@@ -171,7 +172,7 @@ def tender_list(c, args):
     row ``from`` (default 1) over ``count`` rows (default 100, at most 500); a filtered page may hold fewer.
     Returns ``tenders`` and ``next``, the ``from`` of the next page (null at the end)."""
     rows, nxt = page(Tender, args, keep=lambda t: not args.get("status") or t.status == args["status"])
-    return {"tenders": [{**view(t, *LISTED), "requester": t.requester.id} for t in rows], "next": nxt}
+    return {"tenders": [{**view(t, *SHOWN), "requester": t.requester.id} for t in rows], "next": nxt}
 
 
 @op("realm.data_view", read=True)
@@ -179,8 +180,7 @@ def tender_get(c, args):
     """Show ``tender`` with its rubric and bids; a sealed bid shows only its vendor, time and commitment hash.
     Returns ``tender``."""
     t = find(Tender, args["tender"])
-    data = view(t, *LISTED, "description", "rubric", "winner", "contract")
-    return {"tender": {**data, "requester": t.requester.id, "bids": [shown(b) for b in t.bids]}}
+    return {"tender": {**view(t, *SHOWN), "requester": t.requester.id, "bids": [shown(b) for b in t.bids]}}
 
 
 @op("bid.submit", returns="bid")

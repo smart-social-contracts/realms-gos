@@ -1,7 +1,7 @@
 from core import auth, chain
 from core import it_team
 from api import members
-from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, ref, view
+from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, listed, next_id, page, ref, view
 from ggg import Appointment, Authority, Department, Organization, Position, Proposal, Realm, User, UserProfile
 from ggg.identity.organization import KINDS
 from core.op import direct, op
@@ -270,16 +270,21 @@ def shown_policy(policy):
 
 def seat_view(pos):
     held = seated(pos)
-    return {**view(pos, "id", "title", "headcount", "salary", "salary_period", "status"),
+    return {**view(pos, "id", "title", "headcount", "salary", "salary_period", "status", "inherit_from_capital"),
+            "department": pos.department.id if pos.department else "",
+            "organization": pos.organization.id if pos.organization else "",
             "profile": pos.profile.id if pos.profile else "", "filled": len(held),
-            "holders": [view(a, "id", "user", "kind", "agent", "supervisor") for a in held]}
+            "holders": [{**view(a, "id", "user", "kind", "agent", "supervisor", "started_at", "status", "source_quarter"),
+                         "position": pos.id} for a in held]}
 
 
 def chart(d):
+    """Department ``d`` as department_get shows it (``department`` its id), with its seats and filled seats, then each
+    sub-department the same way."""
     seats = [seat_view(p) for p in d.positions]
-    return {"department": d.id, "head": d.head, "policy": d.policy, "positions": seats,
-            "seats": sum(s["headcount"] for s in seats), "filled": sum(s["filled"] for s in seats),
-            "children": [chart(x) for x in d.children]}
+    shown = {k: v for k, v in department_view(d).items() if k != "id"}
+    return {**shown, "department": d.id, "positions": seats, "seats": sum(s["headcount"] for s in seats),
+            "filled": sum(s["filled"] for s in seats), "children": [chart(x) for x in d.children]}
 
 
 @op("realm.data_view", read=True)
@@ -287,20 +292,26 @@ def department_get(c, args):
     """``department`` with its parent, head and policy, whether somebody set that policy (``policy_decided``), and its
     ``positions`` with their holders."""
     d = dept(args)
-    return {"department": {**view(d, "id", "description", "kind", "is_root", "head", "policy"),
-                           "parent": d.parent.id if d.parent else "", "policy_decided": policy_decided(d)},
-            "positions": [seat_view(p) for p in d.positions]}
+    return {"department": department_view(d), "positions": [seat_view(p) for p in d.positions]}
+
+
+def department_view(d):
+    """Department ``d`` as department_get and department_list show it, to whoever reads the realm's departments: its
+    parent, head, policy, whether somebody set that policy, and its fund, which budget_view shows them too."""
+    return {**view(d, "id", "description", "kind", "is_root", "head", "policy"), "parent": d.parent.id if d.parent else "",
+            "policy_decided": policy_decided(d), "fund": d.fund.id if d.fund else ""}
 
 
 @op("realm.data_view", read=True, returns="departments")
 def department_list(c, args):
-    """Departments, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1), each with whether
-    somebody set its policy (``policy_decided``). Returns ``departments`` and ``next``, the ``from`` of the next page
-    (null at the end)."""
+    """Departments, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1), each as
+    department_get shows it (``department_view``), without its positions. Returns ``departments`` and ``next``, the
+    ``from`` of the next page (null at the end)."""
     rows, nxt = page(Department, args)
-    return {"departments": [{**view(d, "id", "description", "kind", "is_root", "head"),
-                             "parent": d.parent.id if d.parent else "", "policy_decided": policy_decided(d)}
-                            for d in rows], "next": nxt}
+    realm = Realm["1"]  # held while the page is read: each department's policy_decided reads it
+    shown = [department_view(listed(d)) for d in rows]
+    del realm
+    return {"departments": shown, "next": nxt}
 
 
 @op("realm.data_view", read=True)
@@ -557,4 +568,4 @@ def organization_list(c, args):
     ``next``."""
     wanted = {f: args[f] for f in ("status", "kind") if args.get(f)}
     rows, nxt = page(Organization, args, lambda o: all(getattr(o, f) == v for f, v in wanted.items()))
-    return {"organizations": [view(o, "id", "description", "status", "kind") for o in rows], "next": nxt}
+    return {"organizations": [view(o, "id", "description", "status", "admins", "kind") for o in rows], "next": nxt}

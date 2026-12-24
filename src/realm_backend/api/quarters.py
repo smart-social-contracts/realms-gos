@@ -228,7 +228,7 @@ def flagged(row):
 
 
 def directory():
-    return [flagged(row) for row in [me()] + [view(q, *FIELDS) for q in known()]]
+    return [flagged(row) for row in [me()] + [view(q, *FIELDS, "last_activity_at") for q in known()]]
 
 
 def shown_population(q):

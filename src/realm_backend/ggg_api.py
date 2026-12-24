@@ -1,8 +1,9 @@
 """The GGG interface: every method of ggg.did (ggg_methods) calls its operation here, through ``dispatch``.
 
 Each call converts the GGG arguments to the operation's JSON, runs the operation (so permissions, governance
-and the audit log apply as for ``read`` and ``run``), and builds the GGG reply, mostly from the rows the
-operation touched. The conversion follows the types of ggg_did: GGG has nanoseconds, principals, variants,
+and the audit log apply as for ``read`` and ``run``), and builds the GGG reply from the operation's own reply: a record
+holds what the operation showed this caller and nothing else, its values typed from the rows the operation touched
+(``record``). The conversion follows the types of ggg_did: GGG has nanoseconds, principals, variants,
 references as records, where Realms GOS has seconds, text, lower-case text and ``Kind:id``. Ratios are
 in hundred-millionths on both sides. Types are ggg_did.SCHEMA's type expressions (``"opt vec Ref"``): the canister's
 Python keeps no types at run time. tests/ggg/test_candid.py checks the methods against ggg.did.
@@ -19,12 +20,10 @@ import ggg
 import ggg_did
 from api import crypto, links, tasks
 from api.treasury import EPOCHS
-from api.proposals import settings
-from api.setup import VERSION
+from api.setup import VERSION, public_facts
 from core import chain, change_list, compliance, db, localtime, pending
 from core.candid import Principal as ParsedPrincipal, Reader, idl_hash, quote
 from core.op import dispatch, ops, run as drive
-from core.ratio import ONE
 from ggg_did import METHODS, SCHEMA
 
 NS = 1_000_000_000
@@ -57,6 +56,11 @@ KEYED = {("BidsRevealArgs", "openings"): "bid"}
 # GGG entities that are Realms GOS rows of another name, and the other way: a Ref names the GGG entity.
 ENTITIES = {"Entitlement": "License"}
 REF_KINDS = {row: entity for entity, row in ENTITIES.items()}
+# Fields GGG requires that the realm's own reply does not show to every caller: to one it does not show them to, a
+# GGG reply gives the empty value of their type (GGG wishes: make them optional).
+NOT_SHOWN = {("Bid", "payload_ref"),  # a sealed bid's encrypted reference, until bidding has closed
+             ("Entitlement", "applied_at"), ("Entitlement", "conditions"),  # no read of the realm shows them
+             ("Land", "registered_by"), ("Land", "metadata"), ("Zone", "metadata")}
 # GGG Dates that Realms GOS keeps as the date's text, not as a second.
 TEXT_DATES = {"date_of_birth"}
 # Set to a list by the tests: every required field a reply had no value for is added to it.
@@ -121,12 +125,20 @@ def entity(t):
 # ---- Realms GOS to GGG
 
 
+# The rows a reply has read, held until it is built: ic-python-db keeps a row in memory only while something refers to it,
+# and a record reads a row's relation for FIX and again to compare it with the operation's view. reply() empties it.
+HELD = []
+
+
 def get(x, name):
     if x is None:
         return None
     if isinstance(x, dict):
         return x.get(name)
-    return getattr(x, name, None)
+    v = getattr(x, name, None)
+    if hasattr(v, "_id"):
+        HELD.append(v)
+    return v
 
 
 def ident(x):
@@ -226,9 +238,11 @@ def to_ggg(x, t):
     if t == "Ref":
         return ref(x)
     if k == "record":
-        # An operation's view of a row, or its id: the record is built from the row itself.
+        # An operation's view of a row, or its id. From a view, the record holds what the view shows and nothing else: a
+        # GGG reply never gives a caller more than the operation's own reply does. Its values come from the row, for
+        # their types (a relation is a Ref, a time a Timestamp), unless the view shows one otherwise.
         row = load(t, x) if entity(t) and isinstance(x, (str, dict)) else None
-        return record(row or x, t)
+        return record(row or x, t, x if row is not None and isinstance(x, dict) else None)
     if k == "variant":
         return variant(x, t)
     if t == "principal":
@@ -244,20 +258,49 @@ def to_ggg(x, t):
     return len(x) if isinstance(x, list) else int(x or 0)  # a count, where the operation lists what it counted
 
 
-def record(x, name):
-    fixed = FIX[name](x) if name in FIX else {}
+def plain(v):
+    """A value as a reply writes it: a row as its id, a number as its digits."""
+    if hasattr(v, "_id"):
+        return ident(v)
+    if isinstance(v, (list, tuple)):
+        return [plain(i) for i in v]
+    if isinstance(v, dict):
+        return {k: plain(i) for k, i in v.items()}
+    if isinstance(v, bool) or v is None:
+        return v
+    return str(v) if isinstance(v, int) else v
+
+
+def same(raw, seen):
+    """Whether the row's value ``raw`` is the value the operation's reply shows as ``seen``."""
+    return plain(raw) == plain(seen) or (raw in (None, "") and seen in (None, ""))
+
+
+def record(x, name, view=None):
+    """GGG record ``name`` of ``x``, a row or a dict. With ``view``, the operation's reply for the row ``x``: a field
+    the view does not show is not shown (null, an empty list, or for a field GGG requires the empty value of its type,
+    NOT_SHOWN), and one the view shows otherwise than the row holds it is as the view shows it (``same``). A field
+    ``FIX`` works out from the row stays, unless the view shows the row's field otherwise."""
+    shown_fix = view is not None and name in FIX_FIELDS and set(FIX_FIELDS[name]) <= set(view)
+    fixed = FIX[name](x) if name in FIX and not shown_fix else {}  # what the view shows already is not worked out again
     out = {}
     for w, ft in fields(name).items():
-        if w in fixed:
+        field = RENAME.get((name, w), w)
+        if view is not None and field in view and not same(get(x, field), view[field]):
+            raw = view[field]  # the operation shows it otherwise: masked, translated, worked out for this caller
+        elif w in fixed:
             raw = fixed[w]
+        elif view is not None and field not in view:
+            raw = None
         else:
-            raw = get(x, RENAME.get((name, w), w))
+            raw = get(x, field)
         if (name, w) in KEYED and isinstance(raw, dict):
             raw = [{KEYED[name, w]: key, **val} for key, val in raw.items()]
         if (name, w) in MAPS and isinstance(raw, dict):
             k, v = MAPS[name, w]
             raw = [(key, val) if k == 0 else {k: key, v: val} for key, val in raw.items()]
-        if STRICT is not None and raw is None and kind(ft)[0] not in ("opt", "vec"):
+        if STRICT is not None and raw is None and kind(ft)[0] not in ("opt", "vec") and not (
+                view is not None and (name, w) in NOT_SHOWN):
             STRICT.append(f"{name}.{w}")
         if unwrap(ft) == "Date":
             out[w] = None if ft != "Date" and unset(raw, "Date") else date_out(raw, w, name)
@@ -283,19 +326,24 @@ def variant(x, name):
 
 # The values a GGG record has where the Realms GOS row has none, or another shape (docs/ggg/spec.md §1).
 def realm_fix(r):
-    from api import quarters
+    """A Realm record's facts beyond its row, as the realm's own realm_info shows them (api.setup.public_facts)."""
+    facts = public_facts(r)
+    return {k: facts[k] for k in ("member_count", "voting_threshold", "voting_quorum", "casting_vote", "installed_version",
+                                  "accounting_currency_rounding")} | {
+        "sync_sources": list(links.sources()),
+        "accounting_currency_decimals": get(r, "accounting_currency_decimals") if get(r, "accounting_currency") else None}
 
-    rules = settings()
-    # A quarter counts its own members; a capital adds what its quarters last reported.
-    members = quarters.population() + (0 if quarters.federated() else sum(q.population for q in quarters.known()))
-    return {"member_count": members, "voting_threshold": int(rules.get("voting_threshold", ONE // 2)),
-            "voting_quorum": int(rules.get("voting_quorum", 0)), "casting_vote": rules.get("casting_vote"),
-            "sync_sources": list(links.sources()),
-            "installed_version": get(r, "installed_version") or VERSION,
-            "accounting_currency_decimals": get(r, "accounting_currency_decimals") if get(r, "accounting_currency") else None,
-            "accounting_currency_rounding": rounding(get(r, "accounting_currency_rounding"),
-                                                    get(r, "accounting_currency_decimals"))
-            if get(r, "accounting_currency") else None}
+
+# The fields a costly FIX works out, which an operation's view may show already (realm_info shows a Realm's).
+FIX_FIELDS = {"Realm": ("member_count", "voting_threshold", "voting_quorum", "casting_vote", "installed_version",
+                        "accounting_currency_rounding", "sync_sources", "accounting_currency_decimals")}
+
+
+def realm_record():
+    """GGG's realm_info: the realm's own realm_info reply, with its sync sources, in GGG's shape."""
+    out = local("realm_info")
+    shown = {**(out.get("realm") or {}), "sync_sources": out.get("sync_sources", [])}
+    return to_ggg(shown if shown.get("id") else ggg.Realm["1"], "Realm")
 
 
 def rounding(stored, decimals):
@@ -452,8 +500,12 @@ FIX = {
 
 
 def entry(user):
+    """A user's UserEntry: from a card (members.card) the member as the card shows it, else the member's row."""
     uid = ident(user)
-    return {"user": uid, "member": ggg.Member[uid]}
+    member = ggg.Member["id", uid]
+    if isinstance(user, dict) and member is not None and "status" in user:
+        member = {"id": uid, "user": uid, "status": user["status"], "joined_at": user.get("joined_at")}
+    return {"user": uid, "member": member}
 
 
 def unaction(case, payload):
@@ -842,6 +894,7 @@ def reply(op, args, out, reply_t):
         return {"Ok": ok_value(op, args, out, ok_t)}
     finally:
         STAFF.clear()
+        HELD.clear()
 
 
 def ok_value(op, args, out, ok_t):
@@ -856,7 +909,10 @@ def load(t, key):
         return None
     if isinstance(key, dict):
         key = key.get("id")
-    return (db.LISTING or {}).get((cls, str(key))) or db.named(cls, key)  # a row the operation just listed is not read again
+    row = (db.LISTING or {}).get((cls, str(key))) or db.named(cls, key)  # a row the operation just listed is not read again
+    if row is not None:
+        HELD.append(row)
+    return row
 
 
 def result(op, out, t):
@@ -884,7 +940,7 @@ def user_get(p):
 
 LOCAL = {
     "icrc10_supported_standards": lambda _: [{"name": n, "url": u} for n, u in STANDARDS],
-    "realm_info": lambda _: to_ggg(ggg.Realm["1"], "Realm"),
+    "realm_info": lambda _: realm_record(),
 }
 # The argument key of an operation whose GGG method takes one bare value (or an ``id``), when it isn't the
 # operation's first word.
@@ -922,8 +978,12 @@ def me(out, args):
 
 
 def treasury(out, args):
-    return {"treasury": ggg.Treasury["1"], "tokens": out.get("tokens", []), "nft_tokens": out.get("nft_tokens", []),
-            "funds": list(out.get("funds") or {}), "next": None if out.get("next") is None else str(out["next"])}
+    details = out.get("fund_details") or {}
+    treasury = {"id": "1", "config": out.get("config"), "debt_outstanding": out.get("debt_outstanding")} \
+        if ggg.Treasury["1"] else None
+    return {"treasury": treasury, "tokens": out.get("tokens", []), "nft_tokens": out.get("nft_tokens", []),
+            "funds": [{"id": fid, "balances": balances, **details.get(fid, {})} for fid, balances in (out.get("funds") or {}).items()],
+            "next": None if out.get("next") is None else str(out["next"])}
 
 
 def federal_vote(out, args):
@@ -978,15 +1038,16 @@ def called_for(args):
 
 def chart(out, args):
     c = out["chart"]
-    return {"department": c["department"], "positions": len(c.get("positions", [])), "seats": c.get("seats", 0),
-            "filled": c.get("filled", 0), "children": [x["department"] for x in c.get("children", [])], "next": None}
+    return {"department": {**c, "id": c["department"]}, "positions": len(c.get("positions", [])),
+            "seats": c.get("seats", 0), "filled": c.get("filled", 0),
+            "children": [{**x, "id": x["department"]} for x in c.get("children", [])], "next": None}
 
 
 def proposal_detail(out, args):
-    pid = out["proposal"]["id"]
-    return {"proposal": pid, "votes": [ggg.Vote[f"{pid}:{v['voter']}"] for v in out.get("votes", [])],
-            "next": None if out.get("next") is None else str(out["next"]),
-            "replaced_by": out["proposal"].get("replaced_by") or None}
+    shown = out["proposal"]
+    pid = shown["id"]
+    return {"proposal": shown, "votes": [{**v, "id": f"{pid}:{v['voter']}", "proposal": pid} for v in out.get("votes", [])],
+            "next": None if out.get("next") is None else str(out["next"]), "replaced_by": shown.get("replaced_by") or None}
 
 
 def voted(out, args):
@@ -1001,9 +1062,8 @@ def nxt(out):
 
 def detail(kind, out):
     """A department or organization with its seats: each position and its holders."""
-    return {kind: out[kind]["id"], "next": None,
-            "seats": [{"position": p["id"], "holders": [h["id"] for h in p.get("holders", [])]}
-                      for p in out.get("positions", [])]}
+    return {kind: out[kind], "next": None,
+            "seats": [{"position": p, "holders": p.get("holders", [])} for p in out.get("positions", [])]}
 
 
 def directory(out):
@@ -1045,14 +1105,12 @@ BUILD = {
     "invite_create": lambda o, a: {"invite": o["invite"]["id"], "code": o["invite"]["code"]},
     "me": me,
     "delegation_list": delegations,
-    "my_invoices": page_of("invoices", lambda i: {"invoice": i["id"], "pay_to": i["pay_to"]}),
-    "resolution_query": page_of("verdicts", lambda v: {"verdict": v["id"], "penalties": v.get("penalties", [])}),
+    "my_invoices": page_of("invoices", lambda i: {"invoice": i, "pay_to": i["pay_to"]}),
+    "resolution_query": page_of("verdicts", lambda v: {"verdict": v, "penalties": v.get("penalties", [])}),
     "treasury_view": treasury,
     "department_get": lambda o, a: detail("department", o),
     "organization_get": lambda o, a: detail("organization", o),
-    "contract_get": lambda o, a: {"contract": ggg.Contract[o["contract"]["id"]],
-                                  "amendments": [ggg.ContractAmendment[x["id"]] for x in o["amendments"]],
-                                  "next": nxt(o)},
+    "contract_get": lambda o, a: {"contract": o["contract"], "amendments": o["amendments"], "next": nxt(o)},
     "tender_get": lambda o, a: {"tender": o["tender"], "bids": o["tender"].get("bids", []), "next": None},
     "invoice_refresh": lambda o, a: {"items": list(o.get("invoices") or {}), "next": nxt(o)},
     "quarter_directory": lambda o, a: directory(o),

@@ -624,8 +624,8 @@ def pay_to(inv):
 
 
 def show(inv):
-    return {**view(inv, "id", "payer", "amount", "items", "symbol", "due_at", "status", "reason", "paid_at"),
-            "pay_to": pay_to(inv)}
+    return {**view(inv, "id", "payer", "amount", "items", "facts", "symbol", "due_at", "status", "reason", "paid_at",
+                   "payment"), "pay_to": pay_to(inv)}
 
 
 def owns(inv, user):
@@ -998,12 +998,16 @@ def my_invoices(c, args):
 
 @op("treasury.view", read=True)
 def treasury_view(c, args):
-    """One page of funds (``from``, ``count``) with each one's balance per token (``funds``); ``next`` continues it.
-    Also the treasury ``config``, and the registered tokens and NFTs."""
+    """One page of funds (``from``, ``count``) with each one's balance per token (``funds``) and its name, kind,
+    department and adopted allocation rule (``fund_details``); ``next`` continues it. Also the treasury ``config``, its
+    ``debt_outstanding`` (the active loans' outstanding), and the registered tokens and NFTs."""
     rows, nxt = page(Fund, args)
     t = Treasury["1"]
-    return {"funds": {f.id: f.balances for f in rows}, "next": nxt, "config": t.config if t else {},
-            "tokens": [view(k) for k in Token.load_some(1, REGISTRY)],
+    details = {f.id: {**view(f, "name", "kind", "allocation_rule"), "department": f.department.id if f.department else ""}
+               for f in rows}
+    return {"funds": {f.id: f.balances for f in rows}, "fund_details": details, "next": nxt,
+            "config": t.config if t else {}, "debt_outstanding": t.debt_outstanding if t else 0,
+            "tokens": [{**view(k), "rounding": rounding_of(k)} for k in Token.load_some(1, REGISTRY)],
             "nft_tokens": [view(k) for k in NFTToken.load_some(1, REGISTRY)]}
 
 
@@ -1022,19 +1026,21 @@ def ledger_view(c, args):
     return {"entries": [{**view(e, "id", "transaction", "kind", "category", "debit", "credit", "symbol", "at",
                                 "description", "user"),
                          "fund": e.fund.id if e.fund else "", "period": e.period.id if e.period else "",
-                         "sweep": e.sweep.id if e.sweep else ""}
+                         "sweep": e.sweep.id if e.sweep else "", "transfer": e.transfer.id if e.transfer else "",
+                         "invoice": e.invoice.id if e.invoice else ""}
                         for e in rows], "next": nxt}
 
 
 @op("treasury.view", read=True, returns="reports")
 def report_view(c, args):
-    """The financial ``report`` in full (also as a page of one) or, when ``report`` is omitted, a summary of one
-    page of ``reports`` (``from``, ``count``); ``next`` continues it."""
+    """The financial ``report`` in full (also as a page of one) or, when ``report`` is omitted, one page of
+    ``reports`` (``from``, ``count``), each in full as well, since whoever reads the page reads each of them; ``next``
+    continues it."""
     if args.get("report"):
         report = view(find(FinancialReport, args["report"]))
         return {"report": report, "reports": [report], "next": None}
     rows, nxt = page(FinancialReport, args)
-    return {"reports": [view(r, "id", "kind", "as_of", "issued_by", "supersedes") for r in rows], "next": nxt}
+    return {"reports": [view(r) for r in rows], "next": nxt}
 
 
 def configuring(args):
