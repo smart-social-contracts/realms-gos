@@ -82,7 +82,7 @@ def request_list(c, args):
         if not r.department or c.origin in ("replay", "codex"):
             return True
         if r.department not in held:
-            d = Department[r.department]
+            d = Department["id", r.department]
             held[r.department] = d is None or holds_for(d, c.user, "request.decide")
         return held[r.department]
 
@@ -94,7 +94,7 @@ def open_request(c, args):
     """The request a deadline or a decision is about: it must still be filed (I-LIC-3: a decided request is final), and
     the caller hold request.decide for the department it is with (entitlements.on_its_department)."""
     r = find(Request, args["request"])
-    on_its_department(c, Department[r.department] if r.department else None, "request.decide", r.id)
+    on_its_department(c, Department["id", r.department] if r.department else None, "request.decide", r.id)
     if r.status != "filed":
         raise Conflict(f"{r.id} is {r.status}")
     return r
