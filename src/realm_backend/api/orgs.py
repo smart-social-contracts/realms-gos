@@ -410,9 +410,9 @@ def seatable(args):
     their membership has where they live is then the one that decides whether they act. An agent this canister knows
     nothing of may take a seat."""
     user, agent = args["user"], args.get("agent")
-    if not agent and not User[user]:
+    if not agent and not User["id", user]:
         raise NotFound(f"{user} is not a user of this realm")
-    if (not agent and Member[user] is None) or (agent and Member[user] is None and lives_elsewhere(user)):
+    if (not agent and Member["id", user] is None) or (agent and Member["id", user] is None and lives_elsewhere(user)):
         raise Conflict(f"{user} is no member here: a seat is held where its holder is a member, and they are a guest "
                        "here")
 
@@ -422,7 +422,7 @@ def lives_elsewhere(principal):
     the capital, someone its directory of homes has living in one of its quarters."""
     from api import quarters  # it imports api.members, which this module imports
 
-    guest = GuestUser[principal]
+    guest = GuestUser["id", principal]
     if guest is not None and guest.home_quarter not in ("", chain.self_id()):
         return True
     return quarters.is_capital() and quarters.home_of(principal) not in ("", chain.self_id())
