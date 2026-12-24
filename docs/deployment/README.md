@@ -345,8 +345,9 @@ on staging still use ic-tokens ledgers and keep the earlier `realm_backend` rele
 
 The production, staging, demo and test sheets still pin the ic-tokens `token-backend@0.1.0`. Repoint a sheet's row at
 ic-python-token (as `casals.local.json` does) before that environment's next build, or the build creates another
-ic-tokens ledger ([#452](https://github.com/smart-social-contracts/realms-gos/issues/452)). The NFT ledger
-(`nft-backend`) is not affected: it stays on ic-tokens.
+ic-tokens ledger ([#452](https://github.com/smart-social-contracts/realms-gos/issues/452)). Land NFTs and
+credentials do not work with the shipped NFT ledger, ic-tokens `nft-backend` 0.1.0, which takes another mint
+argument and cannot transfer or freeze a token: they wait for its next release.
 
 A long-lived local replica that already has the `realms-product` orchestra would get its `token-backend` upgraded in
 place by `scripts/up.sh -e local` and lose its balances (see above). Use a fresh replica, the default.
