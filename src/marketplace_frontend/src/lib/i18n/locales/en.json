@@ -1,4 +1,8 @@
 {
+  "test_mode": {
+    "banner": "Test build, test mode: nothing here is real.",
+    "banner_signed_in": "Test build, test mode: you are signed in with a public test key that anyone can use. Nothing here is real."
+  },
   "lang": {
     "select": "Language"
   },
@@ -84,6 +88,7 @@
     "by": "by",
     "free": "Free",
     "installs": "{count} installs",
+    "installs_note": "Installs count each signed-in account once, however often it installs.",
     "like": "Like",
     "unlike": "Unlike",
     "sign_in_to_like": "Sign in to like"

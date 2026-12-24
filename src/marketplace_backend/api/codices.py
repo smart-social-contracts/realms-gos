@@ -13,7 +13,7 @@ Lookups accept the original id; we convert before hitting the entity.
 from typing import Any, Dict, List, Optional
 
 from _cdk import ic
-from api.config import anonymous_refusal, caller_is_admin, purchase_refusal
+from api.config import anonymous_refusal, caller_is_admin, canister_refusal, purchase_refusal
 from api.developers import developer_name
 from api.licenses import publishing_refusal
 from api.verification import twin_refusal
@@ -101,6 +101,10 @@ def create_codex(
     err = _validate_id(codex_id)
     if err:
         return {"success": False, "error": err}
+    # The pages fetch from it: a canister id is a canister's principal
+    bad = canister_refusal("file_registry_canister_id", file_registry_canister_id)
+    if bad:
+        return {"success": False, "error": bad}
 
     refusal = publishing_refusal(developer)
     if refusal:
@@ -109,6 +113,9 @@ def create_codex(
     alias = _safe_codex_alias(codex_id)
     now = _now()
     existing = by_alias(CodexListingEntity, alias)
+    # "a/b" and "a__b" are one listing's alias: a new id holds no "__", so it can never take another's
+    if existing is None and "__" in codex_id:
+        return {"success": False, "error": "codex_id must not contain '__': 'a/b' is stored as 'a__b'"}
     twin = twin_refusal("codex", codex_id, str(existing.developer) if existing is not None else developer)
     if twin:
         return {"success": False, "error": twin}

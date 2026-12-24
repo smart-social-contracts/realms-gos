@@ -23,12 +23,19 @@ function getBuildTimeValues() {
 
 const buildValues = getBuildTimeValues();
 
-export default defineConfig({
+/** True when the bundle may sign in with the test key (?testmode=1&ii_bypass=1): a test build, or the dev server. */
+function marketplaceTestBuild(command) {
+  if (process.env.MARKETPLACE_BUILD_VARIANT === 'test') return true;
+  return command === 'serve';
+}
+
+export default defineConfig(({ command }) => ({
   build: { emptyOutDir: true },
   define: {
     __BUILD_VERSION__: JSON.stringify(buildValues.version),
     __BUILD_COMMIT__: JSON.stringify(buildValues.commitHash),
     __BUILD_TIME__: JSON.stringify(buildValues.buildTime),
+    __MARKETPLACE_TEST_BUILD__: JSON.stringify(marketplaceTestBuild(command)),
   },
   optimizeDeps: {
     esbuildOptions: { define: { global: 'globalThis' } },
@@ -58,4 +65,4 @@ export default defineConfig({
     ],
     dedupe: ['@icp-sdk/core'],
   },
-});
+}));

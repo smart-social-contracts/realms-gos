@@ -88,6 +88,8 @@ def check_upload(*, caller: str, item_kind: str, item_id: str, version: str) -> 
             return {"success": False, "error": f"'{item_id}' belongs to another developer"}
 
     listing = _get_listing(item_kind, item_id)
+    if listing is None and "__" in item_id:  # "a/b" is stored as "a__b": a new id holds no "__"
+        return {"success": False, "error": "id must not contain '__': 'a/b' is stored as 'a__b'"}
     twin = twin_refusal(item_kind, item_id, str(listing.developer) if listing is not None else caller)
     if twin:
         return {"success": False, "error": twin}

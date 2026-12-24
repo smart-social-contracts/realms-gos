@@ -36,7 +36,7 @@ export let thumbnail = "";
         <span class="dev" class:mono={!developerName && looksLikePrincipal(developer)}>{$_('card.by')} {developerLabel(developer, developerName)}</span>
         {#if installs > 0}
           <span class="dot">·</span>
-          <span>{$_('card.installs', { values: { count: formatCount(installs) } })}</span>
+          <span title={$_('card.installs_note')}>{$_('card.installs', { values: { count: formatCount(installs) } })}</span>
         {/if}
       </p>
     </div>

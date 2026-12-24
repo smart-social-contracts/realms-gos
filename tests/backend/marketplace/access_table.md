@@ -22,16 +22,16 @@ whatever it finds.
 
 | method | anonymous | stranger | developer | owner | reviewer | admin | billing | controller | notes |
 |---|---|---|---|---|---|---|---|---|---|
-| status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
-| get_marketplace_config | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
+| status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public; the billing relay, purchase, like and licence counts and the build's dependencies for an admin only |
+| get_marketplace_config | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public; the billing relay for an admin only |
 | get_file_registry_canister_id_q | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
 | set_file_registry_canister_id | refused | refused | refused | refused | refused | refused | refused | allowed | controller only |
 | get_casals_frontend_canister_id_q | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
 | set_casals_frontend_canister_id | refused | refused | refused | refused | refused | refused | refused | allowed | controller only |
-| list_reviewers | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public: who reviews is public |
+| list_reviewers | refused | refused | refused | refused | refused | allowed | refused | allowed | admins; get_my_roles tells anyone what they are |
 | add_reviewer | refused | refused | refused | refused | refused | allowed | refused | allowed | admins appoint reviewers |
 | remove_reviewer | refused | refused | refused | refused | refused | allowed | refused | allowed | admins appoint reviewers |
-| list_admins | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
+| list_admins | refused | refused | refused | refused | refused | allowed | refused | allowed | admins; get_my_roles tells anyone what they are |
 | add_admin | refused | refused | refused | refused | refused | refused | refused | allowed | controller only |
 | remove_admin | refused | refused | refused | refused | refused | refused | refused | allowed | controller only |
 | get_my_roles | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | the caller's own roles |
@@ -98,7 +98,7 @@ whatever it finds.
 | top_codices_by_likes | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
 | top_assistants_by_downloads | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
 | top_assistants_by_likes | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
-| check_license | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
+| check_license | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public: whether a principal holds a licence and until when; its payment and note for the principal and admins only |
 | get_license_status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | the caller's own licence |
 | record_license_payment | refused | refused | refused | refused | refused | refused | allowed | allowed | the billing service, or a controller |
 | grant_manual_license | refused | refused | refused | refused | refused | allowed | refused | allowed | admins |
@@ -109,7 +109,7 @@ whatever it finds.
 | accept_listing_transfer | refused | refused | allowed | refused | refused | refused | refused | refused | whoever the listing is offered to, with a licence |
 | cancel_listing_transfer | refused | refused | allowed | allowed | refused | allowed | refused | allowed | the owner withdraws, the recipient declines, an admin withdraws |
 | get_my_transfer_offers | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | the caller's own offers |
-| admin_status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
+| admin_status | refused | refused | refused | refused | refused | allowed | refused | allowed | admins (the conductor's sheet checks are a controller's) |
 | revoke_license | refused | refused | refused | refused | refused | allowed | refused | allowed | admins |
 | request_audit | refused | refused | refused | allowed | refused | refused | refused | refused | the licensed owner |
 | set_verification_status | refused | refused | refused | refused | allowed | allowed | refused | allowed | reviewers |

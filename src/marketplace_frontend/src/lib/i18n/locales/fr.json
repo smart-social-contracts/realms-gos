@@ -1,4 +1,8 @@
 {
+  "test_mode": {
+    "banner": "Build de test, mode test : rien ici n'est réel.",
+    "banner_signed_in": "Build de test, mode test : vous êtes connecté avec une clé de test publique que tout le monde peut utiliser. Rien ici n'est réel."
+  },
   "lang": {
     "select": "Langue"
   },
@@ -75,6 +79,7 @@
     "by": "par",
     "free": "Gratuit",
     "installs": "{count} installations",
+    "installs_note": "Les installations comptent chaque compte connecté une seule fois, quel que soit le nombre de ses installations.",
     "like": "J’aime",
     "unlike": "Je n’aime plus",
     "sign_in_to_like": "Connectez-vous pour aimer"

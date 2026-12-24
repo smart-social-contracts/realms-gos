@@ -11,6 +11,7 @@ import { Actor, HttpAgent } from '@icp-sdk/core/agent';
 import { get } from 'svelte/store';
 import { backendReady, backendStore } from '$lib/canisters';
 import { principal } from '$lib/stores/auth';
+import { marketplaceStats, type MarketplaceStats } from '$lib/marketplace-stats';
 
 function toNumber(v: unknown): number {
 	if (typeof v === 'bigint') return Number(v);
@@ -86,13 +87,7 @@ async function createMarketplaceActor(canisterId: string) {
 
 export type MarketplaceExtensionBackend = {
 	list_extensions: () => Promise<{ listings: ReturnType<typeof normListing>[] }>;
-	marketplace_stats: () => Promise<{
-		total_extensions: number;
-		total_developers: number;
-		total_purchases: number;
-		total_revenue_e8s?: number;
-		platform_earnings_e8s?: number;
-	}>;
+	marketplace_stats: () => Promise<MarketplaceStats>;
 	search_marketplace: (query: string) => Promise<{ listings: ReturnType<typeof normListing>[] }>;
 	get_my_purchases: () => Promise<{ data: ReturnType<typeof normPurchase>[] }>;
 	buy_extension: (extensionId: string) => Promise<{ Ok?: string; Err?: string }>;
@@ -134,14 +129,7 @@ export async function createMarketplaceExtensionBackend(
 		},
 
 		async marketplace_stats() {
-			const s = unwrapOk(await mp.status());
-			return {
-				total_extensions: toNumber(s.extensions_count),
-				total_developers: toNumber(s.licenses_count),
-				total_purchases: toNumber(s.purchases_count),
-				total_revenue_e8s: 0,
-				platform_earnings_e8s: 0,
-			};
+			return marketplaceStats(unwrapOk(await mp.status()) as Record<string, unknown>);
 		},
 
 		async search_marketplace(query: string) {
