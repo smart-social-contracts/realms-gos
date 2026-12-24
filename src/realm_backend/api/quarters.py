@@ -1248,10 +1248,3 @@ def on_secede(c, body):
     find(Quarter, c.by).delete()
     sync_log.note("quarter", c.by)
     return {"removed": c.by}
-
-
-def on_codex(c, body):
-    from_capital(c)
-    r = realm()
-    r.sync_state = {**(r.sync_state or {}), "codex": {"id": body["id"], "version": body["version"]}}
-    return {"drifting": drifting(codex()["version"])}

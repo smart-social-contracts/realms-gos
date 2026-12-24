@@ -64,8 +64,11 @@ The UI calls the active quarter with `quarter.read` / `quarter.run` from
 to the capital and takes the capital's directory back, with the zones the realm defines: its codex
 defines its districts on the capital alone, and a quarter defines the same by id (a repeat redefines in
 place; a zone the quarter defined itself stays). The capital flags a quarter whose codex **drifts** from its own.
-`federation_message` carries other messages between registered canisters (for example
-`user.arrive` when a member moves).
+`federation_message` carries the other messages between registered canisters, each sent by the
+operation it belongs to: `user.arrive` by a member's move, `quarter.secede` by a secession, the settings
+by their change, a codex by its install and revert, a federal vote by its own operations. Nobody sends
+one by hand, an admin or a controller included, and a canister refuses a topic it does not handle. The
+capital's codex reaches a quarter in every answer to `quarter_sync`.
 
 A call between the capital and a quarter carries the checksum of the codex its sender runs, and the
 receiver records it. A new layered codex reaches the quarters at one switch time: the capital announces
