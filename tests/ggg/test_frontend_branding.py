@@ -7,13 +7,22 @@ import json
 import fake_chain
 import world
 from api import listing
+from api import setup
+from core import frontend_branding
 from ggg import Department, Proposal, Realm
-from kit import ok
+from kit import fire_timers, ok
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(16))
 JPEG = b"\xff\xd8\xff\xe0" + bytes(range(16))
+WEBP = b"RIFF\x10\x00\x00\x00WEBPVP8 " + bytes(range(8))
+GIF = b"GIF89a" + bytes(range(16))
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
 LOGO = "data:image/png;base64," + base64.b64encode(PNG).decode()
 PHOTO = "data:image/jpeg;base64," + base64.b64encode(JPEG).decode()
+
+
+def data_url(kind, content):
+    return f"data:{kind};base64," + base64.b64encode(content).decode()
 
 
 def blob(content):
@@ -110,3 +119,56 @@ def test_the_listing_carries_an_https_background_as_it_carries_an_https_logo():
     Realm["1"].background_image_url = "https://x.icp0.io/b.jpg"
     assert listing.figures()["background"] == "https://x.icp0.io/b.jpg"
     assert json.loads(json.dumps(listing.kept_as(listing.figures())))["background"] == "https://x.icp0.io/b.jpg"
+
+
+def test_the_website_takes_png_jpeg_webp_and_gif_served_as_their_bytes_say():
+    setting_up()
+    for content, served_as in ((PNG, "image/png"), (JPEG, "image/jpeg"), (WEBP, "image/webp"), (GIF, "image/gif")):
+        fake_chain.state["calls"].clear()
+        # The type the data URL names is the sender's word: the bytes decide.
+        reply = ok("realm_configure_branding", "frank", logo_url=data_url("image/svg+xml", content))
+        [(method, candid)] = frontend_calls()
+        assert method == "store" and f'content_type = "{served_as}"' in candid and blob(content) in candid
+        assert "notes" not in reply
+
+
+def test_an_svg_or_any_other_content_is_not_published_and_the_call_says_so():
+    setting_up()
+    for value in (data_url("image/svg+xml", SVG), data_url("image/png", SVG), "data:image/svg+xml,<svg/>",
+                  data_url("text/html", b"<b>"), "data:image/png;base64,***"):
+        fake_chain.state["calls"].clear()
+        reply = ok("realm_configure_branding", "frank", logo_url=value)
+        assert frontend_calls() == [("delete_asset", '(record { key = "/custom/logo.png" })')], value
+        assert reply["notes"] == ["The logo is not on the realm's website (its tab icon and portal card): only a PNG, "
+                                  "JPEG, WebP or GIF image is published there."], value
+        assert Realm["1"].logo_url == value  # the setting is kept: the realm's own pages show it as an image
+
+
+def test_the_wizard_hears_it_too():
+    setting_up()
+    state = ok("setup_step", "frank", step="branding", background_image_url=data_url("image/svg+xml", SVG))
+    assert state["notes"] == ["The background image is not on the realm's website (its tab icon and portal card): "
+                              "only a PNG, JPEG, WebP or GIF image is published there."]
+    assert frontend_calls() == [("delete_asset", '(record { key = "/custom/background.png" })')]
+
+
+def test_after_an_upgrade_an_image_published_before_this_rule_is_removed_if_it_may_not_stay():
+    setting_up()
+    Realm["1"].logo_url = data_url("image/svg+xml", SVG)  # published as it was by an earlier release
+    Realm["1"].background_image_url = PHOTO
+    fake_chain.state["timers"].clear()
+    setup.start()
+    assert any(cb is frontend_branding.remove_unpublishable for _, cb in fake_chain.state["timers"])
+    fake_chain.state["timers"] = [t for t in fake_chain.state["timers"] if t[1] is frontend_branding.remove_unpublishable]
+    fire_timers()
+    assert frontend_calls() == [("delete_asset", '(record { key = "/custom/logo.png" })')]
+
+
+def test_after_an_upgrade_images_that_may_stay_are_left_alone():
+    setting_up()
+    Realm["1"].logo_url, Realm["1"].background_image_url = LOGO, "https://x.icp0.io/b.jpg"
+    fake_chain.state["timers"] = []
+    setup.start()
+    fake_chain.state["timers"] = [t for t in fake_chain.state["timers"] if t[1] is frontend_branding.remove_unpublishable]
+    fire_timers()
+    assert frontend_calls() == []
