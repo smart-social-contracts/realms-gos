@@ -17,7 +17,7 @@ from api.proposals import (chosen_by, forget_voting_rules, realm_wide, rule_to_r
                            voting_rules, window as voting_window)
 
 API = 2  # the hook contract codices declare as `codex_api_version`
-SHOWN = ("id", "version", "status", "checksum", "capabilities", "installed_at", "previous")
+SHOWN = ("id", "version", "status", "checksum", "digest", "capabilities", "installed_at", "previous")
 LAYERED_SHOWN = ("id", "status", "layers", "layer_paths", "chapters", "previous", "installed_at", "activates_at",
                  "proposal")
 JOB_SHOWN = ("id", "proposal", "step", "status", "error", "started_at", "finished_at")
@@ -165,12 +165,13 @@ def governance_notice(manifest):
     return {"applied": applied, "unused": sorted(set(block) - set(read)), "rules": rules}
 
 
-def fetch(namespace):
-    """Manifest and hook source of a published codex, from the file registry. What the registry sends is checked as what
+def fetch(namespace, package=None):
+    """Manifest and hook source of a published codex, from the file registry, each counted and hashed in ``package`` when
+    one is given (``extensions.Package``). What the registry sends is checked as what
     a sent package is (``check_manifest``), and every way it can be wrong is a Fail that names the file: a manifest that
     is not JSON, is a list or null, or is empty, code that is not UTF-8. Parsed unchecked, they raised in the install (a
     ``.get`` of a list, a parse error), which is a trap: the vote or the timer that ran the install never concluded."""
-    text = yield from extensions.fetch(namespace, "manifest.json")
+    text = yield from extensions.fetch(namespace, "manifest.json", package)
     try:
         manifest = json.loads(text)
     except Exception as e:  # noqa: BLE001  a ValueError, or a RecursionError on a manifest nested too deep
@@ -179,7 +180,7 @@ def fetch(namespace):
         check_manifest(manifest)
     except Fail as e:
         raise Fail(f"{namespace}/manifest.json: {e}")
-    return manifest, (yield from extensions.fetch(namespace, "backend/hooks.py"))
+    return manifest, (yield from extensions.fetch(namespace, "backend/hooks.py", package))
 
 
 ERROR_MAX = 1000  # characters of a hook's error the realm keeps, in its record and in the reply it gives
@@ -467,13 +468,14 @@ def codex_install(c, args):
     if store.live_job() is not None:
         raise Conflict("an install is running")
     if "manifest" in args:
-        manifest, source, namespace = args["manifest"], args["source"], None
+        manifest, source, namespace, package = args["manifest"], args["source"], None, None
     else:
         namespace = f"ext/{args['codex']}/{args['version']}"
-        manifest, source = yield from fetch(namespace)
+        package = extensions.Package(namespace)
+        manifest, source = yield from fetch(namespace, package)
     runnable(manifest)
     digest = digest_of(manifest, source)
-    yield from trust(digest, namespace)
+    yield from trust(digest, namespace, package=package and package.digest())
     check_hooks(manifest, compiled(source))  # after the trust policy: it does not compile what it would refuse
     if len(sandbox.readable(manifest.get("capabilities", []))) > sandbox.MAX_ACTIONS:
         raise Fail(f"a codex may declare at most {sandbox.MAX_ACTIONS} read operations")
@@ -483,6 +485,7 @@ def codex_install(c, args):
     rules = setup_voting_rules(manifest)
     row = Codex[key] or Codex(id=key)
     row.version, row.checksum, row.manifest, row.source = manifest["version"], digest, manifest, source
+    row.digest = package.digest() if package else ""
     row.capabilities, row.installed_at = manifest.get("capabilities", []), chain.now()
     switch_to(row, current)
     if rules is not None:

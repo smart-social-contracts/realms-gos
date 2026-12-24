@@ -53,8 +53,35 @@ sha256(json.dumps(manifest, sort_keys=True) + "\n" + source)
 
 and accepts it when either:
 
-1. `sha256:<checksum>` is pinned in `trusted_approvers`, or
+1. `sha256:<checksum>`, or the package digest below, is pinned in `trusted_approvers`, or
 2. the registry says the namespace is approved, and the approver is one the realm trusts.
+
+### The package digest
+
+An install from the registry also computes the digest of every file it takes, over the bytes it fetched. A hash the
+registry reports is never used. The files are `manifest.json`, `backend/entry.py` when the manifest sets `backend`
+(`backend/hooks.py` for a codex), and every `frontend/**` file `list_files` names. The digest is `sha256:` followed by
+the hex SHA-256 of this text:
+
+```
+realms-gos/package-digest 1\n
+<path>\t<hex SHA-256 of the file's bytes>\n      one line per file, in the order of the paths' UTF-8 bytes
+```
+
+The digest has one reading only:
+
+- A path with a control character, an empty, `.` or `..` part, or a leading or trailing slash is refused.
+- So is a path listed twice.
+
+An install fetches at most `INSTALL_FILES_MAX` (100) files and `INSTALL_BYTES_MAX` (8,000,000) bytes. The bytes are
+counted as each chunk arrives. These limits are about five times the largest extension shipped, land_registry: 13
+files of about 1.6 MB, most of it maplibre-gl.
+
+The frontend files stay in the install until it is approved. Only then are the same bytes stored in the realm's
+frontend, so nothing is written for an install that is refused.
+
+The extension's row keeps the digest, and `extension_list` shows it. A codex of the registry keeps it as `digest` in
+`codex_status`. A codex sent with the call has none.
 
 Otherwise the install fails with a message such as
 `ext/hello/1.0.0 is not approved by the marketplace (unapproved)`.

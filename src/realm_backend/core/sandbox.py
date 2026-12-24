@@ -127,6 +127,15 @@ def sha256(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def sha256_of_bytes(data):
+    """The hex SHA-256 of ``data``, bytes, hashed natively in the canister (its argument is read as bytes)."""
+    if _basilisk_sandbox is not None:
+        return _basilisk_sandbox.sha256(data)
+    import hashlib  # not in the canister's stdlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
 def plain(value):
     return json.loads(json.dumps(value))
 

@@ -22,6 +22,13 @@ HOST = ("description", "runtime", "sdk_version", "capabilities", "entry_access",
 FRONTEND_FILE_MAX = 1_900_000
 CHUNK_MAX = 128 * 1024  # bytes the registry hands out per get_file_chunk
 CHUNKS_MAX = FRONTEND_FILE_MAX // CHUNK_MAX + 1  # what a file of the most the realm copies takes
+# The most files and bytes one install fetches and holds until it is approved: about 5 times the largest extension
+# shipped at the pin, land_registry, whose 13 files are about 1.6 MB (maplibre-gl.js 1,056,837 bytes, h3-js.umd.js
+# 188,853 and maplibre-gl.css 70,024 of them). The bytes are counted as each chunk arrives.
+INSTALL_FILES_MAX = 100
+INSTALL_BYTES_MAX = 8_000_000
+# The first line of the text a package's digest is the SHA-256 of (``package_digest``).
+DIGEST_HEADER = "realms-gos/package-digest 1\n"
 
 
 def registry():
@@ -33,6 +40,52 @@ def registry():
 
 def checksum(manifest, source):
     return sandbox.sha256(json.dumps(manifest, sort_keys=True) + "\n" + source)
+
+
+def package_path(namespace, path):
+    """``path`` names one file of a package in one way only, or a Fail: the digest's text has a line per file with its
+    path and a tab, so a path with a control character (a tab or a line break among them), a ``..`` or empty part, or
+    a leading slash could make two packages read the same."""
+    parts = path.split("/") if isinstance(path, str) else [""]
+    if any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in path or "\0") or "" in parts or ".." in parts \
+            or "." in parts:
+        raise Fail(f"{namespace} lists a file path the realm does not take: {str(path)[:200]!r} (no control "
+                   "characters, no empty, '.' or '..' part, no leading or trailing slash)")
+    return path
+
+
+def package_digest(hashes):
+    """``sha256:`` and the SHA-256 of a package's files as one text: ``DIGEST_HEADER``, then a line per file, its path, a
+    tab and the hex SHA-256 of its bytes, in the order of the paths' UTF-8 bytes. ``hashes`` maps path to that hash."""
+    lines = "".join(f"{path}\t{hashes[path]}\n" for path in sorted(hashes, key=lambda path: path.encode()))
+    return "sha256:" + sandbox.sha256(DIGEST_HEADER + lines)
+
+
+class Package:
+    """The files of one install as the realm fetched them: the hash of each, and the bytes of the frontend files, kept
+    until the install is approved and then stored as they are (``store_frontend``). An install takes at most
+    ``INSTALL_FILES_MAX`` files and ``INSTALL_BYTES_MAX`` bytes, a Fail as soon as it is over."""
+
+    def __init__(self, namespace):
+        self.namespace, self.hashes, self.frontend, self.size = namespace, {}, [], 0
+
+    def count(self, more):
+        """Count ``more`` bytes as they arrive."""
+        self.size += more
+        if self.size > INSTALL_BYTES_MAX:
+            raise Fail(f"{self.namespace} is larger than the {INSTALL_BYTES_MAX} bytes the realm takes in one install")
+
+    def add(self, path, data):
+        """File ``path``, of bytes ``data`` already counted, hashed once."""
+        package_path(self.namespace, path)
+        if path in self.hashes:
+            raise Fail(f"{self.namespace} lists {path} twice")
+        if len(self.hashes) == INSTALL_FILES_MAX:
+            raise Fail(f"{self.namespace} has more than the {INSTALL_FILES_MAX} files the realm takes in one install")
+        self.hashes[path] = sandbox.sha256_of_bytes(data)
+
+    def digest(self):
+        return package_digest(self.hashes)
 
 
 def registry_record(text, what, kind=dict):
@@ -75,11 +128,12 @@ def pinned(digest):
     return not realm.require_marketplace_approval or f"sha256:{digest}" in (realm.trusted_approvers or [])
 
 
-def trust(digest, namespace=None, path=None):
-    """I-EXT-3, I-ADM-3: code is accepted when ``sha256:<digest>`` is pinned in the realm's ``trusted_approvers``,
-    or when the file registry reports ``namespace`` approved by a trusted approver (the other entries, by default
-    the marketplace). With ``path``, that file of ``namespace`` must hash to ``digest``: the registry's approval
-    holds only while the namespace's files are the ones approved, but it does not say which hash that is.
+def trust(digest, namespace=None, path=None, package=None):
+    """I-EXT-3, I-ADM-3: code is accepted when ``sha256:<digest>`` is pinned in the realm's ``trusted_approvers``, or the
+    ``package`` digest of every file fetched (``package_digest``, ``sha256:<hex>``) is, or when the file registry
+    reports ``namespace`` approved by a trusted approver (the other entries, by default the marketplace). With ``path``,
+    that file of ``namespace`` must hash to ``digest``: the registry's approval holds only while the namespace's files
+    are the ones approved, but it does not say which hash that is.
     A generator; returns the pin or the approver ("" when the realm requires no approval)."""
     realm = Realm["1"]
     if not realm.require_marketplace_approval:
@@ -88,6 +142,8 @@ def trust(digest, namespace=None, path=None):
     approvers = [a for a in realm.trusted_approvers or [] if a not in pins] or [realm.marketplace_canister_id]
     if f"sha256:{digest}" in pins:
         return f"sha256:{digest}"
+    if package is not None and package in pins:
+        return package
     if namespace is None:
         raise Forbidden(f"code sha256:{digest} is neither allowlisted nor approved by the marketplace")
     if path is not None:
@@ -115,11 +171,15 @@ def decoded_content(content, what):
         raise Fail(f"{what} is not base64: {str(e)[:200]}")
 
 
-def fetch(namespace, path):
+def fetch(namespace, path, package=None):
+    """The text of file ``path`` of ``namespace``, counted and hashed in ``package`` when one is given. A generator."""
     reply = yield from ask("get_file", namespace, path)
     if "content_b64" not in reply:
         raise Fail(f"{namespace}/{path}: {reply.get('error')}")
     raw = decoded_content(reply["content_b64"], f"{namespace}/{path}")
+    if package is not None:
+        package.count(len(raw))
+        package.add(path, raw)
     try:
         text = raw.decode()
     except UnicodeDecodeError as e:
@@ -129,35 +189,37 @@ def fetch(namespace, path):
     return text
 
 
-def publish_frontend(namespace, prefix):
-    """Copy the registry's ``frontend/**`` files of ``namespace`` into the realm's frontend under ``prefix``, where
-    the realm frontend loads extension bundles from. The realm holds ``Commit`` on its frontend for this. Nothing to
-    do when the realm has no frontend of its own. A generator; returns how many files it copied.
+def fetch_frontend(package):
+    """Fetch the registry's ``frontend/**`` files of the package's namespace into ``package``, bytes and hash, for
+    ``store_frontend`` to copy once the install is approved. A generator.
 
-    A file is read in chunks, each its own message, and stored in one call. A registry that never says a file has ended
-    would otherwise be asked for chunks until the realm's heap ran out, a canister that is stopping never stops while it
-    keeps making calls, and the file that finally ended would be too large for the message that builds the store call,
-    which traps. So a file is a Fail as soon as it is over ``FRONTEND_FILE_MAX`` bytes, and when it is not over after
-    ``CHUNKS_MAX`` chunks (a registry that sends a byte a chunk would take 1.9 million calls to pass the first bound).
-    A chunk whose ``length`` is not the bytes it carries is a Fail too: one that says 128 KB and sends none would go on
-    for ever."""
-    frontend = Realm["1"].frontend_canister_id
-    if not frontend:
-        return 0
+    A file is read in chunks, each its own message. A registry that never says a file has ended would otherwise be asked
+    for chunks until the realm's heap ran out, a canister that is stopping never stops while it keeps making calls, and
+    the file that finally ended would be too large for the message that builds the store call, which traps. So a file
+    is a Fail as soon as it is over ``FRONTEND_FILE_MAX`` bytes, the install as soon as it is over
+    ``INSTALL_BYTES_MAX``, and a file when it is not over after ``CHUNKS_MAX`` chunks (a registry that sends a byte a
+    chunk would take 1.9 million calls to pass the first bound). A chunk whose ``length`` is not the bytes it carries
+    is a Fail too: one that says 128 KB and sends none would go on for ever. Each file is hashed once, in the message
+    that brings its last chunk."""
+    namespace = package.namespace
     files = registry_record((yield from registry_call("list_files", json.dumps({"namespace": namespace}), namespace)),
                             f"list_files {namespace}", list)
-    copied = 0
     for entry in files:
         listed = isinstance(entry, dict) and isinstance(entry.get("path"), str)
         if not listed or not isinstance(entry.get("content_type") or "", str):
             raise Fail(f"the file registry's list_files for {namespace} lists an entry without a path, or with a "
                        "content type that is not text")
-        if not entry["path"].startswith("frontend/"):
-            continue
-        what = f"{namespace}/{entry['path']}"
+    wanted = [entry for entry in files if entry["path"].startswith("frontend/")]
+    if len(package.hashes) + len(wanted) > INSTALL_FILES_MAX:
+        raise Fail(f"{namespace} has more than the {INSTALL_FILES_MAX} files the realm takes in one install")
+    for entry in wanted:
+        path = package_path(namespace, entry["path"])
+        if path in package.hashes:
+            raise Fail(f"{namespace} lists {path} twice")
+        what = f"{namespace}/{path}"
         data, chunks, eof = b"", 0, False
         while not eof:
-            arg = json.dumps({"namespace": namespace, "path": entry["path"], "offset": len(data)})
+            arg = json.dumps({"namespace": namespace, "path": path, "offset": len(data)})
             reply = registry_record((yield from registry_call("get_file_chunk", arg, what)), f"get_file_chunk {what}")
             if "content_b64" not in reply:
                 raise Fail(f"{what}: {reply.get('error')}")
@@ -170,16 +232,27 @@ def publish_frontend(namespace, prefix):
             data, chunks, eof = data + chunk, chunks + 1, bool(reply["eof"]) or length == 0
             if len(data) > FRONTEND_FILE_MAX:
                 raise Fail(f"{what} is larger than the {FRONTEND_FILE_MAX} bytes the realm copies to its frontend")
+            package.count(len(chunk))
             if not eof and chunks == CHUNKS_MAX:
                 raise Fail(f"{what} comes in more than {CHUNKS_MAX} chunks, the most a file of {FRONTEND_FILE_MAX} "
                            f"bytes takes at {CHUNK_MAX} bytes a chunk")
+        package.add(path, data)
+        package.frontend.append((path, entry.get("content_type") or "application/octet-stream", data))
+
+
+def store_frontend(package, prefix):
+    """Copy the frontend files ``package`` holds, the bytes it hashed, into the realm's frontend under ``prefix``, where
+    the realm frontend loads extension bundles from: one call a file. The realm holds ``Commit`` on its frontend for
+    this. Nothing to do when the realm has no frontend of its own. A generator; returns how many files it copied."""
+    frontend = Realm["1"].frontend_canister_id
+    if not frontend:
+        return 0
+    for path, content_type, data in package.frontend:
         try:
-            yield from store(frontend, prefix + entry["path"], entry.get("content_type") or "application/octet-stream",
-                             data)
+            yield from store(frontend, prefix + path, content_type, data)
         except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
-            raise Fail(f"the realm's frontend did not store {prefix + entry['path']}: {str(e)[:200]}")
-        copied += 1
-    return copied
+            raise Fail(f"the realm's frontend did not store {prefix + path}: {str(e)[:200]}")
+    return len(package.frontend)
 
 
 def holds(principal):
@@ -211,15 +284,16 @@ def fits_a_row(namespace, field, value):
                    f"at most {JSON_MAX}")
 
 
-def extension_manifest(namespace):
+def extension_manifest(namespace, package=None):
     """The manifest of the extension in ``namespace``, a record whose ``operations`` and ``profiles``, when there, are lists
     of text (the install lists them as the extension's), that nests no deeper than a codex's manifest may
     (``codex.MANIFEST_DEPTH``) and that the extension's row can keep (a Json field holds ``JSON_MAX`` characters), or a
     Fail that names the file: what the registry sends is parsed here, and a manifest that is not JSON, is a list or
     null, lists a number, or is nested so deep that a dump of it raises a RecursionError (in process, at a depth that
     depends on the stack) raised in the install, which traps. So did one too large for its row: the write came after
-    the frontend was published, and a vote or a timer that ran it concluded nothing. A generator."""
-    text = yield from fetch(namespace, "manifest.json")
+    the frontend was published, and a vote or a timer that ran it concluded nothing. Its bytes are counted and hashed in
+    ``package`` when one is given. A generator."""
+    text = yield from fetch(namespace, "manifest.json", package)
     try:
         manifest = json.loads(text)
     except Exception as e:  # noqa: BLE001  a ValueError, or a RecursionError on a manifest nested too deep
@@ -242,20 +316,26 @@ def extension_install(c, args):
     """Install or upgrade ``extension`` at ``version`` from the file registry (``ext/<extension>/<version>``).
     Its manifest's ``operations`` are the only realm operations its frontend and backend may call; its
     ``backend/entry.py`` is installed when the manifest sets ``backend``, and its ``frontend/`` files are copied
-    to the realm's frontend under ``/ext/<extension>/<version>/``. Returns ``approved_by``: if the realm
-    requires marketplace approval, its checksum must be pinned or an approver it trusts must have approved it."""
+    to the realm's frontend under ``/ext/<extension>/<version>/``, the bytes the realm fetched and hashed, once the
+    install is approved: nothing is copied for an install that is refused. Returns ``approved_by``: if the realm
+    requires marketplace approval, its checksum must be pinned or an approver it trusts must have approved it; and
+    ``digest``, the package's (``package_digest``: its manifest, its backend and every frontend file), which the
+    extension's row keeps."""
     namespace = f"ext/{args['extension']}/{args['version']}"
-    manifest = yield from extension_manifest(namespace)
+    package = Package(namespace)
+    manifest = yield from extension_manifest(namespace, package)
     if Extension[args["extension"]] is None:  # an upgrade keeps the access its row has
         fits_a_row(namespace, "access", new_access(manifest))
-    source = (yield from fetch(namespace, "backend/entry.py")) if manifest.get("backend") else ""
-    approver = yield from trust(checksum(manifest, source), namespace)
-    yield from publish_frontend(namespace, f"/{namespace}/")
+    source = (yield from fetch(namespace, "backend/entry.py", package)) if manifest.get("backend") else ""
+    yield from fetch_frontend(package)
+    digest = package.digest()
+    approver = yield from trust(checksum(manifest, source), namespace, package=digest)
+    yield from store_frontend(package, f"/{namespace}/")
     ext = Extension[args["extension"]] or Extension(
         id=args["extension"], access=new_access(manifest), sidebar={k: manifest[k] for k in SIDEBAR if k in manifest})
     ext.version, ext.status, ext.manifest, ext.source = args["version"], "installed", manifest, source
-    ext.operations = list(manifest.get("operations", []))
-    return {"extension": ext.id, "version": ext.version, "approved_by": approver}
+    ext.operations, ext.digest = list(manifest.get("operations", [])), digest
+    return {"extension": ext.id, "version": ext.version, "approved_by": approver, "digest": digest}
 
 
 @op("extension.uninstall", governed=realm_wide)
@@ -310,11 +390,12 @@ def sidebar_configure(c, args):
 @op(None, read=True, public=True)
 def extension_list(c, args):
     """Installed extensions with whether each is available to you (visitors included: the menu and the public
-    dashboard need it), ``count`` rows at a time (default 100, at most
+    dashboard need it) and the ``digest`` of the package installed ("" for one installed before the realm kept it),
+    ``count`` rows at a time (default 100, at most
     500) from row ``from`` (default 1). Returns ``extensions`` and ``next``, the ``from`` of the next page (null at the
     end)."""
     rows, nxt = page(Extension, args)
     held = holds(c.user)
-    return {"extensions": [{**view(e, "id", "version", "status", "operations", "sidebar", "access"),
+    return {"extensions": [{**view(e, "id", "version", "status", "operations", "sidebar", "access", "digest"),
                             "manifest": {k: v for k, v in (e.manifest or {}).items() if k in HOST},
                             "available": available(e, held)} for e in rows], "next": nxt}

@@ -13,6 +13,9 @@ class Codex(Row):
     manifest = Json({})
     capabilities = Json([])
     source = String(default="")
+    # The digest of the package installed from the file registry, its manifest and hooks as fetched
+    # (api.extensions.package_digest); "" for code sent with the call, or installed before the realm kept it.
+    digest = String(default="")
     installed_at = Integer(default=0)
     previous = String(default="")
     # The realm's rule over the votes cast and its voting window as they were when this codex became active: what decides

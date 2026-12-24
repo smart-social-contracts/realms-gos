@@ -44,6 +44,7 @@ if not hasattr(chain, "_real_call"):
     chain._real_call = chain.call
 chain._stub = {}
 chain._asked, chain._stored = 0, []  # the chunks asked for, and what the frontend was sent to store
+chain._hashed = []  # the instructions of the message that asks for the approval: it hashed the last file fetched
 CHUNK = 128 * 1024  # what the registry hands out per call
 chain._chunk_b64 = base64.b64encode(b"x" * CHUNK).decode()  # encoded once: the registry encodes on its side
 
@@ -67,6 +68,8 @@ def stubbed(cid, method, candid="()", cycles=0):
         chain._asked += 1
         if what == "NEVER" or what.startswith("FILE "):
             what = sized_chunk(what, json.loads(unquote(candid))["offset"])
+    if method == "get_namespace_approval_icc":
+        chain._hashed.append(chain.instructions())  # all of the message's, up to the call
     if method == "store":
         chain.candid_encode(candid)  # what the call does with its argument, which costs the most
         chain._stored.append({"key": candid.split('"')[1], "bytes": candid.count("\\78"),  # "x" is \78 in Candid text
@@ -234,7 +237,7 @@ def serve_extension(realm, manifest=None, listing=None, chunk=None, store="()", 
             "list_files": json.dumps(LISTING) if listing is None else listing,
             "get_file_chunk": json.dumps(CHUNK) if chunk is None else chunk, "store": store}
     out = realm.shell(f"from core import chain\nchain._stub = {stub!r}\n"
-                      "chain._asked, chain._stored = 0, []\nprint('served')")
+                      "chain._asked, chain._stored, chain._hashed = 0, [], []\nprint('served')")
     assert out.strip() == "served", out
 
 
@@ -419,8 +422,9 @@ def frontend_file_max(realm):
 @pytest.mark.parametrize("size", [1_056_837, None], ids=["the largest bundle file", "the limit"])
 def test_a_file_up_to_the_limit_is_copied_whole_within_the_instructions_of_a_message(net, realm, costs, no_board, size):
     """1,056,837 bytes is maplibre-gl.js, the largest file of the extensions' built bundles at the pin bfa69152. The
-    store call is one message: the last chunk's decode, the hex of the whole file, its Candid text and the encode of
-    that, which is the part that sets the limit (a message may run 40 billion instructions)."""
+    message of the last chunk decodes it and hashes the whole file; the store call is a message of its own, once the
+    install is approved: the hex of the whole file, its Candid text and the encode of that, which is the part that
+    sets the limit (a message may run 40 billion instructions)."""
     size = frontend_file_max(realm) if size is None else size
     serve_extension(realm, chunk=f"FILE {size}")
     out = install_board(net, realm, "call")
@@ -431,6 +435,10 @@ def test_a_file_up_to_the_limit_is_copied_whole_within_the_instructions_of_a_mes
     costs.report(f"extension_install: the message that stores a frontend file of {size:,} bytes",
                  stored["instructions"])
     assert stored["instructions"] < 20_000_000_000  # half of what a message may run
+    [hashed] = json.loads(realm.shell("import json\nfrom core import chain\nprint(json.dumps(chain._hashed))"))
+    costs.report(f"extension_install: the message that takes the last chunk of a frontend file of {size:,} bytes and "
+                 "hashes the file", hashed)
+    assert hashed < 20_000_000_000
 
 
 @pytest.mark.parametrize("route", ROUTES)

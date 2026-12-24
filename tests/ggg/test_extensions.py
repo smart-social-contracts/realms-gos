@@ -43,6 +43,8 @@ def registry(monkeypatch):
         fake_chain.end_message()  # as fake_chain's own call_text does
         if method == "get_namespace_approval_icc":
             return json.dumps(approvals.get(arg, {"approved": False, "status": "unapproved"}))
+        if method == "list_files":
+            return json.dumps([{"path": path, "content_type": ""} for path in files])
         return json.dumps({"content_b64": base64.b64encode(files[json.loads(arg)["path"]].encode()).decode()})
         yield
 
@@ -77,6 +79,8 @@ def test_a_frontend_only_extension_installs_without_a_backend(registry, monkeypa
         fake_chain.end_message()
         if method == "get_namespace_approval_icc":
             return json.dumps(approvals[arg])
+        if method == "list_files":
+            return json.dumps([{"path": path, "content_type": ""} for path in files])
         fetched.append(json.loads(arg)["path"])
         return json.dumps({"content_b64": base64.b64encode(files[fetched[-1]].encode()).decode()})
         yield
@@ -243,6 +247,8 @@ def test_the_extension_realms_new_extension_writes_is_one_this_realm_installs_an
         fake_chain.end_message()
         if method == "get_namespace_approval_icc":
             return json.dumps(approvals[arg])
+        if method == "list_files":
+            return json.dumps([{"path": path, "content_type": ""} for path in files])
         return json.dumps({"content_b64": base64.b64encode(files[json.loads(arg)["path"]].encode()).decode()})
         yield
 
