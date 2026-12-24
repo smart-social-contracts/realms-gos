@@ -45,6 +45,9 @@ FIELDS = {
                        "installer_canister_id", "baton_canister_id", "conductor_canister_id", "casals_stand"),
     "trust_policy": ("require_marketplace_approval", "trusted_approvers", "trusted_principals", "identity_verifiers"),
 }
+# Set by the realm's host alone (``hosted``), in its setup: the installer it names holds ``all`` until the launch
+# (core.auth.permissions). After the launch the field only records which installer made the realm.
+HOST_FIELDS = ("installer_canister_id",)
 # The switches a test or demo realm sets through ``test_flags``. The shell reads each as ``test_mode_<name>``, while the CLI,
 # the deployment descriptors and the installer name it without the prefix: a realm kept the name it was given, and the
 # shell never saw the switch (realms-gos#737, #738).
@@ -106,8 +109,9 @@ def refuse_release_realm():
 
 
 def start(installer=""):
-    """Boot the realm. ``installer``, the init argument, is the GaaS installer canister: it keeps admin rights
-    after the stand hands off its controllers, so it can finish setup. Recorded once."""
+    """Boot the realm. ``installer``, the init argument, is the GaaS installer canister: it holds every right while the
+    realm is in setup, after the stand hands off its controllers, so it can finish setup, and none after the launch.
+    Recorded once."""
     # Load every operation here, where it is kept: a query loading modules would redo it on every call.
     ops()
     if Realm["1"] is None:
@@ -343,10 +347,14 @@ def setup_step(c, args):
     """One setup step: ``step`` (install, realm, branding, tokens, infrastructure, trust_policy) and its values.
     The values are the fields of the matching realm_configure operation; install takes network, can_test_mode
     and founder. Returns the setup progress, as setup_state. A tokens step that leaves the realm with a currency
-    and a ledger registers the currency as a token (``register_currency``)."""
+    and a ledger registers the currency as a token (``register_currency``). Only the realm's host names its installer
+    (HOST_FIELDS)."""
     from core import frontend_branding
 
     values = {k: v for k, v in args.items() if k != "step"}
+    host_only = sorted(set(values) & set(HOST_FIELDS))
+    if host_only and not is_host(c.by):
+        raise Forbidden(f"only the realm's host sets {', '.join(host_only)}")
     fee = (yield from ledger_fee(values)) if args["step"] == "tokens" else None
     apply_step(args["step"], values)
     register_currency(fee)
@@ -409,9 +417,14 @@ def apply_step(step, values, **noted):
     remember("setup", d)
 
 
+def is_host(principal):
+    """Whether ``principal`` is the realm's host: a controller, or the installer it was created with."""
+    return chain.is_controller(principal) or principal == Realm["1"].installer_canister_id
+
+
 def hosted(c):
-    """Only the realm's host: a controller, or the installer it was created with; ``all`` is not enough."""
-    if not (chain.is_controller(c.by) or c.by == Realm["1"].installer_canister_id):
+    """Only the realm's host (``is_host``); ``all`` is not enough."""
+    if not is_host(c.by):
         raise Forbidden("only the realm's host does this, during setup")
 
 
@@ -548,9 +561,10 @@ def realm_configure_tokens(c, args):
 @op("realm.configure.infrastructure", governed=launched)
 def realm_configure_infrastructure(c, args):
     """Set the canisters the realm uses, any of ``frontend_canister_id``, ``file_registry_canister_id``,
-    ``marketplace_canister_id``, ``installer_canister_id``, ``baton_canister_id`` (the Casals baton),
-    ``conductor_canister_id`` and ``casals_stand`` (the Casals conductor and the stand it built the realm on)."""
-    return configure(FIELDS["infrastructure"], args)
+    ``marketplace_canister_id``, ``baton_canister_id`` (the Casals baton), ``conductor_canister_id`` and
+    ``casals_stand`` (the Casals conductor and the stand it built the realm on). The installer is the host's to name,
+    in its setup step (HOST_FIELDS)."""
+    return configure([f for f in FIELDS["infrastructure"] if f not in HOST_FIELDS], args)
 
 
 @op("realm.configure.infrastructure")

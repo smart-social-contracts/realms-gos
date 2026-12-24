@@ -125,7 +125,7 @@ A refusal names the forbids that fired, their ids and citations
 | Source | Grants |
 |---|---|
 | A controller of the canister | `all` |
-| The installer canister (`Realm.installer_canister_id`) | `all` |
+| The installer canister (`Realm.installer_canister_id`), which only the host names | `all` while the realm is in setup; nothing after the launch |
 | The anonymous principal | nothing (only `public` operations work) |
 | Everyone else | `self.join` |
 | The user's profiles (`admin`, `member`, …) | each profile's `allowed_to` |

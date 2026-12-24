@@ -260,11 +260,12 @@ Realms GOS also differs from the model in what it keeps:
   `host_install` and `host_infrastructure` do, which run the same code; the GaaS installer still
   calls the steps. The host is a controller or the installer the canister was created with, and
   the marketplace, installer and Casals baton canisters go in `extra` as `realms_gos:marketplace`,
-  `realms_gos:installer` and `realms_gos:baton`. `host_install`'s `registry` is kept for
+  `realms_gos:installer` and `realms_gos:baton`. Only the host names the installer, which holds `all` while the realm
+  is in setup and nothing after the launch. `host_install`'s `registry` is kept for
   `realm_register`, and the realm keeps its listing in that registry up to date: it publishes its name, members,
   stage and (an https) logo when it launches and from a timer that looks once a day and calls only when one of them
   changed (`api/listing.py`). `host_registry` is the Realms GOS operation that tells a realm its registry at any
-  time, for a realm made before it did; `realm_numbers` is its public count of members, proposals and votes;
+  time, for a realm made before it did (after the launch, only a controller holds `realm.host`); `realm_numbers` is its public count of members, proposals and votes;
 - a federal vote's title is kept inside its action;
 - calls between realms (a link's notices and reports, and the reads of the check for a cycle) are not bounded-wait:
   basilisk 0.15 has no call with a timeout, so a canister that never answers holds the message of the vote that
@@ -449,7 +450,7 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `quarter_invite_redeem` (on the capital, called by one of its quarters: a newcomer the join page sent to that quarter brought a code the quarter does not hold; a code that gives a seat is refused, its holder joins the capital; the code of a registration letter also returns the fingerprint of the census record it verifies) | `quarter.sync` (a registered quarter) | | Quarter 1 has the capital redeem `ARDENIA-MEMBER` for its newcomer: the use is counted once, on the capital, and the quarter gives the profile the code names |
 | `identity_invite_create` (on the capital: the code of a registration letter for `record`, the census's own id of a person; whoever joins with it gets a verified identity of kind `registry`; it also takes `invite.manage`; an earlier letter that still works is cancelled only with `replace`, and once a member joined with one there are no more; the realm keeps only a fingerprint of the record) | `identity.review` | signing | Dana, of the Civil Registry, makes the letter of census record `C-1042`; Zoe joins with its code and is verified |
 | `census_record_get` (on the capital: what became of the letter of `record`, and the account that joined with it) | `identity.review` | read | Maria's letter was stolen: the Civil Registry finds the account that used it |
-| `realm_configure_infrastructure` | `realm.configure.infrastructure` | governed, delegable | Frontend, file-registry, marketplace, installer and Casals baton canister ids |
+| `realm_configure_infrastructure` | `realm.configure.infrastructure` | governed, delegable | Frontend, file-registry, marketplace and Casals baton canister ids; the installer's is the host's to name, in setup |
 | `frontend_pin` (pin the folders the realm writes on its own frontend, `/ext/` for extension bundles and `/custom/` for its branding images, so that a deploy of its website keeps them; pinning again changes nothing; returns the prefixes the frontend lists; the installer calls it, and a controller through the realm's `frontend_pin` method of one text, as a Casals multisig's CallCanister) | `realm.configure.infrastructure` | | The installer pins a new realm's folders; the gaas multisig pins a realm made before it |
 | `realm_export` | `db.export` | read, delegable | One page of an entity's rows, as stored, for a backup. An entity with large rows (`ChapterSource`: up to 256 KB each) returns fewer rows than `count` asks for: follow `next` |
 | `codex_install_resume` (an admin resumes the install of a layered codex that an upgrade paused: the step it stopped in runs again, for the change list the vote approved; nothing else can change) | `codex.install` | delegable | After an upgrade in the middle of an install, the admin resumes `J-3` |

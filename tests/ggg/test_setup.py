@@ -7,6 +7,7 @@ import pytest
 import fake_chain
 import world
 from api import setup
+from core import auth
 from ggg import Department, Invoice, Realm, Registry, Token
 from kit import call, denied, direct, ok
 
@@ -67,7 +68,7 @@ def test_a_tokens_step_without_a_ledger_asks_no_ledger():
     assert fake_chain.state["calls"] == [] and Token["ckUSDC"] is None
 
 
-def test_the_installer_named_at_init_keeps_admin_rights_without_being_a_controller():
+def test_the_installer_named_at_init_sets_the_realm_up_without_being_a_controller():
     world.build()
     setup.start("gaas")
     setup.start("other")
@@ -75,6 +76,47 @@ def test_the_installer_named_at_init_keeps_admin_rights_without_being_a_controll
     ok("setup_step", "gaas", step="install", network="ic", founder="frank")
     ok("setup_step", "gaas", step="realm", name="Agora")
     denied("setup_step", "other", step="branding", primary_color="#1E6B52")
+
+
+def test_the_installer_holds_no_right_after_the_launch_and_stays_on_record():
+    world.build()
+    setup.start("gaas")
+    ok("setup_step", "gaas", step="install", network="ic", founder="frank")
+    ok("setup_step", "gaas", step="realm", name="Agora")
+    assert auth.permissions("gaas") == {"all"}
+    world.launch("frank")
+    assert auth.permissions("gaas") == {"self.join"} and Realm["1"].installer_canister_id == "gaas"
+    assert "needs governance.update" in denied("governance_update", "gaas", voting_quorum=0)
+    assert "needs user.edit" in denied("user_edit", "gaas", user="alice", nickname="x")
+    assert "needs realm.host" in denied("host_registry", "gaas", registry="aaaaa-aa")
+    assert ok("realm_info", "gaas")["realm"]["status"] == "alpha"  # what anyone reads, it reads
+
+
+def test_an_installer_on_record_from_an_earlier_release_holds_no_right_on_a_launched_realm():
+    """A realm that launched before this release kept its installer's ``all``: the launch is what ends it, whenever."""
+    world.build()
+    Realm["1"].installer_canister_id, Realm["1"].status = "franks-second-key", "alpha"
+    assert auth.permissions("franks-second-key") == {"self.join"}
+    assert "needs governance.update" in denied("governance_update", "franks-second-key", voting_threshold=1)
+
+
+def test_only_the_host_names_the_installer():
+    world.build()
+    setup.start("gaas")
+    ok("setup_step", "gaas", step="install", network="ic", founder="frank")
+    refused = denied("setup_step", "frank", step="infrastructure", installer_canister_id="franks-second-key")
+    assert "only the realm's host sets installer_canister_id" in refused
+    assert "cannot configure installer_canister_id" in call(
+        "realm_configure_infrastructure", "frank", installer_canister_id="franks-second-key")["error"]
+    assert "cannot configure installer_canister_id" in call(
+        "realm_configure_infrastructure", "ctl", installer_canister_id="franks-second-key")["error"]
+    assert Realm["1"].installer_canister_id == "gaas" and auth.permissions("franks-second-key") == {"self.join"}
+    # The founder still names the realm's other canisters, and the host names itself as the GaaS installer's
+    # bootstrap does, with the rest of its infrastructure step.
+    ok("setup_step", "frank", step="infrastructure", frontend_canister_id="frontend")
+    ok("setup_step", "gaas", step="infrastructure", frontend_canister_id="frontend", installer_canister_id="gaas")
+    ok("setup_step", "ctl", step="infrastructure", installer_canister_id="gaas-2")
+    assert Realm["1"].installer_canister_id == "gaas-2" and Realm["1"].frontend_canister_id == "frontend"
 
 
 @pytest.fixture

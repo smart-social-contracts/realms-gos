@@ -337,6 +337,14 @@ def test_only_the_host_tells_the_realm_its_registry_and_it_must_be_a_canister_id
     denied("host_registry", "alice", registry=REGISTRY)
     assert "canister id" in call("host_registry", "ctl", registry="not a canister")["error"]
     Realm["1"].installer_canister_id = "installer"
+    denied("host_registry", "installer", registry=REGISTRY)  # launched: the installer's right ended with the setup
+    ok("host_registry", "ctl", registry=REGISTRY)
+    assert Registry[REGISTRY] is not None
+
+
+def test_the_installer_tells_a_realm_in_setup_its_registry():
+    world.build()
+    Realm["1"].installer_canister_id = "installer"
     ok("host_registry", "installer", registry=REGISTRY)
     assert Registry[REGISTRY] is not None
 

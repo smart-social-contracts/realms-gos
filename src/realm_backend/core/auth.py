@@ -123,8 +123,8 @@ def permissions(principal):
     from ggg import Follower, GuestUser, Quarter, Realm, SyncSource, User
 
     realm = Realm["1"]
-    if realm and realm.installer_canister_id and realm.installer_canister_id == principal:
-        return {"all"}
+    if realm and realm.status == "setup" and realm.installer_canister_id and realm.installer_canister_id == principal:
+        return {"all"}  # the host sets a realm up; after the launch only the realm's rules decide (GGG, Onboarding)
 
     held = {"self.join"}
     user = User[principal]
