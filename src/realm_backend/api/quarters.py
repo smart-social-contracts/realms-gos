@@ -10,8 +10,8 @@ from core import sandbox, sync_log
 from api import assets, members, proposals
 from core.db import Conflict, Fail, Forbidden, Unavailable, each, find, next_id, page, put, view
 from core.ic_keys import TEST_NETWORKS
-from ggg import (Forward, GuestUser, HomeQuarter, Human, LayeredCodex, Member, Proposal, Quarter, Realm, User, UserProfile,
-                 Zone)
+from ggg import (CensusRecord, Forward, GuestUser, HomeQuarter, Human, LayeredCodex, Member, Proposal, Quarter, Realm,
+                 User, UserProfile, Zone)
 from api import codex as runtime
 from core.op import filing, op, run
 from core.pending import quoted
@@ -1474,7 +1474,8 @@ def on_arrive(c, body):
     guest = GuestUser[who]
     if m is None and guest is not None and guest.home_quarter not in ("", c.by):
         raise Forbidden(f"{who} lives in {guest.home_quarter}, not in {c.by}")
-    yield from take_in(who, c.by)
+    carried = body.get("census") or {}
+    census_held = yield from take_in(who, c.by, carried.get("record", ""))
     if m is not None:
         if m.status == "inactive":
             m.status, m.active_since = "active", chain.now()  # a vote open now does not count them (in_electorate)
@@ -1485,8 +1486,8 @@ def on_arrive(c, body):
     Member(id=who, joined_at=chain.now())  # a membership of its own: a vote open now does not count it (in_electorate)
     if guest is not None:
         guest.delete()
-    if body.get("census"):
-        letters.verify(who, **body["census"])
+    if carried.get("record") and census_held:  # the capital, which made the letter, says it is theirs
+        letters.verify(who, carried["record"], carried.get("verified_at"))
     return {"member": who, "home_taken": True}  # the directory has them here; a quarter of the release before says nothing
 
 
@@ -1506,6 +1507,32 @@ def counted(cid):
     return cid == chain.self_id() or Quarter[cid] is not None
 
 
+def note_also(row, held):
+    """The quarters besides its home that hold a membership of ``row``'s person are ``held``."""
+    row.also, row.noted = list(held), 1 if held else 0
+
+
+def holds(cid, who):
+    """On a capital: whether quarter ``cid`` holds a membership of ``who``, as far as the directory knows: their home, one
+    noted besides, or, before ``cid`` has listed its members, that of anyone the directory does not know."""
+    row = row_of(who)
+    if row is not None:
+        return row.quarter == cid or cid in row.also
+    return home_of(who) == "" and not listed(cid)
+
+
+def known_voters(cid):
+    """On a capital: the most people who can vote in quarter ``cid``: those the directory has living there or noted as
+    members there besides, once it has listed its members; before that, the population it reported, at most what one
+    quarter takes."""
+    q = Quarter[cid]
+    if q is None:
+        return 0
+    if not q.homes_listed:
+        return min(q.population, capacity())
+    return HomeQuarter.count_by("quarter", cid) + sum(1 for row in each(HomeQuarter, "noted", 1) if cid in row.also)
+
+
 def kept(row):
     """``row`` as the directory keeps it: none for one of the capital's own members whom no quarter holds besides."""
     if row.quarter == chain.self_id() and not row.also:
@@ -1521,7 +1548,8 @@ def next_home(row):
     if not held:
         row.delete()
         return None
-    row.quarter, row.also, row.moving_to, row.since = held[0], held[1:], "", chain.now()
+    row.quarter, row.moving_to, row.since = held[0], "", chain.now()
+    note_also(row, held[1:])
     return kept(row)
 
 
@@ -1569,7 +1597,7 @@ def claim(cid, users, listing=False, done=False):
         elsewhere[p] = where
         row = HomeQuarter[p] or HomeQuarter(id=p, quarter=where, since=chain.now())
         if cid not in row.also:
-            row.also = list(row.also) + [cid]
+            note_also(row, list(row.also) + [cid])
     if done and Quarter[cid] is not None:
         Quarter[cid].homes_listed = chain.now()
     return {"elsewhere": elsewhere}
@@ -1587,18 +1615,24 @@ def let_go(cid, who, to):
     return {"quarter": cid}
 
 
-def come_in(cid, who, source):
+def come_in(cid, who, source, census=""):
     """``who`` moves into ``cid`` from ``source``, which let them go there. Refused for a move the directory does not
-    have, but from a quarter that has not listed its members yet."""
+    have, but from a quarter that has not listed its members yet. ``census``: the fingerprint of the census record the
+    move carries; the answer's ``census`` says whether it is the one ``who`` joined the realm with (core.letters)."""
     row = row_of(who)
     if row is None and not listed(source):
         row = HomeQuarter(id=who, quarter=source, moving_to=cid, since=chain.now())
     if row is None or row.quarter != source or row.moving_to != cid:
         raise Forbidden(f"the realm's directory has no move of {who} from {source} to {cid}")
     row.quarter, row.moving_to, row.since = cid, "", chain.now()
-    row.also = [q for q in row.also if q != cid]
+    note_also(row, [q for q in row.also if q != cid])
     kept(row)  # the capital's own members need no row of their own: its Member rows answer for them
-    return {"quarter": cid}
+    if not census:
+        return {"quarter": cid}
+    record = CensusRecord[census]
+    if record is not None and record.user == who:
+        record.quarter = cid
+    return {"quarter": cid, "census": record is not None and record.user == who}
 
 
 def moved_on(cid, who, to):
@@ -1633,14 +1667,14 @@ def release(cid, users):
         if row is not None and row.quarter == cid:
             next_home(row)
         elif row is not None and cid in row.also:
-            row.also = [q for q in row.also if q != cid]
+            note_also(row, [q for q in row.also if q != cid])
             kept(row)
     return {}
 
 
 STEPS = {"claim": lambda cid, a: claim(cid, a.get("users"), bool(a.get("listing")), bool(a.get("done"))),
          "move": lambda cid, a: let_go(cid, a.get("user"), a.get("to")),
-         "arrive": lambda cid, a: come_in(cid, a.get("user"), a.get("from")),
+         "arrive": lambda cid, a: come_in(cid, a.get("user"), a.get("from"), a.get("census") or ""),
          "cancel": lambda cid, a: take_back(cid, a.get("user")),
          "moved": lambda cid, a: moved_on(cid, a.get("user"), a.get("to")),
          "release": lambda cid, a: release(cid, a.get("users"))}
@@ -1729,10 +1763,14 @@ def take_move_back(principal):
         yield from home_step("cancel", user=principal)
 
 
-def take_in(principal, source):
-    """``principal`` moves in from ``source``, which the directory must have let them leave for here. A generator."""
-    if federated() or is_capital():
-        yield from home_step("arrive", user=principal, **{"from": source})
+def take_in(principal, source, census=""):
+    """``principal`` moves in from ``source``, which the directory must have let them leave for here. Returns whether
+    the census record ``census`` (a fingerprint) the move carries is the one they joined the realm with: as before when
+    the capital keeps no directory, which cannot tell. A generator."""
+    if not (federated() or is_capital()):
+        return True
+    reply = yield from home_step("arrive", user=principal, **{"from": source}, **({"census": census} if census else {}))
+    return reply.get("kept") is False or bool(reply.get("census"))
 
 
 def leave_home(principal):

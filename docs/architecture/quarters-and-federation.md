@@ -417,3 +417,19 @@ the federation's **rule** (set with `quarter_configure`):
 
 `federal_vote_finalize` settles a quarter's leg and reports it; on the capital, it decides the vote
 and runs the action if it passed. `federal_vote_cancel` withdraws an open vote everywhere.
+
+### What the capital checks of what a quarter reports
+
+A quarter is a realm of its own, and its canister is run by its controllers. The capital can't see
+inside it, so it checks what it can know itself: its directory of homes, its own records and the
+vote's published rule. Everything else is the quarter's word.
+
+| A quarter reports | The capital checks | It takes on the quarter's word |
+|---|---|---|
+| a leg of a federal vote | the leg names the vote's published action, rule and deadline (`hash`); its numbers are whole and add up (yes, no and abstain at most `eligible`); `eligible` is at most the people the capital knew there when the vote opened (`FederalVoteLeg.bound`: the homes and the memberships noted besides in its directory, once the quarter has listed its members, and before that the population it reported, at most what one quarter takes); one report, by the deadline and the rule's grace (24 hours unless the rule says otherwise). The same report again changes nothing, and another is refused. | how its people voted within those numbers, and its outcome under `majority_of_quarters`: a leg carries counts, never names (GGG) |
+| a federal vote one of its members proposes | the proposer is a member of that quarter, as far as the directory knows; the delegate it names, who keeps out of the vote, is no member of another quarter | that this member asked for it |
+| a member's move | the directory has them moving from that quarter to the one they enter; the census record the move carries is the one the person joined the realm with (`CensusRecord`, kept on the capital), else they arrive without it | their nickname and picture |
+| its population and zones | nothing it can count: a quarter that has listed its members is held to the directory where it matters, in a vote | the figures, used to place newcomers and to see when the realm needs another quarter |
+
+A quarter that never lists its members keeps the weaker bound, the population it reports, at most
+what one quarter takes. The realm's people see it: its `Quarter.homes_listed` stays 0.

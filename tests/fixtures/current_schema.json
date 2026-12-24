@@ -1768,6 +1768,11 @@
     "kind": "property",
     "type": "Integer"
    },
+   "bound": {
+    "default": -1,
+    "kind": "property",
+    "type": "Integer"
+   },
    "codex": {
     "default": "",
     "kind": "property",
@@ -2304,6 +2309,11 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "noted": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    },
    "quarter": {
     "default": "",
