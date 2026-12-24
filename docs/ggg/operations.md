@@ -355,7 +355,7 @@ Flags:
 | `document_list` | `document.manage` | read, delegable |  |
 | `document_get` | — (public); `self.data_view` for more | read, delegable |  |
 | `crypto_public_key` | `self.data_manage` | delegable |  |
-| `crypto_derive_key` | `self.data_manage` | confirm |  |
+| `crypto_derive_key` | `self.data_manage` | confirm | at most 100 a day for each member, and none while the realm holds less than 1 T cycles: each is a vetKD derivation the realm pays for |
 | `crypto_grant` | `self.data_manage` | confirm |  |
 | `crypto_revoke` | `self.data_manage` | confirm |  |
 | `document_store` | `document.manage` | delegable |  |

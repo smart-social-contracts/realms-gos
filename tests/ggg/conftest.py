@@ -49,7 +49,7 @@ for path in sorted(glob.glob(os.path.join(SRC, "*", "*.py"))):
 
 import ggg_api  # noqa: E402
 import kit  # noqa: E402
-from api import assets, propagation, quarters  # noqa: E402
+from api import assets, crypto, propagation, quarters  # noqa: E402
 import mirror  # noqa: E402
 
 ggg_api.Principal = mirror.FakePrincipal
@@ -67,6 +67,7 @@ def fresh():
     quarters._scale["check"] = True
     propagation._brought.clear()
     assets.census.update(held=None, generation=1, taken=0)
+    crypto.derived.update(day=-1, by={})  # the keys a heap counted today
     fake_chain.state["mirror"] = MIRROR
     yield
 
