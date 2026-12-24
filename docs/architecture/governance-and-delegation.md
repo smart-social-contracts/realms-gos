@@ -79,10 +79,11 @@ stateDiagram-v2
 | Act | `proposal_execute` | Replays the action of an accepted proposal that has not run, once, with origin `replay`, as the proposer (the grantor, for a call made under power of attorney). A department's proposal may only carry actions that department, or one under it, governs; a realm-wide proposal may carry any. A proposal made from a delegate's governed call runs unless its grant was revoked or replaced, and only if the grant could still make that call (see [Delegation](#delegation-power-of-attorney)). |
 
 **A proposal shows no secret.** Anyone reads a proposal, its action and its result. So neither shows what the action's
-operation keeps secret (`secret=`), such as an invite's code: not `proposal_get`, the audit log, an export or a task's
-runs, also for a proposal or an event an earlier release stored; and the result the realm keeps holds none of it. A
-proposal therefore carries an `invite_create` only with its `code`, which its proposer chose and hands on once the
-proposal is accepted; one without a code is refused when it is filed.
+operation keeps secret (`secret=`), such as an invite's code and its id, the code's digest: not `proposal_get`, the
+audit log, an export or a task's runs, also for a proposal or an event an earlier release stored; and the result the
+realm keeps holds none of it. A proposal therefore carries an `invite_create` only with its `code`, of at least 16
+letters and digits, as many as a code the realm draws, which its proposer chose and hands on once the proposal is
+accepted; one without such a code is refused when it is filed. Managers find the invite in `invite_list`.
 
 **A proposal can state when it takes effect.** `proposal_create` takes an optional `effective_at` (whole seconds, UTC; a time in the past is refused).
 Once the proposal is accepted its action runs at that time instead of at the vote, and the proposal is

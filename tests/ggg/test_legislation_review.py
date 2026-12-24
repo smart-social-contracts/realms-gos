@@ -373,7 +373,7 @@ def test_a_codex_holds_no_permission_and_an_effects_reply_crosses_without_its_se
     assert notices("inv") == [] and rows(Invite) == []
     ok("t_poke", what="plain invite")  # a profile with no permission: the invite is made, its code stays with the realm
     [body] = notices("plain")
-    assert "'id': " in body and "code" not in body
+    assert body == "{}" and len(rows(Invite)) == 1  # nor its id, the code's digest
     assert "all" not in auth.permissions("mallory")
 
 
