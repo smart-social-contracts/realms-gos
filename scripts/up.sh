@@ -261,8 +261,9 @@ if [ "$PUBLISH_ONLY" = 0 ] && [ "$SKIP_BUILD" = 0 ]; then
   say "Build: frontends (realm_frontend REALMS_BUILD_VARIANT=$BUILD_VARIANT, marketplace_frontend MARKETPLACE_BUILD_VARIANT=${MARKETPLACE_VARIANT:-release})"
   (cd "$REALMS_DIR"
    # Root workspace install: a workspace-local install strands vite away from the
-   # hoisted @sveltejs/kit. extension-bridge is imported from its dist/, so first.
-   npm install --legacy-peer-deps
+   # hoisted @sveltejs/kit. extension-bridge is imported from its dist/, so first. From package-lock.json,
+   # with no install script of a dependency (the builds need none).
+   npm ci --ignore-scripts --no-audit --no-fund
    npm run build --workspace packages/extension-bridge
    (cd src/realm_frontend && REALMS_BUILD_VARIANT="$BUILD_VARIANT" npm run build && test -f dist/index.html)
    python3 scripts/check_frontend_variant.py src/realm_frontend/dist "$BUILD_VARIANT"

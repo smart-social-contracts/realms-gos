@@ -129,11 +129,12 @@ jobs:
           icp identity principal --identity local-dev
 
       # The browser must be the one the pinned @playwright/test wants: install the
-      # workspace first, or npx fetches whatever Playwright is newest.
+      # workspace first, or npx fetches whatever Playwright is newest. From
+      # package-lock.json, and no install script of a dependency runs on this machine.
       - name: Install Playwright chromium
         working-directory: realms
         run: |
-          npm install --legacy-peer-deps
+          npm ci --ignore-scripts --no-audit --no-fund
           cd src/realm_frontend
           npx playwright install --with-deps chromium
 
