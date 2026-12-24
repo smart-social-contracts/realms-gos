@@ -19,10 +19,10 @@ from core.op import dispatch, endpoint_reply, ops, run
 HERE = Path(__file__).resolve().parent
 TABLE = HERE / "canister_methods.md"
 MAIN = HERE.parents[1] / "src" / "realm_backend" / "main.py"
+DID = MAIN.with_name("realm_backend.did")  # the interface basilisk built from main.py
 # What basilisk adds to every canister, and the method each feature main.py asks for adds.
 BASILISK = {"__get_candid_interface_tmp_hack"}
 FEATURES = {"shell": "__shell__", "browse": "__browse__"}
-STABLE = {"StableBTreeMap", "StableBTreeSet", "StableVec"}
 LIFECYCLE = {"init", "post_upgrade"}
 GGG = "ggg_<operation>"  # the row of every ggg_ method
 
@@ -53,11 +53,6 @@ def features(tree):
         if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "__basilisk_features__" for t in node.targets):
             return set(ast.literal_eval(node.value))
     return set()
-
-
-def stable(call):
-    func = call.func.value if isinstance(call.func, ast.Subscript) else call.func
-    return isinstance(func, ast.Name) and func.id in STABLE
 
 
 def test_every_method_of_the_canister_has_a_row():
@@ -91,15 +86,11 @@ def test_only_the_realm_applies_the_effects_of_its_hooks(caller):
     assert run(legislation.hook_effects("[]")) == "[]"
 
 
-def test_browse_reaches_no_stored_row():
-    """basilisk's __browse__ reads the stable structures main.py binds to a name at its top level. The realm's one
-    map is handed to the database unnamed, so __browse__ answers the entity schema alone."""
-    tree = main()
-    assert "browse" in features(tree)
-    named = [n for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and stable(n.value)]
-    assert named == []
-    unnamed = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and stable(n)]
-    assert len(unnamed) == 1
+def test_the_canister_offers_no_browsing_of_its_storage():
+    """basilisk's ``browse`` feature adds __browse__, a query any caller may make over the stable structures main.py
+    names. The realm asks basilisk for ``shell`` alone, and its built interface has no __browse__."""
+    assert features(main()) == {"shell"}
+    assert "__browse__" not in DID.read_text()
 
 
 def test_http_transform_returns_the_reply_without_its_headers():
