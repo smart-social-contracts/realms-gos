@@ -959,6 +959,10 @@ def self_change_quarter(c, args):
     moved_at, subject = chain.now(), f"User:{c.user}"
     signature = digest({"subject": subject, "from": here, "to": dest, "moved_at": moved_at})
     yield from let_move(c.user, dest)
+    member = Member[c.user]  # read again: a suspension, a ban or a removal may have come in while the capital answered
+    if member is None or member.status != "active":
+        yield from take_move_back(c.user)
+        raise Forbidden("only an active member of this quarter can move")
     reply = yield from ask(dest, "federation_message", {"topic": "user.arrive", "body": {
         "user": c.user, "nickname": user.nickname, "avatar": members.held_picture(user), "from": here,
         "moved_at": moved_at, "signature": signature}, "census": letters.carried(c.user)})
@@ -1007,13 +1011,14 @@ def answer(q, have):
     ``have``: the changes since, or everything when it has no cursor or the log cannot serve it (``sync_log.since``). The
     answer always carries the codex in force, the quarter's index, how often to catch up, the capital's time zone and
     the capital's own row of the directory, which are small and which no change is noted for; ``rev`` is the cursor to
-    present next time."""
+    present next time. ``registered_row`` is the capital's row of the quarter: another one when it is registered again,
+    whose directory of homes it lists its members for again (``listing_for``)."""
     from api import propagation  # it imports the install task, which imports this module
 
     from api import sweeps  # it imports this module
 
     reply = {"rev": sync_log.cursor(), "codex": propagation.in_force(), "index": q.index, "sync_every": sync_every(),
-             "official_timezone": realm().timezone, "scale_at": scale_at(capacity())}
+             "official_timezone": realm().timezone, "scale_at": scale_at(capacity()), "registered_row": int(q._id)}
     changes = sync_log.since(have, reply["rev"])
     if changes is None:
         return {**reply, "directory": [flagged(me())] + [announced(q) for q in known()],
@@ -1047,6 +1052,7 @@ def sync():
     if not reply.get("ok"):
         raise Fail(f"the capital refused to sync: {reply.get('error')}")
     apply_reply(reply)
+    listing_for(reply)
     taken = {}
     if "settings" in reply:  # a capital on the previous release sends none
         taken = yield from apply_settings(reply["settings"])
@@ -1057,6 +1063,17 @@ def sync():
     _synced.update(since_start=True, at=chain.now())
     remember(reported=request["population"])
     return reply
+
+
+def listing_for(reply):
+    """On a quarter: list its members for the directory of homes again (``list_homes``) when the capital's answer comes
+    from another capital, or from one that registered this quarter again: the directory there does not have them. A
+    capital of the release before keeps no directory, and says nothing of it."""
+    if "registered_row" not in reply:
+        return
+    listing = f"{capital()} {reply['registered_row']}"
+    if (realm().sync_state or {}).get("homes_for") != listing:
+        remember(homes_for=listing, homes_listed=False, homes_after=0)
 
 
 def official_timezone():
@@ -1265,9 +1282,41 @@ def on_arrive(c, body):
 HOME_PAGE = 500  # the people one claim or release names at most
 
 
+def counted(cid):
+    """On a capital: whether ``cid`` holds homes: this canister, or a quarter registered now. One deregistered holds
+    none: the people its rows name may join another quarter."""
+    return cid == chain.self_id() or Quarter[cid] is not None
+
+
+def kept(row):
+    """``row`` as the directory keeps it: none for one of the capital's own members whom no quarter holds besides."""
+    if row.quarter == chain.self_id() and not row.also:
+        row.delete()
+        return None
+    return row
+
+
+def next_home(row):
+    """The home of ``row`` ends: the first quarter of ``also`` that still holds homes becomes it, and with none the row
+    goes. Returns the row, or None."""
+    held = [q for q in row.also if counted(q)]
+    if not held:
+        row.delete()
+        return None
+    row.quarter, row.also, row.moving_to, row.since = held[0], held[1:], "", chain.now()
+    return kept(row)
+
+
+def row_of(principal):
+    """On a capital: ``principal``'s row of the directory, moved on to their next home (``next_home``) when the quarter
+    it names was deregistered."""
+    row = HomeQuarter[principal]
+    return row if row is None or counted(row.quarter) else next_home(row)
+
+
 def home_of(principal):
     """On a capital: the quarter ``principal`` lives in, this canister for one of its own members, "" for nobody."""
-    row = HomeQuarter[principal]
+    row = row_of(principal)
     if row is not None:
         return row.quarter
     return chain.self_id() if Member[principal] is not None else ""
@@ -1292,7 +1341,7 @@ def claim(cid, users, listing=False, done=False):
     ``done``: ``cid`` has listed all its members."""
     elsewhere = {}
     for p in names(users):
-        where = home_of(p)
+        where = home_of(p)  # a row that names a deregistered quarter moves on, or goes, first (row_of)
         if where in ("", cid):
             if cid != chain.self_id():  # the capital's own members need no row
                 HomeQuarter[p] or HomeQuarter(id=p, quarter=cid, since=chain.now())
@@ -1323,36 +1372,37 @@ def let_go(cid, who, to):
 def come_in(cid, who, source):
     """``who`` moves into ``cid`` from ``source``, which let them go there. Refused for a move the directory does not
     have, but from a quarter that has not listed its members yet."""
-    row = HomeQuarter[who]
+    row = row_of(who)
     if row is None and not listed(source):
         row = HomeQuarter(id=who, quarter=source, moving_to=cid, since=chain.now())
     if row is None or row.quarter != source or row.moving_to != cid:
         raise Forbidden(f"the realm's directory has no move of {who} from {source} to {cid}")
-    if cid == chain.self_id():
-        row.delete()  # the capital's own members need no row: its Member rows answer for them
-    else:
-        row.quarter, row.moving_to, row.since = cid, "", chain.now()
-        row.also = [q for q in row.also if q != cid]
+    row.quarter, row.moving_to, row.since = cid, "", chain.now()
+    row.also = [q for q in row.also if q != cid]
+    kept(row)  # the capital's own members need no row of their own: its Member rows answer for them
     return {"quarter": cid}
 
 
 def take_back(cid, who):
     """``cid`` takes back the move of ``who``. Answers ``quarter``, where they live now: the quarter they moved to, when it
     took them in already."""
-    row = HomeQuarter[who]
+    row = row_of(who)
     if row is not None and row.quarter == cid:
         row.moving_to = ""
-        if cid == chain.self_id() and not row.also:
-            row.delete()
+        row = kept(row)
     return {"quarter": row.quarter if row is not None else home_of(who)}
 
 
 def release(cid, users):
-    """``users`` left the realm from ``cid``."""
+    """``users`` left the realm from ``cid``. Where it was their home, the next quarter that holds a membership of theirs
+    (``also``) becomes it (``next_home``); where it was not, it is no longer noted."""
     for p in names(users):
-        row = HomeQuarter[p]
+        row = row_of(p)
         if row is not None and row.quarter == cid:
-            row.delete()
+            next_home(row)
+        elif row is not None and cid in row.also:
+            row.also = [q for q in row.also if q != cid]
+            kept(row)
     return {}
 
 
@@ -1446,14 +1496,29 @@ def take_in(principal, source):
 
 
 def leave_home(principal):
-    """``principal`` left the realm from here. A quarter whose capital does not answer tells it at a later catch-up:
-    leaving never waits for the capital. A generator."""
-    if not (federated() or is_capital()):
-        return
+    """``principal`` left the realm from here: ``leave_homes``. A generator."""
+    return (yield from leave_homes([principal]))
+
+
+def leave_homes(principals):
+    """``principals`` left the realm from here, or are no members here after all. Leaving never waits for the capital:
+    a quarter whose capital does not answer, or refuses, tells it again at each catch-up. Returns "", or the sentence
+    that says so. A generator."""
+    if not principals or not (federated() or is_capital()):
+        return ""
     try:
-        yield from home_step("release", users=[principal])
-    except Unavailable:
-        remember(released=list((realm().sync_state or {}).get("released", [])) + [principal])
+        yield from home_step("release", users=principals)
+        return ""
+    except Fail as e:  # Unavailable, or a refusal such as that of a capital that deregistered this quarter
+        remember(released=list((realm().sync_state or {}).get("released", [])) + list(principals))
+        return f"the realm's capital has not let go of the home yet ({e}): this quarter tells it at each catch-up"
+
+
+def refused_after_claim(principals):
+    """A join or an addition here claimed the homes of ``principals`` and was then refused: the directory lets go again
+    of those of them who are no members here after all. Only a trap, which undoes this canister's writes but not the
+    capital's, leaves a home behind. A generator."""
+    yield from leave_homes([p for p in principals if Member[p] is None])
 
 
 def list_homes():
@@ -1461,11 +1526,13 @@ def list_homes():
     members for the directory of homes, HOME_PAGE at a time from where the last catch-up stopped, until all are. A
     capital of the release before keeps no directory. A generator."""
     state = realm().sync_state or {}
-    left = list(state.get("released", []))
+    left = [p for p in state.get("released", []) if Member[p] is None]  # one who is back is a member here again
     if left:
         reply = yield from keep_home("release", users=left[:HOME_PAGE])
         if reply.get("ok"):
-            remember(released=left[HOME_PAGE:])
+            left = left[HOME_PAGE:]
+    if left != state.get("released", left):
+        remember(released=left)
     if state.get("homes_listed"):
         return
     after = int(state.get("homes_after", 0))

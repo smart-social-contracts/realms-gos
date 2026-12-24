@@ -253,6 +253,29 @@ def realm_join(c, args):
     Example: ``{"code": "X7K-29Q"}`` → ``{"user": "bob", "status": "active", "profiles": ["member"]}``."""
     from api import quarters  # it imports this module
 
+    member, inv, at_capital = admission(c, args)
+    if member is not None:  # joining again with a code: the home is here already
+        return (yield from enter(c, args, inv))
+    # Before anything is written: a join the capital refuses, or misses, leaves the code unused.
+    profile, record = None, ""
+    if at_capital:  # the capital gives the home with the code
+        profile, record = yield from redeemed_at_capital(args["code"], c.user)
+    else:
+        yield from quarters.take_home(c.user)
+    try:
+        member, inv, at_capital = admission(c, args)  # again: another join may have come in while the capital answered
+        if member is not None:
+            raise Conflict("you are already a member")
+        return (yield from enter(c, args, inv, profile, record))
+    except Fail:
+        yield from quarters.refused_after_claim([c.user])
+        raise
+
+
+def admission(c, args):
+    """realm_join's checks for ``c.user`` and ``args``, made before the capital is asked and again once it has answered.
+    Returns the membership they hold here, the invite of this canister's own they use and whether their code is the
+    capital's."""
     member, realm = Member[c.user], Realm["1"]
     code = args.get("code") or ""
     at_capital = capitals_code(code)
@@ -264,11 +287,12 @@ def realm_join(c, args):
     open_door = realm and (realm.open_registration or build_variant.self_registration(realm))
     if inv is None and not at_capital and not open_door and not chain.is_controller(c.user):
         raise Fail("this realm needs an invite code to join")
-    profile, record = None, ""
-    if at_capital:  # the capital gives the home with the code
-        profile, record = yield from redeemed_at_capital(code, c.user)
-    elif member is None:  # before anything is written: a join the capital refuses, or misses, leaves the code unused
-        yield from quarters.take_home(c.user)
+    return member, inv, at_capital
+
+
+def enter(c, args, inv, profile=None, record=""):
+    """realm_join's writes, once ``admission`` has accepted it: the seat and profile of ``inv``, or the ``profile`` and
+    census ``record`` the capital gave with its code. A generator."""
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
@@ -367,7 +391,13 @@ def user_add(c, args):
     if User[args["user"]]:
         raise Conflict(f"{args['user']} is already a user")
     yield from quarters.take_home(args["user"])
-    enroll(args["user"], args.get("nickname", ""))
+    try:
+        if User[args["user"]]:  # again: another addition may have come in while the capital answered
+            raise Conflict(f"{args['user']} is already a user")
+        enroll(args["user"], args.get("nickname", ""))
+    except Fail:
+        yield from quarters.refused_after_claim([args["user"]])
+        raise
     joined()
     return {"user": args["user"]}
 
@@ -380,16 +410,25 @@ def user_import(c, args):
     from api import quarters  # it imports this module
 
     ids = [u["user"] for u in args["users"]]
-    taken = sorted(i for i in set(ids) if User[i]) or sorted({i for i in ids if ids.count(i) > 1})
-    if taken:
-        raise Conflict(f"already known or repeated: {', '.join(taken)}")
+    known_or_repeated(ids)
     if len(ids) > quarters.HOME_PAGE and (quarters.federated() or quarters.is_capital()):
         raise Fail(f"a realm with quarters imports at most {quarters.HOME_PAGE} members at a time")
     yield from quarters.take_homes(ids)
-    for u in args["users"]:
-        enroll(u["user"], u.get("nickname", ""))
+    try:
+        known_or_repeated(ids)  # again: another addition may have come in while the capital answered
+        for u in args["users"]:
+            enroll(u["user"], u.get("nickname", ""))
+    except Fail:
+        yield from quarters.refused_after_claim(ids)
+        raise
     joined()
     return {"added": len(ids)}
+
+
+def known_or_repeated(ids):
+    taken = sorted(i for i in set(ids) if User[i]) or sorted({i for i in ids if ids.count(i) > 1})
+    if taken:
+        raise Conflict(f"already known or repeated: {', '.join(taken)}")
 
 
 def joined():
@@ -435,7 +474,8 @@ def user_set_status(c, args):
 @op("user.delete", governed=in_charge("user.delete"), parties=subject)
 def user_remove(c, args):
     """Delete ``user`` and their membership; they must hold no active appointment.
-    An optional ``department`` decides as in user_add."""
+    An optional ``department`` decides as in user_add. On a quarter whose capital has not let go of their home yet,
+    ``note`` says so: the removal stands, and the quarter tells the capital at its catch-ups."""
     from api import quarters  # it imports this module
 
     user = find(User, args["user"])
@@ -449,7 +489,8 @@ def user_remove(c, args):
 
     email.forget(user.id)
     user.delete()
-    yield from quarters.leave_home(user.id)  # last: leaving never waits for the capital
+    note = yield from quarters.leave_home(user.id)  # last: leaving never waits for the capital
+    return {"note": note} if note else {}
 
 
 def person(user):

@@ -8,7 +8,8 @@ import fake_chain
 import world
 from api import quarters
 from fake_chain import Peer, rejects
-from ggg import GuestUser, HomeQuarter, Invite, Member, Quarter, Realm, User
+from core.db import each
+from ggg import Appointment, GuestUser, HomeQuarter, Invite, Member, Quarter, Realm, User
 from kit import call, denied, ok
 from sites import Site
 
@@ -54,6 +55,26 @@ def home(capital, who):
 def opened(site):
     with site.here():
         Realm["1"].open_registration = True
+
+
+def seatless():
+    """One of the test world's people who holds no seat here, and so can be removed."""
+    return next(p for p in world.PEOPLE if not any(a.status == "active" for a in each(Appointment, "user", p)))
+
+
+def meanwhile(site, action):
+    """The capital answers ``site``'s next call of quarter_home only after ``action`` has run on ``site``, as another
+    call that comes in while the first waits for the capital. Returns what ``action`` gave."""
+    answer, seen = site.ask_capital("quarter_home"), {}
+
+    def later(args):
+        if not seen:
+            seen["out"] = None  # the action's own calls are answered at once
+            with site.here():
+                seen["out"] = action()
+        return answer(args)
+    fake_chain.state["peers"]["capital"].answer("quarter_home", later)
+    return seen
 
 
 def arrival(who, sender, to, moved_at=1, **over):
@@ -133,6 +154,121 @@ def test_a_removal_the_capital_misses_reaches_it_at_the_next_catch_up(federation
     fake_chain.state["peers"]["capital"].answer("quarter_home", north.ask_capital("quarter_home"))
     assert north.catch_up() == ""
     assert home(capital, "zoe") is None
+
+
+def test_a_one_use_code_of_the_quarter_takes_one_join_while_the_capital_answers_another(federation):
+    capital, _, south = federation
+    with south.here():
+        Invite(id=quarters.members.digest("SOUTH-1"), profile="member", max_uses=1)
+    other = meanwhile(south, lambda: call("realm_join", "pau", code="SOUTH-1"))
+    with south.here():
+        refused = call("realm_join", "zoe", code="SOUTH-1")
+        assert other["out"]["ok"] and not refused["ok"] and "not valid" in refused["error"]
+        assert Invite[quarters.members.digest("SOUTH-1")].uses == 1 and Member["zoe"] is None
+    assert home(capital, "pau") == ("south", "", []) and home(capital, "zoe") is None  # the refused join let go
+
+
+@pytest.mark.parametrize("name,args", [("user_add", {"user": "zoe"}), ("user_import", {"users": [{"user": "zoe"}]})])
+def test_an_addition_made_while_the_capital_answers_another_is_refused_and_keeps_the_home(federation, name, args):
+    capital, _, south = federation
+    other = meanwhile(south, lambda: call(name, "ctl", **args))
+    with south.here():
+        refused = call(name, "ctl", **args)
+        assert other["out"]["ok"] and refused["kind"] == "conflict" and Member["zoe"].status == "active"
+    assert home(capital, "zoe") == ("south", "", [])
+
+
+@pytest.mark.parametrize("where,left", [("south", "north"), ("north", "south")])
+def test_a_removal_from_one_of_two_quarters_settles_the_conflict(federation, where, left):
+    capital, north, south = federation
+    with {"north": north, "south": south}[where].here():
+        who = seatless()
+        ok("user_remove", "ctl", user=who)
+    assert home(capital, who) == (left, "", [])
+    with capital.here():
+        assert who not in {h["id"] for h in ok("home_conflicts", "ctl")["homes"]}
+
+
+def test_a_move_to_the_capital_keeps_the_other_membership_noted(federation):
+    capital, *_ = federation
+    with capital.here():
+        quarters.let_go("north", "alice", capital.cid)
+        quarters.come_in(capital.cid, "alice", "north")
+    assert home(capital, "alice") == (capital.cid, "", ["south"])
+
+
+def test_someone_removed_while_the_capital_was_down_and_back_before_the_catch_up_keeps_the_home(federation):
+    capital, north, _ = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    fake_chain.state["peers"]["capital"].answer("quarter_home", rejects("the capital is upgrading"))
+    with north.here():
+        ok("user_remove", "ctl", user="zoe")
+    fake_chain.state["peers"]["capital"].answer("quarter_home", north.ask_capital("quarter_home"))
+    with north.here():
+        ok("realm_join", "zoe")
+    assert north.catch_up() == ""
+    assert home(capital, "zoe") == ("north", "", [])
+    with north.here():
+        assert (Realm["1"].sync_state or {}).get("released") == []
+
+
+def test_the_members_of_a_quarter_that_was_deregistered_can_join_another(federation):
+    capital, north, south = federation
+    opened(north), opened(south)
+    with north.here():
+        ok("realm_join", "zoe")
+    with capital.here():
+        ok("quarter_deregister", "ctl", quarter="north")
+    assert home(capital, "alice") == ("north", "", ["south"])
+    with south.here():
+        ok("realm_join", "zoe")
+    assert home(capital, "zoe") == ("south", "", [])
+    with capital.here():
+        assert quarters.home_of("alice") == "south"  # the other membership is the home now
+
+
+def test_a_removal_the_capital_refuses_stands_and_the_quarter_tells_it_again(federation):
+    capital, north, _ = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    with capital.here():
+        ok("quarter_deregister", "ctl", quarter="north")
+    with north.here():
+        removed = ok("user_remove", "ctl", user="zoe")
+        assert Member["zoe"] is None and User["zoe"] is None
+        assert "has not let go of the home yet" in removed["note"]
+        assert Realm["1"].sync_state["released"] == ["zoe"]
+
+
+def test_a_quarter_registered_again_lists_its_members_again(federation):
+    capital, north, _ = federation
+    with capital.here():
+        ok("quarter_deregister", "ctl", quarter="north")
+    capital.register(north)
+    with capital.here():
+        assert not Quarter["north"].homes_listed
+    assert north.catch_up() == ""
+    with capital.here():
+        assert Quarter["north"].homes_listed
+        rows = [HomeQuarter[p] for p in world.PEOPLE]
+        assert all(r.quarter == "north" or "north" in r.also for r in rows)
+
+
+def test_a_member_suspended_while_the_capital_lets_them_go_does_not_move(federation):
+    capital, north, south = federation
+
+    def suspend():
+        Member["bob"].status = "suspended"
+    meanwhile(north, suspend)
+    sent = len(fake_chain.state["calls"])
+    with north.here():
+        assert "only an active member" in denied("self_change_quarter", "bob", quarter="south")
+        assert Member["bob"].status == "suspended" and GuestUser["bob"] is None
+    assert home(capital, "bob") == ("north", "", ["south"])  # the move was taken back
+    assert not [c for c in fake_chain.state["calls"][sent:] if c[0] == "south"]
 
 
 def test_an_arrival_counts_only_when_the_directory_has_the_person_moving_from_the_sender(federation):
