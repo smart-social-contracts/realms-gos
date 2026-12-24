@@ -337,13 +337,13 @@ def remade(line, args):
 
 def holds(a):
     """Whether the grant ``a`` was prepared under still lets its delegate prepare it: active, in force, and covering the
-    operation (its groups, its limits)."""
+    operation (its groups, its limits), and its delegate not banned since, as a banned member acts for nobody."""
     from core.op import ops
     from ggg import Delegation
 
     grant, spec = Delegation[a.grant], ops().get(a.method)
     return bool(grant and spec and grant.status == "active" and auth.in_force(grant, chain.now())
-                and poa.covered(grant, a.method, spec, spec["perm"], a.args))
+                and poa.covered(grant, a.method, spec, spec["perm"], a.args) and not auth.is_banned(a.delegate))
 
 
 def close(a, state):
@@ -352,8 +352,8 @@ def close(a, state):
 
 def settled(a):
     """``a`` with what the clock and its grant have brought about worked out: a waiting action past its time is expired, one
-    whose grant ended or no longer covers it is void, and an approval that has run for longer than a call can ended
-    in a trap: it failed, and is never retried."""
+    whose grant ended or no longer covers it, or whose delegate is banned, is void, and an approval that has run for
+    longer than a call can ended in a trap: it failed, and is never retried."""
     now = chain.now()
     if a.status == "approving":
         if now - a.decided_at >= APPROVING_TTL:

@@ -346,8 +346,8 @@ The delegate prepares it, and only the member's own approval runs it. The code i
    and `result` and absent from `summary`. A grant's activity (`delegation_activity`) is read the same way: by its
    grantor and its own delegate, not by another delegate of the member.
 7. **Lazy states.** Nothing sweeps. An action reads `expired` once its day has passed and `void` once its grant was
-   revoked, replaced, has ended or no longer covers the operation, whenever it is read, listed, approved or counted
-   against the limit of 10.
+   revoked, replaced, has ended or no longer covers the operation, or its delegate has been banned, whenever it is
+   read, listed, approved or counted against the limit of 10.
 
 ### Signing acts: the official's own tap
 

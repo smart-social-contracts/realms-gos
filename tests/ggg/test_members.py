@@ -122,6 +122,33 @@ def test_I_ID_4_banned_member_only_reads():
     assert "cannot become" in denied("user_set_status", "ctl", user="mallory", status="active")
 
 
+def test_a_banned_delegate_acts_for_nobody_and_still_reads():
+    world.build()
+    grant = ok("delegation_grant", "alice", delegate="bob", groups=["profile", "vote", "propose", "see"],
+               expires_in=DAY)["delegation"]
+    ok("delegation_accept", "bob", delegation=grant)
+    ok("profile_update", "bob", on_behalf_of="alice", nickname="Ali")
+    ok("user_set_status", "ctl", user="bob", status="banned")
+    refused = denied("profile_update", "bob", on_behalf_of="alice", nickname="set by bob")
+    assert "bob is banned, and a banned member can only read" in refused
+    p = ok("proposal_create", "alice", title="Parks")["proposal"]
+    assert "banned" in denied("proposal_vote", "bob", on_behalf_of="alice", proposal=p, choice="yes")
+    assert "banned" in denied("proposal_create", "bob", on_behalf_of="alice", title="More parks")
+    assert ok("me", "bob", on_behalf_of="alice")  # GGG: a banned member can only read
+    ok("profile_update", "alice", nickname="Alice")  # and the member acts in person as before
+    assert User["alice"].nickname == "Alice"
+
+
+def test_a_banned_officer_neither_votes_nor_acts_through_a_seat():
+    d = world.build()
+    world.policy(d["Civil Registry"], 2, 2)
+    p = ok("proposal_create", "bob", title="Opening hours", department="Civil Registry")["proposal"]
+    ok("user_set_status", "ctl", user="dana", status="banned")
+    assert "dana is banned" in denied("proposal_vote", "dana", proposal=p, choice="yes")
+    assert "dana is banned" in denied("invite_create", "dana", profile="member", code="DANA-1")
+    assert ok("user_get", "dana", user="alice")  # her seat's reads stay
+
+
 def test_I_ID_5_private_data_only_for_its_owner():
     world.build()
     ok("private_data_update", "alice", private_data="vetkeys:secret")

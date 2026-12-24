@@ -68,8 +68,8 @@ forbid (principal, action, resource) when { context.delegated && !context.covere
 // Nobody decides a matter they are a party to.
 forbid (principal, action, resource)
   when { context.parties.contains(context.user) || context.parties.contains(context.signer) };
-// A banned member can still read, but changes nothing.
-forbid (principal, action, resource) when { principal.banned && !context.read };
+// A banned member can still read, but changes nothing: neither for themselves nor as anyone's delegate.
+forbid (principal, action, resource) when { (principal.banned || context.signer_banned) && !context.read };
 // Extensions and codices reach only the operations their manifest declares.
 forbid (principal, action, resource)
   when { (context.origin == "extension" || context.origin == "codex") && !context.declared.contains(context.op) };
@@ -84,7 +84,8 @@ grant made before groups, the operation is one of the 24 it covers and its permi
 
 When Cedar says no, `reason()` turns the context into a readable message, such as
 `proposal_vote needs proposal.vote`, `resolution_issue must be done by a human, not an agent` or
-`dispute_accept: you are a party to this matter`. For a delegate it says which guardrail refused:
+`dispute_accept: you are a party to this matter` or `profile_update: bob is banned, and a banned member can only read`.
+For a delegate it says which guardrail refused:
 `payment_account_add cannot be done under this power of attorney: this grant does not cover it` (or `it asks the member
 each time`, or `it is not delegable`).
 
