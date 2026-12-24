@@ -452,8 +452,10 @@ FIX = {
 
 
 def entry(user):
+    """A UserEntry: the User, and the Member where there is one. A caller with no User row (the controller) is a User
+    of its principal alone."""
     uid = ident(user)
-    return {"user": uid, "member": ggg.Member[uid]}
+    return {"user": ggg.User[uid] or {"id": uid}, "member": ggg.Member[uid]}
 
 
 def unaction(case, payload):
