@@ -12,10 +12,10 @@ from api import federation, quarters
 from fake_chain import Peer
 from ggg import CensusRecord, FederalVote, FederalVoteLeg, HomeQuarter, Identity, Member, Quarter
 from kit import call, later, ok
-from test_federation import ACTION, leg, open_fv
+from test_federation import ACTION, leg, local_vote, open_fv
 from test_letters import identities, letter
 from test_quarter_moves import arrival, federation as homes, home, opened, wire  # noqa: F401
-from test_quarters import capital, reply
+from test_quarters import CAPITAL, capital, quarter, reply
 
 
 def report(q, vote, **figures):
@@ -222,3 +222,108 @@ def test_a_member_of_a_realm_whose_capital_keeps_no_directory_arrives_with_the_r
         ok("federation_message", "north", topic="user.arrive", body=arrival("eve", "north", "south"),
            census={"record": "ab" * 32, "verified_at": 1})
         assert identities("eve") == [("registry", "capital", "verified")]
+
+
+# ---- The end of a federal vote: the quarters have the grace to report, and a vote that waits has an end
+
+
+def past(v, seconds):
+    """The clock ``seconds`` after the deadline of vote ``v``."""
+    later(FederalVote[v].deadline + seconds - fake_chain.now())
+
+
+def finalize(v):
+    return call("federal_vote_finalize", fake_chain.ANONYMOUS, vote=v)
+
+
+def test_the_vote_is_decided_the_same_whoever_calls_and_however_early():
+    v = open_fv("north", "south", "harbor", rule={"absent": "ignore"})
+    past(v, 1)
+    assert "takes until" in finalize(v)["error"] and FederalVote[v].status == "open"
+    assert report("north", v)["ok"] and report("south", v, outcome="failed", yes=0, no=3)["ok"]
+    past(v, quarters.GRACE)
+    assert "takes until" in finalize(v)["error"]
+    assert report("harbor", v)["ok"]  # the last second a leg is taken
+    past(v, quarters.GRACE + 1)
+    out = ok("federal_vote_finalize", fake_chain.ANONYMOUS, vote=v)
+    assert (out["yes"], out["no"], out["absent"]) == (2, 2, 0)  # harbor's leg came in time; the capital's failed
+
+
+def test_a_vote_every_quarter_has_reported_is_decided_before_its_deadline():
+    v = open_fv("north", rule={"absent": "ignore"})
+    local_vote(v, "yes", *world.PEOPLE)  # the capital's own leg is decided once everyone there has voted
+    assert report("north", v)["ok"]
+    assert ok("federal_vote_finalize", fake_chain.ANONYMOUS, vote=v)["status"] == "passed"
+
+
+def test_a_vote_that_waits_for_absent_quarters_waits_a_week_after_the_grace_then_counts_them_as_no():
+    v = open_fv("north", "south")
+    assert report("north", v)["ok"]
+    end = quarters.GRACE + quarters.WAIT_AT_MOST
+    past(v, end)
+    assert "waiting for legs from south, until" in finalize(v)["error"]
+    past(v, end + 1)
+    out = ok("federal_vote_finalize", fake_chain.ANONYMOUS, vote=v)
+    assert (out["yes"], out["no"], out["absent"]) == (1, 2, 1)  # north yes; the capital's own leg, and south, no
+
+
+def test_a_rule_chosen_to_wait_for_as_long_as_it_takes_does():
+    v = open_fv("north", "south", rule={"wait_at_most": None})
+    past(v, quarters.GRACE + 10 * quarters.WAIT_AT_MOST)
+    refused = finalize(v)
+    assert "waiting for legs from north, south" in refused["error"] and "until" not in refused["error"]
+
+
+@pytest.mark.parametrize("absent", ["wait", "no"])
+def test_a_vote_opened_before_the_grace_keeps_its_rule_and_gains_the_grace(absent):
+    v = open_fv("north", rule={"absent": absent})
+    FederalVote[v].rule = {k: x for k, x in FederalVote[v].rule.items() if k not in ("grace", "wait_at_most")}
+    past(v, quarters.GRACE)
+    assert "takes until" in finalize(v)["error"]
+    past(v, quarters.GRACE + 10 * quarters.WAIT_AT_MOST)
+    out = finalize(v)
+    assert ("waiting for legs from north" in out["error"]) if absent == "wait" else out["ok"]
+
+
+def test_the_realm_sets_the_grace_and_the_wait_and_a_new_vote_keeps_what_it_opened_with():
+    capital("north")
+    assert {k: quarters.published_rule()[k] for k in ("grace", "wait_at_most")} == {
+        "grace": quarters.GRACE, "wait_at_most": quarters.WAIT_AT_MOST}
+    for rule in ({"grace": -1}, {"grace": 2 * 365 * 86400}, {"wait_at_most": "soon"}, {"grace": None}):
+        assert "number of seconds" in call("quarter_configure", "ctl", rule=rule)["error"]
+    ok("quarter_configure", "ctl", rule={"grace": 3600, "wait_at_most": None})
+    reply("north", "federation_message", proposal="P-1", voters=3)
+    v = ok("federal_vote_propose", "alice", title="Adopt tax policy 3", action=ACTION)["vote"]
+    assert (FederalVote[v].rule["grace"], FederalVote[v].rule["wait_at_most"]) == (3600, None)
+    ok("quarter_configure", "ctl", rule={"grace": 60})
+    assert FederalVote[v].rule["grace"] == 3600 and federation.reporting_ends(FederalVote[v]) == FederalVote[v].deadline + 3600
+
+
+def opened_here(monkeypatch):
+    """South, a quarter, with federal vote FV-1 open as its capital opened it."""
+    quarter(monkeypatch, "south")
+    body = {"vote": "FV-1", "action": ACTION, "rule": {**quarters.RULE, "grace": quarters.GRACE}, "proposer": "bob",
+            "origin": CAPITAL, "deadline": fake_chain.now() + 7 * 86400}
+    body["hash"] = federation.freeze(body["action"], body["rule"], body["deadline"])
+    ok("federation_message", CAPITAL, topic="federal_vote.open", body=body)
+    return body
+
+
+def result(body, status="passed"):
+    return call("federation_message", CAPITAL, topic="federal_vote.result",
+                body={"vote": body["vote"], "status": status, "hash": body["hash"]})
+
+
+def test_a_quarter_takes_a_result_only_once_it_has_reported_its_leg_or_the_time_to_report_has_ended(monkeypatch):
+    body = opened_here(monkeypatch)
+    refused = result(body)
+    assert refused["kind"] == "conflict" and "has not reported its leg" in refused["error"]
+    assert FederalVote["FV-1"].status == "open"
+    later(body["deadline"] + quarters.GRACE + 1 - fake_chain.now())
+    assert result(body, "failed")["ok"] and FederalVote["FV-1"].status == "failed"
+
+
+def test_a_quarter_that_has_reported_its_leg_takes_the_result_before_the_deadline(monkeypatch):
+    body = opened_here(monkeypatch)
+    FederalVoteLeg[f"FV-1:{fake_chain.SELF}"].status = "reported"  # as federal_vote_finalize leaves it here
+    assert result(body, "failed")["ok"] and FederalVote["FV-1"].status == "failed"

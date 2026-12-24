@@ -77,7 +77,7 @@ def test_I_FED_2_rule_and_absence_policy_decide():
     assert "match" in leg("north", v, "passed", 1, 0, hash="sha256:forged")["error"]
     leg("north", v, "passed", 9, 1)
     assert "waiting" in call("federal_vote_finalize", ANON, vote=v)["error"]
-    later(8 * 86400)
+    later(8 * 86400 + 1)  # past the deadline and the day the quarters have to report
     out = ok("federal_vote_finalize", ANON, vote=v)
     assert (out["status"], out["yes"], out["no"], out["absent"]) == ("failed", 2, 2, 2)
     assert Realm["1"].manifest_data.get("governance", {}).get("voting_threshold") is None

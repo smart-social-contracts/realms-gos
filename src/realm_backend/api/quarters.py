@@ -30,6 +30,11 @@ STATUSES = ("setup", "active", "suspended", "splitting", "merging")
 MOVES = {"setup": {"active"}, "active": {"suspended"}, "suspended": {"active"}, "splitting": {"active"},
          "merging": {"active"}}
 RULE = {"kind": "majority_of_quarters", "threshold": ONE // 2, "absent": "wait"}
+# How long after a federal vote's deadline the capital takes its quarters' legs (``grace``), and how much longer a vote
+# whose rule says ``absent: wait`` waits for the legs still missing (``wait_at_most``; null: for as long as it takes),
+# unless the realm's rule says otherwise. A vote opened before a release kept them waits as its rule said, with the
+# grace (api.federation.reporting_ends, waiting_ends).
+GRACE, WAIT_AT_MOST, LONGEST = 24 * 3600, 7 * 86400, 365 * 86400
 KINDS, ABSENT = ("majority_of_quarters", "majority_of_members"), ("wait", "no", "ignore")
 FIELDS = ("id", "name", "index", "status", "population", "codex_id", "codex_version", "compliance", "last_sync")
 # What of a directory row the quarters are told of when it changes. ``last_sync`` is left out: it moves at every sync, so a
@@ -249,7 +254,8 @@ def announced(q):
 
 
 def published_rule():
-    return {**RULE, "window": proposals.window(), **(realm().manifest_data or {}).get("federation", {}).get("rule", {})}
+    return {**RULE, "grace": GRACE, "wait_at_most": WAIT_AT_MOST, "window": proposals.window(),
+            **(realm().manifest_data or {}).get("federation", {}).get("rule", {})}
 
 
 def capacity():
@@ -727,6 +733,11 @@ def federal_rule(args):
         raise Fail(f"the threshold is in hundred-millionths: 60 % is {60 * PERCENT}")
     if rule.get("kind", RULE["kind"]) not in KINDS or rule.get("absent", "wait") not in ABSENT or not 0 <= threshold < ONE:
         raise Fail(f"a federal rule has kind {KINDS}, absent {ABSENT} and a threshold below {ONE} (100 %)")
+    for key in ("grace", "wait_at_most"):
+        value = rule.get(key, 0)
+        if not (value is None and key == "wait_at_most") and not (type(value) is int and 0 <= value <= LONGEST):
+            raise Fail(f"a federal rule's {key} is a number of seconds up to {LONGEST} (a year)"
+                       + (", or null to wait for as long as it takes" if key == "wait_at_most" else ""))
 
 
 def local_settings(args):
@@ -767,7 +778,9 @@ def quarter_configure(c, args):
     """Set ``quarter``'s ``name`` (its label) or ``status`` (setup→active, active⇄suspended) and its own ``timezone`` and ``welcome_message``, which the quarter applies, and realm-wide
     ``capacity``, ``auto_scale_enabled``, ``quarter_join_mode``, ``federation_codex``, ``sync_every`` (the seconds
     between a quarter's catch-up syncs, an hour to a week) and the federal vote ``rule``: kind majority_of_quarters or
-    majority_of_members, absent wait, no or ignore, threshold below 100 % (100000000), in hundred-millionths. A quarter
+    majority_of_members, absent wait, no or ignore, threshold below 100 % (100000000), in hundred-millionths, ``grace``
+    (the seconds after the deadline in which the quarters report, a day unless set) and ``wait_at_most`` (how much
+    longer a vote that waits for absent quarters waits, a week unless set; null for as long as it takes). A quarter
     that refuses its own settings, does not apply them (an older release) or cannot be reached fails the call, and
     nothing changes."""
     q = find(Quarter, args["quarter"]) if args.get("quarter") else None
