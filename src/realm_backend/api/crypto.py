@@ -1,4 +1,5 @@
 from core import auth, chain, ic_keys, language
+from core.candid import quote
 from core.db import Conflict, Fail, Forbidden, Unavailable, deref, find, next_id, page_by, view
 from ggg import Department, Dispatch, Document, External, KeyEnvelope
 from core.op import op
@@ -8,9 +9,14 @@ from api.proposals import appointed, holders, root
 
 MGMT = "aaaaa-aa"
 CONTEXT = (bytes([len(b"realms")]) + b"realms").hex()  # one root context; recipients differ by vetKD input
+HEX_DIGITS = set("0123456789abcdefABCDEF")
 
 
-def blob(hex_text):
+def blob(hex_text, name="a blob"):
+    """``hex_text`` as the bytes of a Candid blob, to write between quotes. Only whole bytes in hex are accepted: a
+    member gives the ``transport_public_key`` written here."""
+    if not (isinstance(hex_text, str) and hex_text and len(hex_text) % 2 == 0 and set(hex_text) <= HEX_DIGITS):
+        raise Fail(f"{name} is hex, two digits to a byte")
     return "".join("\\" + hex_text[i:i + 2] for i in range(0, len(hex_text), 2))
 
 
@@ -31,7 +37,7 @@ def blob_hex(decoded):
 
 
 def key_id():
-    return f'record {{ curve = variant {{ bls12_381_g2 = null }}; name = "{ic_keys.key_name()}" }}'
+    return f'record {{ curve = variant {{ bls12_381_g2 = null }}; name = {quote(ic_keys.key_name())} }}'
 
 
 def managers(scope):
@@ -80,7 +86,7 @@ def vetkey(identity, transport_public_key):
     generator."""
     reply = yield from chain.call(MGMT, "vetkd_derive_key", f'(record {{ input = blob "{blob(identity.hex())}"; '
                                   f'context = blob "{blob(CONTEXT)}"; key_id = {key_id()}; transport_public_key = '
-                                  f'blob "{blob(transport_public_key)}" }})', 54_000_000_000)
+                                  f'blob "{blob(transport_public_key, "transport_public_key")}" }})', 54_000_000_000)
     return blob_hex(reply)
 
 

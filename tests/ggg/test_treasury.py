@@ -11,7 +11,7 @@ import fake_chain
 from api import treasury
 import world
 from ggg import (Proposal, AllocationRule, Budget, Delegation, Department, Event, FinancialReport, FiscalPeriod, Fund,
-                 Invoice, LedgerEntry, Position, Token, Transfer)
+                 Invoice, LedgerEntry, PaymentAccount, Position, Token, Transfer)
 from kit import call, denied, ok, rows
 
 LEDGER = "realm-ledger"
@@ -21,10 +21,12 @@ FINANCE = ("treasury.view", "treasury.manage", "invoice.refresh", "org.manage_bu
 
 
 def setup_finance():
-    """Agora with Bob as Finance treasurer and an open FY2026."""
+    """Agora with Bob as Finance treasurer and an open FY2026. BuildCo, which Bob administers, is paid at its payout
+    account, as an organization is: the principal ``buildco``."""
     depts = world.build()
     world.seat("finance.treasurer", "bob", depts["Finance"], *FINANCE)
     ok("period_open", "bob", **FY2026)
+    ok("payment_account_add", "bob", organization="buildco", network="ICP", address="buildco", symbol="REALM")
     return depts
 
 
@@ -108,6 +110,8 @@ def test_story_agora_finance():
     b = draft("ROADS", "capital", 300_000)
     draft("ROADS", "payroll", 4_000)  # an adopted budget is exhaustive: the salaries below need their line
     propose()
+    for given in [a for a in rows(PaymentAccount) if a.owner == "Organization:buildco"]:  # BuildCo adds its own instead
+        ok("payment_account_remove", "bob", organization="buildco", account=given.id)
     ok("payment_account_add", "bob", organization="buildco", network="ICP", address="buildco-wallet", symbol="REALM")
 
     Position["infrastructure.planning_officer"].salary = 4_000

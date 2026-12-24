@@ -189,6 +189,18 @@ def test_nothing_is_swept_when_the_fund_holds_no_more_than_it_keeps_and_the_fee(
     assert sweep_now() == [] and Sweep.count() == 0 and not transfers()
 
 
+@pytest.mark.parametrize("to", [{"owner": CAPITAL + '"; subaccount = null }) //', "subaccount": None},
+                                {"owner": CAPITAL, "subaccount": "not hex"}])
+def test_a_sweep_to_an_account_that_is_not_valid_fails_and_moves_nothing(monkeypatch, to):
+    north(monkeypatch)
+    fake_chain.peer(CAPITAL, quarter_sync={**sync_reply(RULE), "sweep": {"to": to, "rules": [RULE]}},
+                    quarter_sweep_report={"ok": True})
+    ledger_ok()
+    (s,) = sweep_now()
+    assert s.status == "failed" and s.reason, (s.status, s.reason)
+    assert not transfers() and held() == 1_000
+
+
 def test_a_quarter_sweeps_only_the_fund_it_is_asked_for(monkeypatch):
     north(monkeypatch, rules=(RULE, {**RULE, "fund": "ROADS"}))
     ledger_ok()

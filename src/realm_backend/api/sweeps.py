@@ -179,8 +179,14 @@ def attempt(s):
         s.status = "needs_check"
         return s
     token = Token[s.symbol]
-    sub = bytes.fromhex(s.to["subaccount"]) if s.to.get("subaccount") else None
-    arg = treasury.icrc1_arg(treasury.account(s.to["owner"], sub), s.amount, s.id.encode(), s.fee, s.created_at)
+    try:
+        sub = bytes.fromhex(s.to["subaccount"]) if s.to.get("subaccount") else None
+        arg = treasury.icrc1_arg(treasury.account(s.to.get("owner"), sub), s.amount, s.id.encode(), s.fee, s.created_at)
+    except (Fail, ValueError) as e:
+        # The account the capital named has no valid account id or subaccount. Nothing was sent: the sweep fails with
+        # the reason, and the money stays in its fund.
+        s.status, s.reason = "failed", str(e)[:200]
+        return s
     try:
         reply = yield from chain.call(token.ledger, "icrc1_transfer", arg)
     except Exception:  # noqa: BLE001  no answer: the outcome is unknown, and the same transfer is sent again at the next sweep

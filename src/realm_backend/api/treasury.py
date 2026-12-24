@@ -55,8 +55,18 @@ def blob(data):
     return 'blob "' + "".join(f"\\{b:02x}" for b in data) + '"'
 
 
+def account_id(value):
+    """``value``, the owner of a ledger account, when it is a valid account id: the text of a principal. Anything else
+    is refused, so that what a ledger call names as an account is always a principal."""
+    if not chain.is_principal(value):
+        raise Fail(f"{quoted(str(value)[:60])} is not a valid account id: a ledger account is named by the text of a "
+                   "principal, such as aaaaa-aa")
+    return value
+
+
 def account(owner, sub=None):
-    return f'record {{ owner = principal "{owner}"; subaccount = {"opt " + blob(sub) if sub else "null"} }}'
+    return (f'record {{ owner = principal {candid.quote(account_id(owner))}; '
+            f'subaccount = {"opt " + blob(sub) if sub else "null"} }}')
 
 
 def text(s):
@@ -290,11 +300,20 @@ def adopted_rule(fund):
 
 # --- transfers ------------------------------------------------------------------------------------
 
-def address(to, symbol):
+def payout_account(to, symbol):
+    """The payout account of ``to`` for ``symbol``: the first one that names it, saved under ``to`` as given, as a user
+    or as an organization. None when there is none."""
     for owner in (to, f"User:{to}", f"Organization:{to}"):
         for a in each(PaymentAccount, "owner", owner):
             if a.symbol == symbol:
-                return a.address
+                return a
+    return None
+
+
+def address(to, symbol):
+    a = payout_account(to, symbol)
+    if a is not None:
+        return a.address
     return to.removeprefix("User:").removeprefix("Follower:")  # a user, or a follower realm, is paid at its principal
 
 
@@ -382,7 +401,13 @@ def reverse(t, why, status="failed"):
 
 def send(t):
     token = find(Token, t.symbol)
-    arg = icrc1_arg(account(address(t.to, t.symbol)), t.amount, t.id.encode())
+    try:
+        arg = icrc1_arg(account(address(t.to, t.symbol)), t.amount, t.id.encode())
+    except Fail as e:
+        # The payee has no valid account id to be paid at. Nothing has been sent: this payment fails on its own, its
+        # money goes back, and the next one of a batch is paid.
+        reverse(t, str(e)[:200])
+        return {"transfer": t.id, "status": t.status, "error": str(e)[:200]}
     try:
         reply = yield from chain.call(token.ledger, "icrc1_transfer", arg)
     except Exception as e:
@@ -443,16 +468,27 @@ def refuse_over_contract(args):
                        f"{amount - left} over")
 
 
+def refuse_invalid_payout_account(to, symbol):
+    """A payee whose payout account for ``symbol`` does not hold a valid account id, as one saved by an earlier release
+    may not, is not paid until its owner replaces it. Only the saved account is checked here: a payee with none is paid
+    at its own principal, and ``send`` fails that one payment if it is not one."""
+    saved = payout_account(to, symbol)
+    if saved is not None and not chain.is_principal(saved.address):
+        raise Fail(f"the payout account {saved.id} of {to} is not a valid account id: its owner replaces it with the "
+                   "text of a principal before it can be paid")
+
+
 def refuse_unpayable(args):
     """What a transfer_create call meets whatever its fund holds: it does not name the ledger's fee, it falls due after
-    the call, it keeps a contract's payments within its value and its budget line can pay it. It runs when the call is
-    filed and again when the proposal that carries it applies, so that two proposals that together overpay cannot both
-    execute (ggg I-FIN-9, I-FIN-11)."""
+    the call, it keeps a contract's payments within its value, its payee's payout account, if it has one, holds a valid
+    account id and its budget line can pay it. It runs when the call is filed and again when the proposal that carries
+    it applies, so that two proposals that together overpay cannot both execute (ggg I-FIN-9, I-FIN-11)."""
     not_the_fee(args)
     due_date(args)
     if args.get("contract"):
         refuse_over_contract(args)
     symbol = args.get("symbol") or currency()
+    refuse_invalid_payout_account(args["to"], symbol)
     lines = spending(find(Fund, args["fund"]), args.get("category", "transfer"), positive(args),
                      find(Token, symbol).fee)
     refuse_overspend(period(), lines, bool(args.get("committed")))
@@ -1627,10 +1663,20 @@ def removing_account(user, args, grant):
             {"label": "What changes", "value": f"{paid} will go to {quoted(after)} instead of {quoted(a.address)}"}]
 
 
-@op("self.data_manage", returns="account", summary=adding_account, title="Add a payout account")
+def valid_address(args):
+    """The ``address`` of a payout account is a valid account id, the text of a principal: the realm pays it by an
+    ICRC-1 transfer to that principal, so the address of another network, such as a Bitcoin address, cannot be paid."""
+    if not chain.is_principal(args["address"]):
+        raise Fail(f"{quoted(str(args['address'])[:60])} is not a valid account id: enter the principal of the account "
+                   "that should receive the token, as text such as aaaaa-aa. The realm pays by ICRC-1 transfer, so "
+                   "an address on another network, such as a Bitcoin address, cannot be paid")
+
+
+@op("self.data_manage", returns="account", check=valid_address, summary=adding_account, title="Add a payout account")
 def payment_account_add(c, args):
     """Add a payout account (``network``, ``address``, optional ``symbol`` and ``label``) for you, or for
-    ``organization`` if you administer it. Transfers in ``symbol`` are paid to it. Returns ``account``."""
+    ``organization`` if you administer it. Transfers in ``symbol`` are paid to it. The ``address`` is the text of a
+    principal. Returns ``account``."""
     a = PaymentAccount(id=next_id(PaymentAccount, "PA"), owner=account_owner(c.user, args), network=args["network"],
                        address=args["address"], symbol=args.get("symbol", ""), label=args.get("label", ""))
     return {"account": a.id}
@@ -1667,11 +1713,11 @@ def token_force_transfer(c, args):
     """By court order, move ``amount`` of ``symbol`` from principal ``from`` to principal ``to`` on the token's ledger,
     with optional ``reason`` as memo. Returns ``transfer``, ``status`` and ``ledger_tx``."""
     token, amount = find(Token, args["symbol"]), positive(args)
+    arg = (f'(record {{ from = {account(args["from"])}; to = {account(args["to"])}; amount = {amount} : nat; '
+           f'memo = opt {text(ledger_memo(args))} }})')
     p = period()
     t = Transfer(id=next_id(Transfer, "TR"), sender=args["from"], to=args["to"], symbol=token.id, amount=amount,
                  status="sending", at=chain.now())
-    arg = (f'(record {{ from = {account(args["from"])}; to = {account(args["to"])}; amount = {amount} : nat; '
-           f'memo = opt {text(ledger_memo(args))} }})')
     reply = yield from chain.call(token.ledger, "force_transfer", arg)
     # Read again after the call: the period read before it would write back the statements booked meanwhile.
     t, p = find(Transfer, t.id), FiscalPeriod[p.id] if p else None

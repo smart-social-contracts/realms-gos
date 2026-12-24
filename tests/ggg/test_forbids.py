@@ -738,6 +738,7 @@ def test_a_forbid_refuses_a_pending_action_when_it_is_prepared_and_when_it_is_ap
     from test_pending_actions import ACCOUNT, approved, file, grant
 
     grant("payout")
+    accounts = PaymentAccount.count()
     waiting = file()  # prepared before the forbid exists
     codex_of({("x/town", "local_regime"): NO_ACCOUNTS})
     message = denied("payment_account_add", "claude-conn", on_behalf_of="alice", **ACCOUNT)
@@ -746,7 +747,7 @@ def test_a_forbid_refuses_a_pending_action_when_it_is_prepared_and_when_it_is_ap
     assert PendingAction.count() == 1  # a forbidden action is never prepared
     done = approved(waiting)  # the approval runs the call as the member, and the forbid holds then too
     assert done["status"] == "failed" and "refused by x/town/local_regime/no_accounts" in done["result"]["error"]
-    assert PaymentAccount.count() == 0
+    assert PaymentAccount.count() == accounts
 
 
 def test_a_pending_action_that_carries_a_call_the_forbids_refuse_is_never_prepared(agora):

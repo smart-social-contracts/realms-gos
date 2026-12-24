@@ -20,7 +20,7 @@ import hashlib
 import json
 
 from core import chain, ic_keys
-from core.candid import Reader, idl_hash
+from core.candid import Reader, idl_hash, quote
 from core.db import Conflict, Fail, NotFound, Unavailable, first
 from ggg import Realm, SignedDocument
 
@@ -66,7 +66,7 @@ def blob(data):
 
 def key_args(kind, name):
     """The fields of a management call that name the key ``name``: the derivation path and the key id."""
-    key_id = f'record {{ algorithm = variant {{ {ALGORITHM} }}; name = "{name}" }}'
+    key_id = f'record {{ algorithm = variant {{ {ALGORITHM} }}; name = {quote(name)} }}'
     return f"derivation_path = vec {{ {blob(path(kind).encode())} }}; key_id = {key_id}"
 
 
