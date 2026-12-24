@@ -363,12 +363,14 @@ def undecided_root(department):
 
 
 def root_policy():
-    """The root department's policy, and whether somebody has decided it, for the setup wizard."""
+    """The root department's policy, and whether somebody has decided it, for the setup wizard, with the policy in
+    words as a notice reads it (``shown``: ``orgs.shown_policy``)."""
     from api import orgs  # it imports this module through api.members
 
     department = root()
     by = orgs.policy_chosen_by(department)
-    return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by}
+    return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by,
+            "shown": orgs.shown_policy({"m": 1, "n": 1, **(department.policy or {})})}
 
 
 def notes():

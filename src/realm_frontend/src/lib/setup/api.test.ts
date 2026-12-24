@@ -129,6 +129,13 @@ describe('fetchSetupState', () => {
 		expect(run).toHaveBeenCalledWith('setup_state', {});
 	});
 
+	it("carries the root department's policy as setup_state gives it", async () => {
+		const root = { department: 'Administration', policy: { m: 1, n: 1 }, decided: false, chosen_by: '', shown: '1 of 1' };
+		useOps({ setup_state: () => ({ ...setupState(), root_policy: root }) });
+		const { fetchSetupState } = await import('./api');
+		expect((await fetchSetupState()).root_policy).toEqual(root);
+	});
+
 	it("carries the realm's voting rules and who chose each, as codex_status shows them", async () => {
 		const rules = {
 			voting_window: { value: 10 * 86400, chosen_by: 'governance' },
@@ -694,6 +701,35 @@ describe('setup draft and launch', () => {
 
 		expect(run.mock.calls.find(([name]) => name === 'governance_update')?.[1]).toEqual({
 			voting_window: 3 * 86400
+		});
+	});
+
+	it("sets the root's policy the founder picked after the voting rules, and nothing when none is picked", async () => {
+		useOps({
+			...extensionsMissing([]),
+			setup_state: () => ({ ...setupState(), root_policy: { department: 'Administration' } }),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			governance_update: () => ({ ok: true }),
+			department_set_policy: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'agora', version: '1.4.2' },
+			token: 'AAA',
+			governance: { voting_quorum: 20_000_000 },
+			root_policy: { m: 1, n: 1, threshold_of: 'cast' }
+		});
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+		const names = run.mock.calls.map(([name]) => name).filter((name) => name !== 'setup_state');
+		expect(names.slice(-3)).toEqual(['governance_update', 'department_set_policy', 'setup_launch']);
+		expect(run.mock.calls.find(([name]) => name === 'department_set_policy')?.[1]).toEqual({
+			department: 'Administration',
+			m: 1,
+			n: 1,
+			threshold_of: 'cast'
 		});
 	});
 

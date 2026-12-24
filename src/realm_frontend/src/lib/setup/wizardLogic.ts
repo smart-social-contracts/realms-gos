@@ -1,4 +1,4 @@
-import type { SetupGovernance, SetupState, SetupVotingRule } from './types';
+import type { SetupGovernance, SetupRootPolicy, SetupRootPolicyValue, SetupState, SetupVotingRule } from './types';
 import { configureTokenPayload, type CatalogTokenDraftInput } from './sharedTokens';
 
 export type WizardStep = 'welcome' | 'codex' | 'token' | 'branding' | 'languages' | 'review';
@@ -453,4 +453,79 @@ export function codexDefaultsApply(o: {
 /** Whether one of the realm's ``images`` is not a codex default this page applied: then the founder chose it. */
 export function holdsOwnImages(images: unknown[], appliedDefaults: ReadonlySet<string>): boolean {
 	return images.some((image) => typeof image === 'string' && image !== '' && !appliedDefaults.has(image));
+}
+
+
+/** Who decides for the realm after the launch, as the founder picks it: one officer, or a vote of all members. */
+export type RootChoice = 'officer' | 'vote';
+
+/** The root policy each choice sets: 1 of 1, or 1 of 1 counted over the votes cast, which is always a vote. */
+export const ROOT_POLICIES: Record<RootChoice, SetupRootPolicyValue> = {
+	officer: { m: 1, n: 1 },
+	vote: { m: 1, n: 1, threshold_of: 'cast' }
+};
+
+/** Whether ``policy`` puts the root's calls to a vote: the realm's direct() read the other way round. */
+export function rootPolicyIsVote(policy: Partial<SetupRootPolicyValue> | null | undefined): boolean {
+	const p = policy ?? {};
+	const direct =
+		Number(p.m ?? 1) <= 1 &&
+		Number(p.n ?? 1) <= 1 &&
+		!p.quorum &&
+		!(Array.isArray(p.veto) && p.veto.length) &&
+		p.threshold_of !== 'cast';
+	return !direct;
+}
+
+/** Which of the two choices ``policy`` is, or null for another (one set through the API, such as 2 of 3). */
+export function rootChoiceOf(policy: Partial<SetupRootPolicyValue> | null | undefined): RootChoice | null {
+	const p = policy ?? {};
+	const plain =
+		Number(p.m ?? 1) === 1 && Number(p.n ?? 1) === 1 && !p.quorum && !(Array.isArray(p.veto) && p.veto.length);
+	if (!plain) return null;
+	return p.threshold_of === 'cast' ? 'vote' : 'officer';
+}
+
+/**
+ * The root policy the launch sends (department_set_policy), or null: never over a codex's decision; the founder's
+ * pick where it is not the policy the realm already has; nothing where they picked nothing (a policy set before, even
+ * one that is neither choice, is left alone).
+ */
+export function rootPolicyToSend(
+	root: SetupRootPolicy | null | undefined,
+	choice: RootChoice | null
+): SetupRootPolicyValue | null {
+	if (!root || root.chosen_by === 'codex' || choice === null) return null;
+	if (root.decided && rootChoiceOf(root.policy) === choice) return null;
+	return ROOT_POLICIES[choice];
+}
+
+/** Why the launch waits on the root policy, or null: nobody has decided it, and the founder has not picked. */
+export function rootPolicyBlocksLaunch(
+	root: SetupRootPolicy | null | undefined,
+	choice: RootChoice | null
+): string | null {
+	if (!root || root.decided || choice !== null) return null;
+	return 'Choose who decides for the realm after the launch: one officer, or a vote of all members.';
+}
+
+/** What one officer deciding means, in the realm's own words (setup.undecided_root). */
+export const OFFICER_SENTENCE =
+	'After the launch, one officer who holds a permission acts alone for the whole realm, its money included.';
+
+/**
+ * What a root that votes means: its calls are votes of all members under ``shown`` (the policy in words), with the
+ * realm-wide quorum ``quorumPercent`` that root votes use (null: the codex's, not read yet), said plainly at 0.
+ */
+export function voteSentence(shown: string | undefined, quorumPercent: number | null): string {
+	const quorum =
+		quorumPercent === null
+			? 'the quorum the codex declares applies'
+			: quorumPercent === 0
+				? 'with a quorum of 0, a single vote can decide for everybody'
+				: `at least ${quorumPercent} % of all members must vote`;
+	return (
+		"After the launch, the realm's root calls (payments from the General fund, installs, configuration, roles) " +
+		`are votes of all members: ${shown || 'a majority of the votes cast'}; ${quorum}.`
+	);
 }

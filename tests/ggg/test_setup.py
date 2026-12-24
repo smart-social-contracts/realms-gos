@@ -354,11 +354,18 @@ def test_a_realm_whose_root_policy_nobody_has_decided_does_not_launch_and_says_w
     ready_to_launch()
     state = ok("setup_state", "frank")["root_policy"]
     assert state == {"department": "Administration", "policy": {"m": 1, "n": 1, "quorum": 0, "veto": []},
-                     "decided": False, "chosen_by": ""}
+                     "decided": False, "chosen_by": "", "shown": "1 of 1"}
     refused = call("setup_launch", "frank")
     assert refused["kind"] == "conflict" and "nobody has decided how Administration" in refused["error"]
     assert "one officer who holds a permission acts alone for the whole realm" in refused["error"]
     assert Realm["1"].status == "setup"
+
+
+def test_the_wizard_reads_the_root_policy_in_the_words_a_notice_uses():
+    ready_to_launch()
+    ok("department_set_policy", "frank", department="Administration", m=1, n=1, threshold_of="cast")
+    state = ok("setup_state", "frank")["root_policy"]
+    assert (state["shown"], state["decided"], state["chosen_by"]) == ("a majority of the votes cast", True, "governance")
 
 
 def test_a_founder_who_decides_one_of_one_launches():

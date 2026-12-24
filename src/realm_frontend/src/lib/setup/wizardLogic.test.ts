@@ -5,6 +5,11 @@ import {
 	founderLaunchError,
 	founderRules,
 	launchGovernance,
+	ROOT_POLICIES,
+	rootChoiceOf,
+	rootPolicyBlocksLaunch,
+	rootPolicyIsVote,
+	rootPolicyToSend,
 	quorumFromPercent,
 	votingWindowToSend,
 	canAdvanceFromCodexStep,
@@ -609,5 +614,46 @@ describe('the quorum of realm-wide votes', () => {
 		);
 		expect(founderLaunchError('name the realm first')).toBe('name the realm first');
 		expect(founderLaunchError(null)).toBe('');
+	});
+});
+
+
+describe('who decides for the realm after the launch (the root department)', () => {
+	const undecided = { department: 'Administration', policy: { m: 1, n: 1 }, decided: false, chosen_by: '' as const };
+
+	it('offers two choices and picks none: the launch waits for the founder', () => {
+		expect(ROOT_POLICIES).toEqual({ officer: { m: 1, n: 1 }, vote: { m: 1, n: 1, threshold_of: 'cast' } });
+		expect(rootPolicyBlocksLaunch(undecided, null)).toMatch(/one officer, or a vote of all members/);
+		expect(rootPolicyBlocksLaunch(undecided, 'vote')).toBeNull();
+		expect(rootPolicyToSend(undecided, null)).toBeNull();
+		expect(rootPolicyToSend(undecided, 'vote')).toEqual({ m: 1, n: 1, threshold_of: 'cast' });
+		expect(rootPolicyToSend(undecided, 'officer')).toEqual({ m: 1, n: 1 });
+	});
+
+	it('reads a vote as the realm does: cast, more than 1 of 1, a quorum or a veto make one', () => {
+		expect(rootPolicyIsVote({ m: 1, n: 1 })).toBe(false);
+		expect(rootPolicyIsVote({ m: 1, n: 1, threshold_of: 'cast' })).toBe(true);
+		expect(rootPolicyIsVote({ m: 2, n: 3 })).toBe(true);
+		expect(rootPolicyIsVote({ m: 1, n: 1, quorum: 5 })).toBe(true);
+		expect(rootPolicyIsVote({ m: 1, n: 1, veto: ['x'] })).toBe(true);
+	});
+
+	it('never sends over a codex decision, and leaves a policy set otherwise alone unless the founder picks', () => {
+		const byCodex = { ...undecided, decided: true, chosen_by: 'codex' as const };
+		expect(rootPolicyToSend(byCodex, 'officer')).toBeNull();
+		expect(rootPolicyBlocksLaunch(byCodex, null)).toBeNull();
+		const twoOfThree = { ...undecided, policy: { m: 2, n: 3 }, decided: true, chosen_by: 'governance' as const };
+		expect(rootChoiceOf(twoOfThree.policy)).toBeNull();
+		expect(rootPolicyBlocksLaunch(twoOfThree, null)).toBeNull();
+		expect(rootPolicyToSend(twoOfThree, null)).toBeNull();
+		expect(rootPolicyToSend(twoOfThree, 'vote')).toEqual({ m: 1, n: 1, threshold_of: 'cast' });
+	});
+
+	it("sends nothing when the founder's earlier pick stands", () => {
+		const earlier = { ...undecided, policy: { m: 1, n: 1, threshold_of: 'cast' as const }, decided: true,
+			chosen_by: 'governance' as const };
+		expect(rootChoiceOf(earlier.policy)).toBe('vote');
+		expect(rootPolicyToSend(earlier, 'vote')).toBeNull();
+		expect(rootPolicyToSend(earlier, 'officer')).toEqual({ m: 1, n: 1 });
 	});
 });
