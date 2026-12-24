@@ -53,10 +53,14 @@ sha256(json.dumps(manifest, sort_keys=True) + "\n" + source)
 
 and accepts it when either:
 
-1. `sha256:<checksum>`, or the package digest below, is pinned in `trusted_approvers`, or
+1. the package digest below is pinned in `trusted_approvers`, or `sha256:<checksum>` is and the package has no
+   frontend files (the checksum covers the manifest and the backend only, so it never lets the files the realm serves
+   from its own site in), or
 2. the registry says the namespace is approved, the approver is one the realm trusts, and the approval names the
    package digest the install computed over the files it fetched (the approval's `digest`). An approval that names
    another digest, or none, does not count: the files are not the ones reviewed, or nobody said which they were.
+
+An install refused because its pin covers no frontend files says which package digest to pin instead.
 
 The registry records each approval with the package digest of the files it holds when it records it (file-registry
 `set_namespace_approval`). An approver that is not a controller, such as the marketplace, must name the digest the
