@@ -121,6 +121,19 @@ describe('fetchSetupState', () => {
 		expect(run).toHaveBeenCalledWith('setup_state', {});
 	});
 
+	it("carries the realm's voting rules and who chose each, as codex_status shows them", async () => {
+		const rules = {
+			voting_window: { value: 10 * 86400, chosen_by: 'governance' },
+			voting_threshold: { value: 50_000_000, chosen_by: '' },
+			voting_quorum: { value: 30_000_000, chosen_by: 'governance' }
+		};
+		useOps({ codex_status: () => ({ ...codexStatus(), governance: { applied: [], unused: [], rules } }) });
+		const { fetchSetupState } = await import('./api');
+		expect((await fetchSetupState()).voting_rules).toEqual(rules);
+		useOps();
+		expect((await fetchSetupState()).voting_rules).toBeUndefined(); // a release that does not show them
+	});
+
 	it('falls back to the public realm status for a caller who may not configure the realm', async () => {
 		useOps({ setup_state: () => ({ ok: false, error: 'setup_state needs realm.configure' }) });
 		const { fetchSetupState } = await import('./api');
@@ -164,6 +177,28 @@ describe('listAvailableCodices', () => {
 			{ id: 'syntropia', versions: ['1.0.0'], name: 'Syntropia', description: 'A codex', repository: '' }
 		]);
 		expect(registry.listRegistryCodices).toHaveBeenCalledWith('registry-id');
+	});
+});
+
+describe('codexVoting', () => {
+	it('reads the voting rules the chosen version of the codex declares, 0 included', async () => {
+		const { codexVoting } = await import('./api');
+		registry.getExtensionManifest.mockResolvedValue({ governance: { quorum_percent: 20, voting_window_days: 14 } });
+		expect(await codexVoting({ package: 'agora', version: '1.4.2' })).toEqual({ quorumPercent: 20, windowDays: 14 });
+		expect(registry.getExtensionManifest).toHaveBeenCalledWith('registry-id', 'agora', '1.4.2');
+		registry.getExtensionManifest.mockResolvedValue({ governance: { quorum_percent: 0 } });
+		expect(await codexVoting({ package: 'agora', version: '1.4.2' })).toEqual({ quorumPercent: 0, windowDays: null });
+	});
+
+	it('tells a codex that declares none from a manifest that could not be read', async () => {
+		const { codexVoting } = await import('./api');
+		registry.getExtensionManifest.mockResolvedValue({ governance: { approval_threshold: 0.5 } });
+		expect(await codexVoting({ package: 'layered', version: '1.0.0' })).toEqual({
+			quorumPercent: null,
+			windowDays: null
+		});
+		registry.getExtensionManifest.mockResolvedValue(null);
+		expect(await codexVoting({ package: 'layered', version: '1.0.0' })).toBeNull();
 	});
 });
 
@@ -580,6 +615,100 @@ describe('setup draft and launch', () => {
 		const names = run.mock.calls.map(([name]) => name).filter((name) => name !== 'setup_state');
 		expect(names.slice(-2)).toEqual(['governance_update', 'setup_launch']);
 		expect(run.mock.calls.find(([name]) => name === 'governance_update')?.[1]).toEqual({ voting_window: 0 });
+	});
+
+	it('sets the quorum the founder chose, after the codex is installed, before opening the realm', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			governance_update: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'layered', version: '1.0.0' },
+			token: 'AAA',
+			governance: { voting_window: 3 * 86400, voting_quorum: 0 }
+		});
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		const names = run.mock.calls.map(([name]) => name).filter((name) => name !== 'setup_state');
+		expect(names.indexOf('codex_install')).toBeLessThan(names.indexOf('governance_update'));
+		expect(run.mock.calls.find(([name]) => name === 'governance_update')?.[1]).toEqual({
+			voting_window: 3 * 86400,
+			voting_quorum: 0
+		});
+	});
+
+	it('sends no voting rule when the founder chose none, as when the codex could not be read', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			governance_update: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'agora', version: '1.4.2' },
+			token: 'AAA',
+			governance: {}
+		});
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		const names = run.mock.calls.map(([name]) => name);
+		expect(names).toContain('setup_launch');
+		expect(names).not.toContain('governance_update');
+	});
+
+	it('keeps whether the founder changed the window in the draft, and never sends it', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			governance_update: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'agora', version: '1.4.2' },
+			token: 'AAA',
+			governance: { voting_window: 3 * 86400, window_chosen: true }
+		});
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(run.mock.calls.find(([name]) => name === 'governance_update')?.[1]).toEqual({
+			voting_window: 3 * 86400
+		});
+	});
+
+	it('says what to do when the realm refuses to launch without a quorum', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			setup_launch: () => ({
+				ok: false,
+				error: 'nobody has decided the quorum of realm-wide votes: install a codex that declares one, ...'
+			})
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		const { founderLaunchError } = await import('./wizardLogic');
+		await saveSetupDraft({ codex: { package: 'layered', version: '1.0.0' }, token: 'AAA' });
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('failed'));
+
+		const failed = (await fetchSetupLaunchStatus()).steps.find((step) => step.status === 'failed');
+		expect(failed?.name).toBe('complete');
+		expect(founderLaunchError(failed?.error)).toMatch(/Enter one under "Quorum" in the review/);
 	});
 
 	it('stops before the codex when an extension the realm needs is not published', async () => {

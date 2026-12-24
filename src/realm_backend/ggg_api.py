@@ -350,8 +350,12 @@ def action(a):
     if not isinstance(args, dict):  # stored before a filing refused it: kept as the operation's name with its JSON
         return {"Call": {"method": str(op), "arg": json.dumps(args, sort_keys=True).encode()}}
     # An install that names a release runs as one, whatever change list it carries beside it (core.change_list).
-    if op == "codex_install" and args.get("checksum") and not change_list.names_release(args):
+    if op == "codex_install" and args.get("checksum") and change_list.names_change_list(args):
         return {"Code": {"url": args.get("url", ""), "checksum": args["checksum"]}}
+    # A codex package named with its checksum: GGG's CodexSource.Registry has no checksum, so the call keeps its JSON
+    # arguments, as an operation GGG lacks does, rather than lose the digest the vote approves.
+    if op == "codex_install" and "checksum" in args and change_list.names_package(args):
+        return {"Call": {"method": op, "arg": json.dumps(args, sort_keys=True).encode()}}
     return {"Call": call_record(op, args)}
 
 

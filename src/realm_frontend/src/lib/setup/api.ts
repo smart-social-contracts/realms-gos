@@ -9,7 +9,7 @@ import {
 import coreExtensions from '../../../../../core-extensions.json';
 import { lookupLedgerSymbol } from './ledgerSymbol';
 import { catalogTokenOptions, configureTokenPayload, type SharedTokenOption } from './sharedTokens';
-import { LAUNCH_PHASES } from './wizardLogic';
+import { LAUNCH_PHASES, declaredVoting, type DeclaredVoting } from './wizardLogic';
 import type {
 	AvailableCodex,
 	SetupActionResult,
@@ -180,6 +180,7 @@ export async function fetchSetupState(): Promise<SetupState> {
 		realm_welcome_message: realm.welcome_message,
 		realm_token_canister_id: realm.token_canister_id || null,
 		token_catalog: catalog.ok ? catalogTokenOptions(catalog.tokens) : [],
+		voting_rules: (status.ok && status.governance?.rules) || undefined,
 		draft: loadDraft().draft,
 		launch: launch ?? undefined
 	};
@@ -210,6 +211,16 @@ export async function listAvailableCodices(): Promise<AvailableCodex[]> {
 			};
 		})
 	);
+}
+
+/**
+ * The voting rules ``codex`` declares, read from its manifest in the realm's file registry, or null when the manifest
+ * could not be read: the wizard then asks nothing and sends nothing over what the codex may declare.
+ */
+export async function codexVoting(codex: { package: string; version: string }): Promise<DeclaredVoting | null> {
+	const registry = await setupRegistry().catch(() => '');
+	const manifest = registry ? await getExtensionManifest(registry, codex.package, codex.version) : null;
+	return manifest ? declaredVoting(manifest) : null;
 }
 
 export function isAmbiguousInstallError(error: unknown): boolean {
@@ -466,11 +477,17 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 				welcome_message: draft.identity?.welcome_message,
 				languages: launchLanguages(draft.languages)
 			}),
-		// The voting window new proposals get (seconds; 0: open until the outcome is certain).
-		configure_governance: async () =>
-			draft.governance?.voting_window == null
-				? null
-				: setupRun('governance_update', { voting_window: draft.governance.voting_window }),
+		// The voting window new proposals get (seconds; 0: open until the outcome is certain) when the founder changed it or
+		// the codex declares none, and the quorum the founder chose when the codex declares none. It comes after
+		// install_codex, and sends only those: a rule it leaves out stays the one the codex declares.
+		configure_governance: async () => {
+			const { voting_window, voting_quorum } = draft.governance ?? {};
+			const rules = {
+				...(voting_window == null ? {} : { voting_window }),
+				...(voting_quorum == null ? {} : { voting_quorum })
+			};
+			return Object.keys(rules).length ? setupRun('governance_update', rules) : null;
+		},
 		complete: () => setupRun('setup_launch')
 	};
 	for (const { name } of LAUNCH_PHASES) {

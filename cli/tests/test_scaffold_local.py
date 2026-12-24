@@ -151,9 +151,11 @@ def test_start_resumes_core_extensions_after_a_failed_build(tmp_path, monkeypatc
     _half_started(tmp_path, monkeypatch, deployed=True)
     with patch.object(local, "ensure_icp"), \
          patch.object(local, "network_running", return_value=True), \
+         patch.object(local, "pin_published") as pin, \
          patch.object(local, "seed_core_extensions", return_value=["voting"]) as seed:
         state = local.start_command(port=8000, version="", yes=True, fresh=False, core_ui=False)
     seed.assert_called_once()
+    pin.assert_called_once()  # the resumed realm pins what it published, as a first start does
     assert state["core_extensions"] == ["voting"]
     assert json.loads((tmp_path / "state.json").read_text())["core_extensions"] == ["voting"]
 
@@ -184,3 +186,84 @@ def test_local_call_runs_operations_and_extension_functions(tmp_path, monkeypatc
         ("z", "me", {}),
         ("z", "extension_call", {"extension": "hello", "function": "greet", "args": {"name": "Realm"}}),
     ]
+
+
+# ── installs name the digest of what this tool published ─────────────────
+
+D1, D2 = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+
+
+def _ops(replies):
+    """A stand-in for ``local.op``: records each call and answers from ``replies`` (a dict, or a function of the args)."""
+    calls = []
+
+    def op(state, name, args=None, **kw):
+        calls.append((name, args))
+        reply = replies.get(name, {"ok": True})
+        return reply(args) if callable(reply) else reply
+
+    return op, calls
+
+
+def test_in_setup_the_tool_pins_what_it_published_and_keeps_approval_on():
+    state = {"published": {"voting": {"digest": D1}, "hello": {"digest": D2}, "old": {}}}
+    op, calls = _ops({"setup_state": {"ok": True, "status": "setup", "realm": {"trusted_approvers": ["mkt", D1]}}})
+    with patch.object(local, "op", op):
+        local.pin_published(state)
+    assert calls[-1] == ("setup_step", {"step": "trust_policy", "trusted_approvers": ["mkt", D1, D2]})
+    assert not any(args and args.get("require_marketplace_approval") is False for _, args in calls)
+
+
+def test_after_the_launch_or_with_the_flag_nothing_is_pinned():
+    state = {"published": {"voting": {"digest": D1}}}
+    op, calls = _ops({"setup_state": {"ok": True, "status": "alpha", "realm": {}}})
+    with patch.object(local, "op", op):
+        local.pin_published(state)
+        local.pin_published({**state, "local_no_approval": True})
+    assert [name for name, _ in calls] == ["setup_state"]
+
+
+def test_in_setup_an_install_names_the_digest_the_tool_published():
+    state = {"published": {"voting": {"version": "1.2.0", "digest": D1}}}
+    op, calls = _ops({"setup_state": {"ok": True, "status": "setup"}})
+    with patch.object(local, "op", op):
+        local.install(state, "extension_install", {"extension": "voting", "version": "1.2.0"}, "voting")
+        local.install(state, "extension_install", {"extension": "voting", "version": "9.9.9"}, "voting")
+    installs = [args for name, args in calls if name == "extension_install"]
+    assert installs == [{"extension": "voting", "version": "1.2.0", "checksum": D1},
+                        {"extension": "voting", "version": "9.9.9"}]  # a version it did not publish names nothing
+
+
+def test_after_the_launch_an_install_is_a_proposal_that_names_the_digest_and_the_founder_votes_for_it():
+    state = {"published": {"lex": {"version": "1.0.0", "digest": D1}}}
+    op, calls = _ops({"setup_state": {"ok": True, "status": "alpha"}, "proposal_create": {"ok": True, "proposal": "P-3"},
+                      "proposal_get": {"ok": True, "status": "executed"}})
+    with patch.object(local, "op", op):
+        out = local.install(state, "codex_install", {"codex": "lex", "version": "1.0.0"}, "lex")
+    assert out == {"ok": True, "proposal": "P-3", "status": "executed"}
+    filed = dict(calls)["proposal_create"]
+    assert filed["action"] == {"op": "codex_install", "args": {"codex": "lex", "version": "1.0.0", "checksum": D1}}
+    assert ("proposal_vote", {"proposal": "P-3", "choice": "yes"}) in calls
+    assert "codex_install" not in [name for name, _ in calls]  # never a direct call after the launch
+
+
+def test_a_publish_returns_the_digest_of_the_files_a_realm_takes(tmp_path):
+    from realms.cli.commands import extension
+    from realms.cli.package_digest import package_digest
+
+    dest = scaffold.new_extension_command(str(tmp_path / "hello-ext"), install=False)
+    sent = []
+    with patch.object(extension, "_fetch_namespace_hashes", return_value={}), \
+         patch.object(extension, "_upload_one_file", side_effect=lambda r, n, p, *a, **k: sent.append(p) or "uploaded"), \
+         patch.object(extension, "_publish_namespace", return_value=True):
+        out = extension.publish_extension_command("registry", str(dest), network="local")
+    assert out["namespace"] == f"ext/hello_ext/{out['version']}" and "manifest.json" in sent
+    taken = {p: (dest / p).read_bytes() for p in ("manifest.json", "backend/entry.py")}
+    taken.update({p: (dest / "frontend" / "dist" / p[len("frontend/dist/"):]).read_bytes()
+                  for p in sent if p.startswith("frontend/")})
+    assert out["digest"] == package_digest(taken)
+
+
+def test_local_start_offers_the_explicit_flag():
+    result = CliRunner().invoke(app, ["local", "start", "--help"])
+    assert result.exit_code == 0 and "--local-no-approval" in result.output

@@ -66,7 +66,7 @@ def window():
     """Seconds a proposal stays open. 0: no deadline. A realm-wide proposal closes as soon as its outcome is certain, a
     department's once it passes (see ``proposal_vote``)."""
     cal = Calendar["1"]
-    return cal.voting_window if cal else 7 * 86400
+    return cal.voting_window if cal else DEFAULT_WINDOW
 
 
 def check_action(action):
@@ -180,6 +180,9 @@ def filed_for(p, member):
 
 
 RULE = ("threshold", "quorum", "threshold_of", "casting_vote")
+VOTING_RULES = ("voting_window", "voting_threshold", "voting_quorum", "casting_vote")  # what governance_update sets
+CHOSEN_BY = "voting_rules_chosen_by"  # manifest_data key, beside ``governance``: who chose each rule (``chosen_by``)
+DEFAULT_WINDOW = 7 * 86400  # the window of a realm that never set one (Calendar)
 # Why setup_launch refuses a realm whose quorum nobody has decided.
 UNDECIDED_QUORUM = ("nobody has decided the quorum of realm-wide votes: install a codex that declares one, or set "
                     "voting_quorum with governance_update, such as 20 % (20000000); 0 lets a proposal pass on any "
@@ -681,6 +684,11 @@ def codex_lines(what):
         return [("Release to install", quoted(f"{what.get('source')} {what.get('version')}")),
                 ("Installed from", "the record of the sync source that vouches for it, whole; the realm's own layer "
                                    "stays as it is")]
+    if change_list.names_package(what) and "checksum" in what:
+        return [("Codex to install", quoted(what.get("codex"))), ("Codex version", quoted(what.get("version"))),
+                ("Package checksum", quoted(what["checksum"])),
+                ("Checked against", "the realm hashes the manifest and code it fetches and installs nothing unless "
+                                    "they have this digest")]
     if "checksum" in what:
         return [("Codex source", quoted(what.get("url", ""))), ("Codex checksum", quoted(what["checksum"]))]
     if "source" in what:
@@ -1282,14 +1290,37 @@ def voting_rules(args):
     return rules
 
 
-def set_voting_rules(args):
-    """Keep the voting rules ``args`` names, checked by ``voting_rules``, for the proposals filed from now on."""
+def chosen_by():
+    """Who chose each voting rule the realm has set: ``codex`` for one a codex installed in setup brought, ``governance``
+    for one governance_update set (the founder in setup, a vote after the launch, a capital for its new quarter). A rule
+    kept before the realm recorded who chose it counts as chosen by governance. The window's value is the Calendar's."""
+    realm = Realm["1"]
+    recorded = ((realm.manifest_data or {}).get(CHOSEN_BY) or {}) if realm else {}
+    return {**{name: "governance" for name in VOTING_RULES if name in settings()}, **recorded}
+
+
+def set_voting_rules(args, by="governance"):
+    """Keep the voting rules ``args`` names, checked by ``voting_rules``, for the proposals filed from now on, as chosen
+    ``by`` governance or by a codex (``chosen_by``)."""
     rules = voting_rules(args)
     realm, cal = Realm["1"] or Realm(id="1"), Calendar["1"] or Calendar(id="1")
     if "voting_window" in args:
         cal.voting_window = int(args["voting_window"])
+    named = [name for name in VOTING_RULES if name in rules or (name == "voting_window" and name in args)]
     data = realm.manifest_data or {}
+    data[CHOSEN_BY] = {**chosen_by(), **{name: by for name in named}}
     data["governance"] = {**data.get("governance", {}), **rules}
+    realm.manifest_data = data
+
+
+def forget_voting_rules(names):
+    """Make the voting rules ``names`` unset again, as nobody had chosen them; the window goes back to its default."""
+    realm, cal = Realm["1"], Calendar["1"]
+    if "voting_window" in names and cal:
+        cal.voting_window = DEFAULT_WINDOW
+    data = realm.manifest_data or {}
+    data[CHOSEN_BY] = {name: by for name, by in chosen_by().items() if name not in names}
+    data["governance"] = {name: value for name, value in data.get("governance", {}).items() if name not in names}
     realm.manifest_data = data
 
 

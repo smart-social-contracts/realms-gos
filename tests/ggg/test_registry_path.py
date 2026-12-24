@@ -277,7 +277,8 @@ def serve_extension(manifest_text=None, approval=EXT_APPROVED, file_reply=None):
         assert json.loads(arg)["path"] == "manifest.json"  # a frontend-only extension: no backend, nothing else
         return {"content_b64": b64(text)}
 
-    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approval)
+    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approval,
+                    list_files=[{"path": "manifest.json", "content_type": "application/json"}])
     Realm["1"].file_registry_canister_id, Realm["1"].marketplace_canister_id = "registry", "mkt"
 
 

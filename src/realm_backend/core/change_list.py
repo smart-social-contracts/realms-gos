@@ -72,6 +72,28 @@ def names_release(args):
     return isinstance(args, dict) and "source" in args and "manifest" not in args
 
 
+def names_change_list(args):
+    """Whether ``codex_install``'s ``args`` name a change list: a ``checksum`` with its ``url``, or with no ``codex``,
+    and no release. A url makes it a change list whatever else the arguments carry, as it always did, so that a
+    proposal stored with a ``codex`` beside its change list runs what its voters were shown."""
+    return (isinstance(args, dict) and "checksum" in args and not names_release(args)
+            and ("url" in args or "codex" not in args))
+
+
+def names_package(args):
+    """Whether ``codex_install``'s ``args`` name a codex package of the file registry, ``codex`` and ``version``, with a
+    ``checksum`` or without: then a checksum is the package's digest, not a change list's."""
+    return isinstance(args, dict) and "codex" in args and not names_release(args) and not names_change_list(args)
+
+
+def names_package_and_list(args):
+    """Whether ``codex_install``'s ``args`` name a codex package (``codex``) and a change list's ``url`` at once. A stored
+    proposal runs as the change list (``names_change_list``); a new one is refused where it is filed
+    (api.codex.filed_install), and so is a call with no vote behind it (api.codex.codex_install): both readings cannot
+    be meant, and a reader could be shown the other."""
+    return isinstance(args, dict) and "codex" in args and "url" in args and not names_release(args)
+
+
 def names_both(args):
     """Whether ``codex_install``'s ``args`` name a release (``source`` and ``version``) and a change list (``url`` or
     ``checksum``) at once. The realm installs the release then (``names_release``) and never reads the change list,

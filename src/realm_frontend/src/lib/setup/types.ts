@@ -20,6 +20,11 @@ export interface SetupIdentity {
 export interface SetupGovernance {
 	/** Seconds new realm-wide proposals stay open; 0 keeps them open until their outcome is certain. */
 	voting_window?: number;
+	/** The realm-wide quorum the founder chose, in hundred-millionths, when the codex declares none; 0 is a choice. */
+	voting_quorum?: number;
+	/** Whether the founder changed the window, so that it is theirs and not the one the codex declares; kept in the
+	 * draft only, never sent. A draft saved before this was kept counts a window other than 7 days as theirs. */
+	window_chosen?: boolean;
 }
 
 export interface SetupLanguages {
@@ -73,6 +78,13 @@ export interface SetupLaunchState {
 	updated_at: string | null;
 }
 
+/** A voting rule of the realm as it stands (``codex_status``'s ``governance.rules``), as governance_update takes it,
+ * and who chose it: a codex, governance (in setup, the founder), or nobody (""). A quorum nobody decided has no value. */
+export interface SetupVotingRule {
+	value: number | null;
+	chosen_by: 'codex' | 'governance' | '';
+}
+
 export interface SetupState {
 	status: SetupLifecycleStatus;
 	creator: string;
@@ -91,6 +103,9 @@ export interface SetupState {
 	realm_token_canister_id?: string | null;
 	/** The tokens the realm offers as its treasury token (``token_catalog``). */
 	token_catalog?: SharedTokenOption[];
+	/** The realm's voting rules as they stand, by name (voting_window, voting_threshold, voting_quorum); absent from a
+	 * realm whose release does not show them. */
+	voting_rules?: Record<string, SetupVotingRule>;
 }
 
 export interface AvailableCodex {

@@ -13,3 +13,6 @@ class Extension(Row):
     sidebar = Json({})
     manifest = Json({})
     source = String(default="")
+    # The digest of the package installed, its manifest, backend and frontend files (api.extensions.package_digest);
+    # "" for one installed before the realm kept it.
+    digest = String(default="")

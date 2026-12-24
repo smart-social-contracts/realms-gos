@@ -53,8 +53,39 @@ sha256(json.dumps(manifest, sort_keys=True) + "\n" + source)
 
 and accepts it when either:
 
-1. `sha256:<checksum>` is pinned in `trusted_approvers`, or
+1. `sha256:<checksum>`, or the package digest below, is pinned in `trusted_approvers`, or
 2. the registry says the namespace is approved, and the approver is one the realm trusts.
+
+### The package digest
+
+An install from the registry also computes the digest of every file it takes, over the bytes it fetched. A hash the
+registry reports is never used. The files are `manifest.json`, `backend/entry.py` when the manifest sets `backend`
+(`backend/hooks.py` for a codex), and every `frontend/**` file `list_files` names. The digest is `sha256:` followed by
+the hex SHA-256 of this text:
+
+```
+realms-gos/package-digest 1\n
+<path>\t<hex SHA-256 of the file's bytes>\n      one line per file, in the order of the paths' UTF-8 bytes
+```
+
+The digest has one reading only:
+
+- A path with a control character, an empty, `.` or `..` part, or a leading or trailing slash is refused.
+- So is a path listed twice.
+
+An install fetches at most `INSTALL_FILES_MAX` (100) files and `INSTALL_BYTES_MAX` (8,000,000) bytes. The bytes are
+counted as each chunk arrives. These limits are about five times the largest extension shipped, land_registry: 13
+files of about 1.6 MB, most of it maplibre-gl.
+
+The frontend files stay in the install until it is approved. Only then are the same bytes stored in the realm's
+frontend, so nothing is written for an install that is refused. The realm decides each file's content type from the
+end of its name (`CONTENT_TYPES` in `api/extensions.py`: the types `realms files publish` gives today, with fonts,
+icons, source maps and web manifests; anything else is `application/octet-stream`). It never takes the type the
+registry lists, because the digest fixes the bytes, not the type they would be served as. A path with a lone
+surrogate is refused with the other paths that have no single reading.
+
+The extension's row keeps the digest, and `extension_list` shows it. A codex of the registry keeps it as `digest` in
+`codex_status`. A codex sent with the call has none.
 
 Otherwise the install fails with a message such as
 `ext/hello/1.0.0 is not approved by the marketplace (unapproved)`.
@@ -65,6 +96,28 @@ when the realm requires no approval.
 Pins are how a realm runs code the marketplace never saw: a codex installed with
 `{"manifest", "source"}` instead of from the registry must be pinned.
 
+### Installing by checksum
+
+`extension_install {extension, version, checksum}` and `codex_install {codex, version, checksum}` name the package
+digest the install must find. The install runs only if:
+
+- the fetched files have exactly that digest (otherwise the error names both digests), and
+- the manifest inside names that extension or codex and that version.
+
+Naming the digest is an approval of that digest, and of nothing else, in two cases:
+
+- a vote: the replay of a proposal whose action names it (GGG, "Decisions"). `approved_by` is `vote <proposal>`.
+- the founder's own call during setup, the authority that decides alone. `approved_by` is `setup`.
+
+Any other call still has to meet the trust policy above: a direct call after the launch under a 1-of-1 policy, a task,
+a codex's or an extension's call. A proposal that names a checksum shows it to the voters as "Package checksum".
+
+For `codex_install`, a `checksum` beside `codex` and `version` is the package's. A `checksum` with a `url`, or without
+`codex`, is a change list's, as before.
+
+GGG's `CodexSource.Registry` has no checksum, so `ggg_codex_install` cannot name one yet. In GGG's view of a
+proposal, such an action keeps its JSON arguments, so the digest is not lost.
+
 ## Who decides to install
 
 Trust is necessary, not sufficient. `extension_install` and `codex_install` are **governed
@@ -74,5 +127,16 @@ profiles and departments see an extension.
 
 ## Locally
 
-`realms local start` sets `require_marketplace_approval: false` on the local realm, so anything
-you publish to the local registry installs without review. Production realms keep the default.
+`realms local start` keeps marketplace approval on. The local file registry has no approval API, so the tool computes
+the package digest of each package it publishes itself (the core extensions, and what `realms local publish`
+publishes), over the same files the realm will take, and handles them like this:
+
+- **In setup**, it pins those digests in the realm's trust policy (`setup_step trust_policy`). The setup wizard, which
+  names no checksum, then installs exactly those packages and nothing else.
+- **Its own installs** (`realms local setup`, `realms local publish --install`) name the digest as their `checksum`.
+  In setup the founder's call approves it. After the launch the tool files a realm-wide proposal that names it and
+  votes for it as the founder.
+- **`realms local start --local-no-approval`** keeps the old behaviour. It turns approval off with a visible
+  `setup_step trust_policy`, and the realm then installs any code its registry holds.
+
+Production realms keep the default.

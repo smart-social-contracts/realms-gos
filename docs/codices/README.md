@@ -118,11 +118,26 @@ policy, so a codex that declares one for `Administration` decides it for the fou
 
 A codex installed while the realm is in setup sets the realm's voting rules from its `governance` block, as
 `governance_update` would: `voting_window_days` (days), `approval_threshold` (a share: 0.5 is a half; below 1, which
-no yes votes can exceed, so a codex that declares 1 is not installed) and `quorum_percent` (percent of the members).
-The founder may change them with `governance_update` until the launch, and `setup_launch` refuses a realm whose
-quorum nobody has decided: no codex declared one and no `governance_update` set one. An explicit 0, the codex's or
-the founder's, launches. A codex installed after the launch leaves the realm's rule as it is; a realm launched before
-the launch asked keeps its rule, and `realm_monitor` notes a quorum of 0.
+no yes votes can exceed, so a codex that declares 1 is not installed) and `quorum_percent` (percent of the members). A
+rule the founder set with `governance_update` stands; a rule an earlier
+codex brought is replaced, and one that only the earlier codex declared goes back to unset when it is replaced or
+uninstalled in setup. The founder may change them with `governance_update` until the launch,
+and `setup_launch` refuses a realm whose quorum nobody has decided: no codex declared one and no `governance_update`
+set one. An explicit 0, the codex's or the founder's, launches. A codex installed after the launch leaves the realm's
+rule as it is; a realm launched before the launch asked keeps its rule, and `realm_monitor` notes a quorum of 0.
+
+These three are the only keys of the `governance` block the core reads. Any other key there is for the codex's own
+hooks, which read it with `realm.setting`; the core neither applies nor refuses it. The reply of `codex_install` and
+`codex_status` show it in `governance`:
+
+- `applied`: each key the core read, with the `rule` it sets, the value the codex `declares`, the rule `in_force` (as
+  `governance_update` takes it) and who chose that value (`chosen_by`: `codex`, `governance`, or "" for a rule
+  nobody set). A `note` says why when the realm keeps another value, for example "the codex declares 50 %, the
+  realm keeps the 60 % its founder set".
+- `unused`: the keys the core did not read.
+- `rules`: the realm's voting rules in force, each with its `value` and `chosen_by`. A quorum nobody has decided has
+  no value.
+
 `parameters` describes the values a founder may tune in the setup wizard:
 
 ```json
