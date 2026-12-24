@@ -109,7 +109,7 @@ def open_requests(field, principal):
 
 def card(d):
     return {**view(d, "id", "grantor", "delegate", "scope", "label", "description", "starts_at", "expires_at",
-                   "accepted_at", "revoked_at"), "status": status(d)}
+                   "accepted_at", "revoked_at", "revoked_by", "requires_acceptance", "granted_by"), "status": status(d)}
 
 
 def mine(principal, args=None):

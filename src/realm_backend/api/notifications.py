@@ -5,7 +5,7 @@ from core.op import op, ops
 from api.external import queue
 from api.proposals import acting_seats, appointed
 
-SHOWN = ("id", "topic", "title", "body", "href", "sender", "at")
+SHOWN = ("id", "recipient", "topic", "title", "body", "href", "sender", "visibility", "at")
 
 
 def notify(recipient, title, body="", href="", topic="", sender="", translations=(), sent_as=""):
@@ -90,6 +90,7 @@ def notification_list(c, args):
     tag = reader.language if reader else ""
     cards = {k: sender_card(*k) for k in {(n.sender, n.sent_as) for n in rows}}
     return {"notifications": [{**view(n, *SHOWN), **in_language(n, tag), "read": c.user in n.read_by,
+                               "read_by": [c.user] if c.user in n.read_by else [],  # who else read it is theirs
                                "from": cards[(n.sender, n.sent_as)]} for n in rows],
             "next": nxt}
 

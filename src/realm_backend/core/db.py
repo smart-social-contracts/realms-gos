@@ -3,6 +3,9 @@ import json
 from ic_python_db import Database, Entity, ManyToMany, ManyToOne, OneToOne, String
 
 PAGE, PAGE_MAX = 100, 500
+# The most a page of rows may come to, in characters of JSON: a reply may carry about 2 MiB to a canister and 3 MiB from
+# a query, and a page whose rows hold free text or a Json field could otherwise be larger (``sized``).
+PAGE_CHARS = 1_000_000
 JSON_MAX = 65536  # characters of a Json field, unless it says otherwise
 DRAFTS = 10  # how many drafts a read view lists, newest first
 # convert_legacy_indexes. The key prefixes of ic-python-db's field and relation indexes. The longest key it looks for:
@@ -186,6 +189,22 @@ def page(cls, args, keep=lambda row: True, most=PAGE_MAX):
     following = int(loaded[-1]._id) + 1 if len(loaded) == count else None
     more = following is not None and following <= cls.max_id()
     return [r for r in loaded if keep(r)], (following if more else None)
+
+
+def sized(rows, show, nxt, most=None):
+    """The rows of a page as ``show`` shows each, as many as come to at most ``most`` characters of JSON (default
+    PAGE_CHARS), and the page's ``next``: the id of the first row left out when the page ends by size, else ``nxt``.
+    Always at least one row, so that a reader goes on, whatever one row weighs."""
+    most = PAGE_CHARS if most is None else most
+    shown, used = [], 0
+    for row in rows:
+        item = show(row)
+        weight = len(json.dumps(item, default=str))
+        if shown and used + weight > most:
+            return shown, int(row._id)
+        shown.append(item)
+        used += weight
+    return shown, nxt
 
 
 def page_by(cls, field, value, args, most=PAGE_MAX):
