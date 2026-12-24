@@ -216,7 +216,7 @@ def test_the_host_installs_the_realm_once_and_names_its_canisters():
     wrong = {"frontend": None, "file_registry": None, "extra": [("monad_gos:oracle", P("x"))]}
     assert "InvalidArgument" in do(g.ggg_host_infrastructure(wrong))["Err"]
     ok("setup_step", "frank", step="realm", name="Agora")
-    ok("setup_launch", "frank")
+    world.launch("frank")
     caller("ctl")
     assert "Conflict" in do(g.ggg_host_infrastructure(canisters))["Err"]
 

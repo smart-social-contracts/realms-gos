@@ -594,11 +594,12 @@ def adoption_step(step, cid, name):
 
 def furnish(cid):
     """Give the quarter ``cid`` what its capital has and no other step of ``adopt`` gives it: the file registry and
-    marketplace it installs code from, the capital's trust policy, and every extension the capital has installed, at the
-    capital's version. Without it the quarter's members see none of the realm's screens. It runs before the quarter
-    launches, while its root department still decides alone, so that each call runs at once instead of becoming a
-    proposal in a quarter that has no members yet. An extension the quarter already has at that version is left as it
-    is, so a retried step installs only what is missing. A generator."""
+    marketplace it installs code from, the capital's trust policy, the capital's voting rules to start from (a quarter
+    does not launch without a quorum, and changes them later by its own vote), and every extension the capital has
+    installed, at the capital's version. Without it the quarter's members see none of the realm's screens. It runs
+    before the quarter launches, while its root department still decides alone, so that each call runs at once instead
+    of becoming a proposal in a quarter that has no members yet. An extension the quarter already has at that version
+    is left as it is, so a retried step installs only what is missing. A generator."""
     from ggg import Extension
 
     r = realm()
@@ -606,8 +607,10 @@ def furnish(cid):
     trust = {"require_marketplace_approval": bool(r.require_marketplace_approval),
              "trusted_approvers": list(r.trusted_approvers or []),
              "trusted_principals": list(r.trusted_principals or [])}
+    rule = proposals.realm_rule()
+    voting = {"voting_threshold": rule["threshold"], "voting_quorum": rule["quorum"], "voting_window": proposals.window()}
     for operation, args in (("realm_configure_infrastructure", infrastructure),
-                            ("realm_configure_trust_policy", trust)):
+                            ("realm_configure_trust_policy", trust), ("governance_update", voting)):
         if args:
             yield from furnished(cid, operation, args)
     listed = yield from furnished(cid, "extension_list", {"count": 500})

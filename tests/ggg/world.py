@@ -8,6 +8,8 @@ organizations Clinic B and BuildCo; agents `claude-conn` (Alice's AI connection,
 
 import fake_chain
 from api import setup
+from core.ratio import PERCENT
+from kit import ok
 from ggg import (Appointment, Department, Fund, Member, Organization, Permission, Position, Token, User,
                  UserProfile)
 
@@ -75,6 +77,16 @@ def build():
     Fund["ROADS"] or Fund(id="ROADS", name="Roads", kind="special_revenue", department=depts["Infrastructure"])
     Token["REALM"] or Token(id="REALM", ledger="realm-ledger", indexer="realm-indexer", decimals=8, fee=10)
     return depts
+
+
+QUORUM = 20 * PERCENT  # the realm-wide quorum the shipped codices declare
+
+
+def launch(founder="frank"):
+    """Give the realm a realm-wide quorum, as a codex installed in setup does, and launch it as ``founder``: a realm
+    with none does not launch (api.setup.setup_launch). Returns setup_launch's reply."""
+    ok("governance_update", founder, voting_quorum=QUORUM)
+    return ok("setup_launch", founder)
 
 
 def policy(department, m, n, quorum=0, veto=()):

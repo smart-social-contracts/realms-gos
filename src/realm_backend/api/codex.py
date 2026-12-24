@@ -1,6 +1,6 @@
 import json
 
-from core import auth, chain, journal
+from core import auth, chain, journal, ranges
 from core import change_list
 from core import it_team
 from core import layered_codex as store
@@ -8,11 +8,12 @@ from core import legislation
 from core import sandbox
 from core import signing
 from core.db import Conflict, Fail, NotFound, find, first, latest, view, window
+from core.ratio import ONE, PERCENT
 from ggg import Codex, InstallJob, LayeredCodex, Realm
 from core.op import op
 from api import extensions
 from api.extensions import checksum, trust
-from api.proposals import realm_wide, rule_to_record
+from api.proposals import realm_wide, rule_to_record, set_voting_rules, voting_rules
 
 API = 2  # the hook contract codices declare as `codex_api_version`
 SHOWN = ("id", "version", "status", "checksum", "capabilities", "installed_at", "previous")
@@ -55,7 +56,44 @@ def merge(base, over):
 
 def config(codex):
     """The codex manifest with this realm's parameter choices applied."""
-    return merge(codex.manifest or {}, (Realm["1"].manifest_data or {}).get("config_overrides", {}))
+    return configured(codex.manifest or {})
+
+
+def configured(manifest):
+    return merge(manifest, (Realm["1"].manifest_data or {}).get("config_overrides", {}))
+
+
+# The voting values a codex manifest declares under ``governance``: governance_update's name, the manifest's, and what
+# one unit of the manifest's is in governance_update's (a day in seconds, a share, a percent in hundred-millionths).
+DECLARED_VOTING = (("voting_window", "voting_window_days", 86400), ("voting_threshold", "approval_threshold", ONE),
+                   ("voting_quorum", "quorum_percent", PERCENT))
+
+
+def declared_voting_rules(manifest):
+    """The voting rules ``manifest`` declares, as governance_update takes them; only those it declares, and a Fail for
+    one that is not a number."""
+    declared = manifest.get("governance")
+    rules = {}
+    for name, key, unit in DECLARED_VOTING if isinstance(declared, dict) else ():
+        value = declared.get(key)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise Fail(f"the codex's governance.{key} is a number, not {str(value)[:40]!r}")
+        rules[name] = round(value * unit)
+    return rules
+
+
+def setup_voting_rules(manifest):
+    """The voting rules that a codex installed while the realm is in setup brings: those it declares, with the realm's
+    parameter choices applied, checked as governance_update checks them. The founder may still change them until the
+    launch. None for a codex installed after the launch: the realm's rule then changes only by governance_update."""
+    if Realm["1"].status != "setup":
+        return {}
+    rules = declared_voting_rules(configured(manifest))
+    ranges.check("governance_update", rules)
+    voting_rules(rules)
+    return rules
 
 
 def fetch(namespace):
@@ -369,10 +407,14 @@ def codex_install(c, args):
     key, current = f"{manifest['id']}@{manifest['version']}", active()
     if current and current.id == key:
         raise Conflict(f"{key} is already active")
+    rules = setup_voting_rules(manifest)
     row = Codex[key] or Codex(id=key)
     row.version, row.checksum, row.manifest, row.source = manifest["version"], digest, manifest, source
     row.capabilities, row.installed_at = manifest.get("capabilities", []), chain.now()
     switch_to(row, current)
+    if rules:
+        set_voting_rules(rules)
+        row.voting_rule = rule_to_record()  # the rule in force with it is the one it brought
     if isinstance(current, LayeredCodex):
         legislation.load(None)
     init = yield from hook("init")

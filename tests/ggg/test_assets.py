@@ -139,7 +139,7 @@ def test_defining_a_zone_is_governed_once_the_realm_has_launched():
     ok("setup_step", "ctl", step="install", network="local", founder="frank")
     ok("setup_step", "frank", step="realm", name="Agora")
     ok("zone_define", "frank", zone="riverside", name="Riverside", kind="district")
-    ok("setup_launch", "frank")
+    world.launch("frank")
     out = ok("zone_define", "ctl", zone="hillside", name="Hillside", kind="district")
     assert out["requires_vote"] and Zone["hillside"] is None
 

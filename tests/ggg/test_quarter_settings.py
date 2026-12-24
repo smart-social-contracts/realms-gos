@@ -195,7 +195,7 @@ def test_a_quarter_in_setup_keeps_its_stage_and_launches_on_its_capitals(monkeyp
     assert "still in setup" in call("setup_launch", "ctl")["error"]
     push(SETTINGS)
     assert r.status == "setup"  # the push does not end a quarter's setup
-    assert ok("setup_launch", "ctl")["status"] == "beta"
+    assert world.launch("ctl")["status"] == "beta"
     push({**SETTINGS, "status": "production"})
     assert r.status == "production"
 

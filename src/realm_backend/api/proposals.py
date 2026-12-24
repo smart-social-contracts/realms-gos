@@ -180,6 +180,9 @@ def filed_for(p, member):
 
 
 RULE = ("threshold", "quorum", "threshold_of", "casting_vote")
+# What setup_launch refuses, and realm_monitor reports of a realm that launched before it did.
+NO_QUORUM = ("realm-wide votes have no quorum, so a proposal that only its proposer votes on passes at its deadline: "
+             "set voting_quorum with governance_update, such as 20 % (20000000)")
 
 
 def realm_rule():
@@ -1255,13 +1258,8 @@ def voting_rules(args):
     return rules
 
 
-@op("governance.update", governed=launched, check=voting_rules)
-def governance_update(c, args):
-    """Set the voting rules for new proposals, any of: ``voting_window`` (seconds), ``voting_threshold`` (the share of
-    the yes and no votes the yes votes of a realm-wide proposal must exceed), ``voting_quorum`` (the share of the
-    members who must vote on it), both in hundred-millionths: 50 % is 50000000, and ``casting_vote``: an active member
-    whose yes decides a tie at the threshold of a realm-wide proposal, or "" for nobody. A proposal copies the casting
-    vote when it is filed; if the member leaves, ties reject until another is set."""
+def set_voting_rules(args):
+    """Keep the voting rules ``args`` names, checked by ``voting_rules``, for the proposals filed from now on."""
     rules = voting_rules(args)
     realm, cal = Realm["1"] or Realm(id="1"), Calendar["1"] or Calendar(id="1")
     if "voting_window" in args:
@@ -1269,6 +1267,23 @@ def governance_update(c, args):
     data = realm.manifest_data or {}
     data["governance"] = {**data.get("governance", {}), **rules}
     realm.manifest_data = data
+
+
+def problems():
+    """What leaves a launched realm's own votes to too few voters, in words, for realm_monitor: realm-wide votes with no
+    quorum. A realm that launched before the launch asked for one keeps its rule until it votes another."""
+    realm = Realm["1"]
+    return [NO_QUORUM] if realm and realm.status != "setup" and not realm_rule()["quorum"] else []
+
+
+@op("governance.update", governed=launched, check=voting_rules)
+def governance_update(c, args):
+    """Set the voting rules for new proposals, any of: ``voting_window`` (seconds), ``voting_threshold`` (the share of
+    the yes and no votes the yes votes of a realm-wide proposal must exceed), ``voting_quorum`` (the share of the
+    members who must vote on it), both in hundred-millionths: 50 % is 50000000, and ``casting_vote``: an active member
+    whose yes decides a tie at the threshold of a realm-wide proposal, or "" for nobody. A proposal copies the casting
+    vote when it is filed; if the member leaves, ties reject until another is set."""
+    set_voting_rules(args)
 
 
 def holders(department):

@@ -88,7 +88,7 @@ def test_a_launched_realm_changes_its_images_by_vote_and_the_frontend_gets_them_
     world.policy(Department["Administration"], 2, 3)
     ok("setup_step", "frank", step="realm", name="Agora")
     ok("governance_update", "frank", voting_window=0)
-    ok("setup_launch", "frank")
+    world.launch("frank")
     fake_chain.state["calls"].clear()
     asked = ok("realm_configure_branding", "ctl", logo_url=LOGO)
     assert asked["requires_vote"] and frontend_calls() == [] and Realm["1"].logo_url != LOGO

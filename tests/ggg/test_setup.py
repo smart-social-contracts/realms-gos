@@ -22,7 +22,7 @@ def test_story_the_founder_sets_up_and_launches_agora():
     state = ok("setup_state", "frank")
     assert state["founder"] == "frank" and state["done"] == ["branding", "install", "realm", "tokens"]
     assert state["todo"] == ["infrastructure", "trust_policy"] and state["realm"]["primary_color"] == "#1E6B52"
-    assert ok("setup_launch", "frank")["status"] == "alpha"
+    assert world.launch("frank")["status"] == "alpha"
     assert Realm["1"].status == "alpha" and ok("status", fake_chain.ANONYMOUS)["name"] == "Agora"
     denied("realm_configure", "frank", open_registration=False)
     assert "governed" in call("setup_step", "ctl", step="branding", logo_url="x")["error"]
@@ -134,7 +134,7 @@ def test_I_ADM_2_founder_configures_during_setup_then_it_is_governed():
     ok("setup_step", "frank", step="realm", name="Agora")
     ok("governance_update", "frank", voting_window=0)
     assert Realm["1"].calendar.voting_window == 0
-    ok("setup_launch", "frank")
+    world.launch("frank")
     denied("governance_update", "frank", voting_window=3600)
     # Governed now: an image that cannot be stored is refused before a vote is asked for.
     refused = call("realm_configure_branding", "ctl", logo_url=image + "A")
@@ -156,7 +156,7 @@ def test_the_realm_stores_its_languages_and_refuses_what_is_no_tag():
         out = call("setup_step", "frank", step="realm", languages=languages)
         assert not out["ok"] and out["kind"] == "invalid_argument", (languages, out)
     assert Realm["1"].languages == ["es-ES", "en", "ca"]
-    ok("setup_launch", "frank")
+    world.launch("frank")
     world.policy(Department["Administration"], 2, 3)
     assert call("realm_configure", "ctl", languages=["klingon!"])["kind"] == "invalid_argument"
     assert ok("realm_configure", "ctl", languages=["es"])["requires_vote"]
@@ -176,7 +176,7 @@ def test_the_realm_signs_its_journal_on_request_unless_set_to_daily_and_refuses_
     out = direct("setup_step", "frank", step="realm", journal_signing=None)  # GGG's method drops a null: asked of the operation
     assert not out["ok"] and out["kind"] == "invalid_argument", out
     assert Realm["1"].journal_signing == "daily"
-    ok("setup_launch", "frank")
+    world.launch("frank")
     world.policy(Department["Administration"], 2, 3)
     assert call("realm_configure", "ctl", journal_signing="nightly")["kind"] == "invalid_argument"  # refused before a vote
     assert ok("realm_configure", "ctl", journal_signing="on_request")["requires_vote"]

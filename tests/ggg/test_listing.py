@@ -51,7 +51,7 @@ def registry():
     """A launched realm called Agora, and a registry that takes every listing."""
     world.build()
     ok("setup_step", "ctl", step="realm", name="Agora")
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     publish_now()  # the launch's own publish: no registry is told yet
     return fake_chain.peer(REGISTRY, listing_publish=TAKEN)
 
@@ -201,7 +201,7 @@ def test_a_registry_that_refuses_is_told_again_at_the_next_look_and_what_it_said
 def test_a_registry_that_does_not_answer_does_not_stop_the_realm_or_its_next_look():
     world.build()
     ok("setup_step", "ctl", step="realm", name="Agora")
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     publish_now()
     gone = fake_chain.peer(REGISTRY)  # no listing_publish: the call is rejected
     host_says()
@@ -232,7 +232,7 @@ def test_the_registry_named_by_ggg_s_host_install_is_listed_in_too():
     taken = fake_chain.peer(REGISTRY, listing_publish=TAKEN)
     ok("host_install", "ctl", founder="alice", network="local", registry=REGISTRY, test_mode=False)
     ok("setup_step", "ctl", step="realm", name="Agora")
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     publish_now()
     assert [row["name"] for row in sent(taken)] == ["Agora"]
 
@@ -244,7 +244,7 @@ def test_a_launch_publishes_to_the_registry_the_host_named_during_setup():
     ok("host_registry", "ctl", registry=REGISTRY)
     publish_now()
     assert sent(taken) == [] and listing.kept() == {}  # in setup the registry has no stage to take
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     publish_now()
     assert [row["stage"] for row in sent(taken)] == ["alpha"]
 
@@ -260,7 +260,7 @@ def test_a_quarter_publishes_nothing_its_capital_is_the_listing(registry, monkey
 def test_a_realm_registered_in_a_registry_keeps_its_listing_there_too():
     world.build()
     ok("setup_step", "ctl", step="realm", name="Agora")
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     taken = fake_chain.peer(REGISTRY, register_realm='(variant { Ok = "registered" })', listing_publish=TAKEN)
     ok("realm_register", "ctl", registry=REGISTRY)
     publish_now()
@@ -383,7 +383,7 @@ def launched_by_frank():
     world.build()
     ok("setup_step", "ctl", step="install", network="ic", founder="frank")
     ok("setup_step", "frank", step="realm", name="Agora")
-    ok("setup_launch", "frank")
+    world.launch("frank")
     publish_now()
 
 
@@ -395,7 +395,7 @@ def test_a_realm_unlisted_at_deploy_publishes_it_at_launch():
     taken = fake_chain.peer(REGISTRY, listing_publish=TAKEN)
     ok("host_registry", "ctl", registry=REGISTRY)
     publish_now()
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     publish_now()
     (first,) = sent(taken)
     assert first["unlisted"] is True and first["stage"] == "alpha"

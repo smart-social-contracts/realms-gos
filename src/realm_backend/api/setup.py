@@ -9,7 +9,7 @@ from core.db import CONVERT_IDS, PAGE_MAX, Conflict, Fail, Forbidden, Unavailabl
 from api.extensions import trust
 from ggg import Calendar, Department, Event, Fund, Member, Realm, Registry, Treasury, User, UserProfile
 from ic_python_db import Database, Entity
-from api import codex, installs
+from api import codex, installs, proposals
 from core.op import call, op, ops
 from core.pending import quoted, without_secrets
 from api.proposals import root
@@ -473,6 +473,8 @@ def setup_launch(c, args):
     if not realm.name:
         raise Conflict("name the realm first")
     stage = launch_stage()
+    if not proposals.realm_rule()["quorum"]:
+        raise Conflict(f"set a quorum before the launch: {proposals.NO_QUORUM}")
     if d.get("founder"):
         founder = User[d["founder"]]
         founder.profiles = [p for p in founder.profiles if p.id != "founder"]
@@ -657,7 +659,7 @@ def realm_monitor(c, args):
     return {"status": realm.status, "version": VERSION, "installed_version": realm.installed_version or VERSION,
             "cycles": chain.cycles(), "memory": chain.memory(), "operations": len(ops()), "events": Event.max_id(),
             "rows": {n: getattr(ggg, n).count() for n in COUNTED}, "upgrade": realm.manifest_data.get("upgrade", {}),
-            "problems": treasury.problems()}
+            "problems": treasury.problems() + proposals.problems()}
 
 
 # Entities whose rows hold personal data in clear: exporting them takes their readers' permission too (I-PRV-1).

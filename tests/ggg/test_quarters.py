@@ -3,7 +3,7 @@ import json
 from core import auth, op
 import fake_chain
 from api import quarters
-from core.ratio import ONE
+from core.ratio import ONE, PERCENT
 import world
 from ggg import Codex, Department, Extension, Forward, GuestUser, Member, Proposal, Quarter, Realm, User, Zone
 from kit import call, denied, ok, rows
@@ -293,13 +293,14 @@ def built(member, cid, status="ready"):
 def adoptable(cid, has=()):
     """The quarter ``cid`` answers every step of its adoption; it lists the extensions ``has`` ((id, version) pairs)."""
     for method in ("quarter_join_federation", "setup_step", "quarter_sync", "realm_configure_infrastructure",
-                   "realm_configure_trust_policy", "extension_install", "setup_launch"):
+                   "realm_configure_trust_policy", "governance_update", "extension_install", "setup_launch"):
         reply(cid, method)
     reply(cid, "extension_list", extensions=[{"id": i, "version": v} for i, v in has], next=None)
 
 
 TRUST = {"require_marketplace_approval": True, "trusted_approvers": [], "trusted_principals": []}
-FURNISHING = [("realm_configure_trust_policy", TRUST), ("extension_list", {"count": 500})]
+VOTING = {"voting_threshold": 50 * PERCENT, "voting_quorum": 0, "voting_window": 7 * 86400}  # the capital's rule
+FURNISHING = [("realm_configure_trust_policy", TRUST), ("governance_update", VOTING), ("extension_list", {"count": 500})]
 
 
 def test_quarter_add_asks_casals_and_adopts_the_quarter_it_builds():
@@ -362,8 +363,22 @@ def test_a_quarter_whose_first_sync_fails_stays_pending_and_is_synced_and_launch
     fake_chain.state["calls"].clear()
     fire_timers()
     assert [m for cid, m, _ in fake_chain.state["calls"] if cid == "east-id"] == [
-        "quarter_sync", "realm_configure_trust_policy", "extension_list", "setup_launch"]
+        "quarter_sync", "realm_configure_trust_policy", "governance_update", "extension_list", "setup_launch"]
     assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None and fake_chain.state["timers"] == []
+
+
+def test_a_quarter_the_realm_grows_starts_from_its_capitals_voting_rules():
+    """A new quarter has no quorum of its own and would not launch: it starts from its capital's rule, which its own
+    vote changes later."""
+    on_casals()
+    ok("governance_update", "ctl", voting_quorum=world.QUORUM, voting_threshold=60 * PERCENT, voting_window=3 * 86400)
+    reply(CONDUCTOR, "stand_grow")
+    ok("quarter_add", "ctl", name="East")
+    built("agora-quarter-1", "east-id")
+    adoptable("east-id")
+    fire_timers()
+    sent = [json.loads(a) for cid, m, a in fake_chain.state["calls"] if cid == "east-id" and m == "governance_update"]
+    assert sent == [{"voting_threshold": 60 * PERCENT, "voting_quorum": world.QUORUM, "voting_window": 3 * 86400}]
 
 
 def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
@@ -389,6 +404,7 @@ def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
                                             "marketplace_canister_id": "market-id"}),
         ("realm_configure_trust_policy", {"require_marketplace_approval": False, "trusted_approvers": ["approver-id"],
                                           "trusted_principals": []}),
+        ("governance_update", VOTING),
         ("extension_list", {"count": 500}),
         ("extension_install", {"extension": "voting", "version": "2.1.0"}),  # an older one is brought up to date
         ("setup_launch", {})]

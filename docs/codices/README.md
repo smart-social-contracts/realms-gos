@@ -108,6 +108,12 @@ Every other block of the manifest (`fees`, `governance`, `membership`, `onboardi
 configuration the hooks read with `realm.setting("fees.registration")`. A realm's
 `manifest_data.config_overrides` are merged over it, so a realm can change values without changing
 the codex (no operation edits them yet).
+
+A codex installed while the realm is in setup sets the realm's voting rules from its `governance` block, as
+`governance_update` would: `voting_window_days` (days), `approval_threshold` (a share: 0.5 is a half) and
+`quorum_percent` (percent of the members). The founder may change them with `governance_update` until the launch,
+and `setup_launch` refuses a realm-wide quorum of 0. A codex installed after the launch leaves the realm's rule as it
+is; a realm that launched with no quorum keeps it, and `realm_monitor` lists it among its problems.
 `parameters` describes the values a founder may tune in the setup wizard:
 
 ```json
