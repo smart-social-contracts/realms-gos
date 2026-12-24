@@ -123,6 +123,7 @@ def set_up(monkeypatch):
     assert "Ok" in main.create_extension(listing("ext"))
     assert "Ok" in main.create_codex(listing("codex"))
     assert "Ok" in main.create_assistant(listing("assistant"))
+    assert "Ok" in main.transfer_listing("assistant", "item", PRINCIPALS["developer"])  # an offer, for the rows below
     approval = sys.modules["marketplace_backend.api.approval"]
     uploads = sys.modules["marketplace_backend.api.uploads"]
     for module in (approval, uploads):
@@ -225,6 +226,9 @@ CALLS = {
     "admin_set_developer_name": lambda: main.admin_set_developer_name(
         json.dumps({"principal": PRINCIPALS["owner"], "name": "Owner"})),
     "transfer_listing": lambda: main.transfer_listing("ext", "item", PRINCIPALS["developer"]),
+    "accept_listing_transfer": lambda: main.accept_listing_transfer("assistant", "item"),
+    "cancel_listing_transfer": lambda: main.cancel_listing_transfer("assistant", "item"),
+    "get_my_transfer_offers": lambda: main.get_my_transfer_offers(),
     "admin_status": lambda: main.admin_status(),
     "revoke_license": lambda: main.revoke_license(PRINCIPALS["developer"]),
     "request_audit": lambda: main.request_audit("ext", "item"),
@@ -243,7 +247,7 @@ REFUSAL = re.compile(r"(?i)unauthori[sz]ed|not the owner|sign in|admins only|con
                      r"suspended|not allowed|only the|permission|not a publisher|may not|belongs to another")
 # Reads of the caller's own rows: an empty answer, or no licence, is the answer for whoever has none, not a refusal.
 OWN = {"get_my_extensions", "get_my_codices", "get_my_assistants", "get_my_purchases", "my_likes",
-       "get_license_status"}
+       "get_license_status", "get_my_transfer_offers"}
 
 
 def answer(reply, own=False):

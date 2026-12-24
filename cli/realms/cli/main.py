@@ -1587,16 +1587,34 @@ def marketplace_transfer(
     marketplace: str = typer.Option(..., "--marketplace", "-m", help="marketplace_backend canister id"),
     to: str = typer.Option(..., "--to", help="Principal that becomes the owner"),
     network: str = typer.Option("ic", "--network", "-n", help="Network (ic, local)"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="Current owner, or a controller of the marketplace"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="Current owner (who offers), or an admin of the marketplace (who hands over at once)"),
     extensions: str = typer.Option("", "--extensions", help="Comma-separated extension ids (default: every listing the signer owns)"),
     codices: str = typer.Option("", "--codices", help="Comma-separated codex ids"),
     assistants: str = typer.Option("", "--assistants", help="Comma-separated assistant ids"),
 ) -> None:
-    """Hand marketplace listings to another principal, keeping version and review state."""
+    """Hand marketplace listings to another principal, keeping version and review state: an admin at once, an owner by an offer the recipient accepts."""
     from .commands.marketplace_transfer import marketplace_transfer_command
 
     marketplace_transfer_command(
         marketplace=marketplace, to=to, network=network, identity=identity,
+        extensions=extensions, codices=codices, assistants=assistants,
+    )
+
+
+@marketplace_app.command("accept-transfer")
+def marketplace_accept_transfer(
+    marketplace: str = typer.Option(..., "--marketplace", "-m", help="marketplace_backend canister id"),
+    network: str = typer.Option("ic", "--network", "-n", help="Network (ic, local)"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="The key the listings are offered to"),
+    extensions: str = typer.Option("", "--extensions", help="Comma-separated extension ids"),
+    codices: str = typer.Option("", "--codices", help="Comma-separated codex ids"),
+    assistants: str = typer.Option("", "--assistants", help="Comma-separated assistant ids"),
+) -> None:
+    """Take over marketplace listings their owner offered to the signer (needs a developer licence)."""
+    from .commands.marketplace_transfer import marketplace_accept_transfer_command
+
+    marketplace_accept_transfer_command(
+        marketplace=marketplace, network=network, identity=identity,
         extensions=extensions, codices=codices, assistants=assistants,
     )
 

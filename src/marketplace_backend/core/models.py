@@ -233,6 +233,25 @@ class RetiredListingEntity(Entity):
 
 
 # ---------------------------------------------------------------------------
+# Listings offered to another developer
+# ---------------------------------------------------------------------------
+
+class TransferOfferEntity(Entity):
+    """A listing its owner offered to another principal, until that principal accepts it (api.developers): one offer
+    per listing, ``offer_id`` "<kind>:<alias>". An offer holds while the listing still belongs to whoever made it,
+    and until ``expires_at``."""
+    __alias__ = "offer_id"
+
+    offer_id   = String(max_length=160)
+    item_kind  = String(max_length=16)
+    item_id    = String(max_length=128)
+    offered_by = String(max_length=128, indexed=True)
+    offered_to = String(max_length=128, indexed=True)
+    offered_at = Float()
+    expires_at = Float()
+
+
+# ---------------------------------------------------------------------------
 # Purchases
 # ---------------------------------------------------------------------------
 

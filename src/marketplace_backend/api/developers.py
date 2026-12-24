@@ -11,12 +11,13 @@ import json
 from typing import Dict
 
 from _cdk import ic
-from api.config import caller_is_admin, get_admins
+from api.config import ANONYMOUS, caller_is_admin, get_admins
 from core.models import (
     AssistantListingEntity,
     CodexListingEntity,
     DeveloperProfileEntity,
     ExtensionListingEntity,
+    TransferOfferEntity,
 )
 from ic_python_logging import get_logger
 
@@ -154,12 +155,41 @@ def _listing(item_kind: str, item_id: str):
     return AssistantListingEntity[alias]
 
 
+# An offer of a listing holds this long, unless it is accepted, withdrawn or declined
+OFFER_SECONDS = 30 * 24 * 3600
+
+
+def _offer_key(item_kind: str, item_id: str) -> str:
+    return f"{item_kind}:{(item_id or '').replace('/', '__')}"
+
+
+def _hand_over(listing, item_kind: str, item_id: str, previous: str, new_developer: str) -> Dict:
+    """Make ``new_developer`` the owner of ``listing``, and of the listing of the other kind with the same id when it
+    has the same owner (the reply's ``with``): the two share one registry namespace. One that belongs to somebody else
+    stays as it is. A pending offer of either is void."""
+    listing.developer = new_developer
+    reply = {"success": True, "action": "transferred", "developer": new_developer, "previous": previous}
+    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    twin = _listing(other, item_id) if other else None
+    if twin is not None and str(twin.developer or "") == previous:
+        twin.developer = new_developer
+        reply["with"] = f"{other}:{item_id}"
+    for kind in (item_kind, other):
+        offer = TransferOfferEntity[_offer_key(kind, item_id)] if kind else None
+        if offer is not None:
+            offer.delete()
+    logger.info(f"transferred {item_kind}:{item_id}{' and ' + reply['with'] if 'with' in reply else ''} "
+                f"from {previous} to {new_developer} (by {ic.caller()})")
+    return reply
+
+
 def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: str) -> Dict:
-    """Make ``new_developer`` the owner of a listing. The current owner or an
-    admin may do this. Version, files and review state stay as they are:
-    the bytes on offer have not changed, only who answers for them. The
-    listing of the other kind with the same id goes along when it has the
-    same owner (the reply's ``with``): the two share one registry namespace."""
+    """Hand a listing to ``new_developer``. An admin's call does it at once. The owner's call offers it: the listing
+    changes hands when ``new_developer`` accepts (accept_listing_transfer), with a licence of its own, within
+    OFFER_SECONDS, while the listing is still the owner's. A suspended owner offers nothing. Version, files and review
+    state stay as they are: the bytes on offer have not changed, only who answers for them. The listing of the other
+    kind with the same id goes along when it has the same owner (the reply's ``with``): the two share one registry
+    namespace."""
     if item_kind not in TRANSFER_KINDS:
         return {"success": False, "error": f"item_kind must be one of {TRANSFER_KINDS}"}
     new_developer = (new_developer or "").strip()
@@ -167,23 +197,28 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
         return {"success": False, "error": "new_developer is required"}
     if len(new_developer) > 128:
         return {"success": False, "error": "new_developer too long"}
+    if new_developer == ANONYMOUS:
+        return {"success": False, "error": "A listing is not handed to the anonymous principal"}
     listing = _listing(item_kind, item_id)
     if listing is None:
         return {"success": False, "error": f"{item_kind}:{item_id} not found"}
     previous = str(listing.developer or "")
-    if previous != caller and not caller_is_admin():
-        return {"success": False, "error": "Not the owner"}
     if previous == new_developer:
         return {"success": True, "action": "unchanged", "developer": new_developer}
-    listing.developer = new_developer
-    reply = {"success": True, "action": "transferred", "developer": new_developer, "previous": previous}
-    # An extension and a codex of one id share the registry's ext/<id>, and one developer holds both: the other kind
-    # goes along. One that belongs to somebody else already stays as it is.
-    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
-    twin = _listing(other, item_id) if other else None
-    if twin is not None and str(twin.developer or "") == previous:
-        twin.developer = new_developer
-        reply["with"] = f"{other}:{item_id}"
-    logger.info(f"transferred {item_kind}:{item_id}{' and ' + reply['with'] if 'with' in reply else ''} "
-                f"from {previous} to {new_developer} (by {caller})")
-    return reply
+    if caller_is_admin():
+        return _hand_over(listing, item_kind, item_id, previous, new_developer)
+    if previous != caller:
+        return {"success": False, "error": "Not the owner"}
+    if is_suspended(caller):
+        return {"success": False, "error": "This account is suspended: it hands on no listing"}
+    key = _offer_key(item_kind, item_id)
+    offer = TransferOfferEntity[key]
+    if offer is not None:
+        offer.delete()
+    now = _now()
+    expires_at = now + OFFER_SECONDS * 1_000_000_000
+    TransferOfferEntity(offer_id=key, item_kind=item_kind, item_id=item_id, offered_by=caller,
+                        offered_to=new_developer, offered_at=now, expires_at=expires_at)
+    logger.info(f"{caller} offered {item_kind}:{item_id} to {new_developer}")
+    return {"success": True, "action": "offered", "developer": previous, "offered_to": new_developer,
+            "expires_at": expires_at}
