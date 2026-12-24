@@ -9,8 +9,8 @@ import world
 from api import members, proposals, quarters
 from fake_chain import Peer, rejects
 from core.db import each
-from ggg import (Appointment, Department, Forward, GuestUser, HomeQuarter, Human, Identity, Invite, Member, Proposal,
-                 Quarter, Realm, User)
+from ggg import (Appointment, Department, Forward, GuestUser, HomeQuarter, Human, Identity, Invite, Member, Position,
+                 Proposal, Quarter, Realm, User)
 from kit import call, denied, fire_timers, ok, rows
 from sites import Site
 
@@ -766,3 +766,19 @@ def test_the_capital_ends_them_once_after_the_upgrade(federation):
         fire_timers()
         assert Appointment["infrastructure.planning_officer:carla"].status == "ended"
         assert Appointment["civil-registry.clerk:bob"].status == "active"  # no move of his from here
+
+
+def test_someone_who_moved_away_takes_no_seat_in_the_quarter_left_and_an_agent_or_a_member_does(federation):
+    _, north, _ = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+        ok("self_change_quarter", "zoe", quarter="south")
+        assert User["zoe"] is not None and Member["zoe"] is None  # a guest here now
+        Position["civil-registry.clerk"].headcount = 4
+        for name in ("appoint", "appoint_acting"):
+            refused = call(name, "ctl", position="civil-registry.clerk", user="zoe")
+            assert refused["kind"] == "conflict" and "no member here" in refused["error"]
+        assert not [a for a in rows(Appointment) if a.user == "zoe" and a.status == "active"]
+        assert call("appoint", "ctl", position="civil-registry.clerk", user="bot-2", agent=True, supervisor="bob")["ok"]
+        assert call("appoint", "ctl", position="civil-registry.clerk", user="alice")["ok"]

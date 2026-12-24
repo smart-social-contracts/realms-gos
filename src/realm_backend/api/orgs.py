@@ -2,7 +2,7 @@ from core import auth, chain
 from core import it_team
 from api import members
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, ref, view
-from ggg import Appointment, Authority, Department, Organization, Position, Proposal, Realm, User, UserProfile
+from ggg import Appointment, Authority, Department, Member, Organization, Position, Proposal, Realm, User, UserProfile
 from ggg.identity.organization import KINDS
 from core.op import direct, op
 from core.pending import held, principal, principals, quoted
@@ -403,21 +403,31 @@ def appointing(args):
     return d
 
 
-def appoint_as(args, kind):
+def seatable(args):
+    """Refuse to seat ``user`` unless they are a member here, or the seat goes to an agent, before a vote is filed. One
+    who lives in another quarter is a guest here and holds no seat here (ggg I-FED-1): the status their membership has
+    where they live is then the one that decides whether they act."""
     if not args.get("agent") and not User[args["user"]]:
         raise NotFound(f"{args['user']} is not a user of this realm")
+    if not args.get("agent") and Member[args["user"]] is None:
+        raise Conflict(f"{args['user']} is no member here: a seat is held where its holder is a member, and they are a "
+                       "guest here")
+
+
+def appoint_as(args, kind):
+    seatable(args)  # again when a vote runs it: they may have left meanwhile
     return fill(dept_seat(args), args["user"], kind, args.get("agent", False), args.get("supervisor", ""))
 
 
-@op("org.appoint", governed=appointing, returns="appointment")
+@op("org.appoint", governed=appointing, returns="appointment", check=seatable)
 def appoint(c, args):
-    """Seat ``user`` (a user of the realm, unless an agent) in department seat ``position``; ``agent`` true (default
+    """Seat ``user`` (a member here, unless an agent) in department seat ``position``; ``agent`` true (default
     false) needs a ``supervisor`` holding a non-agent seat in the same department. The department decides, or the one
     above it while it has too few seat holders to pass its own vote (see appointing). Returns ``appointment``."""
     return appoint_as(args, "substantive")
 
 
-@op("org.appoint", governed=appointing, returns="appointment")
+@op("org.appoint", governed=appointing, returns="appointment", check=seatable)
 def appoint_acting(c, args):
     """Like appoint, but as an acting holder: ``user`` in ``position``, with ``agent`` and ``supervisor`` as there.
     Returns ``appointment``."""

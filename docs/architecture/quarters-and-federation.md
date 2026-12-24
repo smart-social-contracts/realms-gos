@@ -127,7 +127,9 @@ both, with the directory of homes as the one place that orders what happens to a
   supervisor in its department, I-ORG-3), and the departments they head. They are a guest there now,
   and a guest acts in nobody's name. The move's confirmation lists all of it, and the reply's
   `seats_ended` says which seats ended. A move that ends here changes no seat. An organization's
-  representatives stay as they are.
+  representatives stay as they are. A seat in a department is held only by a member of that canister,
+  or by an agent (`org_appoint` refuses a guest before any vote is filed): a ban or a suspension in the
+  quarter a person lives in so reaches every seat they hold.
 - Those who moved under the release before kept their offices in the quarter left. They end once after
   the upgrade: on a quarter at its catch-ups, on the capital by a timer, 200 moves at a time
   (`end_offices_of_movers`). A department left with nobody acting in its seats is noted in
