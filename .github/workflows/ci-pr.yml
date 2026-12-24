@@ -224,8 +224,9 @@ jobs:
           cache-dependency-path: package-lock.json
       # The frontend imports @realmsgos/extension-bridge from its dist/, so that workspace package is built first.
       - name: Install the workspace
+        # As the release build installs: from package-lock.json, with no install script of a dependency.
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build --workspace packages/extension-bridge
       - name: Realm frontend tests, with the coverage floor
         # Every *.test.ts (vitest.config.ts), so a new test runs without being listed anywhere. The floor is the

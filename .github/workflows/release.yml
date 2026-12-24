@@ -411,8 +411,9 @@ jobs:
           # installs the same way): installing inside src/realm_frontend hoists @sveltejs/kit to the root
           # while vite stays nested, and kit then cannot resolve vite. The
           # frontend imports @realmsgos/extension-bridge from its dist/, so build
-          # that workspace package first. No REALMS_BUILD_VARIANT = production.
-          npm ci
+          # that workspace package first. No REALMS_BUILD_VARIANT = production. No install script of a
+          # dependency runs: the build needs none (esbuild and rollup run from their platform packages).
+          npm ci --ignore-scripts
           npm run build --workspace packages/extension-bridge
           (cd src/realm_frontend && npm run build && test -f dist/index.html)
           python3 scripts/check_frontend_variant.py src/realm_frontend/dist production

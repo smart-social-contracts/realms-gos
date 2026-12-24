@@ -77,7 +77,7 @@ jobs:
       # inside src/marketplace_frontend hoists @sveltejs/kit to the root while
       # vite stays nested, and kit then cannot resolve vite.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # VITE_ACCOUNT_ALPHA=true is what release.yml ships: the account pages are
       # not open yet.
