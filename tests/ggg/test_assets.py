@@ -2,13 +2,26 @@ import pytest
 
 import fake_chain
 import world
-from api.assets import quote, value
+from api.assets import mint_arg, quote, value
+from core import candid
+from core.candid import idl_hash
 from ggg import (Case, Codex, Delegation, Department, Dispute, Event, Land, NFTToken, Organization, Verdict,
                  Zone)
 from kit import call, denied, later, ok, rows
 
 OK = "(variant { Ok = 4_412 : nat })"
 RX = "health.prescription/1"
+
+
+CASES = {idl_hash(case): case for case in ("Nat", "Int", "Text", "Blob")}
+
+
+def minted(arg):
+    """The metadata of a mint call as the ledger reads it, from the text the IC writes for its argument: each key with
+    its MetadataValue case and value."""
+    (record,) = candid.Reader(arg).args()
+    entries = record[idl_hash("metadata")] or []
+    return {e[0]: next((CASES[case], v) for case, v in e[1].items()) for e in entries}
 
 
 def metadata_reply(header, text="Text"):
@@ -75,13 +88,36 @@ def test_a_mint_the_ledger_cannot_take_changes_nothing_and_can_be_made_again():
     assert Land[land].token_id == "4412" and NFTToken["LAND"].total_supply == before[3] + 1
 
 
+def test_a_mint_argument_keeps_each_metadata_value_as_its_own_kind():
+    """Nat, Int and Text in one metadata list, read back by the argument's own types, each as it is."""
+    arg = mint_arg("alice", {"v": 1, "lat": -40, "subject": "Land:L-1", "zero": 0})
+    assert arg[:4] == b"DIDL"
+    assert minted(fake_chain.candid_decode(arg)) == {
+        "v": ("Nat", 1), "lat": ("Int", -40), "subject": ("Text", "Land:L-1"), "zero": ("Nat", 0)}
+
+
+def test_a_land_mint_sends_its_numbers_as_nat_and_its_names_as_text():
+    agora()
+    land = register("mallory")
+    ok("land_mint_nft", "ctl", land=land)
+    sent = minted(ledger_calls("mint")[0])
+    assert sent["ggg:v"] == ("Nat", 1) and sent["x"] == ("Nat", 12) and sent["width"] == ("Nat", 3)
+    assert sent["ggg:subject"] == ("Text", "Land:L-1") and sent["kind"] == ("Text", "residential")
+
+
+def test_the_outside_types_do_not_take_a_name_of_ggg():
+    import ggg_api
+
+    assert not set(ggg_api.OUTSIDE) & set(ggg_api.SCHEMA)
+
+
 def test_story_land_registered_minted_disputed_and_moved_by_court_order():
     agora()
     land = register("mallory")
     assert Land[land].owner == "User:mallory"
     assert ok("land_mint_nft", "ctl", land=land)["token_id"] == 4412
     (mint,) = ledger_calls("mint")
-    assert 'principal "mallory"' in mint and '"ggg:subject"; variant { Text = "Land:L-1" }' in mint
+    assert 'principal "mallory"' in mint and minted(mint)["ggg:subject"] == ("Text", "Land:L-1")
     assert "already minted" in call("land_mint_nft", "ctl", land=land)["error"]
     ok("land_freeze", "ctl", land=land, reason="ownership dispute")
     assert Land[land].status == "disputed" and ledger_calls("freeze_token")

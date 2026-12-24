@@ -71,6 +71,17 @@ class BadArgument(Exception):
 # ---- Types
 
 
+# Types of other canisters' interfaces that the realm encodes by type (to_binary), by names ggg.did does not use: the
+# ICRC-7 ledger's mint argument (ic-tokens' nft_backend.did, as src/declarations/file_registry/file_registry.did has it),
+# whose metadata mixes Nat, Int and Text values that Candid text could not carry (api.assets.mint_arg).
+OUTSIDE = {
+    "NftMintArg": ("record", {"token_id": "opt nat", "owner": "NftAccount",
+                              "metadata": "opt vec (text, NftMetadataValue)"}),
+    "NftAccount": ("record", {"owner": "principal", "subaccount": "opt blob"}),
+    "NftMetadataValue": ("variant", {"Int": "int", "Nat": "nat", "Blob": "blob", "Text": "text"}),
+}
+
+
 def kind(t):
     """A type expression as ``(kind, detail)``: ``opt`` or ``vec`` and the inner type, ``tuple`` and its types,
     ``time``, ``record`` or ``variant`` and the name, or ``prim`` and the Candid type."""
@@ -84,12 +95,13 @@ def kind(t):
         elif t == "Date":
             KINDS[t] = ("date", t)
         else:
-            KINDS[t] = (SCHEMA[t][0], t) if t in SCHEMA else ("prim", t)
+            named = SCHEMA.get(t) or OUTSIDE.get(t)
+            KINDS[t] = (named[0], t) if named else ("prim", t)
     return KINDS[t]
 
 
 def fields(t):
-    return SCHEMA[t][1]
+    return (SCHEMA.get(t) or OUTSIDE[t])[1]
 
 
 def is_record(t):
