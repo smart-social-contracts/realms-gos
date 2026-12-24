@@ -426,6 +426,7 @@ the federation's **rule** (set with `quarter_configure`):
 | `kind` | `majority_of_quarters` (each quarter's result counts once) or `majority_of_members` (votes are pooled) | `majority_of_quarters` |
 | `threshold` | share that must be exceeded, in hundred-millionths (100 % is 100000000) | 50000000 |
 | `absent` | what a quarter that did not report means: `wait`, `no` or `ignore` | `wait` |
+| `window` | seconds a federal vote is open, above 0 (a window of 0 or less is refused, and the realm's own "no deadline" gives the default) | the realm's own voting window |
 | `grace` | seconds after the deadline in which the quarters report their legs | 86400 (a day) |
 | `wait_at_most` | under `wait`, how many seconds after the grace the vote waits for the legs still missing; then, under `majority_of_quarters`, each absent quarter counts as one against, and under `majority_of_members` their members' votes are not in the pool, as under any `absent`; `null` waits for as long as it takes | 604800 (a week) |
 

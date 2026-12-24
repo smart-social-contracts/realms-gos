@@ -3,7 +3,7 @@ import json
 
 from core import candid
 from core import auth, chain
-from core import compliance, ranges, sync_log
+from core import compliance, ledger_log, ranges, sync_log
 from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, named, next_id, page,
                      page_by, view, window)
 from ggg import (AllocationRule, Budget, Contract, Department, External, FinancialReport, FiscalPeriod, Fund, Invoice,
@@ -383,8 +383,9 @@ def booking_period():
 
 def booked_period(t):
     """The fiscal period ``t`` was booked in, which takes its reversal while it is open: a transfer scheduled in one
-    period can be cancelled in a later one. A period does not close while it holds a transfer that is scheduled, sending
-    or pending (``period_close``), so a closed one is the exception, and the reversal is booked in none."""
+    period can be cancelled in a later one. A period does not close while it holds a transfer that is scheduled,
+    sending, pending or unconfirmed (``period_close``), so a closed one is the exception, and the reversal is booked in
+    none."""
     return open_or_none(next(iter(t.ledger_entries)).period)
 
 
@@ -400,9 +401,14 @@ def reverse(t, why, status="failed"):
 
 
 def send(t):
+    """Send the ledger transfer of ``t``, which is ``sending``: once, with its id as memo and the second it goes out as
+    its created_at_time, so that a ledger that knows it already answers Duplicate. The answer decides it; with none,
+    it is ``unconfirmed``: the money may have left, and only the ledger's log can show where it went
+    (``transfer_revert``). A generator."""
     token = find(Token, t.symbol)
+    t.sent_at = chain.now()
     try:
-        arg = icrc1_arg(account(address(t.to, t.symbol)), t.amount, t.id.encode())
+        arg = icrc1_arg(account(address(t.to, t.symbol)), t.amount, t.id.encode(), created_at=t.sent_at)
     except Fail as e:
         # The payee has no valid account id to be paid at. Nothing has been sent: this payment fails on its own, its
         # money goes back, and the next one of a batch is paid.
@@ -410,8 +416,8 @@ def send(t):
         return {"transfer": t.id, "status": t.status, "error": str(e)[:200]}
     try:
         reply = yield from chain.call(token.ledger, "icrc1_transfer", arg)
-    except Exception as e:
-        reply, status, tx = str(e), "pending", None
+    except Exception as e:  # noqa: BLE001  a reject, a timeout among them: nothing says the money did not leave
+        reply, status, tx = str(e), "unconfirmed", None
     else:
         status, tx = outcome(reply)
     t = find(Transfer, t.id)  # read again: the instance read before the call cannot see a reversal made meanwhile
@@ -542,16 +548,87 @@ def transfer_pay(c, args):
     return (yield from send(t))
 
 
-@op("transfer.delete", governed=lambda a: owner_of(transfer_fund(find(Transfer, a["transfer"]))))
+SEARCHED_AT_ONCE = 2000  # the blocks of the ledger's log one transfer_revert reads, looking for an unconfirmed transfer
+IN_FLIGHT = 600  # as api.sweeps.IN_FLIGHT: how long after a payout's ledger call went out an answer may still come
+
+
+def revert_statement(args):
+    """What a person saw on the ledger, which an unconfirmed transfer's revert may state: ``block`` (it arrived, in that
+    block) or ``not_there`` (it did not). Refused, before any vote is filed, unless it is one of them."""
+    block, not_there = args.get("block"), args.get("not_there")
+    if block is not None and not (type(block) is int and block >= 0):
+        raise Fail("block is the index of the ledger's block that holds the transfer")
+    if not_there not in (None, True) or (block is not None and not_there):
+        raise Fail("state either block, where the transfer arrived, or not_there: true")
+
+
+@op("transfer.delete", governed=lambda a: owner_of(transfer_fund(find(Transfer, a["transfer"]))),
+    check=revert_statement)
 def transfer_revert(c, args):
-    """Revert a pending ``transfer`` (the ledger rejected its call), refunding its fund; optional ``reason``. Or cancel a
-    scheduled one, unpaid, which gives back what it charged to its budget line. A transfer still ``sending`` (its ledger
-    call in flight) or ``unconfirmed`` (the ledger's answer was unclear, the tokens may have left) cannot be reverted."""
+    """Revert a ``transfer`` the ledger did not apply, refunding its fund; optional ``reason``. Or cancel a scheduled
+    one, unpaid, which gives back what it charged to its budget line. An ``unconfirmed`` one (no answer, or an unclear
+    one: the money may have left) is looked for in the ledger's ICRC-3 log first, as the realm's transfer of its amount
+    with its id as memo: found there, it is completed and nothing is given back; reverted only once the log shows, back
+    to before it was sent, that it is not there, and no answer to its call can come any more (IN_FLIGHT). Where the log
+    cannot show it (a ledger without ICRC-3, an archived or unreadable part, no answer), a person who checked the ledger
+    states what they saw: ``block``, the block it arrived in (checked against the log where the log shows that block),
+    or ``not_there``; without either it stays unconfirmed. A ``pending`` one, which a release before left when its call
+    was rejected, is reverted as it was then. A transfer still ``sending`` (its ledger call in flight) cannot be
+    reverted. A generator."""
     t = find(Transfer, args["transfer"])
+    if t.status == "unconfirmed":
+        return (yield from settle_unconfirmed(t, args))
     if t.status not in ("pending", "scheduled"):
-        raise Conflict(f"{t.id} is {t.status}; only a pending or scheduled transfer can be reverted")
+        raise Conflict(f"{t.id} is {t.status}; only a pending, an unconfirmed or a scheduled transfer can be reverted")
     reverse(t, args.get("reason", "reverted"), "cancelled" if t.status == "scheduled" else "failed")
     return {"transfer": t.id, "status": t.status}
+
+
+def settle_unconfirmed(t, args):
+    """Settle ``t``, unconfirmed, as the ledger's log shows (core.ledger_log.search_back), or, where the log cannot
+    tell, as a person who checked the ledger states (``revert_statement``): completed in the block it arrived in;
+    reverted when it is not there, once no answer to its call can come any more; left as it is otherwise. The transfer
+    is looked for by what it was sent as, the realm's transfer of its amount with its id as memo, not by the payee's
+    account of now, which the payee may have changed since. A generator."""
+    token, since = find(Token, t.symbol), t.sent_at or t.at
+    memo, amount, tid = t.id.encode(), t.amount, t.id
+
+    def ours(block):
+        return ledger_log.is_transfer(block, chain.self_id(), None, amount, memo)
+    found = yield from ledger_log.search_back(token.ledger, since, ours, SEARCHED_AT_ONCE)
+    stated = None
+    if found is None and args.get("block") is not None:
+        stated = yield from stated_block(token, args["block"], ours, tid)
+    t = find(Transfer, tid)  # read again: another look may have settled it while the ledger answered
+    if t.status != "unconfirmed":
+        return {"transfer": t.id, "status": t.status}
+    block = found if type(found) is int else stated
+    if block is not None:
+        t.status, t.ledger_tx = "completed", str(block)
+        return {"transfer": t.id, "status": t.status, "ledger_tx": t.ledger_tx}
+    if found is False or args.get("not_there"):
+        if chain.now() < since + IN_FLIGHT:
+            raise Conflict(f"an answer to {t.id}'s ledger call may still come until {since + IN_FLIGHT}: nothing is "
+                           "given back before then")
+        seen = "the ledger's log" if found is False else "a person who checked the ledger"
+        reverse(t, f"{args.get('reason', 'reverted')}: {seen} shows it is not there", "failed")
+        return {"transfer": t.id, "status": t.status}
+    raise Conflict(f"{t.id} is unconfirmed, and the ledger's log cannot show whether it arrived: nothing is given "
+                   "back. A person who checked the ledger states what they saw, with transfer_revert's block (the "
+                   "block it arrived in) or not_there")
+
+
+def stated_block(token, index, ours, tid):
+    """The block a person states ``tid`` arrived in, checked against the ledger's log where it shows that block: one
+    that is another transfer is refused; one it does not show (archived, or a ledger without ICRC-3) is taken on their
+    word. A generator."""
+    try:
+        block = yield from ledger_log.ledger_block(token.ledger, index)
+    except ledger_log.NoBlocks:
+        return index
+    if block is not None and not ours(block):
+        raise Conflict(f"block {index} on the ledger is not {tid}'s transfer")
+    return index
 
 
 @op("treasury.view", read=True, returns="transfers")
@@ -1160,10 +1237,11 @@ def period_open(c, args):
 
 
 def unsettled_in(p):
-    """The ids of the transfers booked in period ``p`` that are still owed (scheduled), in flight (sending) or waiting to
-    be reverted (pending): each ends with a reversal or a cancellation, which books in the period."""
-    return [t.id for status in ("scheduled", "sending", "pending") for t in each(Transfer, "status", status)
-            if next(iter(t.ledger_entries)).period == p]
+    """The ids of the transfers booked in period ``p`` that are still owed (scheduled), in flight (sending), waiting to
+    be reverted (pending) or unclear (unconfirmed): each can end with a reversal or a cancellation, which books in the
+    period. An unconfirmed one is settled by transfer_revert, from the ledger's log or what a person saw on it."""
+    return [t.id for status in ("scheduled", "sending", "pending", "unconfirmed")
+            for t in each(Transfer, "status", status) if next(iter(t.ledger_entries)).period == p]
 
 
 @op("org.manage_budget", governed=realm_wide)
@@ -1175,8 +1253,9 @@ def period_close(c, args):
         raise Conflict(f"{p.id} is {p.status}")
     unsettled = unsettled_in(p)
     if unsettled:
-        raise Conflict(f"{p.id} holds {len(unsettled)} transfers still scheduled, sending or pending, among "
-                       f"them {', '.join(unsettled[:10])}: cancel, pay or revert them first")
+        raise Conflict(f"{p.id} holds {len(unsettled)} transfers still scheduled, sending, pending or unconfirmed, "
+                       f"among them {', '.join(unsettled[:10])}: cancel, pay or revert them first (an unconfirmed one "
+                       "with transfer_revert, which reads the ledger's log or takes what a person saw on it)")
     p.status = "closed"
     for b in p.budgets:
         if b.status in IN_FORCE:

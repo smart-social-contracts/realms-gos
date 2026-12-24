@@ -94,7 +94,10 @@ def test_a_federal_vote_stays_open_a_window_of_its_own_when_the_realms_is_zero_o
     v = ok("federal_vote_propose", "alice", title="x", action=ACTION)["vote"]
     assert FederalVote[v].deadline == fake_chain.now() + DEFAULT_WINDOW == fake_chain.now() + FederalVote[v].rule["window"]
     assert Calendar["1"].voting_window == 0
-    ok("quarter_configure", "ctl", rule={"window": -5})
+    assert "window" in call("quarter_configure", "ctl", rule={"window": -5})["error"]  # refused now
+    data = Realm["1"].manifest_data  # a rule a release before stored with it
+    data["federation"] = {**data.get("federation", {}), "rule": {"window": -5}}
+    Realm["1"].manifest_data = data
     v = ok("federal_vote_propose", "alice", title="y", action=ACTION)["vote"]
     assert FederalVote[v].deadline == fake_chain.now() + DEFAULT_WINDOW
     ok("quarter_configure", "ctl", rule={"window": 3600})
@@ -253,7 +256,8 @@ def test_nobody_sends_a_federation_message_by_hand_from_a_quarter(monkeypatch, t
 
 def test_a_topic_this_realm_does_not_handle_is_refused_from_its_own_canisters(monkeypatch):
     capital("north")
-    assert "no federation message this realm handles" in denied("federation_message", "north", topic="ping")
+    refused = call("federation_message", "north", topic="ping")
+    assert "no federation message this realm handles" in refused["error"] and refused["unknown_topic"] == "ping"
     Database.get_instance().clear()
     fake_chain.reset()
     quarter(monkeypatch, "north")

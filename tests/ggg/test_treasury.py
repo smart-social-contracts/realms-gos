@@ -443,16 +443,20 @@ def test_I_FIN_6_the_realm_never_moves_a_members_own_funds():
     assert "transfer_from" not in inspect.getsource(treasury)
 
 
-def test_transfer_revert_only_pending():
+def test_a_rejected_call_leaves_the_transfer_unconfirmed_and_a_pending_one_from_before_reverts_as_before():
     setup_finance()
     allocate(ROADS=100)
     receive(100)
     fake_chain.state["replies"][(LEDGER, "icrc1_transfer")] = RuntimeError("canister stopped")
     out = ok("transfer_create", "ctl", fund="ROADS", to="buildco", amount=40)
-    assert (out["status"], out["error"]) == ("pending", "canister stopped")
+    assert (out["status"], out["error"]) == ("unconfirmed", "canister stopped")
     t = Transfer["TR-1"]
-    assert t.status == "pending" and funds()["ROADS"] == 50
+    assert t.status == "unconfirmed" and funds()["ROADS"] == 50
     assert "needs transfer.delete" in denied("transfer_revert", "alice", transfer=t.id)
+    refused = call("transfer_revert", "bob", transfer=t.id)  # the realm ledger here keeps no log it can read
+    assert refused["kind"] == "conflict" and "cannot show whether it arrived" in refused["error"]
+    assert t.status == "unconfirmed" and funds()["ROADS"] == 50
+    t.status = "pending"  # what the release before made of a rejected call
     ok("transfer_revert", "bob", transfer=t.id)
     assert t.status == "failed" and funds()["ROADS"] == 100 and balanced()
     assert "only a pending" in call("transfer_revert", "bob", transfer=t.id)["error"]
@@ -546,7 +550,7 @@ def test_transfer_booked_by_the_ledgers_answer(reply, status, roads):
     assert (out["status"], t.status, funds()["ROADS"]) == (status, status, roads) and balanced()
     assert t.reply == ("" if status == "failed" else reply[:200])
     if status == "unconfirmed":
-        assert "only a pending" in call("transfer_revert", "bob", transfer=t.id)["error"]
+        assert "cannot show whether it arrived" in call("transfer_revert", "bob", transfer=t.id)["error"]
         assert len({e.transaction for e in t.ledger_entries}) == 1
 
 
@@ -591,7 +595,9 @@ def test_fund_balances_are_the_sum_of_their_ledger_entries():
     ok("transfer_create", "ctl", fund="WELFARE", to="buildco", amount=40)
     fake_chain.state["replies"][(LEDGER, "icrc1_transfer")] = RuntimeError("canister stopped")
     ok("transfer_create", "ctl", fund="WELFARE", to="buildco", amount=50)
-    ok("transfer_revert", "bob", transfer=Transfer.load_some(Transfer.max_id(), 1)[0].id)
+    rejected = Transfer.load_some(Transfer.max_id(), 1)[0]
+    rejected.status = "pending"  # what the release before made of a rejected call
+    ok("transfer_revert", "bob", transfer=rejected.id)
 
     summed_view = {f: {} for f in ("ROOT", "ROADS", "WELFARE")}
     for e in rows(LedgerEntry):

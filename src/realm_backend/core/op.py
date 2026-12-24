@@ -223,7 +223,7 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
     except auth.Denied as e:
         return json.dumps({"ok": False, "error": str(e), "kind": e.kind, "permission": e.permission, "denied": True})
     except Fail as e:
-        return json.dumps({"ok": False, "error": str(e), "kind": e.kind})
+        return json.dumps({"ok": False, "error": str(e), "kind": e.kind, **e.fields})
     except KeyError as e:
         return json.dumps({"ok": False, "error": f"missing {e}", "kind": Fail.kind})
     except Exception as e:

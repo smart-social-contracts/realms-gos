@@ -309,6 +309,22 @@ answers. The older [ic-tokens](https://github.com/smart-social-contracts/ic-toke
 ledger therefore stays `unconfirmed`: its tokens may have left, so it is never refunded and never booked as paid,
 and nothing reverts it.
 
+A payout whose ledger call has no answer (a reject, a timeout among them) is `unconfirmed` too. It carries its id as
+memo and the second it went out as `created_at_time`, so that a ledger that knows a repeat says so. `transfer_revert`
+then looks for it in the ledger's ICRC-3 log (`icrc3_get_blocks`), back to before it was sent, as the realm's transfer
+of its amount with its id as memo, whatever account the payee has now.
+- If its block is there, the payout is completed and nothing is given back.
+- If the log shows it is not there, the money goes back to its fund, but only once ten minutes have passed since it
+  went out, when no answer can come any more.
+- A log that cannot be read completely decides nothing: a ledger without ICRC-3 (ic-python-token until its next
+  release), a part it has archived or does not give, or a block in a form the realm does not read. A person who
+  checked the ledger then states what they saw, in the same `transfer_revert`: `block`, the block it arrived in
+  (checked against the log where the log shows that block), or `not_there: true`. The fund's owner decides it, as any
+  revert, and the audit log keeps the statement.
+- A payout the release before left `pending` is reverted as before.
+
+A fiscal period does not close while it holds an unconfirmed payout: settle each first.
+
 **Rule: do not install a `realm_backend` with this treasury on a realm whose token ledger is still ic-tokens.**
 
 A ledger cannot be moved by upgrading it. Tested on PocketIC: after upgrading the same canister from the

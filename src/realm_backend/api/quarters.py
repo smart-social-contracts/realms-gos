@@ -748,6 +748,9 @@ def federal_rule(args):
         raise Fail(f"the threshold is in hundred-millionths: 60 % is {60 * PERCENT}")
     if rule.get("kind", RULE["kind"]) not in KINDS or rule.get("absent", "wait") not in ABSENT or not 0 <= threshold < ONE:
         raise Fail(f"a federal rule has kind {KINDS}, absent {ABSENT} and a threshold below {ONE} (100 %)")
+    window = rule.get("window", 1)
+    if not (type(window) is int and 0 < window <= LONGEST):
+        raise Fail(f"a federal rule's window is the seconds a federal vote is open: above 0, up to {LONGEST} (a year)")
     for key in ("grace", "wait_at_most"):
         value = rule.get(key, 0)
         if not (value is None and key == "wait_at_most") and not (type(value) is int and 0 <= value <= LONGEST):
@@ -1485,9 +1488,10 @@ def push_settings():
 
 
 def settings_reply(reply):
-    """A quarter's reply to a settings push, as the capital records it: a quarter on an older release answers ``ok`` to
-    a topic it does not know and applies nothing, so a reply without ``configured`` is a Conflict."""
-    if reply.get("ok") and "configured" not in reply:
+    """A quarter's reply to a settings push, as the capital records it. A quarter of a release before this one answers
+    ``ok`` to a topic it does not know and applies nothing; one of this release or later refuses it, naming it
+    (``unknown_topic``, federation.UnknownTopic). Either is a Conflict that says to upgrade it."""
+    if (reply.get("ok") and "configured" not in reply) or (not reply.get("ok") and reply.get("unknown_topic")):
         return {"ok": False, "kind": Conflict.kind, "error": "it applied nothing: upgrade it to this release first"}
     return reply
 
