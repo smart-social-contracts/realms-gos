@@ -931,7 +931,9 @@ def proposal_get(c, args):
     (``secret=``), such as the code of an invite, in its action or its result. One
     whose action installs a release of a layer the realm runs also has ``release_change``: how that release stands
     against the one the realm runs, ``step_back`` true when it was published earlier and installing it takes the realm
-    back (api.sync_checks.release_change, §11.6)."""
+    back (api.sync_checks.release_change, §11.6). One whose action is a ``codex_install`` has ``install``: what the
+    install would put in place, in the realm's words, as ``[{label, value}]`` (``codex_lines``), by the branch the
+    install itself takes, so that a page shows that and need not read the arguments itself."""
     from api import sync_checks  # it imports the install task, which imports this module
 
     p = find(Proposal, args["proposal"])
@@ -940,7 +942,12 @@ def proposal_get(c, args):
     shown = {"proposal": legislation.proposal_shown(view(p)), "tally": tally, "eligible": size,
              "votes": [view(v, "voter", "choice", "cast_by") for v in votes], "next": nxt}
     change = sync_checks.release_change(p.action)
-    return {**shown, "release_change": change} if change else shown
+    if change:
+        shown["release_change"] = change
+    action = p.action if isinstance(p.action, dict) else {}
+    if action.get("op") == "codex_install" and isinstance(action.get("args"), dict):
+        shown["install"] = [{"label": label, "value": value} for label, value in codex_lines(action["args"])]
+    return shown
 
 
 def id_sources(tags, status):
