@@ -522,9 +522,13 @@ def fill(r: Realm, k: int, q: dict, target: int) -> bool:
     def run(function: str, args: dict) -> dict:
         out = r.call("founder", "quarter_extension_call", {"quarter": q["id"], "extension": "demo_simulator",
                                                            "function": function, "args": args})
-        if out.get("requires_vote"):  # 850 votes would not do: the founder runs it directly while the realm grows
-            sys.exit(f"population: {q['name']}: quarter_extension_call needs a vote ({out.get('proposal')}); the root "
-                     "department must decide directly while the quarters grow")
+        # 850 votes would not do: the founder runs it directly while the realm grows, and so must the quarter's root,
+        # where demo_simulator's user_import is filed as a proposal otherwise (its result's status is "proposed").
+        result = out.get("result") if isinstance(out.get("result"), dict) else {}
+        filed = out.get("proposal") if out.get("requires_vote") else result.get("proposal")
+        if out.get("requires_vote") or result.get("status") == "proposed":
+            sys.exit(f"population: {q['name']}: {function} needs a vote ({filed}); the root department must decide "
+                     "directly while the quarters grow")
         return out
     status = run("get_status", {})
     if not status.get("ok"):
@@ -536,7 +540,8 @@ def fill(r: Realm, k: int, q: dict, target: int) -> bool:
     n = min(IMPORT_BATCH, target - have)
     out = log("population", f"{q['name']}: residents {have + 1:,} to {have + n:,} of {target:,}",
               run("import_members", {"users": roster(r).members(k * r.capacity + have, n)}))
-    return out.get("ok") and have + n >= target
+    imported = out.get("ok") and (out.get("result") or {}).get("success") is not False
+    return imported and have + n >= target
 
 
 def population(r: Realm) -> None:
