@@ -6,7 +6,7 @@ from api import quarters
 from core.ratio import ONE, PERCENT
 import world
 from ggg import Codex, Department, Extension, Forward, GuestUser, Member, Proposal, Quarter, Realm, User, Zone
-from kit import call, denied, ok, rows
+from kit import call, denied, ok, rows, timers_but_the_look
 
 CAPITAL = fake_chain.SELF
 
@@ -319,7 +319,7 @@ def test_quarter_add_asks_casals_and_adopts_the_quarter_it_builds():
     assert "still being built" in call("quarter_add", "ctl")["error"]
     built("agora-quarter-2", "", status="created")
     fire_timers()
-    assert Quarter.count() == 1 and len(fake_chain.state["timers"]) == 1
+    assert Quarter.count() == 1 and len(timers_but_the_look()) == 1
     built("agora-quarter-2", "south-id")
     adoptable("south-id")
     Realm["1"].open_registration = True
@@ -331,7 +331,7 @@ def test_quarter_add_asks_casals_and_adopts_the_quarter_it_builds():
     south = Quarter["south-id"]
     assert (south.name, south.index, south.status) == ("South", 2, "setup")
     s = ok("scale_status", fake_chain.ANONYMOUS)
-    assert not s["in_flight"] and s["pending"] is None and fake_chain.state["timers"] == []
+    assert not s["in_flight"] and s["pending"] is None and timers_but_the_look() == []
 
 
 def test_quarter_add_refusals_and_a_failed_join_is_retried():
@@ -362,14 +362,14 @@ def test_a_quarter_whose_first_sync_fails_stays_pending_and_is_synced_and_launch
     fire_timers()
     p = ok("scale_status", fake_chain.ANONYMOUS)["pending"]
     assert p["done"] == ["join", "configure", "register"] and "capital busy" in p["error"]
-    assert Quarter["east-id"].name == "East" and len(fake_chain.state["timers"]) == 1  # looked at again in ADOPT_EVERY
+    assert Quarter["east-id"].name == "East" and len(timers_but_the_look()) == 1  # looked at again in ADOPT_EVERY
     reply("east-id", "quarter_sync")
     fake_chain.state["calls"].clear()
     fire_timers()
     assert [m for cid, m, _ in fake_chain.state["calls"] if cid == "east-id"] == [
         "quarter_sync", "realm_configure_trust_policy", "governance_update", "department_set_policy", "extension_list",
         "setup_launch"]
-    assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None and fake_chain.state["timers"] == []
+    assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None and timers_but_the_look() == []
 
 
 def test_a_quarter_the_realm_grows_starts_from_its_capitals_voting_rules():

@@ -16,7 +16,7 @@ import json
 
 import fake_chain
 import world
-from api import assets, quarters, sweeps
+from api import assets, listing, quarters, sweeps
 from core import op
 from fake_chain import Peer
 from ggg import Quarter, Realm
@@ -26,7 +26,8 @@ from kit import ok
 # What a realm's heap holds that its database does not: a fresh heap, as after an upgrade.
 FRESH = ((quarters._synced, {"since_start": False, "at": 0}), (quarters._scale, {"check": True}),
          (quarters._catch_up, {"armed": False}), (assets.census, {"held": None, "generation": 1, "taken": 0}),
-         (sweeps._timer, {"armed": False}), (quarters._full_report, {"armed": False}))
+         (sweeps._timer, {"armed": False}), (quarters._full_report, {"armed": False}),
+         (listing._timer, {"armed": False}))
 
 
 class Site:
