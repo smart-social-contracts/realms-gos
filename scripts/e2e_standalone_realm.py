@@ -4,13 +4,14 @@
 
 The script plays the installer: it creates the canisters, writes the frontend's
 ``canister_ids.js``, lets the backend publish into the frontend, then runs the installer's setup
-steps: ``install`` (network ``local``, the founder), ``realm`` (the name), ``infrastructure`` (the
-product's file registry and marketplace) and ``trust_policy``. The founder is a fresh Ed25519 key:
-its 32-byte seed goes into the output file so the browser test can sign as the founder.
+steps: ``install`` (network ``local``, the founder), ``realm`` (the name) and ``infrastructure`` (the
+product's file registry and marketplace). The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
+file so the browser test can sign as the founder. Marketplace approval stays on.
 
 Then it installs the extensions, as an operator does with `realms extension install`: the core ones
-and the ``--codex``'s dependencies, each at its newest published version (``extension_install``),
-with their registry ``frontend/`` files served from the frontend under ``/ext/<id>/<version>/``.
+and the ``--codex``'s dependencies, each at its newest published version (``extension_install``), naming as its
+``checksum`` the digest of the package as the registry holds it, read and hashed here as the realm will (not compared
+with a release), with their registry ``frontend/`` files served from the frontend under ``/ext/<id>/<version>/``.
 ``extension_install`` keeps only the manifest and backend; the bundles are the installer's job.
 
     python3 scripts/e2e_standalone_realm.py --out /tmp/e2e/realm.json
@@ -39,6 +40,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "cli"))
 
 from realms.cli.commands.extension import _dfx_call, latest_version  # noqa: E402
+from realms.cli.package_digest import FROM_REGISTRY, registry_caller, registry_package_digest  # noqa: E402
 from realms.cli.realm_api import call_op  # noqa: E402
 from token_ledger import LEDGER_WASM, fetch_ledger_wasm  # noqa: E402
 
@@ -218,8 +220,8 @@ def main() -> None:
     step(step="realm", name=opts.name, test_flags={"test_mode_skip_passport_zkproof": True})
     step(step="infrastructure", frontend_canister_id=ids["realm_frontend"], file_registry_canister_id=registry,
          marketplace_canister_id=marketplace)
-    # The fleet registry has no namespace-approval API; installs must not wait on marketplace approval.
-    step(step="trust_policy", require_marketplace_approval=False)
+    # The fleet registry has no namespace-approval API: approval stays on, and each install names the digest of what
+    # the registry holds, which the setup authority approves.
 
     installed = {}
     if not opts.no_extensions:
@@ -227,7 +229,10 @@ def main() -> None:
                                           if e not in CORE_EXTENSIONS]
         for ext in wanted:
             version = latest_version(registry, ext, url, opts.identity)
-            reply = call_op(ids["realm_backend"], "extension_install", {"extension": ext, "version": version},
+            checksum = registry_package_digest(registry_caller(registry, url, opts.identity), f"ext/{ext}/{version}")
+            print(f"extension {ext} {version}: {checksum} ({FROM_REGISTRY})")
+            reply = call_op(ids["realm_backend"], "extension_install",
+                            {"extension": ext, "version": version, "checksum": checksum},
                             network=url, identity=opts.identity, timeout=300)
             if not reply.get("ok") or reply.get("proposal"):
                 sys.exit(f"extension_install {ext} {version}: {reply}")

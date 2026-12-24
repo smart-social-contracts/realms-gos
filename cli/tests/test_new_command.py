@@ -1087,19 +1087,40 @@ class TestFromStage:
         assert _unwrap_ok_json({"Ok": json.dumps(inner)}) == inner
         assert _unwrap_ok_json(inner) == inner
 
+    @patch("realms.cli.commands.new._registry_checksum", return_value="sha256:" + "c" * 64)
     @patch("realms.cli.commands.new._latest_version", return_value="0.9.6")
     @patch("realms.cli.commands.new.call_op")
-    def test_codex_install_resolves_latest(self, mock_call, mock_latest):
+    def test_codex_install_resolves_latest(self, mock_call, mock_latest, mock_digest):
         from realms.cli.commands.new import call_codex_install
 
         mock_call.return_value = {"ok": True, "codex": "agora@0.9.6", "init": None}
         raw = call_codex_install("be", "agora", None, "test", "alice")
         assert raw["codex"] == "agora@0.9.6"
         mock_latest.assert_called_once_with("agora", "test", "alice")
-        assert mock_call.call_args[0][1:3] == ("codex_install", {"codex": "agora", "version": "0.9.6"})
+        mock_digest.assert_called_once_with("agora", "0.9.6", "test", "alice")
+        assert mock_call.call_args[0][1:3] == ("codex_install", {"codex": "agora", "version": "0.9.6",
+                                                                 "checksum": "sha256:" + "c" * 64})
 
+    @patch("realms.cli.commands.new._live_file_registry_id", return_value="reg")
+    def test_an_install_names_the_digest_of_what_the_registry_holds_and_says_so(self, _registry, capsys):
+        from realms.cli.commands import new
+        from realms.cli.package_digest import FROM_REGISTRY
+
+        with patch("realms.cli.package_digest.registry_package_digest", return_value="sha256:" + "d" * 64) as read:
+            assert new._registry_checksum("agora", "1.0.0", "test", "alice") == "sha256:" + "d" * 64
+        assert read.call_args[0][1] == "ext/agora/1.0.0"
+        assert FROM_REGISTRY in " ".join(capsys.readouterr().out.split())  # rich wraps the line
+
+    def test_realms_new_never_turns_marketplace_approval_off(self):
+        import inspect
+
+        from realms.cli.commands import new
+
+        assert "require_marketplace_approval" not in inspect.getsource(new)
+
+    @patch("realms.cli.commands.new._registry_checksum", return_value="sha256:" + "c" * 64)
     @patch("realms.cli.commands.new.call_op")
-    def test_codex_install_accepts_already_active(self, mock_call):
+    def test_codex_install_accepts_already_active(self, mock_call, _digest):
         from realms.cli.commands.new import call_codex_install
 
         mock_call.return_value = {"ok": False, "error": "agora@1.0.0 is already active"}

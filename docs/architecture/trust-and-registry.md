@@ -139,4 +139,11 @@ publishes), over the same files the realm will take, and handles them like this:
 - **`realms local start --local-no-approval`** keeps the old behaviour. It turns approval off with a visible
   `setup_step trust_policy`, and the realm then installs any code its registry holds.
 
+`realms new` and `scripts/e2e_standalone_realm.py` install packages they did not publish. They keep approval on too.
+Each install names the digest of the package as the registry holds it, read and hashed the way the realm will
+(`registry_package_digest` in `cli/realms/cli/package_digest.py`). They print it with "digest computed from what the
+registry holds, not compared with a release": it says nothing about where the package comes from. It does keep
+anything published later from getting in by itself. Once releases list their packages' digests, the same function
+takes the listed one as `expected` and stops on a difference.
+
 Production realms keep the default.
