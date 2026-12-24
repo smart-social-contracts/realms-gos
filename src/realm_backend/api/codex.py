@@ -17,7 +17,7 @@ from api.proposals import (chosen_by, forget_voting_rules, realm_wide, rule_to_r
                            voting_rules, window as voting_window)
 
 API = 2  # the hook contract codices declare as `codex_api_version`
-SHOWN = ("id", "version", "status", "checksum", "digest", "capabilities", "installed_at", "previous")
+SHOWN = ("id", "version", "status", "checksum", "capabilities", "installed_at", "previous")
 LAYERED_SHOWN = ("id", "status", "layers", "layer_paths", "chapters", "previous", "installed_at", "activates_at",
                  "proposal")
 JOB_SHOWN = ("id", "proposal", "step", "status", "error", "started_at", "finished_at")
@@ -492,7 +492,7 @@ def codex_install(c, args):
     digest = digest_of(manifest, source)
     approved = extensions.approve_named(c, named, package.digest(), namespace) if named else None
     if approved is None:
-        yield from trust(digest, namespace, package=package and package.digest())
+        yield from extensions.trusted_or_founder(c, named, package and package.digest(), namespace, digest)
     check_hooks(manifest, compiled(source))  # after the trust policy: it does not compile what it would refuse
     if len(sandbox.readable(manifest.get("capabilities", []))) > sandbox.MAX_ACTIONS:
         raise Fail(f"a codex may declare at most {sandbox.MAX_ACTIONS} read operations")
@@ -686,7 +686,11 @@ def codex_revert_fast(c, args):
 
 
 def shown(codex):
-    return view(codex, *(SHOWN if isinstance(codex, Codex) else LAYERED_SHOWN))
+    """A codex as ``codex_status`` shows it; a legacy codex of the registry with its package ``digest``, which one
+    installed before the realm kept it does not have: an upgrade shows it as it was."""
+    if not isinstance(codex, Codex):
+        return view(codex, *LAYERED_SHOWN)
+    return {**view(codex, *SHOWN), **({"digest": codex.digest} if codex.digest else {})}
 
 
 def history(args):

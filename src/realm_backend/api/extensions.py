@@ -297,23 +297,53 @@ def the_package_asked_for(namespace, manifest, name_keys, name, version):
                    f"{version!r} the call names")
 
 
-# The origins of a call by the authority that decides alone during setup: the founder (or their delegate), the host.
+# The origins of a call that can be the setup authority's own: a call, the host's shell, and a call the founder
+# confirmed from a pending action (it is then the founder's, signed as the founder).
 SETUP_AUTHORITY = ("user", "shell", "confirmed")
+# Why a delegate's install that names a checksum during setup is refused when the trust policy does not take it.
+FOUNDER_APPROVES = ("a delegate's call does not approve a named checksum during setup, as it does not change the trust "
+                    "policy: the founder can install it, or confirm it")
+
+
+def setup_authority(c):
+    """Whether ``c`` is the setup authority's own call: during setup, signed by the founder or by the realm's host (a
+    controller: the installer, which holds every right until the launch), as the outermost call, not under a power
+    of attorney. A call the founder confirmed from a pending action counts as theirs; a delegate's call under a
+    grant, and a codex's, an extension's or a task's, do not."""
+    from api import setup  # it imports this module
+
+    if Realm["1"].status != "setup" or c.origin not in SETUP_AUTHORITY or c.root not in SETUP_AUTHORITY:
+        return False
+    if c.grant or c.delegated:
+        return False
+    return c.by == setup.draft().get("founder") or chain.is_controller(c.by)
 
 
 def approve_named(c, named, digest, namespace):
     """An install that names a ``checksum`` runs only on a package of that digest, and the name is an approval of that
     digest and nothing else when it comes from a vote (the replay of a proposal whose action names it: GGG,
-    "Decisions") or, during setup, from the authority that decides alone. Returns the approval, or None when the call
-    must still meet the trust policy (``trust``): a call after the launch under a policy that lets it run directly.
+    "Decisions") or from the setup authority's own call (``setup_authority``): naming a checksum then is the same
+    decision as pinning it in the trust policy. Returns the approval, or None when the call must still meet the trust
+    policy (``trust``): a delegate's call in setup, a call after the launch under a policy that lets it run directly.
     A Fail names both digests when they differ."""
     if digest != named:
         raise Fail(f"{namespace} is {digest}, not the {named} the call names: nothing was installed")
     if c.origin == "replay" and c.proposal:
         return f"vote {c.proposal}"
-    if Realm["1"].status == "setup" and c.origin in SETUP_AUTHORITY:
+    if setup_authority(c):
         return "setup"
     return None
+
+
+def trusted_or_founder(c, named, digest, namespace, legacy_digest):
+    """``trust`` for an install that no vote and no setup authority approved; a delegate's call in setup that names a
+    checksum it refuses says that the founder can install it. A generator; returns the approval."""
+    try:
+        return (yield from trust(legacy_digest, namespace, package=digest))
+    except Forbidden as e:
+        if named and Realm["1"].status == "setup" and (c.grant or c.delegated):
+            raise Forbidden(f"{e}; {FOUNDER_APPROVES}")
+        raise
 
 
 def check_extension_args(args):
@@ -398,7 +428,8 @@ def extension_install(c, args):
     ``digest``, the package's (``package_digest``: its manifest, its backend and every frontend file), which the
     extension's row keeps. Optional ``checksum``, ``sha256:<hex>``: the install runs only if the package has that
     digest and its manifest names ``extension`` and ``version``; a vote that names it, or the founder's own call during
-    setup, approves that digest and nothing else (``approve_named``), and any other call meets the trust policy too."""
+    setup (not a delegate's: ``setup_authority``), approves that digest and nothing else (``approve_named``), and any
+    other call meets the trust policy too."""
     named = named_checksum(args)
     namespace = f"ext/{args['extension']}/{args['version']}"
     package = Package(namespace)
@@ -412,7 +443,7 @@ def extension_install(c, args):
     digest = package.digest()
     approver = approve_named(c, named, digest, namespace) if named else None
     if approver is None:
-        approver = yield from trust(checksum(manifest, source), namespace, package=digest)
+        approver = yield from trusted_or_founder(c, named, digest, namespace, checksum(manifest, source))
     yield from store_frontend(package, f"/{namespace}/")
     ext = Extension[args["extension"]] or Extension(
         id=args["extension"], access=new_access(manifest), sidebar={k: manifest[k] for k in SIDEBAR if k in manifest})
@@ -473,12 +504,13 @@ def sidebar_configure(c, args):
 @op(None, read=True, public=True)
 def extension_list(c, args):
     """Installed extensions with whether each is available to you (visitors included: the menu and the public
-    dashboard need it) and the ``digest`` of the package installed ("" for one installed before the realm kept it),
+    dashboard need it) and the ``digest`` of the package installed (none for one installed before the realm kept it),
     ``count`` rows at a time (default 100, at most
     500) from row ``from`` (default 1). Returns ``extensions`` and ``next``, the ``from`` of the next page (null at the
     end)."""
     rows, nxt = page(Extension, args)
     held = holds(c.user)
-    return {"extensions": [{**view(e, "id", "version", "status", "operations", "sidebar", "access", "digest"),
+    return {"extensions": [{**view(e, "id", "version", "status", "operations", "sidebar", "access"),
+                            **({"digest": e.digest} if e.digest else {}),
                             "manifest": {k: v for k, v in (e.manifest or {}).items() if k in HOST},
                             "available": available(e, held)} for e in rows], "next": nxt}

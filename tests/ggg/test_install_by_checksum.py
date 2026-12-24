@@ -227,3 +227,128 @@ def test_a_proposal_stored_with_both_runs_as_the_change_list_its_voters_were_sho
 def test_the_realm_says_that_it_checks_the_checksum_an_install_names():
     serve_codex()
     assert ok("status", "alice")["installs_by_checksum"] is True
+
+
+# ---- in setup, the founder's own call approves a named checksum; a delegate's meets the trust policy
+
+
+@pytest.fixture
+def delegated(monkeypatch):
+    """A realm in setup whose founder is frank, and claude-conn holding frank's power of attorney over everything,
+    with the installs reachable under a grant (a later phase of the rollout enables the setup group)."""
+    from core import poa
+
+    monkeypatch.setattr(poa, "ENABLED", poa.ENABLED | {"extension_install", "codex_install"})
+
+    def setup():
+        ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+        ok("delegation_grant", "frank", delegate="claude-conn", groups=["*"], expires_in=86400)
+
+    return setup
+
+
+def confirmed(op_name, args, signer="frank"):
+    """``op_name`` as a call the founder confirmed from a pending action: dispatched as theirs, as action_approve does."""
+    from core import op
+
+    return json.loads(op.run(op.dispatch(op_name, json.dumps(args), origin="confirmed", signer=signer)))
+
+
+EXTENSION = {"extension": "board", "version": "1.0.0"}
+CODEX = {"codex": "test", "version": "1.0.0"}
+
+
+def test_in_setup_the_founders_own_call_approves_a_named_extension_digest(delegated):
+    held, stored = unapproved()
+    delegated()
+    assert ok("extension_install", "frank", **EXTENSION, checksum=digest_of_files(package(held)))["approved_by"] == "setup"
+
+
+def test_in_setup_a_call_the_founder_confirmed_approves_a_named_extension_digest(delegated):
+    held, stored = unapproved()
+    delegated()
+    out = confirmed("extension_install", {**EXTENSION, "checksum": digest_of_files(package(held))})
+    assert out["ok"] and out["approved_by"] == "setup", out
+
+
+def founder_votes(pid):
+    for voter in ("frank", *FOUR):
+        if Proposal[pid].status != "voting":
+            break
+        call("proposal_vote", voter, proposal=pid, choice="yes")
+    return Proposal[pid]
+
+
+def test_in_setup_a_delegates_call_that_names_a_digest_installs_nothing_until_a_vote(delegated):
+    """A delegate's governed call is a proposal, in setup too (core.op): naming the checksum approves nothing, and the
+    vote that accepts the proposal is the approval."""
+    held, stored = unapproved()
+    delegated()
+    ok("governance_update", "frank", voting_window=0)
+    digest = digest_of_files(package(held))
+    out = ok("extension_install", "claude-conn", on_behalf_of="frank", **EXTENSION, checksum=digest)
+    assert out["requires_vote"] and Extension["board"] is None and stored.sent("store") == []
+    row = founder_votes(out["proposal"])
+    assert row.status == "executed" and row.result["approved_by"] == f"vote {row.id}", row.result
+
+
+def test_in_setup_a_delegates_call_with_a_pinned_digest_is_a_proposal_as_well(delegated):
+    held, stored = unapproved()
+    delegated()
+    digest = digest_of_files(package(held))
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[digest])
+    out = ok("extension_install", "claude-conn", on_behalf_of="frank", **EXTENSION, checksum=digest)
+    assert out["requires_vote"] and Extension["board"] is None
+
+
+def test_a_delegates_call_that_would_run_directly_is_never_the_setup_authority(delegated):
+    """Should a delegate's install ever run directly, naming the digest still approves nothing: it meets the trust
+    policy, and the refusal says the founder can install it."""
+    from api import extensions
+    from core.op import Call
+
+    unapproved()
+    delegated()
+    founder_call, shell_call = Call("frank", "frank", "user"), Call("ctl", "ctl", "shell")
+    delegate_call = Call("frank", "claude-conn", "user", grant="D-1")
+    task_call, extension_call = Call("frank", "frank", "task"), Call("frank", "frank", "extension")
+    assert extensions.setup_authority(founder_call) and extensions.setup_authority(shell_call)
+    assert not any(extensions.setup_authority(x) for x in (delegate_call, task_call, extension_call))
+    assert extensions.setup_authority(Call("frank", "frank", "confirmed"))
+    gen = extensions.trusted_or_founder(delegate_call, OTHER, OTHER, "ext/board/1.0.0", "0" * 64)
+    with pytest.raises(extensions.Forbidden, match="the founder can install it, or confirm it"):
+        while True:
+            next(gen)
+    Realm["1"].status = "alpha"
+    assert not extensions.setup_authority(founder_call)  # after the launch only a vote approves
+
+
+def test_in_setup_the_founders_own_call_approves_a_named_codex_digest(delegated):
+    held, m = serve_codex(approval={"approved": False, "status": "unapproved"})
+    delegated()
+    out = ok("codex_install", "frank", **CODEX, checksum=codex_digest(held))
+    assert Codex[out["codex"]].digest == codex_digest(held)
+
+
+def test_in_setup_a_call_the_founder_confirmed_approves_a_named_codex_digest(delegated):
+    held, m = serve_codex(approval={"approved": False, "status": "unapproved"})
+    delegated()
+    out = confirmed("codex_install", {**CODEX, "checksum": codex_digest(held)})
+    assert out["ok"], out
+
+
+def test_in_setup_a_delegates_codex_install_that_names_a_digest_installs_nothing_until_a_vote(delegated):
+    held, m = serve_codex(approval={"approved": False, "status": "unapproved"})
+    delegated()
+    ok("governance_update", "frank", voting_window=0)
+    out = ok("codex_install", "claude-conn", on_behalf_of="frank", **CODEX, checksum=codex_digest(held))
+    assert out["requires_vote"] and Codex.count() == 0
+    row = founder_votes(out["proposal"])
+    assert row.status == "executed" and Codex[row.result["codex"]].digest == codex_digest(held), row.result
+
+
+def test_after_the_launch_a_vote_still_approves_a_named_digest_whoever_filed_it():
+    held, stored = unapproved()
+    Realm["1"].status = "alpha"
+    row = by_vote("extension_install", {**EXTENSION, "checksum": digest_of_files(package(held))})
+    assert row.status == "executed" and row.result["approved_by"] == f"vote {row.id}", row.result
