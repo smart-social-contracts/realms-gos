@@ -8,9 +8,10 @@ makes is kept in ``MADE`` for the args to name; proposals are filed there, after
 electorate fixed when a vote opens holds them."""
 
 import fake_chain
+import world
 from api import proposals
 from core.db import next_id
-from ggg import Contract, Mandate, Organization, Proposal, Realm
+from ggg import Contract, Department, Mandate, Organization, Proposal, Realm
 from kit import later, ok
 
 MADE = {}
@@ -125,6 +126,13 @@ def named():
     Realm["1"].name = "Agora"
 
 
+def launchable():
+    """A realm its launch takes: it has a name, and an officer of its root department (decided 1 of 1) who could fill
+    the root's seats once the founder's setup rights end."""
+    named()
+    world.seat("administration.secretary", "dana", Department["Administration"], "org.appoint")
+
+
 def registry():
     fake_chain.state["replies"][("reg", "register_realm")] = '(variant { Ok = "registered" })'
 
@@ -194,7 +202,7 @@ CALLS = {
     "setup_state": (None, {}, None),
     # The scene is launched; only the founder column puts the realm back in setup, which these steps are about.
     "setup_step": (None, {"step": "realm", "welcome_message": "Welcome to Agora"}, None),
-    "setup_launch": (named, {}, None),
+    "setup_launch": (launchable, {}, None),
     "host_install": (None, {"founder": "frank", "network": "ic"}, None),
     "host_infrastructure": (None, {"frontend": "agora-frontend"}, None),
     "realm_configure": (None, {"welcome_message": "Welcome to Agora"}, "Administration"),
