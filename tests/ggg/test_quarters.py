@@ -101,7 +101,7 @@ def test_scale_status_records_intent_only():
 
 def test_I_FED_1_bob_moves_to_south(monkeypatch):
     quarter(monkeypatch, "north", "south")
-    reply("south", "federation_message", member="bob")
+    reply("south", "federation_message", member="bob", home_taken=True)
     out = ok("self_change_quarter", "bob", quarter="south")
     cid, method, arg = fake_chain.state["calls"][-1]
     body = json.loads(arg)["body"]

@@ -23,6 +23,15 @@ MOVES = {"active": {"inactive", "suspended", "banned"}, "inactive": {"active", "
          "suspended": {"active", "banned"}, "banned": set()}
 
 
+def may_act_now(principal):
+    """Whether ``principal`` may act here now as far as a move goes: not from the first call of a move to another quarter
+    to its end (``Member.moving_to``), when the realm's directory of homes says where they live. Whatever asks whether
+    someone may vote or move asks this; their status is for core.auth and the electorate's rules
+    (api.proposals.in_electorate) to read."""
+    m = Member[principal]
+    return m is None or not m.moving_to
+
+
 def within(c, perms):
     """I-ID-3: nobody hands out a permission they do not hold. A realm-wide vote acts for the realm, and so does a
     legacy codex's effect (``Call.legacy``, the mark only the legacy hook path sets); a department's vote holds only
@@ -460,7 +469,9 @@ def user_edit(c, args):
 @op("user.update_status", governed=in_charge("user.update_status"), parties=subject)
 def user_set_status(c, args):
     """Set ``user``'s membership ``status``: active, inactive, suspended or banned (final; inactive and suspended
-    return only to active). Returns ``status``. An optional ``department`` decides as in user_add.
+    return only to active). Returns ``status``. An optional ``department`` decides as in user_add. For a member on the
+    move to another quarter the status holds here, and ends the move unless the destination has taken them in already;
+    ``note`` then says how it ended (api.quarters.status_on_the_move).
     Example: ``{"user": "mallory", "status": "suspended"}`` → proposal ``P-9``."""
     m = find(Member, args["user"])
     if args["status"] not in MOVES[m.status]:
@@ -468,7 +479,12 @@ def user_set_status(c, args):
     if args["status"] == "active":
         m.active_since = chain.now()  # back from inactive or suspended: a vote open now does not count them
     m.status = args["status"]
-    return {"status": m.status}
+    if not m.moving_to:
+        return {"status": m.status}
+    from api import quarters  # it imports this module
+
+    note = yield from quarters.status_on_the_move(m)  # the move ends as the realm's directory says
+    return {"status": args["status"], **({"note": note} if note else {})}
 
 
 @op("user.delete", governed=in_charge("user.delete"), parties=subject)

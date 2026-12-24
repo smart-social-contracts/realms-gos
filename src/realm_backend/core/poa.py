@@ -77,6 +77,8 @@ OWN = {
     "quarter_home": ("none", None, None, None),
     # Who is a member of more than one quarter, for the realm's people to settle: read as user_list is.
     "home_conflicts": ("direct", "office", None, None),
+    # Ending one's own move that has had no answer (api.quarters): the member's own, as the move they confirmed.
+    "move_cancel": ("member", None, None, None),
     # An official vouches for a person of the census, and looks one up. Theirs alone: a pending action that a delegate
     # prepared would keep the person's census id in clear.
     "identity_invite_create": ("none", None, None, None),

@@ -23,12 +23,17 @@ def t_whoami(c, args):
     return {"user": c.user, "by": c.by}
 
 
-def open_fv(*quarters, rule=None):
+def open_fv(*quarters, rule=None, population=1500):
+    """A federal vote open in the capital and ``quarters``, each of which reported ``population`` and names as many
+    voters when it opens its leg: the most voters the capital takes from its leg, since none of them has listed its
+    members."""
     capital(*quarters)
+    for q in quarters:
+        ok("quarter_report", q, population=population)
     if rule:
         ok("quarter_configure", "ctl", rule=rule)
     for q in quarters:
-        reply(q, "federation_message", proposal="P-1")
+        reply(q, "federation_message", proposal="P-1", voters=population)
     return ok("federal_vote_propose", "alice", title="Adopt tax policy 3", action=ACTION)["vote"]
 
 
@@ -148,7 +153,7 @@ def test_propose_from_a_quarter_goes_to_the_capital(monkeypatch):
 def test_capital_opens_a_vote_proposed_by_a_quarter():
     capital("north")
     reply("north", "federation_message", proposal="P-2")
-    out = ok("federation_message", "north", topic="federal_vote.propose", body={"action": ACTION, "proposer": "bob"})
+    out = ok("federation_message", "north", topic="federal_vote.propose", body={"action": ACTION, "proposer": "zoe"})
     assert FederalVote[out["vote"]].origin_quarter == "north"
     assert "unknown operation" in call("federal_vote_propose", "alice", title="x", action={"op": "nope"})["error"]
 
