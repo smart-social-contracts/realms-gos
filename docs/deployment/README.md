@@ -168,7 +168,7 @@ keys").
 | Canister | Grant | So the operator can |
 |---|---|---|
 | `fleet-file-registry` | `grant_publish {namespace: "*"}` | Upload every package |
-| `fleet-file-registry` | `grant_publish {namespace: "_approvers"}` to the marketplace | Let `review_listing` stamp approvals on the registry |
+| `fleet-file-registry` | `grant_publish {namespace: "_approvers"}` to the marketplace | Let `review_package` stamp approvals on the registry |
 | `marketplace-backend` | `admin_grant_publisher {reviewer: true}` | Hold a developer licence and a reviewer seat |
 
 ```bash

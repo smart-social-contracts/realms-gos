@@ -13,6 +13,7 @@ from _cdk import ic
 from api.config import anonymous_refusal, caller_is_admin, purchase_refusal
 from api.developers import developer_name
 from api.licenses import publishing_refusal
+from api.verification import twin_refusal
 from core.models import (
     ExtensionListingEntity,
     PurchaseEntity,
@@ -116,6 +117,9 @@ def create_extension(
 
     now = _now()
     existing = ExtensionListingEntity[extension_id]
+    twin = twin_refusal("ext", extension_id, str(existing.developer) if existing is not None else developer)
+    if twin:
+        return {"success": False, "error": twin}
     if existing is None and is_retired("ext", extension_id):
         return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:

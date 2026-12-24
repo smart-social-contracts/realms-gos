@@ -1554,20 +1554,27 @@ def marketplace_publish(
     marketplace: str = typer.Option(..., "--marketplace", "-m", help="marketplace_backend canister id"),
     registry: str = typer.Option(..., "--registry", "-r", help="File registry the packages were published to (`realms files publish --registry`)"),
     network: str = typer.Option("ic", "--network", "-n", help="Network (ic, local)"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="Identity licensed + reviewer on the marketplace (the sheet's operator)"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="Identity that publishes: licensed on the marketplace (the sheet's operator)"),
     extensions_only: bool = typer.Option(False, "--extensions-only"),
     codices_only: bool = typer.Option(False, "--codices-only"),
     extensions_filter: str = typer.Option("", "--extensions", help="Comma-separated extension ids (default: all)"),
     codices_filter: str = typer.Option("", "--codices", help="Comma-separated codex ids (default: all)"),
-    approve: bool = typer.Option(True, "--approve/--no-approve", help="Review-approve each listing after creating it"),
+    approve: bool = typer.Option(True, "--approve/--no-approve", help="Have each listing reviewed after creating it"),
+    reviewer_identity: Optional[str] = typer.Option(
+        None, "--reviewer-identity",
+        help="Identity that reviews the listings: a marketplace reviewer other than --identity. Without it the "
+             "listings wait for a review, and the command says how to give it"),
+    review_only: bool = typer.Option(
+        False, "--review-only", help="Only review the listings, as --reviewer-identity: from any machine with that key"),
 ) -> None:
-    """Create/update and approve a marketplace listing for every first-party extension and codex."""
+    """Create/update a marketplace listing for every first-party extension and codex, and have a reviewer approve it."""
     from .commands.marketplace_publish import marketplace_publish_command
 
     marketplace_publish_command(
         marketplace=marketplace, registry=registry, network=network, identity=identity,
         extensions_only=extensions_only, codices_only=codices_only,
         extensions_filter=extensions_filter, codices_filter=codices_filter, approve=approve,
+        reviewer_identity=reviewer_identity, review_only=review_only,
     )
 
 

@@ -42,7 +42,8 @@ whatever it finds.
 | admin_list_users | refused | refused | refused | refused | refused | allowed | refused | allowed | admins see every user |
 | admin_list_users_page | refused | refused | refused | refused | refused | allowed | refused | allowed | every user, a page at a time |
 | admin_set_user_suspended | refused | refused | refused | refused | refused | allowed | refused | allowed | admins suspend publishers |
-| review_listing | refused | refused | refused | refused | allowed | allowed | refused | allowed | reviewers decide; it calls the registry |
+| review_listing | refused | refused | refused | refused | allowed | allowed | refused | allowed | a rejection; an approval names its digest (review_package) |
+| review_package | refused | refused | refused | refused | allowed | allowed | refused | allowed | reviewers decide, never on their own listing; it calls the registry |
 | check_upload | refused | refused | refused | allowed | refused | refused | refused | allowed | may the caller upload these files: the owner, or a controller |
 | prepare_upload | refused | refused | refused | allowed | refused | refused | refused | allowed | the owner gets the registry grant for its own version |
 | admin_approve_namespace | refused | refused | refused | refused | refused | refused | refused | allowed | controller only: first-party packages with no listing |

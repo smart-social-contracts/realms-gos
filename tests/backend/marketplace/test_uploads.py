@@ -65,7 +65,7 @@ def test_two_segment_ids_for_codices_and_assistants(as_caller, registry):
     grant_license(DEV)
     as_caller(DEV)
     r = prepare(registry, caller=DEV, item_kind="codex", item_id="syntropia/membership", version="1.0.0")
-    assert r["namespace"] == "codex/syntropia/membership/1.0.0"
+    assert r["namespace"] == "ext/syntropia/membership/1.0.0"  # where a realm installs a codex from
     r = prepare(registry, caller=DEV, item_kind="assistant", item_id="acme/helper", version="1.0.0-rc.1")
     assert r["namespace"] == "assistant/acme/helper/1.0.0-rc.1"
 

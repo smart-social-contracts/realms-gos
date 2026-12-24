@@ -212,6 +212,7 @@ from api.admin import (
 from api.approval import (
     admin_approve_namespace as admin_approve_namespace_impl,
     review_listing as review_listing_impl,
+    review_package as review_package_impl,
 )
 from api.config import (
     add_admin as add_admin_impl,
@@ -1172,9 +1173,29 @@ def admin_set_user_suspended(principal: text, suspended: bool, reason: text) -> 
 
 
 @update
+def review_package(
+    item_kind: text, item_id: text, version: text, digest: text, approve: bool, notes: text
+) -> Async[text]:
+    """Approve or reject ``version`` of a listing's package, stamping the decision on the marketplace's file registry
+    for the namespace of that version, so realms can see it. An approval names the package digest the reviewer saw
+    (sha256:<hex>), which the registry checks against the files it holds. Nobody reviews a listing of their own.
+    Returns the result as a JSON string."""
+    try:
+        result = yield from review_package_impl(
+            caller=str(ic.caller()), item_kind=item_kind, item_id=item_id, version=version, digest=digest,
+            approve=approve, notes=notes,
+        )
+        return json.dumps(result)
+    except Exception as e:
+        logger.error(f"review_package: {e}")
+        return json.dumps({"success": False, "error": str(e)})
+
+
+@update
 def review_listing(item_kind: text, item_id: text, approve: bool, notes: text) -> Async[text]:
-    """Approve or reject a submission, stamping the decision onto the file
-    registry so realms can see it. Returns the result as a JSON string."""
+    """Reject the version on offer of a submission, stamping the decision onto the file registry. An approval is
+    refused here: it names the version and the package digest the reviewer saw (review_package). Returns the result as
+    a JSON string."""
     try:
         result = yield from review_listing_impl(
             caller=str(ic.caller()),
@@ -1218,12 +1239,13 @@ def prepare_upload(item_kind: text, item_id: text, version: text) -> Async[text]
 
 
 @update
-def admin_approve_namespace(namespace: text, notes: text) -> Async[text]:
+def admin_approve_namespace(namespace: text, digest: text, notes: text) -> Async[text]:
     """Controller-only migration tool: approve a registry namespace that has no
-    listing, attributing the approval to this canister."""
+    listing, attributing the approval to this canister. ``digest`` is the
+    package digest the controller checked; the registry refuses another."""
     try:
         result = yield from admin_approve_namespace_impl(
-            namespace=namespace, notes=notes
+            namespace=namespace, digest=digest, notes=notes
         )
         return json.dumps(result)
     except Exception as e:

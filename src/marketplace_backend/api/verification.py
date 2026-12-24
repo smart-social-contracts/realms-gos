@@ -69,6 +69,26 @@ def _get_listing(item_kind: str, item_id: str):
     return None
 
 
+def twin_listing(item_kind: str, item_id: str):
+    """The listing of the other kind whose package lives where this one's does: a realm installs an extension and a
+    codex of one id from the same registry namespace, ``ext/<id>/<version>``, so the two would share it. None for an
+    assistant, or when there is none."""
+    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    return _get_listing(other, item_id) if other else None
+
+
+def twin_refusal(item_kind: str, item_id: str, owner: str):
+    """Why a listing of ``item_kind``:``item_id`` owned by ``owner`` (the developer of the listing, or who would make
+    it) may not be: the listing of the other kind with that id belongs to another developer, and the two would share
+    one registry namespace. None when there is no such listing, or it is the same developer's."""
+    twin = twin_listing(item_kind, item_id)
+    if twin is None or str(twin.developer or "") == owner:
+        return None
+    other = "an extension" if item_kind == "codex" else "a codex"
+    return (f"'{item_id}' belongs to another developer, as {other}: an extension and a codex of one id share the "
+            f"registry's ext/{item_id}, so the id is theirs")
+
+
 def request_audit(*, caller: str, item_kind: str, item_id: str) -> Dict:
     if item_kind not in VALID_KINDS:
         return {"success": False, "error": f"item_kind must be one of {VALID_KINDS}"}
@@ -103,6 +123,8 @@ def set_verification_status(*, item_kind: str, item_id: str, status: str, notes:
     listing = _get_listing(item_kind, item_id)
     if listing is None:
         return {"success": False, "error": "Listing not found"}
+    if str(listing.developer or "") == str(ic.caller()):
+        return {"success": False, "error": "Nobody reviews a listing of their own: another reviewer decides on it"}
     listing.verification_status = status
     listing.verification_notes = notes or ""
     logger.info(f"verification {item_kind}:{item_id} -> {status} (notes: {notes})")

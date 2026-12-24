@@ -319,7 +319,7 @@ fi
 # publish rights on the fleet registry and a developer license + reviewer seat
 # on the marketplace; the product CLI fills them. Both commands are idempotent
 # (unchanged files skipped, listings upserted). A listing ends `verified` only if
-# registry ACL → create_extension → review_listing → set_namespace_approval all work.
+# registry ACL → create_extension → review_package → set_namespace_approval all work.
 pub_filter=(${PUBLISH_FILTER[@]+"${PUBLISH_FILTER[@]}"})
 [ -n "$EXTENSIONS" ] && pub_filter+=(--extensions "$EXTENSIONS")
 [ -n "$CODICES" ]    && pub_filter+=(--codices "$CODICES")

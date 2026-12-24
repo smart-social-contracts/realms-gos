@@ -16,6 +16,7 @@ from _cdk import ic
 from api.config import anonymous_refusal, caller_is_admin, purchase_refusal
 from api.developers import developer_name
 from api.licenses import publishing_refusal
+from api.verification import twin_refusal
 from core.models import (
     CodexListingEntity,
     PurchaseEntity,
@@ -107,6 +108,9 @@ def create_codex(
     alias = _safe_codex_alias(codex_id)
     now = _now()
     existing = CodexListingEntity[alias]
+    twin = twin_refusal("codex", codex_id, str(existing.developer) if existing is not None else developer)
+    if twin:
+        return {"success": False, "error": twin}
     if existing is None and is_retired("codex", alias):
         return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:

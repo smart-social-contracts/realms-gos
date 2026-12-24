@@ -16,7 +16,7 @@ import json
 
 from _cdk import Async, CallResult, Principal, Service, ic, service_update, text
 from api.config import get_file_registry_canister_id, is_reviewer
-from api.verification import VALID_KINDS, _get_listing
+from api.verification import VALID_KINDS, _get_listing, twin_listing
 from ic_python_logging import get_logger
 
 logger = get_logger("api.approval")
@@ -45,7 +45,7 @@ def _is_controller() -> bool:
         return False
 
 
-def admin_approve_namespace(*, namespace: str, notes: str = "") -> Async[dict]:
+def admin_approve_namespace(*, namespace: str, digest: str, notes: str = "") -> Async[dict]:
     """Approve a registry namespace directly, without going through a listing.
 
     For first-party packages that predate the marketplace pipeline: they have
@@ -54,7 +54,9 @@ def admin_approve_namespace(*, namespace: str, notes: str = "") -> Async[dict]:
     registry themselves) means the approval is attributed to the marketplace,
     which is who realms trust by default.
 
-    Controller-only — this is a migration tool, not part of the review flow.
+    Controller-only — this is a migration tool, not part of the review flow. It names the package digest the
+    controller checked (``digest``): the registry requires one from the marketplace, as from any approver that is not
+    one of its controllers, and refuses one that is not the digest of the files it holds.
     """
     if not _is_controller():
         return {"success": False, "error": "Unauthorized: controller-only"}
@@ -62,6 +64,9 @@ def admin_approve_namespace(*, namespace: str, notes: str = "") -> Async[dict]:
     namespace = (namespace or "").strip()
     if not namespace:
         return {"success": False, "error": "namespace is required"}
+    digest = (digest or "").strip()
+    if not valid_digest(digest):
+        return {"success": False, "error": "digest must be the package digest checked: sha256: and 64 lowercase hex digits"}
 
     registry_id = get_file_registry_canister_id()
     if not registry_id:
@@ -71,7 +76,7 @@ def admin_approve_namespace(*, namespace: str, notes: str = "") -> Async[dict]:
     try:
         raw: CallResult = yield registry.set_namespace_approval(
             json.dumps(
-                {"namespace": namespace, "status": "approved", "notes": notes or ""}
+                {"namespace": namespace, "status": "approved", "notes": notes or "", "digest": digest}
             )
         )
         response = json.loads(_unwrap_call_result(raw))
@@ -87,84 +92,116 @@ def admin_approve_namespace(*, namespace: str, notes: str = "") -> Async[dict]:
         )
         return {"success": False, "error": f"File registry refused: {detail}"}
 
-    logger.info(f"admin-approved {namespace} on {registry_id}")
-    return {"success": True, "namespace": namespace, "file_count": response.get("file_count", 0)}
+    logger.info(f"admin-approved {namespace} ({digest}) on {registry_id}")
+    return {"success": True, "namespace": namespace, "digest": response.get("digest") or digest,
+            "file_count": response.get("file_count", 0)}
 
 
-def review_listing(
-    *, caller: str, item_kind: str, item_id: str, approve: bool, notes: str = ""
+def package_namespace(item_kind: str, item_id: str, version: str) -> str:
+    """Where the file registry holds the package of a listing, worked out from its kind, id and version: a realm installs
+    an extension and a codex from ``ext/<id>/<version>``, so that is where a review and an upload of either goes; an
+    assistant's files are under ``assistant/<id>/<version>``. A listing's own ``file_registry_namespace`` is not used."""
+    prefix = "assistant" if item_kind == "assistant" else "ext"
+    return f"{prefix}/{item_id}/{version}"
+
+
+def valid_digest(digest: str) -> bool:
+    """``sha256:`` and 64 lowercase hex digits: a package digest (docs/architecture/trust-and-registry.md)."""
+    return (isinstance(digest, str) and digest.startswith("sha256:") and len(digest) == 71
+            and all(ch in "0123456789abcdef" for ch in digest[7:]))
+
+
+def review_package(
+    *, caller: str, item_kind: str, item_id: str, version: str, digest: str, approve: bool, notes: str = ""
 ) -> Async[dict]:
-    """Record a review decision and mirror it into the file registry.
+    """Record a reviewer's decision on a listing's package, ``version`` of it, and stamp it on the file registry.
 
-    Requires the caller to be a marketplace reviewer, and requires the
-    marketplace canister itself to hold approver rights on the registry —
-    without that the registry rejects the write and nothing is changed here
-    either.
+    An approval names the package digest the reviewer saw (``digest``); the registry computes the digest of the files it
+    holds and refuses a different one, so the approval vouches for those bytes. The decision goes to the marketplace's
+    configured registry and the namespace worked out from kind, id and version (``package_namespace``), never to a
+    canister or namespace the listing names. Nobody reviews a listing of their own.
+
+    After the registry's reply the listing is read again: its review status is written, and nothing else, and only while
+    the listing is still at ``version``. Requires the marketplace to hold approver rights on the registry: without them
+    the registry refuses, and nothing changes here either.
     """
     if not is_reviewer(caller):
         return {"success": False, "error": "Unauthorized: reviewers only"}
     if item_kind not in VALID_KINDS:
         return {"success": False, "error": f"item_kind must be one of {VALID_KINDS}"}
-
     listing = _get_listing(item_kind, item_id)
     if listing is None:
         return {"success": False, "error": "Listing not found"}
-
-    namespace = str(getattr(listing, "file_registry_namespace", "") or "").strip()
-    if not namespace:
+    if str(listing.developer or "") == caller:
+        return {"success": False, "error": "Nobody reviews a listing of their own: another reviewer decides on it"}
+    twin = twin_listing(item_kind, item_id)
+    if twin is not None and str(twin.developer or "") != str(listing.developer or ""):
+        return {"success": False, "error": (
+            f"ext:{item_id} and codex:{item_id} belong to different developers and share the registry's "
+            f"ext/{item_id}: an admin deletes one of them before either is reviewed")}
+    version = (version or "").strip()
+    if str(listing.version or "") != version:
         return {
             "success": False,
-            "error": (
-                f"{item_kind}:{item_id} has no file_registry_namespace — there is "
-                f"nothing to approve. Republish it with its registry location set."
-            ),
+            "error": f"{item_kind}:{item_id} is at version {listing.version}, not {version}: review the version on offer",
         }
-
-    registry_id = str(
-        getattr(listing, "file_registry_canister_id", "") or ""
-    ).strip() or get_file_registry_canister_id()
+    digest = (digest or "").strip()
+    if digest and not valid_digest(digest):
+        return {"success": False, "error": "digest must be sha256: and 64 lowercase hex digits"}
+    if approve and not digest:
+        return {"success": False, "error": "An approval names the package digest the reviewer saw (sha256:...)"}
+    registry_id = get_file_registry_canister_id()
     if not registry_id:
-        return {
-            "success": False,
-            "error": "No file registry configured for this listing or marketplace",
-        }
-
+        return {"success": False, "error": "No file registry configured"}
+    namespace = package_namespace(item_kind, item_id, version)
     status = "approved" if approve else "rejected"
-    registry = FileRegistryService(Principal.from_str(registry_id))
+    decision = {"namespace": namespace, "status": status, "notes": notes or ""}
+    if digest:
+        decision["digest"] = digest
 
+    registry = FileRegistryService(Principal.from_str(registry_id))
     try:
-        raw: CallResult = yield registry.set_namespace_approval(
-            json.dumps({"namespace": namespace, "status": status, "notes": notes or ""})
-        )
+        raw: CallResult = yield registry.set_namespace_approval(json.dumps(decision))
         response = json.loads(_unwrap_call_result(raw))
     except Exception as e:
         logger.error(f"approval call to {registry_id} failed for {namespace}: {e}")
-        return {
-            "success": False,
-            "error": f"File registry did not accept the decision: {e}",
-        }
-
+        return {"success": False, "error": f"File registry did not accept the decision: {e}"}
     if not isinstance(response, dict) or response.get("error"):
-        detail = (
-            response.get("error")
-            if isinstance(response, dict)
-            else "unexpected response"
-        )
-        return {
-            "success": False,
-            "error": f"File registry refused the decision: {detail}",
-        }
+        detail = response.get("error") if isinstance(response, dict) else "unexpected response"
+        return {"success": False, "error": f"File registry refused the decision: {detail}"}
 
+    # Other calls ran while the registry answered: read the listing as it is now
+    listing = _get_listing(item_kind, item_id)
+    if listing is None:
+        return {"success": False, "error": f"{item_kind}:{item_id} was deleted while the decision was recorded; "
+                                           f"the registry holds it for {namespace}"}
+    if str(listing.version or "") != version:
+        return {"success": False, "error": f"{item_kind}:{item_id} moved to version {listing.version} while the "
+                                           f"decision was recorded; the registry holds it for {namespace}, and the "
+                                           f"listing waits for a review of its new version"}
     listing.verification_status = "verified" if approve else "rejected"
     listing.verification_notes = notes or ""
-    logger.info(
-        f"{item_kind}:{item_id} {status} by {caller}; stamped on "
-        f"{registry_id}/{namespace}"
-    )
+    logger.info(f"{item_kind}:{item_id} {version} {status} by {caller}; stamped on {registry_id}/{namespace}")
     return {
         "success": True,
         "verification_status": listing.verification_status,
         "namespace": namespace,
+        "version": version,
+        "digest": response.get("digest") or digest,
         "file_registry_canister_id": registry_id,
         "file_count": response.get("file_count", 0),
     }
+
+
+def review_listing(
+    *, caller: str, item_kind: str, item_id: str, approve: bool, notes: str = ""
+) -> Async[dict]:
+    """review_package of the version on offer, for a client that names no digest: a rejection goes through, an approval
+    is refused, since it must name the package digest the reviewer saw."""
+    if approve:
+        return {"success": False, "error": "An approval names the version and the package digest the reviewer saw: "
+                                           "use review_package"}
+    listing = _get_listing(item_kind, item_id) if item_kind in VALID_KINDS else None
+    version = str(listing.version or "") if listing is not None else ""
+    return (yield from review_package(caller=caller, item_kind=item_kind, item_id=item_id, version=version, digest="",
+                                      approve=False, notes=notes))

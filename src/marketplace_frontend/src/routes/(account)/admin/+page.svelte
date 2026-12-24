@@ -4,7 +4,7 @@
   import { isAuthenticated } from '$lib/auth';
   import { roles, refreshRoles } from '$lib/roles';
   import { marketplaceClient } from '$lib/marketplace-client';
-  import type { AdminListing, AdminUser, ItemKind, MarketplaceStatus } from '$lib/marketplace-client';
+  import type { AdminListing, AdminUser, ItemKind, MarketplaceStatus, PackageForReview } from '$lib/marketplace-client';
   import { formatDate, formatTimeAgo, shortPrincipal } from '$lib/format';
 
   type Tab = 'listings' | 'users' | 'roles';
@@ -91,10 +91,33 @@
     return `/${base}/${encodeURIComponent(l.item_id)}`;
   }
 
-  function review(l: AdminListing, approve: boolean) {
-    const note = prompt($_(approve ? 'admin.approve_prompt' : 'admin.reject_prompt'), '');
-    if (note === null) return;
-    act(`review:${keyOf(l)}`, () => marketplaceClient.reviewListing(l.item_kind, l.item_id, approve, note));
+  // An approval is of what the reviewer saw: the panel reads the version's package from the registry, shows its
+  // namespace, version, files and digest, and the approval names that digest.
+  let reviewing: { listing: AdminListing; pkg: PackageForReview | null; error: string; note: string } | null = null;
+
+  async function review(l: AdminListing, approve: boolean) {
+    if (!approve) {
+      const note = prompt($_('admin.reject_prompt'), '');
+      if (note === null) return;
+      act(`review:${keyOf(l)}`, () => marketplaceClient.reviewListing(l.item_kind, l.item_id, false, note));
+      return;
+    }
+    reviewing = { listing: l, pkg: null, error: '', note: '' };
+    try {
+      const pkg = await marketplaceClient.packageForReview(l.item_kind, l.item_id, l.version);
+      if (reviewing?.listing === l) reviewing = { ...reviewing, pkg };
+    } catch (e: any) {
+      if (reviewing?.listing === l) reviewing = { ...reviewing, error: e?.message ?? String(e) };
+    }
+  }
+
+  function approveReviewed() {
+    if (!reviewing?.pkg) return;
+    const { listing: l, pkg, note } = reviewing;
+    reviewing = null;
+    act(`review:${keyOf(l)}`, () =>
+      marketplaceClient.reviewPackage(l.item_kind, l.item_id, pkg.version, pkg.digest, true, note),
+    );
   }
 
   function resetToQueue(l: AdminListing) {
@@ -244,6 +267,36 @@
         </select>
         <label class="check"><input type="checkbox" bind:checked={showDelisted} /> {$_('admin.show_delisted')}</label>
       </div>
+
+      {#if reviewing}
+        <div class="review-panel" role="region" aria-label={$_('admin.review_title', { values: { name: reviewing.listing.name || reviewing.listing.item_id, version: reviewing.listing.version } })}>
+          <h2>{$_('admin.review_title', { values: { name: reviewing.listing.name || reviewing.listing.item_id, version: reviewing.listing.version } })}</h2>
+          {#if reviewing.error}
+            <p class="state error">{$_('admin.review_failed', { values: { error: reviewing.error } })}</p>
+          {:else if !reviewing.pkg}
+            <p class="muted"><Spinner /> {$_('admin.review_loading')}</p>
+          {:else}
+            <dl class="review-facts">
+              <dt>{$_('admin.review_namespace')}</dt><dd><code>{reviewing.pkg.namespace}</code></dd>
+              <dt>{$_('admin.review_version')}</dt><dd>{reviewing.pkg.version}</dd>
+              <dt>{$_('admin.review_digest')}</dt><dd><code data-testid="review-digest">{reviewing.pkg.digest}</code></dd>
+            </dl>
+            <h3>{$_('admin.review_files')}</h3>
+            <table class="review-files">
+              <tbody>
+                {#each reviewing.pkg.files as f (f.path)}
+                  <tr><td><code>{f.path}</code></td><td>{f.size}</td><td><code>{f.sha256}</code></td></tr>
+                {/each}
+              </tbody>
+            </table>
+            <label class="review-note">{$_('admin.approve_prompt')} <input bind:value={reviewing.note} /></label>
+          {/if}
+          <div class="btns">
+            <button class="btn primary tiny" disabled={!reviewing.pkg || !!busy} on:click={approveReviewed}>{$_('admin.review_confirm')}</button>
+            <button class="btn tiny" on:click={() => (reviewing = null)}>{$_('admin.review_cancel')}</button>
+          </div>
+        </div>
+      {/if}
 
       {#if filteredListings.length === 0}
         <p class="muted">{$_('admin.no_listings')}</p>
@@ -435,6 +488,15 @@ icp canister call &lt;marketplace_backend id&gt; remove_admin '("&lt;principal&g
 {/if}
 
 <style>
+  .review-panel { border: 1px solid var(--border-strong); border-radius: 0.6rem; padding: 1rem 1.25rem; margin-bottom: 1rem; background: var(--surface-2); }
+  .review-panel h2 { margin: 0 0 0.6rem; font-size: 1.05rem; }
+  .review-panel h3 { margin: 0.8rem 0 0.4rem; font-size: 0.9rem; }
+  .review-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
+  .review-facts dt { color: var(--text-muted); }
+  .review-facts dd { margin: 0; word-break: break-all; }
+  .review-files td { padding: 0.2rem 0.6rem 0.2rem 0; font-size: 0.8rem; word-break: break-all; }
+  .review-note { display: flex; gap: 0.5rem; align-items: center; margin: 0.8rem 0; }
+  .review-note input { flex: 1; }
   .head h1 { margin: 0 0 0.25rem; font-size: 1.8rem; }
   .head p { margin: 0 0 1.5rem; color: var(--text-muted); }
   .card { background: var(--surface); border: 1px solid var(--border); padding: 1.25rem 1.5rem; border-radius: 0.75rem; margin-bottom: 1.25rem; }
