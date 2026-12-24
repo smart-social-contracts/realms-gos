@@ -8,11 +8,14 @@ import { isAuthenticated, principalStore } from "$lib/auth";
 import {
   fileRegistryBaseUrl,
   fileUrl,
-  listFiles
+  listFiles,
+  packageLocation
 } from "$lib/file-registry-client";
+import { httpsUrl } from "$lib/safe-url";
 import { marketplaceClient } from "$lib/marketplace-client";
 import { categories, formatCount, formatPrice, formatTimeAgo, shortPrincipal } from "$lib/format";
 let item = null;
+$: pkg = item ? packageLocation("assistant", item) : { registry: "", namespace: "" };
 let loading = true;
 let error = "";
 let files = [];
@@ -34,9 +37,10 @@ async function load(assistantId) {
   try {
     item = await marketplaceClient.getAssistantDetails(assistantId);
     filesError = "";
-    if (item.file_registry_canister_id && item.file_registry_namespace) {
+    const where = packageLocation("assistant", item);
+    if (where.registry && where.namespace) {
       try {
-        files = await listFiles(item.file_registry_canister_id, item.file_registry_namespace);
+        files = await listFiles(where.registry, where.namespace);
       } catch (e) {
         filesError = e?.message ?? String(e);
       }
@@ -239,10 +243,10 @@ function isOwner() {
           <p class="prewrap">{item.training_data_summary}</p>
         {/if}
 
-        {#if item.eval_report_url}
+        {#if httpsUrl(item.eval_report_url)}
           <h3>{$_('detail.eval_report')}</h3>
           <p>
-            <a class="link" href={item.eval_report_url} target="_blank" rel="noreferrer">{$_('detail.open_report')}</a>
+            <a class="link" href={httpsUrl(item.eval_report_url)} target="_blank" rel="noreferrer">{$_('detail.open_report')}</a>
           </p>
         {/if}
 
@@ -257,12 +261,12 @@ function isOwner() {
       </section>
     {:else if activeTab === 'files'}
       <section class="block" role="tabpanel">
-        {#if !item.file_registry_canister_id || !item.file_registry_namespace}
+        {#if !pkg.registry || !pkg.namespace}
           <p class="muted">{$_('detail.no_namespace')}</p>
         {:else if filesError}
           <p class="error">{$_('detail.files_load_error', { values: { error: filesError } })}</p>
         {:else if files.length === 0}
-          <p class="muted">{$_('detail.no_files', { values: { namespace: item.file_registry_namespace } })}</p>
+          <p class="muted">{$_('detail.no_files', { values: { namespace: pkg.namespace } })}</p>
         {:else}
           <table class="files">
             <thead><tr><th>{$_('detail.col_path')}</th><th>{$_('detail.col_size')}</th><th>{$_('detail.col_type')}</th><th></th></tr></thead>
@@ -273,15 +277,15 @@ function isOwner() {
                   <td>{formatBytes(f.size)}</td>
                   <td><code>{f.content_type}</code></td>
                   <td>
-                    <a class="link" href={fileUrl(item.file_registry_canister_id, item.file_registry_namespace, f.path)} target="_blank" rel="noreferrer">{$_('detail.open')}</a>
+                    <a class="link" href={fileUrl(pkg.registry, pkg.namespace, f.path)} target="_blank" rel="noreferrer">{$_('detail.open')}</a>
                   </td>
                 </tr>
               {/each}
             </tbody>
           </table>
           <p class="muted small">
-            {$_('detail.served_from')} <code>{item.file_registry_canister_id}</code>
-            (<a href={fileRegistryBaseUrl(item.file_registry_canister_id)} target="_blank" rel="noreferrer">{$_('detail.registry_root')}</a>)
+            {$_('detail.served_from')} <code>{pkg.registry}</code>
+            (<a href={fileRegistryBaseUrl(pkg.registry)} target="_blank" rel="noreferrer">{$_('detail.registry_root')}</a>)
           </p>
         {/if}
       </section>

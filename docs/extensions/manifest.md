@@ -66,7 +66,7 @@ with their permissions.
 
 | Field | Meaning |
 |---|---|
-| `runtime` | `"sandboxed"`: the UI runs in an iframe and talks over the bridge. Anything else is mounted in-process, which only privileged first-party extensions may do. |
+| `runtime` | `"sandboxed"`: the UI runs in an iframe and talks over the bridge. Set it: anything else is mounted in-process, which a realm page does only for the extensions its release lists (with their package digest), so any other extension without it does not open. |
 | `sdk_version` | The bridge protocol version the UI was built for (`"1"`). |
 | `capabilities` | Bridge features the UI may use. `call_extension` is needed to call the extension's own backend. |
 | `entry_access.functions` | The backend functions the UI may call, as `{"function": "profile"}`. With `call_extension` but no list, every call is refused. |

@@ -13,6 +13,8 @@ from marketplace_backend.api import rankings as rank_api
 from marketplace_backend.api import status as status_api
 from marketplace_backend.api import verification as ver_api
 
+from .conftest import grant_license
+
 
 def _create(**overrides):
     base = dict(
@@ -34,10 +36,11 @@ def _create(**overrides):
         languages="en,es",
         training_data_summary="Trained on Indian tax law and Realms governance corpus.",
         eval_report_url="https://example.org/evals/ashoka-2026-04-15.md",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="assistant/smart-social-contracts/ashoka/0.4.2",
     )
     base.update(overrides)
+    grant_license(base["developer"])
     return a_api.create_assistant(**base)
 
 
@@ -74,7 +77,7 @@ def test_create_validates_runtime():
         languages="",
         training_data_summary="",
         eval_report_url="",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="assistant/bad/0.1.0",
     )
     assert r["success"] is False
@@ -101,24 +104,25 @@ def test_create_validates_id():
         languages="",
         training_data_summary="",
         eval_report_url="",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="assistant/too/many/slashes/0.1.0",
     )
     assert r["success"] is False
     assert "at most one" in r["error"]
 
 
-def test_update_resets_verified_to_unverified(as_caller):
+def test_an_assistant_starts_and_after_an_update_goes_back_to_pending_review(as_caller):
     _create()
     from marketplace_backend.core.models import AssistantListingEntity
     listing = AssistantListingEntity["smart-social-contracts__ashoka"]
+    assert listing.verification_status == "pending_review"  # a reviewer decides, as for extensions and codices
     listing.verification_status = "verified"
     listing.verification_notes = "looks good"
 
     _create(version="0.5.0")
     a = a_api.get_assistant_details("smart-social-contracts/ashoka")["assistant"]
-    assert a["verification_status"] == "unverified"
-    assert "Verification reset" in a["verification_notes"]
+    assert a["verification_status"] == "pending_review"
+    assert "Review reset" in a["verification_notes"]
 
 
 def test_buy_assistant_idempotent_and_increments_installs():
@@ -204,6 +208,8 @@ def test_top_assistants_by_likes_with_verified_only():
 def test_request_audit_for_assistant_requires_license(as_caller):
     as_caller("dev-1", controller=False)
     _create()
+    from marketplace_backend.core.models import DeveloperLicenseEntity
+    DeveloperLicenseEntity["dev-1"].is_active = False  # the licence lapsed after the listing was made
     r = ver_api.request_audit(caller="dev-1", item_kind="assistant", item_id="smart-social-contracts/ashoka")
     assert r["success"] is False
     assert "license" in r["error"].lower()

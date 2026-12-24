@@ -485,9 +485,13 @@ def _call_http_api(
 def billing_redeem_voucher_command(
     principal_id: str,
     code: str,
-    billing_url: str = "https://billing.realmsgos.dev",
+    billing_url: str,
 ) -> None:
-    """Redeem a voucher code and add credits to a user's balance."""
+    """Redeem a voucher code and add credits to a user's balance, at the billing service ``billing_url`` (an https
+    URL, the environment's own: there is no default)."""
+    if not billing_url.startswith("https://"):
+        console.print(f"[red]--billing-url must be an https URL, not {billing_url!r}[/red]")
+        raise typer.Exit(code=2)
     console.print("[bold blue]🎟️  Redeeming Voucher[/bold blue]\n")
     console.print(f"[dim]Principal: {principal_id}[/dim]")
     console.print(f"[dim]Code: {code}[/dim]")

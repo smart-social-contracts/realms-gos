@@ -155,7 +155,9 @@ def start(installer=""):
     installs.pause_after_upgrade()
     tasks.rearm()
     from api import links, listing, proposals, quarters, sync_checks, treasury
+    from core import frontend_branding
 
+    frontend_branding.after_start()
     links.resume()
     listing.resume()
     proposals.resume()
@@ -414,9 +416,8 @@ def setup_step(c, args):
     fee = (yield from ledger_fee(values)) if args["step"] == "tokens" else None
     apply_step(args["step"], values)
     register_currency(fee)
-    if args["step"] == "branding":
-        yield from frontend_branding.publish(values)
-    return setup_state(c, {})
+    refused = (yield from frontend_branding.publish(values)) if args["step"] == "branding" else []
+    return {**setup_state(c, {}), **({"notes": refused} if refused else {})}
 
 
 # The fields that name the realm's currency and the ledger it is paid through.
@@ -597,12 +598,12 @@ def realm_configure_branding(c, args):
     """Set any of ``logo_url``, ``background_image_url`` and ``primary_color`` (like ``#1E6B52``). An image is a URL or
     a data URL of at most 960,000 characters, about 700 KiB. A quarter refuses them: its capital keeps them in sync.
     The realm's frontend gets the images too, where its tab icon, its loading screen and a portal's realm card read them
-    (core.frontend_branding)."""
+    (core.frontend_branding): a PNG, JPEG, WebP or GIF only; the reply's ``notes`` name an image it did not publish."""
     from core import frontend_branding
 
     reply = configure(FIELDS["branding"], args)
-    yield from frontend_branding.publish(args)
-    return reply
+    refused = yield from frontend_branding.publish(args)
+    return {**reply, **({"notes": refused} if refused else {})}
 
 
 @op("realm.configure.tokens", governed=launched, check=configurable)

@@ -117,7 +117,7 @@ def test_a_later_message_edits_a_listing_another_principal_published(as_caller):
         icon="x",
         categories="tools",
         screenshots="",
-        file_registry_canister_id="fr",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="ext/demo/1.0.0",
         download_url="",
     )["success"]

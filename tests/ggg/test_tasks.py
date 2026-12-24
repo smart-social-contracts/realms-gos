@@ -6,7 +6,7 @@ from api import setup, tasks
 import world
 from core import op
 from ggg import Event, Notification, Task, TaskExecution, TaskSchedule, UserProfile
-from kit import call, denied, fire_timers, later, ok
+from kit import call, denied, fire_timers, later, ok, timers_but_the_look
 
 NS = 1_000_000_000
 
@@ -18,11 +18,11 @@ def test_story_a_daily_invoice_check():
     world.build()
     ok("task_create", "ctl", name="invoice-check", steps=CHECK)
     ok("task_add_schedule", "ctl", task="invoice-check", run_at=fake_chain.now() + 3600, repeat_every=DAY)
-    assert fake_chain.state["timers"][0][0] == 3600
+    assert timers_but_the_look()[0][0] == 3600
     for _ in range(4):
         later(DAY)
         fire_timers()
-    assert Notification.count() == 4 and len(fake_chain.state["timers"]) == 1
+    assert Notification.count() == 4 and len(timers_but_the_look()) == 1
     runs = ok("task_logs", "ctl", task="invoice-check", count=3)["runs"]
     assert [r["name"] for r in runs] == ["invoice-check#4", "invoice-check#3", "invoice-check#2"]
     assert {r["status"] for r in runs} == {"completed"}
@@ -250,7 +250,7 @@ def test_a_task_is_scheduled_by_a_user_calling_for_themselves_and_by_no_codex_ex
         out = json.loads(op.run(op.dispatch("task_schedule", args, origin=origin, signer=signer,
                                             declared=("task_schedule",))))
         assert out["kind"] == "invalid_argument" and f"not by a {origin}" in out["error"], origin
-    assert Task.count() == 0 and fake_chain.state["timers"] == []
+    assert Task.count() == 0 and timers_but_the_look() == []
     assert lapse(fake_chain.now() + 10) == "TASK-1"
 
 
@@ -288,7 +288,7 @@ def test_a_named_task_that_has_run_can_still_be_cancelled():
 def test_a_task_scheduled_for_a_time_that_has_passed_runs_at_once():
     clerk()
     lapse(fake_chain.now() - 5)
-    assert fake_chain.state["timers"][0][0] == 0
+    assert timers_but_the_look()[0][0] == 0
     fire_timers()
     assert Notification.count() == 1
 

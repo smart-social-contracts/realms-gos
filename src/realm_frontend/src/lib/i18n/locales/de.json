@@ -672,5 +672,13 @@
     "built_on_ic": "Auf dem Internet Computer gebaut",
     "local_deployment": "Lokale Bereitstellung",
     "test_flags": "Test-Flags"
+  },
+  "portal_session": {
+    "other_account_title": "Anderes Konto",
+    "other_account_body": "Das Portal ist jetzt mit einem anderen Konto angemeldet, deshalb bleibt diese Seite beim Konto, mit dem sie geöffnet wurde, bis du dich abmeldest."
+  },
+  "extension_runtime": {
+    "not_in_release": "Diese Erweiterung gehört nicht zur Version dieses Realms und kann daher nur isoliert laufen (\"runtime\": \"sandboxed\" in ihrem Manifest).",
+    "no_checksum": "Diese Erweiterung wurde installiert, bevor das Realm Prüfsummen speicherte. Installiere sie neu, um sie hier zu öffnen."
   }
 }

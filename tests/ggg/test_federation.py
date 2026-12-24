@@ -1,12 +1,15 @@
 import json
 
 import fake_chain
+import pytest
 from ic_python_db import Database
 from api import federation
 import world
 from core import op
 from core.ratio import PERCENT
-from ggg import Delegation, Department, FederalVote, FederalVoteLeg, FederationMessage, Proposal, Realm, User, UserProfile
+from api import quarters as quarters_api
+from ggg import (Delegation, Department, FederalVote, FederalVoteLeg, FederationMessage, Member, Proposal, Realm, User,
+                 UserProfile)
 from kit import call, denied, later, ok
 from test_quarters import CAPITAL, capital, quarter, reply
 
@@ -20,12 +23,17 @@ def t_whoami(c, args):
     return {"user": c.user, "by": c.by}
 
 
-def open_fv(*quarters, rule=None):
+def open_fv(*quarters, rule=None, population=1500):
+    """A federal vote open in the capital and ``quarters``, each of which reported ``population`` and names as many
+    voters when it opens its leg: the most voters the capital takes from its leg, since none of them has listed its
+    members."""
     capital(*quarters)
+    for q in quarters:
+        ok("quarter_report", q, population=population)
     if rule:
         ok("quarter_configure", "ctl", rule=rule)
     for q in quarters:
-        reply(q, "federation_message", proposal="P-1")
+        reply(q, "federation_message", proposal="P-1", voters=population)
     return ok("federal_vote_propose", "alice", title="Adopt tax policy 3", action=ACTION)["vote"]
 
 
@@ -145,7 +153,7 @@ def test_propose_from_a_quarter_goes_to_the_capital(monkeypatch):
 def test_capital_opens_a_vote_proposed_by_a_quarter():
     capital("north")
     reply("north", "federation_message", proposal="P-2")
-    out = ok("federation_message", "north", topic="federal_vote.propose", body={"action": ACTION, "proposer": "bob"})
+    out = ok("federation_message", "north", topic="federal_vote.propose", body={"action": ACTION, "proposer": "zoe"})
     assert FederalVote[out["vote"]].origin_quarter == "north"
     assert "unknown operation" in call("federal_vote_propose", "alice", title="x", action={"op": "nope"})["error"]
 
@@ -189,22 +197,58 @@ def test_votes_and_messages_go_to_active_quarters_only():
         reply(q, "federation_message", proposal="P-1")
     v = ok("federal_vote_propose", "alice", title="x", action=ACTION)["vote"]
     assert {leg.quarter for leg in FederalVote[v].legs} == {CAPITAL, "north", "south"}
-    out = ok("federation_message", "ctl", topic="codex", body={"id": "agora", "version": "1.5.0"})
-    assert sorted(out["replies"]) == ["north", "south"]
 
 
-def test_capital_announces_codex_to_its_quarters(monkeypatch):
-    capital("north", "south")
-    assert "needs quarter.sync" in denied("federation_message", "alice", topic="codex")
-    reply("north", "federation_message", drifting=False)
-    out = ok("federation_message", "ctl", topic="codex", body={"id": "agora", "version": "1.5.0"})
-    assert out["replies"]["north"]["ok"] and not out["replies"]["south"]["ok"]
-    assert FederationMessage[out["message"]].source == CAPITAL
+# ---- Only the realm's own operations send its messages
+
+
+FORGED = {"user.arrive": {"user": "eve", "from": "north", "moved_at": 1, "signature": "x"},
+          "federal_vote.result": {"vote": "FV-1", "status": "passed", "hash": "x"}}
+BY_HAND = sorted(federation.TOPICS) + ["codex", "ping"]
+
+
+def by_hand(topic):
+    """What a holder of quarter.sync here gets when they send ``topic`` themselves, and the calls it made."""
+    sent = len(fake_chain.state["calls"])
+    refused = call("federation_message", "ctl", topic=topic, body=FORGED.get(topic, {}), to="north")
+    return refused, fake_chain.state["calls"][sent:]
+
+
+@pytest.mark.parametrize("topic", BY_HAND)
+def test_nobody_sends_a_federation_message_by_hand_from_the_capital(topic):
+    capital(*QUARTERS)
+    world.person("alice", "admin")
+    refused, sent = by_hand(topic)
+    assert refused["kind"] == "forbidden" and "nobody sends one by hand" in refused["error"] and sent == []
+    assert "nobody sends one by hand" in denied("federation_message", "alice", topic=topic, body=FORGED.get(topic, {}))
+    assert FederationMessage.count() == 0
+
+
+@pytest.mark.parametrize("topic", BY_HAND)
+def test_nobody_sends_a_federation_message_by_hand_from_a_quarter(monkeypatch, topic):
+    quarter(monkeypatch, "north", "south")
+    world.person("alice", "admin")
+    refused, sent = by_hand(topic)
+    assert refused["kind"] == "forbidden" and "nobody sends one by hand" in refused["error"] and sent == []
+    assert FederationMessage.count() == 0 and Member["eve"] is None
+
+
+def test_a_topic_this_realm_does_not_handle_is_refused_from_its_own_canisters(monkeypatch):
+    capital("north")
+    assert "no federation message this realm handles" in denied("federation_message", "north", topic="ping")
     Database.get_instance().clear()
     fake_chain.reset()
     quarter(monkeypatch, "north")
-    assert ok("federation_message", CAPITAL, topic="codex", body={"id": "agora", "version": "1.5.0"})["drifting"]
-    assert Realm["1"].sync_state["codex"]["version"] == "1.5.0"
+    # A capital of the release before sends its codex as a message too; the quarter takes it from its sync answers.
+    assert "no federation message this realm handles" in denied("federation_message", CAPITAL, topic="codex",
+                                                               body={"id": "agora", "version": "1.5.0"})
+    assert FederationMessage.count() == 0
+
+
+def test_a_quarter_learns_its_capitals_codex_from_the_sync(monkeypatch):
+    quarter(monkeypatch, "north")
+    quarters_api.remember(codex={"id": "agora", "version": "1.5.0"})
+    assert quarters_api.capital_codex() == {"id": "agora", "version": "1.5.0"}
 
 
 def test_a_passed_federal_vote_can_assign_a_role():

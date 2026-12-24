@@ -348,6 +348,12 @@ def oldest_event():
 _synchronous = []  # the generators ``run`` is driving now: nothing in them can wait for another canister
 
 
+class WouldWait(RuntimeError):
+    """What ``run`` raises when the generator it drives stops to wait for another canister, which the message cannot:
+    what it wrote before then is still written, so a caller that can catch it (an extension's backend) must not get it
+    (api.extensions.extension_call traps instead)."""
+
+
 def run(gen):
     _synchronous.append(gen)
     try:
@@ -356,7 +362,7 @@ def run(gen):
         return done.value
     finally:
         _synchronous.pop()
-    raise RuntimeError("a query cannot call other canisters")
+    raise WouldWait("a query cannot call other canisters")
 
 
 def awaitable():

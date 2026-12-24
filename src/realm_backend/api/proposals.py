@@ -691,8 +691,8 @@ def codex_lines(what):
     """What a ``codex_install`` action would put in place, as (label, value), by the branch the install itself takes
     (api.codex): a release of a layer from above by its source and version (``names_release``: first, so that a proposal
     stored with a change list beside it reads as the release that runs), a layered codex by its url and checksum, code
-    sent with the call, or a codex of the registry by its name and version. Everything the proposer wrote is quoted; the
-    checksum of sent code is the realm's own."""
+    sent with the call (whatever name is written beside it), or a codex of the registry by its name and version.
+    Everything the proposer wrote is quoted; the checksum of sent code is the realm's own."""
     from api.extensions import checksum
     from core import change_list
 
@@ -700,20 +700,20 @@ def codex_lines(what):
         return [("Release to install", quoted(f"{what.get('source')} {what.get('version')}")),
                 ("Installed from", "the record of the sync source that vouches for it, whole; the realm's own layer "
                                    "stays as it is")]
-    if change_list.names_package(what) and "checksum" in what:
-        return [("Codex to install", quoted(what.get("codex"))), ("Codex version", quoted(what.get("version"))),
-                ("Package checksum", quoted(what["checksum"])),
-                ("Checked against", "the realm hashes the manifest and code it fetches and installs nothing unless "
-                                    "they have this digest")]
-    if "checksum" in what:
+    if change_list.names_change_list(what):
         return [("Codex source", quoted(what.get("url", ""))), ("Codex checksum", quoted(what["checksum"]))]
-    if "source" in what:
-        manifest, source = what.get("manifest"), what["source"]
+    if "manifest" in what:  # code sent with the call, whatever name is written beside it (which the install refuses)
+        manifest, source = what["manifest"], what.get("source")
         manifest = manifest if isinstance(manifest, dict) else {}
         lines = [("Codex source", "the code sent with the proposal")]
         if isinstance(source, str):
             lines.append(("Codex checksum", "sha256:" + checksum(manifest, source)))
         return lines + [("Codex to install", quoted(f"{manifest.get('id')}@{manifest.get('version')}"))]
+    if "checksum" in what:
+        return [("Codex to install", quoted(what.get("codex"))), ("Codex version", quoted(what.get("version"))),
+                ("Package checksum", quoted(what["checksum"])),
+                ("Checked against", "the realm hashes the manifest and code it fetches and installs nothing unless "
+                                    "they have this digest")]
     return [("Codex to install", quoted(what.get("codex"))), ("Codex version", quoted(what.get("version")))]
 
 
@@ -835,6 +835,12 @@ def proposal_vote(c, args):
                         "member's delegates filed")
     if not eligible(p, c.user):
         raise Forbidden(f"you are not eligible to vote on {p.id}")
+    from api import members  # it imports this module
+
+    if not members.may_act_now(c.user):
+        # A vote cast before stays where it was cast, and still counts; the quarter they move to does not count them in
+        # a vote open when they arrive. A veto holder on the move still holds the vote open: the move may end here.
+        raise Forbidden(f"you are on the move to another quarter: you vote on {p.id} once the move has ended here")
     key = f"{p.id}:{c.user}"
     v = Vote[key] or Vote(id=key, proposal=p, proposal_id=p.id, voter=c.user)
     tally = p.tally or {}

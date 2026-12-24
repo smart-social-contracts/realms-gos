@@ -1,4 +1,8 @@
 {
+  "test_mode": {
+    "banner": "测试构建，测试模式：这里的一切都不是真实的。",
+    "banner_signed_in": "测试构建，测试模式：你正在使用任何人都能使用的公开测试密钥登录。这里的一切都不是真实的。"
+  },
   "lang": {
     "select": "语言"
   },
@@ -41,7 +45,8 @@
     "verified_help": "已验证的条目已由 Realms 团队审核其安全性和真实性。启用此选项可隐藏未经审核的提交。",
     "verified_help_label": "“已验证”是什么意思？",
     "all": "全部",
-    "language": "语言"
+    "language": "语言",
+    "reindexing": "市场在更新后正在重建列表索引。短时间内，此列表可能遗漏已验证的条目。"
   },
   "landing": {
     "product_name": "Realms GOS",
@@ -74,6 +79,7 @@
     "by": "作者",
     "free": "免费",
     "installs": "{count} 次安装",
+    "installs_note": "安装次数按已登录账户计算，每个账户只计一次，无论安装多少次。",
     "like": "点赞",
     "unlike": "取消点赞",
     "sign_in_to_like": "登录后点赞"
@@ -269,6 +275,15 @@
   },
   "developer": {
     "title": "开发者",
+    "offers_h": "转让中的条目",
+    "offer_to_me": "{from} 向你转让 {kind} {id}。",
+    "offer_by_me": "你已将 {kind} {id} 转让给 {to}。",
+    "offer_along": "{along} 随之一同转让。",
+    "offer_accept": "接受",
+    "offer_decline": "拒绝",
+    "offer_withdraw": "撤回",
+    "offer_note": "被转让的开发者在 30 天内凭开发者许可证接受后，条目才会易主。其版本和审核状态保持不变。",
+    "offer_failed": "操作失败：{error}",
     "subtitle": "许可状态、你发布的项目以及审计申请。",
     "signin_body": "使用 Internet Identity 登录以管理你的条目。",
     "license_h": "开发者许可",
@@ -352,6 +367,15 @@
     "relist": "重新上架",
     "transfer": "转移",
     "approve_prompt": "批准备注（可选）：",
+    "review_title": "审核 {name} {version}",
+    "review_loading": "正在从市场的文件注册表读取软件包…",
+    "review_failed": "无法读取软件包：{error}",
+    "review_namespace": "注册表命名空间",
+    "review_version": "版本",
+    "review_digest": "软件包摘要",
+    "review_files": "realm 安装的文件",
+    "review_confirm": "批准此软件包",
+    "review_cancel": "取消",
     "reject_prompt": "拒绝原因：",
     "reset_note": "由管理员退回审核队列",
     "delist_confirm": "下架“{id}”？在重新上架前它将从市场中消失。",
@@ -376,6 +400,7 @@
     "grant_days_prompt": "许可证增加的天数：",
     "revoke_confirm": "撤销 {who} 的许可证？",
     "suspend_prompt": "暂停原因（管理员可见）：",
+    "suspend_listings_up": "暂停后，其 {count} 个条目仍保持上架。是否一并下架？确定将其下架；取消则保留。",
     "rename_prompt": "公开显示名称（留空则移除）：",
     "listings_legend": "条目列：扩展 / 法典 / 助手。被暂停的用户无法发布、更新或申请审计；其条目需单独下架。",
     "grant_h": "向任意 principal 授予许可证",

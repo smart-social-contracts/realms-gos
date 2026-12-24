@@ -18,28 +18,7 @@ import {
 } from '$lib/stores/bridge-modal';
 import { parseAccessError, AccessDeniedError } from '$lib/utils/errors';
 import { quarter } from '$lib/realm';
-
-const NAVIGATE_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
-
-function checkNavigatePathSegment(path: string): boolean {
-	if (!path.startsWith('/')) return false;
-	if (path.startsWith('//')) return false;
-	if (path.includes('\\')) return false;
-	if (NAVIGATE_SCHEME_RE.test(path)) return false;
-	return true;
-}
-
-/** Host-side belt for in-app navigate requests from sandboxed extensions. */
-export function isValidNavigatePath(path: string): boolean {
-	if (!checkNavigatePathSegment(path)) return false;
-	try {
-		const decoded = decodeURIComponent(path);
-		if (decoded !== path && !checkNavigatePathSegment(decoded)) return false;
-	} catch {
-		return false;
-	}
-	return true;
-}
+import { appPagePath } from '$lib/extension-navigation';
 
 export interface SandboxManifest {
 	sdk_version?: string;
@@ -139,11 +118,12 @@ export class SandboxBridgeService {
 				return { taskId };
 			},
 			onNavigate: (path) => {
-				if (!isValidNavigatePath(path)) {
-					console.warn('[extension-bridge-host] Invalid navigate path dropped:', path);
+				const target = appPagePath(path, window.location.origin);
+				if (!target) {
+					console.warn('[extension-bridge-host] navigate dropped, not a page of the app:', path);
 					return;
 				}
-				return deps.navigate(path);
+				return deps.navigate(target);
 			},
 			onNotify: (level, message) => {
 				void showBridgeNotify(level, message);

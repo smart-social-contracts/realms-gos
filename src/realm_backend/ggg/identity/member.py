@@ -11,3 +11,8 @@ class Member(Row):
     # The second the member last became active again, after being inactive or suspended; 0 if never. A vote that opened
     # before then does not count them (api.proposals.in_electorate).
     active_since = Integer(default=0)
+    # The realm's own fields, not GGG's, which no ggg_ read returns: while a move to another quarter is under way
+    # (api.quarters.self_change_quarter), that quarter and the second the move started; "" and 0 otherwise. A member on
+    # the move votes nowhere and moves no further until the move ends (api.members.may_act_now).
+    moving_to = String(default="", indexed=True)
+    moving_since = Integer(default=0)

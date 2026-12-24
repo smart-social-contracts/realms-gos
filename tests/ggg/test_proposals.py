@@ -8,7 +8,7 @@ from core.db import Forbidden
 from core.ratio import PERCENT
 from ggg import Appointment, Delegation, Department, Mandate, Position, Proposal, Realm, User, UserProfile, Vote
 from ic_python_db.constants import MAX_UNPAGED
-from kit import call, denied, later, ok
+from kit import call, denied, later, ok, timers_but_the_look
 
 
 @op.op("proposal.vote", delegable=True, governed=lambda a: Department["Infrastructure"])
@@ -557,7 +557,7 @@ def test_a_zero_window_closes_a_vote_once_its_outcome_is_certain_and_runs_its_ac
     ok("governance_update", "ctl", voting_window=0)
     action = {"op": "governance_update", "args": {"voting_threshold": 60 * PERCENT}}
     p = ok("proposal_create", "alice", title="Raise the threshold", action=action)["proposal"]
-    assert Proposal[p].deadline == 0 and fake_chain.state["timers"] == []
+    assert Proposal[p].deadline == 0 and timers_but_the_look() == []
     vote_all(p, "yes", "alice", "bob", "dana")
     assert Proposal[p].status == "voting"
     later(30 * 86400)

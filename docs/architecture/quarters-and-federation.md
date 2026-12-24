@@ -53,10 +53,91 @@ realms realm call capital quarter_configure '{"quarter": "<canister id>", "statu
   capital's placement alone: a small count singles out a person, so no reply carries one.
 - `scale_status` (public) compares populations with the capacity.
 - `self_change_quarter` moves your membership to another quarter. The old quarter keeps a signed
-  `Forward` record and makes you a guest there.
+  `Forward` record and makes you a guest there. Only an active member moves. Where you are a member
+  already, the move changes nothing of your membership, status or profiles there: a suspension there
+  stays, and a ban there refuses the move. Elsewhere you arrive as a new member with the member profile.
+  How a move ends is in [A member on the move](#a-member-on-the-move).
 
 The UI calls the active quarter with `quarter.read` / `quarter.run` from
 [`realm.ts`](../../src/realm_frontend/src/lib/realm.ts), and the capital with `read` / `run`.
+
+## The directory of homes
+
+GGG gives each member one home quarter, and has the capital place new members. The capital keeps
+the realm's **directory of homes** (`HomeQuarter`, the realm's own record, which no `ggg_` read
+returns): the quarter each member of its quarters lives in. Its own members need no row.
+
+- A join or an addition on a quarter (`realm_join`, `user_add`, `user_import`) first asks the capital
+  for the home (`quarter_home`, step `claim`), before it writes anything. Someone who lives in another
+  quarter is refused; a capital that does not answer refuses the join with a sentence to try again,
+  and the invite code is not used. A code the capital redeems for the quarter claims the home in the
+  same message. Once the capital has answered, the quarter makes its checks again (the code, the
+  membership), since another join may have come in meanwhile. A join or an addition refused after the
+  claim releases the home again, unless the person is a member there after all. Only a trap, which
+  undoes the quarter's writes but not the capital's, leaves a home behind; the person can still join
+  that quarter.
+- A move is the capital changing the home: the quarter they live in lets them go (`move`), the quarter
+  they move to takes them in (`arrive`) only when the directory has them moving from its sender to it,
+  and a move the destination refuses is taken back (`cancel`). The quarter left reads the member
+  again once the capital has let them go: one suspended, banned or removed meanwhile does not move.
+- A suspension or a ban leaves the home as it is. A removal (`user_remove`) releases it. A quarter
+  whose capital does not answer, or refuses, tells it again at each catch-up, so leaving never waits
+  for the capital; the removal's reply says so in `note`. Someone who is a member there again by then
+  keeps the home.
+- A quarter lists the members it had before the directory existed, 500 at each catch-up. People held
+  by two quarters are noted on their row, not moved: `home_conflicts` shows them to the realm's people,
+  and the realm removes nobody by itself. A removal from one of the two settles it: where it was not
+  the home, the quarter is no longer noted; where it was, the other quarter becomes the home. Until a
+  quarter has listed them all, a member the directory does not know counts as living there.
+- A quarter that was deregistered holds no homes: the people its rows name may join another quarter.
+  One registered again, or with another capital, lists its members again: the capital's answer to its
+  sync names the row it keeps of the quarter (`registered_row`).
+- A realm without quarters makes no call and writes no row. A quarter whose capital is of the release
+  before (no `quarter_home`) works as before, without a directory.
+
+## A member on the move
+
+GGG gives each member one home quarter, and fixes the electorate of a vote when it opens. A move keeps
+both, with the directory of homes as the one place that orders what happens to a person:
+
+- From the first call of `self_change_quarter` to the end of the move the member is **on the move**
+  (`Member.moving_to` and `moving_since`, the realm's own fields, which no `ggg_` read returns). The
+  mark is written before any call. Until the move ends a second move is refused, they cast no vote
+  (`members.may_act_now`, which `proposal_vote` asks), and the population the quarter reports leaves
+  them out. They stay in the electorate meanwhile: a vote they cast before still counts, and a veto
+  holder on the move still holds a vote open, since the move may end here.
+- A vote cast before the move stays where it was cast, in the tally of the quarter left. The quarter
+  entered counts them from its next vote, since the membership there is new, or active again, from the
+  arrival. So a person counts once in a federal vote, in the leg of the quarter where they voted. A
+  move neither carries a vote nor takes one out.
+- The move ends with the destination's answer. Without one (a reject, a lost reply), the capital's
+  directory says how it ended (step `cancel`). If they still live here, the move ends and they act here
+  again; if they were taken in there, the move is made. If the capital doesn't answer either, they
+  stay on the move until `move_cancel` (their own) or a catch-up at least an hour later
+  (`MOVE_WAIT`) asks the directory again. The mark is stored, so this holds after a trap or an
+  upgrade. On the capital the directory is its own, so a move ends within its call; only a trap
+  leaves one, which `move_cancel` ends.
+- A status given during a move (suspended, banned, inactive) holds here, and it ends the move unless
+  the destination has already taken them in. The directory's order decides: an arrival the capital
+  hears of after the move was ended is refused. If they were taken in first, they live there now, and
+  the reply's `note` says so. A removal during a move works as at any other time, and the arrival is
+  then refused.
+- Joining a second quarter directly (`realm_join`) is the same question, and the directory answers it
+  the same way: a person who lives in one quarter is refused in another.
+- A passport proof stays with the quarter left. The verifier gives one answer per passport for the whole
+  realm, whose capital is the requester, so it does not give it again for the new quarter. The move's
+  confirmation says so to a member who holds one.
+
+Between releases:
+
+- A destination of this release says in its answer that the directory has taken the home
+  (`home_taken`). For one of the release before, which keeps no directory, the quarter left tells the
+  capital instead (step `moved`), and tells it again at each catch-up while the capital does not answer.
+  The capital takes it only from the quarter its directory has the member living in, only for the move
+  that quarter let them make, and only to a quarter registered there. Said twice, or after the
+  destination took them in itself, it changes nothing.
+- A quarter whose capital is of the release before keeps no directory: a move without an answer
+  leaves the member here, as before.
 
 ## Keeping in sync
 
@@ -64,8 +145,11 @@ The UI calls the active quarter with `quarter.read` / `quarter.run` from
 to the capital and takes the capital's directory back, with the zones the realm defines: its codex
 defines its districts on the capital alone, and a quarter defines the same by id (a repeat redefines in
 place; a zone the quarter defined itself stays). The capital flags a quarter whose codex **drifts** from its own.
-`federation_message` carries other messages between registered canisters (for example
-`user.arrive` when a member moves).
+`federation_message` carries the other messages between registered canisters, each sent by the
+operation it belongs to: `user.arrive` by a member's move, `quarter.secede` by a secession, the settings
+by their change, a codex by its install and revert, a federal vote by its own operations. Nobody sends
+one by hand, an admin or a controller included, and a canister refuses a topic it does not handle. The
+capital's codex reaches a quarter in every answer to `quarter_sync`.
 
 A call between the capital and a quarter carries the checksum of the codex its sender runs, and the
 receiver records it. A new layered codex reaches the quarters at one switch time: the capital announces
@@ -333,3 +417,21 @@ the federation's **rule** (set with `quarter_configure`):
 
 `federal_vote_finalize` settles a quarter's leg and reports it; on the capital, it decides the vote
 and runs the action if it passed. `federal_vote_cancel` withdraws an open vote everywhere.
+
+### What the capital checks of what a quarter reports
+
+A quarter is a realm of its own, and its canister is run by its controllers. The capital can't see
+inside it, so it checks what it can know itself: its directory of homes, its own records and the
+vote's published rule. Everything else is the quarter's word.
+
+| A quarter reports | The capital checks | It takes on the quarter's word |
+|---|---|---|
+| a leg of a federal vote | the leg names the vote's published action, rule and deadline (`hash`); its numbers are whole and add up (yes, no and abstain at most `eligible`); `eligible` is at most the people the capital knew there while the quarters opened their legs (`FederalVoteLeg.bound`: once the quarter has listed its members, the homes and the memberships noted besides in its directory before it asked, and everyone it took in there until the last quarter answered, so that someone who leaves meanwhile is still counted; before that, the voters the quarter named when it opened its leg, at most what one quarter takes, and that much for a quarter of the release before, which names none); one report, by the deadline and the rule's grace (24 hours unless the rule says otherwise). The same report again changes nothing, and another is refused. | how its people voted within those numbers, and its outcome under `majority_of_quarters`: a leg carries counts, never names (GGG) |
+| a federal vote one of its members proposes | the proposer is a member of that quarter, as far as the directory knows; the delegate it names, who keeps out of the vote, is no member of another quarter | that this member asked for it |
+| a member's move | the directory has them moving from that quarter to the one they enter; the census record the move carries is the one the person joined the realm with (`CensusRecord`, kept on the capital), else they arrive without it | their nickname and picture |
+| its population and zones | nothing it can count: a quarter that has listed its members is held to the directory where it matters, in a vote | the figures, used to place newcomers and to see when the realm needs another quarter |
+
+A quarter that never lists its members keeps the weaker bound, its own word up to what one quarter
+takes. The realm's people see it: its `Quarter.homes_listed` stays 0. An honest quarter is never
+refused for a count that changed while a vote opened. A quarter that has not listed its members yet,
+and holds more members than one quarter takes, is: it lists them at its catch-ups, 500 at a time.

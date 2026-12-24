@@ -40,7 +40,8 @@ src/realm_frontend/src/
     ├── canisters.js                 actors, identity, active quarter
     ├── extension-loader.ts          mounts extension UIs
     ├── extension-bridge-host.ts     host side of the iframe bridge
-    ├── extension-privileged.ts      the in-process allow-list
+    ├── extension-in-page.ts         which extensions run in the page: those the release vouches for
+    ├── extension-declared.ts        an extension reaches only the operations its manifest declares
     └── realm-extension-sdk.ts       the context given to in-process extensions
 ```
 
@@ -54,9 +55,10 @@ mounts it one of two ways:
 | `"sandboxed"` | `<iframe sandbox="allow-scripts allow-modals">`, opaque origin, talks over the bridge | `/ext/<id>/<version>/frontend/dist/index.html` |
 | anything else | ES module in the page, `export default function mount(target, ctx)` | `/ext/<id>/<version>/frontend/dist/index.js` |
 
-In-process mounting is only for extensions on the `VITE_PRIVILEGED_EXTENSIONS` allow-list (a
-comma-separated build variable). When it is unset, all are allowed. Third-party extensions should
-always be sandboxed.
+In-process mounting is only for an extension the release vouches for: its row's id, version and package digest are
+in the list the build embeds (`REALMS_PACKAGES_LOCK`, the release's `packages.lock.json`, and the lists of the releases
+it can be upgraded from in `release-lists/`; see [Sandboxing](sandboxing.md#extension-frontends)). Any other extension
+must be sandboxed, or it does not open. Third-party extensions are always sandboxed.
 
 The bundles are served by the realm's own asset canister, at the same origin as the UI.
 

@@ -18,6 +18,10 @@ export interface AdminListing {
   'file_registry_namespace' : string,
   'developer' : string,
 }
+export interface AdminListingPage {
+  'listings' : Array<AdminListing>,
+  'next_cursor' : bigint,
+}
 export interface AdminUser {
   'is_suspended' : boolean,
   'principal' : string,
@@ -33,6 +37,10 @@ export interface AdminUser {
   'license_expires_at' : number,
   'suspended_reason' : string,
   'has_license' : boolean,
+}
+export interface AdminUserPage {
+  'users' : Array<MarketplaceUser>,
+  'next_cursor' : bigint,
 }
 export interface AssistantInput {
   'categories' : string,
@@ -248,6 +256,19 @@ export interface MarketplaceInitArg {
   'billing_service_principal' : [] | [string],
   'file_registry' : [] | [string],
 }
+export interface MarketplaceUser {
+  'is_suspended' : boolean,
+  'principal' : string,
+  'is_admin' : boolean,
+  'is_reviewer' : boolean,
+  'display_name' : string,
+  'license_active' : boolean,
+  'license_note' : string,
+  'license_payment_method' : string,
+  'license_expires_at' : number,
+  'suspended_reason' : string,
+  'has_license' : boolean,
+}
 export interface MyRolesRecord {
   'is_admin' : boolean,
   'is_reviewer' : boolean,
@@ -260,6 +281,10 @@ export interface PendingAudit {
   'version' : string,
   'item_id' : string,
   'developer' : string,
+}
+export interface PendingAuditPage {
+  'listings' : Array<PendingAudit>,
+  'next_cursor' : bigint,
 }
 export interface PurchaseRecord {
   'purchased_at' : number,
@@ -297,14 +322,31 @@ export interface StatusRecord {
 }
 export type StatusResult = { 'Ok' : StatusRecord } |
   { 'Err' : string };
+export interface TransferOffer {
+  'along' : string,
+  'item_kind' : string,
+  'offered_by' : string,
+  'offered_to' : string,
+  'expires_at' : number,
+  'item_id' : string,
+}
+export interface TransferOffers {
+  'to_me' : Array<TransferOffer>,
+  'by_me' : Array<TransferOffer>,
+}
 export interface _SERVICE {
   '__get_candid_interface_tmp_hack' : ActorMethod<[], string>,
+  'accept_listing_transfer' : ActorMethod<[string, string], GenericResult>,
   'add_admin' : ActorMethod<[string], GenericResult>,
   'add_reviewer' : ActorMethod<[string], GenericResult>,
-  'admin_approve_namespace' : ActorMethod<[string, string], string>,
+  'admin_add_reviewer' : ActorMethod<[string], string>,
+  'admin_approve_namespace' : ActorMethod<[string, string, string], string>,
+  'admin_delete_listing' : ActorMethod<[string, string], GenericResult>,
   'admin_grant_publisher' : ActorMethod<[string], string>,
   'admin_list_listings' : ActorMethod<[], Array<AdminListing>>,
+  'admin_list_listings_page' : ActorMethod<[bigint, bigint], AdminListingPage>,
   'admin_list_users' : ActorMethod<[], Array<AdminUser>>,
+  'admin_list_users_page' : ActorMethod<[bigint, bigint], AdminUserPage>,
   'admin_set_developer_name' : ActorMethod<[string], string>,
   'admin_set_listing_active' : ActorMethod<
     [string, string, boolean],
@@ -318,6 +360,7 @@ export interface _SERVICE {
   'buy_assistant' : ActorMethod<[string], GenericResult>,
   'buy_codex' : ActorMethod<[string], GenericResult>,
   'buy_extension' : ActorMethod<[string], GenericResult>,
+  'cancel_listing_transfer' : ActorMethod<[string, string], GenericResult>,
   'check_license' : ActorMethod<[string], LicenseResult>,
   'check_upload' : ActorMethod<[string, string, string], string>,
   'create_assistant' : ActorMethod<[AssistantInput], GenericResult>,
@@ -340,6 +383,7 @@ export interface _SERVICE {
   'get_my_extensions' : ActorMethod<[], Array<ExtensionListing>>,
   'get_my_purchases' : ActorMethod<[], Array<PurchaseRecord>>,
   'get_my_roles' : ActorMethod<[], MyRolesRecord>,
+  'get_my_transfer_offers' : ActorMethod<[], TransferOffers>,
   'get_purchases_enabled' : ActorMethod<[], boolean>,
   'grant_manual_license' : ActorMethod<[string, bigint, string], GenericResult>,
   'greet' : ActorMethod<[string], string>,
@@ -376,7 +420,9 @@ export interface _SERVICE {
     ExtensionPage
   >,
   'list_pending_audits' : ActorMethod<[], Array<PendingAudit>>,
+  'list_pending_audits_page' : ActorMethod<[bigint, bigint], PendingAuditPage>,
   'list_reviewers' : ActorMethod<[], Array<string>>,
+  'listing_indexes_ready' : ActorMethod<[], boolean>,
   'my_likes' : ActorMethod<[], Array<LikeRecord>>,
   'prepare_upload' : ActorMethod<[string, string, string], string>,
   'record_license_payment' : ActorMethod<[LicensePaymentInput], GenericResult>,
@@ -384,7 +430,12 @@ export interface _SERVICE {
   'remove_admin' : ActorMethod<[string], GenericResult>,
   'remove_reviewer' : ActorMethod<[string], GenericResult>,
   'request_audit' : ActorMethod<[string, string], GenericResult>,
+  'resume_reindex' : ActorMethod<[], GenericResult>,
   'review_listing' : ActorMethod<[string, string, boolean, string], string>,
+  'review_package' : ActorMethod<
+    [string, string, string, string, boolean, string],
+    string
+  >,
   'revoke_license' : ActorMethod<[string], GenericResult>,
   'search_assistants' : ActorMethod<[string, boolean], Array<AssistantListing>>,
   'search_assistants_page' : ActorMethod<
