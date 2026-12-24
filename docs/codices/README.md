@@ -111,7 +111,9 @@ the codex (no operation edits them yet).
 
 A codex installed while the realm is in setup sets the realm's voting rules from its `governance` block, as
 `governance_update` would: `voting_window_days` (days), `approval_threshold` (a share: 0.5 is a half) and
-`quorum_percent` (percent of the members). The founder may change them with `governance_update` until the launch,
+`quorum_percent` (percent of the members). A rule the founder set with `governance_update` stands; a rule an earlier
+codex brought is replaced, and one that only the earlier codex declared goes back to unset when it is replaced or
+uninstalled in setup. The founder may change them with `governance_update` until the launch,
 and `setup_launch` refuses a realm whose quorum nobody has decided: no codex declared one and no `governance_update`
 set one. An explicit 0, the codex's or the founder's, launches. A codex installed after the launch leaves the realm's
 rule as it is; a realm launched before the launch asked keeps its rule, and `realm_monitor` notes a quorum of 0.

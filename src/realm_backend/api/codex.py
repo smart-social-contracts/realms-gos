@@ -13,7 +13,7 @@ from ggg import Codex, InstallJob, LayeredCodex, Realm
 from core.op import op
 from api import extensions
 from api.extensions import checksum, trust
-from api.proposals import realm_wide, rule_to_record, set_voting_rules, voting_rules
+from api.proposals import chosen_by, forget_voting_rules, realm_wide, rule_to_record, set_voting_rules, voting_rules
 
 API = 2  # the hook contract codices declare as `codex_api_version`
 SHOWN = ("id", "version", "status", "checksum", "capabilities", "installed_at", "previous")
@@ -85,15 +85,27 @@ def declared_voting_rules(manifest):
 
 
 def setup_voting_rules(manifest):
-    """The voting rules that a codex installed while the realm is in setup brings: those it declares, with the realm's
-    parameter choices applied, checked as governance_update checks them. The founder may still change them until the
-    launch. None for a codex installed after the launch: the realm's rule then changes only by governance_update."""
+    """The voting rules that a codex installed while the realm is in setup declares, with the realm's parameter choices
+    applied, checked as governance_update checks them. None for a codex installed after the launch: the realm's rule
+    then changes only by governance_update."""
     if Realm["1"].status != "setup":
-        return {}
+        return None
     rules = declared_voting_rules(configured(manifest))
     ranges.check("governance_update", rules)
     voting_rules(rules)
     return rules
+
+
+def bring_voting_rules(rules):
+    """In setup, the codex that becomes active brings the voting ``rules`` it declares: each becomes the realm's unless
+    governance chose it, the founder's choice standing until the founder changes it. A rule an earlier codex brought
+    that this one does not declare is unset again. Returns the rules it set."""
+    chosen = chosen_by()
+    forget_voting_rules([name for name, by in chosen.items() if by == "codex" and name not in rules])
+    brought = {name: value for name, value in rules.items() if chosen.get(name) != "governance"}
+    if brought:
+        set_voting_rules(brought, by="codex")
+    return brought
 
 
 def fetch(namespace):
@@ -187,6 +199,9 @@ def switch(waiting):
     legislation.load(waiting)
     installs.keep_relayed(waiting)
     switch_to(waiting, active())
+    if Realm["1"].status == "setup":
+        bring_voting_rules({})  # a layered codex declares none: what an earlier one brought goes with it
+        waiting.voting_rule = rule_to_record()
     waiting.installed_at = chain.now()
     store.remember_source(waiting.layers[-1])
     store.remember_in_force(waiting.activates_at if 0 < waiting.activates_at <= chain.now() else chain.now())
@@ -412,8 +427,8 @@ def codex_install(c, args):
     row.version, row.checksum, row.manifest, row.source = manifest["version"], digest, manifest, source
     row.capabilities, row.installed_at = manifest.get("capabilities", []), chain.now()
     switch_to(row, current)
-    if rules:
-        set_voting_rules(rules)
+    if rules is not None:
+        bring_voting_rules(rules)
         row.voting_rule = rule_to_record()  # the rule in force with it is the one it brought
     if isinstance(current, LayeredCodex):
         legislation.load(None)
@@ -447,6 +462,8 @@ def codex_uninstall(c, args):
     codex.status = "inactive"
     if isinstance(codex, LayeredCodex):
         legislation.load(None)
+    if Realm["1"].status == "setup":
+        bring_voting_rules({})  # what it brought goes with it
     return {"codex": codex.id}
 
 
@@ -494,12 +511,15 @@ def only_previous(target):
 def restore(target, proposal=""):
     """The revert: ``target``, an earlier codex of either kind, is the active codex again and the one it replaces is
     reverted. No ``on_codex_activate`` hook runs (§10.5), and nothing else about the codex changes: it keeps the voting
-    rule and window it was recorded with. The ``proposal`` that carried the revert, if any, is named in the journal. A
+    rule and window it was recorded with. In setup it brings the voting rules it declares, as a codex installed then
+    does (``bring_voting_rules``). The ``proposal`` that carried the revert, if any, is named in the journal. A
     capital's quarters restore it too (api.propagation). Returns ``codex``."""
     if isinstance(target, Codex):
         runnable(target.manifest or {})
     current = active()
     current.status, target.status = "reverted", "active"
+    if Realm["1"].status == "setup":  # it brings the voting rules it declares, as at its install
+        bring_voting_rules(setup_voting_rules(target.manifest or {}) if isinstance(target, Codex) else {})
     if isinstance(current, LayeredCodex) or isinstance(target, LayeredCodex):
         legislation.warm(target if isinstance(target, LayeredCodex) else None)
     store.remember_in_force(chain.now())

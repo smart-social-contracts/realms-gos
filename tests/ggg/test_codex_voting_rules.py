@@ -47,6 +47,54 @@ def test_the_founder_may_change_them_before_the_launch_and_the_launch_keeps_them
     assert rule() == (50 * PERCENT, 20 * PERCENT, 3 * DAY)
 
 
+def governance(**declared):
+    """Agora's governance block with ``declared`` over it."""
+    return {**package("agora")["manifest"]["governance"], **declared}
+
+
+def test_a_rule_the_founder_set_before_the_codex_was_installed_stands():
+    set_up()
+    ok("governance_update", "frank", voting_threshold=60 * PERCENT, voting_window=3 * DAY)
+    ok("codex_install", "frank", **package("agora"))
+    assert rule() == (60 * PERCENT, 20 * PERCENT, 3 * DAY)  # the codex fills in the quorum, which nobody had set
+    ok("codex_install", "frank", **package("dominion", governance=governance(quorum_percent=35)))
+    assert rule() == (60 * PERCENT, 35 * PERCENT, 3 * DAY)  # and the next codex replaces what the first brought
+
+
+def test_a_second_codex_in_setup_brings_its_own_rules_and_what_only_the_first_declared_goes():
+    set_up("agora")
+    ok("codex_install", "frank", **package("dominion", governance=governance(quorum_percent=35)))
+    assert rule() == (50 * PERCENT, 35 * PERCENT, 7 * DAY)
+    ok("codex_install", "frank", **package("syntropia", governance={"voting_window_days": 3}))
+    assert rule() == (50 * PERCENT, 0, 3 * DAY) and not proposals.quorum_decided()
+    assert "nobody has decided the quorum" in call("setup_launch", "frank")["error"]
+
+
+def test_a_codex_restored_in_setup_brings_its_rules_back_and_the_founders_stand():
+    set_up("agora")
+    ok("governance_update", "frank", voting_window=3 * DAY)
+    ok("codex_install", "frank", **package("dominion", governance=governance(quorum_percent=35, approval_threshold=0.6)))
+    assert rule() == (60 * PERCENT, 35 * PERCENT, 3 * DAY)
+    ok("codex_revert", "ctl")
+    assert ok("codex_status", "alice")["codex"]["id"].startswith("agora@")
+    assert rule() == (50 * PERCENT, 20 * PERCENT, 3 * DAY)
+
+
+def test_an_upgrade_in_setup_brings_the_new_versions_rules():
+    set_up("agora")
+    ok("codex_install", "frank", **package("agora", version="9.9.9", governance=governance(quorum_percent=25)))
+    assert rule()[1] == 25 * PERCENT
+
+
+def test_a_codex_uninstalled_in_setup_takes_what_it_brought_and_leaves_what_the_founder_set():
+    set_up()
+    ok("governance_update", "frank", voting_threshold=60 * PERCENT)
+    ok("codex_install", "frank", **package("agora"))
+    ok("codex_uninstall", "ctl")
+    assert rule() == (60 * PERCENT, 0, 7 * DAY) and not proposals.quorum_decided()
+    assert "nobody has decided the quorum" in call("setup_launch", "frank")["error"]
+
+
 def test_after_a_launch_with_the_codex_one_yes_alone_does_not_pass_a_proposal():
     set_up("agora")
     ok("setup_launch", "frank")
@@ -125,3 +173,15 @@ def test_a_quarter_given_its_capitals_quorum_of_0_launches(monkeypatch):
     push(SETTINGS)  # the capital's stage, beta
     ok("governance_update", "ctl", voting_quorum=0)  # what furnish() sends from a capital whose quorum is 0
     assert ok("setup_launch", "ctl")["status"] == "beta"
+
+
+def test_a_quarter_keeps_the_quorum_its_capital_gave_it_when_its_codex_is_installed(monkeypatch):
+    from test_quarter_settings import SETTINGS, push
+    from test_quarters import quarter
+
+    quarter(monkeypatch, "south")
+    Realm["1"].status, Realm["1"].require_marketplace_approval = "setup", False
+    push(SETTINGS)
+    ok("governance_update", "ctl", voting_quorum=0)  # what furnish() sends from a capital whose quorum is 0
+    ok("codex_install", "ctl", **package("agora"))
+    assert rule()[1] == 0 and proposals.chosen_by()["voting_quorum"] == "governance"
