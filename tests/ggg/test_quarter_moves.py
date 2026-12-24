@@ -229,6 +229,40 @@ def test_the_members_of_a_quarter_that_was_deregistered_can_join_another(federat
         assert quarters.home_of("alice") == "south"  # the other membership is the home now
 
 
+def test_the_people_two_quarters_hold_leave_out_a_quarter_that_was_deregistered(federation):
+    capital, *_ = federation
+    with capital.here():
+        assert len(ok("home_conflicts", "ctl")["homes"]) == len(world.PEOPLE)
+        ok("quarter_deregister", "ctl", quarter="south")
+        assert ok("home_conflicts", "ctl")["homes"] == []
+
+
+def test_a_removal_that_misses_the_capital_while_a_catch_up_tells_it_of_another_waits_for_the_next(federation):
+    capital, north, _ = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+        ok("realm_join", "pau")
+    peer, answer = fake_chain.state["peers"]["capital"], north.ask_capital("quarter_home")
+    peer.answer("quarter_home", rejects("the capital is upgrading"))
+    with north.here():
+        ok("user_remove", "ctl", user="zoe")
+
+    def later(args):  # the catch-up tells the capital of zoe; pau is removed meanwhile, and misses it
+        peer.answer("quarter_home", rejects("the capital is upgrading"))
+        with north.here():
+            ok("user_remove", "ctl", user="pau")
+        peer.answer("quarter_home", answer)
+        return answer(args)
+    peer.answer("quarter_home", later)
+    assert north.catch_up() == ""
+    with north.here():
+        assert Realm["1"].sync_state["released"] == ["pau"]
+    assert home(capital, "zoe") is None and home(capital, "pau") == ("north", "", [])
+    assert north.catch_up() == ""
+    assert home(capital, "pau") is None
+
+
 def test_a_removal_the_capital_refuses_stands_and_the_quarter_tells_it_again(federation):
     capital, north, _ = federation
     opened(north)

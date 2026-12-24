@@ -1435,8 +1435,14 @@ def home_conflicts(c, args):
     """On the capital: one page (``from``, ``count``) of the people more than one quarter holds a membership of, each with
     the quarter the realm's directory has them living in (``quarter``) and the others (``also``). The realm removes
     nobody by itself: its people settle each one. Returns ``homes`` and ``next``."""
-    rows, more = page(HomeQuarter, args, lambda h: bool(h.also))
-    return {"homes": [view(h) for h in rows], "next": more}
+    rows, more = page(HomeQuarter, args, lambda h: len(holding(h)) > 1)
+    return {"homes": [{**view(h), "quarter": holding(h)[0], "also": holding(h)[1:]} for h in rows], "next": more}
+
+
+def holding(row):
+    """The quarters that hold a membership of ``row``'s person, the home first, but for those deregistered: what
+    ``row_of`` keeps of it, read without a write."""
+    return [q for q in [row.quarter] + list(row.also) if counted(q)]
 
 
 def keep_home(step, **args):
@@ -1525,23 +1531,26 @@ def list_homes():
     """On a quarter, at each catch-up: tell the capital those who left while it did not answer, and list this quarter's
     members for the directory of homes, HOME_PAGE at a time from where the last catch-up stopped, until all are. A
     capital of the release before keeps no directory. A generator."""
-    state = realm().sync_state or {}
-    left = [p for p in state.get("released", []) if Member[p] is None]  # one who is back is a member here again
-    if left:
-        reply = yield from keep_home("release", users=left[:HOME_PAGE])
-        if reply.get("ok"):
-            left = left[HOME_PAGE:]
-    if left != state.get("released", left):
+    sent = [p for p in (realm().sync_state or {}).get("released", []) if Member[p] is None][:HOME_PAGE]
+    told = set()
+    if sent:  # those back since are members here again, and keep the home
+        reply = yield from keep_home("release", users=sent)
+        told = set(sent) if reply.get("ok") else told
+    queued = (realm().sync_state or {}).get("released", [])  # read again: a removal may have come in meanwhile
+    left = [p for p in queued if Member[p] is None and p not in told]
+    if left != queued:
         remember(released=left)
+    state = realm().sync_state or {}
     if state.get("homes_listed"):
         return
-    after = int(state.get("homes_after", 0))
+    after, listing = int(state.get("homes_after", 0)), state.get("homes_for")
     rows = Member.load_some(after + 1, HOME_PAGE)
     done = len(rows) < HOME_PAGE
     reply = yield from keep_home("claim", users=[m.id for m in rows], listing=True, done=done)
     if reply.get("kept") is False or not reply.get("ok"):
         return
-    remember(homes_after=int(rows[-1]._id) if rows else after, homes_listed=done)
+    if (realm().sync_state or {}).get("homes_for") == listing:  # not started again for another capital meanwhile
+        remember(homes_after=int(rows[-1]._id) if rows else after, homes_listed=done)
 
 
 def arrival_record(body):
