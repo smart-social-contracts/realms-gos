@@ -7,7 +7,7 @@ from core import surrogates
 from core.frontend import store
 from core.db import JSON_MAX, Fail, Forbidden, Unavailable, find, page, view
 from ggg import Department, Extension, Realm, User, UserProfile
-from core.op import dispatch, on_behalf, op, run
+from core.op import WouldWait, dispatch, on_behalf, op, run
 from api.proposals import acting_seats, realm_wide
 
 SIDEBAR = ("show_in_sidebar", "sidebar_label", "categories", "icon")
@@ -468,7 +468,9 @@ def extension_uninstall(c, args):
 @op("extension.call")
 def extension_call(c, args):
     """Run ``function`` of ``extension``'s backend with ``args`` (its keyword arguments); it can call only its declared
-    operations, as you (I-EXT-1). Called by your delegate, it calls them as the delegate for you, so under the grant.
+    operations, as you (I-EXT-1), in this one message: an operation that has to wait for another canister (a payment
+    to a ledger, a vote whose action calls one) traps the message, so that nothing it or the backend did stands and the
+    backend cannot catch it. Called by your delegate, it calls them as the delegate for you, so under the grant.
     The extension must be available to you, or you a controller, who holds every permission: a quarter's capital,
     the only principal a quarter it grew answers to, is no member there and has no profile. Returns ``result``."""
     ext = find(Extension, args["extension"])
@@ -481,8 +483,12 @@ def extension_call(c, args):
     def rpc(name, payload):
         # It acts for the member who called it, whoever it names: it holds no power of attorney to lend.
         args = {k: v for k, v in payload.items() if k != "on_behalf_of"}
-        return json.loads(run(dispatch(name, json.dumps(on_behalf(c.user, c.by, args)), origin="extension",
-                                       signer=c.by, declared=declared, root=c.root)))
+        try:
+            return json.loads(run(dispatch(name, json.dumps(on_behalf(c.user, c.by, args)), origin="extension",
+                                           signer=c.by, declared=declared, root=c.root)))
+        except WouldWait:  # it stopped at a wait this message cannot make, with what it wrote before still written
+            chain.trap(f"{ext.id}: {name} has to wait for another canister, which an extension's backend cannot; "
+                       "nothing of this call stands")
 
     return {"result": sandbox.execute(ext.source, args["function"], args.get("args") or {}, rpc, declared)}
 

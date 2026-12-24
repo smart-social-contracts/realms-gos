@@ -278,3 +278,45 @@ def test_the_extension_realms_new_extension_writes_is_one_this_realm_installs_an
     called = set(re.findall(r"callExtension(?:<[^>]*>)?\('(\w+)'", (dest / "frontend/src/App.svelte").read_text()))
     assert called == {"greet"}
     assert "call_extension" in host["capabilities"] and called <= set(host["entry_access"]["functions"])
+
+
+# ---- an extension's backend runs in one message and cannot wait for another canister
+
+PAYS = '''
+def pay(fund, to, amount):
+    try:
+        return rpc("transfer_create", fund=fund, to=to, amount=amount)
+    except Exception as e:
+        return {"ok": False, "shown": "payment failed, try again: " + str(e)[:80]}
+'''
+
+
+def test_an_operation_that_has_to_wait_for_a_ledger_traps_a_backends_call_which_cannot_catch_it(monkeypatch):
+    from api import treasury
+
+    world.build()
+    world.person("tina", "admin")
+    Realm["1"].accounting_currency, Realm["1"].accounting_currency_decimals = "REALM", 8
+    fund = treasury.source_fund()
+    treasury.post(None, [("asset", "cash", 1000, 0, fund), ("revenue", "fees", 0, 1000, fund)], "REALM")
+    calls = []
+
+    def awaiting_call(cid, method, candid="()", cycles=0):  # as in the canister: the call is made when the runtime resumes
+        yield ("future", cid, method)
+        calls.append(method)
+        return "(variant { Ok = 5 : nat })"
+    monkeypatch.setattr(fake_chain, "call", awaiting_call)
+    Extension(id="pay", version="1.0.0", source=PAYS, operations=["transfer_create"], manifest={},
+              access={"profiles": ["admin"], "departments": []})
+    # The backend catches every Exception; the trap ends the whole message, which the canister then leaves unwritten.
+    with pytest.raises(fake_chain.Trap, match="transfer_create has to wait for another canister"):
+        call("extension_call", "tina", extension="pay", function="pay", args={"fund": fund.id, "to": "bob", "amount": 100})
+    assert calls == []  # the ledger was never called
+
+
+def test_a_backend_still_calls_what_needs_no_wait():
+    world.build()
+    world.person("tina", "admin")
+    Extension(id="lister", version="1.0.0", source="def ls():\n    return rpc('proposal_list')\n",
+              operations=["proposal_list"], manifest={}, access={"profiles": ["admin"], "departments": []})
+    assert ok("extension_call", "tina", extension="lister", function="ls")["result"]["ok"]
