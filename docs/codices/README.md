@@ -109,6 +109,12 @@ configuration the hooks read with `realm.setting("fees.registration")`. A realm'
 `manifest_data.config_overrides` are merged over it, so a realm can change values without changing
 the codex (no operation edits them yet).
 
+`realm.seed()` creates the departments of the manifest's `seed` that do not exist, with their policy, fund and
+seats. Of one that exists, such as `Administration`, the root department every realm starts with, it sets only the
+policy the codex declares, and only while nobody has set that department's policy: a policy somebody set stays, also
+when the seed runs again after an upgrade. A realm launches only once somebody has decided its root department's
+policy, so a codex that declares one for `Administration` decides it for the founder.
+
 A codex installed while the realm is in setup sets the realm's voting rules from its `governance` block, as
 `governance_update` would: `voting_window_days` (days), `approval_threshold` (a share: 0.5 is a half; below 1, which
 no yes votes can exceed, so a codex that declares 1 is not installed) and `quorum_percent` (percent of the members).

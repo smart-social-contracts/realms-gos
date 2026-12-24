@@ -1744,6 +1744,12 @@ def run_setup_stage(
             identity,
         )
 
+    root = get_setup_state(backend_id, network, identity).get("root_policy") or {}  # an earlier release does not say
+    if root and not root.get("decided"):  # no codex decided it, and a realm launches only once somebody has
+        console.print(f"  department_set_policy {root['department']} 1 of 1: one officer acts alone "
+                      "until a vote changes it")
+        _realm_op(backend_id, "department_set_policy", {"department": root["department"], "m": 1, "n": 1}, network,
+                  identity)
     console.print("  setup_launch")
     _realm_op(backend_id, "setup_launch", None, network, identity)
 

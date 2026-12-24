@@ -748,8 +748,14 @@ def setup_command(codex: str, codex_version: Optional[str], token_canister: str)
 
     console.print(f"  setup_step tokens {token_canister}")
     op(state, "setup_step", {"step": "tokens", "token_canister_id": token_canister})
-    if not op(state, "setup_state")["realm"].get("name"):
+    setup = op(state, "setup_state")
+    if not setup["realm"].get("name"):
         op(state, "setup_step", {"step": "realm", "name": codex})
+    root = setup.get("root_policy") or {}  # a realm of an earlier release does not say
+    if root and not root.get("decided"):  # no codex decided it, and a realm launches only once somebody has
+        console.print(f"  department_set_policy {root['department']} 1 of 1: one officer acts alone "
+                      "until a vote changes it")
+        op(state, "department_set_policy", {"department": root["department"], "m": 1, "n": 1})
 
     console.print("  setup_launch")
     op(state, "setup_launch", timeout=600)

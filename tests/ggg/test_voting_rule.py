@@ -78,6 +78,7 @@ def test_a_governed_call_files_its_scopes_default_rule():
     department = ok("department_create", "ctl", department="Records", parent="Civil Registry")["proposal"]
     assert rule(department) == (66_666_666, 10 * PERCENT, "eligible", "")
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     realm_wide = ok("mandate_create", "ctl", title="Road works")["proposal"]
     assert rule(realm_wide) == (70 * PERCENT, 0, "cast", "")
 

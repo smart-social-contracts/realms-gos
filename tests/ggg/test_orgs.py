@@ -2,7 +2,7 @@ from core import auth
 from core.ratio import PERCENT
 import fake_chain
 import world
-from ggg import Appointment, Authority, Department, Organization, Position, Proposal
+from ggg import Appointment, Authority, Department, Organization, Position, Proposal, Realm
 from kit import call, denied, later, ok
 
 DAY = 86400
@@ -27,6 +27,7 @@ def org_admin(principal):
 def test_story_agora_departments_and_clinics():
     depts = world.build()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     p = ok("department_create", "ctl", department="Roads", description="Roads and bridges")["proposal"]
     assert Department["Roads"] is None
     pass_proposal(p, "alice", "bob")
@@ -167,6 +168,7 @@ def test_staffing_from_above_follows_the_rule_above():
     world.build()
     treasury()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     out = ok("appoint", "ctl", position="treasury.treasurer", user="alice")
     assert Proposal[out["proposal"]].department.is_root
     pass_proposal(out["proposal"], *world.PEOPLE)

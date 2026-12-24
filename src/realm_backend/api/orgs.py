@@ -10,6 +10,9 @@ from core.ratio import ONE, refuse_renamed
 from api.proposals import BASES, PENDING, holders, launched, realm_wide, root
 
 ORG_MOVES = {"active": {"suspended", "dissolved"}, "suspended": {"active", "dissolved"}, "dissolved": set()}
+# Where the realm keeps the departments whose policy somebody set with department_set_policy, a founder, a vote or a
+# codex: a policy nobody set is the default, 1 of 1, and a stored 1 of 1 looks the same.
+DECIDED = "policies_decided"
 SEAT_FIELDS = ("title", "salary", "salary_period")
 
 
@@ -165,6 +168,7 @@ def department_set_policy(c, args):
     if outsiders:
         raise Fail(f"veto holders must hold a seat in {d.id}: {', '.join(outsiders)}")
     d.policy = {"m": m, "n": n, "quorum": quorum, "veto": list(veto), **({"threshold_of": basis} if basis else {})}
+    decide_policy(d)
 
 
 @op("it_team.set", governed=launched)
@@ -176,6 +180,18 @@ def it_team_set(c, args):
     team = find(Department, args["department"]).id if args["department"] else ""  # its alias, however it was named
     Realm["1"].it_team = team
     return {"department": team}
+
+
+def policy_decided(department):
+    """Whether somebody set ``department``'s policy (department_set_policy), 1 of 1 included."""
+    return department.id in (Realm["1"].manifest_data or {}).get(DECIDED, [])
+
+
+def decide_policy(department):
+    """Record that somebody set ``department``'s policy."""
+    data = Realm["1"].manifest_data or {}
+    if department.id not in data.get(DECIDED, []):
+        Realm["1"].manifest_data = {**data, DECIDED: [*data.get(DECIDED, []), department.id]}
 
 
 def seat_view(pos):
@@ -194,20 +210,23 @@ def chart(d):
 
 @op("realm.data_view", read=True)
 def department_get(c, args):
-    """``department`` with its parent, head and policy, and its ``positions`` with their holders."""
+    """``department`` with its parent, head and policy, whether somebody set that policy (``policy_decided``), and its
+    ``positions`` with their holders."""
     d = dept(args)
     return {"department": {**view(d, "id", "description", "kind", "is_root", "head", "policy"),
-                           "parent": d.parent.id if d.parent else ""},
+                           "parent": d.parent.id if d.parent else "", "policy_decided": policy_decided(d)},
             "positions": [seat_view(p) for p in d.positions]}
 
 
 @op("realm.data_view", read=True, returns="departments")
 def department_list(c, args):
-    """Departments, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1).
-    Returns ``departments`` and ``next``, the ``from`` of the next page (null at the end)."""
+    """Departments, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1), each with whether
+    somebody set its policy (``policy_decided``). Returns ``departments`` and ``next``, the ``from`` of the next page
+    (null at the end)."""
     rows, nxt = page(Department, args)
     return {"departments": [{**view(d, "id", "description", "kind", "is_root", "head"),
-                             "parent": d.parent.id if d.parent else ""} for d in rows], "next": nxt}
+                             "parent": d.parent.id if d.parent else "", "policy_decided": policy_decided(d)}
+                            for d in rows], "next": nxt}
 
 
 @op("realm.data_view", read=True)

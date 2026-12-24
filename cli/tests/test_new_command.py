@@ -3,6 +3,7 @@
 import json
 import re
 from pathlib import Path
+from typing import Optional
 from unittest.mock import patch
 
 import pytest
@@ -426,7 +427,8 @@ class TestSetupSteps:
     """The founder's setup goes out as ``run`` operations: setup_step per group, then setup_launch."""
 
     @staticmethod
-    def _drive(branding: dict) -> list:
+    def _drive(branding: dict, state: Optional[dict] = None) -> list:
+        """The calls of the setup stage; ``state`` is what the realm answers to setup_state."""
         merged = _merged()
         merged["branding"] = branding
         calls: list = []
@@ -434,7 +436,7 @@ class TestSetupSteps:
         with patch(
             "realms.cli.commands.new.call_op",
             side_effect=lambda backend, name, args=None, **k: (
-                calls.append((name, args)) or {"ok": True}
+                calls.append((name, args)) or (state if state and name == "setup_state" else {"ok": True})
             ),
         ), patch(
             "realms.cli.commands.new._setup_state_has_token", return_value=True
@@ -462,6 +464,13 @@ class TestSetupSteps:
 
         assert self._steps(calls, "branding") == [{"step": "branding", "primary_color": "#123456"}]
         assert "not supported by this realm version" in capsys.readouterr().out
+
+    def test_the_root_policy_no_codex_decided_is_decided_one_of_one_before_the_launch(self):
+        undecided = {"ok": True, "root_policy": {"department": "Administration", "decided": False}}
+        names = [name for name, _ in self._drive({"primary": "#123456"}, undecided)]
+        assert names[-2:] == ["department_set_policy", "setup_launch"]
+        decided = {"ok": True, "root_policy": {"department": "Administration", "decided": True}}
+        assert "department_set_policy" not in [name for name, _ in self._drive({"primary": "#123456"}, decided)]
 
     def test_branding_precedes_launch(self):
         names = [

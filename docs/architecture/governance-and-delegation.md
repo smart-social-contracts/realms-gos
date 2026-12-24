@@ -50,9 +50,21 @@ When someone calls a governed operation:
   `{"ok": true, "proposal": "P-12", "requires_vote": true}`. If the proposal passes, the exact call
   is replayed.
 
-So a small realm can start with no policy and act directly, then add a policy to the root
-department when it wants votes. Setup is a special case: during setup the founder configures the
-realm directly; after `setup_launch`, configuration is governed by the root department.
+A launched realm can start with 1 of 1 and act directly, then give the root department another policy when it wants
+votes. After `setup_launch`, configuration is governed by the root department.
+
+**In setup the root decides without votes, and its policy is somebody's decision before the launch.** GGG has the
+founder configure a realm in setup without votes, so while the realm is in setup the root department decides
+directly, whatever its policy says; every other department keeps its own policy, and a delegate's call is filed or
+prepared as at any time. The root's policy holds from the launch, and `setup_launch` refuses a realm whose root policy
+nobody has decided: `department_set_policy` on the root (the founder holds `org.set_policy` in setup), an explicit 1
+of 1 included, or a codex that declares one. Under 1 of 1 one officer who holds a permission acts alone for the whole
+realm, its money included; with more than 1, each such act is a realm-wide vote. The realm records, for each
+department, whether somebody set its policy (`policy_decided` in `department_get` and `department_list`, and for the
+root `root_policy` in `setup_state`); a codex's seed sets the policy it declares for a department that already exists,
+the root among them, only while nobody has. A realm launched before the launch asked runs as it did, and
+`realm_monitor` notes it. A quarter the capital grows starts from the capital's root policy, without its veto holders,
+who hold no seat in the quarter.
 
 ## The life of a proposal
 

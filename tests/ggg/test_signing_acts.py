@@ -16,7 +16,7 @@ from api.proposals import day_of
 from core.pending import FSI, HIDDEN, PDI, SPACES, quoted, readable
 from ggg import (Appeal, Appointment, Attribute, Bid, Case, Contract, Court, Delegation, Department, Dispute, Event,
                  FinancialReport, FiscalPeriod, Identity, Land, License, Notification, PendingAction, Penalty, Position,
-                 Proposal, Tender, Transfer, User, Verdict)
+                 Proposal, Tender, Transfer, User, Verdict, Realm)
 from kit import denied, later, ok, rows
 from test_assets import RX, agora as land_world, license_clinic, ledger_calls, metadata_reply, order, prescribe, register
 from test_justice import PLANS, agora as court_world, trial
@@ -525,6 +525,7 @@ def test_the_official_who_is_a_party_to_the_matter_signs_nothing_about_it(name):
 def test_a_governed_signing_act_files_a_proposal_when_the_department_decides_by_vote():
     act = ACTS["token_freeze"]()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     grant("sign", grantor="bob")
     action = file("token_freeze", grantor="bob", **act.args)
     assert lines(action, "bob")["What happens next"] == "Files a proposal under Administration; the realm votes"

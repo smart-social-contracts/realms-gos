@@ -7,7 +7,7 @@ import pytest
 import world
 from api import setup
 from core import op
-from ggg import Department, Mandate, Proposal, Task, TaskSchedule
+from ggg import Department, Mandate, Proposal, Task, TaskSchedule, Realm
 from kit import call, fire_timers, later, ok
 
 HOUR = 3600
@@ -409,6 +409,7 @@ def test_ggg_proposal_stop_replies_proposed_with_the_new_proposals_id_under_a_vo
     world.build()
     p = scheduled_proposal()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     out = stop_by_ggg(p)
     stop = out["Ok"]["Proposed"]
     assert stop != p and Proposal[stop].action == {"op": "proposal_stop", "args": {"proposal": p}}
@@ -422,6 +423,7 @@ def test_a_stop_proposal_that_runs_after_its_target_is_no_longer_scheduled_fails
     world.build()
     p = scheduled_proposal()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     stop = stop_by_ggg(p)["Ok"]["Proposed"]
     later(HOUR)
     fire_timers()  # the scheduled proposal runs first

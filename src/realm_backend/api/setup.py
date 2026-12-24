@@ -27,13 +27,16 @@ PROFILES = {
         "identity.submit", "attribute.submit", "license.apply", "request.file", "tax.declare", "bid.submit",
         "extension.call",
     ],
-    # Held by the founder only while the realm is in setup (I-ADM-2).
+    # Held by the founder only while the realm is in setup (I-ADM-2). org.set_policy decides how the root department,
+    # and any other, decides: the launch asks for the root's (setup_launch).
     "founder": [
         "realm.configure", "realm.configure.branding", "realm.configure.tokens", "realm.configure.infrastructure",
         "realm.configure.trust_policy", "realm.register", "codex.install", "extension.install", "governance.update",
-        "it_team.set",
+        "it_team.set", "org.set_policy",
     ],
 }
+# The founder profile an earlier release made, which a realm still in setup is given anew (``start``).
+EARLIER_FOUNDER = PROFILES["founder"][:-1]
 INSTALL = ("network", "can_test_mode", "founder")
 FIELDS = {
     "realm": ("name", "manifesto", "terms", "welcome_message", "open_registration", "ai_assistant_enabled",
@@ -134,6 +137,9 @@ def start(installer=""):
     for name, allowed in PROFILES.items():
         if UserProfile[name] is None:
             UserProfile(id=name, allowed_to=allowed)
+    founder = UserProfile["founder"]
+    if Realm["1"].status == "setup" and list(founder.allowed_to or []) == EARLIER_FOUNDER:
+        founder.allowed_to = PROFILES["founder"]  # as it was made, so the founder can decide the root's policy
     # The parsed zone is gone after an upgrade, and a query could not keep one it parsed: read it here. A zone the
     # release lacks traps the upgrade on purpose: tz names only grow, and the realm must not turn UTC without a word.
     if Realm["1"].timezone != "UTC":  # a UTC realm needs no zone file, nor the reader
@@ -345,14 +351,40 @@ def install(values):
     return founder or ""
 
 
+def undecided_root(department):
+    """Why a realm whose root ``department``'s policy nobody has decided does not launch, and how to decide it."""
+    return (f"nobody has decided how {department.id}, the root department, decides: under 1 of 1 one officer who holds "
+            f"a permission acts alone for the whole realm, its money included; with more than 1, each such act is a "
+            f"realm-wide vote. Decide it with department_set_policy on {department.id}, an explicit 1 of 1 included, "
+            f"or install a codex that declares it")
+
+
+def root_policy():
+    """The root department's policy, and whether somebody has decided it, for the setup wizard."""
+    from api import orgs  # it imports this module through api.members
+
+    department = root()
+    return {"department": department.id, "policy": department.policy, "decided": orgs.policy_decided(department)}
+
+
+def notes():
+    """What realm_monitor notes of a launched realm whose root policy nobody decided: it launched before the launch
+    asked, and runs as it did."""
+    if Realm["1"].status == "setup" or root_policy()["decided"]:
+        return []
+    return [f"nobody has decided how {root().id} decides: one officer who holds a permission acts alone for the "
+            f"whole realm, its money included; department_set_policy on {root().id} decides it"]
+
+
 @op("realm.configure")
 def setup_state(c, args):
-    """Setup progress: the realm's ``status``, its ``founder``, the steps ``done`` and ``todo``, and its settings."""
+    """Setup progress: the realm's ``status``, its ``founder``, the steps ``done`` and ``todo``, its settings, and
+    ``root_policy``: the root department's policy and whether somebody has decided it, which the launch needs."""
     realm, d = Realm["1"], draft()
     fields = [f for group in FIELDS.values() for f in group if f not in CASALS]
     return {"status": realm.status, "founder": d.get("founder", ""), "done": d["done"],
             "todo": [s for s in ("install", *FIELDS) if s not in d["done"]],
-            "realm": view(realm, "network", "can_test_mode", *fields)}
+            "realm": view(realm, "network", "can_test_mode", *fields), "root_policy": root_policy()}
 
 
 @op("realm.configure")
@@ -501,6 +533,8 @@ def setup_launch(c, args):
     stage = launch_stage()
     if not proposals.quorum_decided():
         raise Conflict(proposals.UNDECIDED_QUORUM)
+    if not root_policy()["decided"]:
+        raise Conflict(undecided_root(root()))
     if d.get("founder"):
         founder = User[d["founder"]]
         founder.profiles = [p for p in founder.profiles if p.id != "founder"]
@@ -687,7 +721,7 @@ def realm_monitor(c, args):
     return {"status": realm.status, "version": VERSION, "installed_version": realm.installed_version or VERSION,
             "cycles": chain.cycles(), "memory": chain.memory(), "operations": len(ops()), "events": Event.max_id(),
             "rows": {n: getattr(ggg, n).count() for n in COUNTED}, "upgrade": realm.manifest_data.get("upgrade", {}),
-            "problems": treasury.problems(), "notes": proposals.notes()}
+            "problems": treasury.problems(), "notes": proposals.notes() + notes()}
 
 
 # Entities whose rows hold personal data in clear: exporting them takes their readers' permission too (I-PRV-1).

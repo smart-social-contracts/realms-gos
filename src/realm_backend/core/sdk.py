@@ -134,12 +134,16 @@ class Realm:
 
     def seed(self):
         """The codex's `seed`: departments with fund, policy and positions, then the courts of the justice
-        department. Departments that exist are left alone, so it can run again."""
+        department. Departments that exist are left alone, so it can run again, but for a policy the codex declares
+        for one whose policy nobody has set yet, such as the root department the realm starts with: that one it
+        sets. A policy somebody set stays."""
         seed = self.setting("seed", {})
-        existing = set(d["id"] for d in self.every("department_list", "departments"))
+        existing = dict((d["id"], d.get("policy_decided")) for d in self.every("department_list", "departments"))
         for d in seed.get("departments", []):
             if d["name"] not in existing:
                 self.seed_department(d)
+            elif d.get("policy") and not existing[d["name"]]:
+                self.effect("department_set_policy", department=d["name"], **d["policy"])
         justice = seed.get("justice")
         if justice and justice["department"] not in existing:
             self.seed_courts(justice["courts"], "Department:" + justice["department"])

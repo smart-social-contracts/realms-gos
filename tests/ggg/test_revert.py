@@ -84,6 +84,7 @@ def test_a_revert_filed_as_a_proposal_names_the_codex_it_restores():
     build()
     one, two, three = installed("1.0.0", "1.1.0", "1.2.0")
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     filed = ok("codex_revert", "ctl")  # none named: resolved now, so what is voted on is what runs
     assert Proposal[filed["proposal"]].action == {"op": "codex_revert", "args": {"codex": "test@1.1.0"}}
     installed_by_vote_result("1.3.0")  # the codex the call would now restore is another one
@@ -136,6 +137,7 @@ def test_a_rule_recorded_at_100_percent_counts_a_unit_less_so_that_a_revert_vote
     one, _ = installed("1.0.0", "1.1.0")
     one.voting_rule = {**one.voting_rule, "threshold": 100 * PERCENT}  # as an earlier release recorded it
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     revert = ok("codex_revert", "ctl", codex="test@1.0.0")["proposal"]
     assert rule_of(revert)[0] == 100 * PERCENT - 1
     vote_through(revert)

@@ -255,6 +255,7 @@ def test_story_agora_upgrade_by_realm_wide_vote_then_revert():
     ok("codex_install", "ctl", **package("agora", version="1.4.2"))
     assert Department["Congress"] is not None
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     p = ok("codex_install", "ctl", **package("agora", version="1.5.0"))["proposal"]
     assert ok("codex_status", "alice")["codex"]["version"] == "1.4.2"
     vote_through(p)
@@ -460,6 +461,7 @@ def test_activating_a_codex_is_the_realms_to_decide():
     build()
     waiting = waiting_codex()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     p = ok("codex_activate", "ctl", codex=waiting.id)["proposal"]
     assert waiting.status == "pending"
     vote_through(p)
@@ -518,3 +520,45 @@ def test_codex_compute_gives_no_answer_until_the_layered_runtime_gives_one():
     build()
     ok("codex_install", "ctl", manifest=manifest(), source=SOURCE)
     assert op.run(codex.compute("tax_assess", {"entry": {}, "subject": "User:alice"})) is None
+
+
+# ---- a policy the codex declares for a department that exists
+
+
+def agora_declaring(policy):
+    """Agora, with ``policy`` declared for Administration, the root department every realm starts with."""
+    pkg = package("agora")
+    seed = pkg["manifest"]["seed"]
+    departments = [{**d, "policy": policy} if d["name"] == "Administration" else d for d in seed["departments"]]
+    return {**pkg, "manifest": {**pkg["manifest"], "seed": {**seed, "departments": departments}}}
+
+
+def test_a_codex_sets_the_policy_it_declares_for_a_department_nobody_has_decided():
+    from api import orgs
+
+    build()
+    assert not orgs.policy_decided(Department["Administration"])
+    ok("codex_install", "ctl", **agora_declaring({"m": 2, "n": 3}))
+    root = Department["Administration"]
+    assert (root.policy["m"], root.policy["n"]) == (2, 3) and orgs.policy_decided(root)
+    assert ok("department_list", "alice")["departments"][0]["policy_decided"]
+
+
+def test_a_policy_somebody_set_stays_when_a_codex_seeds_again():
+    build()
+    ok("department_set_policy", "ctl", department="Administration", m=1, n=1)  # an explicit 1 of 1
+    ok("codex_install", "ctl", **agora_declaring({"m": 2, "n": 3}))
+    hook("init")  # the seed once more, as after an upgrade
+    assert Department["Administration"].policy["m"] == 1
+
+
+def test_a_root_policy_a_codex_declares_in_setup_holds_from_the_launch_and_the_setup_runs_on():
+    build()
+    ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+    ok("setup_step", "frank", step="realm", name="Agora")
+    ok("codex_install", "frank", **agora_declaring({"m": 2, "n": 3}))
+    assert ok("setup_state", "frank")["root_policy"]["decided"]
+    token = ok("token_register", "ctl", symbol="AGO", ledger="ago-ledger", decimals=8, fee=10)
+    assert "requires_vote" not in token  # the steps after it still run at once
+    assert ok("setup_launch", "frank")["status"] == "alpha"  # the codex decided the root's policy
+    assert ok("token_register", "ctl", symbol="AGX", ledger="agx-ledger", decimals=8, fee=10)["requires_vote"]

@@ -337,3 +337,64 @@ def test_a_realm_configured_with_the_bare_names_has_them_renamed_when_it_starts(
     setup.start()  # nothing left to rename
     assert Realm["1"].test_flags == {"test_mode_ii_bypass": False, "test_mode_user_self_registration": False}
 
+
+
+# ---- the root department's policy is somebody's decision before the launch
+
+
+def ready_to_launch():
+    """A realm in setup with a name and a quorum: all it lacks to launch is a decision on the root's policy."""
+    world.build()
+    ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+    ok("setup_step", "frank", step="realm", name="Agora")
+    ok("governance_update", "frank", voting_quorum=world.QUORUM)
+
+
+def test_a_realm_whose_root_policy_nobody_has_decided_does_not_launch_and_says_what_the_choice_means():
+    ready_to_launch()
+    state = ok("setup_state", "frank")["root_policy"]
+    assert state == {"department": "Administration", "policy": {"m": 1, "n": 1, "quorum": 0, "veto": []},
+                     "decided": False}
+    refused = call("setup_launch", "frank")
+    assert refused["kind"] == "conflict" and "nobody has decided how Administration" in refused["error"]
+    assert "one officer who holds a permission acts alone for the whole realm" in refused["error"]
+    assert Realm["1"].status == "setup"
+
+
+def test_a_founder_who_decides_one_of_one_launches():
+    ready_to_launch()
+    ok("department_set_policy", "frank", department="Administration", m=1, n=1)  # the founder holds org.set_policy
+    assert ok("setup_state", "frank")["root_policy"]["decided"]
+    assert ok("setup_launch", "frank")["status"] == "alpha"
+
+
+def test_a_founder_who_decides_a_vote_sets_it_without_one_and_launches_with_it():
+    ready_to_launch()
+    ok("department_set_policy", "frank", department="Administration", m=2, n=3)
+    assert Department["Administration"].policy["m"] == 2  # set at once: in setup the root decides without a vote
+    assert ok("setup_launch", "frank")["status"] == "alpha"
+    assert ok("department_set_policy", "ctl", department="Administration", m=1, n=1)["requires_vote"]
+
+
+def test_a_realm_launched_before_the_launch_asked_runs_on_and_realm_monitor_notes_its_root_policy():
+    world.build()
+    Realm["1"].status = "alpha"
+    assert any("nobody has decided how Administration decides" in n for n in ok("realm_monitor", "ctl")["notes"])
+    assert ok("proposal_create", "alice", title="Parks")["proposal"]
+    ok("department_set_policy", "ctl", department="Administration", m=1, n=1)
+    assert not any("Administration" in n for n in ok("realm_monitor", "ctl")["notes"])
+
+
+@pytest.mark.parametrize("status, stored, given", [
+    ("setup", setup.EARLIER_FOUNDER, setup.PROFILES["founder"]),  # the earlier release's founder profile, in setup
+    ("setup", ["realm.configure"], ["realm.configure"]),  # one the realm changed stays
+    ("alpha", setup.EARLIER_FOUNDER, setup.EARLIER_FOUNDER),  # a launched realm's founder profile is held by nobody
+])
+def test_a_realm_in_setup_gets_the_founder_profile_that_decides_the_root_policy(status, stored, given):
+    from ggg import UserProfile
+
+    world.build()
+    Realm["1"].status = status
+    UserProfile["founder"].allowed_to = list(stored)
+    setup.start()
+    assert list(UserProfile["founder"].allowed_to) == list(given)
