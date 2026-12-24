@@ -58,6 +58,13 @@ CEDAR_TEMPLATE_SHA256 = "fe33dc809ca8e936945196fce57b31ec081507ae41d6e693fa75f0a
 # A test checks that the Python a realm bundles never contains it.
 CEDAR_ENGINE_MARKER = b"cedar-policy-core-"
 
+# The Python hash seed every pack runs basilisk with. A basilisk that orders
+# what it embeds by Python's hash (ic-basilisk 0.14.2 orders its lifecycle
+# metadata so) would otherwise pack one tree to different wasms. 0.15.1 packs
+# the same wasm at any seed (measured 24 Dec 2026); the seed keeps a later pin
+# from changing that unnoticed.
+BUILD_HASH_SEED = "0"
+
 
 def is_plain_cpython_template(path: PathLike) -> bool:
     """True if *path* is the default/plain CPython template (no sandbox)."""
@@ -146,10 +153,12 @@ def apply_cedar_template_env(
     """Copy *env* and force ``BASILISK_TEMPLATE_WASM`` to the Cedar template.
 
     An existing value — including the plain CPython template — is ignored.
-    The old template is not selectable.
+    The old template is not selectable. ``PYTHONHASHSEED`` is fixed too
+    (``BUILD_HASH_SEED``), so that one tree packs to one wasm.
     """
     out: MutableMapping[str, str] = dict(os.environ if env is None else env)
     out["BASILISK_TEMPLATE_WASM"] = ensure_cedar_template()
+    out["PYTHONHASHSEED"] = BUILD_HASH_SEED
     return out
 
 

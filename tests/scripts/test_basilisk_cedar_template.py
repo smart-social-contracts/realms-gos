@@ -91,6 +91,29 @@ def test_the_pack_runs_basilisk_with_the_checked_cedar_template(tmp_path, monkey
     assert captured["env"]["CANISTER_CANDID_PATH"].endswith("src/realm_backend/realm_backend.did")
 
 
+def test_the_pack_runs_basilisk_on_a_fixed_hash_seed(tmp_path, monkeypatch):
+    dest = _write_fake_cedar(tmp_path / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
+    monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)
+    monkeypatch.setenv("PYTHONHASHSEED", "random")
+    captured = _stub_basilisk(monkeypatch)
+    with pytest.raises(_BasiliskRan):
+        pack.pack(version="test")
+    assert captured["env"]["PYTHONHASHSEED"] == bct.BUILD_HASH_SEED == "0"
+
+
+def test_every_other_wasm_build_runs_on_a_fixed_hash_seed():
+    """The builds that run basilisk without the pack: the release's marketplace, ``up.sh``'s, and the registry's."""
+    release = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text()
+    step = release.split("- name: Build backend WASM\n", 1)[1].split("\n      - name:", 1)[0]
+    seed = step.index("export PYTHONHASHSEED=0")
+    assert seed < step.index("pack_realm_backend.py") and seed < step.index("-m basilisk marketplace_backend")
+    up = (REPO_ROOT / "scripts" / "up.sh").read_text()
+    assert 'PYTHONHASHSEED=0 CANISTER_CANDID_PATH="$PWD/src/marketplace_backend/' in up
+    publish = (REPO_ROOT / "scripts" / "publish_build.py").read_text()
+    build = publish.split("def _build_backend(", 1)[1].split("\ndef ", 1)[0]
+    assert '"PYTHONHASHSEED": "0"' in build and build.index("PYTHONHASHSEED") < build.index('"-m", "basilisk"')
+
+
 def test_the_pack_stops_before_basilisk_on_a_template_that_does_not_match(tmp_path, monkeypatch):
     dest = _write_fake_cedar(tmp_path / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
     dest.write_bytes(FAKE_TEMPLATE + b" replaced")

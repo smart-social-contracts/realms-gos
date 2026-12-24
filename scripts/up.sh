@@ -205,7 +205,7 @@ if [ "$PUBLISH_ONLY" = 0 ] && [ "$SKIP_BUILD" = 0 ]; then
   (cd "$REALMS_DIR"
    CANISTER_CANDID_PATH="$PWD/src/realm_backend/realm_backend.did" \
      python3 scripts/pack_realm_backend.py --variant "$BUILD_VARIANT"
-   CANISTER_CANDID_PATH="$PWD/src/marketplace_backend/marketplace_backend.did" \
+   PYTHONHASHSEED=0 CANISTER_CANDID_PATH="$PWD/src/marketplace_backend/marketplace_backend.did" \
      python3 -m basilisk marketplace_backend src/marketplace_backend/main.py
    ls -l .basilisk/realm_backend/realm_backend.wasm .basilisk/marketplace_backend/marketplace_backend.wasm)
 

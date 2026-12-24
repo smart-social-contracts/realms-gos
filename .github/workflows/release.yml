@@ -380,6 +380,7 @@ jobs:
       # dependency versions are the packed ones.
       - name: Build backend WASM
         run: |
+          export PYTHONHASHSEED=0  # one commit, one wasm: basilisk may order what it embeds by Python's hash seed
           python3 scripts/pack_realm_backend.py --variant production --version "$RELEASE_TAG" --gzip
           mv .basilisk/realm_backend/realm_backend.wasm.gz ./realm_backend.wasm.gz
           echo "✅ Backend WASM built ($(stat -c%s realm_backend.wasm.gz) bytes)"
