@@ -273,6 +273,7 @@
     "offers_h": "Inserzioni offerte",
     "offer_to_me": "{from} ti offre {kind} {id}.",
     "offer_by_me": "Hai offerto {kind} {id} a {to}.",
+    "offer_along": "{along} cambia proprietario con essa.",
     "offer_accept": "Accetta",
     "offer_decline": "Rifiuta",
     "offer_withdraw": "Ritira",

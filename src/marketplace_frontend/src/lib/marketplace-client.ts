@@ -477,6 +477,8 @@ export interface TransferOffer {
   offered_by: string;
   offered_to: string;
   expires_at: number;
+  /** The listing of the other kind that changes hands with it ("codex:<id>"), or "". */
+  along: string;
 }
 
 /** What a reviewer approves: a version's package as the marketplace's registry holds it, hashed in the browser. */
@@ -973,6 +975,7 @@ export const marketplaceClient = {
       offered_by: String(o.offered_by),
       offered_to: String(o.offered_to),
       expires_at: toNumber(o.expires_at),
+      along: String(o.along ?? ''),
     });
     return { to_me: (r.to_me as any[]).map(norm), by_me: (r.by_me as any[]).map(norm) };
   },

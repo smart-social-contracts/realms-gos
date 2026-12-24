@@ -273,6 +273,7 @@
     "offers_h": "Annonces proposées",
     "offer_to_me": "{from} vous propose {kind} {id}.",
     "offer_by_me": "Vous avez proposé {kind} {id} à {to}.",
+    "offer_along": "{along} change de mains avec elle.",
     "offer_accept": "Accepter",
     "offer_decline": "Refuser",
     "offer_withdraw": "Retirer",

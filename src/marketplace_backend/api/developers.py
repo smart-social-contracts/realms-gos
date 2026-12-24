@@ -221,5 +221,8 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
     TransferOfferEntity(offer_id=key, item_kind=item_kind, item_id=item_id, offered_by=caller,
                         offered_to=new_developer, offered_at=now, expires_at=expires_at)
     logger.info(f"{caller} offered {item_kind}:{item_id} to {new_developer}")
+    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    twin = _listing(other, item_id) if other else None
+    along = f"{other}:{item_id}" if twin is not None and str(twin.developer or "") == previous else ""
     return {"success": True, "action": "offered", "developer": previous, "offered_to": new_developer,
-            "expires_at": expires_at}
+            "expires_at": expires_at, "along": along}

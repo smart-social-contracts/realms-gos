@@ -117,6 +117,36 @@ def test_the_owner_withdraws_and_the_recipient_declines_and_nobody_else_does_eit
 def test_each_side_sees_its_offers(as_caller):
     r = _offered(as_caller)
     expected = {"item_kind": "ext", "item_id": "voting", "offered_by": OWNER, "offered_to": HEIR,
-                "expires_at": r["expires_at"]}
+                "expires_at": r["expires_at"], "along": ""}
     assert transfers_api.transfer_offers(HEIR) == {"to_me": [expected], "by_me": []}
     assert transfers_api.transfer_offers(OWNER) == {"to_me": [], "by_me": [expected]}
+
+
+def test_an_offer_waits_while_its_owner_is_suspended_and_holds_again_once_reinstated(as_caller):
+    _offered(as_caller)
+    grant_license(HEIR)
+    as_caller("controller", controller=True)
+    assert dev_api.set_user_suspended(OWNER, True, "under review")["success"]
+    as_caller(HEIR)
+    r = transfers_api.accept_listing_transfer(HEIR, "ext", "voting")
+    assert r["success"] is False and "is suspended" in r["error"]
+    assert owner() == OWNER
+    assert [o["item_id"] for o in transfers_api.transfer_offers(HEIR)["to_me"]] == ["voting"]  # the offer stays
+    as_caller("controller", controller=True)
+    assert dev_api.set_user_suspended(OWNER, False)["success"]
+    as_caller(HEIR)
+    assert transfers_api.accept_listing_transfer(HEIR, "ext", "voting")["action"] == "transferred"
+    assert owner() == HEIR
+
+
+def test_an_offer_says_which_listing_of_the_other_kind_goes_along(as_caller):
+    from marketplace_backend.api import codices as cx_api
+
+    as_caller(OWNER)
+    assert create_extension()["success"]
+    assert cx_api.create_codex(developer=OWNER, codex_id="voting", realm_type="generic", name="c", description="",
+                               version="1.0.0", price_e8s=0, icon="", categories="", file_registry_canister_id="",
+                               file_registry_namespace="")["success"]
+    r = dev_api.transfer_listing(OWNER, "ext", "voting", HEIR)
+    assert r["along"] == "codex:voting"
+    assert transfers_api.transfer_offers(HEIR)["to_me"][0]["along"] == "codex:voting"

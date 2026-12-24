@@ -2,7 +2,7 @@
 
 The owner's transfer of a listing is an offer: the listing changes hands when the principal it is offered to accepts
 it, with an active developer licence of its own and not suspended, while the offer holds (OFFER_SECONDS, and the listing
-still its offerer's). An admin's transfer needs no acceptance.
+still its offerer's) and its offerer is not suspended. An admin's transfer needs no acceptance.
 """
 
 from typing import Dict
@@ -11,6 +11,14 @@ from api.config import caller_is_admin
 from api.developers import TRANSFER_KINDS, _hand_over, _listing, _now, _offer_key, is_suspended
 from api.licenses import has_active_license
 from core.models import TransferOfferEntity, by_alias
+
+
+def going_along(item_kind: str, item_id: str, owner: str) -> str:
+    """The listing of the other kind that changes hands with ``item_kind``:``item_id`` ("codex:<id>", "ext:<id>"),
+    because it has the same owner and the two share one registry namespace; "" when none does."""
+    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    twin = _listing(other, item_id) if other else None
+    return f"{other}:{item_id}" if twin is not None and str(twin.developer or "") == owner else ""
 
 
 def accept_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
@@ -27,6 +35,10 @@ def accept_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
                                            "listing changed hands or was deleted"}
     if is_suspended(caller):
         return {"success": False, "error": "This account is suspended: it takes over no listing"}
+    if is_suspended(str(offer.offered_by or "")):
+        # The offer stays: it holds again if the suspension is lifted while it lasts
+        return {"success": False, "error": f"The owner of {item_kind}:{item_id} is suspended: the listing changes no "
+                                           "hands until the suspension is lifted"}
     if not has_active_license(caller):
         return {"success": False, "error": "An active developer license is required to take over a listing"}
     return _hand_over(listing, item_kind, item_id, str(offer.offered_by), caller)
@@ -56,7 +68,8 @@ def transfer_offers(caller: str) -> Dict:
 
     def row(offer):
         return {"item_kind": str(offer.item_kind), "item_id": str(offer.item_id), "offered_by": str(offer.offered_by),
-                "offered_to": str(offer.offered_to), "expires_at": float(offer.expires_at or 0)}
+                "offered_to": str(offer.offered_to), "expires_at": float(offer.expires_at or 0),
+                "along": going_along(str(offer.item_kind), str(offer.item_id), str(offer.offered_by))}
 
     return {"to_me": [row(o) for o in offers("offered_to") if float(o.expires_at or 0) >= now],
             "by_me": [row(o) for o in offers("offered_by") if float(o.expires_at or 0) >= now]}

@@ -676,6 +676,7 @@ class TransferOffer(Record):
     offered_by: text
     offered_to: text
     expires_at: float64
+    along: text  # the listing of the other kind that changes hands with it ("codex:<id>"), or ""
 
 
 class TransferOffers(Record):
@@ -1974,7 +1975,8 @@ def transfer_listing(item_kind: text, item_id: text, new_developer: text) -> Gen
         r = transfer_listing_impl(str(ic.caller()), item_kind, item_id, new_developer)
         if not r["success"]:
             return {"Err": r["error"]}
-        return {"Ok": r["action"] + (f" with {r['with']}" if r.get("with") else "")}
+        return {"Ok": r["action"] + (f" with {r['with']}" if r.get("with") else "")
+                + (f" with {r['along']}" if r.get("along") else "")}
     except Exception as e:
         return {"Err": str(e)}
 

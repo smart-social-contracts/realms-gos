@@ -273,6 +273,7 @@
     "offers_h": "Angebotene Einträge",
     "offer_to_me": "{from} bietet dir {kind} {id} an.",
     "offer_by_me": "Du hast {kind} {id} an {to} angeboten.",
+    "offer_along": "{along} wechselt mit ihm den Besitzer.",
     "offer_accept": "Annehmen",
     "offer_decline": "Ablehnen",
     "offer_withdraw": "Zurückziehen",

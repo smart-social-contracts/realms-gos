@@ -282,6 +282,7 @@
     "offers_h": "Publicaciones ofrecidas",
     "offer_to_me": "{from} te ofrece {kind} {id}.",
     "offer_by_me": "Ofreciste {kind} {id} a {to}.",
+    "offer_along": "{along} cambia de manos con ella.",
     "offer_accept": "Aceptar",
     "offer_decline": "Rechazar",
     "offer_withdraw": "Retirar",

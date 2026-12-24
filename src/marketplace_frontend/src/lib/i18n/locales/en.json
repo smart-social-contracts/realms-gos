@@ -282,6 +282,7 @@
     "offers_h": "Listings on offer",
     "offer_to_me": "{from} offers you {kind} {id}.",
     "offer_by_me": "You offered {kind} {id} to {to}.",
+    "offer_along": "{along} changes hands with it.",
     "offer_accept": "Accept",
     "offer_decline": "Decline",
     "offer_withdraw": "Withdraw",

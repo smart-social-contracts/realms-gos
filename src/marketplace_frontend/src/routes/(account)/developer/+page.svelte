@@ -161,6 +161,7 @@ async function delist(kind, id) {
       {#each offers.to_me as o (o.item_kind + ':' + o.item_id)}
         <p>
           {$_('developer.offer_to_me', { values: { id: o.item_id, kind: o.item_kind, from: o.offered_by } })}
+          {#if o.along}{$_('developer.offer_along', { values: { along: o.along } })}{/if}
           <button class="btn primary tiny" disabled={!!offerBusy} on:click={() => onOffer(o, true)}>{$_('developer.offer_accept')}</button>
           <button class="btn tiny" disabled={!!offerBusy} on:click={() => onOffer(o, false)}>{$_('developer.offer_decline')}</button>
         </p>
@@ -168,6 +169,7 @@ async function delist(kind, id) {
       {#each offers.by_me as o (o.item_kind + ':' + o.item_id)}
         <p>
           {$_('developer.offer_by_me', { values: { id: o.item_id, kind: o.item_kind, to: o.offered_to } })}
+          {#if o.along}{$_('developer.offer_along', { values: { along: o.along } })}{/if}
           <button class="btn tiny" disabled={!!offerBusy} on:click={() => onOffer(o, false)}>{$_('developer.offer_withdraw')}</button>
         </p>
       {/each}

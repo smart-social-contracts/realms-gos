@@ -273,6 +273,7 @@
     "offers_h": "转让中的条目",
     "offer_to_me": "{from} 向你转让 {kind} {id}。",
     "offer_by_me": "你已将 {kind} {id} 转让给 {to}。",
+    "offer_along": "{along} 随之一同转让。",
     "offer_accept": "接受",
     "offer_decline": "拒绝",
     "offer_withdraw": "撤回",
