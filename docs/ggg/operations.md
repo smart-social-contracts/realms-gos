@@ -16,7 +16,8 @@ The operations Realms GOS adds are in [spec.md](spec.md#5-operations-realms-gos-
 
 The Permission column takes one of four forms:
 
-- **— (public)**: anyone may call the operation, signed in or not.
+- **— (public)**: anyone may call the operation, signed in or not, as themselves. No power of attorney covers a
+  public operation, so a delegate calls it in their own name.
 - **— (public); `perm` for more**: anyone may call it, and a holder of that permission reads more.
 - **—** alone: the operation decides who may call it, as its note says.
 - **`perm`**: the permission the caller needs.
@@ -41,7 +42,7 @@ Flags:
 | `attribute_pending_list` | `attribute.review` | read, confirm |  |
 | `delegable_operations` | `self.data_view` | read, delegable |  |
 | `delegation_groups` | `self.data_view` | read, delegable |  |
-| `delegation_activity` | `self.data_view` | read, delegable |  |
+| `delegation_activity` | `self.data_view` | read, delegable | The grant's delegate reads it with `self.join` alone. |
 | `action_get` | `self.join` | read, delegable |  |
 | `action_list` | `self.join` | read, delegable |  |
 | `read_for` | `self.join` | read |  |
@@ -349,7 +350,7 @@ Flags:
 
 | Operation | Permission | Flags | Note |
 |---|---|---|---|
-| `crypto_envelope` | `self.data_manage` | read, delegable |  |
+| `crypto_envelope` | `self.data_manage` | read, delegable | The envelope's holder reads it with `self.join` alone. |
 | `crypto_scopes` | `self.data_manage` | read, delegable |  |
 | `crypto_access` | `self.data_manage` | read, delegable |  |
 | `document_list` | `document.manage` | read, delegable |  |

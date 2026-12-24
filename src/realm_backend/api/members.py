@@ -771,9 +771,9 @@ def identity_invite_create(c, args):
     if quarters.federated():
         raise Forbidden("the realm's capital makes its registration letters: switch to the capital")
     letters.normal(args["record"])
+    within(c, ["invite.manage", *(find(UserProfile, "member").allowed_to or [])])  # before anything is drawn or kept
     code = yield from randomness.code()
     yield from letters.draw_key()
-    within(c, ["invite.manage", *(find(UserProfile, "member").allowed_to or [])])
     expires = invite_expiry(args) or chain.now() + letters.LASTS
     if expires <= chain.now():
         raise Fail("the letter would lapse before it is sent")

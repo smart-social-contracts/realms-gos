@@ -7,7 +7,7 @@ from core.db import (Conflict, Fail, Forbidden, Unavailable, bounded, each, find
 from ggg import (Appointment, Budget, Calendar, Contract, ContractAmendment, Delegation, Department, External, Mandate,
                  Member, Proposal, ProposalEdge, Realm, Task, TaskSchedule, Tender, Transfer, Vote)
 from api import tasks
-from core.op import direct, dispatch, op, ops
+from core.op import decides, dispatch, op, ops
 from core.pending import quoted, readable, you_sign
 from core.ratio import ONE, PERCENT, refuse_renamed
 
@@ -1259,13 +1259,15 @@ def contract_get(c, args):
     """``contract`` and its amendments, oldest first, ``count`` at a time (default 100, at most 500) from row ``from``
     (default 1); ``next`` continues them (null at the end). It also says what an amendment is held to: ``paid``, the
     least its value may be amended to (ggg I-FIN-11); ``governed_by``, the department that governs it, and
-    ``needs_vote``, whether that department's policy makes a member's amendment a proposal; and ``budgets``, the budget
+    ``needs_vote``, whether an amendment the caller makes is a proposal of that department (op.decides); and
+    ``budgets``, the budget
     lines its payments are charged to."""
     k = find(Contract, args["contract"])
     owner = contract_owner(args)
     amendments, nxt = page_by(ContractAmendment, "contract", k.id, args)
     return {"contract": view(k), "amendments": [view(a) for a in amendments], "next": nxt, "paid": Transfer.paid_on(k.id),
-            "governed_by": owner.id, "needs_vote": not direct(owner), "budgets": charged_lines(k)}
+            "governed_by": owner.id, "needs_vote": not decides(owner, c.user, "contract.amend"),
+            "budgets": charged_lines(k)}
 
 
 @op("realm.data_view", read=True, returns="contracts")

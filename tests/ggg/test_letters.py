@@ -6,6 +6,7 @@ import json
 import fake_chain
 import pytest
 import world
+from core import letters
 from fake_chain import Peer
 from ggg import CensusRecord, Department, Event, FederationMessage, Human, Identity, Invite, Member, Quarter, RealmSecret
 from kit import call, denied, later, ok
@@ -97,6 +98,7 @@ def test_only_who_may_vouch_for_people_makes_a_letter():
     assert "invite.manage" in denied("identity_invite_create", "carla", record=MARIA)  # she may review identities
     assert "identity.review" in denied("census_record_get", "bob", record=MARIA)
     assert Invite.count() == 0 and CensusRecord.count() == 0
+    assert not letters.has_key()  # a refused letter leaves the realm without the key of its letters, as it was
 
 
 def test_no_agent_no_delegate_and_no_vote_makes_a_letter():

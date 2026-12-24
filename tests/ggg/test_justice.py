@@ -2,7 +2,7 @@ import fake_chain
 import world
 from ggg import (Case, Contract, Delegation, Department, Invoice, License, Member, Notification, Organization,
                  Penalty, User, UserProfile, Verdict, Realm)
-from kit import denied, later, ok
+from kit import call, denied, later, ok
 
 DAY = 86400
 PLANS = {"ref": "vetkey:bob:plans", "hash": "sha256:4be1"}
@@ -185,6 +185,17 @@ def test_verdict_modify_terms_reopens_the_window():
     assert [p.amount for p in Verdict[v].penalties] == [200]
     later(5 * DAY)
     assert "can be appealed" in denied("verdict_finalize", "elena", verdict=v)
+
+
+def test_a_final_verdict_keeps_its_terms():
+    """Its judges correct an issued verdict, which reopens its appeal window; a final one they no longer change: only an
+    appeal or a decision of the root overturns a verdict (GGG I-JUS-2)."""
+    a = agora()
+    case, v = trial(a, "alice", "mallory", "Spam", [{"target": "mallory", "amount": 500, "symbol": "REALM"}])
+    later(15 * DAY)
+    ok("verdict_finalize", "elena", verdict=v)
+    assert "final and cannot change" in call("verdict_modify_terms", "elena", verdict=v, decision="x")["error"]
+    assert Verdict[v].status == "final" and [p.amount for p in Verdict[v].penalties] == [500]
 
 
 def test_dispute_withdraw_reject_and_delegation():

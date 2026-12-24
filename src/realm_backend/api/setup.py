@@ -480,9 +480,10 @@ def is_host(principal):
 
 
 def hosted(c):
-    """Only the realm's host (``is_host``); ``all`` is not enough."""
+    """Only the realm's host (``is_host``); ``all`` is not enough. Whether the call belongs to the setup is the
+    operation's to say (host_install, host_infrastructure): host_registry is the host's at any time."""
     if not is_host(c.by):
-        raise Forbidden("only the realm's host does this, during setup")
+        raise Forbidden("only the realm's host does this")
 
 
 # GGG's names for the canisters Realms GOS keeps as infrastructure fields.
