@@ -35,6 +35,15 @@ describe('resolveExtensionMountMode', () => {
 		});
 	});
 
+	it('loads no version other than the one it judged, and asks again', () => {
+		const judged: ExtensionManifestInfo = { name: 'voting', version: '1.14.2', digest: 'sha256:a' };
+		expect(resolveExtensionMountMode('1.14.3', judged, 'vouched')).toEqual({ kind: 'manifest_unavailable' });
+		expect(resolveExtensionMountMode('1.14.3', { ...judged, runtime: 'sandboxed' }, 'vouched')).toEqual({
+			kind: 'manifest_unavailable',
+		});
+		expect(resolveExtensionMountMode('1.14.2', judged, 'vouched')).toEqual({ kind: 'in_process' });
+	});
+
 	it('selects in_process for an extension the release vouches for', () => {
 		expect(resolveExtensionMountMode('1.0.0', inProcessManifest, 'vouched')).toEqual({
 			kind: 'in_process',

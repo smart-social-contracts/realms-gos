@@ -11,7 +11,9 @@ export type ExtensionMountMode =
 
 /**
  * How an installed extension opens: sandboxed when its manifest asks for it, inside the page when the release vouches
- * for it (`inPage`, extension-in-page.ts), and not at all otherwise.
+ * for it (`inPage`, extension-in-page.ts), and not at all otherwise. `version` is what the page would load and the
+ * manifest is the row that was judged: when they are not the same version (the list was read again between the two
+ * reads), the manifest counts as unavailable and the page asks again.
  */
 export function resolveExtensionMountMode(
 	version: string | null | undefined,
@@ -22,7 +24,7 @@ export function resolveExtensionMountMode(
 		return { kind: 'not_installed' };
 	}
 
-	if (!manifest) {
+	if (!manifest || (manifest.version !== undefined && manifest.version !== version)) {
 		return { kind: 'manifest_unavailable' };
 	}
 
