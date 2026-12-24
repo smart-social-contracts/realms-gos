@@ -380,3 +380,76 @@ def test_a_sandboxed_extension_with_no_page_built_is_not_published(tmp_path, mon
             local.publish_command([str(ext)])
     assert "no frontend/dist/index.html to publish" in fail.call_args[0][0]
     publish.assert_not_called()
+
+
+# ── realms local start --founder ────────────────────────────────────────────
+
+TI0 = "2eqns-rmzes-7npxw-dxpw2-qdy2s-mw6ix-svdo2-oya7o-a6ldc-sqgwh-bqe"  # the test variant's ?ti=0
+LOCAL = "hzybs-ghufd-lfsws-j2huf-fnyut-hkgom-5htfs-4b2l3-ixnai-cocuu-gae"
+
+
+@pytest.mark.parametrize("text", [TI0, LOCAL, "ryjl3-tyaaa-aaaaa-aaaba-cai"])
+def test_a_principal_is_recognised(text):
+    assert local.is_principal(text)
+
+
+@pytest.mark.parametrize("text", ["", "2vxsx-fae", "aaaaa-aa", TI0.replace("2eqns", "2eqnt"), TI0.upper(), TI0 + "-", "alice",
+                                  TI0.replace("-", ""), "frank@example.org"])
+def test_what_is_no_principal_or_founds_nothing_is_not_one(text):
+    assert not local.is_principal(text)
+
+
+def _fresh_start(tmp_path, monkeypatch, founder):
+    """A first start with every tool and canister call faked; the setup steps it makes."""
+    monkeypatch.setenv("REALMS_LOCAL_HOME", str(tmp_path / "home"))
+    for name in ("backend.wasm.gz", "registry.wasm.gz", "frontend.tar.gz"):
+        (tmp_path / name).write_bytes(b"x")
+    artifacts = {"realm_backend": tmp_path / "backend.wasm.gz", "file_registry": tmp_path / "registry.wasm.gz",
+                 "realm_frontend": tmp_path / "frontend.tar.gz"}
+    created = iter(["realm-id", "frontend-id", "registry-id"])
+
+    def icp(args, **_kw):
+        out = next(created) if args[:2] == ["canister", "create"] else ""
+        return type("Done", (), {"stdout": out, "returncode": 0})()
+
+    steps = []
+    with patch.object(local, "ensure_icp"), patch.object(local, "ensure_identity", return_value=LOCAL), \
+         patch.object(local, "fetch_release", return_value=artifacts), patch.object(local, "_extract_frontend"), \
+         patch.object(local, "icp", side_effect=icp) as tool, patch.object(local, "_write_canister_ids_js"), \
+         patch.object(local, "call"), patch.object(local, "seed_core_extensions", return_value=[]), \
+         patch.object(local, "write_local_list"), patch.object(local, "pin_published"), \
+         patch.object(local, "op", side_effect=lambda _s, name, args=None, **_kw: steps.append((name, args)) or {}):
+        local.start_command(port=8031, version="v0.8.3", yes=True, fresh=False, core_ui=False, founder=founder)
+    return steps, tool
+
+
+def test_a_local_realm_is_founded_by_the_principal_given(tmp_path, monkeypatch):
+    steps, _ = _fresh_start(tmp_path, monkeypatch, TI0)
+    assert ("setup_step", {"step": "install", "network": "local", "founder": TI0}) in steps
+
+
+def test_without_a_founder_given_the_local_identity_founds_it(tmp_path, monkeypatch):
+    steps, _ = _fresh_start(tmp_path, monkeypatch, None)
+    assert ("setup_step", {"step": "install", "network": "local", "founder": LOCAL}) in steps
+
+
+def test_a_founder_that_is_no_principal_stops_the_start_before_anything_runs(tmp_path, monkeypatch):
+    with patch.object(local, "_fail", side_effect=SystemExit) as fail, patch.object(local, "ensure_icp") as tool:
+        with pytest.raises(SystemExit):
+            local.start_command(port=8031, version="v0.8.3", yes=True, fresh=False, core_ui=False, founder="frank")
+    assert "--founder 'frank' is not a principal" in fail.call_args[0][0]
+    tool.assert_not_called()
+
+
+def test_a_founder_is_for_a_local_network_only():
+    with patch.object(local, "_fail", side_effect=SystemExit) as fail:
+        with pytest.raises(SystemExit):
+            local.check_founder(TI0, "ic")
+    assert "local network only" in fail.call_args[0][0]
+
+
+def test_the_cli_hands_the_founder_to_the_start(tmp_path):
+    with patch("realms.cli.commands.local.start_command") as start:
+        result = CliRunner().invoke(app, ["local", "start", "--founder", TI0, "--version", "v0.8.3"])
+    assert result.exit_code == 0, result.output
+    assert start.call_args.kwargs["founder"] == TI0

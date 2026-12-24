@@ -598,9 +598,46 @@ def op(
 # ── commands ─────────────────────────────────────────────────────────────
 
 
+ANONYMOUS_PRINCIPAL = "2vxsx-fae"
+
+
+def is_principal(text: str) -> bool:
+    """Whether ``text`` is a principal in its textual form: the base32 of its CRC-32 and its bytes (at most 29), in
+    lowercase groups of five joined by dashes. The anonymous principal and the management canister's (no bytes) are not
+    ones a realm can be founded by."""
+    import base64
+    import zlib
+
+    if not re.fullmatch(r"[a-z2-7]{1,5}(-[a-z2-7]{1,5})*", text or "") or text == ANONYMOUS_PRINCIPAL:
+        return False
+    raw = text.replace("-", "").upper()
+    try:
+        data = base64.b32decode(raw + "=" * (-len(raw) % 8))
+    except ValueError:
+        return False
+    body = data[4:]
+    if not 0 < len(body) <= 29 or zlib.crc32(body).to_bytes(4, "big") != data[:4]:
+        return False
+    canonical = base64.b32encode(data).decode().rstrip("=").lower()
+    return "-".join(canonical[i:i + 5] for i in range(0, len(canonical), 5)) == text
+
+
+def check_founder(founder: str, network: str) -> None:
+    """``realms local start --founder``: the principal the realm's install names as founder in place of the local
+    identity, such as a test login of the test variant (``?ti=0``), so that a browser can walk the setup wizard. A
+    local network only, and a principal."""
+    if network != "local":
+        _fail(f"--founder is for a local network only, not {network!r}")
+    if not is_principal(founder):
+        _fail(f"--founder {founder!r} is not a principal")
+
+
 def start_command(
-    port: int, version: str, yes: bool, fresh: bool, core_ui: bool = True, local_no_approval: bool = False
+    port: int, version: str, yes: bool, fresh: bool, core_ui: bool = True, local_no_approval: bool = False,
+    founder: Optional[str] = None,
 ) -> Dict[str, Any]:
+    if founder is not None:
+        check_founder(founder, "local")  # before anything starts
     if core_ui:
         from .scaffold import require_node
 
@@ -681,7 +718,9 @@ def start_command(
         canister="realm_frontend",
     )
     console.print("  setup_step install")
-    op(state, "setup_step", {"step": "install", "network": "local", "founder": principal}, timeout=180)
+    if founder:
+        console.print(f"  founder: {founder} (--founder; the local identity {principal} stays the controller)")
+    op(state, "setup_step", {"step": "install", "network": "local", "founder": founder or principal}, timeout=180)
     op(
         state,
         "setup_step",

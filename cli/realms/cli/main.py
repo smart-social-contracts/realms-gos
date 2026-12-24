@@ -2043,12 +2043,18 @@ def local_start(
         help="Turn marketplace approval off on this local realm, so it installs any code its registry holds. "
              "Without it, approval stays on and the realm pins the packages this tool publishes.",
     ),
+    founder: Optional[str] = typer.Option(
+        None, "--founder",
+        help="The principal the realm's install names as founder (default: the local identity), such as a test "
+             "login of the test variant (?ti=0), so that a browser walks the setup wizard. The local identity stays "
+             "the controller.",
+    ),
 ) -> None:
     """Start the local network and deploy a realm (in setup), a file registry and core extensions."""
     from .commands.local import start_command
 
     start_command(port=port, version=version, yes=yes, fresh=fresh, core_ui=core_ui,
-                  local_no_approval=local_no_approval)
+                  local_no_approval=local_no_approval, founder=founder)
 
 
 @local_app.command("publish")
