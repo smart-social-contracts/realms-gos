@@ -34,7 +34,7 @@ PRINCIPALS = {
     "owner": "owner-principal",
     "reviewer": "reviewer-principal",
     "admin": "admin-principal",
-    "billing": "billing-principal",
+    "billing": "ryjl3-tyaaa-aaaaa-aaaba-cai",  # the billing relay's principal is checked as one
     "controller": "controller-principal",
 }
 REGISTRY = "rrkah-fqaaa-aaaaa-aaaaq-cai"
@@ -164,7 +164,7 @@ CALLS = {
     "admin_approve_namespace": lambda: main.admin_approve_namespace("ext/first-party/1.0.0", "sha256:" + "cd" * 32,
                                                                    ""),
     "get_billing_service_principal_q": lambda: main.get_billing_service_principal_q(),
-    "set_billing_service_principal": lambda: main.set_billing_service_principal("someone-principal"),
+    "set_billing_service_principal": lambda: main.set_billing_service_principal("nfs6d-saaaa-aaaae-qkjya-cai"),
     "get_license_pricing_q": lambda: main.get_license_pricing_q(),
     "set_license_pricing": lambda: main.set_license_pricing(2500, 2592000),
     "create_extension": lambda: main.create_extension({**listing("ext"), "extension_id": "new"}),

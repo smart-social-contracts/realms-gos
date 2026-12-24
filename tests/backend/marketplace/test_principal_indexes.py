@@ -25,7 +25,7 @@ def _publish(extension_id="demo"):
         icon="x",
         categories="tools",
         screenshots="",
-        file_registry_canister_id="fr",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"ext/{extension_id}/1.0.0",
         download_url="",
     )
@@ -44,7 +44,7 @@ def _publish_codex(codex_id="syntropia"):
         price_e8s=0,
         icon="x",
         categories="c",
-        file_registry_canister_id="fr",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"codex/{codex_id}/1.0.0",
     )
     assert r["success"], r

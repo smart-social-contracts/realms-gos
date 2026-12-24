@@ -11,7 +11,7 @@ from .conftest import grant_license
 from .test_access_table import main
 from .test_extensions import _create as create_extension
 
-BILLING = "billing-principal"
+BILLING = "ryjl3-tyaaa-aaaaa-aaaba-cai"
 
 
 def _marketplace(as_caller):

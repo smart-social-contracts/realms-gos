@@ -22,7 +22,7 @@ def _publish(extension_id, installs=0, likes=0, verified=False, active=True):
         icon="x",
         categories="tools",
         screenshots="",
-        file_registry_canister_id="fr",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"ext/{extension_id}/1.0.0",
         download_url="",
     )["success"]

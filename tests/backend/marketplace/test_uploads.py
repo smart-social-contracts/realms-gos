@@ -18,7 +18,7 @@ from .conftest import grant_license
 from .test_admins import make_admin
 from .test_extensions import _create as create_extension
 
-REGISTRY = "registry-cai"
+REGISTRY = "rrkah-fqaaa-aaaaa-aaaaq-cai"  # any canister id
 DEV = "dev-1"
 
 

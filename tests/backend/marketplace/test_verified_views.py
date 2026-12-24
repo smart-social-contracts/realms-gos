@@ -166,13 +166,13 @@ def test_a_codex_follows_the_same_rules(as_caller):
     as_caller("dev-1")
     assert codex_api.create_codex(
         developer="dev-1", codex_id="realm/c", realm_type="generic", name="c", description="d", version="1.0.0",
-        price_e8s=0, icon="x", categories="", file_registry_canister_id="fr",
+        price_e8s=0, icon="x", categories="", file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="codex/realm/c/1.0.0",
     )["success"]
     for i in range(models.SCAN_BUDGET + 10):
         assert codex_api.create_codex(
             developer="dev-1", codex_id=f"realm/o{i}", realm_type="generic", name="o", description="d",
-            version="1.0.0", price_e8s=0, icon="x", categories="", file_registry_canister_id="fr",
+            version="1.0.0", price_e8s=0, icon="x", categories="", file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
             file_registry_namespace=f"codex/realm/o{i}/1.0.0",
         )["success"]
     as_caller("controller", controller=True)

@@ -22,7 +22,7 @@ from marketplace_backend.api import verification as verification_api
 DEV = "dev-principal"
 REVIEWER = "reviewer-principal"
 OUTSIDER = "outsider-principal"
-REGISTRY = "registry-cai"
+REGISTRY = "rrkah-fqaaa-aaaaa-aaaaq-cai"  # any canister id
 # The package digest a reviewer saw (any well-formed one: the registry, faked here, is what checks it)
 DIGEST = "sha256:" + "ab" * 32
 YEAR_SECONDS = 365 * 24 * 3600

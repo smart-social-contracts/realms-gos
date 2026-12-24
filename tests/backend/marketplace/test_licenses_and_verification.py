@@ -21,7 +21,7 @@ def _create_ext(extension_id="voting", developer="dev-1"):
         icon="",
         categories="other",
         screenshots="",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"ext/{extension_id}/0.1.0",
     )
 
@@ -32,13 +32,13 @@ def _create_ext(extension_id="voting", developer="dev-1"):
 
 def test_only_controller_can_set_config(as_caller):
     as_caller("anon-1", controller=False)
-    r = cfg_api.set_file_registry_canister_id("fr-test")
+    r = cfg_api.set_file_registry_canister_id("nfs6d-saaaa-aaaae-qkjya-cai")
     assert r["success"] is False
 
     as_caller("admin", controller=True)
-    r2 = cfg_api.set_file_registry_canister_id("fr-test")
+    r2 = cfg_api.set_file_registry_canister_id("nfs6d-saaaa-aaaae-qkjya-cai")
     assert r2["success"] is True
-    assert cfg_api.get_file_registry_canister_id() == "fr-test"
+    assert cfg_api.get_file_registry_canister_id() == "nfs6d-saaaa-aaaae-qkjya-cai"
 
 
 def test_only_controller_can_set_casals_frontend(as_caller):
@@ -82,12 +82,12 @@ def test_migrates_legacy_yearly_license_pricing(as_caller):
 # ---------------------------------------------------------------------------
 
 def test_record_license_payment_rejects_non_billing_principal(as_caller):
-    as_caller("billing-svc", controller=False)
+    as_caller("ryjl3-tyaaa-aaaaa-aaaba-cai", controller=False)
     cfg_api.set_file_registry_canister_id  # smoke
 
     # Configure billing principal as someone else.
     as_caller("admin", controller=True)
-    cfg_api.set_billing_service_principal("billing-other")
+    cfg_api.set_billing_service_principal("rrkah-fqaaa-aaaaa-aaaaq-cai")
 
     # Now a different non-controller principal tries.
     as_caller("attacker", controller=False)
@@ -100,9 +100,9 @@ def test_record_license_payment_rejects_non_billing_principal(as_caller):
 
 def test_record_license_payment_works_for_billing_principal(as_caller):
     as_caller("admin", controller=True)
-    cfg_api.set_billing_service_principal("billing-svc")
+    cfg_api.set_billing_service_principal("ryjl3-tyaaa-aaaaa-aaaba-cai")
 
-    as_caller("billing-svc", controller=False)
+    as_caller("ryjl3-tyaaa-aaaaa-aaaba-cai", controller=False)
     r = lic_api.record_license_payment(
         principal="dev-1",
         stripe_session_id="cs_xyz",

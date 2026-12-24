@@ -13,7 +13,7 @@ Lookups accept the original id; we convert before hitting the entity.
 from typing import Any, Dict, List, Optional
 
 from _cdk import ic
-from api.config import anonymous_refusal, caller_is_admin, purchase_refusal
+from api.config import anonymous_refusal, caller_is_admin, canister_refusal, purchase_refusal
 from api.developers import developer_name
 from api.licenses import publishing_refusal
 from api.verification import twin_refusal
@@ -101,6 +101,10 @@ def create_codex(
     err = _validate_id(codex_id)
     if err:
         return {"success": False, "error": err}
+    # The pages fetch from it: a canister id is a canister's principal
+    bad = canister_refusal("file_registry_canister_id", file_registry_canister_id)
+    if bad:
+        return {"success": False, "error": bad}
 
     refusal = publishing_refusal(developer)
     if refusal:

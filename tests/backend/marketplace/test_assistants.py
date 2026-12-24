@@ -36,7 +36,7 @@ def _create(**overrides):
         languages="en,es",
         training_data_summary="Trained on Indian tax law and Realms governance corpus.",
         eval_report_url="https://example.org/evals/ashoka-2026-04-15.md",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="assistant/smart-social-contracts/ashoka/0.4.2",
     )
     base.update(overrides)
@@ -77,7 +77,7 @@ def test_create_validates_runtime():
         languages="",
         training_data_summary="",
         eval_report_url="",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="assistant/bad/0.1.0",
     )
     assert r["success"] is False
@@ -104,7 +104,7 @@ def test_create_validates_id():
         languages="",
         training_data_summary="",
         eval_report_url="",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="assistant/too/many/slashes/0.1.0",
     )
     assert r["success"] is False

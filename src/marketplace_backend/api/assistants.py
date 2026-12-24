@@ -14,7 +14,7 @@ realm-side runtime are out of scope for this canister.
 from typing import Any, Dict, List, Optional
 
 from _cdk import ic
-from api.config import anonymous_refusal, caller_is_admin, purchase_refusal
+from api.config import anonymous_refusal, caller_is_admin, canister_refusal, https_refusal, purchase_refusal
 from api.developers import developer_name
 from api.licenses import publishing_refusal
 from core.models import (
@@ -121,6 +121,12 @@ def create_assistant(
     err = _validate_id(assistant_id)
     if err:
         return {"success": False, "error": err}
+    # Shown as links and fetched by the pages: a canister id is a canister's principal, an address is https
+    bad = (canister_refusal("file_registry_canister_id", file_registry_canister_id)
+           or https_refusal("endpoint_url", endpoint_url)
+           or https_refusal("eval_report_url", eval_report_url))
+    if bad:
+        return {"success": False, "error": bad}
     if runtime and runtime not in VALID_RUNTIMES:
         return {"success": False, "error": f"runtime must be one of {VALID_RUNTIMES} (got {runtime!r})"}
 
