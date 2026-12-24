@@ -874,12 +874,27 @@ def files_publish(
     codices_filter: str = typer.Option(
         "", "--codices", help="Specific codices to publish, comma-separated (default: all)"
     ),
+    lock: Optional[str] = typer.Option(
+        None, "--lock", help="A release's packages.lock.json: publish only packages with the digest it lists"
+    ),
 ) -> None:
     """Publish extensions and codices to the file registry."""
     ext_names = [s.strip() for s in extensions_filter.split(",") if s.strip()] if extensions_filter else None
     codex_names = [s.strip() for s in codices_filter.split(",") if s.strip()] if codices_filter else None
     files_publish_command(network, registry, identity, extensions_only, codices_only,
-                          extension_names=ext_names, codex_names=codex_names)
+                          extension_names=ext_names, codex_names=codex_names, lock=lock)
+
+
+@files_app.command("lock")
+def files_lock(
+    version: str = typer.Option(..., "--version", help="The release, without a leading v: 0.8.3, or main"),
+    out: str = typer.Option("packages.lock.json", "--out", help="Where to write the list"),
+) -> None:
+    """Write the list of the packages a release offers (packages.lock.json): each codex and extension of the checkout
+    with its version and the digest a realm's install computes. Build the bundles first and publish from this tree."""
+    from .commands.files import files_lock_command
+
+    files_lock_command(version, out)
 
 
 @files_app.command("publish-assistant")
@@ -956,6 +971,11 @@ def files_publish_release(
     registry_backend: Optional[str] = typer.Option(
         None, "--registry-backend", help="realm_registry_backend canister ID (publish_version)"
     ),
+    packages_lock: Optional[str] = typer.Option(
+        None, "--packages-lock",
+        help="The release's packages.lock.json (`realms files lock`): uploaded as release/<version>/, its sha256 "
+             "sent to publish_version",
+    ),
 ) -> None:
     """Publish a realm release (backend WASM + frontend bundle) fully on-chain to
     file_registry, then optionally authorize the WASMs in Casals and record the
@@ -964,7 +984,7 @@ def files_publish_release(
         network=network, family=family, version=version,
         backend_wasm=backend_wasm, frontend_dist=frontend_dist,
         registry=registry, identity=identity, casals=casals,
-        assets_wasm=assets_wasm, registry_backend=registry_backend,
+        assets_wasm=assets_wasm, registry_backend=registry_backend, packages_lock=packages_lock,
     )
 
 

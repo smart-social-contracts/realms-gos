@@ -435,6 +435,15 @@ jobs:
           fi
           twine check cli-dist/*
 
+      # The list of the packages this release offers (packages.lock.json, docs/architecture/trust-and-registry.md):
+      # each codex and extension of the checkout with the digest a realm's install computes. It is built from this
+      # tree after its extension bundles, so the digests are of the bytes a publish from this tree uploads, and
+      # `realms files publish --lock` refuses a package built otherwise. The version is the tag without its "v".
+      - name: The release's list of packages
+        run: |
+          realms files build
+          realms files lock --version "${RELEASE_TAG#v}" --out "packages-${RELEASE_TAG}.lock.json"
+
       # The tag is already in the download URL. The filename carries it too, so a
       # downloaded copy is identifiable: realm-backend-v0.6.0.wasm.gz. v0.6.0 and
       # older releases keep the unversioned names they were published with. The two
@@ -482,6 +491,7 @@ jobs:
             [ -f "$f" ] && sha256sum "$f" >> "$CHECKSUMS"
           done
           sha256sum "token-backend-${TOKEN_RELEASE}.wasm.gz" "nft-backend-${NFT_RELEASE}.wasm.gz" >> "$CHECKSUMS"
+          sha256sum "packages-${RELEASE_TAG}.lock.json" >> "$CHECKSUMS"
           (cd cli-dist && sha256sum realms_gos-*) >> "$CHECKSUMS"
           cat "$CHECKSUMS"
           RELEASE_TAG="$RELEASE_TAG" python3 - << 'PY' >> "$CHECKSUMS"
@@ -557,6 +567,7 @@ jobs:
             marketplace-frontend-${{ env.RELEASE_TAG }}.tar.gz
             marketplace-frontend-${{ env.RELEASE_TAG }}.manifest.json
             cli-dist/realms_gos-*
+            packages-${{ env.RELEASE_TAG }}.lock.json
             checksums-${{ env.RELEASE_TAG }}.txt
 
       - name: Dry run summary

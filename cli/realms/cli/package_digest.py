@@ -105,3 +105,95 @@ def registry_caller(registry: str, network: str, identity: Optional[str]):
         return json.loads(_dfx_call(registry, method, arg, network, identity, is_query=True, timeout=120))
 
     return call
+
+
+# ── the list of packages of a release ────────────────────────────────────────
+
+LOCK_FORMAT = "realms-gos/packages-lock 1"
+LOCK_NAME = "packages.lock.json"
+LOCK_MAX = 512 * 1024  # bytes: a reader refuses a larger list
+KINDS = ("codex", "extension")
+
+
+def lock_namespace(gos_version: str) -> str:
+    """Where a release's list lives in a file registry: ``release/<version>``, the version without a leading "v"."""
+    return f"release/{gos_version}"
+
+
+def bare_version(version: str) -> str:
+    """``version`` as the list and the catalog write it: without one leading "v" (a realm's status says v0.8.3)."""
+    return version[1:] if version.startswith("v") else version
+
+
+def _valid_digest(digest) -> bool:
+    return (isinstance(digest, str) and digest.startswith("sha256:") and len(digest) == 71
+            and all(ch in "0123456789abcdef" for ch in digest[7:]))
+
+
+def read_lock(data: bytes, gos_version: Optional[str] = None) -> dict:
+    """The packages a release's list holds, ``{id: {"kind", "version", "digest"}}``, read with the installer's rules: a
+    ValueError for a list larger than ``LOCK_MAX`` bytes, one that is not a JSON record, another ``format``, a package
+    that is not a record, an id twice or empty, a kind other than codex or extension, an empty version, a digest that is
+    not sha256: and 64 lowercase hex digits; and, with ``gos_version``, a list of another version. Unknown keys are
+    ignored."""
+    if len(data) > LOCK_MAX:
+        raise ValueError(f"the list is {len(data)} bytes, more than {LOCK_MAX}")
+    try:
+        lock = json.loads(data)
+    except ValueError as e:
+        raise ValueError(f"the list is not JSON: {e}") from None
+    if not isinstance(lock, dict) or lock.get("format") != LOCK_FORMAT:
+        raise ValueError(f"the list's format is not {LOCK_FORMAT!r}")
+    if gos_version is not None and lock.get("gos_version") != gos_version:
+        raise ValueError(f"the list is for {lock.get('gos_version')!r}, not {gos_version!r}")
+    packages = lock.get("packages")
+    if not isinstance(packages, list):
+        raise ValueError("the list's packages are not a list")
+    found: dict = {}
+    for entry in packages:
+        if not isinstance(entry, dict):
+            raise ValueError("a package of the list is not a record")
+        pid, kind, version, digest = (entry.get(k) for k in ("id", "kind", "version", "digest"))
+        if not isinstance(pid, str) or not pid:
+            raise ValueError("a package of the list has no id")
+        if pid in found:
+            raise ValueError(f"the list names {pid} twice")
+        if kind not in KINDS:
+            raise ValueError(f"{pid}: kind {kind!r} is not codex or extension")
+        if not isinstance(version, str) or not version:
+            raise ValueError(f"{pid}: the version is empty")
+        if not _valid_digest(digest):
+            raise ValueError(f"{pid}: the digest is not sha256: and 64 lowercase hex digits")
+        found[pid] = {"kind": kind, "version": version, "digest": digest}
+    return found
+
+
+def build_lock(packages: list, gos_version: str) -> bytes:
+    """A release's list, ``packages`` being records of ``id``, ``kind``, ``version``, ``digest`` and, for a codex, the
+    ``dependencies`` it names: each id once, every package a codex depends on listed, ``gos_version`` without a leading
+    "v". A ValueError for anything else; what it returns reads back with ``read_lock``."""
+    if not gos_version or gos_version.startswith("v"):
+        raise ValueError(f"the list's version is written without a leading 'v' (0.8.3, main), not {gos_version!r}")
+    ids = [p["id"] for p in packages]
+    twice = sorted({i for i in ids if ids.count(i) > 1})
+    if twice:
+        raise ValueError(f"the release has {', '.join(twice)} twice")
+    for p in packages:
+        missing = [d for d in p.get("dependencies") or [] if d not in ids]
+        if missing:
+            raise ValueError(f"{p['id']} depends on {', '.join(missing)}, which the release does not offer")
+    listed = [{k: p[k] for k in ("id", "kind", "version", "digest")}
+              for p in sorted(packages, key=lambda p: (KINDS.index(p["kind"]), p["id"]))]
+    data = (json.dumps({"format": LOCK_FORMAT, "gos_version": gos_version, "packages": listed}, indent=1) + "\n").encode()
+    read_lock(data, gos_version)  # what the readers will accept
+    return data
+
+
+def registry_lock(call, version: str) -> Optional[dict]:
+    """The list of the release ``version`` that a file registry holds (``read_lock``), or None where it holds none."""
+    gos_version = bare_version(version)
+    try:
+        data = registry_file(call, lock_namespace(gos_version), LOCK_NAME)
+    except ValueError:
+        return None
+    return read_lock(data, gos_version)

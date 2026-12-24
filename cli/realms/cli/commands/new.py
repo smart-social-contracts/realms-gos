@@ -1361,21 +1361,49 @@ def _require_checksum_checks(backend_id: str, network: str, identity: str) -> No
         _fail("setup", f"{UNCHECKED} (realm {status.get('version') or 'of an unknown release'})")
 
 
-def _registry_checksum(package: str, version: str, network: str, identity: str) -> str:
+def _release_list(backend_id: str, network: str, identity: str) -> Optional[Dict[str, Any]]:
+    """The list of the packages of the realm's release (package_digest.registry_lock), read from the file registry at
+    release/<the version its status says, without the v>/packages.lock.json, or None where the registry holds none."""
+    from ..package_digest import registry_caller, registry_lock
+
+    registry_id = _live_file_registry_id(network)
+    status = call_op(backend_id, "status", {}, network=network, identity=identity, read=True, timeout=60)
+    if not registry_id or not status.get("version"):
+        return None
+    try:
+        return registry_lock(registry_caller(registry_id, network, identity), status["version"])
+    except ValueError as e:
+        _fail("setup", f"the list of release {status['version']}: {e}")
+
+
+def _listed(listed: Optional[Dict[str, Any]], package: str, version: str):
+    """(version, expected digest) of ``package`` from the release's list, or (``version``, None) without one."""
+    if listed is None:
+        return version, None
+    entry = listed.get(package)
+    if entry is None:
+        _fail("setup", f"{package} is not in the list of the realm's release: it installs only what the release offers")
+    return entry["version"], entry["digest"]
+
+
+def _registry_checksum(package: str, version: str, network: str, identity: str, expected: Optional[str] = None) -> str:
     """The digest of ``package`` at ``version`` as the file registry holds it now, read and hashed as the realm's install
     will (package_digest.registry_package_digest): the ``checksum`` the install names, so that the realm installs
-    exactly these bytes with approval on, and nothing published later gets in by itself. It is not compared with a
-    release (``FROM_REGISTRY``); a release's digest list will be the ``expected`` argument."""
+    exactly these bytes with approval on, and nothing published later gets in by itself. With the digest the release's
+    list gives (``expected``), a difference stops the install; without one it is not compared with a release
+    (``FROM_REGISTRY``)."""
     from ..package_digest import FROM_REGISTRY, registry_caller, registry_package_digest
 
     registry_id = _live_file_registry_id(network)
     if not registry_id:
         _fail("setup", f"cannot read {package} {version}: no file_registry id")
     try:
-        digest = registry_package_digest(registry_caller(registry_id, network, identity), f"ext/{package}/{version}")
+        digest = registry_package_digest(registry_caller(registry_id, network, identity), f"ext/{package}/{version}",
+                                         expected=expected)
     except ValueError as e:
         _fail("setup", f"{package} {version}: {e}")
-    console.print(f"  {package} {version}: {digest} ({FROM_REGISTRY})")
+    said = "the digest the release's list gives" if expected else FROM_REGISTRY
+    console.print(f"  {package} {version}: {digest} ({said})")
     return digest
 
 
@@ -1562,10 +1590,11 @@ def preinstall_codex_dependencies(
         return
     console.print(f"  preinstall {len(pending)} remaining packages for {package}")
     _require_checksum_checks(backend_id, network, identity)
+    listed = _release_list(backend_id, network, identity)
     for ext_id in pending:
-        version = _latest_version(ext_id, network, identity)
+        version, expected = _listed(listed, ext_id, None if listed else _latest_version(ext_id, network, identity))
         console.print(f"  extension_install {ext_id} {version}")
-        checksum = _registry_checksum(ext_id, version, network, identity)
+        checksum = _registry_checksum(ext_id, version, network, identity, **({"expected": expected} if expected else {}))
         _realm_op(
             backend_id,
             "extension_install",
@@ -1660,10 +1689,18 @@ def call_codex_install(
     identity: str,
 ) -> Dict[str, Any]:
     """Install and activate the codex (``latest`` resolved in the file registry); already active is fine."""
-    version = version if version and version != "latest" else _latest_version(package, network, identity)
-    console.print(f"  codex_install {package} {version}")
     _require_checksum_checks(backend_id, network, identity)
-    checksum = _registry_checksum(package, version, network, identity)
+    listed = _release_list(backend_id, network, identity)
+    if listed is not None:
+        listed_version, expected = _listed(listed, package, version)
+        if version and version != "latest" and version != listed_version:
+            _fail("setup", f"{package} {version} is not the {listed_version} the realm's release lists")
+        version = listed_version
+    else:
+        expected = None
+        version = version if version and version != "latest" else _latest_version(package, network, identity)
+    console.print(f"  codex_install {package} {version}")
+    checksum = _registry_checksum(package, version, network, identity, **({"expected": expected} if expected else {}))
     try:
         reply = call_op(
             backend_id,

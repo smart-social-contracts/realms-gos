@@ -40,7 +40,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "cli"))
 
 from realms.cli.commands.extension import _dfx_call, latest_version  # noqa: E402
-from realms.cli.package_digest import FROM_REGISTRY, registry_caller, registry_package_digest  # noqa: E402
+from realms.cli.package_digest import (FROM_REGISTRY, registry_caller, registry_lock,  # noqa: E402
+                                      registry_package_digest)
 from realms.cli.realm_api import call_op  # noqa: E402
 from token_ledger import LEDGER_WASM, fetch_ledger_wasm  # noqa: E402
 
@@ -227,10 +228,18 @@ def main() -> None:
     if not opts.no_extensions:
         wanted = list(CORE_EXTENSIONS) + [e for e in (codex_dependencies(opts.codex) if opts.codex else [])
                                           if e not in CORE_EXTENSIONS]
+        # The list of the realm's release, where the registry holds one: its versions, and its digests to compare.
+        status = call_op(ids["realm_backend"], "status", {}, network=url, identity=opts.identity, read=True)
+        listed = registry_lock(registry_caller(registry, url, opts.identity), status.get("version") or "")
         for ext in wanted:
-            version = latest_version(registry, ext, url, opts.identity)
-            checksum = registry_package_digest(registry_caller(registry, url, opts.identity), f"ext/{ext}/{version}")
-            print(f"extension {ext} {version}: {checksum} ({FROM_REGISTRY})")
+            entry = (listed or {}).get(ext)
+            if listed is not None and entry is None:
+                sys.exit(f"{ext} is not in the list of release {status.get('version')}")
+            version = entry["version"] if entry else latest_version(registry, ext, url, opts.identity)
+            checksum = registry_package_digest(registry_caller(registry, url, opts.identity), f"ext/{ext}/{version}",
+                                               expected=entry["digest"] if entry else None)
+            said = "the digest the release's list gives" if entry else FROM_REGISTRY
+            print(f"extension {ext} {version}: {checksum} ({said})")
             reply = call_op(ids["realm_backend"], "extension_install",
                             {"extension": ext, "version": version, "checksum": checksum},
                             network=url, identity=opts.identity, timeout=300)

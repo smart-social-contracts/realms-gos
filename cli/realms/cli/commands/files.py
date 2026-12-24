@@ -3,8 +3,10 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Optional
 
@@ -180,6 +182,46 @@ def files_build_command(
     console.print(f"\n[bold green]All {len(ext_dirs)} extension bundles built successfully.[/bold green]")
 
 
+def release_packages(root: Path) -> list:
+    """Every package a release offers, from the checkout at ``root``: the codices of codices/codices and the extensions
+    of extensions/extensions (not the ``_`` folders), each with its kind, id, version, the digest a realm's install
+    computes over the files a publish of it uploads (``checkout_package_digest``) and, for a codex, the ids it depends
+    on. A codex must be a package a realm installs by name (``"kind": "codex"`` and a ``backend/``)."""
+    from .extension import checkout_package_digest
+
+    found = []
+    for folder, kind in ((root / "codices" / "codices", "codex"), (root / "extensions" / "extensions", "extension")):
+        for d in sorted(folder.iterdir()) if folder.is_dir() else []:
+            if not d.is_dir() or d.name.startswith("_") or not (d / "manifest.json").is_file():
+                continue
+            manifest = json.loads((d / "manifest.json").read_text())
+            if kind == "codex" and (manifest.get("kind") != "codex" or not (d / "backend").is_dir()):
+                raise ValueError(f"{d.name}: a codex of a release is a package with \"kind\": \"codex\" and a backend/")
+            pid, version, digest = checkout_package_digest(str(d), manifest.get("id") if kind == "codex" else None)
+            deps = []
+            for dep in manifest.get("dependencies") or [] if kind == "codex" else []:
+                deps.append(dep if isinstance(dep, str) else str(dep.get("id") or dep.get("name") or ""))
+            found.append({"id": pid, "kind": kind, "version": version, "digest": digest, "dependencies": deps})
+    return found
+
+
+def files_lock_command(version: str, out: str) -> None:
+    """Write the list of the packages of release ``version`` (written without a leading "v": 0.8.3, main) from the
+    checkout, as ``packages.lock.json`` (package_digest.build_lock). Build the frontend bundles first (``realms files
+    build``) and publish from the same tree: the digests are of the files as they are now, so a bundle built again
+    elsewhere may not match, and a realm then installs nothing of it (``realms files publish --lock`` refuses it)."""
+    from ..package_digest import build_lock
+
+    try:
+        data = build_lock(release_packages(_find_project_root()), version)
+    except ValueError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+    Path(out).write_bytes(data)
+    count = len(json.loads(data)["packages"])
+    console.print(f"[green]✓ {out}: {count} packages of {version}[/green]")
+
+
 def files_publish_command(
     network: str,
     registry: Optional[str] = None,
@@ -188,11 +230,25 @@ def files_publish_command(
     codices_only: bool = False,
     extension_names: Optional[list[str]] = None,
     codex_names: Optional[list[str]] = None,
+    lock: Optional[str] = None,
 ):
     """Publish extensions and codices to the file registry.
 
     extension_names / codex_names: if provided, only publish these specific IDs.
+    lock: a release's packages.lock.json; a package whose digest is not the one it lists is a failure, so what is
+    published is what the list names.
     """
+    from ..package_digest import read_lock
+
+    listed = read_lock(Path(lock).read_bytes()) if lock else None
+
+    def check_listed(out) -> None:
+        entry = (listed or {}).get((out or {}).get("id"))
+        if listed is not None and (not entry or entry["digest"] != out["digest"] or entry["version"] != out["version"]):
+            console.print(f"[red]{out['id']} {out['version']} is {out['digest']}, not what {lock} lists: "
+                          f"{entry}[/red]")
+            raise typer.Exit(1)
+
     reg = _resolve_registry(network, registry)
     root = _find_project_root()
     ext_root = root / "extensions" / "extensions"
@@ -212,12 +268,12 @@ def files_publish_command(
             console.print(f"\n[bold]Publishing {len(codex_dirs)} codices to {reg} ({network})[/bold]\n")
             for cd in codex_dirs:
                 try:
-                    publish_codex_command(
+                    check_listed(publish_codex_command(
                         registry=reg,
                         source_dir=str(cd),
                         network=network,
                         identity=identity,
-                    )
+                    ))
                     console.print(f"also publishing {cd.name}@main")
                     publish_codex_command(
                         registry=reg,
@@ -248,12 +304,12 @@ def files_publish_command(
                     console.print(f"[dim]  Skipping {ed.name} (no manifest.json)[/dim]")
                     continue
                 try:
-                    publish_extension_command(
+                    check_listed(publish_extension_command(
                         registry=reg,
                         source_dir=str(ed),
                         network=network,
                         identity=identity,
-                    )
+                    ))
                     successes += 1
                 except (typer.Exit, SystemExit):
                     failures += 1
@@ -415,6 +471,7 @@ def files_publish_release_command(
     casals: Optional[str] = None,
     assets_wasm: Optional[str] = None,
     registry_backend: Optional[str] = None,
+    packages_lock: Optional[str] = None,
 ):
     """Publish a realm release fully on-chain (replaces the GitHub-release + off-chain
     worker download path).
@@ -428,11 +485,35 @@ def files_publish_release_command(
         WASM (the latter carrying bundle_namespace = the frontend namespace) so Casals
         can install + upload the bundle per realm;
       - --registry-backend: record the version in the realm version catalog.
+      - --packages-lock: the release's packages.lock.json, uploaded as release/<version>/packages.lock.json; its
+        sha256 (64 lowercase hex digits) goes to publish_version as ``packages_lock_sha256``. The version is written
+        without a leading "v" and must be the list's ``gos_version``, which is what the realm's ``status`` says without
+        its "v": a build published as ``main`` is packed with ``--version main``.
     """
     reg = _resolve_registry(network, registry)
+    lock_hash = ""
+    if packages_lock:
+        from ..package_digest import LOCK_NAME, lock_namespace, read_lock
 
-    if not backend_wasm and not frontend_dist:
-        raise typer.BadParameter("provide at least one of --backend-wasm / --frontend-dist")
+        if version.startswith("v"):
+            raise typer.BadParameter(f"a release's list is published for {version[1:]!r}, not {version!r}: no leading v")
+        try:
+            read_lock(Path(packages_lock).read_bytes(), version)
+        except ValueError as e:
+            raise typer.BadParameter(f"{packages_lock}: {e}")
+        lock_hash = _sha256_file(packages_lock)
+        lock_ns = lock_namespace(version)
+        console.print(f"\n[bold]Packages list → {reg}:{lock_ns}/{LOCK_NAME}[/bold]  sha256={lock_hash}")
+        existing = _fetch_namespace_hashes(reg, lock_ns, network, identity)
+        with tempfile.TemporaryDirectory() as tmp:
+            named = os.path.join(tmp, LOCK_NAME)
+            shutil.copyfile(packages_lock, named)
+            if _upload_one_file(reg, lock_ns, LOCK_NAME, named, network, identity, existing) == "failed":
+                raise typer.Exit(1)
+        _publish_namespace(reg, lock_ns, network, identity)
+
+    if not backend_wasm and not frontend_dist and not packages_lock:
+        raise typer.BadParameter("provide at least one of --backend-wasm / --frontend-dist / --packages-lock")
 
     backend_ns = f"wasm/{family}-backend/{version}"
     frontend_ns = f"frontend/{family}-assets/{version}"
@@ -524,6 +605,7 @@ def files_publish_release_command(
             "frontend_tar_url": f"fileregistry://{reg}/{frontend_ns}" if frontend_dist else "",
             "backend_wasm_hash": backend_hash,
             "frontend_tar_hash": "",
+            **({"packages_lock_sha256": lock_hash} if lock_hash else {}),
         })
         candid_arg = '("' + pv.replace("\\", "\\\\").replace('"', '\\"') + '")'
         raw = _dfx_call(registry_backend, "publish_version", candid_arg, network, identity, timeout=120)

@@ -128,6 +128,32 @@ For `codex_install`, a `checksum` beside `codex` and `version` is the package's.
 GGG's `CodexSource.Registry` has no checksum, so `ggg_codex_install` cannot name one yet. In GGG's view of a
 proposal, such an action keeps its JSON arguments, so the digest is not lost.
 
+### The list of a release's packages
+
+Each release has `packages.lock.json`: every codex and extension it offers, with the digest a realm's install computes.
+
+```
+{"format": "realms-gos/packages-lock 1", "gos_version": "0.8.3",
+ "packages": [{"id": "agora", "kind": "codex", "version": "1.0.0", "digest": "sha256:<hex>"}, ...]}
+```
+
+- **Building it.** `realms files lock --version <version> --out packages.lock.json` writes it from the checkout, after
+  `realms files build` has built the extension bundles. Each id appears once, every package a codex depends on is
+  listed, and the version has no leading "v" (`0.8.3`, `main`). The release workflow writes it as
+  `packages-<tag>.lock.json` and signs it in `checksums-<tag>.txt`.
+- **Publishing from the same tree.** The digests are of the files as that tree holds them. A bundle built again
+  elsewhere may not be byte for byte the same, because `realms files build` runs `npm install`. So the packages are
+  published from the tree the list was made from, and `realms files publish --lock packages.lock.json` refuses a
+  package whose digest is not the one the list gives.
+- **Publishing the list.** `realms files publish-release --version <version> --packages-lock packages.lock.json
+  --registry-backend <id>` uploads it to the file registry as `release/<version>/packages.lock.json` and sends its
+  sha256 to `publish_version` as `packages_lock_sha256`. The version must be the list's `gos_version`, which is the
+  realm's `status` version without its "v". A build published as `main` must be packed with `--version main`. Without
+  it, its status says `local-<8 hex digits>`.
+- **Who reads it.** `realms new` and the standalone e2e realm read the list of the realm's release from the registry
+  where there is one. They install the versions it lists and stop when a package's digest in the registry is not the
+  listed one.
+
 ## Who decides to install
 
 Trust is necessary, not sufficient. `extension_install` and `codex_install` are **governed
