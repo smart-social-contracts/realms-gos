@@ -23,13 +23,13 @@ def test_an_extensions_files_are_served_as_a_sandboxed_page_of_their_own():
     assert {f["headers"] for f in files} == {SANDBOXED}
 
 
-def test_the_files_take_three_batches_and_a_call_a_file():
+def test_the_bytes_go_up_first_then_three_batches_commit():
     _, stored = serve(files=FILES)
     ok("extension_install", "ctl", extension="board", version="1.0.0")
     files = asset_canister.stored(stored)
     methods = [method for method, _ in stored.calls]
-    assert methods == ["create_batch", "commit_batch", "create_batch", "commit_batch",
-                       "create_batch", *["create_chunk"] * len(files), "commit_batch"]
+    assert methods == ["create_batch", *["create_chunk"] * len(files),
+                       "create_batch", "commit_batch", "create_batch", "commit_batch", "commit_batch"]
 
 
 def test_each_batch_holds_one_kind_of_operation_which_a_candid_text_list_can_carry():
@@ -61,3 +61,14 @@ def test_a_frontend_that_refuses_the_batch_fails_the_install():
 def test_the_number_a_reply_holds_is_read_whatever_its_field_is_called():
     assert frontend.only_nat("(record { batch_id = 7 : nat })") == 7
     assert frontend.only_nat("(record { 4_175_284_093 = 1_024 : nat })") == 1024
+
+
+def test_an_upload_that_fails_leaves_the_files_already_there_as_they_are():
+    _, stored = serve(files=FILES)
+    installed = ok("extension_install", "ctl", extension="board", version="1.0.0")["digest"]
+    stored.calls.clear()
+    stored.answer("create_chunk", fake_chain.rejects("the canister is out of cycles"))
+    out = call("extension_install", "ctl", extension="board", version="1.0.0")
+    assert not out["ok"] and "did not store the files under /ext/board/1.0.0/" in out["error"]
+    assert stored.sent("commit_batch") == []  # nothing was deleted, created or replaced
+    assert Extension["board"].digest == installed

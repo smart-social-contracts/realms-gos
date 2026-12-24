@@ -16,14 +16,13 @@ def store_files(frontend, files, headers):
     """Store ``files`` (``(key, content_type, data)`` each) on ``frontend``, each served with ``headers``, through the
     asset canister's batches, which certify the headers with the content (a lone ``set_asset_properties`` leaves its
     certification stale, and the gateway refuses the file). Each batch holds one kind of operation, as a Candid text
-    list can (chain.call types a list by its first item): one deletes what is at those keys, one creates each file with
-    its type and headers, one gives each its bytes. So a file is never served without its headers: until the last batch
-    commits, a key of these files answers nothing. Two calls a batch and one a file for its bytes. A generator; raises
-    when the frontend refuses."""
-    yield from commit(frontend, [f"variant {{ DeleteAsset = record {{ key = {quote(key)} }} }}" for key, _, _ in files])
-    served = "; ".join(f"record {{ {quote(name)}; {quote(value)} }}" for name, value in headers)
-    yield from commit(frontend, [f"variant {{ CreateAsset = record {{ key = {quote(key)}; content_type = {quote(kind)}; "
-                                 f"headers = opt vec {{ {served} }} }} }}" for key, kind, _ in files])
+    list can (chain.call types a list by its first item).
+
+    The bytes go up first, into the batch that will set them: an upload that fails, the likeliest step to, fails before
+    anything is changed, and the files already there stay served. Then three commits, one after the other: what is at
+    those keys is deleted, each file is created with its type and headers, and each gets its bytes. A file is never
+    served without its headers: between the first and the last commit, a key of these files answers nothing. Two calls
+    a batch and one a file for its bytes. A generator; raises when the frontend refuses."""
     batch = yield from open_batch(frontend)
     contents = []
     for key, _, data in files:
@@ -31,6 +30,12 @@ def store_files(frontend, files, headers):
                                       f"(record {{ batch_id = {batch} : nat; content = {blob(data)} }})")
         contents.append(f"variant {{ SetAssetContent = record {{ key = {quote(key)}; content_encoding = \"identity\"; "
                         f"chunk_ids = vec {{ {only_nat(reply)} : nat }}; sha256 = null }} }}")
+    yield from commit(frontend, [f"variant {{ DeleteAsset = record {{ key = {quote(key)} }} }}" for key, _, _ in files])
+    served = "; ".join(f"record {{ {quote(name)}; {quote(value)} }}" for name, value in headers)
+    yield from commit(frontend, [f"variant {{ CreateAsset = record {{ key = {quote(key)}; content_type = {quote(kind)}; "
+                                 f"headers = opt vec {{ {served} }} }} }}" for key, kind, _ in files])
+    # The batch of the bytes expires about five minutes after its last use, when another batch is opened: the two
+    # commits above open two, seconds after the last upload.
     yield from commit(frontend, contents, batch)
 
 
