@@ -34,9 +34,12 @@ import {
 	IbeSeed,
 	type VetKey
 } from '@dfinity/vetkeys';
+import { get } from 'svelte/store';
 // @ts-ignore
-import { quarterBackend } from '$lib/canisters';
+import { quarterBackend, quarterBackendStore } from '$lib/canisters';
 import { read, run, quarter, must } from '$lib/realm';
+// @ts-ignore
+import { principal } from '$lib/stores/auth';
 
 /** The realm client for ``backend``, the actor callers pass: ``quarterBackend`` means the active quarter. */
 export function realmFor(backend: unknown) {
@@ -82,11 +85,39 @@ export async function getSharingRootPublicKey(backend: any): Promise<DerivedPubl
 }
 
 /**
+ * The vetKeys this tab derived, by the canister actor that derived them and the principal they are for. Each
+ * derivation costs the realm a vetKD call, about 26 billion cycles, and it derives a member's key only so many times a
+ * day (api/crypto.py KEYS_A_DAY), so the tab derives each once. They are kept in memory only, never in storage, and
+ * forgotten when the signed-in principal changes, signing out included.
+ */
+const derived = new Map<object, Map<string, Promise<{ vetKey: VetKey; dpk: DerivedPublicKey }>>>();
+principal.subscribe(() => derived.clear());
+
+/**
  * Derive the caller's *sharing* vetKey (bound to their own principal identity)
  * under the shared root context, for IBE-decrypting wrapped DEKs addressed to
- * them. `myPrincipal` must be the caller's own principal text.
+ * them. `myPrincipal` must be the caller's own principal text. Derived once per
+ * canister and principal in this tab (``derived``); a failed derivation is asked
+ * again the next time.
  */
-export async function deriveMySharingVetKey(
+export function deriveMySharingVetKey(
+	backend: any,
+	myPrincipal: string,
+	rootDpk?: DerivedPublicKey
+): Promise<{ vetKey: VetKey; dpk: DerivedPublicKey }> {
+	const actor = (backend === quarterBackend && get(quarterBackendStore)) || backend;
+	if (!derived.has(actor)) derived.set(actor, new Map());
+	const kept = derived.get(actor)!;
+	let found = kept.get(myPrincipal);
+	if (!found) {
+		found = deriveSharingVetKey(backend, myPrincipal, rootDpk);
+		kept.set(myPrincipal, found);
+		found.catch(() => kept.delete(myPrincipal));
+	}
+	return found;
+}
+
+async function deriveSharingVetKey(
 	backend: any,
 	myPrincipal: string,
 	rootDpk?: DerivedPublicKey

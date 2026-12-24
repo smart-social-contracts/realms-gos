@@ -12,8 +12,9 @@ CONTEXT = (bytes([len(b"realms")]) + b"realms").hex()  # one root context; recip
 HEX_DIGITS = set("0123456789abcdefABCDEF")
 DAY = 86400
 # A member's keys a day: each is a vetKD derivation the realm pays for, about 26 billion cycles on key_1. The browser
-# derives one each time it opens or seals something, a page or a bid at a time, so this leaves room for a busy day.
-KEYS_A_DAY = 100
+# keeps the key it derived for as long as its tab stays signed in as the member (sharing.ts), so a day of sessions and
+# reloads, on more than one device, fits in this.
+KEYS_A_DAY = 30
 # What the realm keeps for its own running: under it, it derives nobody's key, since a canister that runs out of
 # cycles stops answering and is later deleted with its data.
 KEY_FLOOR = 1_000_000_000_000

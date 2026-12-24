@@ -251,7 +251,7 @@ def test_a_member_has_their_key_derived_up_to_the_days_limit_and_again_the_next_
     for _ in range(crypto.KEYS_A_DAY):
         assert derive()["ok"]
     refused = derive()
-    assert refused["kind"] == "unavailable" and "at most 100 times a day" in refused["error"]
+    assert refused["kind"] == "unavailable" and f"at most {crypto.KEYS_A_DAY} times a day" in refused["error"]
     assert derive("alice")["ok"]  # another member's own count
     paid = [c for c in fake_chain.state["attached"] if c[1] == "vetkd_derive_key"]
     assert len(paid) == crypto.KEYS_A_DAY + 1
