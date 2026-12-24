@@ -70,6 +70,8 @@ forbid (principal, action, resource)
   when { context.parties.contains(context.user) || context.parties.contains(context.signer) };
 // A banned member can still read, but changes nothing: neither for themselves nor as anyone's delegate.
 forbid (principal, action, resource) when { (principal.banned || context.signer_banned) && !context.read };
+// A suspended member acts for nobody: their delegates' grants from others rest, reads aside.
+forbid (principal, action, resource) when { context.delegated && context.signer_suspended && !context.read };
 // Extensions and codices reach only the operations their manifest declares.
 forbid (principal, action, resource)
   when { (context.origin == "extension" || context.origin == "codex") && !context.declared.contains(context.op) };
@@ -134,7 +136,8 @@ A refusal names the forbids that fired, their ids and citations
 | A guest from another quarter | `GuestUser.permissions` |
 | A canister registered as a quarter | `quarter.sync` |
 | The capital at the other side of a link this realm has voted on (`SyncSource` or `Follower`) | `link.sync` |
-| Each **active** appointment | the position's profile, the department's permissions, and the operations of `Authority` rows granted to the department |
+| Each **active** appointment | the position's profile, the department's permissions, and the operations of `Authority` rows granted to the department; nothing while its holder is suspended or banned |
+| A **suspended** member, instead of all the above | only what concerns themselves, of their member profile: the `self.*` permissions, `realm.data_view`, `extension.call`, `dispute.create`, `dispute.view`, `identity.submit`, `attribute.submit`, `request.file`, `tax.declare` and `license.apply` (`auth.SUSPENDED_KEEP`), whatever else the profile holds |
 
 Profiles are created at setup ([`api/setup.py`](../../src/realm_backend/api/setup.py)): `admin`
 holds `all`; `member` holds the everyday permissions; `founder` holds the setup permissions and is

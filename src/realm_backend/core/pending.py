@@ -337,13 +337,14 @@ def remade(line, args):
 
 def holds(a):
     """Whether the grant ``a`` was prepared under still lets its delegate prepare it: active, in force, and covering the
-    operation (its groups, its limits), and its delegate not banned since, as a banned member acts for nobody."""
+    operation (its groups, its limits), and its delegate neither banned nor suspended since: they act for nobody."""
     from core.op import ops
     from ggg import Delegation
 
     grant, spec = Delegation[a.grant], ops().get(a.method)
     return bool(grant and spec and grant.status == "active" and auth.in_force(grant, chain.now())
-                and poa.covered(grant, a.method, spec, spec["perm"], a.args) and not auth.is_banned(a.delegate))
+                and poa.covered(grant, a.method, spec, spec["perm"], a.args)
+                and auth.status_of(a.delegate) not in ("banned", "suspended"))
 
 
 def close(a, state):

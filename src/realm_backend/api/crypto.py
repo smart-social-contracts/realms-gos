@@ -5,7 +5,7 @@ from ggg import Department, Dispatch, Document, External, KeyEnvelope
 from core.op import op
 from core.pending import named, principals, quoted
 from api.external import queue
-from api.proposals import appointed, holders, root
+from api.proposals import acting_holders, acting_seats, root
 
 MGMT = "aaaaa-aa"
 CONTEXT = (bytes([len(b"realms")]) + b"realms").hex()  # one root context; recipients differ by vetKD input
@@ -59,7 +59,7 @@ def managers(scope):
     if kind not in ("dept", "realm"):
         raise Fail(f"unknown scope kind '{kind}'")
     d = find(Department, rest.split(":")[0]) if kind == "dept" else root()
-    return holders(d) | ({d.head} - {""})
+    return acting_holders(d) | ({d.head} - {""} if auth.acts_in_office(d.head) else set())
 
 
 def manager(scope, principal):
@@ -399,7 +399,8 @@ def on_staff(department, principal):
     """Whether ``principal`` is among ``managers("dept:<department>")``: its head or the holder of a seat in it. Found from
     their own seats, not by listing the department's: a reply that holds hundreds of documents asks this of each."""
     d = find(Department, department)
-    return principal == d.head or any(a.position.department == d for a in appointed(principal))
+    return any(a.position.department == d for a in acting_seats(principal)) or (
+        principal == d.head and auth.acts_in_office(principal))
 
 
 def holds_key(doc, principal):

@@ -7,7 +7,7 @@ encrypted document.
 
 No permission covers these operations: who may call one depends on the filing (its filer's side, the department it is
 with, whoever routes filings), so each is ``public`` to the permission check and refuses anyone else itself."""
-from core import chain
+from core import auth, chain
 from core.db import Conflict, Fail, Forbidden, find, next_id, page_by, view
 from ggg import Department, FilingMessage, License, Request
 from api.entitlements import answers_for, holds
@@ -55,7 +55,7 @@ def staff(department, user):
 
 
 def head(department, user):
-    return bool(department) and find(Department, department).head == user
+    return bool(department) and find(Department, department).head == user and auth.acts_in_office(user)
 
 
 def handling(row):

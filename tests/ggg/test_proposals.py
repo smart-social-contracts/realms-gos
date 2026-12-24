@@ -512,7 +512,7 @@ def test_tally_is_kept_as_votes_are_cast_and_replaced():
     out = ok("proposal_get", "alice", proposal=p)
     assert out["tally"] == {"yes": 1, "no": 1, "abstain": 0} and out["eligible"] == len(world.PEOPLE)
     ok("user_set_status", "ctl", user="mallory", status="suspended")
-    assert "not eligible" in call("proposal_vote", "mallory", proposal=p, choice="yes")["error"]
+    assert "needs proposal.vote" in call("proposal_vote", "mallory", proposal=p, choice="yes")["error"]  # no vote
     assert ok("proposal_get", "alice", proposal=p)["eligible"] == len(world.PEOPLE)  # counted when the vote opened
     after = ok("proposal_create", "alice", title="z")["proposal"]
     assert ok("proposal_get", "alice", proposal=after)["eligible"] == len(world.PEOPLE) - 1
