@@ -49,7 +49,7 @@ def profiles(who):
 
 def home(capital, who):
     with capital.here():
-        row = HomeQuarter[who]
+        row = HomeQuarter["id", who]
         return (row.quarter, row.moving_to, list(row.also)) if row else None
 
 
@@ -833,3 +833,24 @@ def test_someone_known_to_live_in_another_quarter_takes_no_seat_here_as_an_agent
         refused = call("appoint", "ctl", position="civil-registry.clerk", user="alice", agent=True, supervisor="bob")
         assert refused["kind"] == "conflict" and "no member here" in refused["error"]
         assert call("appoint", "ctl", position="civil-registry.clerk", user="bot-9", agent=True, supervisor="bob")["ok"]
+
+
+# ---- A quarter and a person are named by their ids alone, never by the number of a row
+
+
+def test_a_move_to_a_quarter_named_by_the_number_of_a_row_goes_nowhere(federation):
+    _, north, _ = federation
+    with north.here():
+        row = str(Quarter.load_some(1, 1)[0]._id)
+        assert Quarter["id", row] is None  # no quarter has that id
+        refused = call("self_change_quarter", "alice", quarter=row)
+        assert "not an active quarter" in refused["error"] and Member["id", "alice"].moving_to == ""
+
+
+def test_the_directory_reads_a_person_named_by_the_number_of_a_row_as_that_person(federation):
+    capital, *_ = federation
+    with capital.here():
+        row = str(HomeQuarter.load_some(1, 1)[0]._id)
+        assert HomeQuarter["id", row] is None
+        quarters.claim("south", [row])  # nobody has a home: the row of that number is someone else's
+    assert home(capital, row) == ("south", "", [])

@@ -16,8 +16,6 @@ from kit import call, ok
 SRC = Path(__file__).resolve().parents[2] / "src" / "realm_backend"
 # Rows read by their number on purpose: the audit log's events, a page at a time.
 ROW_READS = {("api/notifications.py", "Event"), ("core/op.py", "Event")}
-# The quarters' own work changes its lookups the same way.
-LATER = {"api/quarters.py"}
 
 
 def test_a_name_made_of_digits_is_that_name_not_the_row_of_that_number():
@@ -65,7 +63,7 @@ def test_the_backend_reads_an_aliased_row_by_its_alias_field_alone():
     types, found = aliased(), []
     for path in sorted(SRC.rglob("*.py")):
         rel = path.relative_to(SRC).as_posix()
-        if rel.startswith("ggg/") or rel in LATER:
+        if rel.startswith("ggg/"):
             continue
         for node in ast.walk(ast.parse(path.read_text())):
             if not (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name)) or isinstance(node.slice, ast.Tuple):
