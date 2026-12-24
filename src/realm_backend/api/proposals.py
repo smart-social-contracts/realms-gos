@@ -742,7 +742,8 @@ def proposing_action(user, args, grant):
 def proposal_create(c, args):
     """File a proposal: ``title``, optional ``description``, ``department`` (default the whole realm) and ``action``
     (``{op, args}``, run once accepted; a department's proposal may only carry actions that department or one under it
-    governs). Voting opens at once. Optional ``kind`` and ``matter``: what it is and what it decides, in the realm's words.
+    governs; an extension's function that has to wait for another canister cannot be one: the vote that would accept it
+    traps and the proposal stays open, which its proposer's ``proposal_withdraw``, or a vote against it, ends). Voting opens at once. Optional ``kind`` and ``matter``: what it is and what it decides, in the realm's words.
     Optional ``threshold``, ``quorum`` (hundred-millionths) and ``threshold_of`` (``cast`` or ``eligible``): a rule
     stricter than the scope's own, which decides it, fixed like the action. A realm-wide proposal's default is the
     realm's threshold and quorum over the votes cast, a department's m of the n seats of its policy; a weaker rule

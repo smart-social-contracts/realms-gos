@@ -470,7 +470,9 @@ def extension_call(c, args):
     """Run ``function`` of ``extension``'s backend with ``args`` (its keyword arguments); it can call only its declared
     operations, as you (I-EXT-1), in this one message: an operation that has to wait for another canister (a payment
     to a ledger, a vote whose action calls one) traps the message, so that nothing it or the backend did stands and the
-    backend cannot catch it. Called by your delegate, it calls them as the delegate for you, so under the grant.
+    backend cannot catch it. Such a function cannot be a task's step or a proposal's action either: the schedule stops,
+    the proposal stays open; cancel the task (``task_cancel``), withdraw the proposal (``proposal_withdraw``, its
+    proposer) or vote it down, which run no action. Called by your delegate, it calls them as the delegate for you, so under the grant.
     The extension must be available to you, or you a controller, who holds every permission: a quarter's capital,
     the only principal a quarter it grew answers to, is no member there and has no profile. Returns ``result``."""
     ext = find(Extension, args["extension"])

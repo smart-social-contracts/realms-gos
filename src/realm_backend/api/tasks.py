@@ -196,7 +196,9 @@ def stop(task):
 @op("task.create")
 def task_create(c, args):
     """Create task ``name`` of ``steps``: ``[{op, args, wait}]``, each run as you, ``wait`` seconds before the next. A
-    delegate's task runs as the delegate for you, under the grant it was made under, while that grant stands. Returns
+    delegate's task runs as the delegate for you, under the grant it was made under, while that grant stands. A step
+    that is an extension's function which has to wait for another canister (a payment, or a deciding vote whose action
+    calls one) traps its run, so a schedule of the task stops without a record of why: ``task_cancel`` ends it. Returns
     ``task``."""
     steps = checked(args["steps"])
     if args["name"].startswith(OWN):
