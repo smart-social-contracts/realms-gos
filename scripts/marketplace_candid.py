@@ -20,8 +20,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-from basilisk_cedar_template import apply_marketplace_template_env
-
 ROOT = Path(__file__).resolve().parent.parent
 DID = ROOT / "src" / "marketplace_backend" / "marketplace_backend.did"
 HEADER = (
@@ -79,6 +77,8 @@ def prune(did: str) -> str:
 
 
 def build_did() -> str:
+    from basilisk_cedar_template import apply_marketplace_template_env  # beside this script, as generate_declarations
+
     with tempfile.TemporaryDirectory() as scratch:
         generated = Path(scratch) / "marketplace_backend.did"
         subprocess.run(
