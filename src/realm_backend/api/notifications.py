@@ -3,7 +3,7 @@ from core.db import Fail, Forbidden, deref, find, next_id, page_by, ref, view
 from ggg import Delegation, Event, External, Follower, Notification, Quarter, Realm, SyncSource, User
 from core.op import op, ops
 from api.external import queue
-from api.proposals import appointed
+from api.proposals import acting_seats, appointed
 
 SHOWN = ("id", "topic", "title", "body", "href", "sender", "at")
 
@@ -17,8 +17,8 @@ def notify(recipient, title, body="", href="", topic="", sender="", translations
 
 
 def seats(user):
-    """The departments and organizations where ``user`` holds a seat, as refs ("Department:Economy")."""
-    return {ref(a.position.department or a.position.organization) for a in appointed(user)}
+    """The departments and organizations where ``user`` acts in a seat, as refs ("Department:Economy")."""
+    return {ref(a.position.department or a.position.organization) for a in acting_seats(user)}
 
 
 def sender_card(sender, sent_as=""):

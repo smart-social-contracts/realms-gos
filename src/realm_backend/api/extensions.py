@@ -8,7 +8,7 @@ from core.frontend import store
 from core.db import JSON_MAX, Fail, Forbidden, Unavailable, find, page, view
 from ggg import Department, Extension, Realm, User, UserProfile
 from core.op import dispatch, on_behalf, op, run
-from api.proposals import appointed, realm_wide
+from api.proposals import acting_seats, realm_wide
 
 SIDEBAR = ("show_in_sidebar", "sidebar_label", "categories", "icon")
 # What the frontend needs from the installed manifest to host an extension.
@@ -365,7 +365,7 @@ def holds(principal):
     """The profiles and departments through which ``principal`` gets extensions."""
     user = User[principal]
     return ({p.id for p in user.profiles} if user else set(),
-            {a.position.department.id for a in appointed(principal) if a.position.department})
+            {a.position.department.id for a in acting_seats(principal) if a.position.department})
 
 
 def available(ext, held):

@@ -403,8 +403,7 @@ def stands(principal, group, place):
 
     if group == "office":
         return bool(auth.seats_in(principal, place))
-    org = place_of(group, place)
-    return bool(org and principal in (org.admins or []))
+    return auth.acting_admin(place_of(group, place), principal)
 
 
 def is_legacy(name, spec):

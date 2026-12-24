@@ -240,3 +240,19 @@ def test_a_renewal_is_dated_by_the_procedure_in_force_and_an_earlier_licence_kee
     renewal = ok("entitlement_renew", "dr-ana", entitlement=first)["entitlement"]
     assert License[first].decision_due == at(2026, 10, 2)
     assert License[renewal].decision_due == at(2026, 10, 12)
+
+
+def test_a_suspended_admin_who_filed_for_an_organization_writes_on_its_filing_no_more():
+    agora()
+    lic = apply_clinic()
+    ok("filing_message", "dr-ana", filing=f"License:{lic}", body="DOC-1")
+    ok("user_set_status", "ctl", user="dr-ana", status="suspended")
+    assert "only the filer" in denied("filing_message", "dr-ana", filing=f"License:{lic}", body="DOC-2")
+    assert ok("filing_messages", "dr-ana", filing=f"License:{lic}")["messages"]  # reads stay as they are
+
+
+def test_a_suspended_member_still_writes_on_a_filing_of_their_own():
+    agora()
+    own = "Request:" + ok("request_file", "dr-ana", kind="access_to_information", body={"text": "my file"})["request"]
+    ok("user_set_status", "ctl", user="dr-ana", status="suspended")
+    ok("filing_message", "dr-ana", filing=own, body="DOC-3")

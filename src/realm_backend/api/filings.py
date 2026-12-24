@@ -7,10 +7,10 @@ encrypted document.
 
 No permission covers these operations: who may call one depends on the filing (its filer's side, the department it is
 with, whoever routes filings), so each is ``public`` to the permission check and refuses anyone else itself."""
-from core import chain
+from core import auth, chain
 from core.db import Conflict, Fail, Forbidden, find, next_id, page_by, view
 from ggg import Department, FilingMessage, License, Request
-from api.entitlements import answers_for, holds
+from api.entitlements import acts_for, answers_for, holds
 from core.op import op
 
 # The rows a filing can be, by the kind its Ref names. GGG names an application an Entitlement.
@@ -55,7 +55,7 @@ def staff(department, user):
 
 
 def head(department, user):
-    return bool(department) and find(Department, department).head == user
+    return bool(department) and find(Department, department).head == user and auth.acts_in_office(user)
 
 
 def handling(row):
@@ -99,11 +99,17 @@ def filing_assign(c, args):
     raise Forbidden(f"only a member of {department} takes it, and only its head gives it to another")
 
 
-def side(row, user):
+def side(row, user, writing=False):
     """The Ref a message by ``user`` on the filing is from: the filer's (the filer, their guardian or an administrator
-    of the filing organization), or the department's it is with; None for anyone else."""
-    if row.by == f"User:{user}" or answers_for(user, filer(row)):
-        return filer(row)
+    of the filing organization), or the department's it is with; None for anyone else. Who writes (``writing``) for an
+    organization's filing acts for it now (``acts_for``), whoever filed it; a filing of their own stays theirs."""
+    who = filer(row)
+    if writing:
+        mine = who == f"User:{user}" or acts_for(user, who)
+    else:
+        mine = row.by == f"User:{user}" or answers_for(user, who)
+    if mine:
+        return who
     department = department_of(row)
     return f"Department:{department}" if staff(department, user) else None
 
@@ -114,7 +120,7 @@ def filing_message(c, args):
     encrypted document whenever it carries personal data, and ``reply_by`` (a date) asks the filer for something by
     that day, such as a missing document. Returns ``message``."""
     row = filing_of(args["filing"])
-    sender = side(row, c.user)
+    sender = side(row, c.user, writing=True)
     if sender is None:
         raise Forbidden("only the filer and the department the filing is with write on it")
     if not (isinstance(args.get("body"), str) and args["body"]):

@@ -467,12 +467,12 @@ def file_replay(filing, user, by, grant="", prepared_by=""):
 
 def has_seat(principal, department):
     """``principal`` holds an active seat in ``department``."""
-    return any(a.position.department and a.position.department.id == department.id for a in appointed(principal))
+    return any(a.position.department and a.position.department.id == department.id for a in acting_seats(principal))
 
 
 def seated(principal, department):
     """``principal`` heads ``department`` or holds an active seat in it."""
-    return principal == department.head or has_seat(principal, department)
+    return (principal == department.head and auth.acts_in_office(principal)) or has_seat(principal, department)
 
 
 def eligible(p, principal):
@@ -484,8 +484,9 @@ def eligible(p, principal):
     if p.department.is_root:
         m = Member[principal]
         return m is not None and m.status == "active" and in_electorate(p, m)
-    return any(a.position.department and a.position.department.id == p.department.id and seated_when_it_opened(p, a)
-               for a in appointed(principal))
+    return acting_when_it_opened(p, principal) and any(
+        a.position.department and a.position.department.id == p.department.id and seated_when_it_opened(p, a)
+        for a in acting_seats(principal))
 
 
 def carried_over(p):
@@ -517,12 +518,20 @@ def seated_when_it_opened(p, a):
     return int(a._id) < p.next_seat_row
 
 
+def acting_when_it_opened(p, principal):
+    """Whether ``principal`` acted in their seats when the vote of ``p`` opened: one suspended or banned then and
+    reinstated since waits for the next vote, as a member does (``in_electorate``). One with no membership, such as an
+    agent, acted."""
+    m = Member[principal]
+    return m is None or m.active_since < (electorate_second(p) if carried_over(p) else p.electorate_at)
+
+
 def electorate_size(p):
     if p.department is None:
         return 0
     if p.department.is_root:
         return Member.count_by("status", "active")
-    return len(holders(p.department))
+    return len(acting_holders(p.department))
 
 
 def scoped_to_department(p):
@@ -1349,8 +1358,21 @@ def governance_update(c, args):
 
 
 def holders(department):
+    """Who occupies ``department``'s seats: every active appointment, a suspended or banned holder's included."""
     return {a.user for pos in department.positions for a in pos.appointments if a.status == "active"}
 
 
+def acting_holders(department):
+    """The holders of ``department``'s seats who act in them, and so vote and decide there: not a suspended or banned
+    one (core.auth.acts_in_office)."""
+    return {user for user in holders(department) if auth.acts_in_office(user)}
+
+
 def appointed(principal):
+    """The seats ``principal`` occupies: their active appointments."""
     return [a for a in each(Appointment, "user", principal) if a.status == "active"]
+
+
+def acting_seats(principal):
+    """The seats ``principal`` acts in: those they occupy, none while they are suspended or banned."""
+    return appointed(principal) if auth.acts_in_office(principal) else []

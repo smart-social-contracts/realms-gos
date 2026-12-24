@@ -1,11 +1,11 @@
-from core import chain
+from core import auth, chain
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, page_by, view, window
 from core.pending import money, quoted, you_sign
 from ggg import (Appeal, Case, Contract, Court, Department, Dispute, Judge, Member, Notification, Organization, Penalty,
                  User, Verdict)
 from api.entitlements import active
 from core.op import op
-from api.proposals import day_of, holders, realm_wide
+from api.proposals import acting_holders, day_of, realm_wide
 from api.treasury import new_invoice
 
 LEVELS = {"first_instance": 1, "specialized": 1, "appellate": 2, "supreme": 3}
@@ -29,7 +29,7 @@ def people(ref):
         return {key}
     if kind == "Department" and Department[key]:
         d = Department[key]
-        return holders(d) | ({d.head} - {""})
+        return acting_holders(d) | ({d.head} - {""} if auth.acts_in_office(d.head) else set())
     if kind == "Organization" and Organization[key]:
         o = Organization[key]
         return set(o.admins or []) | {a.user for p in o.positions for a in p.appointments if a.status == "active"}

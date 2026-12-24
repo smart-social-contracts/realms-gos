@@ -1,4 +1,4 @@
-from core import chain
+from core import auth, chain
 from core import it_team
 from api import members
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, ref, view
@@ -7,7 +7,7 @@ from ggg.identity.organization import KINDS
 from core.op import direct, op
 from core.pending import held, principal, principals, quoted
 from core.ratio import ONE, PERCENT, refuse_renamed
-from api.proposals import BASES, PENDING, holders, launched, realm_wide, root
+from api.proposals import BASES, PENDING, acting_holders, holders, launched, realm_wide, root
 
 ORG_MOVES = {"active": {"suspended", "dissolved"}, "suspended": {"active", "dissolved"}, "dissolved": set()}
 # Where the realm keeps who chose each department's policy, as it does for the voting rules (proposals.chosen_by):
@@ -367,7 +367,7 @@ def appointing(args):
     its own (check_scope), so no one gains a power: only where the call goes changes, and only until enough seats are
     filled for the department to decide for itself."""
     d = dept_seat(args).department
-    while not d.is_root and not direct(d) and len(holders(d)) < seats_to_decide(d):
+    while not d.is_root and not direct(d) and len(acting_holders(d)) < seats_to_decide(d):
         d = d.parent or root()
     return d
 
@@ -435,8 +435,8 @@ def authority_revoke(c, args):
 def administered(user, args):
     """The active organization named in ``args``, which ``user`` administers."""
     org = find(Organization, args["organization"])
-    if user not in org.admins:
-        raise Forbidden(f"only {org.id}'s admins can do this")
+    if not auth.acting_admin(org, user):
+        raise Forbidden(f"only {org.id}'s admins can do this, and not while suspended")
     if org.status != "active":
         raise Conflict(f"{org.id} is {org.status}")
     return org

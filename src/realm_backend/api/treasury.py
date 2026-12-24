@@ -2,7 +2,7 @@ import hashlib
 import json
 
 from core import candid
-from core import chain
+from core import auth, chain
 from core import compliance, ranges, sync_log
 from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, next_id, page, page_by,
                      view, window)
@@ -618,8 +618,7 @@ def owns(inv, user):
     kind, _, key = inv.payer.partition(":")
     if kind == "User":
         return key == user
-    org = Organization[key] if kind == "Organization" else None
-    return bool(org and user in (org.admins or []))
+    return kind == "Organization" and auth.acting_admin(Organization[key], user)
 
 
 def treasury_config():
@@ -1629,8 +1628,7 @@ def account_owner(user, args):
     org = args.get("organization")
     if not org:
         return f"User:{user}"
-    if user not in (find(Organization, org).admins or []):
-        raise Forbidden(f"you do not administer {org}")
+    auth.refuse_unless_acting_admin(find(Organization, org), user)
     return f"Organization:{org}"
 
 

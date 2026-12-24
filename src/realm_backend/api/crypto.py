@@ -5,15 +5,16 @@ from ggg import Department, Dispatch, Document, External, KeyEnvelope
 from core.op import op
 from core.pending import named, principals, quoted
 from api.external import queue
-from api.proposals import appointed, holders, root
+from api.proposals import acting_holders, acting_seats, root
 
 MGMT = "aaaaa-aa"
 CONTEXT = (bytes([len(b"realms")]) + b"realms").hex()  # one root context; recipients differ by vetKD input
 HEX_DIGITS = set("0123456789abcdefABCDEF")
 DAY = 86400
 # A member's keys a day: each is a vetKD derivation the realm pays for, about 26 billion cycles on key_1. The browser
-# derives one each time it opens or seals something, a page or a bid at a time, so this leaves room for a busy day.
-KEYS_A_DAY = 100
+# keeps the key it derived for as long as its tab stays signed in as the member (sharing.ts), so a day of sessions and
+# reloads, on more than one device, fits in this.
+KEYS_A_DAY = 30
 # What the realm keeps for its own running: under it, it derives nobody's key, since a canister that runs out of
 # cycles stops answering and is later deleted with its data.
 KEY_FLOOR = 1_000_000_000_000
@@ -58,7 +59,7 @@ def managers(scope):
     if kind not in ("dept", "realm"):
         raise Fail(f"unknown scope kind '{kind}'")
     d = find(Department, rest.split(":")[0]) if kind == "dept" else root()
-    return holders(d) | ({d.head} - {""})
+    return acting_holders(d) | ({d.head} - {""} if auth.acts_in_office(d.head) else set())
 
 
 def manager(scope, principal):
@@ -398,7 +399,8 @@ def on_staff(department, principal):
     """Whether ``principal`` is among ``managers("dept:<department>")``: its head or the holder of a seat in it. Found from
     their own seats, not by listing the department's: a reply that holds hundreds of documents asks this of each."""
     d = find(Department, department)
-    return principal == d.head or any(a.position.department == d for a in appointed(principal))
+    return any(a.position.department == d for a in acting_seats(principal)) or (
+        principal == d.head and auth.acts_in_office(principal))
 
 
 def holds_key(doc, principal):
