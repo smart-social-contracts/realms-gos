@@ -36,10 +36,14 @@ def representing(c, org):
 
 
 def shown(bid):
+    """A bid as tender_get shows it: a sealed one without its price or score, and without its encrypted reference until
+    its tender has closed, so that its requester can open it then (``bids_reveal``)."""
     data = {"id": bid.id, "vendor": bid.vendor.id, "submitted_at": bid.submitted_at, "sealed": bool(bid.sealed),
             "payload_hash": bid.payload_hash, "lot": bid.lot}
     if not bid.sealed:
         data.update(payload_ref=bid.payload_ref, price=bid.price, score=bid.score)
+    elif chain.now() >= bid.tender.closes_at:
+        data.update(payload_ref=bid.payload_ref)
     return data
 
 
@@ -115,7 +119,11 @@ def tender_open(c, args):
 
 @op("tender.manage", governed=requester)
 def tender_close(c, args):
-    """Close the open ``tender`` to bids now, bringing its closing time forward if it was later."""
+    """Close the open ``tender`` to bids, bringing its closing time forward to now if no bid is in; a tender with bids
+    closes at its closing time, which every vendor bid by."""
+    t = find(Tender, args["tender"])
+    if t.status == "open" and chain.now() < t.closes_at and t.bids:
+        raise Conflict(f"{t.id} has bids, so it closes at its closing time {t.closes_at}, not earlier")
     t = moving(args, ("open",), "closed")
     t.closes_at = min(t.closes_at, chain.now())
 
@@ -209,10 +217,30 @@ def bid_withdraw(c, args):
     return {"bid": gone}
 
 
+def unopened_of(args, bids, openings):
+    """The ``unopened`` of a ``bids_reveal`` call: the reason each bid without an opening stays sealed, which every such
+    bid needs, and only those."""
+    unopened = args.get("unopened") or {}
+    if not isinstance(unopened, dict) or any(not isinstance(why, str) or not why.strip() for why in unopened.values()):
+        raise Fail("unopened maps a bid id to the reason it stays sealed")
+    for key in unopened:
+        if key not in bids:
+            raise Fail(f"{key} is not a bid on this tender")
+        if key in openings:
+            raise Fail(f"{key} has an opening: it cannot also stay sealed")
+    missing = sorted(key for key in bids if key not in openings and key not in unopened)
+    if missing:
+        raise Fail(f"{', '.join(missing)} {'has' if len(missing) == 1 else 'have'} no opening: give each its price and "
+                   "nonce in openings, or in unopened the reason it stays sealed")
+    return unopened
+
+
 @op("tender.manage", governed=requester)
 def bids_reveal(c, args):
-    """Once ``tender`` has closed, unseal all its bids and start evaluation; ``openings`` maps a bid id to
-    ``{price, nonce}``, which must match its hash and sets its price. Returns ``revealed``, the number of bids."""
+    """Once ``tender`` has closed, unseal its bids and start evaluation. ``openings`` maps a bid id to ``{price,
+    nonce}``, which must match its hash and sets its price; a bid without one needs, in ``unopened``, the reason it
+    stays sealed (a vendor that sent no opening, a payload that cannot be read), and stays out of the evaluation and
+    the award. Returns ``revealed``, the number of bids opened, and ``unopened``, the ids of those that stay sealed."""
     t = find(Tender, args["tender"])
     if t.status not in ("open", "closed") or chain.now() < t.closes_at:
         raise Conflict(f"bids on {t.id} stay sealed until {t.closes_at}")
@@ -220,12 +248,11 @@ def bids_reveal(c, args):
     for key, o in openings.items():
         if key not in bids or seal(o["price"], o["nonce"]) != bids[key].payload_hash:
             raise Fail(f"the opening of {key} does not match its sealed bid")
-    for b in bids.values():
-        b.sealed = 0
-        if b.id in openings:
-            b.price = int(openings[b.id]["price"])
+    unopened = unopened_of(args, bids, openings)
+    for key, o in openings.items():
+        bids[key].sealed, bids[key].price = 0, int(o["price"])
     t.status = "evaluation"
-    return {"revealed": len(bids)}
+    return {"revealed": len(openings), "unopened": sorted(unopened)}
 
 
 def marks_of(bid, args):
@@ -303,8 +330,19 @@ def awarding(user, args, grant):
                     ("Award justification", quoted(why) if why else "none"))
 
 
-@op("tender.manage", signing=True, governed=requester, derived=journals_of_notices, returns="contract",
-    summary=awarding, title="Award a tender")
+def winner_people(args):
+    """The people of the vendor whose bid ``tender_award`` awards: the named ``bid``, or the best-scored one. None for a
+    call the award refuses anyway, which says why itself."""
+    t = find(Tender, args["tender"])
+    try:
+        b, _, _ = awarded(t, lot_named(t, args), args)
+    except (Conflict, Fail):
+        return set()
+    return people(f"Organization:{b.vendor.id}")
+
+
+@op("tender.manage", signing=True, governed=requester, parties=winner_people, derived=journals_of_notices,
+    returns="contract", summary=awarding, title="Award a tender")
 def tender_award(c, args):
     """Award ``tender`` to ``bid`` (default the best-scored revealed bid), signing an active contract between the
     requester and the vendor, worth the bid's price in the realm's currency; a lower-scored bid needs a
