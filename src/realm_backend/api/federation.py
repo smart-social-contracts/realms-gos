@@ -9,8 +9,7 @@ from core.ratio import ONE
 
 PASSED = ("accepted", "executed")
 COUNTS = ("yes", "no", "abstain", "eligible")
-# How long after a federal vote's deadline the capital takes the legs of its quarters, unless its rule says otherwise.
-GRACE = 24 * 3600
+GRACE = quarters.GRACE
 
 
 def leg_id(vote, quarter):
@@ -104,6 +103,15 @@ def reporting_ends(v):
     return v.deadline + int(rule_of(v).get("grace", GRACE))
 
 
+def waiting_ends(v):
+    """The last second a vote whose rule says ``absent: wait`` waits for the legs still missing, None to wait for as long
+    as it takes: what its rule chose, or a vote opened before a release kept it, which waits as before."""
+    rule = rule_of(v)
+    if "grace" not in rule or rule.get("wait_at_most") is None:
+        return None
+    return reporting_ends(v) + int(rule["wait_at_most"])
+
+
 def record_leg(q, data):
     """Quarter ``q`` reports its leg of a federal vote. The capital takes what it can check: the leg names the vote's
     published action and rule, its numbers are whole and add up, it counts no more voters than the people the capital
@@ -141,7 +149,10 @@ def rule_of(v):
 
 
 def count(v):
-    """Apply the vote's frozen rule to the legs (I-FED-2)."""
+    """Apply the vote's frozen rule to the legs (I-FED-2). Under majority_of_quarters, a vote that waited for absent
+    quarters until its wait ended counts each of them as a quarter against: they cannot pass it by keeping silent,
+    nor hold it open for ever. Under majority_of_members their members' votes are not in the pool, as under any
+    ``absent``."""
     rule, legs = rule_of(v), list(v.legs)
     reported = [leg for leg in legs if leg.status == "reported"]
     absent = len(legs) - len(reported)
@@ -149,7 +160,7 @@ def count(v):
         yes, no = sum(leg.yes for leg in reported), sum(leg.no for leg in reported)
     else:
         yes = sum(leg.outcome == "passed" for leg in reported)
-        no = len(reported) - yes + (absent if rule["absent"] == "no" else 0)
+        no = len(reported) - yes + (absent if rule["absent"] in ("no", "wait") else 0)
     status = "passed" if yes * ONE > int(rule["threshold"]) * (yes + no) else "failed"
     return status, {"yes": yes, "no": no, "absent": absent, "quarters": len(legs)}
 
@@ -226,8 +237,11 @@ def federal_vote_cancel(c, args):
 
 @op(None, public=True, returns="vote")
 def federal_vote_finalize(c, args):
-    """On a quarter: settle and report the local leg of ``vote``. On the capital: decide the vote and announce it.
-    The capital waits for missing legs, even past the deadline if the rule says wait; a passed vote runs its action."""
+    """On a quarter: settle and report the local leg of ``vote``. On the capital: decide the vote and announce it; a
+    passed vote runs its action. The capital decides once every quarter has reported, or once the deadline and the
+    grace for the quarters to report have passed (reporting_ends): absent quarters then count as the rule says, and
+    under ``wait`` the vote waits for them until its wait ends (waiting_ends), then counts them as ``count`` says.
+    Whoever calls, and when, the outcome is the same."""
     v = find(FederalVote, args["vote"])
     if v.status != "open":
         raise Conflict(f"{v.id} is already {v.status}")
@@ -239,8 +253,11 @@ def federal_vote_finalize(c, args):
         reply = yield from quarters.ask(quarters.capital(), "quarter_report", {**quarters.report(), "leg": leg_data(own)})
         return {"vote": v.id, "leg": own.outcome, "reported": bool(reply.get("ok")), "error": reply.get("error", "")}
     missing = [leg.quarter for leg in v.legs if leg.status != "reported" and leg.quarter != here]
-    if missing and (chain.now() <= v.deadline or rule_of(v)["absent"] == "wait"):
-        raise Conflict(f"{v.id} is waiting for legs from {', '.join(missing)}")
+    if missing and chain.now() <= reporting_ends(v):
+        raise Conflict(f"{v.id} is waiting for legs from {', '.join(missing)}, which it takes until {reporting_ends(v)}")
+    if missing and rule_of(v)["absent"] == "wait" and (waiting_ends(v) is None or chain.now() <= waiting_ends(v)):
+        until = f", until {waiting_ends(v)}" if waiting_ends(v) is not None else ""
+        raise Conflict(f"{v.id} is waiting for legs from {', '.join(missing)}{until}")
     if own.status != "reported":
         settle(own)
     status, tally = count(v)
@@ -294,6 +311,10 @@ def on_result(c, body):
     """A quarter runs a passed vote's action too, except one that changes a setting the capital keeps in sync: the
     capital ran it, and its push brings the change here (a quarter would refuse it)."""
     v = mirrored(c, body)
+    own = FederalVoteLeg["id", leg_id(v.id, chain.self_id())]
+    if own is not None and own.status != "reported" and chain.now() <= reporting_ends(v):
+        raise Conflict(f"a result of {v.id} comes once every quarter has reported or the time to report has ended: this "
+                       "quarter has not reported its leg")
     v.status = body["status"]
     if v.status == "passed" and quarters.changes_synced(v.action):
         return {"status": v.status, "result": {"ok": True, "skipped": "the capital's settings push carries it"}}

@@ -10,8 +10,8 @@ from core import sandbox, sync_log
 from api import assets, members, proposals
 from core.db import Conflict, Fail, Forbidden, Unavailable, each, find, next_id, page, put, view
 from core.ic_keys import TEST_NETWORKS
-from ggg import (CensusRecord, Forward, GuestUser, HomeQuarter, Human, LayeredCodex, Member, Proposal, Quarter, Realm,
-                 User, UserProfile, Zone)
+from ggg import (CensusRecord, Department, Forward, GuestUser, HomeQuarter, Human, LayeredCodex, Member, Proposal,
+                 Quarter, Realm, User, UserProfile, Zone)
 from api import codex as runtime
 from core.op import filing, op, run
 from core.pending import quoted
@@ -30,6 +30,11 @@ STATUSES = ("setup", "active", "suspended", "splitting", "merging")
 MOVES = {"setup": {"active"}, "active": {"suspended"}, "suspended": {"active"}, "splitting": {"active"},
          "merging": {"active"}}
 RULE = {"kind": "majority_of_quarters", "threshold": ONE // 2, "absent": "wait"}
+# How long after a federal vote's deadline the capital takes its quarters' legs (``grace``), and how much longer a vote
+# whose rule says ``absent: wait`` waits for the legs still missing (``wait_at_most``; null: for as long as it takes),
+# unless the realm's rule says otherwise. A vote opened before a release kept them waits as its rule said, with the
+# grace (api.federation.reporting_ends, waiting_ends).
+GRACE, WAIT_AT_MOST, LONGEST = 24 * 3600, 7 * 86400, 365 * 86400
 KINDS, ABSENT = ("majority_of_quarters", "majority_of_members"), ("wait", "no", "ignore")
 FIELDS = ("id", "name", "index", "status", "population", "codex_id", "codex_version", "compliance", "last_sync")
 # What of a directory row the quarters are told of when it changes. ``last_sync`` is left out: it moves at every sync, so a
@@ -249,7 +254,8 @@ def announced(q):
 
 
 def published_rule():
-    return {**RULE, "window": proposals.window(), **(realm().manifest_data or {}).get("federation", {}).get("rule", {})}
+    return {**RULE, "grace": GRACE, "wait_at_most": WAIT_AT_MOST, "window": proposals.window(),
+            **(realm().manifest_data or {}).get("federation", {}).get("rule", {})}
 
 
 def capacity():
@@ -658,6 +664,7 @@ def resume():
         chain.set_timer(ADOPT_EVERY, adopt)
     if is_capital():
         sync_log.restart()
+        chain.set_timer(0, offices_step)  # a quarter ends them at its catch-ups
     if federated():
         catch_up_in(sum(chain.self_id().encode()) % RESUME_SPREAD)
         from api import sweeps  # it imports this module
@@ -697,6 +704,12 @@ def catch_up():
     except Exception as e:  # noqa: BLE001  as the sync: a move not ended now is ended at the next catch-up
         error = str(e)[:300]
     remember(moves_error=error)
+    try:
+        end_offices_of_movers()
+        error = ""
+    except Exception as e:  # noqa: BLE001  as the sync: the next catch-up goes on from where this one stopped
+        error = str(e)[:300]
+    remember(offices_error=error)
 
 
 @op("quarter.deregister", governed=proposals.realm_wide)
@@ -720,6 +733,11 @@ def federal_rule(args):
         raise Fail(f"the threshold is in hundred-millionths: 60 % is {60 * PERCENT}")
     if rule.get("kind", RULE["kind"]) not in KINDS or rule.get("absent", "wait") not in ABSENT or not 0 <= threshold < ONE:
         raise Fail(f"a federal rule has kind {KINDS}, absent {ABSENT} and a threshold below {ONE} (100 %)")
+    for key in ("grace", "wait_at_most"):
+        value = rule.get(key, 0)
+        if not (value is None and key == "wait_at_most") and not (type(value) is int and 0 <= value <= LONGEST):
+            raise Fail(f"a federal rule's {key} is a number of seconds up to {LONGEST} (a year)"
+                       + (", or null to wait for as long as it takes" if key == "wait_at_most" else ""))
 
 
 def local_settings(args):
@@ -760,7 +778,9 @@ def quarter_configure(c, args):
     """Set ``quarter``'s ``name`` (its label) or ``status`` (setup→active, active⇄suspended) and its own ``timezone`` and ``welcome_message``, which the quarter applies, and realm-wide
     ``capacity``, ``auto_scale_enabled``, ``quarter_join_mode``, ``federation_codex``, ``sync_every`` (the seconds
     between a quarter's catch-up syncs, an hour to a week) and the federal vote ``rule``: kind majority_of_quarters or
-    majority_of_members, absent wait, no or ignore, threshold below 100 % (100000000), in hundred-millionths. A quarter
+    majority_of_members, absent wait, no or ignore, threshold below 100 % (100000000), in hundred-millionths, ``grace``
+    (the seconds after the deadline in which the quarters report, a day unless set) and ``wait_at_most`` (how much
+    longer a vote that waits for absent quarters waits, a week unless set; null for as long as it takes). A quarter
     that refuses its own settings, does not apply them (an older release) or cannot be reached fails the call, and
     nothing changes."""
     q = find(Quarter, args["quarter"]) if args.get("quarter") else None
@@ -948,13 +968,35 @@ def scale_status(c, args):
 
 
 def moving(user, args, grant):
-    """What a move changes for ``user``: they become a guest here and lose their profiles in this quarter; a passport
-    proof stays here."""
+    """What a move changes for ``user``: they become a guest here and lose their profiles in this quarter, and the seats
+    and headships they hold in its departments end; a passport proof stays here."""
     dest = Quarter[str(args.get("quarter"))]
     return ([{"label": "Moves you to", "value": quoted(dest.name)}] if dest and dest.name else []) + [
         {"label": "What changes", "value": "You become a guest here and your profiles in this quarter are deleted"}] + (
+        office_lines(user)) + (
         [{"label": "Your passport proof", "value": "It stays with this quarter: the verifier does not give it again "
                                                    "for the quarter you move to"}] if passport_proof(user) else [])
+
+
+def office_lines(user):
+    """What a move ends of ``user``'s office here, in the words of the move's confirmation (orgs.office_of)."""
+    from api import orgs  # it imports api.members, which this module imports
+
+    seats, headed = orgs.office_of(user)
+    lines = []
+    own = [a for a in seats if a.user == user]
+    if own:
+        named = ", ".join(f"{quoted(a.position.title or a.position.id)} of {quoted(a.position.department.id)}"
+                          for a in own)
+        lines.append({"label": "Your seats here", "value": f"They end: {named}"})
+    agents = [a for a in seats if a.user != user]
+    if agents:
+        lines.append({"label": "Agents you supervise", "value": "Their seats end: " + ", ".join(
+            f"{quoted(a.user)} in {quoted(a.position.department.id)}" for a in agents)})
+    if headed:
+        lines.append({"label": "Departments you head", "value": "You head them no more: " + ", ".join(
+            quoted(d.id) for d in headed)})
+    return lines
 
 
 def passport_proof(user):
@@ -1007,10 +1049,10 @@ def self_change_quarter(c, args):
     if not on_this_move(member, dest, moved_at):
         return ended_meanwhile(c.user, moved_at)
     if reply.get("ok"):
-        f = end_move(member, dest)
+        f, seats = end_move(member, dest)
         if not reply.get("home_taken"):
             yield from tell_moved(c.user, dest)
-        return {"forward": f.id, "home_quarter": dest}
+        return {"forward": f.id, "home_quarter": dest, "seats_ended": seats}
     try:
         where = yield from where_now(c.user)
     except Unavailable:
@@ -1019,13 +1061,13 @@ def self_change_quarter(c, args):
     member = Member[c.user]
     if not on_this_move(member, dest, moved_at):
         return ended_meanwhile(c.user, moved_at)
-    f = end_move(member, where)
+    f, seats = end_move(member, where)
     if f is None and reply.get("error") == NO_ANSWER:
         raise Unavailable(f"{dest} did not answer ({reply.get('reason', '')}): the move has ended, and you live here "
                           "still")
     if f is None:
         raise Fail(f"{dest} refused the move: {reply.get('error')}")
-    return {"forward": f.id, "home_quarter": where}
+    return {"forward": f.id, "home_quarter": where, "seats_ended": seats}
 
 
 @op("self.change_quarter", returns="home_quarter", title="End a move that has had no answer")
@@ -1041,8 +1083,8 @@ def move_cancel(c, args):
     member = Member[c.user]
     if member is None or member.moving_since != moved_at or not member.moving_to:
         return ended_meanwhile(c.user, moved_at)
-    f = end_move(member, where)
-    return {"home_quarter": where, **({"forward": f.id} if f else {})}
+    f, seats = end_move(member, where)
+    return {"home_quarter": where, **({"forward": f.id, "seats_ended": seats} if f else {})}
 
 
 # ---- A member on the move (Member.moving_to), from the first call of a move to its end. The capital's directory of
@@ -1105,12 +1147,16 @@ def where_now(who):
 
 def end_move(member, where):
     """End the move of ``member`` as the directory says: they stay here, or they live in ``where`` now and are a guest
-    here. Returns the Forward of a move made, None for one that ended here."""
+    here, whose department seats and headships here end (orgs.end_office_of). Returns the Forward of a move made, None
+    for one that ended here, and the seats it ended."""
     moved_at = member.moving_since
     stop_move(member)
     if where == chain.self_id():
-        return None
+        return None, []
     who, here = member.id, chain.self_id()
+    from api import orgs  # it imports api.members, which this module imports
+
+    seats, _ = orgs.end_office_of(who)
     q = Quarter[where]
     f = Forward(id=next_id(Forward, "FWD"), subject=f"User:{who}", origin=here, destination=where, moved_at=moved_at,
                 signature=move_signature(who, where, moved_at), codex=codex()["id"],
@@ -1128,7 +1174,7 @@ def end_move(member, where):
         user.home_quarter, user.profiles = where, []
     guest = GuestUser[who] or GuestUser(id=who)
     guest.home_quarter, guest.permissions = where, GUEST
-    return f
+    return f, seats
 
 
 def tell_moved(who, dest):
@@ -1162,6 +1208,53 @@ def tell_moves():
         remember(moved=left)
 
 
+OFFICES_AT_ONCE = 200  # the Forward rows one step of end_offices_of_movers reads
+
+
+def end_offices_of_movers():
+    """Once after the upgrade, OFFICES_AT_ONCE Forward rows at a time from where the last step stopped: end the
+    department offices (orgs.end_office_of) of those who moved from here under a release that left them, which a move
+    now ends: a Forward from here, and no membership here now. Notes the departments it leaves with nobody acting in
+    their seats, for realm_monitor (``vacated_notes``). Returns whether it is done."""
+    from api import orgs  # it imports api.members, which this module imports
+
+    state = realm().sync_state or {}
+    if state.get("offices_done"):
+        return True
+    rows, more = page(Forward, {"from": int(state.get("offices_after") or 1), "count": OFFICES_AT_ONCE})
+    here, vacated = chain.self_id(), list(state.get("vacated", []))
+    for f in rows:
+        who = f.subject.split(":", 1)[-1]
+        if f.origin != here or Member[who] is not None:
+            continue
+        seats, _ = orgs.end_office_of(who)
+        for d in sorted({s["department"] for s in seats}):
+            department = Department[d]
+            if department is not None and not proposals.acting_holders(department) and d not in vacated:
+                vacated.append(d)
+    remember(offices_after=more or 0, offices_done=more is None, vacated=vacated)
+    return more is None
+
+
+def offices_step():
+    """On the capital, which has no catch-up: one step of ``end_offices_of_movers``, and a timer for the next until it is
+    done."""
+    if is_capital() and not end_offices_of_movers():
+        chain.set_timer(1, offices_step)
+
+
+def vacated_notes():
+    """For realm_monitor: the departments whose seats all ended at the upgrade, since those who held them live in other
+    quarters, while nobody acts in them still."""
+    out = []
+    for d in (realm().sync_state or {}).get("vacated", []):
+        department = Department[d]
+        if department is not None and not proposals.acting_holders(department):
+            out.append(f"nobody acts in the seats of {d}: those who held them live in other quarters, and their seats "
+                       "here ended with this release; fill them with org_appoint")
+    return out
+
+
 def ended_meanwhile(who, moved_at):
     """The reply to a move that something else ended while it waited for an answer: move_cancel, a catch-up, a change
     of status or a removal."""
@@ -1187,9 +1280,9 @@ def status_on_the_move(member):
     member = Member[who]
     if member is None or member.moving_since != moved_at or not member.moving_to:
         return ""
-    if end_move(member, where) is None:
+    if end_move(member, where)[0] is None:
         return ""
-    return f"{who} lives in {where} now: the membership here ended with the move"
+    return f"{who} lives in {where} now: the membership here ended with the move, and their seats here with it"
 
 
 def settle_moves():

@@ -1372,8 +1372,11 @@ def quorum_decided():
 def notes():
     """How the realm's own votes are set up, in words, for realm_monitor: not faults, since a quorum of 0 may be a
     realm's choice."""
+    from api import quarters  # it imports this module
+
     realm = Realm["1"]
-    return [NO_QUORUM] if realm and realm.status != "setup" and not realm_rule()["quorum"] else []
+    return ([NO_QUORUM] if realm and realm.status != "setup" and not realm_rule()["quorum"] else []) + (
+        quarters.vacated_notes() if realm else [])
 
 
 @op("governance.update", governed=launched, check=voting_rules)

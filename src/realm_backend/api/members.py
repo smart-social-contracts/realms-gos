@@ -474,23 +474,25 @@ def user_set_status(c, args):
     ``note`` then says how it ended (api.quarters.status_on_the_move).
     Example: ``{"user": "mallory", "status": "suspended"}`` → proposal ``P-9``."""
     m = find(Member, args["user"])
-    change_status(m, args["status"])
-    if not m.moving_to:
-        return {"status": m.status}
-    from api import quarters  # it imports this module
-
-    note = yield from quarters.status_on_the_move(m)  # the move ends as the realm's directory says
+    note = yield from change_status(m, args["status"])
     return {"status": args["status"], **({"note": note} if note else {})}
 
 
 def change_status(m, status):
     """Member ``m``'s membership status moved to ``status`` as MOVES allows, whoever moves it (user_set_status, a
-    penalty): a ban is final, and inactive and suspended return only to active. Conflict otherwise."""
+    penalty): a ban is final, and inactive and suspended return only to active. Conflict otherwise. For a member on the
+    move to another quarter the status holds here, and ends the move unless the destination has taken them in already
+    (api.quarters.status_on_the_move). Returns "" or the sentence that says how the move ended. A generator."""
     if status not in MOVES[m.status]:
         raise Conflict(f"a {m.status} member cannot become {status}")
     if status == "active":
         m.active_since = chain.now()  # back from inactive or suspended: a vote open now does not count them
     m.status = status
+    if not m.moving_to:
+        return ""
+    from api import quarters  # it imports this module
+
+    return (yield from quarters.status_on_the_move(m))  # the move ends as the realm's directory says
 
 
 @op("user.delete", governed=in_charge("user.delete"), parties=subject)
