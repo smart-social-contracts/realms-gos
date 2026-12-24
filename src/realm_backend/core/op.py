@@ -247,7 +247,8 @@ def filing(name, args, department):
 
 
 def direct(department):
-    """Whether ``department`` decides a call without a vote: its policy is 1 of 1 with no quorum and no veto, or it is
+    """Whether ``department`` decides a call without a vote: its policy is 1 of 1 with no quorum, no veto, and not
+    counted over the votes cast (``threshold_of`` cast is a vote, as the policy says, whatever its m of n), or it is
     the root of a realm in setup, which GGG has its founder configure without votes; the root's policy holds from the
     launch. Every other department keeps its own policy in setup."""
     from ggg import Realm
@@ -255,7 +256,8 @@ def direct(department):
     if department.is_root and Realm["1"] and Realm["1"].status == "setup":
         return True
     p = department.policy or {}
-    return int(p.get("m", 1)) <= 1 and int(p.get("n", 1)) <= 1 and not p.get("quorum") and not p.get("veto")
+    return (int(p.get("m", 1)) <= 1 and int(p.get("n", 1)) <= 1 and not p.get("quorum") and not p.get("veto")
+            and p.get("threshold_of") != "cast")
 
 
 def redacted(name, value, args=None):
