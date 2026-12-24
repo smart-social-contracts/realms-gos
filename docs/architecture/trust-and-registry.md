@@ -146,7 +146,9 @@ Each release has `packages.lock.json`: every codex and extension it offers, with
   runs other people's scripts), the tar and the list. The release job runs no npm: it computes the list again from
   the tar, stops if it differs, and adds `packages-<tag>.tar.gz` and `packages-<tag>.lock.json` to the assets and to
   the signed `checksums-<tag>.txt`.
-- **Publishing the packages.** `realms files publish-packages packages.tar.gz --lock packages.lock.json` publishes them
+- **Publishing the packages.** First check `packages-<tag>.tar.gz` and `packages-<tag>.lock.json` against the release's
+  signed `checksums-<tag>.txt`: the list alone says nothing about who made it.
+  `realms files publish-packages packages.tar.gz --lock packages.lock.json` then publishes them
   exactly as the tar holds them. Before the first upload it checks, in memory, that the tar holds only regular files
   under `ext/<id>/<version>/`, with no absolute path, `..`, link or name twice. It also checks that every listed
   package is there at its listed version and digest, and nothing else. A bundle built again elsewhere may differ byte

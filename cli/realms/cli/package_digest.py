@@ -260,12 +260,21 @@ def read_packages_tar(data: bytes) -> dict:
 def lock_entries(packages: Mapping) -> list:
     """The entries of a release's list (``build_lock``) for ``packages``, ``{(id, version): {path: bytes}}``: the kind
     from each manifest (a codex must hold backend/hooks.py), the digest over the files a realm's install takes, and the
-    ids a codex depends on."""
+    ids a codex depends on. A ValueError for an id at more than one version, and for a package whose folder is not
+    its manifest's id (``id``, else ``name``; one that names none keeps its folder's) and version."""
     entries = []
+    ids = [pid for pid, _ in packages]
+    twice = sorted({pid for pid in ids if ids.count(pid) > 1})
+    if twice:
+        raise ValueError(f"{', '.join(twice)} is in the packages at more than one version")
     for (pid, version), files in sorted(packages.items()):
         if "manifest.json" not in files:
             raise ValueError(f"{pid} {version} has no manifest.json")
         manifest = json.loads(files["manifest.json"])
+        named = manifest.get("id") or manifest.get("name")  # a manifest that names none keeps its folder's name
+        if (named and named != pid) or (manifest.get("version") or "0.0.0") != version:
+            raise ValueError(f"ext/{pid}/{version} holds the manifest of {named or pid} "
+                             f"{manifest.get('version') or '0.0.0'}: a package's folder is its manifest's id and version")
         kind = "codex" if manifest.get("kind") == "codex" else "extension"
         if kind == "codex" and "backend/hooks.py" not in files:
             raise ValueError(f"{pid}: a codex of a release is a package with \"kind\": \"codex\" and backend/hooks.py")
