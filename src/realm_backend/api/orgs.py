@@ -528,12 +528,18 @@ def organization_set_status(c, args):
     """Set ``organization``'s ``status``: active, suspended, or dissolved, which is final and ends all its seats.
     Returns ``status``."""
     org = find(Organization, args["organization"])
-    if args["status"] not in ORG_MOVES[org.status]:
-        raise Conflict(f"a {org.status} organization cannot become {args['status']}")
-    if args["status"] == "dissolved":
-        release([a for pos in org.positions for a in seated(pos)])
-    org.status = args["status"]
+    change_status(org, args["status"])
     return {"status": org.status}
+
+
+def change_status(org, status):
+    """Organization ``org``'s status moved to ``status`` as ORG_MOVES allows, whoever moves it (organization_set_status,
+    a penalty): dissolved is final and ends all its seats. Conflict otherwise."""
+    if status not in ORG_MOVES[org.status]:
+        raise Conflict(f"a {org.status} organization cannot become {status}")
+    if status == "dissolved":
+        release([a for pos in org.positions for a in seated(pos)])
+    org.status = status
 
 
 @op("realm.data_view", read=True)

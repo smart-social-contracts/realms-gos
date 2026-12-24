@@ -1281,10 +1281,16 @@ def terminating(user, args, grant):
 def contract_terminate(c, args):
     """Terminate ``contract``, unless it is already terminated or fulfilled."""
     k = find(Contract, args["contract"])
+    terminate(k)
+    return {"contract": k.id}
+
+
+def terminate(k):
+    """Contract ``k`` terminated, whoever terminates it (contract_terminate, a penalty), unless it is already terminated
+    or fulfilled: Conflict then."""
     if k.status in ("terminated", "fulfilled"):
         raise Conflict(f"{k.id} is already {k.status}")
     k.status = "terminated"
-    return {"contract": k.id}
 
 
 def casting_member(principal):

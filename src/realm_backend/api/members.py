@@ -409,12 +409,18 @@ def user_set_status(c, args):
     return only to active). Returns ``status``. An optional ``department`` decides as in user_add.
     Example: ``{"user": "mallory", "status": "suspended"}`` → proposal ``P-9``."""
     m = find(Member, args["user"])
-    if args["status"] not in MOVES[m.status]:
-        raise Conflict(f"a {m.status} member cannot become {args['status']}")
-    if args["status"] == "active":
-        m.active_since = chain.now()  # back from inactive or suspended: a vote open now does not count them
-    m.status = args["status"]
+    change_status(m, args["status"])
     return {"status": m.status}
+
+
+def change_status(m, status):
+    """Member ``m``'s membership status moved to ``status`` as MOVES allows, whoever moves it (user_set_status, a
+    penalty): a ban is final, and inactive and suspended return only to active. Conflict otherwise."""
+    if status not in MOVES[m.status]:
+        raise Conflict(f"a {m.status} member cannot become {status}")
+    if status == "active":
+        m.active_since = chain.now()  # back from inactive or suspended: a vote open now does not count them
+    m.status = status
 
 
 @op("user.delete", governed=in_charge("user.delete"), parties=subject)

@@ -289,10 +289,16 @@ def revoking(user, args, grant):
 def entitlement_revoke(c, args):
     """Revoke the active or suspended ``entitlement`` for good."""
     e = find(License, args["entitlement"])
+    revoke(e)
+    return {"entitlement": e.id, "status": e.status}
+
+
+def revoke(e):
+    """Entitlement ``e`` revoked for good, whoever revokes it (entitlement_revoke, a penalty): only an active or a
+    suspended one. Conflict otherwise."""
     if status_of(e) not in ("active", "suspended"):
         raise Conflict(f"{e.id} is {status_of(e)}")
     e.status = "revoked"
-    return {"entitlement": e.id, "status": e.status}
 
 
 def shown(e):
