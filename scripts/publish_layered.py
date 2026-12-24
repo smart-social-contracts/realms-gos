@@ -960,7 +960,7 @@ def main(argv: Iterable[str]) -> int:
     parser.add_argument(
         "--skip-install-existing",
         action="store_true",
-        help="Skip 'npm install' if frontend-rt/node_modules already exists",
+        help="Skip 'npm ci' if frontend-rt/node_modules already exists",
     )
 
     parser.add_argument(
