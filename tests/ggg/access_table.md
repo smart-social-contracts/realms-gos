@@ -232,6 +232,7 @@ call and checks every cell.
 | quarter_sweep | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.manage` |
 | quarter_sweep_report | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered quarter canister |
 | sweep_resolve | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
+| sweep_confirm | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.manage`; on the capital, a sweep a quarter reported that its books do not hold yet |
 | sweep_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
 | quarter_register | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.register`; governed: codex or founder decides (a vote where the policy asks one) |
 | quarter_deregister | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.deregister`; governed: codex or founder decides (a vote where the policy asks one) |
