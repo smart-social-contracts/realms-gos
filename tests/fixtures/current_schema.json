@@ -1541,7 +1541,7 @@
     "constraints": {
      "max_length": 65536
     },
-    "default": "{\"profiles\": [\"member\"], \"departments\": []}",
+    "default": "{\"profiles\":[\"member\"],\"departments\":[]}",
     "kind": "property",
     "type": "Json"
    },
