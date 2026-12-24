@@ -17,8 +17,10 @@ SETTINGS_TOPIC = "realm.settings"  # api.quarters
 AGR = {"accounting_currency": "AGR", "accounting_currency_decimals": 2}
 LOGO = "data:image/png;base64," + "A" * 900_000  # an image near the most a realm keeps (setup.IMAGE_MAX)
 IMAGE_MAX, TEXT_MAX = 960_000, 20_000  # api.setup
-# A quarter's or a capital's heap made to answer as the previous release does, and back again.
-OLD_QUARTER = "from api import federation, quarters\nfederation._kept = federation.TOPICS.pop(quarters.SETTINGS_TOPIC)"
+# A quarter's or a capital's heap made to answer as the previous release does, and back again: that release recorded a
+# message whose topic it did not know and answered ok, applying nothing.
+OLD_QUARTER = ("from api import federation, quarters\nfederation._kept = federation.TOPICS[quarters.SETTINGS_TOPIC]\n"
+               "federation.TOPICS[quarters.SETTINGS_TOPIC] = lambda c, body: {}")
 NEW_QUARTER = "from api import federation, quarters\nfederation.TOPICS[quarters.SETTINGS_TOPIC] = federation._kept"
 NO_IMAGE_READ = "from core import op\nop._kept = op.OPS.pop('realm_image')"
 IMAGE_READ = "from core import op\nop.OPS['realm_image'] = op._kept"

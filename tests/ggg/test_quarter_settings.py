@@ -3,6 +3,8 @@ quarters" in docs/architecture/quarters-and-federation.md). The multi-canister f
 
 import json
 
+import pytest
+
 import fake_chain
 from api import quarters
 from fake_chain import peer, rejects
@@ -26,6 +28,29 @@ def sent(cid, topic):
 
 
 # ---- The capital
+
+
+def latest_told(cid):
+    return [m.response for m in rows(FederationMessage) if m.topic == quarters.SETTINGS_TOPIC][-1][cid]
+
+
+@pytest.mark.parametrize("answer, conflict", [
+    ({"ok": True, "message": "FM-9"}, True),  # a quarter of a release before this one: ok, and nothing applied
+    ({"ok": False, "kind": "invalid_argument", "unknown_topic": quarters.SETTINGS_TOPIC,
+      "error": "'realm.settings' is no federation message this realm handles"}, True),  # one behind a later capital
+    ({"ok": False, "kind": "invalid_argument", "error": "something else"}, False),  # a refusal of its own
+], ids=["a release before", "a release behind a later capital", "a refusal that names no topic"])
+def test_a_quarter_behind_the_capital_is_told_to_upgrade_whichever_way_it_says_it_does_not_know_the_push(answer,
+                                                                                                         conflict):
+    capital("south")
+    fake_chain.state["replies"][("south", "federation_message")] = json.dumps(answer)
+    ok("realm_configure", "ctl", manifesto="Again")
+    fire_timers()
+    told = latest_told("south")
+    if conflict:
+        assert told["kind"] == "conflict" and "upgrade it to this release first" in told["error"]
+    else:
+        assert (told["kind"], told["error"]) == ("invalid_argument", "something else")
 
 
 def test_a_change_of_a_synced_setting_is_pushed_to_every_active_quarter_each_in_its_own_message():

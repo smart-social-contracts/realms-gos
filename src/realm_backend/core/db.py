@@ -54,9 +54,12 @@ class Row(Entity):
 
 class Fail(Exception):
     """A refusal the caller should see: raised before anything is written. ``kind`` is GGG's error for it, and
-    the reply carries it: Fail itself is a bad argument, the subclasses below the other reasons."""
+    the reply carries it: Fail itself is a bad argument, the subclasses below the other reasons. ``fields``: what the
+    reply of an operation (core.op.dispatch) carries besides the error and its kind, for a caller that reads it; GGG's
+    error carries none of them."""
 
     kind = "invalid_argument"
+    fields = {}
 
 
 class NotFound(Fail):

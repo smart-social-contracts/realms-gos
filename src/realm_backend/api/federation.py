@@ -343,6 +343,15 @@ TOPICS = {"user.arrive": quarters.on_arrive, "quarter.secede": quarters.on_seced
           "federal_vote.cancel": on_cancel}
 
 
+class UnknownTopic(Fail):
+    """A federation message whose topic this release does not handle. The refusal names it (``unknown_topic``), so that
+    a sender of a later release tells its people that this canister is behind (quarters.settings_reply)."""
+
+    def __init__(self, topic):
+        super().__init__(f"{topic!r} is no federation message this realm handles")
+        self.fields = {"unknown_topic": str(topic)}
+
+
 def recorded(topic, body):
     """``body`` as the record of its message keeps it: a member's move keeps their picture by its reference only."""
     return quarters.arrival_record(body) if topic == "user.arrive" else body
@@ -361,7 +370,7 @@ def federation_message(c, args):
                         "another: nobody sends one by hand")
     flag, handler = Quarter["id", c.by].compliance, TOPICS.get(topic)  # read first: a quarter that secedes is forgotten
     if handler is None:
-        raise Fail(f"{topic!r} is no federation message this realm handles")
+        raise UnknownTopic(topic)
     out = handler(c, {**body, "census": args.get("census")} if topic == "user.arrive" else body)
     if isinstance(out, GENERATOR):
         out = yield from out

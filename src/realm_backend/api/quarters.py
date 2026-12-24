@@ -1473,9 +1473,10 @@ def push_settings():
 
 
 def settings_reply(reply):
-    """A quarter's reply to a settings push, as the capital records it: a quarter on an older release answers ``ok`` to
-    a topic it does not know and applies nothing, so a reply without ``configured`` is a Conflict."""
-    if reply.get("ok") and "configured" not in reply:
+    """A quarter's reply to a settings push, as the capital records it. A quarter of a release before this one answers
+    ``ok`` to a topic it does not know and applies nothing; one of this release or later refuses it, naming it
+    (``unknown_topic``, federation.UnknownTopic). Either is a Conflict that says to upgrade it."""
+    if (reply.get("ok") and "configured" not in reply) or (not reply.get("ok") and reply.get("unknown_topic")):
         return {"ok": False, "kind": Conflict.kind, "error": "it applied nothing: upgrade it to this release first"}
     return reply
 

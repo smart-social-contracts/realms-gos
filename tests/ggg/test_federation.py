@@ -256,7 +256,8 @@ def test_nobody_sends_a_federation_message_by_hand_from_a_quarter(monkeypatch, t
 
 def test_a_topic_this_realm_does_not_handle_is_refused_from_its_own_canisters(monkeypatch):
     capital("north")
-    assert "no federation message this realm handles" in denied("federation_message", "north", topic="ping")
+    refused = call("federation_message", "north", topic="ping")
+    assert "no federation message this realm handles" in refused["error"] and refused["unknown_topic"] == "ping"
     Database.get_instance().clear()
     fake_chain.reset()
     quarter(monkeypatch, "north")
