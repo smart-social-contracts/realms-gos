@@ -12,6 +12,7 @@
 import { marketplace } from './canisters';
 import { builtinExtensions, builtinCodices } from './builtin-catalog';
 import { listingsOrBuiltinFallback, paginateList } from './verified-filter';
+import { collectAll, usersWithListings, type UserRow } from './admin-pages';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -415,6 +416,22 @@ function normAdminListing(raw: any): AdminListing {
     file_registry_namespace: String(raw.file_registry_namespace ?? ''),
     created_at: toNumber(raw.created_at),
     updated_at: toNumber(raw.updated_at),
+  };
+}
+
+function normUserRow(raw: any): UserRow {
+  return {
+    principal: String(raw.principal ?? ''),
+    display_name: String(raw.display_name ?? ''),
+    is_admin: Boolean(raw.is_admin),
+    is_reviewer: Boolean(raw.is_reviewer),
+    is_suspended: Boolean(raw.is_suspended),
+    suspended_reason: String(raw.suspended_reason ?? ''),
+    has_license: Boolean(raw.has_license),
+    license_active: Boolean(raw.license_active),
+    license_expires_at: toNumber(raw.license_expires_at),
+    license_payment_method: String(raw.license_payment_method ?? ''),
+    license_note: String(raw.license_note ?? ''),
   };
 }
 
@@ -838,9 +855,13 @@ export const marketplaceClient = {
   async setVerificationStatus(kind: 'ext' | 'codex' | 'assistant', id: string, status: string, notes: string): Promise<string> {
     return unwrap<string>(await marketplace.set_verification_status(kind, id, status, notes));
   },
+  /** The whole reviewer queue, most recently changed first, read a page at a time. */
   async listPendingAudits(): Promise<PendingAudit[]> {
-    const r = await marketplace.list_pending_audits();
-    return (r as any[]).map(normPendingAudit);
+    const rows = await collectAll(async (cursor) => {
+      const r: any = await marketplace.list_pending_audits_page(cursor, 100n);
+      return { rows: r.listings as any[], next_cursor: BigInt(r.next_cursor) };
+    });
+    return rows.map(normPendingAudit).sort((a, b) => b.updated_at - a.updated_at);
   },
   /** Approve or reject, stamping the decision onto the file registry so realms honour it. */
   async reviewListing(kind: ItemKind, id: string, approve: boolean, notes: string): Promise<any> {
@@ -882,8 +903,13 @@ export const marketplaceClient = {
   async removeReviewer(principal: string): Promise<string> {
     return unwrap<string>(await marketplace.remove_reviewer(principal));
   },
+  /** Every listing of every kind, delisted ones included, read a page at a time. */
   async adminListListings(): Promise<AdminListing[]> {
-    return ((await marketplace.admin_list_listings()) as any[]).map(normAdminListing);
+    const rows = await collectAll(async (cursor) => {
+      const r: any = await marketplace.admin_list_listings_page(cursor, 100n);
+      return { rows: r.listings as any[], next_cursor: BigInt(r.next_cursor) };
+    });
+    return rows.map(normAdminListing);
   },
   async adminSetListingActive(kind: ItemKind, id: string, active: boolean): Promise<string> {
     return unwrap<string>(await marketplace.admin_set_listing_active(kind, id, active));
@@ -891,8 +917,24 @@ export const marketplaceClient = {
   async transferListing(kind: ItemKind, id: string, newDeveloper: string): Promise<string> {
     return unwrap<string>(await marketplace.transfer_listing(kind, id, newDeveloper));
   },
-  async adminListUsers(): Promise<AdminUser[]> {
-    return ((await marketplace.admin_list_users()) as any[]).map(normAdminUser);
+  /**
+   * Every user, read a page at a time, and every owner of one of ``listings`` (adminListListings), with what each
+   * owns counted from them.
+   */
+  async adminListUsers(listings: AdminListing[]): Promise<AdminUser[]> {
+    const rows = await collectAll(async (cursor) => {
+      const r: any = await marketplace.admin_list_users_page(cursor, 100n);
+      return { rows: r.users as any[], next_cursor: BigInt(r.next_cursor) };
+    });
+    return usersWithListings(rows.map(normUserRow), listings).map(normAdminUser);
+  },
+  /** False while an upgrade's reindex runs: the verified views can then leave listings out. */
+  async listingIndexesReady(): Promise<boolean> {
+    try {
+      return Boolean(await marketplace.listing_indexes_ready());
+    } catch {
+      return true; // a marketplace without the call has no such reindex
+    }
   },
   async adminSetUserSuspended(principal: string, suspended: boolean, reason: string): Promise<string> {
     return unwrap<string>(await marketplace.admin_set_user_suspended(principal, suspended, reason));

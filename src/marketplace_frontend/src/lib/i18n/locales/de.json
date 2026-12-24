@@ -41,7 +41,8 @@
     "verified_help": "Verifizierte Einträge wurden vom Realms-Team auf Sicherheit und Echtheit geprüft. Aktivieren Sie dies, um ungeprüfte Einreichungen auszublenden.",
     "verified_help_label": "Was bedeutet verifiziert?",
     "all": "Alle",
-    "language": "Sprache"
+    "language": "Sprache",
+    "reindexing": "Der Marktplatz indexiert seine Einträge nach einem Update neu. Für einige Augenblicke kann diese Liste verifizierte Einträge auslassen."
   },
   "landing": {
     "product_name": "Realms GOS",

@@ -15,9 +15,15 @@ from api.config import is_reviewer
 from api.developers import is_suspended
 from api.licenses import has_active_license
 from core.models import (
+    QUEUED_STATUSES,
     AssistantListingEntity,
     CodexListingEntity,
     ExtensionListingEntity,
+    index_newest_first,
+    join_cursor,
+    listing_indexes_ready,
+    newest_first,
+    split_cursor,
 )
 from ic_python_logging import get_logger
 
@@ -32,9 +38,6 @@ VALID_STATUSES = (
     "rejected",
 )
 VALID_KINDS = ("ext", "codex", "assistant")
-
-# Statuses that put a listing in front of a reviewer.
-QUEUED_STATUSES = ("pending_review", "pending_audit")
 
 
 def _is_controller() -> bool:
@@ -106,40 +109,69 @@ def set_verification_status(*, item_kind: str, item_id: str, status: str, notes:
     return {"success": True, "verification_status": status}
 
 
+def _queued(kind: str, item_id: str, listing) -> Dict[str, Any]:
+    return {
+        "item_kind": kind,
+        "item_id": item_id,
+        "name": str(listing.name),
+        "developer": str(listing.developer),
+        "version": str(listing.version),
+        "updated_at": float(listing.updated_at or 0),
+    }
+
+
+# Each kind's table and the field that holds its public id, in the order the queue pages walk them
+_QUEUE_TABLES = (
+    ("ext", ExtensionListingEntity, "extension_id"),
+    ("codex", CodexListingEntity, "codex_id"),
+    ("assistant", AssistantListingEntity, "assistant_id"),
+)
+
+
+def _in_queue(listing) -> bool:
+    return str(listing.verification_status) in QUEUED_STATUSES
+
+
+def list_pending_audits_page(cursor: int, count: int) -> Dict[str, Any]:
+    """One page of the reviewer queue: everything waiting on a decision, the
+    extensions newest first, then the codices, then the assistants. Start
+    with cursor 0; next_cursor is 0 once the whole queue has been read. It
+    reads the "queued" index, which holds these listings and no other, once
+    listing_indexes_ready(); until then the listings themselves, so a page can
+    be short with a non-zero cursor: call again. Empty for non-reviewers."""
+    if not _caller_is_reviewer():
+        return {"listings": [], "next_cursor": 0}
+    count = max(1, min(int(count or 20), 100))
+    ready = listing_indexes_ready()
+    part, position = split_cursor(cursor)
+    out: List[Dict[str, Any]] = []
+    while part < len(_QUEUE_TABLES) and len(out) < count:
+        kind, entity_cls, id_field = _QUEUE_TABLES[part]
+        if ready:
+            items, position = index_newest_first(entity_cls, "queued", position, count - len(out), _in_queue)
+        else:
+            items, position = newest_first(entity_cls, position, count - len(out), _in_queue)
+        out.extend(_queued(kind, str(getattr(item, id_field)), item) for item in items)
+        if position:
+            break  # this kind goes on in the next call
+        part += 1
+    done = part >= len(_QUEUE_TABLES)
+    return {"listings": out, "next_cursor": 0 if done else join_cursor(part, position)}
+
+
 def list_pending_audits() -> List[Dict[str, Any]]:
-    """The reviewer queue: everything waiting on a decision."""
+    """The first page of the reviewer queue for each kind (up to 100 each),
+    most recently changed first. Empty for non-reviewers.
+    list_pending_audits_page lists all of it."""
     if not _caller_is_reviewer():
         return []
+    ready = listing_indexes_ready()
     out: List[Dict[str, Any]] = []
-    for e in ExtensionListingEntity.instances():
-        if str(e.verification_status) in QUEUED_STATUSES:
-            out.append({
-                "item_kind": "ext",
-                "item_id": str(e.extension_id),
-                "name": str(e.name),
-                "developer": str(e.developer),
-                "version": str(e.version),
-                "updated_at": float(e.updated_at or 0),
-            })
-    for c in CodexListingEntity.instances():
-        if str(c.verification_status) in QUEUED_STATUSES:
-            out.append({
-                "item_kind": "codex",
-                "item_id": str(c.codex_id),
-                "name": str(c.name),
-                "developer": str(c.developer),
-                "version": str(c.version),
-                "updated_at": float(c.updated_at or 0),
-            })
-    for a in AssistantListingEntity.instances():
-        if str(a.verification_status) in QUEUED_STATUSES:
-            out.append({
-                "item_kind": "assistant",
-                "item_id": str(a.assistant_id),
-                "name": str(a.name),
-                "developer": str(a.developer),
-                "version": str(a.version),
-                "updated_at": float(a.updated_at or 0),
-            })
+    for kind, entity_cls, id_field in _QUEUE_TABLES:
+        if ready:
+            items, _ = index_newest_first(entity_cls, "queued", 0, 100, _in_queue)
+        else:
+            items, _ = newest_first(entity_cls, 0, 100, _in_queue)
+        out.extend(_queued(kind, str(getattr(item, id_field)), item) for item in items)
     out.sort(key=lambda r: r.get("updated_at", 0), reverse=True)
     return out

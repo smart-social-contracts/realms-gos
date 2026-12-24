@@ -41,7 +41,8 @@
     "verified_help": "Les annonces vérifiées ont été examinées par l’équipe Realms pour leur sécurité et leur authenticité. Activez cette option pour masquer les soumissions non examinées.",
     "verified_help_label": "Que signifie « vérifié » ?",
     "all": "Tous",
-    "language": "Langue"
+    "language": "Langue",
+    "reindexing": "La place de marché réindexe ses annonces après une mise à jour. Pendant quelques instants, cette liste peut omettre des annonces vérifiées."
   },
   "landing": {
     "product_name": "Realms GOS",

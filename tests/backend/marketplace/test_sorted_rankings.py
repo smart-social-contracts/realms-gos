@@ -7,7 +7,7 @@ from marketplace_backend.api import extensions as ext_api
 from marketplace_backend.api import rankings as rank_api
 from marketplace_backend.core import models
 
-from .conftest import grant_license
+from .conftest import grant_license, run_upgrade
 
 
 def _publish(extension_id, installs=0, likes=0, verified=False, active=True):
@@ -99,12 +99,12 @@ def test_backfill_indexes_listings_written_before_the_sorted_indexes(as_caller):
     legacy._save()
     assert rank_api.top_extensions_by_downloads(10) == []
 
-    models.backfill_ranking_indexes()
+    run_upgrade()
 
     assert _ids(rank_api.top_extensions_by_downloads(10)) == ["old-b", "old-a"]
     assert models.ExtensionListingEntity["old-a"].likes == 0
     # A second call changes nothing
-    models.backfill_ranking_indexes()
+    run_upgrade()
     assert len([k for k in storage.keys() if k.startswith("_si:ExtensionListingEntity:installs,likes:d|")]) == 2
 
 
@@ -114,7 +114,7 @@ def test_listings_an_older_release_changed_after_a_downgrade_are_ranked(as_calle
     without them; the next upgrade must rank them as they are."""
     _publish("steady", installs=5)
     _publish("climber", installs=1)
-    models.backfill_ranking_indexes()  # the release that built them
+    run_upgrade()  # the release that built them
     assert _ids(rank_api.top_extensions_by_downloads(10)) == ["steady", "climber"]
 
     # Downgraded: counters and listings change, the sorted indexes do not
@@ -127,6 +127,6 @@ def test_listings_an_older_release_changed_after_a_downgrade_are_ranked(as_calle
         db.sorted_index_set("ExtensionListingEntity", index, newcomer._id, None)
     assert _ids(rank_api.top_extensions_by_downloads(10)) == ["steady", "climber"]
 
-    models.backfill_ranking_indexes()  # the upgrade
+    run_upgrade()  # the upgrade
 
     assert _ids(rank_api.top_extensions_by_downloads(10)) == ["climber", "newcomer", "steady"]

@@ -41,13 +41,14 @@
     loading = true;
     error = '';
     try {
-      [status, listings, users, admins, reviewers] = await Promise.all([
+      [status, listings, admins, reviewers] = await Promise.all([
         marketplaceClient.getStatus(),
         marketplaceClient.adminListListings(),
-        marketplaceClient.adminListUsers(),
         marketplaceClient.listAdmins(),
         marketplaceClient.listReviewers(),
       ]);
+      // What each user owns is counted from the listings
+      users = await marketplaceClient.adminListUsers(listings);
     } catch (e: any) {
       error = e?.message ?? String(e);
     } finally {

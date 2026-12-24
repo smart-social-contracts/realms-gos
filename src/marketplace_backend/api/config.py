@@ -15,6 +15,17 @@ from _cdk import ic
 from core.models import MarketplaceConfigEntity
 from ic_python_logging import get_logger
 
+# The principal of a caller who is not signed in. Every call that writes refuses it, unless
+# tests/backend/marketplace/access_table.md says why the call is open.
+ANONYMOUS = "2vxsx-fae"
+
+
+def anonymous_refusal(caller: str) -> Optional[str]:
+    """Why a call that writes refuses ``caller``, or None: it is not signed in."""
+    if not caller or caller == ANONYMOUS:
+        return "Sign in first: this call is not open to an anonymous caller"
+    return None
+
 logger = get_logger("api.config")
 
 CONFIG_ID = "config"

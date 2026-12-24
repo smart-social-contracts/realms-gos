@@ -41,7 +41,8 @@
     "verified_help": "已验证的条目已由 Realms 团队审核其安全性和真实性。启用此选项可隐藏未经审核的提交。",
     "verified_help_label": "“已验证”是什么意思？",
     "all": "全部",
-    "language": "语言"
+    "language": "语言",
+    "reindexing": "市场在更新后正在重建列表索引。短时间内，此列表可能遗漏已验证的条目。"
   },
   "landing": {
     "product_name": "Realms GOS",

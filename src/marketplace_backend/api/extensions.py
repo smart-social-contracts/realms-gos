@@ -10,10 +10,16 @@ frontend). Purchase increments ``installs`` (the new counter that
 from typing import Any, Dict, List, Optional
 
 from _cdk import ic
-from api.config import caller_is_admin, purchase_refusal
-from api.developers import developer_name, is_suspended
-from api.licenses import has_active_license
-from core.models import ExtensionListingEntity, PurchaseEntity, newest_first, purchases_of
+from api.config import anonymous_refusal, caller_is_admin, purchase_refusal
+from api.developers import developer_name
+from api.licenses import publishing_refusal
+from core.models import (
+    ExtensionListingEntity,
+    PurchaseEntity,
+    is_retired,
+    listings_newest_first,
+    purchases_of,
+)
 from ic_python_logging import get_logger
 
 logger = get_logger("api.extensions")
@@ -104,16 +110,14 @@ def create_extension(
     if err:
         return {"success": False, "error": err}
 
-    if is_suspended(developer) and not _is_controller():
-        return {"success": False, "error": "This account is suspended from publishing"}
-    if not has_active_license(developer) and not _is_controller():
-        return {
-            "success": False,
-            "error": "An active developer license is required to publish to the marketplace",
-        }
+    refusal = publishing_refusal(developer)
+    if refusal:
+        return {"success": False, "error": refusal}
 
     now = _now()
     existing = ExtensionListingEntity[extension_id]
+    if existing is None and is_retired("ext", extension_id):
+        return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:
         if str(existing.developer) != developer and not _is_controller():
             return {"success": False, "error": "Not the owner of this extension"}
@@ -127,7 +131,7 @@ def create_extension(
         existing.file_registry_canister_id = file_registry_canister_id
         existing.file_registry_namespace = file_registry_namespace
         existing.download_url = download_url
-        existing.is_active = True
+        existing.is_active = not existing.admin_delisted  # an owner's update never undoes an admin's takedown
         existing.updated_at = now
         # New bytes mean the previous review no longer describes what is on
         # offer, whatever it concluded. Back to the queue.
@@ -181,6 +185,8 @@ def delist_extension(developer: str, extension_id: str) -> Dict:
     if str(ext.developer) != developer and not caller_is_admin():
         return {"success": False, "error": "Not the owner"}
     ext.is_active = False
+    if str(ext.developer) != developer:  # an admin took it down: only an admin lists it again
+        ext.admin_delisted = True
     ext.updated_at = _now()
     logger.info(f"delisted extension {extension_id}")
     return {"success": True, "message": f"Extension '{extension_id}' delisted"}
@@ -241,9 +247,9 @@ def search_extensions(query: str, verified_only: bool) -> List[Dict]:
 
 def list_extensions_page(cursor: int, count: int, verified_only: bool) -> Dict:
     """One page of listings, newest first, with a bounded read per call
-    (see core.models.newest_first). Returns listings and next_cursor."""
-    items, next_cursor = newest_first(
-        ExtensionListingEntity, cursor, count, lambda e: _visible(e, verified_only)
+    (see core.models.listings_newest_first). Returns listings and next_cursor."""
+    items, next_cursor = listings_newest_first(
+        ExtensionListingEntity, cursor, count, verified_only, lambda e: _visible(e, verified_only)
     )
     return {"listings": [_to_dict(e) for e in items], "next_cursor": next_cursor}
 
@@ -252,8 +258,8 @@ def search_extensions_page(query: str, cursor: int, count: int, verified_only: b
     """One page of search matches, newest first, with a bounded read per call.
     A page can be short or empty while next_cursor is non-zero."""
     q = (query or "").lower().strip()
-    items, next_cursor = newest_first(
-        ExtensionListingEntity, cursor, count,
+    items, next_cursor = listings_newest_first(
+        ExtensionListingEntity, cursor, count, verified_only,
         lambda e: _visible(e, verified_only) and _matches(e, q),
     )
     return {"listings": [_to_dict(e) for e in items], "next_cursor": next_cursor}
@@ -271,6 +277,9 @@ def get_developer_extensions(developer: str) -> List[Dict]:
 # ---------------------------------------------------------------------------
 
 def buy_extension(realm_principal: str, extension_id: str) -> Dict:
+    refused = anonymous_refusal(realm_principal)
+    if refused:
+        return {"success": False, "error": refused}
     ext = ExtensionListingEntity[extension_id]
     if ext is None or not (ext.is_active if ext.is_active is not None else True):
         return {"success": False, "error": "Extension not found"}

@@ -15,7 +15,7 @@ data without those fields reads back as ``None`` and our APIs always
 guard with ``or 0`` / ``or ""``.
 """
 
-from typing import Callable, List, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from ic_python_db import (
     Boolean,
@@ -32,6 +32,36 @@ from ic_python_db import (
 # Listings
 # ---------------------------------------------------------------------------
 
+LISTING_SORTED_INDEXES = [
+    ("installs", "likes"), ("likes", "installs"),
+    ("shown", "installs", "likes"), ("shown", "likes", "installs"),
+]
+
+# The review states a reviewer still has to decide
+QUEUED_STATUSES = ("pending_review", "pending_audit")
+
+
+def _derived_state(active, status) -> Tuple[Optional[int], Optional[int]]:
+    """(shown, queued) of a listing that is ``active`` (None counts as active) with review ``status``."""
+    active = active if active is not None else True
+    status = str(status or "")
+    return (1 if active and status == "verified" else None), (1 if status in QUEUED_STATUSES else None)
+
+
+def _keep_state_in_step(entity, field_name, old_value, new_value, action):
+    """The listing tables' on_event (ic_python_db's hook, called before a field is written): a write of ``is_active``
+    or ``verification_status``, wherever it comes from, sets ``shown`` and ``queued`` to match."""
+    if field_name in ("is_active", "verification_status"):
+        active = new_value if field_name == "is_active" else entity.is_active
+        status = new_value if field_name == "verification_status" else entity.verification_status
+        shown, queued = _derived_state(active, status)
+        if entity.shown != shown:
+            entity.shown = shown
+        if entity.queued != queued:
+            entity.queued = queued
+    return True, new_value
+
+
 class ExtensionListingEntity(Entity, TimestampedMixin):
     """One row per (extension_id) — latest version wins.
 
@@ -40,8 +70,11 @@ class ExtensionListingEntity(Entity, TimestampedMixin):
     """
     __alias__ = "extension_id"
     # Rankings read these in order (Entity.top_by), so a "top 20" stays one
-    # range read however many listings exist; each breaks ties by the other
-    __sorted_indexes__ = [("installs", "likes"), ("likes", "installs")]
+    # range read however many listings exist; each breaks ties by the other.
+    # The ones led by "shown" hold the listings the verified views show, and no
+    # other (see _keep_state_in_step).
+    __sorted_indexes__ = LISTING_SORTED_INDEXES
+    on_event = staticmethod(_keep_state_in_step)
     __version__ = 2
 
     @classmethod
@@ -67,8 +100,12 @@ class ExtensionListingEntity(Entity, TimestampedMixin):
     verification_status       = String(max_length=32)     # unverified | pending_audit | verified | rejected
     verification_notes        = String(max_length=1024)
     is_active                 = Boolean()
+    admin_delisted            = Boolean()   # an admin's takedown: only an admin lists it again
     created_at                = Float()
     updated_at                = Float()
+    # Kept in step with is_active and verification_status (_keep_state_in_step): never set them directly
+    shown                     = Integer(sorted=True)    # 1 while active and verified, else None
+    queued                    = Integer(sorted=True)    # 1 while waiting for a review, else None
 
 
 class AssistantListingEntity(Entity, TimestampedMixin):
@@ -91,8 +128,11 @@ class AssistantListingEntity(Entity, TimestampedMixin):
     """
     __alias__ = "assistant_alias"
     # Rankings read these in order (Entity.top_by), so a "top 20" stays one
-    # range read however many listings exist; each breaks ties by the other
-    __sorted_indexes__ = [("installs", "likes"), ("likes", "installs")]
+    # range read however many listings exist; each breaks ties by the other.
+    # The ones led by "shown" hold the listings the verified views show, and no
+    # other (see _keep_state_in_step).
+    __sorted_indexes__ = LISTING_SORTED_INDEXES
+    on_event = staticmethod(_keep_state_in_step)
 
     assistant_alias               = String(max_length=128)
     assistant_id                  = String(max_length=128)
@@ -124,8 +164,12 @@ class AssistantListingEntity(Entity, TimestampedMixin):
     verification_status           = String(max_length=32)
     verification_notes            = String(max_length=1024)
     is_active                     = Boolean()
+    admin_delisted                = Boolean()   # an admin's takedown: only an admin lists it again
     created_at                    = Float()
     updated_at                    = Float()
+    # Kept in step with is_active and verification_status (_keep_state_in_step): never set them directly
+    shown                         = Integer(sorted=True)    # 1 while active and verified, else None
+    queued                        = Integer(sorted=True)    # 1 while waiting for a review, else None
 
 
 class CodexListingEntity(Entity, TimestampedMixin):
@@ -137,8 +181,11 @@ class CodexListingEntity(Entity, TimestampedMixin):
     """
     __alias__ = "codex_alias"
     # Rankings read these in order (Entity.top_by), so a "top 20" stays one
-    # range read however many listings exist; each breaks ties by the other
-    __sorted_indexes__ = [("installs", "likes"), ("likes", "installs")]
+    # range read however many listings exist; each breaks ties by the other.
+    # The ones led by "shown" hold the listings the verified views show, and no
+    # other (see _keep_state_in_step).
+    __sorted_indexes__ = LISTING_SORTED_INDEXES
+    on_event = staticmethod(_keep_state_in_step)
 
     codex_alias               = String(max_length=128)
     codex_id                  = String(max_length=128)
@@ -157,8 +204,31 @@ class CodexListingEntity(Entity, TimestampedMixin):
     verification_status       = String(max_length=32)
     verification_notes        = String(max_length=1024)
     is_active                 = Boolean()
+    admin_delisted            = Boolean()   # an admin's takedown: only an admin lists it again
     created_at                = Float()
     updated_at                = Float()
+    # Kept in step with is_active and verification_status (_keep_state_in_step): never set them directly
+    shown                     = Integer(sorted=True)    # 1 while active and verified, else None
+    queued                    = Integer(sorted=True)    # 1 while waiting for a review, else None
+
+
+# ---------------------------------------------------------------------------
+# Listings an admin deleted
+# ---------------------------------------------------------------------------
+
+def is_retired(kind: str, key: str) -> bool:
+    """Whether an admin deleted the listing of ``kind`` whose alias is ``key`` (RetiredListingEntity)."""
+    return RetiredListingEntity[f"{kind}:{key}"] is not None
+
+
+class RetiredListingEntity(Entity):
+    """The id of a listing an admin deleted, ``"<kind>:<alias>"``: never given to another listing. The likes and
+    purchases recorded for the deleted one stay, as what members and realms did, and so never count for another item."""
+    __alias__ = "retired_id"
+
+    retired_id = String(max_length=160)
+    retired_by = String(max_length=128)
+    retired_at = Float()
 
 
 # ---------------------------------------------------------------------------
@@ -334,6 +404,20 @@ def _all_by(entity_cls, field: str, value: str) -> list:
 SCAN_BUDGET = 200
 
 
+# A cursor of a list that walks several tables or sources: which one, and the position in it
+_PART_SHIFT = 48
+
+
+def join_cursor(part: int, position: int) -> int:
+    """The cursor for ``position`` in the ``part``-th table of a list; 0 is the start of the first."""
+    return (int(part) << _PART_SHIFT) | int(position)
+
+
+def split_cursor(cursor: int) -> Tuple[int, int]:
+    """(part, position) of a cursor from join_cursor."""
+    cursor = int(cursor or 0)
+    return cursor >> _PART_SHIFT, cursor & ((1 << _PART_SHIFT) - 1)
+
 def newest_first(entity_cls, cursor: int, count: int, keep: Callable) -> Tuple[list, int]:
     """Up to ``count`` entities ``keep`` accepts, newest (highest id) first.
 
@@ -356,14 +440,92 @@ def newest_first(entity_cls, cursor: int, count: int, keep: Callable) -> Tuple[l
 
 
 # ---------------------------------------------------------------------------
-# Index backfills, run by post_upgrade
+# What the verified views show, and the reviewer queue
+# ---------------------------------------------------------------------------
+
+LISTING_TABLES = (ExtensionListingEntity, CodexListingEntity, AssistantListingEntity)
+
+# Index keys read per range read by index_newest_first
+_INDEX_READ = 100
+
+
+def refresh_listing_state(listing) -> None:
+    """Bring ``shown`` and ``queued`` in step with the listing's other fields: the reindex each upgrade runs does this
+    for every listing, for those an older release changed meanwhile.
+
+    ``shown`` is 1 while the listing is active and verified: the verified views read the indexes led by it, which hold
+    those listings and no other. ``queued`` is 1 while a reviewer has to decide on it. Between upgrades the hook
+    _keep_state_in_step keeps both in step on every write. Counters still None are set to 0, which is how the rankings
+    always counted them: a listing with a None counter would be left out of the ranking indexes.
+    """
+    if listing.installs is None:
+        listing.installs = 0
+    if listing.likes is None:
+        listing.likes = 0
+    shown, queued = _derived_state(listing.is_active, listing.verification_status)
+    if listing.shown != shown:
+        listing.shown = shown
+    if listing.queued != queued:
+        listing.queued = queued
+
+
+def index_newest_first(entity_cls, index: str, cursor: int, count: int, keep: Callable) -> Tuple[list, int]:
+    """``newest_first`` over the listings in the sorted index ``index`` ("shown" or "queued") and no other.
+
+    The same cursor (the id to continue from, 0 to start at the newest) and the same answer: up to ``count`` entities
+    ``keep`` accepts, and the next cursor, 0 once the whole index has been read. At most SCAN_BUDGET entities are
+    loaded per call. Entries above the cursor are passed over as index keys, without loading their entities.
+    """
+    count = max(1, min(int(count or 20), 100))
+    cursor = int(cursor or 0)
+    db = entity_cls.db()
+    type_name = entity_cls.get_full_type_name()
+    found: list = []
+    loaded = 0
+    start = None
+    while True:
+        rows = db.sorted_index_scan(type_name, index, 1, True, start, _INDEX_READ)
+        # A scan from a key read before starts with that key: it was handled then
+        for _key, entity_id in (rows if start is None else rows[1:]):
+            number = int(entity_id)
+            if cursor and number > cursor:
+                continue
+            if len(found) >= count or loaded >= SCAN_BUDGET:
+                return found, number
+            entity = entity_cls.load(str(entity_id))
+            loaded += 1
+            if entity is not None and keep(entity):
+                found.append(entity)
+        if len(rows) < _INDEX_READ:
+            return found, 0
+        start = rows[-1][0]
+
+
+
+def listings_newest_first(entity_cls, cursor: int, count: int, verified_only: bool, keep: Callable) -> Tuple[list, int]:
+    """The listing pages' read: ``newest_first``, but a verified page reads the "shown" index alone once
+    ``listing_indexes_ready()``, so it is complete whatever else is listed. Until then it reads the listings themselves,
+    as before this release: a page can then come back short with a non-zero cursor, and the next call goes on."""
+    if verified_only and listing_indexes_ready():
+        return index_newest_first(entity_cls, "shown", cursor, count, keep)
+    return newest_first(entity_cls, cursor, count, keep)
+
+# ---------------------------------------------------------------------------
+# The reindex each upgrade runs, in steps
 # ---------------------------------------------------------------------------
 #
 # Releases up to v0.7.0 keep no principal index and no sorted index, and one
 # of them can run again after a newer release has filled the indexes: a
 # downgrade, as on staging on 11 Dec 2026 (v0.8.0-rc3 back to v0.7.0). What
-# it writes then is missing from the indexes. So no backfill trusts a marker
-# that says "done once": each upgrade checks what may have been written since.
+# it writes then is missing from the indexes. No release before this one keeps
+# ``shown`` and ``queued``. So no step trusts a marker that says "done once":
+# each upgrade checks what may have been written since.
+#
+# post_upgrade only records that a reindex is due (start_reindex); a timer runs
+# it a batch at a time (reindex_step), so an upgrade's own work does not grow
+# with the number of rows. While the listing phases run,
+# listing_indexes_ready() is False and the views that read the indexes read
+# the listings themselves, as before this release.
 
 # Markers of the releases from v0.8.0-rc3 to v0.8.3-rc1, which backfilled once
 # and then trusted them. Removed, so that one of those releases, run again,
@@ -374,6 +536,15 @@ _INDEX_BACKFILL_KEY = "marketplace_principal_index_v1"
 # Per table, the id up to which every row is in its principal index.
 _PRINCIPAL_INDEXED_UPTO = "marketplace_principal_indexed_upto:{}"
 
+# While a reindex runs: "<phase>:<id to continue from>"
+_REINDEX_KEY = "marketplace_reindex"
+
+# The phases after the listing tables: the principal indexes
+PRINCIPAL_INDEXES = ((PurchaseEntity, "realm_principal"), (LikeEntity, "principal"))
+
+# Rows per step: each costs about 1M instructions to load, far below a timer's budget
+REINDEX_BATCH = 100
+
 
 def _drop_marker(key: str) -> None:
     db = Database.get_instance()
@@ -381,50 +552,52 @@ def _drop_marker(key: str) -> None:
         db.delete("_system", key)
 
 
-def backfill_ranking_indexes() -> None:
-    """Rebuild the rankings' sorted indexes from every listing.
+def start_reindex() -> None:
+    """From post_upgrade: a reindex is due, from its first phase.
 
-    On every upgrade: an older release adds listings and changes their
-    installs and likes without the sorted indexes, and a listing it changed
-    would keep its old place. Listings are a catalogue (39 on production), so
-    reading them all costs little. Counters still None are set to 0, which
-    is how the rankings always counted them; a listing with a None counter
-    would otherwise be left out of the index.
+    The listing phases recompute every listing's ``shown`` and ``queued`` and its
+    sorted index entries: an older release that ran since may have changed any
+    listing. The principal phases index the purchases and likes above each
+    table's record (_PRINCIPAL_INDEXED_UPTO). An upgrade while one runs starts
+    it again from the first listing, for the same reason; the principal phases
+    go on from their records, which each step keeps up to date.
     """
-    for entity_cls in (ExtensionListingEntity, CodexListingEntity, AssistantListingEntity):
-        cursor = 1
-        while cursor is not None:
-            listings, cursor = entity_cls.page(cursor, 200)
-            for listing in listings:
-                if listing.installs is None:
-                    listing.installs = 0
-                if listing.likes is None:
-                    listing.likes = 0
-        cursor = 1
-        while cursor is not None:
-            cursor = entity_cls.rebuild_sorted_index(from_id=cursor)
+    Database.get_instance().save("_system", _REINDEX_KEY, "0:1")
     _drop_marker(_RANKING_BACKFILL_KEY)
-
-
-def backfill_principal_indexes() -> None:
-    """Index every purchase and like that its principal index misses.
-
-    An older release writes these rows without indexing them, after a
-    downgrade too. So the record kept here is not "done" but the id up to
-    which a table is indexed, and every upgrade indexes the rows above it,
-    whoever wrote them. That covers every row: ids come from one counter per
-    table that only grows (``_system``'s ``<Type>_id``, in ic-python-db 0.12
-    as in 0.16), so a row written after the record has a higher id, and every
-    row at or below it was indexed when the record was made. Rows this code wrote since the last
-    upgrade are indexed again, which changes nothing: an upgrade costs the
-    rows written since the one before.
-    """
-    db = Database.get_instance()
-    for entity_cls, field in ((PurchaseEntity, "realm_principal"), (LikeEntity, "principal")):
-        key = _PRINCIPAL_INDEXED_UPTO.format(entity_cls.__name__)
-        upto = entity_cls.max_id()
-        cursor = int(db.load("_system", key) or 0) + 1
-        while cursor is not None:
-            cursor = entity_cls.rebuild_field_index(field, from_id=cursor)
-        db.save("_system", key, str(upto))
     _drop_marker(_INDEX_BACKFILL_KEY)
+
+
+def listing_indexes_ready() -> bool:
+    """Whether every listing is in the indexes the verified views and the reviewer queue read."""
+    raw = Database.get_instance().load("_system", _REINDEX_KEY)
+    return raw is None or int(str(raw).split(":")[0]) >= len(LISTING_TABLES)
+
+
+def reindex_step(batch: int = REINDEX_BATCH) -> bool:
+    """One step of the reindex: up to ``batch`` rows. True while more remain."""
+    db = Database.get_instance()
+    raw = db.load("_system", _REINDEX_KEY)
+    if raw is None:
+        return False
+    phase, from_id = (int(part) for part in str(raw).split(":"))
+    if phase < len(LISTING_TABLES):
+        entity_cls = LISTING_TABLES[phase]
+        listings, next_id = entity_cls.page(from_id, batch)
+        for listing in listings:
+            refresh_listing_state(listing)
+        entity_cls.rebuild_sorted_index(from_id=from_id, batch=batch)
+    else:
+        entity_cls, field = PRINCIPAL_INDEXES[phase - len(LISTING_TABLES)]
+        key = _PRINCIPAL_INDEXED_UPTO.format(entity_cls.__name__)
+        start = int(db.load("_system", key) or 0) + 1
+        upto = entity_cls.max_id()
+        next_id = entity_cls.rebuild_field_index(field, from_id=start, batch=batch)  # None past the last row
+        db.save("_system", key, str(upto if next_id is None else next_id - 1))
+    if next_id is None:
+        phase, next_id = phase + 1, 1
+    if phase >= len(LISTING_TABLES) + len(PRINCIPAL_INDEXES):
+        db.delete("_system", _REINDEX_KEY)
+        return False
+    db.save("_system", _REINDEX_KEY, f"{phase}:{next_id}")
+    return True
+

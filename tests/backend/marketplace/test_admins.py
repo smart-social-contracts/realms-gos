@@ -219,3 +219,72 @@ def test_reinstating_an_unknown_principal_is_a_no_op(as_caller):
     assert dev_api.set_user_suspended("nobody", False, "")["action"] == "unchanged"
     grant_license("nobody")
     assert dev_api.is_suspended("nobody") is False
+
+
+# ---- a takedown and a deletion are an admin's to undo
+
+
+def _listed(extension_id):
+    from marketplace_backend.core.models import ExtensionListingEntity
+
+    return bool(ExtensionListingEntity[extension_id].is_active)
+
+def test_an_admins_takedown_stays_when_the_owner_updates_and_only_an_admin_lists_it_again(as_caller):
+    as_caller(DEV)
+    create_extension()
+    make_admin(as_caller)
+    assert admin_api.set_listing_active("ext", "voting", False)["success"]
+    as_caller(DEV)
+    assert create_extension(version="2.0.0")["success"]  # the owner's update
+    assert _listed("voting") is False
+    as_caller(ADMIN)
+    assert admin_api.set_listing_active("ext", "voting", True)["success"]
+    assert _listed("voting") is True
+
+
+def test_an_admin_who_delists_through_the_owners_delist_takes_it_down_as_well(as_caller):
+    as_caller(DEV)
+    create_extension()
+    make_admin(as_caller)
+    assert ext_api.delist_extension(ADMIN, "voting")["success"]
+    as_caller(DEV)
+    create_extension(version="2.0.0")
+    assert _listed("voting") is False
+
+
+def test_an_owner_who_delisted_their_own_listing_lists_it_again_by_updating_it(as_caller):
+    as_caller(DEV)
+    create_extension()
+    assert ext_api.delist_extension(DEV, "voting")["success"]
+    create_extension(version="2.0.0")
+    assert _listed("voting") is True
+
+
+def test_an_admin_deletes_a_listing_for_good_and_its_id_is_not_used_again(as_caller):
+    from marketplace_backend.api import likes as likes_api
+    from marketplace_backend.core.models import ExtensionListingEntity, LikeEntity, PurchaseEntity
+
+    as_caller(DEV)
+    create_extension()
+    likes_api.like_item("fan", "ext", "voting")
+    ext_api.buy_extension("realm-A", "voting")
+    as_caller(OUTSIDER)
+    assert admin_api.delete_listing("ext", "voting")["success"] is False  # only an admin
+    make_admin(as_caller)
+    assert admin_api.delete_listing("ext", "voting")["success"]
+    assert ExtensionListingEntity["voting"] is None
+    assert (LikeEntity.count(), PurchaseEntity.count()) == (1, 1)  # what members and realms did stays
+    as_caller(DEV)
+    refused = create_extension()
+    assert refused["success"] is False and "not used again" in refused["error"]
+
+
+def test_a_listing_kept_before_takedowns_were_recorded_is_not_taken_down(as_caller):
+    from marketplace_backend.core.models import ExtensionListingEntity
+
+    as_caller(DEV)
+    create_extension()
+    ExtensionListingEntity["voting"].admin_delisted = None  # a row of the release before
+    assert ext_api.delist_extension(DEV, "voting")["success"]
+    create_extension(version="2.0.0")
+    assert _listed("voting") is True

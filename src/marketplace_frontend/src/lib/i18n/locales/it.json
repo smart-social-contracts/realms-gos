@@ -41,7 +41,8 @@
     "verified_help": "Gli annunci verificati sono stati esaminati dal team di Realms per sicurezza e autenticità. Attiva questa opzione per nascondere gli invii non esaminati.",
     "verified_help_label": "Cosa significa verificato?",
     "all": "Tutti",
-    "language": "Lingua"
+    "language": "Lingua",
+    "reindexing": "Il marketplace sta reindicizzando le sue inserzioni dopo un aggiornamento. Per qualche istante questo elenco può omettere inserzioni verificate."
   },
   "landing": {
     "product_name": "Realms GOS",

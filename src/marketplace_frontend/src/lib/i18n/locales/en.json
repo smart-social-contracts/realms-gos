@@ -50,7 +50,8 @@
     "verified_help": "Verified listings have been reviewed by the Realms team for safety and authenticity. Enable this to hide unreviewed submissions.",
     "verified_help_label": "What does verified mean?",
     "all": "All",
-    "language": "Language"
+    "language": "Language",
+    "reindexing": "The marketplace is re-indexing its listings after an update. For a few moments this list can leave out verified listings."
   },
   "landing": {
     "product_name": "Realms GOS",

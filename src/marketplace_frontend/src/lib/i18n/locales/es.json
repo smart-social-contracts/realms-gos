@@ -50,7 +50,8 @@
     "verified_help": "Las publicaciones verificadas han sido revisadas por el equipo de Realms en cuanto a seguridad y autenticidad. Actívalo para ocultar los envíos sin revisar.",
     "verified_help_label": "¿Qué significa verificado?",
     "all": "Todos",
-    "language": "Idioma"
+    "language": "Idioma",
+    "reindexing": "El marketplace está reindexando sus publicaciones tras una actualización. Durante unos instantes, esta lista puede omitir publicaciones verificadas."
   },
   "landing": {
     "product_name": "Realms GOS",

@@ -13,7 +13,7 @@ from typing import Dict
 
 from _cdk import Async, CallResult, Principal, Service, ic, service_update, text
 from api.approval import _unwrap_call_result
-from api.config import get_file_registry_canister_id
+from api.config import ANONYMOUS, get_file_registry_canister_id
 from api.developers import is_suspended
 from api.licenses import has_active_license
 from api.verification import VALID_KINDS, _get_listing
@@ -21,7 +21,6 @@ from ic_python_logging import get_logger
 
 logger = get_logger("api.uploads")
 
-ANONYMOUS = "2vxsx-fae"
 # basilisk's CPython has no `re` (its import hook hands back an empty stub).
 _ALNUM = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
 
