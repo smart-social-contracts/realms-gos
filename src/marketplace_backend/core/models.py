@@ -15,6 +15,7 @@ data without those fields reads back as ``None`` and our APIs always
 guard with ``or 0`` / ``or ""``.
 """
 
+import json
 from typing import Callable, List, Optional, Tuple
 
 from ic_python_db import (
@@ -536,8 +537,12 @@ _INDEX_BACKFILL_KEY = "marketplace_principal_index_v1"
 # Per table, the id up to which every row is in its principal index.
 _PRINCIPAL_INDEXED_UPTO = "marketplace_principal_indexed_upto:{}"
 
-# While a reindex runs: "<phase>:<id to continue from>"
+# While a reindex runs, its state as JSON: the phase, the id it goes on from, the rows a step takes, the last error and
+# the rows it skipped
 _REINDEX_KEY = "marketplace_reindex"
+
+# The last reindex that ended with rows skipped: when it ended, its last error and those rows
+_REINDEX_LAST_KEY = "marketplace_reindex_last"
 
 # The phases after the listing tables: the principal indexes
 PRINCIPAL_INDEXES = ((PurchaseEntity, "realm_principal"), (LikeEntity, "principal"))
@@ -545,11 +550,33 @@ PRINCIPAL_INDEXES = ((PurchaseEntity, "realm_principal"), (LikeEntity, "principa
 # Rows per step: each costs about 1M instructions to load, far below a timer's budget
 REINDEX_BATCH = 100
 
+# Seconds before a step that failed is tried again, with half its rows
+REINDEX_RETRY_SECONDS = 60
+
+# Rows a reindex lists as skipped, the latest ones
+_SKIPPED_KEPT = 20
+
 
 def _drop_marker(key: str) -> None:
     db = Database.get_instance()
     if db.load("_system", key) is not None:  # some storages refuse to remove a missing key
         db.delete("_system", key)
+
+
+def _reindex_state() -> Optional[dict]:
+    raw = Database.get_instance().load("_system", _REINDEX_KEY)
+    return None if raw is None else json.loads(str(raw))
+
+
+def _save_reindex_state(state: dict) -> None:
+    Database.get_instance().save("_system", _REINDEX_KEY, json.dumps(state))
+
+
+def _phase_table(phase: int):
+    """The table phase ``phase`` reads, and for a principal phase the field it indexes (None for a listing phase)."""
+    if phase < len(LISTING_TABLES):
+        return LISTING_TABLES[phase], None
+    return PRINCIPAL_INDEXES[phase - len(LISTING_TABLES)]
 
 
 def start_reindex() -> None:
@@ -562,32 +589,53 @@ def start_reindex() -> None:
     it again from the first listing, for the same reason; the principal phases
     go on from their records, which each step keeps up to date.
     """
-    Database.get_instance().save("_system", _REINDEX_KEY, "0:1")
+    _save_reindex_state({"phase": 0, "from_id": 1, "batch": REINDEX_BATCH, "error": "", "skipped": [], "step_at": 0})
     _drop_marker(_RANKING_BACKFILL_KEY)
     _drop_marker(_INDEX_BACKFILL_KEY)
 
 
 def listing_indexes_ready() -> bool:
     """Whether every listing is in the indexes the verified views and the reviewer queue read."""
-    raw = Database.get_instance().load("_system", _REINDEX_KEY)
-    return raw is None or int(str(raw).split(":")[0]) >= len(LISTING_TABLES)
+    state = _reindex_state()
+    return state is None or state["phase"] >= len(LISTING_TABLES)
 
 
-def reindex_step(batch: int = REINDEX_BATCH) -> bool:
-    """One step of the reindex: up to ``batch`` rows. True while more remain."""
+def reindex_status() -> dict:
+    """Where a reindex stands, for admin_status: the table it reads, the id it goes on from, the rows a step takes, the
+    time of its last step, its last error and the rows it skipped. ``{"running": False}`` when none runs, with ``last``
+    when the one before ended with rows skipped."""
+    state = _reindex_state()
+    if state is None:
+        raw = Database.get_instance().load("_system", _REINDEX_LAST_KEY)
+        return {"running": False, **({"last": json.loads(str(raw))} if raw is not None else {})}
+    entity_cls, _field = _phase_table(state["phase"])
+    return {
+        "running": True,
+        "table": entity_cls.__name__,
+        "from_id": state["from_id"],
+        "batch": state["batch"],
+        "step_at": state["step_at"],
+        "last_error": state["error"],
+        "skipped": list(state["skipped"]),
+        "listing_indexes_ready": state["phase"] >= len(LISTING_TABLES),
+    }
+
+
+def reindex_step(now: float = 0.0) -> bool:
+    """One step of the reindex: up to the state's ``batch`` rows. True while more remain. ``now`` is recorded as the
+    time of the step. A step that goes through takes twice the rows the next time, up to REINDEX_BATCH."""
     db = Database.get_instance()
-    raw = db.load("_system", _REINDEX_KEY)
-    if raw is None:
+    state = _reindex_state()
+    if state is None:
         return False
-    phase, from_id = (int(part) for part in str(raw).split(":"))
-    if phase < len(LISTING_TABLES):
-        entity_cls = LISTING_TABLES[phase]
+    phase, from_id, batch = state["phase"], state["from_id"], state["batch"]
+    entity_cls, field = _phase_table(phase)
+    if field is None:
         listings, next_id = entity_cls.page(from_id, batch)
         for listing in listings:
             refresh_listing_state(listing)
         entity_cls.rebuild_sorted_index(from_id=from_id, batch=batch)
     else:
-        entity_cls, field = PRINCIPAL_INDEXES[phase - len(LISTING_TABLES)]
         key = _PRINCIPAL_INDEXED_UPTO.format(entity_cls.__name__)
         start = int(db.load("_system", key) or 0) + 1
         upto = entity_cls.max_id()
@@ -597,7 +645,39 @@ def reindex_step(batch: int = REINDEX_BATCH) -> bool:
         phase, next_id = phase + 1, 1
     if phase >= len(LISTING_TABLES) + len(PRINCIPAL_INDEXES):
         db.delete("_system", _REINDEX_KEY)
+        if state["skipped"]:
+            last = {"ended_at": float(now), "last_error": state["error"], "skipped": state["skipped"]}
+            db.save("_system", _REINDEX_LAST_KEY, json.dumps(last))
+        else:
+            _drop_marker(_REINDEX_LAST_KEY)
         return False
-    db.save("_system", _REINDEX_KEY, f"{phase}:{next_id}")
+    state.update(phase=phase, from_id=next_id, batch=min(REINDEX_BATCH, batch * 2), step_at=float(now))
+    _save_reindex_state(state)
     return True
 
+
+def reindex_step_failed(error: str) -> None:
+    """The step raised ``error``: it is recorded, and the next try takes half the rows. A row that fails alone is
+    skipped and listed in the state (``skipped``, "<Type>:<id>"), and the reindex goes on after it."""
+    state = _reindex_state()
+    if state is None:
+        return
+    state["error"] = str(error)[:300]
+    if state["batch"] > 1:
+        state["batch"] = state["batch"] // 2
+        _save_reindex_state(state)
+        return
+    db = Database.get_instance()
+    entity_cls, field = _phase_table(state["phase"])
+    key = _PRINCIPAL_INDEXED_UPTO.format(entity_cls.__name__)
+    start = state["from_id"] if field is None else int(db.load("_system", key) or 0) + 1
+    rows = db.load_page(entity_cls.get_full_type_name(), start, 1)  # the row itself, without building it
+    if rows:
+        row_id = int(rows[0][0])
+        state["skipped"] = (state["skipped"] + [f"{entity_cls.__name__}:{row_id}"])[-_SKIPPED_KEPT:]
+        if field is None:
+            state["from_id"] = row_id + 1
+        else:
+            db.save("_system", key, str(row_id))
+    state["batch"] = REINDEX_BATCH
+    _save_reindex_state(state)

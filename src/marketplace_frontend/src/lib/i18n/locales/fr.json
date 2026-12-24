@@ -377,6 +377,7 @@
     "grant_days_prompt": "Jours à ajouter à la licence :",
     "revoke_confirm": "Révoquer la licence de {who} ?",
     "suspend_prompt": "Motif de la suspension (visible des admins) :",
+    "suspend_listings_up": "{count} de ses annonces restent en ligne après la suspension. Les retirer aussi ? OK les retire ; Annuler les laisse.",
     "rename_prompt": "Nom public (laisser vide pour le supprimer) :",
     "listings_legend": "Colonne Fiches : extensions / codex / assistants. Un utilisateur suspendu ne peut ni publier, ni mettre à jour, ni demander d'audit ; retirez ses fiches séparément.",
     "grant_h": "Accorder une licence à n'importe quel principal",

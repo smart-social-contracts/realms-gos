@@ -377,6 +377,7 @@
     "grant_days_prompt": "Tage, um die die Lizenz verlängert wird:",
     "revoke_confirm": "Lizenz von {who} widerrufen?",
     "suspend_prompt": "Grund der Sperre (für Admins sichtbar):",
+    "suspend_listings_up": "{count} der Einträge bleiben nach der Sperre online. Auch sie zurückziehen? OK zieht sie zurück; Abbrechen lässt sie online.",
     "rename_prompt": "Öffentlicher Anzeigename (leer lassen zum Entfernen):",
     "listings_legend": "Spalte Einträge: Erweiterungen / Codices / Assistenten. Gesperrte Nutzer können nicht veröffentlichen, aktualisieren oder Audits anfragen; ihre Einträge werden separat entfernt.",
     "grant_h": "Beliebigem Principal eine Lizenz erteilen",

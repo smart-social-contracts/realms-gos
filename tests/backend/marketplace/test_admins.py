@@ -288,3 +288,18 @@ def test_a_listing_kept_before_takedowns_were_recorded_is_not_taken_down(as_call
     assert ext_api.delist_extension(DEV, "voting")["success"]
     create_extension(version="2.0.0")
     assert _listed("voting") is True
+
+
+def test_a_suspension_stops_publishing_and_leaves_what_is_up_for_an_admin_to_take_down(as_caller):
+    """The admin page says how many listings stay up when it suspends someone, and takes them down if asked."""
+    as_caller(DEV)
+    create_extension()
+    make_admin(as_caller)
+    assert ver_api.set_verification_status(item_kind="ext", item_id="voting", status="verified", notes="")["success"]
+    assert dev_api.set_user_suspended(DEV, True, "spam")["success"]
+    assert _listed("voting")  # still up, still verified
+    as_caller(DEV)
+    assert create_extension(version="2.0.0")["success"] is False  # but no update
+    as_caller(ADMIN)
+    assert admin_api.set_listing_active("ext", "voting", False)["success"]
+    assert not _listed("voting")

@@ -386,6 +386,7 @@
     "grant_days_prompt": "Días que añadir a la licencia:",
     "revoke_confirm": "¿Revocar la licencia de {who}?",
     "suspend_prompt": "Motivo de la suspensión (visible para administradores):",
+    "suspend_listings_up": "{count} de sus publicaciones siguen visibles tras la suspensión. ¿Retirarlas también? Aceptar las retira; Cancelar las deja.",
     "rename_prompt": "Nombre público (vacío para eliminarlo):",
     "listings_legend": "Columna Listados: extensiones / códices / asistentes. Un usuario suspendido no puede publicar, actualizar ni solicitar auditorías; retira sus listados por separado.",
     "grant_h": "Conceder una licencia a cualquier principal",

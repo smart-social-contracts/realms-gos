@@ -230,6 +230,7 @@ CALLS = {
     "list_pending_audits_page": lambda: main.list_pending_audits_page(0, 50),
     "greet": lambda: main.greet("you"),
     "listing_indexes_ready": lambda: main.listing_indexes_ready(),
+    "resume_reindex": lambda: main.resume_reindex(),
     "http_request": lambda: main.http_request(http()),
     "http_request_update": lambda: main.http_request_update(http("POST")),
 }

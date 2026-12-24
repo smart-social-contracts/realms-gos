@@ -377,6 +377,7 @@
     "grant_days_prompt": "Giorni da aggiungere alla licenza:",
     "revoke_confirm": "Revocare la licenza di {who}?",
     "suspend_prompt": "Motivo della sospensione (visibile agli admin):",
+    "suspend_listings_up": "{count} delle sue inserzioni restano online dopo la sospensione. Ritirarle anche? OK le ritira; Annulla le lascia.",
     "rename_prompt": "Nome pubblico (lascia vuoto per rimuoverlo):",
     "listings_legend": "Colonna Elementi: estensioni / codici / assistenti. Un utente sospeso non può pubblicare, aggiornare né richiedere audit; ritira i suoi elementi separatamente.",
     "grant_h": "Concedi una licenza a qualsiasi principal",

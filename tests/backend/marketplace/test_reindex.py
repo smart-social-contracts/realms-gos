@@ -147,3 +147,96 @@ def test_an_upgrade_while_the_principal_phase_runs_goes_on_from_its_record(as_ca
 
     assert rebuilds[0][1]["from_id"] == models.REINDEX_BATCH + 1  # not from the first purchase again
     assert all(models.purchases_of(f"realm-{i}") for i in range(2 * models.REINDEX_BATCH + 10))
+
+
+# ---- a reindex that stops does not stay stopped
+
+
+def _ticks(limit=50):
+    """Run the reindex as its timers would: each tick, then the one it sets, until none is set."""
+    delays = []
+    mock_ic.set_timer.reset_mock()
+    main._reindex_tick()
+    while mock_ic.set_timer.called and len(delays) < limit:
+        delays.append(mock_ic.set_timer.call_args[0][0])
+        mock_ic.set_timer.reset_mock()
+        main._reindex_tick()
+    return delays
+
+
+def test_a_step_that_fails_is_tried_again_after_a_minute_with_half_the_rows(as_caller, monkeypatch):
+    for i in range(5):
+        _publish(f"e{i}")
+    _verified_by_an_older_release("e1", "e3")
+    real = models.refresh_listing_state
+    failures = []
+
+    def once(listing):
+        if not failures:
+            failures.append(listing.extension_id)
+            raise RuntimeError("out of luck")
+        return real(listing)
+
+    monkeypatch.setattr(models, "refresh_listing_state", once)
+    models.start_reindex()
+
+    mock_ic.set_timer.reset_mock()
+    main._reindex_tick()
+
+    mock_ic.set_timer.assert_called_once_with(models.REINDEX_RETRY_SECONDS, main._reindex_tick)
+    status = models.reindex_status()
+    assert (status["batch"], status["last_error"]) == (models.REINDEX_BATCH // 2, "out of luck")
+    _ticks()
+    assert models.listing_indexes_ready() and _verified_page() == ["e3", "e1"]
+    assert models.reindex_status() == {"running": False}
+
+
+def test_a_row_that_always_fails_is_skipped_and_listed(as_caller, monkeypatch):
+    for i in range(5):
+        _publish(f"e{i}")
+    _verified_by_an_older_release("e1", "e2", "e3")
+    bad_id = models.ExtensionListingEntity["e2"]._id
+    real = models.refresh_listing_state
+
+    def broken(listing):
+        if listing.extension_id == "e2":
+            raise ValueError("this row cannot be read")
+        return real(listing)
+
+    monkeypatch.setattr(models, "refresh_listing_state", broken)
+    models.start_reindex()
+
+    delays = _ticks()
+
+    assert models.REINDEX_RETRY_SECONDS in delays
+    assert models.listing_indexes_ready()
+    assert _verified_page() == ["e3", "e1"]  # every other row is done
+    status = models.reindex_status()
+    assert status["running"] is False
+    assert status["last"]["skipped"] == [f"ExtensionListingEntity:{bad_id}"]
+    assert status["last"]["last_error"] == "this row cannot be read"
+
+
+def test_only_a_controller_resumes_a_reindex_and_admins_see_where_it_stands(as_caller):
+    from marketplace_backend.api import config as config_api
+    import json
+
+    _publish("e0")
+    models.start_reindex()
+    as_caller("someone")
+    assert "controller-only" in main.resume_reindex()["Err"]
+    assert "reindex" not in json.loads(main.admin_status())
+
+    as_caller("controller", controller=True)
+    mock_ic.set_timer.reset_mock()
+    assert main.resume_reindex() == {"Ok": "resumed"}
+    mock_ic.set_timer.assert_called_once_with(0, main._reindex_tick)
+    assert config_api.add_admin("admin-1")["success"]
+    as_caller("admin-1")
+    reindex = json.loads(main.admin_status())["reindex"]
+    assert (reindex["running"], reindex["table"], reindex["from_id"]) == (True, "ExtensionListingEntity", 1)
+
+    while models.reindex_step():
+        pass
+    as_caller("controller", controller=True)
+    assert main.resume_reindex() == {"Ok": "no reindex is running"}

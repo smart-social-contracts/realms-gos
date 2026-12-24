@@ -386,6 +386,7 @@
     "grant_days_prompt": "Days to add to the license:",
     "revoke_confirm": "Revoke the license of {who}?",
     "suspend_prompt": "Reason for the suspension (shown to admins):",
+    "suspend_listings_up": "{count} of their listings stay up after the suspension. Take them down too? OK takes them down; Cancel leaves them up.",
     "rename_prompt": "Public display name (leave empty to remove):",
     "listings_legend": "Listings column: extensions / codices / assistants. A suspended user can't publish, update or request audits; delist their listings separately.",
     "grant_h": "Grant a license to any principal",

@@ -216,6 +216,7 @@ from api.approval import (
 from api.config import (
     add_admin as add_admin_impl,
     add_reviewer as add_reviewer_impl,
+    caller_is_admin as caller_is_admin_impl,
     get_admins,
     get_billing_service_principal,
     get_casals_frontend_canister_id,
@@ -289,7 +290,14 @@ from api.verification import (
     request_audit as request_audit_impl,
     set_verification_status as set_verification_status_impl,
 )
-from core.models import listing_indexes_ready as listing_indexes_ready_impl, reindex_step, start_reindex
+from core.models import (
+    REINDEX_RETRY_SECONDS,
+    listing_indexes_ready as listing_indexes_ready_impl,
+    reindex_status,
+    reindex_step,
+    reindex_step_failed,
+    start_reindex,
+)
 from ic_python_db import Database
 from ic_python_logging import get_logger
 
@@ -828,11 +836,15 @@ def init_canister(arg: Opt[MarketplaceInitArg] = None) -> void:
 
 
 def _reindex_tick() -> void:
-    """One step of the reindex an upgrade started (core.models.start_reindex); the next one follows at once."""
+    """One step of the reindex an upgrade started (core.models.start_reindex); the next one follows at once. A step
+    that raises is tried again after REINDEX_RETRY_SECONDS with half its rows, and a row that fails alone is skipped
+    (core.models.reindex_step_failed). A step that traps leaves no trace and sets no timer: resume_reindex goes on."""
     try:
-        more = reindex_step()
+        more = reindex_step(float(ic.time()))
     except Exception as e:
-        logger.error(f"reindex step failed: {e}; the next upgrade starts the reindex again")
+        logger.error(f"reindex step failed: {e}; trying again in {REINDEX_RETRY_SECONDS} s with fewer rows")
+        reindex_step_failed(str(e))
+        ic.set_timer(REINDEX_RETRY_SECONDS, _reindex_tick)
         return
     if more:
         ic.set_timer(0, _reindex_tick)
@@ -847,6 +859,22 @@ def post_upgrade_canister() -> void:
     start_reindex()
     ic.set_timer(0, _reindex_tick)
     logger.info("Marketplace backend upgraded; reindex started")
+
+
+@update
+def resume_reindex() -> GenericResult:
+    """Controller only. Go on with the reindex from where it stands, for one whose step trapped (out of instructions or
+    memory), which sets no timer. admin_status shows where it stands. A reindex that is still going gets a second
+    chain of steps, which changes nothing but its speed."""
+    try:
+        if not ic.is_controller(ic.caller()):
+            return {"Err": "Unauthorized: controller-only"}
+        if not reindex_status()["running"]:
+            return {"Ok": "no reindex is running"}
+        ic.set_timer(0, _reindex_tick)
+        return {"Ok": "resumed"}
+    except Exception as e:
+        return {"Err": str(e)}
 
 
 @query
@@ -1894,9 +1922,13 @@ def transfer_listing(item_kind: text, item_id: text, new_developer: text) -> Gen
 @query
 def admin_status() -> text:
     """{"reviewers": [...], "admins": [...], "licensed": [...], "names": [...]}
-    as JSON, for a sheet's `converged_when`."""
+    as JSON, for a sheet's `converged_when`. An admin's answer has "reindex" too: where the reindex an upgrade started
+    stands (core.models.reindex_status)."""
     try:
-        return json.dumps(publishing_status_impl())
+        status = publishing_status_impl()
+        if caller_is_admin_impl():
+            status["reindex"] = reindex_status()
+        return json.dumps(status)
     except Exception as e:
         return json.dumps({"error": str(e)})
 

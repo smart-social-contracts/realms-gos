@@ -112,5 +112,6 @@ whatever it finds.
 | list_pending_audits_page | refused | refused | refused | refused | allowed | allowed | refused | allowed | the reviewer queue, a page at a time |
 | greet | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
 | listing_indexes_ready | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public: whether the verified views read their indexes yet |
+| resume_reindex | refused | refused | refused | refused | refused | refused | refused | allowed | goes on with a reindex whose step trapped |
 | http_request | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public: the version page |
 | http_request_update | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | open on purpose: an HTTP request the gateway upgrades, paid by the canister like every update |

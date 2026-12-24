@@ -136,7 +136,13 @@
     }
     const reason = prompt($_('admin.suspend_prompt'), '');
     if (reason === null) return;
-    act(`suspend:${u.principal}`, () => marketplaceClient.adminSetUserSuspended(u.principal, true, reason));
+    // A suspension stops publishing, not what is already up: say so, and offer to take it down in the same step
+    const up = listings.filter((l) => l.developer === u.principal && l.is_active);
+    const takeDown = up.length > 0 && confirm($_('admin.suspend_listings_up', { values: { count: up.length } }));
+    act(`suspend:${u.principal}`, async () => {
+      await marketplaceClient.adminSetUserSuspended(u.principal, true, reason);
+      for (const l of takeDown ? up : []) await marketplaceClient.adminSetListingActive(l.item_kind, l.item_id, false);
+    });
   }
 
   function rename(u: AdminUser) {
