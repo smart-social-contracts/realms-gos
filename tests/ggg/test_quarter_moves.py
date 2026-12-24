@@ -782,3 +782,20 @@ def test_someone_who_moved_away_takes_no_seat_in_the_quarter_left_and_an_agent_o
         assert not [a for a in rows(Appointment) if a.user == "zoe" and a.status == "active"]
         assert call("appoint", "ctl", position="civil-registry.clerk", user="bot-2", agent=True, supervisor="bob")["ok"]
         assert call("appoint", "ctl", position="civil-registry.clerk", user="alice")["ok"]
+
+
+def test_someone_known_to_live_in_another_quarter_takes_no_seat_here_as_an_agent_either(federation):
+    capital, north, _ = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+        ok("self_change_quarter", "zoe", quarter="south")
+        Position["civil-registry.clerk"].headcount = 4
+        refused = call("appoint", "ctl", position="civil-registry.clerk", user="zoe", agent=True, supervisor="bob")
+        assert refused["kind"] == "conflict" and "no member here" in refused["error"]
+    assert home(capital, "alice")[0] == "north"
+    with capital.here():
+        Position["civil-registry.clerk"].headcount = 4
+        refused = call("appoint", "ctl", position="civil-registry.clerk", user="alice", agent=True, supervisor="bob")
+        assert refused["kind"] == "conflict" and "no member here" in refused["error"]
+        assert call("appoint", "ctl", position="civil-registry.clerk", user="bot-9", agent=True, supervisor="bob")["ok"]

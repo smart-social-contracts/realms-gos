@@ -2,7 +2,8 @@ from core import auth, chain
 from core import it_team
 from api import members
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, ref, view
-from ggg import Appointment, Authority, Department, Member, Organization, Position, Proposal, Realm, User, UserProfile
+from ggg import (Appointment, Authority, Department, GuestUser, Member, Organization, Position, Proposal, Realm, User,
+                 UserProfile)
 from ggg.identity.organization import KINDS
 from core.op import direct, op
 from core.pending import held, principal, principals, quoted
@@ -405,13 +406,26 @@ def appointing(args):
 
 def seatable(args):
     """Refuse to seat ``user`` unless they are a member here, or the seat goes to an agent, before a vote is filed. One
-    who lives in another quarter is a guest here and holds no seat here (ggg I-FED-1): the status their membership has
-    where they live is then the one that decides whether they act."""
-    if not args.get("agent") and not User[args["user"]]:
-        raise NotFound(f"{args['user']} is not a user of this realm")
-    if not args.get("agent") and Member[args["user"]] is None:
-        raise Conflict(f"{args['user']} is no member here: a seat is held where its holder is a member, and they are a "
-                       "guest here")
+    who lives in another quarter is a guest here and holds no seat here (ggg I-FED-1), as an agent neither: the status
+    their membership has where they live is then the one that decides whether they act. An agent this canister knows
+    nothing of may take a seat."""
+    user, agent = args["user"], args.get("agent")
+    if not agent and not User[user]:
+        raise NotFound(f"{user} is not a user of this realm")
+    if (not agent and Member[user] is None) or (agent and Member[user] is None and lives_elsewhere(user)):
+        raise Conflict(f"{user} is no member here: a seat is held where its holder is a member, and they are a guest "
+                       "here")
+
+
+def lives_elsewhere(principal):
+    """Whether this canister knows ``principal`` to live in another quarter: a guest here whose home is another, or, on
+    the capital, someone its directory of homes has living in one of its quarters."""
+    from api import quarters  # it imports api.members, which this module imports
+
+    guest = GuestUser[principal]
+    if guest is not None and guest.home_quarter not in ("", chain.self_id()):
+        return True
+    return quarters.is_capital() and quarters.home_of(principal) not in ("", chain.self_id())
 
 
 def appoint_as(args, kind):
