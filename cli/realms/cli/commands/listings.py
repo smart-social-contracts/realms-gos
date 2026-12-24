@@ -214,11 +214,14 @@ class FileRegistry:
         self._stored = None
 
     def stored(self) -> dict:
+        """{path: sha256} of the images the registry holds and hashed itself (extension._registry_hashes)."""
+        from .extension import _registry_hashes
+
         if self._stored is None:
             reply = _call("list_files", _text_arg(json.dumps({"namespace": ASSET_NAMESPACE})),
                           self.network, self.canister, self.identity, query=True)
             files = json.loads(reply)
-            self._stored = {f["path"]: f["sha256"] for f in files} if isinstance(files, list) else {}
+            self._stored = _registry_hashes(files) if isinstance(files, list) else {}
         return self._stored
 
     def put(self, path: str, content: bytes, content_type: str) -> str:
