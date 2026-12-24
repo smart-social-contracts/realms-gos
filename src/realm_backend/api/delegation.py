@@ -2,7 +2,7 @@ from core import auth
 from core import chain
 from core import poa
 from core.db import Conflict, Fail, Forbidden, each, find, next_id, page_by, view, window as paging
-from ggg import Delegation, DelegationRequest, Event, User
+from ggg import Delegation, DelegationRequest, Event, Member, User
 from core.op import op, ops, oldest_event
 from core.pending import moment, principal
 
@@ -10,6 +10,9 @@ DAY = 86400
 YEAR = 365 * DAY
 REQUEST_TTL = 3600
 OPEN_REQUESTS_MAX = 10
+# A request's label and description, in code points. An AI connection's own label is a name of at most 60 and where it
+# signs in, about 230 in all (ggg-mcp's power_of_attorney.label), and its description is cut at 2048.
+LABEL_MAX, DESCRIPTION_MAX = 256, 2048
 OPEN = ("pending", "active")
 
 
@@ -220,21 +223,26 @@ def delegation_revoke(c, args):
 def delegation_request(c, args):
     """Ask ``grantor`` to let you act for them with ``groups`` (or "*") or ``operations`` (permission names), as
     ``delegation_grant`` takes them, from ``starts_at`` until ``expires_at`` or for ``expires_in`` seconds; optional
-    ``label`` and ``description``. Returns ``request``.
+    ``label`` (at most 256 characters) and ``description`` (at most 2048). Returns ``request``.
     The request stays open for an hour; asking the same grantor again replaces it. A grantor can have at most 10
-    open requests, and so can you."""
+    open requests from strangers, and 10 more from the realm's members and those they have granted a power of attorney
+    before, which strangers do not fill; you can have at most 10 open requests."""
     grantor, scope = args["grantor"], scope_of(args)
     find(User, grantor)
     if grantor == c.user:
         raise Fail("you cannot ask yourself")
     refuse_realm(c.user)
     check_names(scope)
+    for name, most in (("label", LABEL_MAX), ("description", DESCRIPTION_MAX)):
+        if not isinstance(args.get(name, ""), str) or len(args.get(name, "")) > most:
+            raise Fail(f"a request's {name} is a text of at most {most} characters")
     starts, expires = window(args, longest(scope))
     to_them = list(each(DelegationRequest, "grantor", grantor))
     from_me = list(each(DelegationRequest, "delegate", c.user))
     gone = {r.id: r for r in to_them + from_me
             if r.request_expires_at <= chain.now() or (r.grantor, r.delegate) == (grantor, c.user)}
-    if sum(r.id not in gone for r in to_them) >= OPEN_REQUESTS_MAX:
+    known = known_to(grantor)
+    if sum(r.id not in gone and known(r.delegate) == known(c.user) for r in to_them) >= OPEN_REQUESTS_MAX:
         raise Conflict(f"{grantor} has too many open requests; try again later")
     if sum(r.id not in gone for r in from_me) >= OPEN_REQUESTS_MAX:
         raise Conflict("you have too many open requests; wait for answers first")
@@ -245,6 +253,17 @@ def delegation_request(c, args):
                           description=args.get("description", ""), starts_at=starts, expires_at=expires,
                           request_expires_at=chain.now() + REQUEST_TTL)
     return {"request": r.id}
+
+
+def known_to(grantor):
+    """Whether a principal asking ``grantor`` for a power of attorney is known to them: an active member of the realm,
+    or a delegate they have granted one before. Their requests have places of their own, which strangers' do not fill."""
+    granted = {d.delegate for d in each(Delegation, "grantor", grantor)}
+
+    def known(principal):
+        m = Member["id", principal]
+        return principal in granted or (m is not None and m.status == "active")
+    return known
 
 
 def open_request(user, args):
