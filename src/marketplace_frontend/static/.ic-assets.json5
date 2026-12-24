@@ -57,17 +57,18 @@
     // fails when the page and the policy disagree:
     //   - script-src: this website, and the sha256 of each inline script the built pages hold (SvelteKit's start
     //     script). No 'unsafe-inline', no 'unsafe-eval': a script that reaches the page any other way does not run.
-    //   - connect-src: this website, the ICP API (icp-api.io, which the agent uses on a custom domain) and the file
-    //     registry's gateway (*.icp0.io, where the page reads packages); the billing service only when the build names
-    //     one (BILLING_SERVICE_URL, which turns card payments on); localhost only in a local build
-    //     (MARKETPLACE_BUILD_VARIANT=test).
+    //   - connect-src: this website; the address the canister agent calls, which it picks from the page's own: the
+    //     bare gateway domain on a gateway address (icp0.io for <id>.icp0.io, ic0.app for <id>.ic0.app), the ICP API
+    //     (icp-api.io) on a custom domain; the file registry's gateway (*.icp0.io, where the page reads packages); the
+    //     billing service only when the build names one (BILLING_SERVICE_URL, which turns card payments on); localhost
+    //     only in a local build (MARKETPLACE_BUILD_VARIANT=test).
     //   - style-src: this website. 'unsafe-inline' stays for styles, which Svelte sets as attributes; it runs no code.
     //   - font-src: this website (the icon font under /tabler/).
     // Internet Identity runs in a window of its own, so it needs no entry here.
     "security_policy": "standard",
 
     "headers": {
-      "Content-Security-Policy": "default-src 'self';script-src 'self';connect-src 'self' https://icp-api.io https://*.icp0.io;img-src 'self' data: https://*.icp0.io;style-src 'self' 'unsafe-inline';style-src-elem 'self' 'unsafe-inline';font-src 'self';object-src 'none';base-uri 'self';frame-ancestors 'none';form-action 'self';upgrade-insecure-requests;"
+      "Content-Security-Policy": "default-src 'self';script-src 'self';connect-src 'self' https://icp0.io https://ic0.app https://icp-api.io https://*.icp0.io;img-src 'self' data: https://*.icp0.io;style-src 'self' 'unsafe-inline';style-src-elem 'self' 'unsafe-inline';font-src 'self';object-src 'none';base-uri 'self';frame-ancestors 'none';form-action 'self';upgrade-insecure-requests;"
     }
   }
 ]

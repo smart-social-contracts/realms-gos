@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { HttpAgent } from '@icp-sdk/core/agent';
 import { billingOrigin, completedPolicy, inlineScripts, pageProblems, scriptHash, withPolicy } from '../../scripts/write-csp.js';
 
 const assets = readFileSync(new URL('../../static/.ic-assets.json5', import.meta.url), 'utf8');
@@ -9,7 +10,7 @@ const directive = (policy: string, name: string) => policy.split(';').find((d) =
 
 test('the committed policy names the page’s own sources only', () => {
   assert.equal(directive(committed, 'script-src'), "script-src 'self'");
-  assert.equal(directive(committed, 'connect-src'), "connect-src 'self' https://icp-api.io https://*.icp0.io");
+  assert.equal(directive(committed, 'connect-src'), "connect-src 'self' https://icp0.io https://ic0.app https://icp-api.io https://*.icp0.io");
   assert.equal(directive(committed, 'font-src'), "font-src 'self'");
   assert.doesNotMatch(committed, /unsafe-eval|localhost|billing|\*;|\* /);
 });
@@ -28,7 +29,7 @@ test('the billing service is reached only when the build names it, over https', 
   assert.equal(billingOrigin({ VITE_BILLING_SERVICE_URL: 'https://pay.example.org' }, false), 'https://pay.example.org');
   assert.throws(() => billingOrigin({ BILLING_SERVICE_URL: 'http://billing.example.org' }, false), /not an https address/);
   const policy = completedPolicy(committed, { hashes: [], billing: 'https://billing.example.org', local: false });
-  assert.equal(directive(policy, 'connect-src'), "connect-src 'self' https://icp-api.io https://*.icp0.io https://billing.example.org");
+  assert.equal(directive(policy, 'connect-src'), "connect-src 'self' https://icp0.io https://ic0.app https://icp-api.io https://*.icp0.io https://billing.example.org");
 });
 
 test('a local build reaches this machine’s replica over http', () => {
@@ -64,4 +65,49 @@ test('the built page, when there is one, holds nothing the policy refuses', () =
     return; // no build in this checkout
   }
   assert.deepEqual(pageProblems('index.html', html), []);
+});
+
+/** Whether `policy`'s connect-src lets a page at `page` call `url` (CSP source matching, for the sources it uses). */
+function connectAllows(policy: string, page: string, url: string): boolean {
+  const target = new URL(url);
+  return directive(policy, 'connect-src').split(' ').slice(1).some((source) => {
+    if (source === "'self'") return target.origin === new URL(page).origin;
+    const [, scheme, anySubdomain, host, port] = /^(https?):\/\/(\*\.)?([^:/]+)(?::(\d+|\*))?$/.exec(source) ?? [];
+    if (!scheme || target.protocol !== `${scheme}:`) return false;
+    const hostMatches = anySubdomain ? target.hostname.endsWith(`.${host}`) : target.hostname === host;
+    return hostMatches && (port === '*' || (port ?? '') === target.port);
+  });
+}
+
+/** The address the canister agent calls when it is made without a host, on a page at `page` (its own choice). */
+function agentHostFor(page: string): string {
+  (globalThis as any).window = { location: new URL(page) };
+  try {
+    return new HttpAgent({}).host.toString();
+  } finally {
+    delete (globalThis as any).window;
+  }
+}
+
+test('the canister agent reaches its host from every address the page is served at', () => {
+  const release = completedPolicy(committed, { hashes: [], billing: '', local: false });
+  const local = completedPolicy(committed, { hashes: [], billing: '', local: true });
+  const id = 'lqy7q-dh777-77777-aaaaq-cai';
+  for (const [page, calls] of [
+    [`https://${id}.icp0.io/`, 'https://icp0.io/'],
+    [`https://${id}.raw.icp0.io/`, 'https://icp0.io/'],
+    [`https://${id}.ic0.app/`, 'https://ic0.app/'],
+    ['https://realmsgos.org/', 'https://icp-api.io/'],
+    ['https://demo.realmsgos.org/', 'https://icp-api.io/'],
+  ]) {
+    assert.equal(agentHostFor(page), calls, page);
+    assert.ok(connectAllows(release, page, calls), `a release build lets a page at ${page} call ${calls}`);
+    // and the file registry's gateway, where the page reads packages
+    assert.ok(connectAllows(release, page, `https://${id}.icp0.io/ext/voting/1.0.0/manifest.json`), page);
+  }
+  const onThisMachine = `http://${id}.localhost:4943/`;
+  assert.equal(agentHostFor(onThisMachine), 'http://localhost:4943/');
+  assert.ok(connectAllows(local, onThisMachine, 'http://localhost:4943/'));
+  assert.ok(connectAllows(local, onThisMachine, `http://${id}.localhost:4943/ext/voting/1.0.0/manifest.json`));
+  assert.ok(!connectAllows(release, onThisMachine, 'http://localhost:4943/'), 'a release build reaches no localhost');
 });
