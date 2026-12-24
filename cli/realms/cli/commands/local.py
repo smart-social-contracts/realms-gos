@@ -38,6 +38,10 @@ LOCAL_IDENTITY = "realms-local"
 DEFAULT_PORT = 8000
 LOCAL_ICP_LEDGER = "ryjl3-tyaaa-aaaaa-aaaba-cai"
 CANISTERS = ("realm_backend", "realm_frontend", "file_registry")
+# The ICP ledger and its index, which the local network runs at their mainnet ids: the token a local realm can launch
+# with (a launch needs a treasury token), and the default of `realms local setup --token-canister`.
+LOCAL_ICP_LEDGER = "ryjl3-tyaaa-aaaaa-aaaba-cai"
+LOCAL_ICP_INDEX = "qhbym-qaaaa-aaaaa-aaafq-cai"
 
 
 def realms_home() -> Path:
@@ -668,6 +672,7 @@ def start_command(
             write_local_list(state)
             pin_published(state)
             console.print("[green]✓ Local realm deployed (in setup)[/green]")
+            print_token_hint()
             print_status(state)
             return state
         _fail(
@@ -746,8 +751,15 @@ def start_command(
     pin_published(state)
 
     console.print("[green]✓ Local realm deployed (in setup)[/green]")
+    print_token_hint()
     print_status(state)
     return state
+
+
+def print_token_hint() -> None:
+    """What the setup wizard's token step takes on a local network: a launch needs a treasury token."""
+    console.print(f"  a launch needs a treasury token: this network's ICP ledger {LOCAL_ICP_LEDGER} (index "
+                  f"{LOCAL_ICP_INDEX}), as the wizard's custom token or `realms local setup --token-canister`")
 
 
 def print_status(state: Dict[str, Any]) -> None:

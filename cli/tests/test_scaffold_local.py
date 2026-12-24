@@ -453,3 +453,19 @@ def test_the_cli_hands_the_founder_to_the_start(tmp_path):
         result = CliRunner().invoke(app, ["local", "start", "--founder", TI0, "--version", "v0.8.3"])
     assert result.exit_code == 0, result.output
     assert start.call_args.kwargs["founder"] == TI0
+
+
+def test_a_start_says_a_launch_needs_a_token_and_names_the_local_ledger(tmp_path, monkeypatch):
+    said = []
+    monkeypatch.setattr(local.console, "print", lambda *a, **_k: said.append(" ".join(map(str, a))))
+    _fresh_start(tmp_path, monkeypatch, None)
+    hint = [line for line in said if "a launch needs a treasury token" in line]
+    assert hint and local.LOCAL_ICP_LEDGER in hint[0] and local.LOCAL_ICP_INDEX in hint[0]
+
+
+def test_the_local_setup_default_token_is_the_ledger_the_start_names():
+    from realms.cli import main
+    import inspect
+
+    default = inspect.signature(main.local_setup).parameters["token_canister"].default.default
+    assert default == local.LOCAL_ICP_LEDGER

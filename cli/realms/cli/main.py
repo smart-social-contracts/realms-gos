@@ -2075,7 +2075,8 @@ def local_setup(
     codex: str = typer.Option(..., "--codex", help="Codex package id (published to the local registry)"),
     codex_version: Optional[str] = typer.Option(None, "--codex-version", help="Default: latest"),
     token_canister: str = typer.Option(
-        "ryjl3-tyaaa-aaaaa-aaaba-cai", "--token-canister", help="Treasury ledger (default: local ICP ledger)"
+        "ryjl3-tyaaa-aaaaa-aaaba-cai", "--token-canister",
+        help="Treasury ledger (default: the local ICP ledger, local.LOCAL_ICP_LEDGER)"
     ),
 ) -> None:
     """Run founder setup: install the codex (and its extensions), set the token, launch."""
