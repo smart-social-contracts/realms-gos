@@ -404,15 +404,16 @@ def email_queue(c, args):
     (``join``: ``ciphertext`` holds the recipient and a code, mailed only if it is ``invite``'s); ``notices``: the
     notices to mail, each with its ``title`` in the member's language, its ``link``, a path in the realm, and its
     ``seq``, and ``until``, to report once they are dealt with (or the ``seq`` before one that could not be sent yet); ``rewrap``: addresses encrypted for an earlier epoch, to encrypt
-    for ``epoch`` again; ``realm``: its ``name`` and ``frontend`` canister; on a capital, its ``quarters``, which keep
-    their members' addresses and are asked the same. ``members``, optional: the members of the capital's notices kept
-    here, whose ``addresses`` the reply gives."""
+    for ``epoch`` again; ``realm``: its ``name`` and ``frontend`` canister; ``capital``: the realm's capital, this
+    canister unless it is a quarter, so that a sender serves a canister as a quarter only of the capital it names; on a
+    capital, its ``quarters``, which keep their members' addresses and are asked the same. ``members``, optional: the
+    members of the capital's notices kept here, whose ``addresses`` the reply gives."""
     sender_only(c)
     r = realm()
     items = [item_mail(i) for i in EmailOut.load_some(1, QUEUE)]
     mails, until = notices()
     out = {"epoch": r.email_epoch, "items": items, "notices": mails, "until": until, "rewrap": rewraps(),
-           "realm": {"name": r.name, "frontend": r.frontend_canister_id},
+           "realm": {"name": r.name, "frontend": r.frontend_canister_id}, "capital": quarters.capital(),
            "addresses": addresses(args.get("members") or [])}
     if not quarters.federated():
         out["quarters"] = [q.id for q in each(Quarter, "status", "active")]

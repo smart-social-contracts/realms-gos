@@ -406,7 +406,8 @@ def test_the_capital_keeps_the_senders_in_sync_and_lists_its_quarters(monkeypatc
     values = quarters.synced_values()
     assert values["email_senders"][0]["principal"] == SENDER and values["email_epoch"] == 1
     assert values["email_topics"] == ["*"]
-    assert ok("email_queue", SENDER)["quarters"] == ["south"]
+    q = ok("email_queue", SENDER)
+    assert (q["quarters"], q["capital"]) == (["south"], CAPITAL)
 
 
 def test_a_quarter_takes_the_senders_from_its_capital_and_refuses_its_own(monkeypatch):
@@ -417,7 +418,8 @@ def test_a_quarter_takes_the_senders_from_its_capital_and_refuses_its_own(monkey
     r = Realm["1"]
     assert (r.email_senders, r.email_epoch, r.email_topics) == (listed, 3, ["poa"])
     assert "kept in sync from the capital" in denied("email_configure", "ctl", topics=["*"])
-    assert "quarters" not in ok("email_queue", SENDER)
+    q = ok("email_queue", SENDER)
+    assert "quarters" not in q and q["capital"] == CAPITAL  # the sender serves it only as a quarter of this capital
     give("alice", epoch=3)
     assert ok("email_queue", SENDER)["items"][0]["epoch"] == 3
 
@@ -458,6 +460,10 @@ def test_a_report_of_the_senders_is_applied_whole_or_not_at_all(agora):
     assert "rewrapped" in denied("email_done", SENDER, items=good, rewrapped=["alice"])
     assert rows(EmailOut) == [item] and MemberEmail["alice"].code_hash == ""
     assert ok("email_done", SENDER, items=good + [{"item": "MAIL-404", "status": "sent"}]) == {"ok": True, "done": 1}
+
+
+def test_a_realm_without_quarters_names_itself_its_capital(agora):
+    assert ok("email_queue", SENDER)["capital"] == fake_chain.SELF
 
 
 def test_a_realm_that_never_set_email_reads_its_defaults():
