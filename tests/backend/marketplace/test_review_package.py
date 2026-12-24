@@ -230,3 +230,34 @@ def test_a_controllers_approval_of_a_namespace_names_the_digest(as_caller, monke
     r = _approve_namespace(monkeypatch, registry, namespace="ext/x/1.0.0", digest=DIGEST, notes="first-party")
     assert r["success"] is True
     assert json.loads(registry.calls[0])["digest"] == DIGEST
+
+
+def test_a_review_stamps_the_id_of_the_listing_it_read_whatever_spelling_found_it(as_caller, monkeypatch):
+    as_caller("dev-1")
+    assert create_codex()["success"]  # syntropia/membership, found by its alias syntropia__membership too
+    as_caller(REVIEWER)
+    registry = FakeRegistry()
+    r = review(monkeypatch, registry, item_kind="codex", item_id="syntropia__membership", version="0.1.0")
+    assert r["success"] is True
+    assert json.loads(registry.calls[0])["namespace"] == "ext/syntropia/membership/0.1.0"
+
+
+def test_a_transfer_takes_the_other_kind_of_the_same_id_along(as_caller):
+    from marketplace_backend.api import developers as dev_api
+
+    as_caller(DEV)
+    assert _codex_named(DEV)["success"]  # ext:voting and codex:voting, both DEV's
+    r = dev_api.transfer_listing(DEV, "ext", "voting", "heir")
+    assert r["success"] and r["with"] == "codex:voting"
+    assert (ExtensionListingEntity["voting"].developer, CodexListingEntity["voting"].developer) == ("heir", "heir")
+
+
+def test_a_transfer_leaves_another_developers_listing_of_the_same_id_as_it_is(as_caller):
+    from marketplace_backend.api import developers as dev_api
+
+    CodexListingEntity(codex_alias="voting", codex_id="voting", developer="someone-else", version="1.0.0",
+                       verification_status="pending_review", is_active=True, installs=0, likes=0)
+    as_caller(DEV)
+    r = dev_api.transfer_listing(DEV, "ext", "voting", "heir")
+    assert r["success"] and "with" not in r
+    assert CodexListingEntity["voting"].developer == "someone-else"

@@ -13,6 +13,11 @@
 #   --identity NAME             deploy identity; default local-dev for local, required otherwise.
 #                               With a touch-policy YubiKey pass a session identity made with
 #                               `icp identity delegation` (Casals/docs/OPERATIONS.md, "Hardware keys")
+#   --reviewer-identity NAME    the marketplace reviewer: another key than --identity, since nobody
+#                               reviews a listing of their own (or REVIEWER_IDENTITY). Required except on
+#                               local, where without it the listings end published, waiting for a review
+#   --packages-lock FILE        a release's packages.lock.json: the reviews name the digests it lists
+#                               (or PACKAGES_LOCK; the form for staging and production)
 #   --skip-build                reuse the artifacts already on disk
 #   --build-only                stop after the build phase
 #   --skip-publish              stop after up + domains (provision only)
@@ -54,16 +59,20 @@ export TERM="${TERM:-xterm}"
 export DFX_WARNING=-mainnet_plaintext_identity
 export PYTHONUNBUFFERED=1
 
-ENV="" IDENTITY=""
+ENV="" IDENTITY="" REVIEWER_IDENTITY="${REVIEWER_IDENTITY:-}" PACKAGES_LOCK="${PACKAGES_LOCK:-}"
 SKIP_BUILD=0 BUILD_ONLY=0 SKIP_PUBLISH=0 PUBLISH_ONLY=0 NO_DOMAINS=0 BRANDING=0 YES=0 BOOTSTRAP=0
 EXTENSIONS="" CODICES="" PUBLISH_FILTER=()
-usage() { sed -n '2,41p' "$0"; }
+usage() { sed -n '2,46p' "$0"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     -e|--env) ENV="$2"; shift 2 ;;
     --env=*) ENV="${1#*=}"; shift ;;
     --identity) IDENTITY="$2"; shift 2 ;;
     --identity=*) IDENTITY="${1#*=}"; shift ;;
+    --reviewer-identity) REVIEWER_IDENTITY="$2"; shift 2 ;;
+    --reviewer-identity=*) REVIEWER_IDENTITY="${1#*=}"; shift ;;
+    --packages-lock) PACKAGES_LOCK="$2"; shift 2 ;;
+    --packages-lock=*) PACKAGES_LOCK="${1#*=}"; shift ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --build-only) BUILD_ONLY=1; shift ;;
     --skip-publish) SKIP_PUBLISH=1; shift ;;
@@ -138,6 +147,21 @@ else
   ORCH_HOME="$CASALS_HOME"
 fi
 BINDINGS_FILE="$ORCH_HOME/$ORCHESTRA.$ENV.json"
+
+# ── the reviewer ──────────────────────────────────────────────────────────────
+# Another key reviews what --identity publishes: nobody reviews a listing of their own. Checked before anything is
+# built or published. These checks compare names and the sheet's text; the marketplace compares principals, and
+# refuses a review by a listing's own developer.
+if [ "$ENV" != local ]; then
+  [ -n "$REVIEWER_IDENTITY" ] || die "--reviewer-identity (or REVIEWER_IDENTITY) is required for -e $ENV: the key that reviews the listings $IDENTITY publishes. Nothing was built or published"
+  [ "$REVIEWER_IDENTITY" != local-reviewer ] || die "local-reviewer is the local replica's reviewer: never on -e $ENV"
+  SHEET_REVIEWER="$(sheet_get 'env.get("principals", {}).get("reviewer")')"
+  [[ "$SHEET_REVIEWER" =~ ^[a-z0-9]{1,5}(-[a-z0-9]{1,5})+$ ]] \
+    || die "principals.reviewer of $ENV in $SHEET is not a principal (${SHEET_REVIEWER:-none}): fill in the reviewer's (docs/deployment/README.md, \"Content\")"
+fi
+[ -z "$REVIEWER_IDENTITY" ] || [ "$REVIEWER_IDENTITY" != "$IDENTITY" ] \
+  || die "--reviewer-identity is --identity ($IDENTITY): nobody reviews a listing of their own, so the reviewer is another key"
+[ -z "$PACKAGES_LOCK" ] || [ -f "$PACKAGES_LOCK" ] || die "--packages-lock $PACKAGES_LOCK: no such file"
 mkdir -p "$ORCH_HOME"
 
 casals() { (cd "$CASALS_DIR" && CASALS_HOME="$ORCH_HOME" python3 -m casals_cli.main -e "$ENV" --identity "$IDENTITY" "$@"); }
@@ -331,9 +355,12 @@ if [ "$BRANDING" = 1 ]; then
   (cd "$REALMS_DIR" && realms files publish-branding --network "$PUBLISH_NET" --registry "$FLEET_REGISTRY" --identity "$IDENTITY") \
     || note "branding publish skipped (no demo branding sources)"
 fi
-say "Publish: marketplace listings on $MARKETPLACE (created/updated + review-approved)"
+review_args=()
+[ -n "$REVIEWER_IDENTITY" ] && review_args+=(--reviewer-identity "$REVIEWER_IDENTITY")
+[ -n "$PACKAGES_LOCK" ] && review_args+=(--packages-lock "$PACKAGES_LOCK")
+say "Publish: marketplace listings on $MARKETPLACE (created/updated, reviewed by ${REVIEWER_IDENTITY:-nobody yet})"
 (cd "$REALMS_DIR" && realms marketplace publish --network "$PUBLISH_NET" --marketplace "$MARKETPLACE" --registry "$FLEET_REGISTRY" \
-   --identity "$IDENTITY" ${pub_filter[@]+"${pub_filter[@]}"})
+   --identity "$IDENTITY" ${review_args[@]+"${review_args[@]}"} ${pub_filter[@]+"${pub_filter[@]}"})
 
 # ── verify ────────────────────────────────────────────────────────────────────
 say "Verify"
@@ -360,7 +387,9 @@ else
 fi
 # One listing must be verified end to end (the CI assertion). Prefer an id we published.
 probe="${EXTENSIONS%%,*}"; [ -n "$probe" ] || probe=hello_world
-if [[ " ${PUBLISH_FILTER[*]:-} " != *" --codices-only "* ]]; then
+if [ -z "$REVIEWER_IDENTITY" ]; then
+  note "marketplace: listings published, waiting for a review (no --reviewer-identity)"
+elif [[ " ${PUBLISH_FILTER[*]:-} " != *" --codices-only "* ]]; then
   listing="$(icp canister call "$MARKETPLACE" get_extension_details "(\"$probe\")" --query "${icp_net[@]}" --identity anonymous 2>&1 || true)"
   # icp prints the field as its candid hash (1_933_258_390) when it cannot fetch the .did.
   if printf '%s' "$listing" | grep -Eq '(verification_status|1_933_258_390) = "verified"'; then

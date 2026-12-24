@@ -221,6 +221,7 @@ CALLS = {
     "grant_manual_license": lambda: main.grant_manual_license(PRINCIPALS["stranger"], 2592000, ""),
     "admin_grant_publisher": lambda: main.admin_grant_publisher(
         json.dumps({"principal": PRINCIPALS["stranger"], "duration_seconds": 2592000})),
+    "admin_add_reviewer": lambda: main.admin_add_reviewer(json.dumps({"principal": PRINCIPALS["stranger"]})),
     "admin_set_developer_name": lambda: main.admin_set_developer_name(
         json.dumps({"principal": PRINCIPALS["owner"], "name": "Owner"})),
     "transfer_listing": lambda: main.transfer_listing("ext", "item", PRINCIPALS["developer"]),

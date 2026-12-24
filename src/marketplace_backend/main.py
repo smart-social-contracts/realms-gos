@@ -217,6 +217,7 @@ from api.approval import (
 from api.config import (
     add_admin as add_admin_impl,
     add_reviewer as add_reviewer_impl,
+    add_reviewer_from_json as add_reviewer_from_json_impl,
     caller_is_admin as caller_is_admin_impl,
     get_admins,
     get_billing_service_principal,
@@ -1908,6 +1909,17 @@ def grant_manual_license(principal: text, duration_seconds: nat64, note: text) -
 
 
 @update
+def admin_add_reviewer(args: text) -> text:
+    """Appoint a reviewer, from a JSON argument {"principal"}, so a Casals sheet config row can do it through the
+    conductor. A reviewer seat, without a developer licence: the key that reviews is not the one that publishes.
+    Admin only."""
+    try:
+        return json.dumps(add_reviewer_from_json_impl(args))
+    except Exception as e:
+        return json.dumps({"success": False, "error": str(e)})
+
+
+@update
 def admin_grant_publisher(args: text) -> text:
     """License (and optionally appoint as reviewer) a principal, from a JSON
     argument, so a Casals sheet config row can do it through the conductor
@@ -1933,10 +1945,14 @@ def admin_set_developer_name(args: text) -> text:
 @update
 def transfer_listing(item_kind: text, item_id: text, new_developer: text) -> GenericResult:
     """Hand a listing (item_kind ext | codex | assistant) to another principal.
-    Current owner or an admin only; version and review state are kept."""
+    Current owner or an admin only; version and review state are kept. The
+    listing of the other kind with the same id goes along when it has the same
+    owner: the answer then says "transferred with <kind>:<id>"."""
     try:
         r = transfer_listing_impl(str(ic.caller()), item_kind, item_id, new_developer)
-        return {"Ok": r["action"]} if r["success"] else {"Err": r["error"]}
+        if not r["success"]:
+            return {"Err": r["error"]}
+        return {"Ok": r["action"] + (f" with {r['with']}" if r.get("with") else "")}
     except Exception as e:
         return {"Err": str(e)}
 

@@ -1566,6 +1566,10 @@ def marketplace_publish(
              "listings wait for a review, and the command says how to give it"),
     review_only: bool = typer.Option(
         False, "--review-only", help="Only review the listings, as --reviewer-identity: from any machine with that key"),
+    packages_lock: Optional[str] = typer.Option(
+        None, "--packages-lock",
+        help="A release's packages.lock.json: each review names the digest it lists (staging, production). Without it "
+             "a review names the digest of what the registry holds now"),
 ) -> None:
     """Create/update a marketplace listing for every first-party extension and codex, and have a reviewer approve it."""
     from .commands.marketplace_publish import marketplace_publish_command
@@ -1574,7 +1578,7 @@ def marketplace_publish(
         marketplace=marketplace, registry=registry, network=network, identity=identity,
         extensions_only=extensions_only, codices_only=codices_only,
         extensions_filter=extensions_filter, codices_filter=codices_filter, approve=approve,
-        reviewer_identity=reviewer_identity, review_only=review_only,
+        reviewer_identity=reviewer_identity, review_only=review_only, packages_lock=packages_lock,
     )
 
 
