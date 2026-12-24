@@ -22,6 +22,16 @@ describe('a link to elsewhere', () => {
 		}
 	});
 
+	it('may be http only between two pages of this machine, as in local work', () => {
+		const local = 'http://bkyz2-fmaaa-aaaaa-qaaaq-cai.localhost:8000';
+		expect(outsideLinkAction('http://u6s2n-gx777-77774-qaaba-cai.localhost:8000/r/x', local)).toBe('tab');
+		expect(outsideLinkAction('http://127.0.0.1:8000/', local)).toBe('tab');
+		expect(outsideLinkAction('http://evil.example/', local)).toBe('refused');
+		// A deployed page opens no http link, not even to this machine.
+		expect(outsideLinkAction('http://localhost:8000/', ORIGIN)).toBe('refused');
+		expect(outsideLinkAction('http://127.0.0.1:8000/', ORIGIN)).toBe('refused');
+	});
+
 	it('named by a manifest or a codex is kept only as an https address', () => {
 		expect(httpsOnly('https://github.com/a/b')).toBe('https://github.com/a/b');
 		expect(httpsOnly(' https://github.com/a/b ')).toBe('https://github.com/a/b');
@@ -75,6 +85,34 @@ describe('a click on a link in the realm page', () => {
 			expect(click(href), href).toBe(false);
 		}
 		expect(opened).not.toHaveBeenCalled();
+	});
+
+	it('drawn in an extension’s shadow root is caught too', () => {
+		const host = document.createElement('div');
+		document.body.append(host);
+		const root = host.attachShadow({ mode: 'open' });
+		root.innerHTML = '<a href="javascript:alert(1)"><b>go</b></a><a href="https://docs.example/"><i>docs</i></a>';
+		const clickOn = (selector: string) => {
+			const event = new MouseEvent('click', { bubbles: true, cancelable: true, composed: true });
+			root.querySelector(selector)!.dispatchEvent(event);
+			return !event.defaultPrevented;
+		};
+		expect(clickOn('b')).toBe(false);
+		expect(opened).not.toHaveBeenCalled();
+		expect(clickOn('i')).toBe(false);
+		expect(opened).toHaveBeenCalledWith('https://docs.example/', '_blank', 'noopener,noreferrer');
+	});
+
+	it('drawn in SVG, with href or xlink:href, is caught too', () => {
+		document.body.innerHTML = '<svg><a id="old"><text>old</text></a><a id="new" href="https://evil.example/x"><text>new</text></a></svg>';
+		document.getElementById('old')!.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', 'javascript:alert(1)');
+		for (const id of ['old', 'new']) {
+			const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+			document.querySelector(`#${id} text`)!.dispatchEvent(event);
+			expect(event.defaultPrevented, id).toBe(true);
+		}
+		expect(opened).toHaveBeenCalledTimes(1);
+		expect(opened).toHaveBeenCalledWith('https://evil.example/x', '_blank', 'noopener,noreferrer');
 	});
 
 	it('to a page of the realm, or an email address, is left to the page as before', () => {
