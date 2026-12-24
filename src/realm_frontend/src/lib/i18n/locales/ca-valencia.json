@@ -667,5 +667,8 @@
   "extension_runtime": {
     "not_in_release": "Esta extensió no forma part de la versió d’este regne, així que només pot executar-se aïllada (\"runtime\": \"sandboxed\" en el seu manifest).",
     "no_checksum": "Esta extensió es va instal·lar abans que el regne guardara sumes de verificació. Reinstal·la-la per a obrir-la ací."
+  },
+  "extension_dialog": {
+    "from": "De l’extensió {extension}"
   }
 }

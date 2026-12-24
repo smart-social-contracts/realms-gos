@@ -583,6 +583,16 @@ export function portalUiReady() {
   return true;
 }
 
+/**
+ * Ask the portal to open `url` (https) in a new tab, from its own window: a link to another site never loads in the
+ * realm's frame. False when there is no channel yet, so the caller opens it itself.
+ */
+export function portalOpenExternal(url: string): boolean {
+  if (!port) return false;
+  post({ type: 'nav:external', payload: { url } });
+  return true;
+}
+
 export function reportResize(height: number) {
   if (!port) return;
   post({ type: 'resize:report', payload: { height } });

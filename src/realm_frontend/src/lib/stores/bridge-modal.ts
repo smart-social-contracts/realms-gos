@@ -11,6 +11,8 @@ export interface BridgeModalRequest {
 	title: string;
 	body: string;
 	actions: BridgeModalAction[];
+	/** The extension that asked for the dialog, which it names; none for the realm's own. */
+	from?: string;
 	resolve: (actionId: string) => void;
 	reject: (err: Error) => void;
 }
@@ -36,6 +38,7 @@ export function requestBridgeModal(payload: {
 	title: string;
 	body: string;
 	actions: BridgeModalAction[];
+	from?: string;
 }): Promise<{ actionId: string }> {
 	return new Promise((resolve, reject) => {
 		const entry: BridgeModalRequest = {
@@ -65,36 +68,40 @@ export function dismissBridgeModal(): void {
 function showCloseModal(
 	title: string,
 	body: string,
-	tone: BridgeModalAction['tone']
+	tone: BridgeModalAction['tone'],
+	from?: string
 ): Promise<void> {
 	return requestBridgeModal({
 		title,
 		body,
 		actions: [{ id: 'close', label: 'Close', tone }],
+		from,
 	})
 		.then(() => {})
 		.catch(() => {});
 }
 
-export function showBridgeAlert(payload: { title?: string; body: string }): Promise<void> {
-	return showCloseModal(payload.title ?? 'Something went wrong', payload.body, 'secondary');
+export function showBridgeAlert(payload: { title?: string; body: string; from?: string }): Promise<void> {
+	return showCloseModal(payload.title ?? 'Something went wrong', payload.body, 'secondary', payload.from);
 }
 
-export function showBridgeNotice(payload: { title?: string; body: string }): Promise<void> {
-	return showCloseModal(payload.title ?? 'Done', payload.body, 'primary');
+export function showBridgeNotice(payload: { title?: string; body: string; from?: string }): Promise<void> {
+	return showCloseModal(payload.title ?? 'Done', payload.body, 'primary', payload.from);
 }
 
+/** A notice extension `from` shows the member: the dialog names it. */
 export function showBridgeNotify(
 	level: NotifyLevel | 'warning',
 	message: string,
+	from?: string,
 ): Promise<void> {
 	switch (level) {
 		case 'error':
-			return showBridgeAlert({ body: message });
+			return showBridgeAlert({ body: message, from });
 		case 'success':
-			return showBridgeNotice({ body: message });
+			return showBridgeNotice({ body: message, from });
 		default:
-			return showBridgeNotice({ title: 'Notice', body: message });
+			return showBridgeNotice({ title: 'Notice', body: message, from });
 	}
 }
 

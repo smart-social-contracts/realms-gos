@@ -667,5 +667,8 @@
   "extension_runtime": {
     "not_in_release": "Diese Erweiterung gehört nicht zur Version dieses Realms und kann daher nur isoliert laufen (\"runtime\": \"sandboxed\" in ihrem Manifest).",
     "no_checksum": "Diese Erweiterung wurde installiert, bevor das Realm Prüfsummen speicherte. Installiere sie neu, um sie hier zu öffnen."
+  },
+  "extension_dialog": {
+    "from": "Von der Erweiterung {extension}"
   }
 }
