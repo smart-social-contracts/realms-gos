@@ -180,6 +180,7 @@ export async function fetchSetupState(): Promise<SetupState> {
 		realm_welcome_message: realm.welcome_message,
 		realm_token_canister_id: realm.token_canister_id || null,
 		token_catalog: catalog.ok ? catalogTokenOptions(catalog.tokens) : [],
+		voting_rules: (status.ok && status.governance?.rules) || undefined,
 		draft: loadDraft().draft,
 		launch: launch ?? undefined
 	};

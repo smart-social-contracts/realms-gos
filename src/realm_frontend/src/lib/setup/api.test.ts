@@ -121,6 +121,19 @@ describe('fetchSetupState', () => {
 		expect(run).toHaveBeenCalledWith('setup_state', {});
 	});
 
+	it("carries the realm's voting rules and who chose each, as codex_status shows them", async () => {
+		const rules = {
+			voting_window: { value: 10 * 86400, chosen_by: 'governance' },
+			voting_threshold: { value: 50_000_000, chosen_by: '' },
+			voting_quorum: { value: 30_000_000, chosen_by: 'governance' }
+		};
+		useOps({ codex_status: () => ({ ...codexStatus(), governance: { applied: [], unused: [], rules } }) });
+		const { fetchSetupState } = await import('./api');
+		expect((await fetchSetupState()).voting_rules).toEqual(rules);
+		useOps();
+		expect((await fetchSetupState()).voting_rules).toBeUndefined(); // a release that does not show them
+	});
+
 	it('falls back to the public realm status for a caller who may not configure the realm', async () => {
 		useOps({ setup_state: () => ({ ok: false, error: 'setup_state needs realm.configure' }) });
 		const { fetchSetupState } = await import('./api');

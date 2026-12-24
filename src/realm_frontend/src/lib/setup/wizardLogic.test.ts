@@ -3,6 +3,7 @@ import {
 	DEFAULT_QUORUM_PERCENT,
 	declaredVoting,
 	founderLaunchError,
+	founderRules,
 	launchGovernance,
 	quorumFromPercent,
 	votingWindowToSend,
@@ -467,12 +468,15 @@ describe('the voting window of realm-wide votes', () => {
 		expect(declaredVoting({ governance: { voting_window_days: -1 } }).windowDays).toBeNull();
 	});
 
-	it('is left to the codex while the founder keeps the one it declares', () => {
+	it('is left to the codex unless the founder changes it', () => {
 		const fortnight = { quorumPercent: 20, windowDays: 14 };
 		expect(votingWindowToSend(14, fortnight, false)).toBeUndefined();
-		expect(votingWindowToSend(14, fortnight, true)).toBeUndefined();
 		expect(votingWindowToSend(3, fortnight, true)).toBe(3 * 86400);
 		expect(votingWindowToSend(0, fortnight, true)).toBe(0);
+	});
+
+	it("is sent when the founder changed it back to the codex's, which an earlier launch attempt may have replaced", () => {
+		expect(votingWindowToSend(14, { quorumPercent: 20, windowDays: 14 }, true)).toBe(14 * 86400);
 	});
 
 	it('is sent when the codex declares none, the 7 days filled in included', () => {
@@ -508,6 +512,9 @@ describe('the voting rules the launch sends', () => {
 		expect(launchGovernance({ days: 14, quorumPercent: 20, declared: declaresBoth, windowTouched: false })).toEqual({
 			governance: {}
 		});
+		expect(launchGovernance({ days: 14, quorumPercent: 20, declared: declaresBoth, windowTouched: true })).toEqual({
+			governance: { voting_window: 14 * 86400, window_chosen: true }
+		});
 		expect(launchGovernance({ days: 2, quorumPercent: 20, declared: declaresBoth, windowTouched: true })).toEqual({
 			governance: { voting_window: 2 * 86400, window_chosen: true }
 		});
@@ -528,6 +535,48 @@ describe('the voting rules the launch sends', () => {
 				error: 'The voting window is a number of days, 0 or more'
 			});
 		}
+	});
+});
+
+describe('the voting rules the founder already set in the realm', () => {
+	it('are those governance chose, as the review shows them', () => {
+		expect(
+			founderRules({
+				voting_quorum: { value: 30_000_000, chosen_by: 'governance' },
+				voting_window: { value: 10 * 86400, chosen_by: 'governance' },
+				voting_threshold: { value: 50_000_000, chosen_by: 'codex' }
+			})
+		).toEqual({ quorumPercent: 30, windowDays: 10 });
+		expect(founderRules({ voting_quorum: { value: 0, chosen_by: 'governance' } }).quorumPercent).toBe(0);
+	});
+
+	it('are none where a codex or nobody chose them, or the realm does not say', () => {
+		const rules = {
+			voting_quorum: { value: 20_000_000, chosen_by: 'codex' as const },
+			voting_window: { value: 7 * 86400, chosen_by: '' as const }
+		};
+		expect(founderRules(rules)).toEqual({ quorumPercent: null, windowDays: null });
+		expect(founderRules({ voting_quorum: { value: null, chosen_by: '' } })).toEqual({
+			quorumPercent: null,
+			windowDays: null
+		});
+		expect(founderRules(undefined)).toEqual({ quorumPercent: null, windowDays: null });
+	});
+
+	it("keep sending the founder's quorum after a failed launch, over the one the next codex declares", () => {
+		// The first codex declared none, the founder's 30 % reached the realm, the launch failed, and the founder chose
+		// a codex that declares 20 %: the realm keeps 30 %, so the review shows it and the launch sends what it shows.
+		const declares20 = { quorumPercent: 20, windowDays: 7 };
+		const launch = { days: 7, quorumPercent: 30, declared: declares20, windowTouched: false, quorumChosen: true };
+		expect(launchGovernance(launch)).toEqual({ governance: { voting_quorum: 30_000_000 } });
+		expect(launchGovernance({ ...launch, quorumPercent: 20 })).toEqual({ governance: { voting_quorum: 20_000_000 } });
+		expect(launchGovernance({ ...launch, declared: null })).toEqual({ governance: { voting_quorum: 30_000_000 } });
+	});
+
+	it('keep sending the window the founder set after a failed launch, back to the codex value included', () => {
+		// The founder set 10 days, the launch failed, and they went back to the codex's 14: 14 is sent, not left out.
+		const launch = { days: 14, quorumPercent: 20, declared: { quorumPercent: 20, windowDays: 14 }, windowTouched: true };
+		expect(launchGovernance(launch)).toEqual({ governance: { voting_window: 14 * 86400, window_chosen: true } });
 	});
 });
 

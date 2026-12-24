@@ -1,4 +1,4 @@
-import type { SetupGovernance, SetupState } from './types';
+import type { SetupGovernance, SetupState, SetupVotingRule } from './types';
 import { configureTokenPayload, type CatalogTokenDraftInput } from './sharedTokens';
 
 export type WizardStep = 'welcome' | 'codex' | 'token' | 'branding' | 'languages' | 'review';
@@ -66,19 +66,35 @@ export function declaredVoting(manifest: Record<string, unknown>): DeclaredVotin
 }
 
 /**
+ * The voting rules the founder already set in the realm (``chosen_by`` governance), as the review shows them: an
+ * earlier launch attempt that failed after its governance_update leaves them, and they stand over what the codex
+ * declares. Null for each rule the founder has not set.
+ */
+export function founderRules(rules: Record<string, SetupVotingRule> | null | undefined): DeclaredVoting {
+	const chosen = (name: string) => {
+		const rule = rules?.[name];
+		return rule && rule.chosen_by === 'governance' && typeof rule.value === 'number' ? rule.value : null;
+	};
+	const quorum = chosen('voting_quorum');
+	const window = chosen('voting_window');
+	return {
+		quorumPercent: quorum === null ? null : quorum / 1_000_000,
+		windowDays: window === null ? null : window / 86400
+	};
+}
+
+/**
  * The voting window, in seconds, that the launch sends, or undefined to leave the codex's: the founder's ``days``
- * when they differ from what the codex declares, or when the codex declares none. When the codex could not be read
- * (``declared`` undefined), only a window the founder ``touched`` is sent.
+ * whenever they ``touched`` the field, even back to the value the codex declares (an earlier attempt may have sent
+ * another), and whenever the codex was read and declares none.
  */
 export function votingWindowToSend(
 	days: number,
 	declared: DeclaredVoting | null | undefined,
 	touched: boolean
 ): number | undefined {
-	const seconds = Math.round(days * 86400);
-	if (declared === undefined || declared === null) return touched ? seconds : undefined;
-	if (declared.windowDays === null) return seconds;
-	return seconds === Math.round(declared.windowDays * 86400) ? undefined : seconds;
+	const declaresNone = declared !== undefined && declared !== null && declared.windowDays === null;
+	return touched || declaresNone ? Math.round(days * 86400) : undefined;
 }
 
 /** The founder's quorum, a percentage from 0 to 100, as governance_update takes it (hundred-millionths), or why not. */
@@ -92,21 +108,24 @@ export function quorumFromPercent(value: unknown): { quorum: number } | { error:
 
 /**
  * The voting rules the launch keeps in the draft and sends with governance_update: the window from
- * ``votingWindowToSend`` (with whether the founder changed it, kept in the draft only), and the founder's quorum only
- * when the codex was read and declares none. A codex that could not be read (``declared`` null) gets no quorum: the
- * realm applies what the codex declares. Or why the founder's values cannot be sent.
+ * ``votingWindowToSend`` (with whether the founder changed it, kept in the draft only), and the founder's quorum when
+ * the founder already set one in the realm (``quorumChosen``, which stands over the codex's) or the codex was read and
+ * declares none. Otherwise no quorum: the realm applies what the codex declares, also when it could not be read
+ * (``declared`` null). Or why the founder's values cannot be sent.
  */
 export function launchGovernance(choice: {
 	days: unknown;
 	quorumPercent: unknown;
 	declared: DeclaredVoting | null;
 	windowTouched: boolean;
+	quorumChosen?: boolean;
 }): { governance: SetupGovernance } | { error: string } {
 	const days = Number(choice.days);
 	if (choice.days === null || choice.days === '' || !Number.isFinite(days) || days < 0) {
 		return { error: 'The voting window is a number of days, 0 or more' };
 	}
-	const asked = choice.declared !== null && choice.declared.quorumPercent === null;
+	const declaresNone = choice.declared !== null && choice.declared.quorumPercent === null;
+	const asked = choice.quorumChosen === true || declaresNone;
 	const quorum = asked ? quorumFromPercent(choice.quorumPercent) : null;
 	if (quorum && 'error' in quorum) return quorum;
 	const window = votingWindowToSend(days, choice.declared, choice.windowTouched);

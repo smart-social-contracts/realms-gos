@@ -26,6 +26,7 @@
 		LAUNCH_PHASES,
 		canAdvanceFromCodexStep,
 		founderLaunchError,
+		founderRules,
 		launchGovernance,
 		type DeclaredVoting,
 		canNavigateToWizardStep,
@@ -128,6 +129,8 @@
 	let codexRules = $state<DeclaredVoting | null | undefined>(undefined);
 	let codexRulesAttempt = $state(0);
 	let windowTouched = $state(false);
+	// The quorum the founder already set in the realm, in an earlier launch attempt; it stands over the codex's.
+	let founderQuorum = $state<number | null>(null);
 	let quorumPercent = $state<number | null>(DEFAULT_QUORUM_PERCENT);
 	let welcomeMessageTouched = $state(false);
 	let manifestoTouched = $state(false);
@@ -402,6 +405,14 @@
 		}
 		const draftQuorum = state?.draft?.governance?.voting_quorum;
 		if (typeof draftQuorum === 'number') quorumPercent = draftQuorum / 1_000_000;
+		// What the founder already set in the realm stands over what the codex declares: the review shows it.
+		const founder = founderRules(state?.voting_rules);
+		founderQuorum = founder.quorumPercent;
+		if (founder.quorumPercent !== null) quorumPercent = founder.quorumPercent;
+		if (founder.windowDays !== null) {
+			votingWindowDays = founder.windowDays;
+			windowTouched = true;
+		}
 
 		const draftLanguages = state.draft?.languages;
 		const enabled =
@@ -941,7 +952,8 @@
 				days: votingWindowDays,
 				quorumPercent,
 				declared: rules,
-				windowTouched
+				windowTouched,
+				quorumChosen: founderQuorum !== null
 			});
 			if ('error' in launch) {
 				error = launch.error;
@@ -1676,6 +1688,10 @@
 										{$_('setup.wizard.review_voting_window_from_codex', {
 											default: 'Set by the codex.'
 										})}
+									{:else if codexRules === null && !windowTouched}
+										{$_('setup.wizard.review_voting_window_unread', {
+											default: "The codex's window applies unless you change this."
+										})}
 									{/if}
 									{$_('setup.wizard.review_voting_window_help', {
 										default: '0: a vote stays open until its outcome is certain'
@@ -1683,7 +1699,33 @@
 								</em>
 							</li>
 							<li>
-								{#if codexRules === undefined}
+								{#if founderQuorum !== null}
+									<label for="quorum-percent">
+										{$_('setup.wizard.review_quorum', { default: 'Quorum (%)' })}
+									</label>
+									<strong>
+										<input
+											id="quorum-percent"
+											class="setup-wizard__review-input"
+											type="number"
+											min="0"
+											max="100"
+											step="any"
+											bind:value={quorumPercent}
+											disabled={!!launchState && !launchIdle}
+										/>
+									</strong>
+									<em data-testid="review-quorum-founder">
+										{#if codexRules?.quorumPercent != null}
+											{$_('setup.wizard.review_quorum_founder_over_codex', {
+												default: 'You set {founder} % earlier. It stands over the {codex} % the codex declares.',
+												values: { founder: founderQuorum, codex: codexRules.quorumPercent }
+											})}
+										{:else}
+											{$_('setup.wizard.review_quorum_founder', { default: 'You set this earlier.' })}
+										{/if}
+									</em>
+								{:else if codexRules === undefined}
 									<span>{$_('setup.wizard.review_quorum', { default: 'Quorum (%)' })}</span>
 									<strong><Spinner size="4" /></strong>
 								{:else if codexRules === null}

@@ -78,6 +78,13 @@ export interface SetupLaunchState {
 	updated_at: string | null;
 }
 
+/** A voting rule of the realm as it stands (``codex_status``'s ``governance.rules``), as governance_update takes it,
+ * and who chose it: a codex, governance (in setup, the founder), or nobody (""). A quorum nobody decided has no value. */
+export interface SetupVotingRule {
+	value: number | null;
+	chosen_by: 'codex' | 'governance' | '';
+}
+
 export interface SetupState {
 	status: SetupLifecycleStatus;
 	creator: string;
@@ -96,6 +103,9 @@ export interface SetupState {
 	realm_token_canister_id?: string | null;
 	/** The tokens the realm offers as its treasury token (``token_catalog``). */
 	token_catalog?: SharedTokenOption[];
+	/** The realm's voting rules as they stand, by name (voting_window, voting_threshold, voting_quorum); absent from a
+	 * realm whose release does not show them. */
+	voting_rules?: Record<string, SetupVotingRule>;
 }
 
 export interface AvailableCodex {
