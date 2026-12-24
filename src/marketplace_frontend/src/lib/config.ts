@@ -88,9 +88,10 @@ export const CONFIG = {
   // Off-chain billing service that handles credit-card → Stripe → license payment.
   // Plan §4.3.1 names this BILLING_SERVICE_URL; we also accept the
   // VITE_-prefixed form so it can be set per Vite's standard env-loader
-  // convention without needing the CANISTER_ prefix.
-  billing_service_url:
-    pick('BILLING_SERVICE_URL', 'VITE_BILLING_SERVICE_URL') || 'https://billing.realmsgos.dev',
+  // convention without needing the CANISTER_ prefix. No default: a build
+  // that names none has no card payment, rather than one sent to an address
+  // nobody vouched for.
+  billing_service_url: pick('BILLING_SERVICE_URL', 'VITE_BILLING_SERVICE_URL'),
 
   // Per-environment landing page metadata (set at build time for demo/staging/test).
   env_name: pick('VITE_ENV_NAME'),

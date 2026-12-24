@@ -107,3 +107,11 @@ def test_accepting_needs_the_ids():
     with pytest.raises(typer.Exit) as exc:
         mt.marketplace_accept_transfer_command("mkt", "ic", "heir", call=FakeOwnerCanister())
     assert exc.value.exit_code == 2
+
+
+def test_a_voucher_is_redeemed_only_at_an_https_billing_address_the_caller_names():
+    from realms.cli.commands import registry as reg
+
+    with pytest.raises(typer.Exit) as exc:
+        reg.billing_redeem_voucher_command("p", "CODE", "http://billing.example")
+    assert exc.value.exit_code == 2

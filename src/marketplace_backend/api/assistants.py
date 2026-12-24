@@ -131,6 +131,9 @@ def create_assistant(
     alias = _safe_assistant_alias(assistant_id)
     now = _now()
     existing = by_alias(AssistantListingEntity, alias)
+    # "a/b" and "a__b" are one listing's alias: a new id holds no "__", so it can never take another's
+    if existing is None and "__" in assistant_id:
+        return {"success": False, "error": "assistant_id must not contain '__': 'a/b' is stored as 'a__b'"}
     if existing is None and is_retired("assistant", alias):
         return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:

@@ -309,10 +309,10 @@ class LikeEntity(Entity):
 # ---------------------------------------------------------------------------
 
 class DeveloperLicenseEntity(Entity):
-    """Paid annual license — gates ``request_audit``.
+    """Paid annual license — gates publishing (create_*, uploads) and ``request_audit``.
 
-    Anyone can publish without a license; the license unlocks the audit
-    flow run by Smart Social Contracts curators (controllers).
+    Every kind of listing is published under one check
+    (api.licenses.publishing_refusal): an active licence, or a controller.
     ``last_payment_amount_usd_cents`` mirrors what the user actually
     paid for the most recent extension/renewal, kept on the row purely
     as an audit trail.

@@ -5,6 +5,7 @@ import { isAuthenticated, principalStore } from "$lib/auth";
 import { ACCOUNT_ALPHA, CONFIG } from "$lib/config";
 import { marketplaceClient } from "$lib/marketplace-client";
 import { formatTimeAgo, formatCount, formatPriceUsd } from "$lib/format";
+import { httpsUrl } from "$lib/safe-url";
 let loading = false;
 let error = "";
 let license = null;
@@ -54,7 +55,7 @@ async function onOffer(o, accept) {
   }
 }
 async function buyLicense() {
-  if (ACCOUNT_ALPHA || buyingLicense || !$principalStore) return;
+  if (ACCOUNT_ALPHA || !CONFIG.billing_service_url || buyingLicense || !$principalStore) return;
   buyingLicense = true;
   licenseError = "";
   try {
@@ -74,8 +75,10 @@ async function buyLicense() {
       throw new Error(`HTTP ${resp.status}${txt ? `: ${txt}` : ""}`);
     }
     const data = await resp.json();
-    if (!data.checkout_url) throw new Error("billing service returned no checkout_url");
-    window.location.href = data.checkout_url;
+    // Only an https address leaves this page: the billing service's answer decides where the browser goes
+    const checkout = httpsUrl(data.checkout_url);
+    if (!checkout) throw new Error("billing service returned no https checkout_url");
+    window.location.href = checkout;
   } catch (e) {
     licenseError = $_("developer.billing_unavailable", { values: { error: e?.message ?? e } });
   } finally {
@@ -138,7 +141,7 @@ async function delist(kind, id) {
       <p class="price">
         {$_('developer.per_month', { values: { price: formatPriceUsd(pricing.license_price_usd_cents) } })}
       </p>
-      {#if ACCOUNT_ALPHA}
+      {#if ACCOUNT_ALPHA || !CONFIG.billing_service_url}
         <p class="small">{$_('developer.license_by_admin')}</p>
         <p class="small"><code class="principal">{$principalStore?.toText() ?? ''}</code></p>
       {:else}

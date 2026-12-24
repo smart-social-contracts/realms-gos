@@ -109,6 +109,9 @@ def create_codex(
     alias = _safe_codex_alias(codex_id)
     now = _now()
     existing = by_alias(CodexListingEntity, alias)
+    # "a/b" and "a__b" are one listing's alias: a new id holds no "__", so it can never take another's
+    if existing is None and "__" in codex_id:
+        return {"success": False, "error": "codex_id must not contain '__': 'a/b' is stored as 'a__b'"}
     twin = twin_refusal("codex", codex_id, str(existing.developer) if existing is not None else developer)
     if twin:
         return {"success": False, "error": twin}

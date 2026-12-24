@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { runtimeCanisterId } from './config.ts';
+import { CONFIG, runtimeCanisterId } from './config.ts';
 
 // /canister_ids.js is what Casals writes at deploy time; the build env is empty
 // under Casals, so every canister id the SPA needs must come from here.
@@ -17,5 +17,11 @@ describe('runtimeCanisterId', () => {
     assert.equal(runtimeCanisterId('marketplace_backend', undefined), '');
     assert.equal(runtimeCanisterId('marketplace_backend', { marketplace_backend: '  ' }), '');
     assert.equal(runtimeCanisterId('marketplace_backend', { marketplace_backend: 42 }), '');
+  });
+});
+
+describe('billing_service_url', () => {
+  it('is empty unless the build names one: no address, no card payment', () => {
+    assert.equal(CONFIG.billing_service_url, '');
   });
 });

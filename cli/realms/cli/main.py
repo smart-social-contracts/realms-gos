@@ -1678,7 +1678,7 @@ def billing_redeem_voucher(
     principal_id: str = typer.Option(..., "--principal", "-p", help="User principal ID"),
     code: str = typer.Option(..., "--code", "-c", help="Voucher code to redeem"),
     billing_url: str = typer.Option(
-        "https://billing.realmsgos.dev", "--billing-url", help="Billing service URL"
+        ..., "--billing-url", help="Billing service URL (https): the environment's own, no default"
     ),
 ) -> None:
     """Redeem a voucher code to add credits to a user's balance."""
