@@ -8,7 +8,7 @@ import fake_chain
 import pytest
 import world
 from api import quarters
-from core import op
+from core import legislation, op
 from ggg import Department, EmailOut, EmailState, Event, GuestUser, Invite, MemberEmail, Notification, Realm
 from kit import call, denied, later, ok, rows
 from test_quarters import CAPITAL, capital, quarter
@@ -499,3 +499,69 @@ def test_a_realm_that_never_set_email_reads_its_defaults():
     stored = Realm["1"]
     assert (stored.email_senders, stored.email_epoch, stored.email_topics) == ([], 1, ["*"])
     assert EmailState["1"] is None and ok("email_status", "alice")["senders"] == []
+
+
+# ---- No codex refuses a sender's report
+
+GUARDS_THE_REPORT = '''
+from realms.legislation import above
+
+class Realm(above("realm")):
+    def check_email_done(self, args):
+        return self.deny("no reports")
+
+    def on_email_done(self, event):
+        raise ValueError("the hook ran")
+'''
+
+
+@pytest.fixture
+def codex_world(agora):
+    legislation._state.update(codex=legislation.UNKNOWN, box=None, failing=False)
+    yield
+    legislation.load(None)
+
+
+def a_codex(text):
+    from test_legislation_runtime import layered
+
+    return layered({("x/agora", "realm"): text}, layers=["x/agora"])
+
+
+def report_alices_code():
+    (item,) = rows(EmailOut)
+    return ok("email_done", SENDER, items=[{"item": item.id, "status": "sent", "code_hash": hashed(item.id)}])
+
+
+def test_a_new_codex_that_guards_the_senders_report_is_refused(codex_world):
+    stored = a_codex(GUARDS_THE_REPORT)
+    new = {**legislation._plan_of(stored), "installed": False}  # as an install builds it, from the change list
+    built = legislation.build(new, legislation._texts(stored))
+    assert built["errors"] == ["x/agora/realm.py:5: check_email_done: email_done can be hooked only; no chapter may "
+                               "guard or forbid it"]
+
+
+def test_an_installed_codex_that_guards_the_report_still_loads_and_its_guard_never_runs(codex_world):
+    from test_legislation_runtime import activate, failures
+
+    activate(a_codex(GUARDS_THE_REPORT))
+    assert legislation._state["codex"] is not None  # it loads, and its other legislation runs
+    give("alice")
+    assert report_alices_code()["done"] == 1
+    assert MemberEmail["alice"].code_hash
+    recorded = failures()["x/agora/realm.py"]
+    assert recorded["check_email_done"]["error"] == "email_done can be hooked only: this guard does not run"
+    assert recorded["on_email_done"]["error"] == "ValueError: the hook ran"  # its hook runs
+
+
+def test_a_codex_that_does_not_load_does_not_stop_the_report(codex_world):
+    from test_legislation_runtime import failures
+
+    give("alice")
+    stored = a_codex("this is not python")
+    stored.status = "active"
+    legislation.warm(stored)
+    assert "load" in failures()["codex"]
+    assert "is not loaded" in denied("email_set", "alice", for_senders=ct("x"), own_copy=ct("x"), epoch=1)
+    assert report_alices_code()["done"] == 1  # every operation its legislation could guard denies, but this one
+
