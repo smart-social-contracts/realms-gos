@@ -10,9 +10,6 @@ DAY = 86400
 YEAR = 365 * DAY
 REQUEST_TTL = 3600
 OPEN_REQUESTS_MAX = 10
-# A request's label and description, in code points. An AI connection's own label is a name of at most 60 and where it
-# signs in, about 230 in all (ggg-mcp's power_of_attorney.label), and its description is cut at 2048.
-LABEL_MAX, DESCRIPTION_MAX = 256, 2048
 OPEN = ("pending", "active")
 
 
@@ -233,9 +230,6 @@ def delegation_request(c, args):
         raise Fail("you cannot ask yourself")
     refuse_realm(c.user)
     check_names(scope)
-    for name, most in (("label", LABEL_MAX), ("description", DESCRIPTION_MAX)):
-        if not isinstance(args.get(name, ""), str) or len(args.get(name, "")) > most:
-            raise Fail(f"a request's {name} is a text of at most {most} characters")
     starts, expires = window(args, longest(scope))
     to_them = list(each(DelegationRequest, "grantor", grantor))
     from_me = list(each(DelegationRequest, "delegate", c.user))

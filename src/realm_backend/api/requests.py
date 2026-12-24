@@ -5,7 +5,7 @@ The kinds are the realm's. Legislation sets a request's due date and says what s
 filing: it goes to the department the filer chose or its kind's Procedure names, or waits for whoever routes filings
 (api.filings)."""
 from core import auth, chain
-from core.db import Conflict, Fail, Forbidden, NotFound, find, next_id, page, view
+from core.db import Conflict, Fail, Forbidden, NotFound, find, next_id, page, sized, view
 from ggg import Department, Organization, Request
 from api.entitlements import administers, on_its_department, principals, routed_to
 from core.op import holds_for, op
@@ -72,7 +72,8 @@ def request_list(c, args):
     decided), ``department`` and ``assignee``, and with ``routed`` false those waiting to be routed; ``next`` continues
     it. A page can hold fewer matches than ``count``: follow ``next``. It lists the requests of the departments the caller
     holds request.decide for (op.holds_for), and those waiting to be routed; a ``department`` the caller does not hold
-    it for is refused."""
+    it for is refused. A page also ends before a row that would take it past about a million characters (core.db.sized): it then holds
+    fewer than ``count``, at least one, and ``next`` goes on."""
     if args.get("department"):
         on_its_department(c, find(Department, args["department"]), "request.decide",
                           f"the list of {args['department']}'s requests")
@@ -87,7 +88,8 @@ def request_list(c, args):
         return held[r.department]
 
     rows, more = page(Request, args, lambda r: listed(r, args) and theirs(r))
-    return {"requests": [view(r) for r in rows], "next": more}
+    shown, more = sized(rows, view, more)
+    return {"requests": shown, "next": more}
 
 
 def open_request(c, args):

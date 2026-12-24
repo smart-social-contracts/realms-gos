@@ -1,7 +1,7 @@
 from core import auth, chain
 from core import it_team
 from api import members
-from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, listed, next_id, page, ref, view
+from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, listed, next_id, page, ref, sized, view
 from ggg import (Appointment, Authority, Department, GuestUser, Member, Organization, Position, Proposal, Realm, User,
                  UserProfile)
 from ggg.identity.organization import KINDS
@@ -620,7 +620,9 @@ def organization_get(c, args):
 def organization_list(c, args):
     """Organizations, ``count`` rows at a time (default 100, at most 500) from row ``from``, optionally only those with
     ``status`` or ``kind``. Returns ``organizations`` and ``next``; a filtered page can be short or empty, so follow
-    ``next``."""
+    ``next``. A page also ends before a row that would take it past about a million characters (core.db.sized): it then holds
+    fewer than ``count``, at least one, and ``next`` goes on."""
     wanted = {f: args[f] for f in ("status", "kind") if args.get(f)}
     rows, nxt = page(Organization, args, lambda o: all(getattr(o, f) == v for f, v in wanted.items()))
-    return {"organizations": [view(o, "id", "description", "status", "admins", "kind") for o in rows], "next": nxt}
+    shown, nxt = sized(rows, lambda o: view(o, "id", "description", "status", "admins", "kind"), nxt)
+    return {"organizations": shown, "next": nxt}

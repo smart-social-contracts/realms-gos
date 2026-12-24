@@ -738,20 +738,7 @@ def proposing_action(user, args, grant):
     return lines + [{"label": "What changes", "value": effect}]
 
 
-TITLE_MAX, DESCRIPTION_MAX = 256, 65_536  # code points: what a proposal or a tender is filed with
-
-
-def texts_of(args):
-    """Refuse a ``title`` or ``description`` that is not text or is longer than a filing takes (TITLE_MAX,
-    DESCRIPTION_MAX). Rows stored before stay as they are."""
-    for name, most in (("title", TITLE_MAX), ("description", DESCRIPTION_MAX)):
-        text = args.get(name, "")
-        if not isinstance(text, str) or len(text) > most:
-            raise Fail(f"a {name} is a text of at most {most} characters")
-
-
-@op("proposal.create", returns="proposal", summary=proposing_action, title="File a proposal that carries an action",
-    check=texts_of)
+@op("proposal.create", returns="proposal", summary=proposing_action, title="File a proposal that carries an action")
 def proposal_create(c, args):
     """File a proposal: ``title`` (at most 256 characters), optional ``description`` (at most 65,536), ``department``
     (default the whole realm) and ``action``

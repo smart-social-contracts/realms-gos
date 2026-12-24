@@ -5,7 +5,6 @@ from core.db import Conflict, Fail, Forbidden, find, next_id, page, sized, view
 from ggg import Bid, BidScore, Contract, Department, External, Organization, Tender
 from api.external import REALM_JOURNAL
 from api.justice import people
-from api.proposals import texts_of
 from api.treasury import currency
 from core.op import op
 from core.pending import quoted, you_sign
@@ -90,7 +89,6 @@ def lots_of(args):
 
 
 def tender_terms(args):
-    texts_of(args)
     rubric_of(args)
     lots_of(args)
 

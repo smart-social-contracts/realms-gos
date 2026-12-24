@@ -8,6 +8,7 @@ from core import pending
 from core import poa
 from core import ranges
 from core import surrogates
+from core import texts
 from core.db import Fail, Forbidden, bounded, each
 
 OPS = {}
@@ -186,6 +187,7 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         stated = {**args, "on_behalf_of": acting} if acting else args
         auth.refuse_forbidden(user, name, spec, stated, proposal)
         ranges.check(name, args)
+        texts.check(name, args)  # a text longer than a filing takes, before anything is written or filed
         if spec["check"]:
             spec["check"](args)
         governing = spec["governed"](args) if spec["governed"] and origin not in ("replay", "codex") else None
