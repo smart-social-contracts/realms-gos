@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 import fake_chain
 from api import treasury
 from core import journal_signing, op
-from ggg import FederalVote, Follower, InstallJob, Invoice, Quarter, Realm, Sweep, SyncSource, VerifierRequest
+from ggg import FederalVote, Follower, InstallJob, Invoice, Member, Quarter, Realm, Sweep, SyncSource, VerifierRequest
 from kit import later, ok
 from signing_kit import management
 from test_identity_verifiers import REGISTRY, VERIFIER, registry, result
@@ -85,8 +85,17 @@ def needing_check():
 
 
 def moving_to_south():
-    on_quarter()
+    on_quarter(quarter_home=ok_reply())  # the capital keeps the realm's directory of homes
     fake_chain.peer(SOUTH, federation_message=ok_reply(member="moved"))
+
+
+def moves_under_way():
+    """This realm a quarter, and each member the columns call as on the move to SOUTH, which has not answered: the
+    capital's directory still has them living here."""
+    on_quarter(quarter_home=ok_reply(quarter=fake_chain.SELF))
+    for who in ("alice", "banned", "officer", "other-officer", "root-officer", "frank"):
+        member = Member[who]
+        member.moving_to, member.moving_since = SOUTH, fake_chain.now()
 
 
 def on_casals():
@@ -280,6 +289,9 @@ CALLS = {
     "quarter_secede": (lambda: on_quarter(federation_message=ok_reply()), {}, "Administration"),
     "quarter_join_federation": (joinable_capital, {"capital": CAPITAL}, "Administration"),
     "self_change_quarter": (moving_to_south, {"quarter": SOUTH}, None),
+    "move_cancel": (moves_under_way, {}, None),
+    "quarter_home": (on_capital, {"step": "claim", "users": ["alice"]}, None),
+    "home_conflicts": (on_capital, {}, "Civil Registry"),
     "federal_vote_propose": (federation_voting, {"title": "A shorter voting window", "action": ACTION}, None),
     "federal_vote_cancel": (open_vote, the_vote, "Administration"),
     "federal_vote_finalize": (decided_vote, the_vote, None),

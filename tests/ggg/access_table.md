@@ -24,6 +24,7 @@ call and checks every cell.
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | user_get | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `user.view` |
 | user_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `user.view` |
+| home_conflicts | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `user.view`; on the capital |
 | invite_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `invite.manage` |
 | delegation_list | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_view` |
 | attribute_list | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_view` |
@@ -226,6 +227,7 @@ call and checks every cell.
 | join_targets | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | quarter_sync | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `quarter.sync` |
 | quarter_report | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered quarter canister |
+| quarter_home | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; on the capital, only a registered quarter canister |
 | quarter_sweep | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.manage` |
 | quarter_sweep_report | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered quarter canister |
 | sweep_resolve | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `treasury.manage`; governed: codex or founder decides (a vote where the policy asks one) |
@@ -236,11 +238,12 @@ call and checks every cell.
 | quarter_secede | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.secede`; governed: codex or founder decides (a vote where the policy asks one) |
 | quarter_join_federation | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.join_federation`; governed: codex or founder decides (a vote where the policy asks one) |
 | self_change_quarter | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | refused | `self.change_quarter`; only an active member of the quarter |
+| move_cancel | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | invalid | `self.change_quarter`; the caller's own move under way; a controller has none |
 | federal_vote_propose | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `federal_vote.propose` |
 | federal_vote_cancel | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `federal_vote.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | federal_vote_finalize | allowed | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | public |
 | federal_vote_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| federation_message | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `quarter.sync` |
+| federation_message | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered canister of the federation, from the realm's own operations |
 | follower_list | refused | refused | allowed | refused (not yet) | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
 | sync_source_add | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `sync_source.manage`; governed: codex or founder decides (a vote where the policy asks one) |
 | sync_source_remove | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `sync_source.manage`; governed: codex or founder decides (a vote where the policy asks one) |

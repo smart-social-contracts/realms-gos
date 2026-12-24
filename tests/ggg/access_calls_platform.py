@@ -15,6 +15,7 @@ import fake_chain
 from api import tasks
 from ggg import EmailOut, Member, Proposal, Realm, Task
 from kit import call, ok, rows
+from registry_digest import approved_for
 from test_email import CODE, OTHER, SENDER, ct, deliver, give, hashed, senders, vetkd_answers
 from test_tasks import CHECK
 from test_user_pictures import data_url
@@ -68,11 +69,12 @@ def task_with_a_run():
 # -- extensions: a file registry holding one approved extension -------------------------------------------------------
 
 def registry():
-    """The file registry and marketplace of the realm, holding ``cards`` 1.0.0, approved by the marketplace."""
+    """The file registry and marketplace of the realm, holding ``cards`` 1.0.0, approved by the marketplace for the
+    package digest of its files."""
     def get_file(arg):
         return {"content_b64": base64.b64encode(FILES[json.loads(arg)["path"]].encode()).decode()}
 
-    fake_chain.peer("registry", get_namespace_approval_icc={"approved": True, "approver": "market"},
+    fake_chain.peer("registry", get_namespace_approval_icc=approved_for({"approved": True, "approver": "market"}, FILES),
                     list_files=[{"path": path, "content_type": ""} for path in FILES], get_file=get_file)
     realm = Realm["1"]
     realm.file_registry_canister_id, realm.marketplace_canister_id = "registry", "market"
