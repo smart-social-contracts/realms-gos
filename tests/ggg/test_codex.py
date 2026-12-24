@@ -562,3 +562,84 @@ def test_a_root_policy_a_codex_declares_in_setup_holds_from_the_launch_and_the_s
     assert "requires_vote" not in token  # the steps after it still run at once
     assert ok("setup_launch", "frank")["status"] == "alpha"  # the codex decided the root's policy
     assert ok("token_register", "ctl", symbol="AGX", ledger="agx-ledger", decimals=8, fee=10)["requires_vote"]
+
+
+def another(pkg, version="9.9.9"):
+    """``pkg`` as another codex: the same, at another version."""
+    return {**pkg, "manifest": {**pkg["manifest"], "version": version}}
+
+
+def in_setup_with(policy):
+    """A realm in setup whose founder frank picked Agora declaring ``policy`` for Administration."""
+    build()
+    ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+    ok("setup_step", "frank", step="realm", name="Agora")
+    ok("codex_install", "frank", **agora_declaring(policy))
+
+
+def test_a_policy_a_vote_set_before_the_record_was_kept_stays_when_a_codex_declares_another():
+    from api import orgs
+
+    build()
+    ok("codex_install", "ctl", **package("agora"))
+    Department["Administration"].policy = {"m": 3, "n": 5, "quorum": 0, "veto": []}  # as an earlier release kept it
+    Realm["1"].manifest_data = {k: v for k, v in Realm["1"].manifest_data.items() if k != orgs.CHOSEN_BY}
+    out = ok("codex_install", "ctl", **another(agora_declaring({"m": 2, "n": 3})))
+    assert Department["Administration"].policy["m"] == 3
+    kept = "the codex declares 2 of 3 for Administration, the realm keeps the 3 of 5 its founder set"
+    assert out["policies"] == [kept]
+
+
+def test_a_second_codex_picked_in_setup_brings_its_own_policy_in_place_of_the_first_ones():
+    in_setup_with({"m": 2, "n": 3})
+    ok("codex_install", "frank", **another(agora_declaring({"m": 3, "n": 5})))
+    assert (Department["Administration"].policy["m"], ok("setup_state", "frank")["root_policy"]["chosen_by"]) == (
+        3, "codex")
+
+
+def test_a_second_codex_that_declares_no_policy_leaves_the_root_undecided_again():
+    in_setup_with({"m": 2, "n": 3})
+    ok("codex_install", "frank", **another(package("agora")))
+    root = ok("setup_state", "frank")["root_policy"]
+    assert (root["policy"], root["decided"]) == ({"m": 1, "n": 1, "quorum": 0, "veto": []}, False)
+    assert "nobody has decided how Administration" in call("setup_launch", "frank")["error"]
+
+
+def test_uninstalling_the_codex_in_setup_takes_back_the_policy_it_brought():
+    in_setup_with({"m": 2, "n": 3})
+    ok("codex_uninstall", "ctl")
+    assert not ok("setup_state", "frank")["root_policy"]["decided"]
+
+
+def test_what_the_founder_set_stands_and_the_install_says_so():
+    build()
+    ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+    ok("department_set_policy", "frank", department="Administration", m=1, n=1)
+    out = ok("codex_install", "frank", **agora_declaring({"m": 2, "n": 3}))
+    assert Department["Administration"].policy["m"] == 1
+    kept = "the codex declares 2 of 3 for Administration, the realm keeps the 1 of 1 its founder set"
+    assert out["policies"] == [kept]
+
+
+def test_after_the_launch_a_policy_a_codex_brought_stays_when_another_codex_is_installed():
+    in_setup_with({"m": 2, "n": 3})
+    ok("governance_update", "frank", voting_quorum=world.QUORUM)
+    ok("setup_launch", "frank")
+    p = ok("codex_install", "ctl", **another(agora_declaring({"m": 3, "n": 5})))["proposal"]
+    ok("proposal_vote", "frank", proposal=p, choice="yes")  # the founder is a member too
+    vote_through(p)
+    assert Department["Administration"].policy["m"] == 2
+    assert Proposal[p].result["policies"] == [
+        "the codex declares 3 of 5 for Administration, the realm keeps the 2 of 3 an earlier codex brought"]
+
+
+def test_a_department_made_again_under_a_deleted_ones_name_starts_with_nobodys_policy():
+    from api import orgs
+
+    build()
+    ok("department_create", "ctl", department="Parks")
+    ok("department_set_policy", "ctl", department="Parks", m=1, n=1)
+    assert orgs.policy_decided(Department["Parks"])
+    ok("department_delete", "ctl", department="Parks")
+    ok("department_create", "ctl", department="Parks")
+    assert not orgs.policy_decided(Department["Parks"])

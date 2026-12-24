@@ -59,12 +59,16 @@ directly, whatever its policy says; every other department keeps its own policy,
 prepared as at any time. The root's policy holds from the launch, and `setup_launch` refuses a realm whose root policy
 nobody has decided: `department_set_policy` on the root (the founder holds `org.set_policy` in setup), an explicit 1
 of 1 included, or a codex that declares one. Under 1 of 1 one officer who holds a permission acts alone for the whole
-realm, its money included; with more than 1, each such act is a realm-wide vote. The realm records, for each
-department, whether somebody set its policy (`policy_decided` in `department_get` and `department_list`, and for the
-root `root_policy` in `setup_state`); a codex's seed sets the policy it declares for a department that already exists,
-the root among them, only while nobody has. A realm launched before the launch asked runs as it did, and
-`realm_monitor` notes it. A quarter the capital grows starts from the capital's root policy, without its veto holders,
-who hold no seat in the quarter.
+realm, its money included; with more than 1, each such act is a realm-wide vote. The realm records who chose each
+department's policy, as it does for the voting rules: a codex, or governance (`department_set_policy` by the founder, a
+vote, or a capital for its new quarter); a policy other than the default (1 of 1, no quorum, no veto) kept before the
+realm recorded it counts as governance's (`policy_decided` in `department_get` and `department_list`, and for the root
+`root_policy` in `setup_state`, with `chosen_by`). A codex that becomes active brings the policies its seed declares
+for departments that exist, the root among them: where nobody chose one, and in setup also where an earlier codex did,
+whose policy it does not declare goes back to the default, nobody's choice; what governance chose stands, and the
+install's reply says so (`policies`). After the launch a policy a codex brought stays when another codex is installed.
+A realm launched before the launch asked runs as it did, and `realm_monitor` notes it. A quarter the capital grows
+starts from the capital's root policy, without its veto holders, who hold no seat in the quarter.
 
 ## The life of a proposal
 

@@ -89,7 +89,8 @@ def launch(founder="frank"):
     from api import orgs
 
     ok("governance_update", founder, voting_quorum=QUORUM)
-    orgs.decide_policy(Department["Administration"])  # what department_set_policy records of the policy it sets
+    if not orgs.policy_decided(Department["Administration"]):
+        orgs.choose(Department["Administration"], "governance")  # what department_set_policy records of its call
     return ok("setup_launch", founder)
 
 

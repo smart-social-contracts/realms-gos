@@ -364,7 +364,8 @@ def root_policy():
     from api import orgs  # it imports this module through api.members
 
     department = root()
-    return {"department": department.id, "policy": department.policy, "decided": orgs.policy_decided(department)}
+    by = orgs.policy_chosen_by(department)
+    return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by}
 
 
 def notes():
@@ -379,7 +380,8 @@ def notes():
 @op("realm.configure")
 def setup_state(c, args):
     """Setup progress: the realm's ``status``, its ``founder``, the steps ``done`` and ``todo``, its settings, and
-    ``root_policy``: the root department's policy and whether somebody has decided it, which the launch needs."""
+    ``root_policy``: the root department's policy, whether somebody has decided it, which the launch needs, and who
+    (``chosen_by``: ``codex``, ``governance`` or "")."""
     realm, d = Realm["1"], draft()
     fields = [f for group in FIELDS.values() for f in group if f not in CASALS]
     return {"status": realm.status, "founder": d.get("founder", ""), "done": d["done"],

@@ -354,7 +354,7 @@ def test_a_realm_whose_root_policy_nobody_has_decided_does_not_launch_and_says_w
     ready_to_launch()
     state = ok("setup_state", "frank")["root_policy"]
     assert state == {"department": "Administration", "policy": {"m": 1, "n": 1, "quorum": 0, "veto": []},
-                     "decided": False}
+                     "decided": False, "chosen_by": ""}
     refused = call("setup_launch", "frank")
     assert refused["kind"] == "conflict" and "nobody has decided how Administration" in refused["error"]
     assert "one officer who holds a permission acts alone for the whole realm" in refused["error"]

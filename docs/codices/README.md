@@ -110,9 +110,10 @@ configuration the hooks read with `realm.setting("fees.registration")`. A realm'
 the codex (no operation edits them yet).
 
 `realm.seed()` creates the departments of the manifest's `seed` that do not exist, with their policy, fund and
-seats. Of one that exists, such as `Administration`, the root department every realm starts with, it sets only the
-policy the codex declares, and only while nobody has set that department's policy: a policy somebody set stays, also
-when the seed runs again after an upgrade. A realm launches only once somebody has decided its root department's
+seats. For one that exists, such as `Administration`, the root department every realm starts with, the realm sets the
+policy the codex declares when it installs it, where nobody chose that department's policy, and in setup also where an
+earlier codex did; a policy the founder or a vote chose stays, also when the seed runs again after an upgrade, and the
+install's reply lists it under `policies`. A realm launches only once somebody has decided its root department's
 policy, so a codex that declares one for `Administration` decides it for the founder.
 
 A codex installed while the realm is in setup sets the realm's voting rules from its `governance` block, as
