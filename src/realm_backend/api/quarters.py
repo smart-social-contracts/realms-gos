@@ -592,12 +592,21 @@ def adoption_step(step, cid, name):
         raise Fail(f"{cid} did not {step}: {reply.get('error')}")
 
 
+# Why a quarter is not furnished with an extension the capital installed before it kept package digests: nothing would
+# say which bytes the quarter should run, and what the registry holds now is not what the capital's vote approved.
+UNRECORDED = ("extension {extension} has no recorded digest on the capital: reinstall {extension} {version} with its "
+              "checksum (a vote), then the quarter is furnished at the next look")
+
+
 def furnish(cid):
     """Give the quarter ``cid`` what its capital has and no other step of ``adopt`` gives it: the file registry and
     marketplace it installs code from, the capital's trust policy, the capital's voting rules and its root department's
     policy to start from (a quarter does not launch without a quorum and a decided root policy, and changes them later
     by its own vote; the root's veto holders are left out, as they hold no seat in the quarter), and every extension
-    the capital has installed, at the capital's version. Without it the quarter's members see none of the realm's
+    the capital has installed, at the capital's version and named by the package digest the capital's row keeps, so
+    that the quarter, approval on, installs exactly the code the capital runs; a row installed before the capital kept
+    digests fails the step until it is reinstalled with its checksum (``UNRECORDED``). Without it the quarter's members
+    see none of the realm's
     screens. It runs before the quarter launches, while its root department still decides alone, so that each call runs
     at once instead of becoming a proposal in a quarter that has no members yet. An extension the quarter already has
     at that version is left as it is, so a retried step installs only what is missing. A generator."""
@@ -624,7 +633,10 @@ def furnish(cid):
         rows, start = page(Extension, {"from": start, "count": 500})
         for e in rows:
             if e.status == "installed" and e.version and has.get(e.id) != e.version:
-                yield from furnished(cid, "extension_install", {"extension": e.id, "version": e.version})
+                if not e.digest:
+                    raise Fail(UNRECORDED.format(extension=e.id, version=e.version))
+                yield from furnished(cid, "extension_install",
+                                     {"extension": e.id, "version": e.version, "checksum": e.digest})
 
 
 def furnished(cid, operation, args):

@@ -300,6 +300,7 @@ def adoptable(cid, has=()):
 
 
 TRUST = {"require_marketplace_approval": True, "trusted_approvers": [], "trusted_principals": []}
+VOTING_DIGEST = "sha256:" + "a" * 64  # the package digest the capital's voting row keeps
 VOTING = {"voting_threshold": 50 * PERCENT, "voting_quorum": 0, "voting_window": 7 * 86400}  # the capital's rule
 ROOT = {"department": "Administration", "m": 1, "n": 1, "quorum": 0}  # its root's policy, which nobody decided
 FURNISHING = [("realm_configure_trust_policy", TRUST), ("governance_update", VOTING), ("department_set_policy", ROOT),
@@ -409,8 +410,8 @@ def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
     r = Realm["1"]
     r.file_registry_canister_id, r.marketplace_canister_id = "registry-id", "market-id"
     r.require_marketplace_approval, r.trusted_approvers = False, ["approver-id"]
-    Extension(id="voting", version="2.1.0")
-    Extension(id="vault", version="0.3.0")
+    Extension(id="voting", version="2.1.0", digest=VOTING_DIGEST)
+    Extension(id="vault", version="0.3.0", digest="sha256:" + "b" * 64)
     Extension(id="retired", version="1.0.0", status="uninstalled")
     reply(CONDUCTOR, "stand_grow")
     ok("quarter_add", "ctl", name="East")
@@ -427,7 +428,8 @@ def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
         ("governance_update", VOTING),
         ("department_set_policy", ROOT),
         ("extension_list", {"count": 500}),
-        ("extension_install", {"extension": "voting", "version": "2.1.0"}),  # an older one is brought up to date
+        # an older one is brought up to date, with the digest of the package the capital runs
+        ("extension_install", {"extension": "voting", "version": "2.1.0", "checksum": VOTING_DIGEST}),
         ("setup_launch", {})]
     assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None
 
@@ -436,7 +438,7 @@ def test_a_furnishing_the_quarter_files_as_a_proposal_is_not_done_and_is_retried
     """A quarter whose root department does not decide alone files the call as a proposal: that is not furnished, so
     the quarter is not launched, and the step runs again at the next look."""
     on_casals()
-    Extension(id="voting", version="2.1.0")
+    Extension(id="voting", version="2.1.0", digest=VOTING_DIGEST)
     reply(CONDUCTOR, "stand_grow")
     ok("quarter_add", "ctl", name="East")
     built("agora-quarter-1", "east-id")
@@ -449,6 +451,28 @@ def test_a_furnishing_the_quarter_files_as_a_proposal_is_not_done_and_is_retried
     reply("east-id", "extension_install")
     fire_timers()
     assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None
+
+
+def test_an_extension_the_capital_installed_before_it_kept_digests_stops_the_furnishing_and_says_what_to_do():
+    """Nothing says which bytes such a row's quarter should run, and what the registry holds now is not what the
+    capital's vote approved: the step fails until the capital reinstalls it with its checksum, and is then done at
+    the next look."""
+    on_casals()
+    old = Extension(id="voting", version="2.1.0")  # installed by a release that kept no digest
+    reply(CONDUCTOR, "stand_grow")
+    ok("quarter_add", "ctl", name="East")
+    built("agora-quarter-1", "east-id")
+    adoptable("east-id")
+    fire_timers()
+    p = ok("scale_status", fake_chain.ANONYMOUS)["pending"]
+    assert ("extension voting has no recorded digest on the capital: reinstall voting 2.1.0 with its checksum (a "
+            "vote), then the quarter is furnished at the next look") in p["error"]
+    assert "extension_install" not in [m for cid, m, _ in fake_chain.state["calls"] if cid == "east-id"]
+    old.digest = VOTING_DIGEST  # what the reinstall records
+    fire_timers()
+    assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None
+    installed = [json.loads(a) for cid, m, a in fake_chain.state["calls"] if cid == "east-id" and m == "extension_install"]
+    assert installed == [{"extension": "voting", "version": "2.1.0", "checksum": VOTING_DIGEST}]
 
 
 def test_a_quarter_still_being_built_is_looked_for_after_an_upgrade():

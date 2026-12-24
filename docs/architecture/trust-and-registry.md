@@ -117,6 +117,11 @@ Naming the digest is an approval of that digest, and of nothing else, in two cas
 Any other call still has to meet the trust policy above: a direct call after the launch under a 1-of-1 policy, a task,
 a codex's or an extension's call. A proposal that names a checksum shows it to the voters as "Package checksum".
 
+A quarter its capital grows installs each of the capital's extensions while it is still in setup. Each install names
+the digest the capital's row keeps, so the quarter runs exactly the code the capital runs, with approval on. An
+extension the capital installed before it kept digests stops the quarter's furnishing with "reinstall <extension>
+<version> with its checksum (a vote)". The step runs again at the next look.
+
 For `codex_install`, a `checksum` beside `codex` and `version` is the package's. A `checksum` with a `url`, or without
 `codex`, is a change list's, as before.
 
