@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 from pathlib import Path
 from typing import Mapping, MutableMapping, Optional, Union
 
@@ -120,7 +121,8 @@ def _fetch_pinned(dest: Path, url: str, check) -> None:
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
-    print(f"   ⬇️  fetching template: {url}")
+    # On stderr: a shell build takes the path from stdout, and that line alone
+    print(f"   ⬇️  fetching template: {url}", file=sys.stderr)
     urllib.request.urlretrieve(url, part)
     try:
         check(part)
@@ -238,11 +240,15 @@ def apply_marketplace_template_env(
     return out
 
 
-if __name__ == "__main__":
-    # `python3 scripts/basilisk_cedar_template.py marketplace` prints the marketplace's template path, for a shell
-    # build to put in BASILISK_TEMPLATE_WASM; it fails, and prints nothing, when the template does not check out.
-    import sys
-
-    if sys.argv[1:] != ["marketplace"]:
+def main(argv) -> int:
+    """``basilisk_cedar_template.py marketplace`` prints the marketplace's template path, and nothing else on stdout,
+    for a shell build to put in BASILISK_TEMPLATE_WASM; it fails, and prints nothing there, when the template does not
+    check out."""
+    if argv != ["marketplace"]:
         raise SystemExit("usage: basilisk_cedar_template.py marketplace")
     print(ensure_marketplace_template())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

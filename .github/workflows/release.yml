@@ -392,6 +392,7 @@ jobs:
           /tmp/marketplace-venv/bin/pip install -q -r src/marketplace_backend/requirements.txt
           /tmp/marketplace-venv/bin/python scripts/stamp_build.py marketplace_backend --version "$RELEASE_TAG"
           MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_cedar_template.py marketplace)"  # pinned and checked, or stop
+          [ -f "$MARKETPLACE_TEMPLATE" ] || { echo "::error::marketplace template $MARKETPLACE_TEMPLATE is not a file: basilisk would pack on its own"; exit 1; }
           BASILISK_TEMPLATE_WASM="$MARKETPLACE_TEMPLATE" CANISTER_CANDID_PATH="$(pwd)/src/marketplace_backend/marketplace_backend.did" \
             /tmp/marketplace-venv/bin/python -m basilisk marketplace_backend src/marketplace_backend/main.py
           gzip -kf .basilisk/marketplace_backend/marketplace_backend.wasm

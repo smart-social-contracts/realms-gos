@@ -71,6 +71,26 @@ def test_the_pinned_template_is_downloaded_once_and_named_for_basilisk(home, tmp
     assert bct.ensure_marketplace_template() == env["BASILISK_TEMPLATE_WASM"]
 
 
+def test_on_an_empty_cache_the_command_prints_the_path_alone(home, tmp_path, monkeypatch, capsys):
+    """The first run downloads; what a shell build reads (stdout) is still the path and nothing else."""
+    served = tmp_path / "served.wasm"
+    served.write_bytes(FAKE)
+    monkeypatch.setattr(bct, "MARKETPLACE_TEMPLATE_URL", served.as_uri())
+    monkeypatch.setattr(bct, "MARKETPLACE_TEMPLATE_SHA256", hashlib.sha256(FAKE).hexdigest())
+    for run in ("first, downloading", "second, cached"):
+        assert bct.main(["marketplace"]) == 0, run
+        out = capsys.readouterr()
+        assert out.out == f"{bct.marketplace_template_cache_path()}\n", run
+    assert Path(out.out.strip()).read_bytes() == FAKE
+
+
+def test_a_shell_build_stops_unless_the_template_is_a_file():
+    for path in ("scripts/up.sh", ".github/workflows/release.yml"):
+        text = (REPO_ROOT / path).read_text()
+        at = text.index('MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_cedar_template.py marketplace)"')
+        assert '[ -f "$MARKETPLACE_TEMPLATE" ] ||' in text[at:at + 400], path
+
+
 def test_the_command_prints_nothing_and_fails_when_the_template_does_not_check_out(home):
     cached = bct.marketplace_template_cache_path()
     cached.parent.mkdir(parents=True)
@@ -86,7 +106,7 @@ def test_every_shell_build_of_the_marketplace_names_the_pinned_template(path):
     builds = [m.start() for m in re.finditer(r"-m basilisk marketplace_backend", text)]
     assert builds
     for at in builds:
-        before = text[max(0, at - 400):at]
+        before = text[max(0, at - 800):at]
         assert 'MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_cedar_template.py marketplace)"' in before
         assert 'BASILISK_TEMPLATE_WASM="$MARKETPLACE_TEMPLATE"' in before
 
