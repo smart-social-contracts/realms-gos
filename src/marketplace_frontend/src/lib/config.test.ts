@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CONFIG, runtimeCanisterId } from './config.ts';
+import { CONFIG, TEST_BUILD, TEST_MODE, readFlag, runtimeCanisterId } from './config.ts';
 
 // /canister_ids.js is what Casals writes at deploy time; the build env is empty
 // under Casals, so every canister id the SPA needs must come from here.
@@ -23,5 +23,37 @@ describe('runtimeCanisterId', () => {
 describe('billing_service_url', () => {
   it('is empty unless the build names one: no address, no card payment', () => {
     assert.equal(CONFIG.billing_service_url, '');
+  });
+});
+
+describe('the test sign-in', () => {
+  const sources = (testBuild: boolean, search: string) => {
+    const kept = new Set<string>();
+    return {
+      testBuild,
+      env: {},
+      search,
+      stored: (key: string) => (kept.has(key) ? '1' : null),
+      store: (key: string) => void kept.add(key),
+    };
+  };
+
+  it('is off in any build but a test build, whatever the URL says', () => {
+    const s = sources(false, '?testmode=1&ii_bypass=1');
+    assert.equal(readFlag(s, 'VITE_TEST_MODE', 'testmode'), false);
+    assert.equal(readFlag(s, 'VITE_TEST_MODE_II_BYPASS', 'ii_bypass'), false);
+    assert.equal(readFlag({ ...s, env: { VITE_TEST_MODE: 'true' } }, 'VITE_TEST_MODE', 'testmode'), false);
+  });
+
+  it('turns on in a test build by the URL, and stays on for the tab', () => {
+    const s = sources(true, '?testmode=1');
+    assert.equal(readFlag(s, 'VITE_TEST_MODE', 'testmode'), true);
+    assert.equal(readFlag({ ...s, search: '' }, 'VITE_TEST_MODE', 'testmode'), true);
+    assert.equal(readFlag({ ...s, search: '' }, 'VITE_TEST_MODE_II_BYPASS', 'ii_bypass'), false);
+  });
+
+  it('is off here, where no build defined the constant', () => {
+    assert.equal(TEST_BUILD, false);
+    assert.equal(TEST_MODE, false);
   });
 });

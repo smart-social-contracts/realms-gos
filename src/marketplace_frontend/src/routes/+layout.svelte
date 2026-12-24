@@ -8,7 +8,7 @@ import "../index.scss";
 import { bootstrapAuth, isAuthenticated, login, logout, principalStore } from "$lib/auth";
 import { invalidateActor, marketplace } from "$lib/canisters";
 import { shortPrincipal } from "$lib/format";
-import { resolveCasalsUrlLive } from "$lib/config";
+import { TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } from "$lib/config";
 import { CONTACT_EMAIL, CONTACT_MAILTO } from "$lib/contact";
 import { legalLinks, showsDemoNotice } from "$lib/demo-notice";
 import DemoNotice from "$lib/components/DemoNotice.svelte";
@@ -126,6 +126,11 @@ $: routeIsActive = (path) => {
         </ul>
       {/if}
     </div>
+  </div>
+{/if}
+{#if TEST_MODE}
+  <div class="test-mode-banner" role="alert">
+    {TEST_MODE_II_BYPASS ? $_('test_mode.banner_signed_in') : $_('test_mode.banner')}
   </div>
 {/if}
 <header class="topbar" class:overlay={isHome} class:revealed={!isHome || heroScrolled}>
@@ -274,6 +279,16 @@ $: routeIsActive = (path) => {
 {/if}
 
 <style>
+  .test-mode-banner {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    padding: 0.45rem 1rem;
+    background: #b00020;
+    color: #fff;
+    font-weight: 600;
+    text-align: center;
+  }
   .topbar {
     position: sticky;
     top: 0;

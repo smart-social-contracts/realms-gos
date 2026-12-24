@@ -106,26 +106,47 @@ export const ACCOUNT_ALPHA: boolean = accountPagesAlpha({
 });
 
 // --- TEST_MODE umbrella and sub-flags ---
-// Activation: URL param (?testmode=1), sessionStorage, or VITE_TEST_MODE env var.
+// Only a test build has them (MARKETPLACE_BUILD_VARIANT=test, or the dev server: vite.config.js defines
+// __MARKETPLACE_TEST_BUILD__). There, they turn on by URL param (?testmode=1), sessionStorage, or VITE_TEST_MODE. The
+// test sign-in (ii_bypass) uses a key anyone can compute from a fixed seed: no other build can turn it on.
 
-function _readFlag(envKey: string, urlParam: string): boolean {
-  if (_viteEnv[envKey] === 'true') return true;
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get(urlParam) === '1') {
-      sessionStorage.setItem(urlParam, '1');
-      return true;
-    }
-    if (sessionStorage.getItem(urlParam) === '1') return true;
+declare const __MARKETPLACE_TEST_BUILD__: boolean;
+
+/** Whether this bundle is a test build. False when the constant is not defined (a unit test). */
+export const TEST_BUILD: boolean =
+  typeof __MARKETPLACE_TEST_BUILD__ !== 'undefined' && __MARKETPLACE_TEST_BUILD__ === true;
+
+export interface FlagSources {
+  testBuild: boolean;
+  env: Record<string, string | undefined>;
+  search: string;
+  stored: (key: string) => string | null;
+  store: (key: string) => void;
+}
+
+/** A test-mode flag from its sources: never outside a test build. */
+export function readFlag(sources: FlagSources, envKey: string, urlParam: string): boolean {
+  if (!sources.testBuild) return false;
+  if (sources.env[envKey] === 'true') return true;
+  if (new URLSearchParams(sources.search).get(urlParam) === '1') {
+    sources.store(urlParam);
+    return true;
   }
-  return false;
+  return sources.stored(urlParam) === '1';
 }
 
-export const TEST_MODE: boolean = _readFlag('VITE_TEST_MODE', 'testmode');
+const _browser = typeof window !== 'undefined';
+const _sources: FlagSources = {
+  testBuild: TEST_BUILD,
+  env: _viteEnv,
+  search: _browser ? window.location.search : '',
+  stored: (key) => (_browser ? sessionStorage.getItem(key) : null),
+  store: (key) => {
+    if (_browser) sessionStorage.setItem(key, '1');
+  },
+};
 
-function _testFlag(envKey: string, urlParam: string): boolean {
-  if (!TEST_MODE) return false;
-  return _readFlag(envKey, urlParam);
-}
+export const TEST_MODE: boolean = readFlag(_sources, 'VITE_TEST_MODE', 'testmode');
 
-export const TEST_MODE_II_BYPASS: boolean = _testFlag('VITE_TEST_MODE_II_BYPASS', 'ii_bypass');
+export const TEST_MODE_II_BYPASS: boolean =
+  TEST_MODE && readFlag(_sources, 'VITE_TEST_MODE_II_BYPASS', 'ii_bypass');

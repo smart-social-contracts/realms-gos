@@ -1,4 +1,8 @@
 {
+  "test_mode": {
+    "banner": "Test-Build, Testmodus: nichts hier ist echt.",
+    "banner_signed_in": "Test-Build, Testmodus: Du bist mit einem öffentlichen Testschlüssel angemeldet, den jeder benutzen kann. Nichts hier ist echt."
+  },
   "lang": {
     "select": "Sprache"
   },

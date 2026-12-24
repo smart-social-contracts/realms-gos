@@ -1,4 +1,8 @@
 {
+  "test_mode": {
+    "banner": "Compilación de prueba, modo de prueba: nada aquí es real.",
+    "banner_signed_in": "Compilación de prueba, modo de prueba: has entrado con una clave de prueba pública que cualquiera puede usar. Nada aquí es real."
+  },
   "lang": {
     "select": "Idioma"
   },

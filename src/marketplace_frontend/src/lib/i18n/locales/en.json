@@ -1,4 +1,8 @@
 {
+  "test_mode": {
+    "banner": "Test build, test mode: nothing here is real.",
+    "banner_signed_in": "Test build, test mode: you are signed in with a public test key that anyone can use. Nothing here is real."
+  },
   "lang": {
     "select": "Language"
   },
