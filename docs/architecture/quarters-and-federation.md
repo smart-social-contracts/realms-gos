@@ -122,6 +122,16 @@ both, with the directory of homes as the one place that orders what happens to a
   hears of after the move was ended is refused. If they were taken in first, they live there now, and
   the reply's `note` says so. A removal during a move works as at any other time, and the arrival is
   then refused.
+- A move that is made ends what the mover held in the departments of the quarter left
+  (`orgs.end_office_of`): their seats, the seats of the agents they supervise there (an agent needs a
+  supervisor in its department, I-ORG-3), and the departments they head. They are a guest there now,
+  and a guest acts in nobody's name. The move's confirmation lists all of it, and the reply's
+  `seats_ended` says which seats ended. A move that ends here changes no seat. An organization's
+  representatives stay as they are.
+- Those who moved under the release before kept their offices in the quarter left. They end once after
+  the upgrade: on a quarter at its catch-ups, on the capital by a timer, 200 moves at a time
+  (`end_offices_of_movers`). A department left with nobody acting in its seats is noted in
+  `realm_monitor`'s `notes` until they are filled.
 - Joining a second quarter directly (`realm_join`) is the same question, and the directory answers it
   the same way: a person who lives in one quarter is refused in another.
 - A passport proof stays with the quarter left. The verifier gives one answer per passport for the whole

@@ -9,9 +9,9 @@ import world
 from api import members, proposals, quarters
 from fake_chain import Peer, rejects
 from core.db import each
-from ggg import (Appointment, Forward, GuestUser, HomeQuarter, Human, Identity, Invite, Member, Proposal, Quarter, Realm,
-                 User)
-from kit import call, denied, ok, rows
+from ggg import (Appointment, Department, Forward, GuestUser, HomeQuarter, Human, Identity, Invite, Member, Proposal,
+                 Quarter, Realm, User)
+from kit import call, denied, fire_timers, ok, rows
 from sites import Site
 
 
@@ -703,3 +703,66 @@ def test_the_move_tells_a_member_with_a_passport_proof_that_it_stays_with_the_qu
                  status="verified", subject="ab12")
         lines = {line["label"]: line["value"] for line in quarters.moving("bob", {"quarter": "south"}, None)}
         assert "does not give it again" in lines["Your passport proof"]
+
+
+# ---- A move ends the mover's office in the quarter left: they act there no more, as a guest of it
+
+
+def test_a_move_ends_the_movers_department_seats_headship_and_supervised_agents_and_says_which(federation):
+    _, north, _ = federation
+    with north.here():
+        world.seat("civil-registry.bot", "bot-1", Department["Civil Registry"], agent=True, supervisor="dana")
+        lines = {line["label"]: line["value"] for line in quarters.moving("dana", {"quarter": "south"}, None)}
+        assert "Civil Registry" in lines["Your seats here"] and "bot-1" in lines["Agents you supervise"]
+        assert "Civil Registry" in lines["Departments you head"]
+        moved = ok("self_change_quarter", "dana", quarter="south")
+        assert sorted(seat["appointment"] for seat in moved["seats_ended"]) == ["civil-registry.bot:bot-1",
+                                                                               "civil-registry.head:dana"]
+        assert Appointment["civil-registry.head:dana"].status == Appointment["civil-registry.bot:bot-1"].status == "ended"
+        assert Department["Civil Registry"].head == "" and Appointment["civil-registry.clerk:bob"].status == "active"
+
+
+def test_a_move_leaves_an_organizations_representatives_as_they_are(federation):
+    _, north, _ = federation
+    with north.here():
+        assert "Your seats here" not in [line["label"] for line in quarters.moving("dr-ana", {"quarter": "south"}, None)]
+        assert ok("self_change_quarter", "dr-ana", quarter="south")["seats_ended"] == []
+        assert Appointment["clinic-b.physician:dr-ana"].status == "active"
+        assert Appointment["clinic-b.records_agent:records-bot"].status == "active"
+
+
+def test_a_move_that_ends_here_changes_no_seat(federation):
+    _, north, south = federation
+    hold(north, south, taken=False, answer=rejects("south is stopped"))
+    with north.here():
+        assert "did not answer" in denied("self_change_quarter", "dana", quarter="south")
+        assert Appointment["civil-registry.head:dana"].status == "active" and Department["Civil Registry"].head == "dana"
+
+
+def test_the_offices_of_those_who_moved_away_under_an_earlier_release_end_at_a_catch_up(federation):
+    _, north, _ = federation
+    with north.here():
+        Member["elena"].delete()  # what a move of the release before left: a guest here, with her seat
+        Forward(id="FWD-8", subject="User:elena", origin="north", destination="south", moved_at=1)
+        Forward(id="FWD-9", subject="User:dana", origin="north", destination="south", moved_at=1)  # and back since
+        state = Realm["1"].sync_state  # as the release before left it: nothing of this step
+        Realm["1"].sync_state = {k: v for k, v in state.items() if not k.startswith("offices")}
+        assert not any("nobody acts" in n for n in ok("realm_monitor", "ctl")["notes"])
+    assert north.catch_up() == ""
+    with north.here():
+        assert Appointment["justice.judge:elena"].status == "ended"
+        assert Appointment["civil-registry.head:dana"].status == "active"  # a member here keeps hers
+        assert any("nobody acts in the seats of Justice" in n for n in ok("realm_monitor", "ctl")["notes"])
+        assert Realm["1"].sync_state["offices_done"]
+        world.seat("justice.judge-2", "frank", Department["Justice"])
+        assert not any("nobody acts" in n for n in ok("realm_monitor", "ctl")["notes"])
+
+
+def test_the_capital_ends_them_once_after_the_upgrade(federation):
+    capital, *_ = federation
+    with capital.here():
+        Forward(id="FWD-9", subject="User:carla", origin=capital.cid, destination="north", moved_at=1)
+        quarters.resume()
+        fire_timers()
+        assert Appointment["infrastructure.planning_officer:carla"].status == "ended"
+        assert Appointment["civil-registry.clerk:bob"].status == "active"  # no move of his from here

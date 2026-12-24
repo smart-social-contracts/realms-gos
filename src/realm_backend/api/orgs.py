@@ -65,6 +65,37 @@ def release(appointments):
         a.status, a.ended_at = "ended", chain.now()
 
 
+def office_of(principal):
+    """What ``principal`` holds in this canister's departments, which a move to another quarter ends (``end_office_of``):
+    their seats, the seats of the agents they supervise there, who would have no supervisor (I-ORG-3), and the
+    departments they head. An organization's representatives are not in it."""
+    seats = [a for a in each(Appointment, "user", principal)
+             if a.status == "active" and a.position is not None and a.position.department is not None]
+    departments = {a.position.department.id: a.position.department for a in seats}
+    mine = {a.id for a in seats}
+    agents = [x for d in departments.values() for pos in d.positions for x in seated(pos)
+              if x.agent and x.supervisor == principal and x.id not in mine]
+    headed, start = [], 1
+    while start is not None:  # a realm has a few departments: they are read a page at a time all the same
+        rows, start = page(Department, {"from": start, "count": 100}, lambda d: bool(d.head) and d.head == principal)
+        headed += rows
+    return seats + agents, headed
+
+
+def end_office_of(principal):
+    """End what ``principal`` holds in this canister's departments (``office_of``): they live in another quarter now,
+    and act in this one no more, as a guest of it (ggg I-FED-1). Returns the seats ended, each as ``appointment``,
+    ``user``, ``position`` and ``department``, and the departments they no longer head."""
+    seats, headed = office_of(principal)
+    now = chain.now()
+    for a in seats:
+        a.status, a.ended_at = "ended", now
+    for d in headed:
+        d.head = ""
+    return ([{"appointment": a.id, "user": a.user, "position": a.position.id, "department": a.position.department.id}
+             for a in seats], [d.id for d in headed])
+
+
 def dept(args):
     return find(Department, args["department"])
 
