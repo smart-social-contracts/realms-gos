@@ -27,7 +27,24 @@ def stored(peer):
         for created in batch.split("variant { CreateAsset = record { ")[1:]:
             files.append({"key": created.split('key = "', 1)[1].split('"', 1)[0],
                           "content_type": created.split('content_type = "', 1)[1].split('"', 1)[0],
-                          # A CreateAsset is always followed by the SetAssetContent of the same file.
-                          "headers": created.split("headers = ", 1)[1].split(" } }; variant", 1)[0],
+                          "headers": braced(created.split("headers = ", 1)[1]),
                           "content": chunks[len(files)]})
     return files
+
+
+def braced(text):
+    """``text`` up to the brace that closes its first one: ``opt vec { … }``."""
+    depth = 0
+    for i, ch in enumerate(text):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[:i + 1]
+    raise ValueError(f"no closing brace in {text!r}")
+
+
+def kinds(peer):
+    """The kinds of operation each committed batch held, in order: ``[["DeleteAsset", …], …]``."""
+    return [[op.split(" = record", 1)[0] for op in batch.split("variant { ")[1:]] for batch in peer.sent("commit_batch")]

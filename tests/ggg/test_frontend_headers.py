@@ -23,20 +23,31 @@ def test_an_extensions_files_are_served_as_a_sandboxed_page_of_their_own():
     assert {f["headers"] for f in files} == {SANDBOXED}
 
 
-def test_the_files_go_in_one_batch_one_call_a_file_and_two_more():
+def test_the_files_take_three_batches_and_a_call_a_file():
     _, stored = serve(files=FILES)
     ok("extension_install", "ctl", extension="board", version="1.0.0")
     files = asset_canister.stored(stored)
     methods = [method for method, _ in stored.calls]
-    assert methods == ["create_batch", *["create_chunk"] * len(files), "commit_batch"]
+    assert methods == ["create_batch", "commit_batch", "create_batch", "commit_batch",
+                       "create_batch", *["create_chunk"] * len(files), "commit_batch"]
 
 
-def test_each_file_replaces_the_one_at_its_key_and_goes_live_with_its_headers():
+def test_each_batch_holds_one_kind_of_operation_which_a_candid_text_list_can_carry():
+    """chain.call encodes Candid text, which types a list by its first item: a list that mixed kinds of operation
+    reached the asset canister as no argument at all, and it trapped."""
     _, stored = serve(files=FILES)
     ok("extension_install", "ctl", extension="board", version="1.0.0")
-    [batch] = stored.sent("commit_batch")
-    operations = [op.split(" = record", 1)[0] for op in batch.split("variant { ")[1:]]
-    assert operations == ["DeleteAsset", "CreateAsset", "SetAssetContent"] * len(asset_canister.stored(stored))
+    n = len(asset_canister.stored(stored))
+    assert asset_canister.kinds(stored) == [["DeleteAsset"] * n, ["CreateAsset"] * n, ["SetAssetContent"] * n]
+
+
+def test_a_file_already_there_is_deleted_before_it_is_created_again_with_its_headers():
+    _, stored = serve(files=FILES)
+    ok("extension_install", "ctl", extension="board", version="1.0.0")
+    deleted, created, _ = stored.sent("commit_batch")
+    keys = [f["key"] for f in asset_canister.stored(stored)]
+    assert [k.split('key = "', 1)[1].split('"', 1)[0] for k in deleted.split("DeleteAsset")[1:]] == keys
+    assert created.count(SANDBOXED) == len(keys)
 
 
 def test_a_frontend_that_refuses_the_batch_fails_the_install():

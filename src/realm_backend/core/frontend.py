@@ -13,23 +13,35 @@ CUSTOM_HEADERS = (("X-Content-Type-Options", "nosniff"),)
 
 
 def store_files(frontend, files, headers):
-    """Store ``files`` (``(key, content_type, data)`` each) on ``frontend``, each served with ``headers``, in one batch:
-    a call to open it, one a file for its bytes and one to commit it, which puts every file and its headers in place
-    at once. The asset canister certifies the headers with the content when it commits (a lone
-    ``set_asset_properties`` leaves its certification stale, and the gateway refuses the file). A file already at a key
-    is replaced. A generator; raises when the frontend refuses."""
-    batch = only_nat((yield from chain.call(frontend, "create_batch", "(record {})")))
+    """Store ``files`` (``(key, content_type, data)`` each) on ``frontend``, each served with ``headers``, through the
+    asset canister's batches, which certify the headers with the content (a lone ``set_asset_properties`` leaves its
+    certification stale, and the gateway refuses the file). Each batch holds one kind of operation, as a Candid text
+    list can (chain.call types a list by its first item): one deletes what is at those keys, one creates each file with
+    its type and headers, one gives each its bytes. So a file is never served without its headers: until the last batch
+    commits, a key of these files answers nothing. Two calls a batch and one a file for its bytes. A generator; raises
+    when the frontend refuses."""
+    yield from commit(frontend, [f"variant {{ DeleteAsset = record {{ key = {quote(key)} }} }}" for key, _, _ in files])
     served = "; ".join(f"record {{ {quote(name)}; {quote(value)} }}" for name, value in headers)
-    operations = []
-    for key, content_type, data in files:
+    yield from commit(frontend, [f"variant {{ CreateAsset = record {{ key = {quote(key)}; content_type = {quote(kind)}; "
+                                 f"headers = opt vec {{ {served} }} }} }}" for key, kind, _ in files])
+    batch = yield from open_batch(frontend)
+    contents = []
+    for key, _, data in files:
         reply = yield from chain.call(frontend, "create_chunk",
                                       f"(record {{ batch_id = {batch} : nat; content = {blob(data)} }})")
-        chunk = only_nat(reply)
-        operations += [f"variant {{ DeleteAsset = record {{ key = {quote(key)} }} }}",
-                       f"variant {{ CreateAsset = record {{ key = {quote(key)}; content_type = {quote(content_type)}; "
-                       f"headers = opt vec {{ {served} }} }} }}",
-                       f"variant {{ SetAssetContent = record {{ key = {quote(key)}; content_encoding = \"identity\"; "
-                       f"chunk_ids = vec {{ {chunk} : nat }}; sha256 = null }} }}"]
+        contents.append(f"variant {{ SetAssetContent = record {{ key = {quote(key)}; content_encoding = \"identity\"; "
+                        f"chunk_ids = vec {{ {only_nat(reply)} : nat }}; sha256 = null }} }}")
+    yield from commit(frontend, contents, batch)
+
+
+def open_batch(frontend):
+    """A new batch on ``frontend``, by its id. A generator."""
+    return only_nat((yield from chain.call(frontend, "create_batch", "(record {})")))
+
+
+def commit(frontend, operations, batch=None):
+    """Commit ``operations``, all of one kind, in ``batch`` or a new one. A generator."""
+    batch = (yield from open_batch(frontend)) if batch is None else batch
     yield from chain.call(frontend, "commit_batch",
                           f"(record {{ batch_id = {batch} : nat; operations = vec {{ {'; '.join(operations)} }} }})")
 
