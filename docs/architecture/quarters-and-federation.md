@@ -53,7 +53,9 @@ realms realm call capital quarter_configure '{"quarter": "<canister id>", "statu
   capital's placement alone: a small count singles out a person, so no reply carries one.
 - `scale_status` (public) compares populations with the capacity.
 - `self_change_quarter` moves your membership to another quarter. The old quarter keeps a signed
-  `Forward` record and makes you a guest there.
+  `Forward` record and makes you a guest there. Only an active member moves. Where you are a member
+  already, the move changes nothing of your membership, status or profiles there: a suspension there
+  stays, and a ban there refuses the move. Elsewhere you arrive as a new member with the member profile.
 
 The UI calls the active quarter with `quarter.read` / `quarter.run` from
 [`realm.ts`](../../src/realm_frontend/src/lib/realm.ts), and the capital with `read` / `run`.

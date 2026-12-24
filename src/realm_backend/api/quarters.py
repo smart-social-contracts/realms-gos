@@ -1216,22 +1216,27 @@ def read_image(image):
 
 
 def on_arrive(c, body):
+    """A member of the quarter ``c.by`` moves here (its self_change_quarter). Someone who is a member here already stays
+    exactly as they are: their status, profiles and membership, so a suspension here holds whatever another quarter
+    says, and a ban here refuses the move. Anyone else arrives as a new active member with the member profile alone."""
     who = body["user"]
-    if digest({"subject": f"User:{who}", "from": c.by, "to": chain.self_id(), "moved_at": body["moved_at"]}) \
-            != body["signature"]:
+    if body.get("from", c.by) != c.by or body["signature"] != digest(
+            {"subject": f"User:{who}", "from": c.by, "to": chain.self_id(), "moved_at": body["moved_at"]}):
         raise Forbidden("the forward's signature does not match")
     m = Member[who]
     if m and m.status == "banned":
         raise Forbidden(f"{who} is banned here")
+    if m is not None:
+        return {"member": who}
+    guest = GuestUser[who]
+    if guest is not None and guest.home_quarter not in ("", c.by):
+        raise Forbidden(f"{who} lives in {guest.home_quarter}, not in {c.by}")
     user = User[who] or User(id=who, nickname=body.get("nickname", ""))
     members.carried_picture(user, body.get("avatar", ""))
     user.home_quarter, user.profiles = chain.self_id(), [UserProfile["member"]]
-    m = m or Member(id=who, joined_at=chain.now())
-    if m.status != "active":
-        m.active_since = chain.now()  # active again: a vote open now does not count them (api.proposals.in_electorate)
-    m.status = "active"
-    if GuestUser[who]:
-        GuestUser[who].delete()
+    Member(id=who, joined_at=chain.now())  # a membership of its own: a vote open now does not count it (in_electorate)
+    if guest is not None:
+        guest.delete()
     if body.get("census"):
         letters.verify(who, **body["census"])
     return {"member": who}
