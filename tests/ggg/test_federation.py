@@ -24,15 +24,16 @@ def t_whoami(c, args):
 
 
 def open_fv(*quarters, rule=None, population=1500):
-    """A federal vote open in the capital and ``quarters``, each of which reported ``population`` before it opened: the
-    most voters the capital takes from its leg, since none of them has listed its members."""
+    """A federal vote open in the capital and ``quarters``, each of which reported ``population`` and names as many
+    voters when it opens its leg: the most voters the capital takes from its leg, since none of them has listed its
+    members."""
     capital(*quarters)
     for q in quarters:
         ok("quarter_report", q, population=population)
     if rule:
         ok("quarter_configure", "ctl", rule=rule)
     for q in quarters:
-        reply(q, "federation_message", proposal="P-1")
+        reply(q, "federation_message", proposal="P-1", voters=population)
     return ok("federal_vote_propose", "alice", title="Adopt tax policy 3", action=ACTION)["vote"]
 
 

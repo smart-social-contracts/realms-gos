@@ -49,21 +49,22 @@ def open_vote(action, proposer, by, origin, prepared_by=""):
     FederalVote(id=vid, origin_quarter=origin, action=action, rule=rule, hash=h, deadline=deadline)
     body = {"vote": vid, "action": action, "rule": rule, "deadline": deadline, "hash": h, "proposer": proposer,
             "origin": origin, "prepared_by": prepared_by}
-    legs = {}
+    legs, named = {}, {}
+    # What the capital knows of each quarter's people before the round of calls: their legs are bounded by it.
+    before = {q.id: quarters.counted_before(q.id) for q in each(Quarter, "status", "active")}
     try:
-        for cid in [q.id for q in each(Quarter, "status", "active")]:
+        for cid in before:
             reply = yield from quarters.ask(cid, "federation_message", {"topic": "federal_vote.open", "body": body})
             if not reply.get("ok"):
                 raise Fail(f"{cid} refused {vid}: {reply.get('error')}")
-            legs[cid] = reply["proposal"]
+            legs[cid], named[cid] = reply["proposal"], reply.get("voters")
     except Exception:
         find(FederalVote, vid).status = "cancelled"  # it never opened: its id stays taken
         raise
     v = find(FederalVote, vid)
     legs[chain.self_id()] = ballot(vid, action, deadline, proposer, by, prepared_by).id
     for cid, pid in legs.items():
-        # Read once each quarter has opened its leg, which fixed the voters there: whoever joined before had a home first.
-        bound = quarters.known_voters(cid) if cid != chain.self_id() else -1
+        bound = quarters.leg_bound(cid, before[cid], named.get(cid)) if cid in before else -1
         FederalVoteLeg(id=leg_id(vid, cid), vote=v, quarter=cid, proposal_id=pid, hash=h, bound=bound)
     return {"vote": vid, "hash": h, "deadline": deadline, "quarters": len(legs)}
 
@@ -96,7 +97,7 @@ def reporting_ends(v):
 def record_leg(q, data):
     """Quarter ``q`` reports its leg of a federal vote. The capital takes what it can check: the leg names the vote's
     published action and rule, its numbers are whole and add up, it counts no more voters than the people the capital
-    knew in ``q`` when the vote opened (quarters.known_voters), and it comes once, by the vote's deadline and grace
+    knew in ``q`` when the vote opened (quarters.leg_bound), and it comes once, by the vote's deadline and grace
     (reporting_ends). The same report again changes nothing; one with other figures is refused. How the people of ``q``
     voted, within those numbers, is the quarter's word: a leg carries counts, never names."""
     leg = find(FederalVoteLeg, leg_id(data["vote"], q.id))
@@ -110,7 +111,7 @@ def record_leg(q, data):
         raise Fail("a leg reports its outcome, passed or failed, and its yes, no, abstain and eligible as whole numbers")
     if counts["yes"] + counts["no"] + counts["abstain"] > counts["eligible"]:
         raise Fail(f"the leg holds more votes than the {counts['eligible']} voters it counts")
-    bound = leg.bound if leg.bound >= 0 else quarters.known_voters(q.id)
+    bound = leg.bound if leg.bound >= 0 else quarters.bound_now(q.id)
     if counts["eligible"] > bound:
         raise Fail(f"the leg counts {counts['eligible']} voters, and the capital knows of {bound} people in {q.id}")
     if leg.status == "reported":
@@ -268,7 +269,7 @@ def on_open(c, body):
                     hash=body["hash"], deadline=body["deadline"])
     p = ballot(v.id, v.action, v.deadline, body["proposer"], c.by, body.get("prepared_by", ""))
     FederalVoteLeg(id=leg_id(v.id, chain.self_id()), vote=v, quarter=chain.self_id(), proposal_id=p.id, hash=v.hash)
-    return {"proposal": p.id}
+    return {"proposal": p.id, "voters": proposals.count(p)[1]}  # the electorate the leg fixed, which bounds its report
 
 
 def mirrored(c, body):

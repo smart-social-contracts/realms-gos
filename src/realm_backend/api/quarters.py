@@ -1521,16 +1521,47 @@ def holds(cid, who):
     return home_of(who) == "" and not listed(cid)
 
 
-def known_voters(cid):
-    """On a capital: the most people who can vote in quarter ``cid``: those the directory has living there or noted as
-    members there besides, once it has listed its members; before that, the population it reported, at most what one
-    quarter takes."""
+def known_people(cid):
+    """On a capital: the people its directory of homes has in quarter ``cid``: living there, or noted as members there
+    besides. All of them once ``cid`` has listed its members."""
+    return HomeQuarter.count_by("quarter", cid) + sum(1 for row in each(HomeQuarter, "noted", 1) if cid in row.also)
+
+
+def took(cid):
+    """The directory has taken someone into quarter ``cid``."""
+    q = Quarter[cid]
+    if q is not None:
+        q.homes_taken += 1
+
+
+def counted_before(cid):
+    """On a capital, before it asks quarter ``cid`` to open a federal vote: what it knows of the people there, to bound
+    the leg by once the quarter has answered (``leg_bound``)."""
+    q = Quarter[cid]
+    listed_then = q is not None and bool(q.homes_listed)
+    return {"listed": listed_then, "known": known_people(cid) if listed_then else 0,
+            "taken": q.homes_taken if q is not None else 0}
+
+
+def leg_bound(cid, before, named=None):
+    """On a capital: the most voters quarter ``cid``'s leg of a federal vote may count, which it fixed when it opened its
+    leg, between the capital's ``before`` (counted_before) and now. For a quarter that had listed its members, the people
+    the directory had there before, and everyone it took in there since: one who left meanwhile is still counted. For
+    one that had not, the voters it ``named`` when it opened its leg, at most what one quarter takes; one of the release
+    before names none, and gets that much."""
     q = Quarter[cid]
     if q is None:
         return 0
-    if not q.homes_listed:
-        return min(q.population, capacity())
-    return HomeQuarter.count_by("quarter", cid) + sum(1 for row in each(HomeQuarter, "noted", 1) if cid in row.also)
+    if before["listed"]:
+        return before["known"] + max(0, q.homes_taken - before["taken"])
+    return min(named, capacity()) if type(named) is int and named >= 0 else capacity()
+
+
+def bound_now(cid):
+    """On a capital: the most voters it takes from a leg of quarter ``cid`` of a vote that opened before the capital kept
+    a bound: as many as one quarter takes, or the people its directory has there now if they are more."""
+    q = Quarter[cid]
+    return max(capacity(), known_people(cid) if q is not None and q.homes_listed else 0)
 
 
 def kept(row):
@@ -1589,8 +1620,9 @@ def claim(cid, users, listing=False, done=False):
     for p in names(users):
         where = home_of(p)  # a row that names a deregistered quarter moves on, or goes, first (row_of)
         if where in ("", cid):
-            if cid != chain.self_id():  # the capital's own members need no row
-                HomeQuarter[p] or HomeQuarter(id=p, quarter=cid, since=chain.now())
+            if cid != chain.self_id() and HomeQuarter[p] is None:  # the capital's own members need no row
+                HomeQuarter(id=p, quarter=cid, since=chain.now())
+                took(cid)
             continue
         if not listing:
             raise Conflict(f"{p} is a member of the quarter {where} already: a move from there brings them here")
@@ -1598,6 +1630,7 @@ def claim(cid, users, listing=False, done=False):
         row = HomeQuarter[p] or HomeQuarter(id=p, quarter=where, since=chain.now())
         if cid not in row.also:
             note_also(row, list(row.also) + [cid])
+            took(cid)
     if done and Quarter[cid] is not None:
         Quarter[cid].homes_listed = chain.now()
     return {"elsewhere": elsewhere}
@@ -1626,6 +1659,7 @@ def come_in(cid, who, source, census=""):
         raise Forbidden(f"the realm's directory has no move of {who} from {source} to {cid}")
     row.quarter, row.moving_to, row.since = cid, "", chain.now()
     note_also(row, [q for q in row.also if q != cid])
+    took(cid)
     kept(row)  # the capital's own members need no row of their own: its Member rows answer for them
     if not census:
         return {"quarter": cid}

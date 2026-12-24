@@ -4,9 +4,12 @@ directory of homes, its own records and the vote's published rule."""
 
 import pytest
 
+import json
+
 import fake_chain
 import world
 from api import federation, quarters
+from fake_chain import Peer
 from ggg import CensusRecord, FederalVote, FederalVoteLeg, HomeQuarter, Identity, Member, Quarter
 from kit import call, later, ok
 from test_federation import ACTION, leg, open_fv
@@ -25,7 +28,7 @@ def report(q, vote, **figures):
 # ---- The legs of a federal vote
 
 
-def test_a_leg_counts_no_more_voters_than_the_people_the_capital_knew_in_its_quarter_when_the_vote_opened():
+def test_a_leg_counts_no_more_voters_than_its_quarter_named_when_it_opened_the_vote():
     v = open_fv("north", population=3)
     ok("quarter_report", "north", population=1_000_000_000)  # a population reported later raises nothing
     refused = report("north", v, yes=1_000_000_000, no=0, eligible=1_000_000_000)
@@ -39,6 +42,22 @@ def test_before_a_quarter_has_listed_its_members_its_legs_are_held_to_what_one_q
     assert FederalVoteLeg[f"{v}:north"].bound == quarters.capacity() < 10 ** 9
 
 
+def test_a_quarter_that_has_grown_since_it_last_reported_counts_the_voters_it_names_when_it_opens_its_leg():
+    capital("north")
+    ok("quarter_report", "north", population=3)
+    reply("north", "federation_message", proposal="P-1", voters=5)  # two joined since its last report
+    v = ok("federal_vote_propose", "alice", title="Adopt tax policy 3", action=ACTION)["vote"]
+    assert report("north", v, yes=3, no=2, eligible=5)["ok"]
+
+
+def test_a_quarter_of_the_release_before_names_no_voters_and_is_held_to_what_one_quarter_takes():
+    capital("north")
+    ok("quarter_report", "north", population=3)
+    reply("north", "federation_message", proposal="P-1")
+    v = ok("federal_vote_propose", "alice", title="Adopt tax policy 3", action=ACTION)["vote"]
+    assert FederalVoteLeg[f"{v}:north"].bound == quarters.capacity()
+
+
 def test_once_a_quarter_has_listed_its_members_its_legs_are_held_to_the_people_the_directory_has_there():
     capital("north", "south")
     Quarter["north"].homes_listed = 1
@@ -46,13 +65,29 @@ def test_once_a_quarter_has_listed_its_members_its_legs_are_held_to_the_people_t
         HomeQuarter(id=who, quarter="north")
     quarters.note_also(HomeQuarter(id="ana", quarter="south"), ["north"])  # held by both, from before the directory
     ok("quarter_report", "north", population=500)
-    assert quarters.known_voters("north") == 3
+    assert quarters.known_people("north") == 3
     for q in ("north", "south"):
-        reply(q, "federation_message", proposal="P-1")
+        reply(q, "federation_message", proposal="P-1", voters=500)
     v = ok("federal_vote_propose", "alice", title="Adopt tax policy 3", action=ACTION)["vote"]
-    assert FederalVoteLeg[f"{v}:north"].bound == 3 and FederalVoteLeg[f"{v}:south"].bound == 0  # south has not listed
+    assert FederalVoteLeg[f"{v}:north"].bound == 3 and FederalVoteLeg[f"{v}:south"].bound == 500  # south has not listed
     assert "knows of 3 people" in report("north", v, eligible=4)["error"]
     assert report("north", v)["ok"]
+
+
+def test_one_who_leaves_and_one_who_comes_while_the_quarters_open_their_legs_are_both_in_the_bound():
+    capital("north")
+    Quarter["north"].homes_listed = 1
+    for who in ("zoe", "pau", "ana"):
+        quarters.claim("north", [who])
+
+    def opening(arg):  # north fixes its electorate of zoe, pau, ana and eve; then ana leaves before the capital counts
+        quarters.claim("north", ["eve"])
+        quarters.release("north", ["ana"])
+        return json.dumps({"ok": True, "proposal": "P-1", "voters": 4})
+    fake_chain.state["peers"]["north"] = Peer("north", {"federation_message": opening})
+    v = ok("federal_vote_propose", "alice", title="Adopt tax policy 3", action=ACTION)["vote"]
+    assert quarters.known_people("north") == 3 and FederalVoteLeg[f"{v}:north"].bound == 4
+    assert report("north", v, yes=2, no=2, eligible=4)["ok"]
 
 
 @pytest.mark.parametrize("figures,why", [
@@ -94,11 +129,12 @@ def test_a_vote_whose_rule_gives_another_grace_takes_legs_for_that_long():
     assert "were taken until" in report("north", v)["error"]
 
 
-def test_a_leg_of_a_vote_opened_before_the_capital_kept_its_bound_is_held_to_what_it_knows_when_it_reports():
+def test_a_leg_of_a_vote_opened_before_the_capital_kept_its_bound_is_held_to_what_one_quarter_takes():
     v = open_fv("north", population=3)
     FederalVoteLeg[f"{v}:north"].bound = -1  # as a leg written by the release before
-    assert "knows of 3 people" in report("north", v, eligible=4)["error"]
-    assert report("north", v)["ok"]
+    most = quarters.capacity()
+    assert f"knows of {most} people" in report("north", v, yes=most + 1, no=0, eligible=most + 1)["error"]
+    assert report("north", v, yes=4, no=0, eligible=4)["ok"]
 
 
 def test_the_capitals_own_leg_and_the_count_are_as_before():

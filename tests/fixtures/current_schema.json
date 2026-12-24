@@ -4212,6 +4212,11 @@
     "kind": "property",
     "type": "Integer"
    },
+   "homes_taken": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "id": {
     "has_default": false,
     "kind": "property",
