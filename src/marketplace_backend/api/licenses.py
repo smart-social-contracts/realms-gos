@@ -24,7 +24,7 @@ from _cdk import ic
 from api.config import (ANONYMOUS, add_reviewer, caller_is_admin, get_admins, get_billing_service_principal,
                         get_reviewers)
 from api.developers import developer_names, is_suspended
-from core.models import DeveloperLicenseEntity
+from core.models import DeveloperLicenseEntity, by_alias
 from ic_python_logging import get_logger
 
 logger = get_logger("api.licenses")
@@ -55,7 +55,7 @@ def _to_dict(lic: DeveloperLicenseEntity) -> Dict[str, Any]:
 
 
 def check_license(principal: str) -> Dict:
-    lic = DeveloperLicenseEntity[principal]
+    lic = by_alias(DeveloperLicenseEntity, principal)
     if lic is None:
         return {"success": False, "error": "No license found"}
     if not (lic.is_active if lic.is_active is not None else False):
@@ -131,7 +131,7 @@ def _apply_license_payment(
 
     now_ns = _now()
     duration_ns = float(duration_seconds) * 1_000_000_000
-    lic = DeveloperLicenseEntity[principal]
+    lic = by_alias(DeveloperLicenseEntity, principal)
     if lic is None:
         lic = DeveloperLicenseEntity(
             principal=principal,
@@ -232,7 +232,7 @@ def publishing_status() -> Dict:
 def revoke_license(principal: str) -> Dict:
     if not caller_is_admin():
         return {"success": False, "error": "Unauthorized: admins only"}
-    lic = DeveloperLicenseEntity[principal]
+    lic = by_alias(DeveloperLicenseEntity, principal)
     if lic is None:
         return {"success": False, "error": "No license found"}
     lic.is_active = False

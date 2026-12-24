@@ -13,7 +13,7 @@ import json
 from typing import Dict, Optional
 
 from _cdk import ic
-from core.models import MarketplaceConfigEntity
+from core.models import MarketplaceConfigEntity, by_alias
 from ic_python_logging import get_logger
 
 # The principal of a caller who is not signed in. Every call that writes refuses it, unless
@@ -51,7 +51,7 @@ def _require_controller() -> Dict:
 
 
 def _ensure_config() -> MarketplaceConfigEntity:
-    cfg = MarketplaceConfigEntity[CONFIG_ID]
+    cfg = by_alias(MarketplaceConfigEntity, CONFIG_ID)
     if cfg is None:
         cfg = MarketplaceConfigEntity(
             id=CONFIG_ID,

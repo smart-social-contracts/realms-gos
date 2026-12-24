@@ -10,13 +10,13 @@ from typing import Dict
 from api.config import caller_is_admin
 from api.developers import TRANSFER_KINDS, _hand_over, _listing, _now, _offer_key, is_suspended
 from api.licenses import has_active_license
-from core.models import TransferOfferEntity
+from core.models import TransferOfferEntity, by_alias
 
 
 def accept_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
     """``caller`` takes over a listing offered to it: while the offer holds, with an active developer licence of its
     own, and not suspended."""
-    offer = TransferOfferEntity[_offer_key(item_kind, item_id)] if item_kind in TRANSFER_KINDS else None
+    offer = by_alias(TransferOfferEntity, _offer_key(item_kind, item_id)) if item_kind in TRANSFER_KINDS else None
     if offer is None or str(offer.offered_to or "") != caller:
         return {"success": False,
                 "error": f"Only the principal a listing is offered to accepts it: {item_kind}:{item_id} is not offered to you"}
@@ -34,7 +34,7 @@ def accept_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
 
 def cancel_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
     """Withdraw an offer (its owner, or an admin) or decline it (whoever it is offered to)."""
-    offer = TransferOfferEntity[_offer_key(item_kind, item_id)] if item_kind in TRANSFER_KINDS else None
+    offer = by_alias(TransferOfferEntity, _offer_key(item_kind, item_id)) if item_kind in TRANSFER_KINDS else None
     if offer is None:
         return {"success": False, "error": f"{item_kind}:{item_id} is not on offer"}
     if caller not in (str(offer.offered_by or ""), str(offer.offered_to or "")) and not caller_is_admin():

@@ -18,6 +18,7 @@ from core.models import (
     DeveloperProfileEntity,
     ExtensionListingEntity,
     TransferOfferEntity,
+    by_alias,
 )
 from ic_python_logging import get_logger
 
@@ -35,7 +36,7 @@ def _now() -> float:
 def developer_name(principal: str) -> str:
     if not principal:
         return ""
-    profile = DeveloperProfileEntity[principal]
+    profile = by_alias(DeveloperProfileEntity, principal)
     return str(profile.display_name or "") if profile is not None else ""
 
 
@@ -57,7 +58,7 @@ def set_developer_name(principal: str, name: str) -> Dict:
         return {"success": False, "error": "principal is required"}
     if len(name) > MAX_NAME_LENGTH:
         return {"success": False, "error": f"name is longer than {MAX_NAME_LENGTH} characters"}
-    profile = DeveloperProfileEntity[principal]
+    profile = by_alias(DeveloperProfileEntity, principal)
     if not name:
         if profile is not None:
             if profile.suspended:
@@ -100,12 +101,12 @@ def set_developer_name_from_json(args: str) -> Dict:
 def is_suspended(principal: str) -> bool:
     if not principal:
         return False
-    profile = DeveloperProfileEntity[principal]
+    profile = by_alias(DeveloperProfileEntity, principal)
     return bool(profile.suspended) if profile is not None else False
 
 
 def suspension_reason(principal: str) -> str:
-    profile = DeveloperProfileEntity[principal] if principal else None
+    profile = by_alias(DeveloperProfileEntity, principal) if principal else None
     return str(profile.suspended_reason or "") if profile is not None else ""
 
 
@@ -124,7 +125,7 @@ def set_user_suspended(principal: str, suspended: bool, reason: str = "") -> Dic
         return {"success": False, "error": f"reason is longer than {MAX_REASON_LENGTH} characters"}
     if suspended and principal in get_admins():
         return {"success": False, "error": "Admins cannot be suspended; a controller must remove the admin first"}
-    profile = DeveloperProfileEntity[principal]
+    profile = by_alias(DeveloperProfileEntity, principal)
     if profile is None:
         if not suspended:
             return {"success": True, "action": "unchanged"}
@@ -149,10 +150,10 @@ def set_user_suspended(principal: str, suspended: bool, reason: str = "") -> Dic
 def _listing(item_kind: str, item_id: str):
     alias = (item_id or "").replace("/", "__")
     if item_kind == "ext":
-        return ExtensionListingEntity[item_id]
+        return by_alias(ExtensionListingEntity, item_id)
     if item_kind == "codex":
-        return CodexListingEntity[alias]
-    return AssistantListingEntity[alias]
+        return by_alias(CodexListingEntity, alias)
+    return by_alias(AssistantListingEntity, alias)
 
 
 # An offer of a listing holds this long, unless it is accepted, withdrawn or declined
@@ -175,7 +176,7 @@ def _hand_over(listing, item_kind: str, item_id: str, previous: str, new_develop
         twin.developer = new_developer
         reply["with"] = f"{other}:{item_id}"
     for kind in (item_kind, other):
-        offer = TransferOfferEntity[_offer_key(kind, item_id)] if kind else None
+        offer = by_alias(TransferOfferEntity, _offer_key(kind, item_id)) if kind else None
         if offer is not None:
             offer.delete()
     logger.info(f"transferred {item_kind}:{item_id}{' and ' + reply['with'] if 'with' in reply else ''} "
@@ -212,7 +213,7 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
     if is_suspended(caller):
         return {"success": False, "error": "This account is suspended: it hands on no listing"}
     key = _offer_key(item_kind, item_id)
-    offer = TransferOfferEntity[key]
+    offer = by_alias(TransferOfferEntity, key)
     if offer is not None:
         offer.delete()
     now = _now()
