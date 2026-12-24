@@ -874,10 +874,26 @@ def _local_file_sha256(path: str) -> str:
     return h.hexdigest()
 
 
+def _registry_hashes(files: list) -> dict:
+    """{path: sha256} of the files in a list_files reply whose sha256 the registry computed itself.
+
+    A file stored in chunks before the registry hashed them has the uploader's statement for its hash
+    (sha256_source "uploader" or "unknown"); the registry approves no package over 256 KiB with such a file until
+    it is stored again. Those are left out, so a publish sends them again rather than skipping them as unchanged.
+    A registry that gives no sha256_source is taken at its word, as before.
+    """
+    return {
+        f["path"]: f.get("sha256", "")
+        for f in files
+        if isinstance(f, dict) and "path" in f and f.get("sha256_source", "registry") == "registry"
+    }
+
+
 def _fetch_namespace_hashes(
     registry: str, namespace: str, network: str, identity: Optional[str],
 ) -> dict:
-    """Query list_files for a namespace and return {path: sha256} dict.
+    """Query list_files for a namespace and return {path: sha256} of the files whose hash the registry computed
+    (_registry_hashes).
 
     Uses --query (free, no cycles burned). Returns empty dict on any error
     so callers fall through to uploading everything.
@@ -891,7 +907,7 @@ def _fetch_namespace_hashes(
         )
         files = json.loads(raw)
         if isinstance(files, list):
-            return {f["path"]: f.get("sha256", "") for f in files}
+            return _registry_hashes(files)
     except Exception:
         pass
     return {}
@@ -999,18 +1015,23 @@ def _upload_one_file(
                 f"  [dim]{registry} has no finalize_chunked_file_step; "
                 "using finalize_chunked_file[/dim]"
             )
-            raw = _dfx_call(
-                registry,
-                "finalize_chunked_file",
-                oneshot_arg,
-                network,
-                identity,
-                timeout=600,
-            )
-            try:
-                res = json.loads(raw)
-            except json.JSONDecodeError:
-                res = {"raw": raw}
+            # It appends at most 256 KiB of chunks that came out of order per call, and answers "again": true
+            # while some wait: each call appends at least one.
+            for _ in range(total_chunks + 1):
+                raw = _dfx_call(
+                    registry,
+                    "finalize_chunked_file",
+                    oneshot_arg,
+                    network,
+                    identity,
+                    timeout=600,
+                )
+                try:
+                    res = json.loads(raw)
+                except json.JSONDecodeError:
+                    res = {"raw": raw}
+                if not (isinstance(res, dict) and res.get("again") is True):
+                    break
             if isinstance(res, dict) and (res.get("ok") is True or res.get("success") is True):
                 label = "chunked" if total_chunks > 1 else "stored"
                 console.print(f"  [green]✓[/green] {namespace}/{registry_path} ({size:,} bytes, {label})")
