@@ -686,7 +686,8 @@ def realm_export(c, args):
     """One page of an entity's rows (``entity``, ``from``, ``count``); ``next`` continues it. An entity whose rows are
     large returns fewer rows than ``count`` asks for: follow ``next``, never compute ``from``. Exporting ``Attribute``
     takes attribute.review as well, since its rows hold personal data in clear. ``RealmSecret`` and ``MemberEmail``
-    are never exported: one holds the realm's own keys, the other the hashes of codes that prove an address."""
+    are never exported: one holds the realm's own keys, the other the hashes of codes that prove an address. A pending
+    action, a proposal or an event is exported without the secrets of the call it carries."""
     cls = getattr(ggg, args["entity"], None)
     if not (isinstance(cls, type) and issubclass(cls, Entity)) or cls in (ggg.RealmSecret, ggg.MemberEmail):
         raise Fail(f"unknown entity '{args['entity']}'")
@@ -697,6 +698,10 @@ def realm_export(c, args):
     out = [view(r) for r in rows]
     if args["entity"] == "PendingAction":  # whoever exports, the secrets of the calls the actions hold stay out
         out = [without_secrets(r["method"], r) for r in out]
+    if args["entity"] == "Proposal":  # and those of the calls proposals and events carry, as anyone reads them
+        out = [legislation.proposal_shown(r) for r in out]
+    if args["entity"] == "Event":
+        out = [legislation.carried(r) for r in out]
     return {"entity": args["entity"], "rows": out, "next": nxt}
 
 

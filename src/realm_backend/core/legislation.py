@@ -754,10 +754,22 @@ def _shown(entity, row, fields):
         data["compliance"] = compliance.of(data["compliance"])
     if entity in CONDITIONAL and not CONDITIONAL[entity][1](data):
         data[CONDITIONAL[entity][0]] = None
-    if entity == "Proposal" and isinstance(data["action"], dict):
-        data["result"] = carried(_public(data["result"], _secret(data["action"].get("op"))))
-        data["action"] = carried(data["action"])
-    return data
+    return proposal_shown(data) if entity == "Proposal" else data
+
+
+def proposal_shown(data):
+    """A proposal's row ``data`` (``view``) as anyone who reads it sees it, a chapter among them: its carried call and
+    the result of running it without the arguments and reply fields its operation keeps secret (``secret=``). A
+    proposal stored by an earlier release still holds them in its result."""
+    if not isinstance(data.get("action"), dict):
+        return data
+    return {**data, "action": carried(data["action"]), "result": kept(data["action"].get("op"), data["result"])}
+
+
+def kept(op, reply):
+    """``reply``, of a call to operation ``op``, as a record keeps it: without what ``op`` keeps secret (``secret=``)
+    and the secrets of the calls it carries, at any depth. The caller had them in their own reply alone."""
+    return carried(_public(reply, _secret(op)))
 
 
 def _record(file, method, error):

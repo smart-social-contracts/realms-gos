@@ -78,6 +78,12 @@ stateDiagram-v2
 | Close | `proposal_finalize` | Closes a vote that has ended and records it accepted or rejected; an accepted action runs at once, unless its `effective_at` is ahead. |
 | Act | `proposal_execute` | Replays the action of an accepted proposal that has not run, once, with origin `replay`, as the proposer (the grantor, for a call made under power of attorney). A department's proposal may only carry actions that department, or one under it, governs; a realm-wide proposal may carry any. A proposal made from a delegate's governed call runs unless its grant was revoked or replaced, and only if the grant could still make that call (see [Delegation](#delegation-power-of-attorney)). |
 
+**A proposal shows no secret.** Anyone reads a proposal, its action and its result. So neither shows what the action's
+operation keeps secret (`secret=`), such as an invite's code: not `proposal_get`, the audit log, an export or a task's
+runs, also for a proposal or an event an earlier release stored; and the result the realm keeps holds none of it. A
+proposal therefore carries an `invite_create` only with its `code`, which its proposer chose and hands on once the
+proposal is accepted; one without a code is refused when it is filed.
+
 **A proposal can state when it takes effect.** `proposal_create` takes an optional `effective_at` (whole seconds, UTC; a time in the past is refused).
 Once the proposal is accepted its action runs at that time instead of at the vote, and the proposal is
 `execution_scheduled` while it waits. The wait is a one-step task of the realm's task scheduler

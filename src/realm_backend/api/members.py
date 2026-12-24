@@ -613,12 +613,22 @@ def invite_expiry(args):
     return int(args.get("expires_at") or 0) or (chain.now() + lasts if lasts else 0)
 
 
-@op("invite.manage", secret=("code",), summary=inviting, title="Create an invite that carries a profile or a seat")
+def voted_with_code(args, proposal):
+    """A proposal carries an invite only with its ``code``: the proposal shows it to nobody and keeps no code from the
+    vote's run (``legislation.kept``), so its proposer, who chose it, is the one who holds it."""
+    if not str(args.get("code") or "").strip():
+        raise Fail("an invite a proposal carries names its code: give `code` in the action, and hand it on once the "
+                   "proposal is accepted; nobody can read the code of a proposal, nor one the vote made")
+
+
+@op("invite.manage", secret=("code",), summary=inviting, fixes=voted_with_code,
+    title="Create an invite that carries a profile or a seat")
 def invite_create(c, args):
     """Create an invite to ``profile`` (default member) and optionally seat ``position`` of ``department``, only with
     permissions you hold: ``code`` (default a random one), ``max_uses`` (default 1), ``expires_at`` or ``expires_in``
     seconds (default never). Returns ``invite`` with its ``id`` and ``code``; the code is shown only this once. The shell
-    and an extension's backend cannot wait for a random code: they give their own."""
+    and an extension's backend cannot wait for a random code: they give their own. A proposal carries one only with its
+    ``code``, which nobody reads in the proposal: its proposer holds it."""
     code = (args.get("code") or (yield from randomness.code())).strip().upper()
     profile = find(UserProfile, args.get("profile") or "member")
     pos = find(Position, args["position"]) if args.get("position") else None

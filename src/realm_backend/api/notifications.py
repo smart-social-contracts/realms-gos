@@ -1,4 +1,4 @@
-from core import chain, language, poa
+from core import chain, language, legislation, poa
 from core.db import Fail, Forbidden, deref, find, next_id, page_by, ref, view
 from ggg import Delegation, Event, External, Follower, Notification, Quarter, Realm, SyncSource, User
 from core.op import op, ops
@@ -153,11 +153,13 @@ def notification_send(c, args):
 @op("realm.monitor", read=True, returns="events")
 def events(c, args):
     """The audit log, newest first: ``count`` events (default 100, at most 500) from id ``from`` (default the latest)
-    down; ``next`` continues it."""
+    down; ``next`` continues it. An event shows no secret of the calls it carries, such as a proposal's action, also one
+    an earlier release kept."""
     start = int(args.get("from") or Event.max_id())
     count = min(int(args.get("count") or 100), 500)
     rows = [Event[str(i)] for i in range(start, max(start - count, 0), -1)]
-    return {"events": [view(e) for e in rows if e], "next": start - count if start > count else None}
+    return {"events": [legislation.carried(view(e)) for e in rows if e],
+            "next": start - count if start > count else None}
 
 
 @op(None, read=True, public=True)

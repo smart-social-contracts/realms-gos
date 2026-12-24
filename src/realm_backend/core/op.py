@@ -251,14 +251,16 @@ def redacted(name, value, args=None):
     """The arguments of a call to ``name``, or its reply ``value`` (then ``args`` are the call's arguments), as a log may
     show them, the audit log and a scheduled task's alike: without the secrets of every call, the operation's ``private``
     fields, which hold personal data or key material (I-ALL-5), and its ``secret`` ones; for an operation that runs
-    another (``FORWARDING``), the other's as well."""
+    another (``FORWARDING``), the other's as well; and those of the calls it carries, such as a proposal's action."""
     args = value if args is None else args
     names = {name} | ({str(args.get("method"))} if name in FORWARDING else set())
     hidden = set(SECRET)
     for n in names:
         spec = OPS.get(n) or ops().get(n)
         hidden |= set(spec["private"]) | set(spec["secret"]) if spec else set()
-    return {k: v for k, v in value.items() if k not in hidden}
+    from core import legislation  # it imports this module
+
+    return legislation.carried({k: v for k, v in value.items() if k not in hidden})
 
 
 def acted(name, user, by, origin, args, out, grant, prepared=None):

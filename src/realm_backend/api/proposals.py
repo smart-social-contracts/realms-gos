@@ -1,6 +1,6 @@
 import json
 
-from core import auth, chain, ranges
+from core import auth, chain, legislation, ranges
 from core.civil import civil_from_days
 from core.db import (Conflict, Fail, Forbidden, Unavailable, bounded, each, find, first, has_indexed, indexed_ids,
                      next_id, page, page_by, listed, view, window as page_window)
@@ -402,7 +402,8 @@ def run_action(p):
     The vote's authority stops at the proposal's department, so an action outside it fails without running. One whose
     args are not a record (a filing refuses it now) fails with that reason: it never reaches code that reads them.
     What it records is ``bounded``: a refusal can echo what a stored action holds, more than the result's field keeps,
-    and the write that exceeded it would trap the vote or the timer that concludes the proposal."""
+    and the write that exceeded it would trap the vote or the timer that concludes the proposal. It keeps nothing the
+    operation keeps secret (``legislation.kept``): a proposal is public, and nobody waits on its reply."""
     args = p.action.get("args")
     if args is not None and not isinstance(args, dict):
         end(p, "failed")
@@ -419,7 +420,7 @@ def run_action(p):
     p.status = "executed"
     out = yield from dispatch(p.action["op"], json.dumps(p.action.get("args")), origin="replay", signer=p.proposer,
                               proposal=p.id)
-    p.result = bounded(json.loads(out))
+    p.result = bounded(legislation.kept(p.action["op"], json.loads(out)))
     if not p.result.get("ok"):
         end(p, "failed")
 
@@ -886,7 +887,8 @@ def proposal_get(c, args):
     """The proposal ``proposal`` with its current tally, the number of eligible voters and its votes, ``count`` at a
     time (default 100, at most 500) from row ``from`` (default 1); ``next`` continues the votes (null at the end).
     Proposals are public, as a realm's laws are: anyone reads one and its tally. Who voted how is the members' own: a
-    caller without ``realm.data_view`` gets no votes. One
+    caller without ``realm.data_view`` gets no votes. Nobody reads what its action's operation keeps secret
+    (``secret=``), such as the code of an invite, in its action or its result. One
     whose action installs a release of a layer the realm runs also has ``release_change``: how that release stands
     against the one the realm runs, ``step_back`` true when it was published earlier and installing it takes the realm
     back (api.sync_checks.release_change, §11.6)."""
@@ -895,7 +897,7 @@ def proposal_get(c, args):
     p = find(Proposal, args["proposal"])
     tally, size, _ = count(p)
     votes, nxt = page_by(Vote, "proposal_id", p.id, args) if auth.sees_members_view(c.user) else ([], None)
-    shown = {"proposal": view(p), "tally": tally, "eligible": size,
+    shown = {"proposal": legislation.proposal_shown(view(p)), "tally": tally, "eligible": size,
              "votes": [view(v, "voter", "choice", "cast_by") for v in votes], "next": nxt}
     change = sync_checks.release_change(p.action)
     return {**shown, "release_change": change} if change else shown
