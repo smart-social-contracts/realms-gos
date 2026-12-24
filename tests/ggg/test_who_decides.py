@@ -8,7 +8,7 @@ department, as under a vote. A profile, a direct grant and the controller still 
 import world
 from core import pending
 from ggg import Department, Position, Proposal, Realm, User, UserProfile
-from kit import ok
+from kit import denied, ok
 
 PERM = "org.manage_members"  # position_create's permission: the department it names governs the call
 
@@ -97,3 +97,64 @@ def test_what_a_member_is_told_approving_a_call_is_what_it_does_for_them():
     assert pending.consequence(infrastructure, "position_create", "carla", PERM) == "Runs at once when you approve"
     assert pending.consequence(infrastructure, "position_create", "alice", PERM) == \
         "Files a proposal under Infrastructure; the realm votes"
+
+
+# ---- a department decides on the filings it has, whatever its policy (no vote exists there)
+
+def building_permit(depts):
+    """Alice applies for a building permit, which goes to Infrastructure. Hector sits in Infrastructure and carla in
+    Health, both holding license.issue and license.revoke."""
+    ok("procedure_define", "ctl", kind="building_permit", initiated_by="the applicant", department="Infrastructure",
+       decision_deadline={"count": 3, "unit": "month"}, silence="negative")
+    world.person("hector")
+    world.seat("infrastructure.permits", "hector", depts["Infrastructure"], "license.issue", "license.revoke")
+    world.seat("health.permits", "carla", depts["Health"], "license.issue", "license.revoke")
+    return ok("entitlement_apply", "alice", kind="building_permit", subject="Garage on plot 12")["entitlement"]
+
+
+def test_the_department_an_entitlement_is_with_decides_it():
+    depts = launched()
+    permit = building_permit(depts)
+    assert "is with Infrastructure" in denied("entitlement_decide", "carla", entitlement=permit, approve=True)
+    assert "which decides it" in denied("entitlement_decide", "carla", entitlement=permit, approve=True,
+                                        department="Health")
+    assert ok("entitlement_decide", "hector", entitlement=permit, approve=True)["status"] == "active"
+    assert "is with Infrastructure" in denied("entitlement_suspend", "carla", entitlement=permit)
+    assert "is with Infrastructure" in denied("entitlement_revoke", "carla", entitlement=permit)
+    assert ok("entitlement_suspend", "hector", entitlement=permit)["status"] == "suspended"
+
+
+def test_a_seat_of_the_root_decides_on_any_departments_filing():
+    depts = launched()
+    permit = building_permit(depts)
+    world.seat("administration.permits", "mallory", Department["Administration"], "license.issue")
+    world.policy(Department["Administration"], 2, 3)  # whatever the root's policy: a filing is not put to a vote
+    assert ok("entitlement_decide", "mallory", entitlement=permit, approve=False)["status"] == "rejected"
+
+
+def requests(depts):
+    """A petition alice filed with Civil Registry, and one no department has yet; bob sits in Civil Registry and carla
+    in Health, both holding request.decide."""
+    world.grant(depts["Civil Registry"], "request.decide")
+    world.seat("health.requests", "carla", depts["Health"], "request.decide")
+    routed = ok("request_file", "alice", kind="petition", subject="Street lighting", body="DOC-1",
+                department="Civil Registry")["request"]
+    waiting = ok("request_file", "alice", kind="complaint", subject="Noise at night", body="DOC-2")["request"]
+    return routed, waiting
+
+
+def test_the_department_a_request_is_with_decides_it_and_anyone_who_may_sorts_one_not_routed():
+    depts = launched()
+    routed, waiting = requests(depts)
+    assert "is with Civil Registry" in denied("request_decide", "carla", request=routed, decision="granted")
+    assert "is with Civil Registry" in denied("request_set_due", "carla", request=routed, due_at="2027-03-01")
+    ok("request_decide", "bob", request=routed, decision="granted")
+    ok("request_decide", "carla", request=waiting, decision="refused")
+
+
+def test_a_list_of_requests_holds_the_callers_departments_and_those_not_routed():
+    depts = launched()
+    routed, waiting = requests(depts)
+    assert [r["id"] for r in ok("request_list", "bob")["requests"]] == [routed, waiting]
+    assert [r["id"] for r in ok("request_list", "carla")["requests"]] == [waiting]
+    assert "Civil Registry" in denied("request_list", "carla", department="Civil Registry")

@@ -140,6 +140,7 @@ def tender(until, lots=()):
         made["bid"] = ok("bid_submit", "bob", tender=t, vendor="buildco", payload_ref=f"vetkey:buildco:{t}",
                          payload_hash=seal(48_000, "n1"), **lot)["bid"]
     if "close" in steps:
+        fake_chain.state["now"] = now + 30 * DAY  # a tender with bids closes at its closing time
         ok("tender_close", "carla", tender=t)
     if "reveal" in steps:
         ok("bids_reveal", "carla", tender=t, openings={made["bid"]: {"price": 48_000, "nonce": "n1"}})

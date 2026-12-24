@@ -209,7 +209,8 @@ def place(row, column):
         User["frank"].profiles = [UserProfile["member"], UserProfile["founder"]]
     if column == "delegate, other group":
         group = next(g for g in DELEGATE_GROUPS if not in_group(operation_of(row), g))
-        ok("delegation_grant", "officer", delegate="claude-conn", groups=[group], expires_in=30 * 86400)
+        # A grant that outlasts the clock a row's scene moves: a tender is closed at its closing time, a month on.
+        ok("delegation_grant", "officer", delegate="claude-conn", groups=[group], expires_in=90 * 86400)
         extra = {"on_behalf_of": "officer"}
     if setup:
         setup()

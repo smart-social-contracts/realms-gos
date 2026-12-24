@@ -5,17 +5,13 @@ made before the ban: a grant the member holds as a delegate, an organization the
 them while they sat in it, and a public reply whose members' part has something in it. Each case makes it, bans the
 member, and reads as them. (A read for a member who gave them a grant, ``read_for``, is the table's own row.)
 
-The rule's answer is a refusal, or for a public reply its public part only. The realm still gives these reads in this
-release. Like the table's "(not yet)" cells, each case asserts what the realm gives today and ends as an expected
-failure (``still_given``); any other answer fails the case, so that its mark goes once the change lands.
+The rule's answer is a refusal, or for a public reply its public part only (core.auth.BANNED_KEEP).
 """
-
-import pytest
 
 import fake_chain
 import world
 from ggg import Member, Organization
-from kit import ok
+from kit import call, denied, ok
 
 DAY = 86400
 BANNED = "banned"
@@ -33,11 +29,6 @@ def scene():
 def ban():
     """Ban the member, after the case has made what they held before."""
     Member[BANNED].status = "banned"
-
-
-def still_given(what):
-    """End a case whose read the realm still gives a banned member: an expected failure until the rule lands."""
-    pytest.xfail(f"the realm still gives a banned member {what}")
 
 
 def greenco():
@@ -65,9 +56,7 @@ def test_a_banned_member_reads_no_activity_of_a_grant_they_hold_as_delegate():
     ok("delegation_accept", BANNED, delegation=grant)
     ok("profile_update", BANNED, nickname="Bobby", on_behalf_of="bob")
     ban()
-    reply = ok("delegation_activity", BANNED, delegation=grant)
-    assert [(e["op"], e["user"], e["by"]) for e in reply["events"]] == [("profile_update", "bob", BANNED)]
-    still_given("the activity of bob's grant to them")
+    assert "a banned member reads for nobody" in denied("delegation_activity", BANNED, delegation=grant)
 
 
 def test_a_banned_member_reads_no_request_of_an_organization_they_administer():
@@ -76,9 +65,7 @@ def test_a_banned_member_reads_no_request_of_an_organization_they_administer():
     scene()
     petition, _ = greenco()
     ban()
-    reply = ok("request_get", BANNED, request=petition)
-    assert (reply["request"]["by"], reply["request"]["subject"]) == ("Organization:greenco", "Water for the allotments")
-    still_given("a request of the organization they administer")
+    assert call("request_get", BANNED, request=petition)["kind"] == "not_found"  # as anyone else's request
 
 
 def test_a_banned_member_reads_no_messages_on_an_organizations_filing():
@@ -87,10 +74,7 @@ def test_a_banned_member_reads_no_messages_on_an_organizations_filing():
     scene()
     petition, _ = greenco()
     ban()
-    reply = ok("filing_messages", BANNED, filing=f"Request:{petition}")
-    assert [(m["sender"], m["body"]) for m in reply["messages"]] == [
-        ("Department:Civil Registry", "Received; we will look into it")]
-    still_given("the messages on a filing of the organization they administer")
+    assert call("filing_messages", BANNED, filing=f"Request:{petition}")["kind"] == "forbidden"
 
 
 def test_a_banned_member_reads_no_dispute_of_an_organization_they_administer():
@@ -99,9 +83,7 @@ def test_a_banned_member_reads_no_dispute_of_an_organization_they_administer():
     scene()
     _, dispute = greenco()
     ban()
-    reply = ok("dispute_get", BANNED, dispute=dispute)
-    assert (reply["dispute"]["claimant"], reply["dispute"]["respondent"]) == ("alice", "Organization:greenco")
-    still_given("a dispute against the organization they administer")
+    assert "not your dispute" in denied("dispute_get", BANNED, dispute=dispute)
 
 
 def test_a_banned_member_reads_no_key_to_a_department_scope():
@@ -111,9 +93,7 @@ def test_a_banned_member_reads_no_key_to_a_department_scope():
     health_staff(depts)
     ok("crypto_grant", "carla", scope="dept:Health:roster", keys={"carla": "env:carla", BANNED: "env:banned"})
     ban()
-    reply = ok("crypto_envelope", BANNED, scope="dept:Health:roster")
-    assert (reply["wrapped_dek"], reply["granted_by"]) == ("env:banned", "carla")
-    still_given("their key to a scope of Health")
+    assert call("crypto_envelope", BANNED, scope="dept:Health:roster")["kind"] == "forbidden"
 
 
 def test_a_banned_member_reads_no_department_document_they_hold_a_key_to():
@@ -124,10 +104,7 @@ def test_a_banned_member_reads_no_department_document_they_hold_a_key_to():
     doc = ok("document_store", "carla", department="Health", keys={"carla": "env:carla", BANNED: "env:banned"},
              **REPORT)["document"]
     ban()
-    reply = ok("document_get", BANNED, document=doc)
-    assert (reply["document"]["ref"], reply["document"]["hash"], reply["wrapped_dek"]) == (
-        REPORT["ref"], REPORT["hash"], "env:banned")
-    still_given("a document of Health they hold a key to")
+    assert "not shared with you" in denied("document_get", BANNED, document=doc)
 
 
 def test_a_banned_member_reads_a_proposal_without_who_voted_how():
@@ -139,9 +116,7 @@ def test_a_banned_member_reads_a_proposal_without_who_voted_how():
         ok("proposal_vote", voter, proposal=proposal, choice="yes")
     ban()
     assert ok("proposal_get", fake_chain.ANONYMOUS, proposal=proposal)["votes"] == []
-    reply = ok("proposal_get", BANNED, proposal=proposal)
-    assert {(v["voter"], v["choice"]) for v in reply["votes"]} == {("alice", "yes"), ("bob", "yes")}
-    still_given("who voted how on a proposal")
+    assert ok("proposal_get", BANNED, proposal=proposal)["votes"] == []
 
 
 def test_a_banned_member_reads_the_codex_status_without_the_members_part():
@@ -151,5 +126,4 @@ def test_a_banned_member_reads_the_codex_status_without_the_members_part():
     ok("it_team_set", "ctl", department="Health")
     ban()
     assert ok("codex_status", fake_chain.ANONYMOUS)["it_team"] == ""
-    assert ok("codex_status", BANNED)["it_team"] == "Health"
-    still_given("the members' part of the codex status")
+    assert ok("codex_status", BANNED)["it_team"] == ""
