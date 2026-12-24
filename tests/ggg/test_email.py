@@ -393,6 +393,7 @@ def test_the_senders_list_is_the_realms_to_choose(agora):
     assert "give senders, topics or both" in denied("email_configure", "ctl")
     assert "notice topics" in denied("email_configure", "ctl", topics=["a b"])
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     filed = ok("email_configure", "ctl", senders=[one, {"principal": OTHER, "name": "Backup"}])
     assert "proposal" in filed and len(Realm["1"].email_senders) == 1  # a vote decides it
 

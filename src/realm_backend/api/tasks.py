@@ -2,6 +2,7 @@ import json
 
 from core import auth
 from core import chain
+from core import legislation
 from core.db import PAGE, PAGE_MAX, Conflict, Fail, Forbidden, find, next_id, page, view
 from ggg import Delegation, Event, Task, TaskExecution, TaskSchedule, TaskStep
 from core.op import dispatch, on_behalf, op, ops, redacted
@@ -124,25 +125,27 @@ def execute(task, start=0, ex=None):
     """Run the steps from ``start`` through ``dispatch`` as the task's creator, pausing where a step waits."""
     ex = ex or TaskExecution(name=f"{task.name}#{len(children(task, 'executions')) + 1}", task=task, status="running",
                              started_at=chain.now(), result="")
-    task.status, steps, out = "running", ordered(task), {}
+    task.status, steps, out, name = "running", ordered(task), {}, ""
     for i in range(start, len(steps)):
         call = upgrade_call(json.loads(steps[i].action))  # a step stored by the previous release has its arguments
-        out = json.loads((yield from step_reply(task, call)))
+        out, name = json.loads((yield from step_reply(task, call))), call["op"]
         steps[i].status = "completed" if out["ok"] else "failed"
         if not out["ok"]:
-            return finish(task, ex, "failed", out)
+            return finish(task, ex, "failed", out, name)
         if not ops()[call["op"]]["read"]:
             task.metadata = json.dumps({**meta(task), "event": str(Event.max_id())})  # the step's own audit event
         if steps[i].run_next_after and i + 1 < len(steps):
             task.status, task.step_to_execute = "waiting", i + 1
             chain.set_timer(steps[i].run_next_after, lambda name=task.name, n=i + 1, e=ex.name: resume(name, n, e))
             return ex
-    return finish(task, ex, "completed", out)
+    return finish(task, ex, "completed", out, name)
 
 
-def finish(task, ex, status, out):
+def finish(task, ex, status, out, name):
+    """End the run ``ex`` of ``task`` with ``status``, keeping ``out``, the reply of its last step, a call to ``name``,
+    without what that operation keeps secret: whoever reads the task's runs is not who the reply was for."""
     task.status, task.step_to_execute = status, 0
-    ex.status, ex.completed_at, ex.result = status, chain.now(), json.dumps(out)[:5000]
+    ex.status, ex.completed_at, ex.result = status, chain.now(), json.dumps(legislation.kept(name, out))[:5000]
     return ex
 
 

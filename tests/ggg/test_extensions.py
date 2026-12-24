@@ -189,12 +189,24 @@ def test_an_extension_open_to_no_profile_is_open_to_visitors(registry):
 
 def test_install_is_a_realm_wide_vote(registry):
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     out = ok("extension_install", "ctl", extension="voting", version="2.1.0")
     assert out["requires_vote"] and Extension.count() == 0
     for v in world.PEOPLE:
         ok("proposal_vote", v, proposal=out["proposal"], choice="yes")  # the last vote runs the install
     assert Proposal[out["proposal"]].status == "executed"
     assert Extension["voting"].version == "2.1.0"
+
+
+def test_in_setup_the_root_decides_without_votes_and_from_the_launch_by_its_policy(registry):
+    """GGG: the founder configures a realm in setup without votes. A root policy declared then, as a codex can, holds
+    from the launch."""
+    world.policy(Department["Administration"], 2, 3)
+    assert "requires_vote" not in ok("extension_install", "ctl", extension="voting", version="2.1.0")
+    assert ok("token_register", "ctl", symbol="ckUSDC", ledger="ckusdc-ledger", decimals=6, fee=10)["token"]
+    Realm["1"].status = "alpha"
+    assert ok("token_register", "ctl", symbol="ckEURC", ledger="ckeurc-ledger", decimals=6, fee=10)["requires_vote"]
+    assert ok("extension_uninstall", "ctl", extension="voting")["requires_vote"]
 
 
 def test_access_sidebar_and_uninstall(registry):

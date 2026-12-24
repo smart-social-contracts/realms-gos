@@ -5,7 +5,7 @@ import pytest
 import fake_chain
 import world
 from core import localtime
-from ggg import Delegation, License, Organization, Procedure, Proposal
+from ggg import Delegation, License, Organization, Procedure, Proposal, Realm
 from kit import call, denied, direct, later, ok
 from api.entitlements import active
 
@@ -157,6 +157,7 @@ def test_a_procedure_with_no_period_or_a_bad_silence_is_refused_before_anything_
 def test_defining_a_procedure_is_governed_by_the_root_department():
     depts = agora()
     world.policy(depts["Infrastructure"].parent, 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     out = ok("procedure_define", "ctl", **HEALTH)
     assert out["requires_vote"] and Procedure["health"] is None
     assert Proposal[out["proposal"]].action["op"] == "procedure_define"

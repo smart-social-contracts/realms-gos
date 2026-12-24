@@ -83,9 +83,14 @@ QUORUM = 20 * PERCENT  # the realm-wide quorum the shipped codices declare
 
 
 def launch(founder="frank"):
-    """Give the realm a realm-wide quorum, as a codex installed in setup does, and launch it as ``founder``: a realm
-    with none does not launch (api.setup.setup_launch). Returns setup_launch's reply."""
+    """Give the realm a realm-wide quorum, as a codex installed in setup does, take the root department's policy as
+    it stands as decided, and launch it as ``founder``: a realm with no quorum or whose root policy nobody decided
+    does not launch (api.setup.setup_launch). Returns setup_launch's reply."""
+    from api import orgs
+
     ok("governance_update", founder, voting_quorum=QUORUM)
+    if not orgs.policy_decided(Department["Administration"]):
+        orgs.choose(Department["Administration"], "governance")  # what department_set_policy records of its call
     return ok("setup_launch", founder)
 
 

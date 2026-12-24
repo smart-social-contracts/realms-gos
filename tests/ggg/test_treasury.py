@@ -11,7 +11,7 @@ import fake_chain
 from api import treasury
 import world
 from ggg import (Proposal, AllocationRule, Budget, Delegation, Department, Event, FinancialReport, FiscalPeriod, Fund,
-                 Invoice, LedgerEntry, PaymentAccount, Position, Token, Transfer)
+                 Invoice, LedgerEntry, PaymentAccount, Position, Token, Transfer, Realm)
 from kit import call, denied, ok, rows
 
 LEDGER = "realm-ledger"
@@ -389,6 +389,7 @@ def test_governed_budget_is_adopted_by_its_proposal():
     assert out["requires_vote"] and Budget.count() == 0
     adopt(out["proposal"])
     world.policy(Department["Administration"], 2, 3)  # the budget of the period is the realm's: the root decides
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     p = propose(by="dana")["proposal"]
     assert (Budget["B-1"].status, Budget["B-1"].proposal) == ("proposed", p)  # fixed when the proposal is filed
     for voter in world.PEOPLE:
@@ -878,6 +879,7 @@ def test_where_the_root_decides_by_vote_a_fee_difference_is_a_proposal_that_name
     setup_finance()
     inv = stuck_on_a_fee_change(12)
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     p = ok("invoice_fee_rebook", "bob", invoice=inv, fee=12, difference=2)["proposal"]
     assert Proposal[p].action == {"op": "invoice_fee_rebook", "args": {"invoice": inv, "fee": 12, "difference": 2}}
     assert funds()["ROOT"] == 110 and "stuck" in Invoice[inv].payment, "nothing is booked before the vote"
@@ -893,6 +895,7 @@ def test_a_vote_for_a_fee_difference_the_fee_has_changed_since_books_nothing():
     setup_finance()
     inv = stuck_on_a_fee_change(12)
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     p = ok("invoice_fee_rebook", "bob", invoice=inv, fee=12, difference=2)["proposal"]
     world.policy(Department["Administration"], 0, 0)
     ok("token_register", "bob", symbol="REALM", ledger=LEDGER, fee=13)  # the fee moved again before the vote
@@ -922,6 +925,7 @@ def test_a_stale_proposal_cannot_book_a_later_change_of_the_same_size():
     setup_finance()
     inv = stuck_on_a_fee_change(12)
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     first = ok("invoice_fee_rebook", "bob", invoice=inv, fee=12, difference=2)["proposal"]
     stale = ok("invoice_fee_rebook", "bob", invoice=inv, fee=12, difference=2)["proposal"]
     fake_chain.state["replies"][(LEDGER, "icrc1_transfer")] = Exception("canister stopped")
@@ -961,6 +965,7 @@ def test_two_proposals_for_one_fee_difference_book_it_once():
     setup_finance()
     inv = stuck_on_a_fee_change(12)
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     first = ok("invoice_fee_rebook", "bob", invoice=inv, fee=12, difference=2)["proposal"]
     second = ok("invoice_fee_rebook", "bob", invoice=inv, fee=12, difference=2)["proposal"]
     # the first one's move fails too, so the payment still waits when the second applies: only the fee guards it
@@ -999,6 +1004,7 @@ def test_the_fee_difference_count_is_the_number_of_differences_the_payments_reco
     assert agrees() == 2
     late = stuck_on_a_fee_change(11)
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     overtaken = ok("invoice_fee_rebook", "bob", invoice=late, fee=11, difference=2)["proposal"]
     again = ok("invoice_fee_rebook", "bob", invoice=late, fee=11, difference=2)["proposal"]
     world.policy(Department["Administration"], 0, 0)
@@ -1257,6 +1263,7 @@ def test_where_the_root_decides_by_vote_moving_a_payment_is_a_proposal():
     setup_finance()
     inv = paid_before_collection(120)
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     p = ok("invoice_collect", "bob", invoice=inv)["proposal"]
     assert not collections() and "collected" not in Invoice[inv].payment
     balance_reply(120)
@@ -1381,6 +1388,7 @@ def test_token_register_updates():
     ok("token_register", "bob", symbol="REALM", ledger="new-ledger")
     assert (Token["REALM"].ledger, Token["REALM"].fee) == ("new-ledger", 10)
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     assert ok("token_register", "bob", symbol="ckETH", ledger="eth")["requires_vote"]
 
 

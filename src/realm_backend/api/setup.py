@@ -10,7 +10,8 @@ from api.extensions import trust
 from ggg import Calendar, Department, Event, Fund, Member, Realm, Registry, Treasury, User, UserProfile
 from ic_python_db import Database, Entity
 from api import codex, installs, proposals
-from core.op import call, op, ops
+from core.op import audit, call, op, ops
+from core.ratio import ONE
 from core.pending import quoted, without_secrets
 from api.proposals import root
 
@@ -26,13 +27,16 @@ PROFILES = {
         "identity.submit", "attribute.submit", "license.apply", "request.file", "tax.declare", "bid.submit",
         "extension.call",
     ],
-    # Held by the founder only while the realm is in setup (I-ADM-2).
+    # Held by the founder only while the realm is in setup (I-ADM-2). org.set_policy decides how the root department,
+    # and any other, decides: the launch asks for the root's (setup_launch).
     "founder": [
         "realm.configure", "realm.configure.branding", "realm.configure.tokens", "realm.configure.infrastructure",
         "realm.configure.trust_policy", "realm.register", "codex.install", "extension.install", "governance.update",
-        "it_team.set",
+        "it_team.set", "org.set_policy",
     ],
 }
+# The founder profile an earlier release made, which a realm still in setup is given anew (``start``).
+EARLIER_FOUNDER = PROFILES["founder"][:-1]
 INSTALL = ("network", "can_test_mode", "founder")
 FIELDS = {
     "realm": ("name", "manifesto", "terms", "welcome_message", "open_registration", "ai_assistant_enabled",
@@ -45,6 +49,9 @@ FIELDS = {
                        "installer_canister_id", "baton_canister_id", "conductor_canister_id", "casals_stand"),
     "trust_policy": ("require_marketplace_approval", "trusted_approvers", "trusted_principals", "identity_verifiers"),
 }
+# Set by the realm's host alone (``hosted``), in its setup: the installer it names holds ``all`` until the launch
+# (core.auth.permissions). After the launch the field only records which installer made the realm.
+HOST_FIELDS = ("installer_canister_id",)
 # The switches a test or demo realm sets through ``test_flags``. The shell reads each as ``test_mode_<name>``, while the CLI,
 # the deployment descriptors and the installer name it without the prefix: a realm kept the name it was given, and the
 # shell never saw the switch (realms-gos#737, #738).
@@ -106,8 +113,9 @@ def refuse_release_realm():
 
 
 def start(installer=""):
-    """Boot the realm. ``installer``, the init argument, is the GaaS installer canister: it keeps admin rights
-    after the stand hands off its controllers, so it can finish setup. Recorded once."""
+    """Boot the realm. ``installer``, the init argument, is the GaaS installer canister: it holds every right while the
+    realm is in setup, after the stand hands off its controllers, so it can finish setup, and none after the launch.
+    Recorded once."""
     # Load every operation here, where it is kept: a query loading modules would redo it on every call.
     ops()
     if Realm["1"] is None:
@@ -129,11 +137,15 @@ def start(installer=""):
     for name, allowed in PROFILES.items():
         if UserProfile[name] is None:
             UserProfile(id=name, allowed_to=allowed)
+    founder = UserProfile["founder"]
+    if Realm["1"].status == "setup" and list(founder.allowed_to or []) == EARLIER_FOUNDER:
+        founder.allowed_to = PROFILES["founder"]  # as it was made, so the founder can decide the root's policy
     # The parsed zone is gone after an upgrade, and a query could not keep one it parsed: read it here. A zone the
     # release lacks traps the upgrade on purpose: tz names only grow, and the realm must not turn UTC without a word.
     if Realm["1"].timezone != "UTC":  # a UTC realm needs no zone file, nor the reader
         localtime.use(Realm["1"].timezone)
     journal.fix_first_day()  # on the realm's clock
+    ease_threshold_never_met()
     if not Realm["1"].manifest_data.get(LEG_INDEX):
         from api import federation
 
@@ -151,6 +163,17 @@ def start(installer=""):
     quarters.resume()
     sync_checks.resume()
     treasury.resume()
+
+
+def ease_threshold_never_met():
+    """A realm-wide threshold of 100 %, which an earlier release accepted, can never be met (proposals.NEVER_MET): it
+    becomes 100 % less one unit, which keeps its meaning, as a single no still fails a vote, and the audit log says so.
+    A proposal already open keeps the rule it opened with."""
+    rules = Realm["1"].manifest_data.get("governance") or {}
+    if rules.get("voting_threshold") == ONE:
+        remember("governance", {**rules, "voting_threshold": ONE - 1})
+        audit("governance_update", "", chain.self_id(), "upgrade", {"voting_threshold": ONE - 1},
+              {"voting_threshold_before": ONE})
 
 
 @op(None, read=True, public=True)
@@ -328,14 +351,42 @@ def install(values):
     return founder or ""
 
 
+def undecided_root(department):
+    """Why a realm whose root ``department``'s policy nobody has decided does not launch, and how to decide it."""
+    return (f"nobody has decided how {department.id}, the root department, decides: under 1 of 1 one officer who holds "
+            f"a permission acts alone for the whole realm, its money included; with more than 1, each such act is a "
+            f"realm-wide vote. Decide it with department_set_policy on {department.id}, an explicit 1 of 1 included, "
+            f"or install a codex that declares it")
+
+
+def root_policy():
+    """The root department's policy, and whether somebody has decided it, for the setup wizard."""
+    from api import orgs  # it imports this module through api.members
+
+    department = root()
+    by = orgs.policy_chosen_by(department)
+    return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by}
+
+
+def notes():
+    """What realm_monitor notes of a launched realm whose root policy nobody decided: it launched before the launch
+    asked, and runs as it did."""
+    if Realm["1"].status == "setup" or root_policy()["decided"]:
+        return []
+    return [f"nobody has decided how {root().id} decides: one officer who holds a permission acts alone for the "
+            f"whole realm, its money included; department_set_policy on {root().id} decides it"]
+
+
 @op("realm.configure")
 def setup_state(c, args):
-    """Setup progress: the realm's ``status``, its ``founder``, the steps ``done`` and ``todo``, and its settings."""
+    """Setup progress: the realm's ``status``, its ``founder``, the steps ``done`` and ``todo``, its settings, and
+    ``root_policy``: the root department's policy, whether somebody has decided it, which the launch needs, and who
+    (``chosen_by``: ``codex``, ``governance`` or "")."""
     realm, d = Realm["1"], draft()
     fields = [f for group in FIELDS.values() for f in group if f not in CASALS]
     return {"status": realm.status, "founder": d.get("founder", ""), "done": d["done"],
             "todo": [s for s in ("install", *FIELDS) if s not in d["done"]],
-            "realm": view(realm, "network", "can_test_mode", *fields)}
+            "realm": view(realm, "network", "can_test_mode", *fields), "root_policy": root_policy()}
 
 
 @op("realm.configure")
@@ -343,10 +394,14 @@ def setup_step(c, args):
     """One setup step: ``step`` (install, realm, branding, tokens, infrastructure, trust_policy) and its values.
     The values are the fields of the matching realm_configure operation; install takes network, can_test_mode
     and founder. Returns the setup progress, as setup_state. A tokens step that leaves the realm with a currency
-    and a ledger registers the currency as a token (``register_currency``)."""
+    and a ledger registers the currency as a token (``register_currency``). Only the realm's host names its installer
+    (HOST_FIELDS)."""
     from core import frontend_branding
 
     values = {k: v for k, v in args.items() if k != "step"}
+    host_only = sorted(set(values) & set(HOST_FIELDS))
+    if host_only and not is_host(c.by):
+        raise Forbidden(f"only the realm's host sets {', '.join(host_only)}")
     fee = (yield from ledger_fee(values)) if args["step"] == "tokens" else None
     apply_step(args["step"], values)
     register_currency(fee)
@@ -409,9 +464,14 @@ def apply_step(step, values, **noted):
     remember("setup", d)
 
 
+def is_host(principal):
+    """Whether ``principal`` is the realm's host: a controller, or the installer it was created with."""
+    return chain.is_controller(principal) or principal == Realm["1"].installer_canister_id
+
+
 def hosted(c):
-    """Only the realm's host: a controller, or the installer it was created with; ``all`` is not enough."""
-    if not (chain.is_controller(c.by) or c.by == Realm["1"].installer_canister_id):
+    """Only the realm's host (``is_host``); ``all`` is not enough."""
+    if not is_host(c.by):
         raise Forbidden("only the realm's host does this, during setup")
 
 
@@ -475,6 +535,8 @@ def setup_launch(c, args):
     stage = launch_stage()
     if not proposals.quorum_decided():
         raise Conflict(proposals.UNDECIDED_QUORUM)
+    if not root_policy()["decided"]:
+        raise Conflict(undecided_root(root()))
     if d.get("founder"):
         founder = User[d["founder"]]
         founder.profiles = [p for p in founder.profiles if p.id != "founder"]
@@ -548,9 +610,10 @@ def realm_configure_tokens(c, args):
 @op("realm.configure.infrastructure", governed=launched)
 def realm_configure_infrastructure(c, args):
     """Set the canisters the realm uses, any of ``frontend_canister_id``, ``file_registry_canister_id``,
-    ``marketplace_canister_id``, ``installer_canister_id``, ``baton_canister_id`` (the Casals baton),
-    ``conductor_canister_id`` and ``casals_stand`` (the Casals conductor and the stand it built the realm on)."""
-    return configure(FIELDS["infrastructure"], args)
+    ``marketplace_canister_id``, ``baton_canister_id`` (the Casals baton), ``conductor_canister_id`` and
+    ``casals_stand`` (the Casals conductor and the stand it built the realm on). The installer is the host's to name,
+    in its setup step (HOST_FIELDS)."""
+    return configure([f for f in FIELDS["infrastructure"] if f not in HOST_FIELDS], args)
 
 
 @op("realm.configure.infrastructure")
@@ -660,7 +723,7 @@ def realm_monitor(c, args):
     return {"status": realm.status, "version": VERSION, "installed_version": realm.installed_version or VERSION,
             "cycles": chain.cycles(), "memory": chain.memory(), "operations": len(ops()), "events": Event.max_id(),
             "rows": {n: getattr(ggg, n).count() for n in COUNTED}, "upgrade": realm.manifest_data.get("upgrade", {}),
-            "problems": treasury.problems(), "notes": proposals.notes()}
+            "problems": treasury.problems(), "notes": proposals.notes() + notes()}
 
 
 # Entities whose rows hold personal data in clear: exporting them takes their readers' permission too (I-PRV-1).
@@ -672,7 +735,8 @@ def realm_export(c, args):
     """One page of an entity's rows (``entity``, ``from``, ``count``); ``next`` continues it. An entity whose rows are
     large returns fewer rows than ``count`` asks for: follow ``next``, never compute ``from``. Exporting ``Attribute``
     takes attribute.review as well, since its rows hold personal data in clear. ``RealmSecret`` and ``MemberEmail``
-    are never exported: one holds the realm's own keys, the other the hashes of codes that prove an address."""
+    are never exported: one holds the realm's own keys, the other the hashes of codes that prove an address. A pending
+    action, a proposal or an event is exported without the secrets of the call it carries."""
     cls = getattr(ggg, args["entity"], None)
     if not (isinstance(cls, type) and issubclass(cls, Entity)) or cls in (ggg.RealmSecret, ggg.MemberEmail):
         raise Fail(f"unknown entity '{args['entity']}'")
@@ -683,6 +747,10 @@ def realm_export(c, args):
     out = [view(r) for r in rows]
     if args["entity"] == "PendingAction":  # whoever exports, the secrets of the calls the actions hold stay out
         out = [without_secrets(r["method"], r) for r in out]
+    if args["entity"] == "Proposal":  # and those of the calls proposals and events carry, as anyone reads them
+        out = [legislation.proposal_shown(r) for r in out]
+    if args["entity"] == "Event":
+        out = [legislation.carried(r) for r in out]
     return {"entity": args["entity"], "rows": out, "next": nxt}
 
 

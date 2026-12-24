@@ -327,6 +327,7 @@ def test_joining_with_a_code_says_what_the_code_carries_and_that_it_is_consent()
     world.build()
     world.profile("reader", "user.view")
     Position["civil-registry.clerk"].headcount = 2  # the seat Bob holds has room for one more
+    world.grant(Department["Civil Registry"], "org.appoint")  # an invite to a seat takes what appointing to it takes
     ok("invite_create", "dana", profile="reader", position="civil-registry.clerk", code="SEAT-1")
     lend("alice", "membership")
     a = ok("realm_join", "claude-conn", on_behalf_of="alice", code="SEAT-1")["pending"]
@@ -352,6 +353,7 @@ def test_a_code_that_is_not_valid_is_not_prepared():
 def test_an_invite_that_carries_a_profile_or_a_seat_says_so_and_that_the_code_is_shown_once():
     world.build()
     world.profile("reader", "user.view")
+    world.grant(Department["Civil Registry"], "org.appoint")  # an invite to a seat takes what appointing to it takes
     lend("dana", "office:Civil Registry")
     a = ok("invite_create", "claude-conn", on_behalf_of="dana", profile="reader", position="civil-registry.clerk",
            max_uses=2, expires_in=DAY)["pending"]

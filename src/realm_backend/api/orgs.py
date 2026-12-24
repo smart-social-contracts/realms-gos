@@ -6,10 +6,15 @@ from ggg import Appointment, Authority, Department, Organization, Position, Prop
 from ggg.identity.organization import KINDS
 from core.op import direct, op
 from core.pending import held, principal, principals, quoted
-from core.ratio import ONE, refuse_renamed
+from core.ratio import ONE, PERCENT, refuse_renamed
 from api.proposals import BASES, PENDING, holders, launched, realm_wide, root
 
 ORG_MOVES = {"active": {"suspended", "dissolved"}, "suspended": {"active", "dissolved"}, "dissolved": set()}
+# Where the realm keeps who chose each department's policy, as it does for the voting rules (proposals.chosen_by):
+# ``codex`` for a codex, ``governance`` for department_set_policy called by anyone else (the founder in setup, a vote, a
+# capital for its new quarter). A policy nobody chose is the default, which a stored 1 of 1 looks the same as.
+CHOSEN_BY = "policies_chosen_by"
+DEFAULT_POLICY = {"m": 1, "n": 1, "quorum": 0, "veto": []}
 SEAT_FIELDS = ("title", "salary", "salary_period")
 
 
@@ -136,6 +141,7 @@ def department_delete(c, args):
     # d.proposals holds every proposal the department ever had, more than a call may load: look at the pending ones.
     if any(p.department and p.department.id == d.id for status in PENDING for p in each(Proposal, "status", status)):
         raise Conflict(f"{d.id} still has proposals to vote on or run")
+    choose(d, "")  # a department made again under its name starts with nobody's choice
     d.delete()
 
 
@@ -159,12 +165,22 @@ def department_set_policy(c, args):
     instead, as a council does: the yes votes must exceed the no votes, with ``quorum`` of ``n`` voting, a tie goes to a
     second vote, and a tie in that one to its head's casting vote; ``m`` is not used then. Absent or ``eligible``, it
     decides ``m`` of ``n``."""
-    d = dept(args)
+    set_policy(dept(args), args, "codex" if c.origin == "codex" else "governance")
+
+
+def checked_policy(d, args):
+    """The policy of department ``d`` that ``args`` (as department_set_policy takes them) make, or a Fail."""
     m, n, quorum, veto, basis = policy_args(args)
     outsiders = sorted(set(veto) - holders(d))
     if outsiders:
         raise Fail(f"veto holders must hold a seat in {d.id}: {', '.join(outsiders)}")
-    d.policy = {"m": m, "n": n, "quorum": quorum, "veto": list(veto), **({"threshold_of": basis} if basis else {})}
+    return {"m": m, "n": n, "quorum": quorum, "veto": list(veto), **({"threshold_of": basis} if basis else {})}
+
+
+def set_policy(d, args, by):
+    """Give department ``d`` the policy ``args`` make, as chosen ``by`` a codex or governance."""
+    d.policy = checked_policy(d, args)
+    choose(d, by)
 
 
 @op("it_team.set", governed=launched)
@@ -176,6 +192,80 @@ def it_team_set(c, args):
     team = find(Department, args["department"]).id if args["department"] else ""  # its alias, however it was named
     Realm["1"].it_team = team
     return {"department": team}
+
+
+def chosen_policies():
+    """Who chose each department's policy that somebody chose, by department id (``CHOSEN_BY``)."""
+    return dict((Realm["1"].manifest_data or {}).get(CHOSEN_BY) or {})
+
+
+def policy_chosen_by(department):
+    """Who chose ``department``'s policy: ``codex``, ``governance``, or "" for nobody. A policy other than the default
+    that a realm kept before it recorded who chose it counts as governance's: a vote set it."""
+    by = chosen_policies().get(department.id)
+    if by:
+        return by
+    return "" if {**DEFAULT_POLICY, **(department.policy or {})} == DEFAULT_POLICY else "governance"
+
+
+def policy_decided(department):
+    """Whether somebody chose ``department``'s policy, 1 of 1 included."""
+    return bool(policy_chosen_by(department))
+
+
+def choose(department, by):
+    """Record that ``by`` (``codex`` or ``governance``) chose ``department``'s policy, or with "" that nobody did."""
+    record = {k: v for k, v in chosen_policies().items() if k != department.id}
+    if by:
+        record[department.id] = by
+    Realm["1"].manifest_data = {**(Realm["1"].manifest_data or {}), CHOSEN_BY: record}
+
+
+def declared_policies(manifest):
+    """The policies ``manifest`` (its parameter choices applied) declares in ``seed.departments`` for departments that
+    exist, each checked as department_set_policy checks it: ``{department id: policy}``. A codex whose policy cannot be
+    one is refused before it changes anything."""
+    entries = (manifest.get("seed") or {}).get("departments") if isinstance(manifest.get("seed"), dict) else None
+    found = {}
+    for entry in entries if isinstance(entries, list) else ():
+        d = Department[entry.get("name")] if isinstance(entry, dict) and isinstance(entry.get("name"), str) else None
+        if d is not None and isinstance(entry.get("policy"), dict):
+            try:
+                found[d.id] = checked_policy(d, entry["policy"])
+            except (KeyError, TypeError, ValueError) as e:
+                raise Fail(f"the codex's policy for {d.id} is no policy: {e}")
+    return found
+
+
+def bring_policies(declared):
+    """What the codex that becomes active brings of the policies it ``declared`` for departments that exist
+    (``declared_policies``; the seed sets those of the ones it makes). Each is set where nobody chose that department's
+    policy, and in setup also where an earlier codex did: what the founder, a vote or a capital chose stands. In setup,
+    the root's policy that an earlier codex chose and this one does not declare goes back to the default, nobody's
+    choice, which the launch then asks for; another department an earlier codex made keeps the policy it came with,
+    still the codex's, so that a later codex may set its own. Returns the notes on the policies the realm keeps instead
+    of the one declared."""
+    in_setup, top = Realm["1"].status == "setup", root()
+    if in_setup and top.id not in declared and policy_chosen_by(top) == "codex":
+        top.policy = dict(DEFAULT_POLICY)
+        choose(top, "")
+    notes = []
+    for name, policy in declared.items():
+        d, by = Department[name], policy_chosen_by(Department[name])
+        if not by or (in_setup and by == "codex"):
+            d.policy = policy
+            choose(d, "codex")
+        elif d.policy != policy:
+            who = {"codex": "an earlier codex brought"}.get(by, "its founder set" if in_setup else "governance set")
+            notes.append(f"the codex declares {shown_policy(policy)} for {name}, the realm keeps the "
+                         f"{shown_policy(d.policy)} {who}")
+    return notes
+
+
+def shown_policy(policy):
+    """A policy as a notice reads it: ``2 of 3``, or a majority of the votes cast, with its quorum."""
+    rule = "a majority of the votes cast" if policy.get("threshold_of") == "cast" else f"{policy['m']} of {policy['n']}"
+    return rule + (f", quorum {policy['quorum'] / PERCENT:g} %" if policy.get("quorum") else "")
 
 
 def seat_view(pos):
@@ -194,20 +284,23 @@ def chart(d):
 
 @op("realm.data_view", read=True)
 def department_get(c, args):
-    """``department`` with its parent, head and policy, and its ``positions`` with their holders."""
+    """``department`` with its parent, head and policy, whether somebody set that policy (``policy_decided``), and its
+    ``positions`` with their holders."""
     d = dept(args)
     return {"department": {**view(d, "id", "description", "kind", "is_root", "head", "policy"),
-                           "parent": d.parent.id if d.parent else ""},
+                           "parent": d.parent.id if d.parent else "", "policy_decided": policy_decided(d)},
             "positions": [seat_view(p) for p in d.positions]}
 
 
 @op("realm.data_view", read=True, returns="departments")
 def department_list(c, args):
-    """Departments, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1).
-    Returns ``departments`` and ``next``, the ``from`` of the next page (null at the end)."""
+    """Departments, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1), each with whether
+    somebody set its policy (``policy_decided``). Returns ``departments`` and ``next``, the ``from`` of the next page
+    (null at the end)."""
     rows, nxt = page(Department, args)
     return {"departments": [{**view(d, "id", "description", "kind", "is_root", "head"),
-                             "parent": d.parent.id if d.parent else ""} for d in rows], "next": nxt}
+                             "parent": d.parent.id if d.parent else "", "policy_decided": policy_decided(d)}
+                            for d in rows], "next": nxt}
 
 
 @op("realm.data_view", read=True)

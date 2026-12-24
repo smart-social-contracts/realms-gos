@@ -7,6 +7,7 @@ import pytest
 import fake_chain
 import world
 from api import setup
+from core import auth
 from ggg import Department, Invoice, Realm, Registry, Token
 from kit import call, denied, direct, ok
 
@@ -67,7 +68,7 @@ def test_a_tokens_step_without_a_ledger_asks_no_ledger():
     assert fake_chain.state["calls"] == [] and Token["ckUSDC"] is None
 
 
-def test_the_installer_named_at_init_keeps_admin_rights_without_being_a_controller():
+def test_the_installer_named_at_init_sets_the_realm_up_without_being_a_controller():
     world.build()
     setup.start("gaas")
     setup.start("other")
@@ -75,6 +76,47 @@ def test_the_installer_named_at_init_keeps_admin_rights_without_being_a_controll
     ok("setup_step", "gaas", step="install", network="ic", founder="frank")
     ok("setup_step", "gaas", step="realm", name="Agora")
     denied("setup_step", "other", step="branding", primary_color="#1E6B52")
+
+
+def test_the_installer_holds_no_right_after_the_launch_and_stays_on_record():
+    world.build()
+    setup.start("gaas")
+    ok("setup_step", "gaas", step="install", network="ic", founder="frank")
+    ok("setup_step", "gaas", step="realm", name="Agora")
+    assert auth.permissions("gaas") == {"all"}
+    world.launch("frank")
+    assert auth.permissions("gaas") == {"self.join"} and Realm["1"].installer_canister_id == "gaas"
+    assert "needs governance.update" in denied("governance_update", "gaas", voting_quorum=0)
+    assert "needs user.edit" in denied("user_edit", "gaas", user="alice", nickname="x")
+    assert "needs realm.host" in denied("host_registry", "gaas", registry="aaaaa-aa")
+    assert ok("realm_info", "gaas")["realm"]["status"] == "alpha"  # what anyone reads, it reads
+
+
+def test_an_installer_on_record_from_an_earlier_release_holds_no_right_on_a_launched_realm():
+    """A realm that launched before this release kept its installer's ``all``: the launch is what ends it, whenever."""
+    world.build()
+    Realm["1"].installer_canister_id, Realm["1"].status = "franks-second-key", "alpha"
+    assert auth.permissions("franks-second-key") == {"self.join"}
+    assert "needs governance.update" in denied("governance_update", "franks-second-key", voting_threshold=1)
+
+
+def test_only_the_host_names_the_installer():
+    world.build()
+    setup.start("gaas")
+    ok("setup_step", "gaas", step="install", network="ic", founder="frank")
+    refused = denied("setup_step", "frank", step="infrastructure", installer_canister_id="franks-second-key")
+    assert "only the realm's host sets installer_canister_id" in refused
+    assert "cannot configure installer_canister_id" in call(
+        "realm_configure_infrastructure", "frank", installer_canister_id="franks-second-key")["error"]
+    assert "cannot configure installer_canister_id" in call(
+        "realm_configure_infrastructure", "ctl", installer_canister_id="franks-second-key")["error"]
+    assert Realm["1"].installer_canister_id == "gaas" and auth.permissions("franks-second-key") == {"self.join"}
+    # The founder still names the realm's other canisters, and the host names itself as the GaaS installer's
+    # bootstrap does, with the rest of its infrastructure step.
+    ok("setup_step", "frank", step="infrastructure", frontend_canister_id="frontend")
+    ok("setup_step", "gaas", step="infrastructure", frontend_canister_id="frontend", installer_canister_id="gaas")
+    ok("setup_step", "ctl", step="infrastructure", installer_canister_id="gaas-2")
+    assert Realm["1"].installer_canister_id == "gaas-2" and Realm["1"].frontend_canister_id == "frontend"
 
 
 @pytest.fixture
@@ -295,3 +337,64 @@ def test_a_realm_configured_with_the_bare_names_has_them_renamed_when_it_starts(
     setup.start()  # nothing left to rename
     assert Realm["1"].test_flags == {"test_mode_ii_bypass": False, "test_mode_user_self_registration": False}
 
+
+
+# ---- the root department's policy is somebody's decision before the launch
+
+
+def ready_to_launch():
+    """A realm in setup with a name and a quorum: all it lacks to launch is a decision on the root's policy."""
+    world.build()
+    ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+    ok("setup_step", "frank", step="realm", name="Agora")
+    ok("governance_update", "frank", voting_quorum=world.QUORUM)
+
+
+def test_a_realm_whose_root_policy_nobody_has_decided_does_not_launch_and_says_what_the_choice_means():
+    ready_to_launch()
+    state = ok("setup_state", "frank")["root_policy"]
+    assert state == {"department": "Administration", "policy": {"m": 1, "n": 1, "quorum": 0, "veto": []},
+                     "decided": False, "chosen_by": ""}
+    refused = call("setup_launch", "frank")
+    assert refused["kind"] == "conflict" and "nobody has decided how Administration" in refused["error"]
+    assert "one officer who holds a permission acts alone for the whole realm" in refused["error"]
+    assert Realm["1"].status == "setup"
+
+
+def test_a_founder_who_decides_one_of_one_launches():
+    ready_to_launch()
+    ok("department_set_policy", "frank", department="Administration", m=1, n=1)  # the founder holds org.set_policy
+    assert ok("setup_state", "frank")["root_policy"]["decided"]
+    assert ok("setup_launch", "frank")["status"] == "alpha"
+
+
+def test_a_founder_who_decides_a_vote_sets_it_without_one_and_launches_with_it():
+    ready_to_launch()
+    ok("department_set_policy", "frank", department="Administration", m=2, n=3)
+    assert Department["Administration"].policy["m"] == 2  # set at once: in setup the root decides without a vote
+    assert ok("setup_launch", "frank")["status"] == "alpha"
+    assert ok("department_set_policy", "ctl", department="Administration", m=1, n=1)["requires_vote"]
+
+
+def test_a_realm_launched_before_the_launch_asked_runs_on_and_realm_monitor_notes_its_root_policy():
+    world.build()
+    Realm["1"].status = "alpha"
+    assert any("nobody has decided how Administration decides" in n for n in ok("realm_monitor", "ctl")["notes"])
+    assert ok("proposal_create", "alice", title="Parks")["proposal"]
+    ok("department_set_policy", "ctl", department="Administration", m=1, n=1)
+    assert not any("Administration" in n for n in ok("realm_monitor", "ctl")["notes"])
+
+
+@pytest.mark.parametrize("status, stored, given", [
+    ("setup", setup.EARLIER_FOUNDER, setup.PROFILES["founder"]),  # the earlier release's founder profile, in setup
+    ("setup", ["realm.configure"], ["realm.configure"]),  # one the realm changed stays
+    ("alpha", setup.EARLIER_FOUNDER, setup.EARLIER_FOUNDER),  # a launched realm's founder profile is held by nobody
+])
+def test_a_realm_in_setup_gets_the_founder_profile_that_decides_the_root_policy(status, stored, given):
+    from ggg import UserProfile
+
+    world.build()
+    Realm["1"].status = status
+    UserProfile["founder"].allowed_to = list(stored)
+    setup.start()
+    assert list(UserProfile["founder"].allowed_to) == list(given)

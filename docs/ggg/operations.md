@@ -59,7 +59,7 @@ Flags:
 | `attribute_submit` | `attribute.submit` | confirm |  |
 | `dependant_register` | `attribute.submit` | confirm | a guardian registers a person with no account of their own |
 | `attribute_review` | `attribute.review` | confirm, signing |  |
-| `invite_create` | `invite.manage` | delegable |  |
+| `invite_create` | `invite.manage` | delegable | an invite to a seat also takes `org.appoint` and the seat's department's decision: where that department votes, the call is refused and a proposal in it carries the invite, with its code |
 | `invite_revoke` | `invite.manage` | delegable |  |
 | `profile_create` | `permission.grant` | delegable, governed |  |
 | `profile_edit` | `permission.grant` | delegable, governed |  |
@@ -355,7 +355,7 @@ Flags:
 | `document_list` | `document.manage` | read, delegable |  |
 | `document_get` | — (public); `self.data_view` for more | read, delegable |  |
 | `crypto_public_key` | `self.data_manage` | delegable |  |
-| `crypto_derive_key` | `self.data_manage` | confirm |  |
+| `crypto_derive_key` | `self.data_manage` | confirm | at most 100 a day for each member, and none while the realm holds less than 1 T cycles: each is a vetKD derivation the realm pays for |
 | `crypto_grant` | `self.data_manage` | confirm |  |
 | `crypto_revoke` | `self.data_manage` | confirm |  |
 | `document_store` | `document.manage` | delegable |  |

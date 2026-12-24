@@ -22,6 +22,7 @@ def set_up(codex=None, **changes):
     Realm["1"].require_marketplace_approval = False
     ok("setup_step", "ctl", step="install", network="ic", founder="frank")
     ok("setup_step", "frank", step="realm", name="Agora")
+    ok("department_set_policy", "frank", department="Administration", m=1, n=1)  # the root's, which the launch asks for
     if codex:
         ok("codex_install", "frank", **package(codex, **changes))
 
@@ -136,6 +137,7 @@ def test_a_codex_that_declares_a_quorum_of_0_launches_with_it():
     ({"quorum_percent": "twenty"}, "governance.quorum_percent is a number"),
     ({"approval_threshold": True}, "governance.approval_threshold is a number"),
     ({"quorum_percent": 150}, "between 0 and"),
+    ({"approval_threshold": 1}, "a voting_threshold of 100 % can never be met"),
     ({"voting_window_days": -1}, "voting_window"),
 ])
 def test_a_codex_whose_voting_values_cannot_be_rules_is_not_installed(governance, refused):
@@ -172,6 +174,7 @@ def test_a_quarter_given_its_capitals_quorum_of_0_launches(monkeypatch):
     Realm["1"].status = "setup"
     push(SETTINGS)  # the capital's stage, beta
     ok("governance_update", "ctl", voting_quorum=0)  # what furnish() sends from a capital whose quorum is 0
+    ok("department_set_policy", "ctl", department="Administration", m=1, n=1)  # and the capital's root policy
     assert ok("setup_launch", "ctl")["status"] == "beta"
 
 

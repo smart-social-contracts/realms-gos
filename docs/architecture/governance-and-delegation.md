@@ -50,9 +50,26 @@ When someone calls a governed operation:
   `{"ok": true, "proposal": "P-12", "requires_vote": true}`. If the proposal passes, the exact call
   is replayed.
 
-So a small realm can start with no policy and act directly, then add a policy to the root
-department when it wants votes. Setup is a special case: during setup the founder configures the
-realm directly; after `setup_launch`, configuration is governed by the root department.
+A launched realm can start with 1 of 1 and act directly, then give the root department another policy when it wants
+votes. After `setup_launch`, configuration is governed by the root department.
+
+**In setup the root decides without votes, and its policy is somebody's decision before the launch.** GGG has the
+founder configure a realm in setup without votes, so while the realm is in setup the root department decides directly,
+whatever its policy says; every other department keeps its own policy, and a delegate's call is filed or prepared as at
+any time. The root's policy holds from the launch, and `setup_launch` refuses a realm whose root policy nobody has
+decided: `department_set_policy` on the root (the founder holds `org.set_policy` in setup), an explicit 1 of 1 included,
+or a codex that declares one. Under 1 of 1 one officer who holds a permission acts alone for the whole realm, its money
+included; with more than 1, each such act is a realm-wide vote. The realm records who chose each department's policy, as
+it does for the voting rules: a codex, or governance (`department_set_policy` by the founder, a vote, or a capital for
+its new quarter); a policy other than the default (1 of 1, no quorum, no veto) kept before the realm recorded it counts
+as governance's (`policy_decided` in `department_get` and `department_list`, and for the root `root_policy` in
+`setup_state`, with `chosen_by`). A codex that becomes active brings the policies its seed declares for departments that
+exist, the root among them: where nobody chose one, and in setup also where an earlier codex did. In setup a root policy
+an earlier codex chose that the new one does not declare goes back to the default, nobody's choice, which the launch
+then asks for; another department an earlier codex made keeps its policy. What governance chose stands, and the
+install's reply says so (`policies`). After the launch a policy a codex brought stays when another codex is installed. A
+realm launched before the launch asked runs as it did, and `realm_monitor` notes it. A quarter the capital grows starts
+from the capital's root policy, without its veto holders, who hold no seat in the quarter.
 
 ## The life of a proposal
 
@@ -77,6 +94,13 @@ stateDiagram-v2
 | Vote | `proposal_vote` | `choice`: `yes`, `no` or `abstain`. Voting again replaces your vote. Delegable. |
 | Close | `proposal_finalize` | Closes a vote that has ended and records it accepted or rejected; an accepted action runs at once, unless its `effective_at` is ahead. |
 | Act | `proposal_execute` | Replays the action of an accepted proposal that has not run, once, with origin `replay`, as the proposer (the grantor, for a call made under power of attorney). A department's proposal may only carry actions that department, or one under it, governs; a realm-wide proposal may carry any. A proposal made from a delegate's governed call runs unless its grant was revoked or replaced, and only if the grant could still make that call (see [Delegation](#delegation-power-of-attorney)). |
+
+**A proposal shows no secret.** Anyone reads a proposal, its action and its result. So neither shows what the action's
+operation keeps secret (`secret=`), such as an invite's code and its id, the code's digest: not `proposal_get`, the
+audit log, an export or a task's runs, also for a proposal or an event an earlier release stored; and the result the
+realm keeps holds none of it. A proposal therefore carries an `invite_create` only with its `code`, of at least 16
+letters and digits, as many as a code the realm draws, which its proposer chose and hands on once the proposal is
+accepted; one without such a code is refused when it is filed. Managers find the invite in `invite_list`.
 
 **A proposal can state when it takes effect.** `proposal_create` takes an optional `effective_at` (whole seconds, UTC; a time in the past is refused).
 Once the proposal is accepted its action runs at that time instead of at the vote, and the proposal is
@@ -113,6 +137,14 @@ default rule is the scope's own:
   at that moment;
 - a department: m/n of its policy's `n` seats, with the policy's `quorum`, and no casting vote.
 
+Where the yes votes must *exceed* the threshold (realm-wide, and in a department that counts the votes cast), a
+threshold of 100 % can never be met, so no proposal would pass, not even one that lowers it: `governance_update`, a
+codex's `approval_threshold` of 1 and a proposal's stated threshold refuse it, and say that 99 999 999 (100 % less one
+unit) asks everyone who votes to agree, since one no fails the vote. Where they *reach* it (a department's m of n),
+100 % is every one of the n seats, and stands; so does a quorum of 100 %. An upgrade turns a realm-wide threshold of
+100 % stored by an earlier release into 99 999 999 and notes it in the audit log (origin `upgrade`); a proposal already
+open keeps the rule it opened with.
+
 A proposer may state a stricter rule in `proposal_create`, never a weaker one (`InvalidArgument`): a higher
 `threshold` or `quorum`, or `eligible` where the default is `cast`. A proposal a governed call files takes its scope's
 default rule. A stricter department threshold `t` needs ceil(`t` · `n`) yes votes. The electorate is counted when the
@@ -135,6 +167,17 @@ is realm-wide: a proposal whose department is gone has no voters and runs nothin
 A department can only hand out what its own seats hold, but that is enough to be careful with: seating someone in a
 seat whose profile is `admin` makes them admin, and a department holding `role.revoke` or `user.update_status` can act
 on realm admins.
+
+**A seat is filled by its department's decision.** A department seat is filled in two ways, and both take the same:
+`appoint` (and `appoint_acting`), and an invite that carries the seat, `invite_create` with a `position`, redeemed by
+`realm_join`. Each needs `org.appoint`, and is decided by the seat's department, or by the one above it while the
+department has too few seat holders to pass its own vote (as one a codex seeds is in setup), up to the root. An invite
+also needs every permission the seat gives: its profile's, the department's own and those of the authorities granted to
+it. GGG's reply to `invite_create` cannot name a proposal, so where the deciding department votes, the call is refused
+and says so; a proposal in that department carries `invite_create` with its code instead, and its proposer hands the
+code on once it is accepted. A delegate's seat invite waits for the member, whose approval is refused the same way.
+Invites handed out before this rule still give their seat. An organization's seats are its admins' to fill
+(`representative_add`), and a quarter never redeems a code that gives a seat.
 
 ## Mandates and contracts
 
@@ -340,8 +383,8 @@ The delegate prepares it, and only the member's own approval runs it. The code i
    and `result` and absent from `summary`. A grant's activity (`delegation_activity`) is read the same way: by its
    grantor and its own delegate, not by another delegate of the member.
 7. **Lazy states.** Nothing sweeps. An action reads `expired` once its day has passed and `void` once its grant was
-   revoked, replaced, has ended or no longer covers the operation, whenever it is read, listed, approved or counted
-   against the limit of 10.
+   revoked, replaced, has ended or no longer covers the operation, or its delegate has been banned, whenever it is
+   read, listed, approved or counted against the limit of 10.
 
 ### Signing acts: the official's own tap
 

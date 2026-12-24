@@ -1458,8 +1458,8 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   document (only the publication of a document does); and a chapter sees the zones the realm defined and never a member's home cell, which is as
   private as `Human.h3_index` (a chapter reads a member's district as `User.home_zone`, the id of a zone the realm
   defined). The arguments and results it gets carry no key material or credential (`secret=` on the operation: a
-  code, keys, private data, a request's body and reply, the home cell `zone_set` and `zone_clear` take), and neither
-  do the replies of its effects or the call a proposal carries and the result of running it, nor any call that an
+  code and an invite's id, its digest, keys, private data, a request's body and reply, the home cell `zone_set` and
+  `zone_clear` take), and neither do the replies of its effects or the call a proposal carries and the result of running it, nor any call that an
   operation carries into a guard or a hook (the steps of a task, what `call_for` forwards, a pending action's card),
   while the personal data the audit log keeps out (`private=`) still reaches the legislation that decides on it
   (I-PRV-1); and no read is answered while the codex loads.

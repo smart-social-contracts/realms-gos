@@ -594,12 +594,13 @@ def adoption_step(step, cid, name):
 
 def furnish(cid):
     """Give the quarter ``cid`` what its capital has and no other step of ``adopt`` gives it: the file registry and
-    marketplace it installs code from, the capital's trust policy, the capital's voting rules to start from (a quarter
-    does not launch without a quorum, and changes them later by its own vote), and every extension the capital has
-    installed, at the capital's version. Without it the quarter's members see none of the realm's screens. It runs
-    before the quarter launches, while its root department still decides alone, so that each call runs at once instead
-    of becoming a proposal in a quarter that has no members yet. An extension the quarter already has at that version
-    is left as it is, so a retried step installs only what is missing. A generator."""
+    marketplace it installs code from, the capital's trust policy, the capital's voting rules and its root department's
+    policy to start from (a quarter does not launch without a quorum and a decided root policy, and changes them later
+    by its own vote; the root's veto holders are left out, as they hold no seat in the quarter), and every extension
+    the capital has installed, at the capital's version. Without it the quarter's members see none of the realm's
+    screens. It runs before the quarter launches, while its root department still decides alone, so that each call runs
+    at once instead of becoming a proposal in a quarter that has no members yet. An extension the quarter already has
+    at that version is left as it is, so a retried step installs only what is missing. A generator."""
     from ggg import Extension
 
     r = realm()
@@ -609,8 +610,11 @@ def furnish(cid):
              "trusted_principals": list(r.trusted_principals or [])}
     rule = proposals.realm_rule()
     voting = {"voting_threshold": rule["threshold"], "voting_quorum": rule["quorum"], "voting_window": proposals.window()}
+    top = proposals.root()
+    policy = {"department": top.id, **{k: v for k, v in (top.policy or {}).items() if k != "veto"}}
     for operation, args in (("realm_configure_infrastructure", infrastructure),
-                            ("realm_configure_trust_policy", trust), ("governance_update", voting)):
+                            ("realm_configure_trust_policy", trust), ("governance_update", voting),
+                            ("department_set_policy", policy)):
         if args:
             yield from furnished(cid, operation, args)
     listed = yield from furnished(cid, "extension_list", {"count": 500})

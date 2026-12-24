@@ -1,6 +1,6 @@
 import json
 
-from core import auth, chain, ranges
+from core import auth, chain, legislation, ranges
 from core.civil import civil_from_days
 from core.db import (Conflict, Fail, Forbidden, Unavailable, bounded, each, find, first, has_indexed, indexed_ids,
                      next_id, page, page_by, listed, view, window as page_window)
@@ -207,12 +207,16 @@ def rule_to_record():
 def default_rule(department, recorded=None):
     """The rule that decides the proposals of ``department`` unless a proposer states a stricter one (ggg I-GOV-3). The
     realm's own, except that a vote to revert to a codex follows the rule ``recorded`` with that codex (api.codex), so that
-    the codex it undoes cannot have changed it (docs/codices/layered-codex.md §10.1); a department's m of the n seats of
+    the codex it undoes cannot have changed it (docs/codices/layered-codex.md §10.1), a recorded threshold of 100 %
+    taken as 100 % less one unit; a department's m of the n seats of
     its policy, rounded down, with the policy's quorum, or, where its policy counts the votes cast, a majority of them
     with the quorum over its n and its head's casting vote (``majority_of_cast``). A department's threshold is a share
     of its policy's n, never of the seats that happen to be filled: a vacancy does not make a vote easier."""
     if department.is_root:
-        return {name: recorded[name] for name in RULE} if recorded else realm_rule()
+        if not recorded:
+            return realm_rule()
+        # A rule an earlier release recorded at 100 %, which no yes votes can exceed (NEVER_MET), counts a unit less.
+        return {**{name: recorded[name] for name in RULE}, "threshold": min(int(recorded["threshold"]), ONE - 1)}
     policy = department.policy or {}
     if policy.get("threshold_of") == "cast":
         return {"threshold": ONE // 2, "quorum": int(policy.get("quorum", 0)), "threshold_of": "cast",
@@ -229,10 +233,18 @@ def whole(name, value):
     return number
 
 
+# GGG: the yes votes exceed the threshold, so at 100 % none can. A unit less is unanimity: one no fails a vote of fewer
+# than 100 million votes cast.
+NEVER_MET = ("of 100 % can never be met: the yes votes must exceed it, so no proposal would pass, not even one that "
+             f"lowers it. For everyone who votes to agree, set {ONE - 1} (100 % less one unit): a single no fails "
+             "the vote")
+
+
 def stricter_rule(department, stated, recorded=None):
     """The default rule of ``department`` (for a revert, the rule ``recorded`` with the codex it restores), with what
     ``stated`` (a proposer's ``threshold``, ``quorum``, ``threshold_of``) makes stricter. A weaker one is refused:
-    legislation's guards may demand a stricter rule and must not be undone."""
+    legislation's guards may demand a stricter rule and must not be undone. So is a stated threshold of 100 % where the
+    yes votes must exceed it (``NEVER_MET``): a realm-wide proposal's, or a department's that counts the votes cast."""
     rule = default_rule(department, recorded)
     for name in ("threshold", "quorum"):
         if stated.get(name) is not None:
@@ -247,6 +259,10 @@ def stricter_rule(department, stated, recorded=None):
         if BASES.index(basis) < BASES.index(rule["threshold_of"]):
             raise Fail(f"threshold_of {basis} is weaker than {rule['threshold_of']}, which decides {department.id}")
         rule["threshold_of"] = basis
+    # The yes votes exceed a realm-wide threshold, and a department's of the votes cast; they reach one of its n seats.
+    over_cast = department.is_root or (rule.get("majority_of_cast") and rule["threshold_of"] == "cast")
+    if stated.get("threshold") is not None and over_cast and rule["threshold"] >= ONE:
+        raise Fail(f"a threshold {NEVER_MET}")
     return rule
 
 
@@ -405,7 +421,8 @@ def run_action(p):
     The vote's authority stops at the proposal's department, so an action outside it fails without running. One whose
     args are not a record (a filing refuses it now) fails with that reason: it never reaches code that reads them.
     What it records is ``bounded``: a refusal can echo what a stored action holds, more than the result's field keeps,
-    and the write that exceeded it would trap the vote or the timer that concludes the proposal."""
+    and the write that exceeded it would trap the vote or the timer that concludes the proposal. It keeps nothing the
+    operation keeps secret (``legislation.kept``): a proposal is public, and nobody waits on its reply."""
     args = p.action.get("args")
     if args is not None and not isinstance(args, dict):
         end(p, "failed")
@@ -422,7 +439,7 @@ def run_action(p):
     p.status = "executed"
     out = yield from dispatch(p.action["op"], json.dumps(p.action.get("args")), origin="replay", signer=p.proposer,
                               proposal=p.id)
-    p.result = bounded(json.loads(out))
+    p.result = bounded(legislation.kept(p.action["op"], json.loads(out)))
     if not p.result.get("ok"):
         end(p, "failed")
 
@@ -894,7 +911,8 @@ def proposal_get(c, args):
     """The proposal ``proposal`` with its current tally, the number of eligible voters and its votes, ``count`` at a
     time (default 100, at most 500) from row ``from`` (default 1); ``next`` continues the votes (null at the end).
     Proposals are public, as a realm's laws are: anyone reads one and its tally. Who voted how is the members' own: a
-    caller without ``realm.data_view`` gets no votes. One
+    caller without ``realm.data_view`` gets no votes. Nobody reads what its action's operation keeps secret
+    (``secret=``), such as the code of an invite, in its action or its result. One
     whose action installs a release of a layer the realm runs also has ``release_change``: how that release stands
     against the one the realm runs, ``step_back`` true when it was published earlier and installing it takes the realm
     back (api.sync_checks.release_change, §11.6)."""
@@ -903,7 +921,7 @@ def proposal_get(c, args):
     p = find(Proposal, args["proposal"])
     tally, size, _ = count(p)
     votes, nxt = page_by(Vote, "proposal_id", p.id, args) if auth.sees_members_view(c.user) else ([], None)
-    shown = {"proposal": view(p), "tally": tally, "eligible": size,
+    shown = {"proposal": legislation.proposal_shown(view(p)), "tally": tally, "eligible": size,
              "votes": [view(v, "voter", "choice", "cast_by") for v in votes], "next": nxt}
     change = sync_checks.release_change(p.action)
     return {**shown, "release_change": change} if change else shown
@@ -1256,7 +1274,8 @@ def casting_member(principal):
 
 def voting_rules(args):
     """The rules of a ``governance_update`` call, as they are stored: the ratios, refused if they are not between 0 and
-    100 %, or the old names, and the casting vote, refused unless it names an active member. The voting window is kept
+    100 % or the threshold is 100 % (``NEVER_MET``), or the old names, and the casting vote, refused unless it names an
+    active member. The voting window is kept
     elsewhere and only checked here, to be a whole number."""
     refuse_renamed(args, {"threshold": "voting_threshold", "quorum_percent": "voting_quorum"})
     if "voting_window" in args:
@@ -1264,6 +1283,8 @@ def voting_rules(args):
     rules = {k: whole(k, args[k]) for k in ("voting_threshold", "voting_quorum") if k in args}
     if any(not 0 <= v <= ONE for v in rules.values()):
         raise Fail(f"a threshold and a quorum are between 0 and {ONE} (100 %)")
+    if rules.get("voting_threshold") == ONE:
+        raise Fail(f"a voting_threshold {NEVER_MET}; a quorum of 100 % can be met")
     if args.get("casting_vote") is not None:
         rules["casting_vote"] = casting_member(args["casting_vote"])
     return rules

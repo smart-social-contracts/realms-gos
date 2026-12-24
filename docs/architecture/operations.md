@@ -162,6 +162,12 @@ def token_freeze(c, args):
     return {"account": args["account"], "frozen": method == "freeze_account"}
 ```
 
+A call the realm pays for has a limit that the realm's own running sets, whoever may make it: a member's key derivation
+(`crypto_derive_key`, a vetKD derivation of about 26 billion cycles) runs at most 100 times a day for each member, and
+not at all while the realm holds less than 1 T cycles; a journal issue is signed once, ever (`journal_sign`); the Email
+senders' keys and mails are counted a day (`api/email.py`); an HTTPS outcall fetches only what a vote installs or a
+sync source names.
+
 ### Pagination
 
 Lists are paged by id range. Pass `from` (default 1) and `count` (default 100, at most 500); the

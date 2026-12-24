@@ -52,7 +52,7 @@ def realm(wasm_of, people):
 
 
 def test_a_launched_realm_told_its_registry_publishes_what_it_holds_at_once(realm, people):
-    ok(realm, "host_registry", people["installer"], registry=realm.registry.id)
+    ok(realm, "host_registry", people["ctl"], registry=realm.registry.id)  # after the launch, a controller
     realm.wait(1)
     calls, sent = listed(realm.registry)
     assert calls == 1
@@ -105,7 +105,7 @@ def no_registry(realm):
 
 def test_a_registry_that_is_not_one_is_survived_and_tried_again(realm, people, no_registry):
     """A canister that has no ``listing_publish``: the call fails, the realm keeps going, the look comes round again."""
-    ok(realm, "host_registry", people["installer"], registry=no_registry)
+    ok(realm, "host_registry", people["ctl"], registry=no_registry)
     realm.wait(1)
     told = json.loads(realm.shell("import json\nfrom api import listing\nprint(json.dumps(listing.kept()))").strip())
     assert told[no_registry]["error"] != "" and "sent" not in told[no_registry]

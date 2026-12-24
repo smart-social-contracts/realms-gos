@@ -3,7 +3,8 @@ from core.db import Fail, Forbidden, each
 
 CONTEXT = {"op": "String", "permission": "String", "user": "String", "signer": "String", "origin": "String",
            "read": "Bool", "public": "Bool", "signing": "Bool", "delegable": "Bool", "delegated": "Bool",
-           "signer_agent": "Bool", "covered": "Bool", "declared": "Set<String>", "parties": "Set<String>"}
+           "signer_agent": "Bool", "signer_banned": "Bool", "covered": "Bool", "declared": "Set<String>",
+           "parties": "Set<String>"}
 SCHEMA = """namespace Realm {
   entity User = { permissions: Set<String>, banned: Bool };
   entity Realm;
@@ -31,7 +32,7 @@ forbid (principal, action, resource) when { context.delegated && !context.delega
 forbid (principal, action, resource) when { context.delegated && !context.covered };
 forbid (principal, action, resource)
   when { context.parties.contains(context.user) || context.parties.contains(context.signer) };
-forbid (principal, action, resource) when { principal.banned && !context.read };
+forbid (principal, action, resource) when { (principal.banned || context.signer_banned) && !context.read };
 forbid (principal, action, resource)
   when { (context.origin == "extension" || context.origin == "codex") && !context.declared.contains(context.op) };
 forbid (principal, action, resource)
@@ -123,8 +124,8 @@ def permissions(principal):
     from ggg import Follower, GuestUser, Quarter, Realm, SyncSource, User
 
     realm = Realm["1"]
-    if realm and realm.installer_canister_id and realm.installer_canister_id == principal:
-        return {"all"}
+    if realm and realm.status == "setup" and realm.installer_canister_id and realm.installer_canister_id == principal:
+        return {"all"}  # the host sets a realm up; after the launch only the realm's rules decide (GGG, Onboarding)
 
     held = {"self.join"}
     user = User[principal]
@@ -162,11 +163,16 @@ def seats(principal):
 
 
 def seat_permissions(a):
-    """What the appointment ``a`` gives its holder: its position's profile and, for a seat in a department, the
-    department's own permissions and the authorities granted to it."""
+    """What the appointment ``a`` gives its holder (``position_permissions``)."""
+    return position_permissions(a.position)
+
+
+def position_permissions(pos):
+    """What a seat in position ``pos`` gives its holder: its profile and, for a seat in a department, the department's
+    own permissions and the authorities granted to it."""
     from ggg import Authority
 
-    pos, held = a.position, set()
+    held = set()
     if pos.profile:
         held |= set(pos.profile.allowed_to or [])
     if pos.department:
@@ -232,7 +238,7 @@ def authorize(user, by, name, spec, args, origin="user", declared=(), grant=None
         return ""
     if by == chain.ANONYMOUS and not spec["public"]:
         raise SignIn("sign in first")
-    held = permissions(user)
+    held, banned = permissions(user), is_banned(user)
     grant = (grant or active_grant(user, by)) if user != by else None
     needed = spec["perm_for"](args) if spec.get("perm_for") else spec["perm"]
     context = {
@@ -240,6 +246,8 @@ def authorize(user, by, name, spec, args, origin="user", declared=(), grant=None
         "read": spec["read"], "public": spec["public"], "signing": spec["signing"],
         "delegable": poa.direct(grant, name, spec, args), "delegated": user != by,
         "signer_agent": spec["signing"] and is_agent(by),
+        # GGG: a banned member can only read, for themselves and for anyone they act for.
+        "signer_banned": banned if by == user else is_banned(by),
         "covered": poa.covered(grant, name, spec, needed, args, at) if grant else False,
         "declared": sorted(declared),
         # A party may be named by principal or as "User:<principal>" (I-ALL-3).
@@ -247,7 +255,7 @@ def authorize(user, by, name, spec, args, origin="user", declared=(), grant=None
         if spec["parties"] else [],
     }
     entities = [{"uid": {"type": "Realm::User", "id": user},
-                 "attrs": {"permissions": sorted(held), "banned": is_banned(user)}, "parents": []},
+                 "attrs": {"permissions": sorted(held), "banned": banned}, "parents": []},
                 {"uid": {"type": "Realm::Realm", "id": "1"}, "attrs": {}, "parents": []}]
     if not decide(f'Realm::User::"{user}"', 'Realm::Action::"call"', 'Realm::Realm::"1"', entities, context):
         raise Denied(*reason(name, spec, context, held))
@@ -300,6 +308,10 @@ def reason(name, spec, context, held):
     """Why the call was refused, and the permission that would have allowed it, if one would."""
     if context["signing"] and context["signer_agent"]:
         return f"{name} must be done by a human, not an agent", None
+    if not context["read"] and context["signer_banned"]:
+        return f"{name}: {context['signer']} is banned, and a banned member can only read", None
+    if not context["read"] and context["user"] != context["signer"] and is_banned(context["user"]):
+        return f"{name}: {context['user']} is banned, and a banned member can only read", None
     if context["origin"] in ("extension", "codex") and name not in context["declared"]:
         return f"{name} is not declared by this {context['origin']}", None
     if context["delegated"]:

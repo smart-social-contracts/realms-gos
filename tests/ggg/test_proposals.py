@@ -220,6 +220,7 @@ def test_I_GOV_3_a_departments_quorum_is_enforced():
 def test_I_GOV_1_governed_call_becomes_a_proposal_and_replays_once():
     world.build()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     out = ok("mandate_create", "ctl", title="Road works", scope={"max_value": 200000}, executor="Infrastructure")
     assert out["requires_vote"] and Mandate.count() == 0
     p = out["proposal"]

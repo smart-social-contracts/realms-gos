@@ -10,6 +10,15 @@ from api.proposals import appointed, holders, root
 MGMT = "aaaaa-aa"
 CONTEXT = (bytes([len(b"realms")]) + b"realms").hex()  # one root context; recipients differ by vetKD input
 HEX_DIGITS = set("0123456789abcdefABCDEF")
+DAY = 86400
+# A member's keys a day: each is a vetKD derivation the realm pays for, about 26 billion cycles on key_1. The browser
+# derives one each time it opens or seals something, a page or a bid at a time, so this leaves room for a busy day.
+KEYS_A_DAY = 100
+# What the realm keeps for its own running: under it, it derives nobody's key, since a canister that runs out of
+# cycles stops answering and is later deleted with its data.
+KEY_FLOOR = 1_000_000_000_000
+# The keys each member had derived today, on the heap: an upgrade starts the day's count again.
+derived = {"day": -1, "by": {}}
 
 
 def blob(hex_text, name="a blob"):
@@ -106,10 +115,27 @@ def deriving(user, args, grant):
                       "opens everything that was ever wrapped for you"}]
 
 
+def count_key(user):
+    """Count one more key derived for ``user`` today, or refuse it (Unavailable): once they had KEYS_A_DAY today, and
+    while the realm holds less than KEY_FLOOR cycles."""
+    if chain.cycles() < KEY_FLOOR:
+        raise Unavailable("the realm is short of cycles and derives no key until it is topped up: try again later")
+    today = chain.now() // DAY
+    if derived["day"] != today:
+        derived.update(day=today, by={})
+    if derived["by"].get(user, 0) >= KEYS_A_DAY:
+        raise Unavailable(f"a member's key is derived at most {KEYS_A_DAY} times a day: try again tomorrow")
+    derived["by"][user] = derived["by"].get(user, 0) + 1
+
+
 @op("self.data_manage", returns="encrypted_key", secret=("encrypted_key",), delivers=("encrypted_key",),
     summary=deriving, title="Hand over a copy of your key")
 def crypto_derive_key(c, args):
-    """Your vetKey, encrypted to ``transport_public_key`` (hex). It opens only what was wrapped for you."""
+    """Your vetKey, encrypted to ``transport_public_key`` (hex). It opens only what was wrapped for you. At most
+    KEYS_A_DAY a day for each member, and none while the realm holds less than KEY_FLOOR cycles: each one costs it a
+    vetKD derivation."""
+    blob(args["transport_public_key"], "transport_public_key")  # a key that cannot be sent is not counted
+    count_key(c.user)
     return {"encrypted_key": (yield from vetkey(c.user.encode(), args["transport_public_key"]))}
 
 

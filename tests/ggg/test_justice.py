@@ -1,7 +1,7 @@
 import fake_chain
 import world
 from ggg import (Case, Contract, Delegation, Department, Invoice, License, Member, Notification, Organization,
-                 Penalty, User, UserProfile, Verdict)
+                 Penalty, User, UserProfile, Verdict, Realm)
 from kit import denied, later, ok
 
 DAY = 86400
@@ -197,6 +197,7 @@ def test_courts_and_judges_are_governed_realm_wide():
     denied("judge_revoke", "alice", judge=a["elena"])
     assert "already sits" in denied("judge_appoint", "ctl", user="elena", court=a["north"])
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     out = ok("court_create", "ctl", name="South First Instance Court", operator="Department:Justice")
     assert out["requires_vote"]
     world.policy(Department["Administration"], 1, 1)

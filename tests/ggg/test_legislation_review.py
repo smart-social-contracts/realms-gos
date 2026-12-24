@@ -9,7 +9,7 @@ import pytest
 from api import codex as codex_api
 from core import auth, legislation, op
 from core.db import Fail
-from ggg import Department, Event, FederalVote, Human, Identity, Land, LayeredCodex, Notification, Proposal
+from ggg import Department, Event, FederalVote, Human, Identity, Land, LayeredCodex, Notification, Proposal, Realm
 from kit import call, ok, rows
 import world
 from test_legislation_runtime import LOG, TOWN, TOWN_REALM, activate, layered, town  # noqa: F401
@@ -271,6 +271,7 @@ class Procedure(above("procedure")):
 
 def test_a_governed_call_turned_proposal_runs_proposal_creates_guards_and_hooks():
     world.policy(Department["Administration"], 3, 5)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     activate(layered({(TOWN, "procedure"): FILING}, layers=[TOWN]))
     assert call("profile_create", profile="p", allowed_to=[])["error"] == "no new profiles by proposal"
     assert [p for p in rows(Proposal) if p.action and p.action["op"] == "profile_create"] == []
@@ -373,7 +374,7 @@ def test_a_codex_holds_no_permission_and_an_effects_reply_crosses_without_its_se
     assert notices("inv") == [] and rows(Invite) == []
     ok("t_poke", what="plain invite")  # a profile with no permission: the invite is made, its code stays with the realm
     [body] = notices("plain")
-    assert "'id': " in body and "code" not in body
+    assert body == "{}" and len(rows(Invite)) == 1  # nor its id, the code's digest
     assert "all" not in auth.permissions("mallory")
 
 

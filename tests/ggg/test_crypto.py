@@ -234,3 +234,51 @@ def test_on_staff_finds_the_staff_of_a_department_from_the_seats_of_the_reader()
         assert crypto.on_staff("Health", principal) == (principal in crypto.managers("dept:Health")), principal
     assert crypto.on_staff("Health", "carla") and crypto.on_staff("Health", "dana")
     assert not crypto.on_staff("Health", "bob") and not crypto.on_staff("Health", "mallory")
+
+
+# ---- what the realm pays for a key
+
+
+def derive(who="dr-ana"):
+    return call("crypto_derive_key", who, transport_public_key="beef")
+
+
+def test_a_member_has_their_key_derived_up_to_the_days_limit_and_again_the_next_day():
+    from api import crypto
+
+    world.build()
+    fake_chain.state["replies"][("aaaaa-aa", "vetkd_derive_key")] = '(record { 2_345 = blob "\\0a\\ffK\\5c" })'
+    for _ in range(crypto.KEYS_A_DAY):
+        assert derive()["ok"]
+    refused = derive()
+    assert refused["kind"] == "unavailable" and "at most 100 times a day" in refused["error"]
+    assert derive("alice")["ok"]  # another member's own count
+    paid = [c for c in fake_chain.state["attached"] if c[1] == "vetkd_derive_key"]
+    assert len(paid) == crypto.KEYS_A_DAY + 1
+    fake_chain.state["now"] += crypto.DAY
+    assert derive()["ok"]
+
+
+def test_no_key_is_derived_while_the_realm_is_short_of_cycles():
+    from api import crypto
+
+    world.build()
+    fake_chain.state["replies"][("aaaaa-aa", "vetkd_derive_key")] = '(record { 2_345 = blob "\\0a\\ffK\\5c" })'
+    fake_chain.state["balance"] = crypto.KEY_FLOOR - 1
+    refused = derive()
+    assert refused["kind"] == "unavailable" and "short of cycles" in refused["error"]
+    assert not [c for c in fake_chain.state["attached"] if c[1] == "vetkd_derive_key"]
+    fake_chain.state["balance"] = crypto.KEY_FLOOR
+    assert derive()["ok"]
+
+
+def test_a_transport_key_that_cannot_be_sent_is_not_counted():
+    from api import crypto
+
+    world.build()
+    assert "hex" in derive_with("zz")["error"]
+    assert crypto.derived["by"].get("dr-ana", 0) == 0
+
+
+def derive_with(transport):
+    return call("crypto_derive_key", "dr-ana", transport_public_key=transport)

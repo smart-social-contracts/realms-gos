@@ -4,7 +4,7 @@
 import fake_chain
 import world
 from core import op
-from ggg import Budget, Department, Fund, Proposal
+from ggg import Budget, Department, Fund, Proposal, Realm
 from kit import call, denied, later, ok
 from test_treasury import draft, setup_finance
 
@@ -128,6 +128,7 @@ def test_the_root_governs_a_budget_that_names_no_fund_and_a_fund_no_department_o
     Fund(id="RESERVE", name="Reserve")
     reserve, capital = draft("RESERVE", "emergency", 100), draft("ROADS", "capital", 300)
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     own = ok("budget_propose", "bob", fund="RESERVE", period="FY2026")["proposal"]
     assert Proposal[own].department.is_root and states(reserve, capital) == [("proposed", own), ("draft", "")]
     whole = ok("budget_propose", "bob", period="FY2026")["proposal"]

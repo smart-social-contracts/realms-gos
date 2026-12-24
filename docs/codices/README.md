@@ -109,9 +109,17 @@ configuration the hooks read with `realm.setting("fees.registration")`. A realm'
 `manifest_data.config_overrides` are merged over it, so a realm can change values without changing
 the codex (no operation edits them yet).
 
+`realm.seed()` creates the departments of the manifest's `seed` that do not exist, with their policy, fund and
+seats. For one that exists, such as `Administration`, the root department every realm starts with, the realm sets the
+policy the codex declares when it installs it, where nobody chose that department's policy, and in setup also where an
+earlier codex did; a policy the founder or a vote chose stays, also when the seed runs again after an upgrade, and the
+install's reply lists it under `policies`. A realm launches only once somebody has decided its root department's
+policy, so a codex that declares one for `Administration` decides it for the founder.
+
 A codex installed while the realm is in setup sets the realm's voting rules from its `governance` block, as
-`governance_update` would: `voting_window_days` (days), `approval_threshold` (a share: 0.5 is a half) and
-`quorum_percent` (percent of the members). A rule the founder set with `governance_update` stands; a rule an earlier
+`governance_update` would: `voting_window_days` (days), `approval_threshold` (a share: 0.5 is a half; below 1, which
+no yes votes can exceed, so a codex that declares 1 is not installed) and `quorum_percent` (percent of the members). A
+rule the founder set with `governance_update` stands; a rule an earlier
 codex brought is replaced, and one that only the earlier codex declared goes back to unset when it is replaced or
 uninstalled in setup. The founder may change them with `governance_update` until the launch,
 and `setup_launch` refuses a realm whose quorum nobody has decided: no codex declared one and no `governance_update`

@@ -338,6 +338,17 @@ def test_a_banned_member_cannot_approve():
     assert PendingAction[a].status == "pending" and PaymentAccount.count() == 0
 
 
+def test_what_a_delegate_prepared_is_void_once_the_delegate_is_banned():
+    world.build()
+    ok("delegation_accept", "bob", delegation=grant("payout", delegate="bob"))
+    a = file(delegate="bob")
+    sealed = card(a)["hash"]
+    ok("user_set_status", "ctl", user="bob", status="banned")
+    assert card(a)["status"] == "void"
+    assert not call("action_approve", "alice", action=a, hash=sealed)["ok"]
+    assert PaymentAccount.count() == 0
+
+
 def test_an_approval_that_never_finished_reads_failed_and_is_never_retried():
     world.build()
     grant("payout")

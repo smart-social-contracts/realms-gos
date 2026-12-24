@@ -613,19 +613,54 @@ def invite_expiry(args):
     return int(args.get("expires_at") or 0) or (chain.now() + lasts if lasts else 0)
 
 
-@op("invite.manage", secret=("code",), summary=inviting, title="Create an invite that carries a profile or a seat")
+def voted_with_code(args, proposal):
+    """A proposal carries an invite only with its ``code``: the proposal shows it to nobody and keeps no code from the
+    vote's run (``legislation.kept``), so its proposer, who chose it, is the one who holds it. The code has as many
+    letters and digits as one the realm draws, since the invite's id, its digest, is no harder to try than the code."""
+    code = str(args.get("code") or "")
+    if sum(ch.isascii() and ch.isalnum() for ch in code) < randomness.CODE_LETTERS:
+        raise Fail(f"an invite a proposal carries names its code, of at least {randomness.CODE_LETTERS} letters and "
+                   "digits, as many as a code the realm draws: give `code` in the action and hand it on once the "
+                   "proposal is accepted; nobody can read the code of a proposal, nor one the vote made")
+
+
+def seat_decider(args):
+    """The department that decides an invite to seat ``position``, as it decides appointing to it (orgs.appointing):
+    GGG, each department decides by its own voting policy. None for an invite without a seat."""
+    return orgs.appointing(args) if args.get("position") else None
+
+
+def filed_by_hand(args, department):
+    """Why a seat invite that its department decides by a vote is not made at once, and how to file it."""
+    return (f"an invite to {args['position']} is {department.id}'s decision: file a proposal in {department.id} that "
+            f"carries invite_create with a code of at least {randomness.CODE_LETTERS} letters and digits, which works "
+            "once the proposal is accepted")
+
+
+# The invite's id is its code's digest, so a record keeps it no more than the code (``secret=``), but for the member
+# and the delegate that prepared the call, who read it in the pending action (``delivers``).
+@op("invite.manage", governed=seat_decider, unfiled=filed_by_hand, secret=("code", "id"), delivers=("id",),
+    summary=inviting, fixes=voted_with_code, title="Create an invite that carries a profile or a seat")
 def invite_create(c, args):
     """Create an invite to ``profile`` (default member) and optionally seat ``position`` of ``department``, only with
     permissions you hold: ``code`` (default a random one), ``max_uses`` (default 1), ``expires_at`` or ``expires_in``
     seconds (default never). Returns ``invite`` with its ``id`` and ``code``; the code is shown only this once. The shell
-    and an extension's backend cannot wait for a random code: they give their own."""
+    and an extension's backend cannot wait for a random code: they give their own. A proposal carries one only with its
+    ``code``, of at least 16 letters and digits, which nobody reads in the proposal, nor the invite's id: its proposer
+    holds it. An invite to a seat takes what appointing to it takes: ``org.appoint``, every permission the seat gives,
+    its department's own among them, and the decision of the seat's department. Where that department decides by a
+    vote, the call is refused, since GGG's reply to it cannot name a proposal: a proposal in that department carries
+    it instead, with its code."""
     code = (args.get("code") or (yield from randomness.code())).strip().upper()
     profile = find(UserProfile, args.get("profile") or "member")
     pos = find(Position, args["position"]) if args.get("position") else None
     department = args.get("department") or (pos.department.id if pos and pos.department else "")
     if pos and (pos.department is None or pos.department.id != department):
         raise Fail(f"{pos.id} is not a seat of {department or 'a department'}")
-    within(c, (profile.allowed_to or []) + (pos.profile.allowed_to if pos and pos.profile else []))
+    if profile.id != "member":  # what joining gives anyone (enroll) takes no permission to hand out
+        within(c, profile.allowed_to or [])
+    if pos and c.origin != "replay":  # an accepted vote is the department's decision, as for an appointment
+        within(c, ["org.appoint", *sorted(auth.position_permissions(pos))])
     if Invite[digest(code)]:
         raise Conflict("this code is taken")
     Invite(id=digest(code), profile=profile.id, department=department, position=pos.id if pos else "",

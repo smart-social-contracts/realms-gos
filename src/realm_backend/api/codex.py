@@ -260,6 +260,9 @@ def switch(waiting):
     if Realm["1"].status == "setup":
         bring_voting_rules({})  # a layered codex declares none: what an earlier one brought goes with it
         waiting.voting_rule = rule_to_record()
+        from api import orgs  # it imports this module through api.members
+
+        orgs.bring_policies({})  # a layered codex declares none: what an earlier one brought goes with it
     waiting.installed_at = chain.now()
     store.remember_source(waiting.layers[-1])
     store.remember_in_force(waiting.activates_at if 0 < waiting.activates_at <= chain.now() else chain.now())
@@ -497,6 +500,9 @@ def codex_install(c, args):
     if current and current.id == key:
         raise Conflict(f"{key} is already active")
     rules = setup_voting_rules(manifest)
+    from api import orgs  # it imports this module through api.members
+
+    policies = orgs.declared_policies(configured(manifest))
     row = Codex[key] or Codex(id=key)
     row.version, row.checksum, row.manifest, row.source = manifest["version"], digest, manifest, source
     row.digest = package.digest() if package else ""
@@ -505,10 +511,11 @@ def codex_install(c, args):
     if rules is not None:
         bring_voting_rules(rules)
         row.voting_rule = rule_to_record()  # the rule in force with it is the one it brought
+    kept = orgs.bring_policies(policies)
     if isinstance(current, LayeredCodex):
         legislation.load(None)
     init = yield from hook("init")
-    return {"codex": key, "init": init, "governance": governance_notice(manifest)}
+    return {"codex": key, "init": init, "governance": governance_notice(manifest), "policies": kept}
 
 
 @op("codex.install", governed=realm_wide, returns="codex")
@@ -539,6 +546,9 @@ def codex_uninstall(c, args):
         legislation.load(None)
     if Realm["1"].status == "setup":
         bring_voting_rules({})  # what it brought goes with it
+        from api import orgs  # it imports this module through api.members
+
+        orgs.bring_policies({})  # the policies it brought go with it
     return {"codex": codex.id}
 
 
@@ -593,8 +603,12 @@ def restore(target, proposal=""):
         runnable(target.manifest or {})
     current = active()
     current.status, target.status = "reverted", "active"
-    if Realm["1"].status == "setup":  # it brings the voting rules it declares, as at its install
+    if Realm["1"].status == "setup":  # it brings the voting rules and the policies it declares, as at its install
         bring_voting_rules(setup_voting_rules(target.manifest or {}) if isinstance(target, Codex) else {})
+        from api import orgs  # it imports this module through api.members
+
+        manifest = configured(target.manifest or {}) if isinstance(target, Codex) else {}
+        orgs.bring_policies(orgs.declared_policies(manifest))
     if isinstance(current, LayeredCodex) or isinstance(target, LayeredCodex):
         legislation.warm(target if isinstance(target, LayeredCodex) else None)
     store.remember_in_force(chain.now())

@@ -134,7 +134,8 @@ class Realm:
 
     def seed(self):
         """The codex's `seed`: departments with fund, policy and positions, then the courts of the justice
-        department. Departments that exist are left alone, so it can run again."""
+        department. Departments that exist are left alone, so it can run again; the policy the codex declares for
+        one, such as the root department the realm starts with, the realm itself sets when it installs the codex."""
         seed = self.setting("seed", {})
         existing = set(d["id"] for d in self.every("department_list", "departments"))
         for d in seed.get("departments", []):
