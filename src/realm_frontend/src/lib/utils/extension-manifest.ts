@@ -1,4 +1,5 @@
 import { read, must } from '$lib/realm';
+import { httpsOnly } from '$lib/outside-links';
 import {
 	getExtensionManifest as getPublishedManifest,
 	getFileRegistryCanisterIds
@@ -19,6 +20,8 @@ export interface ExtensionManifestInfo {
 	entry_access?: { functions?: Record<string, string> };
 	/** The realm operations the installed extension may call. */
 	operations?: string[];
+	/** The package digest of the install, from the realm's row (none for one installed before the realm kept it). */
+	digest?: string;
 	[key: string]: unknown;
 }
 
@@ -44,7 +47,15 @@ export function extensionRepoUrl(extensionId: string): string {
 	return `${EXTENSIONS_REPO_PREFIX}${extensionId}`;
 }
 
+/** Where the extension's code and documentation are: an https address only, whatever the manifest names. */
 export function resolveExtensionRepoUrl(
+	manifest: ExtensionManifestInfo | null,
+	extensionId?: string,
+): string | null {
+	return httpsOnly(namedRepoUrl(manifest, extensionId));
+}
+
+function namedRepoUrl(
 	manifest: ExtensionManifestInfo | null,
 	extensionId?: string,
 ): string | null {
@@ -104,6 +115,7 @@ async function withPublishedManifest(e: InstalledExtension): Promise<ExtensionMa
 		...e.sidebar,
 		id: e.id,
 		version: e.version,
+		digest: e.digest,
 		operations: e.operations ?? [],
 		profiles: e.access?.profiles ?? []
 	};

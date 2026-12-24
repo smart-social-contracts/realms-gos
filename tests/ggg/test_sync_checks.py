@@ -101,6 +101,12 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def checks_set():
+    """The delays of the codex checks set as timers: those of api.sync_checks, not another module's, such as the
+    realm's daily listing look (api.listing)."""
+    return [secs for secs, then in fake_chain.state["timers"] if then.__module__ == sync_checks.__name__]
+
+
 def stale_since(at):
     return {"NonCompliant": {"since": at, "stale": ["arcadia"]}}
 
@@ -120,7 +126,7 @@ def realm():
 def test_the_realm_checks_from_its_first_sync_source_on_every_interval_the_admins_set():
     assert status()["check"] == {"interval": 24, "due": 0}  # no sync source, no check
     assert ok("codex_check_config", "ctl", interval=6) == {"ok": True, "interval": 6, "due": 0}  # kept for later
-    assert fake_chain.state["timers"] == []
+    assert checks_set() == []
     capital = source(entry("1.0.0", 6))
     link()
     assert status()["check"] == {"interval": 6, "due": fake_chain.now() + 6 * HOUR}
@@ -155,7 +161,7 @@ def test_the_next_check_is_set_again_at_the_realms_start_for_its_time():
     fake_chain.state["timers"].clear()  # an upgrade drops the timers
     later(HOUR)
     setup.start()
-    assert [secs for secs, _ in fake_chain.state["timers"]] == [due - fake_chain.now()]
+    assert checks_set() == [due - fake_chain.now()]
     fire_timers()
     assert len(capital.sent("legislation_releases")) == 1
 
@@ -163,7 +169,7 @@ def test_the_next_check_is_set_again_at_the_realms_start_for_its_time():
 def test_a_realm_that_had_sync_sources_before_it_had_checks_starts_them_at_its_start():
     SyncSource(id=SRC, name="Arcadia", status="active")
     setup.start()
-    assert status()["check"]["due"] == fake_chain.now() + DAY and len(fake_chain.state["timers"]) == 1
+    assert status()["check"]["due"] == fake_chain.now() + DAY and len(checks_set()) == 1
 
 
 def test_a_quarter_checks_nothing_and_calls_no_other_realm():

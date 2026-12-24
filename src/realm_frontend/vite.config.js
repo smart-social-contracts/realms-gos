@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import { execSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { fileSizeLimit, manualChunks } from './scripts/chunks.mjs';
+import { inPageExtensions } from './scripts/in-page-extensions';
 
 dotenv.config({ path: '../../.env' });
 
@@ -32,6 +33,12 @@ function getBuildTimeValues() {
 
 const buildValues = getBuildTimeValues();
 
+// The extensions this build lets run inside the realm page (scripts/in-page-extensions.ts).
+const inPage = inPageExtensions(
+  process.env.REALMS_PACKAGES_LOCK || '',
+  fileURLToPath(new URL('./release-lists', import.meta.url)),
+);
+
 /** True when the bundle may include II-bypass / deterministic test identities. */
 function realmsTestBuild(command) {
   if (process.env.REALMS_BUILD_VARIANT === 'test') return true;
@@ -57,6 +64,7 @@ export default defineConfig(({ command }) => {
     '__BUILD_COMMIT__': JSON.stringify(buildValues.commitHash),
     '__BUILD_TIME__': JSON.stringify(buildValues.buildTime),
     '__REALMS_TEST_BUILD__': testBuild,
+    '__IN_PAGE_EXTENSIONS__': JSON.stringify(inPage),
   },
   optimizeDeps: {
     esbuildOptions: {

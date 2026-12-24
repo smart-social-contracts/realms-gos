@@ -22,7 +22,7 @@ import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import typer
 from rich.console import Console
@@ -38,6 +38,10 @@ LOCAL_IDENTITY = "realms-local"
 DEFAULT_PORT = 8000
 LOCAL_ICP_LEDGER = "ryjl3-tyaaa-aaaaa-aaaba-cai"
 CANISTERS = ("realm_backend", "realm_frontend", "file_registry")
+# The ICP ledger and its index, which the local network runs at their mainnet ids: the token a local realm can launch
+# with (a launch needs a treasury token), and the default of `realms local setup --token-canister`.
+LOCAL_ICP_LEDGER = "ryjl3-tyaaa-aaaaa-aaaba-cai"
+LOCAL_ICP_INDEX = "qhbym-qaaaa-aaaaa-aaafq-cai"
 
 
 def realms_home() -> Path:
@@ -350,6 +354,50 @@ def seed_core_extensions(state: Dict[str, Any], build_ui: bool) -> List[str]:
 # ── what this tool published, and installs that name it ──────────────────
 
 
+def _publishes_its_page(path: Path, manifest: Dict[str, Any]) -> bool:
+    """Whether a publish of the extension at ``path`` uploads ``frontend/dist/index.html``, the page a sandboxed
+    extension opens: from frontend/dist, or from frontend-rt/dist, which a publish and a release's packing store under
+    frontend/dist too (extension.extension_uploads)."""
+    from .extension import extension_uploads
+
+    specs, _ = extension_uploads(str(path), manifest, _package_id(manifest, path))
+    return any(dest == "frontend/dist/index.html" for dest, _local in specs)
+
+
+def write_local_list(state: Dict[str, Any]) -> None:
+    """Write the list of the packages this tool published (package_digest.build_lock) to the local registry, at
+    release/<the realm's status version, without its v>/packages.lock.json: the tool is the local realm's installer,
+    so its setup wizard installs from a list and the digests pinned with it, as on a realm an installer made. A codex
+    whose dependencies this tool has not published is not listed, and the tool says to publish them first. Nothing to
+    do on a realm started with ``--local-no-approval``."""
+    import tempfile
+
+    from ..package_digest import LOCK_NAME, bare_version, build_lock, lock_namespace
+    from .extension import _publish_namespace, _upload_one_file
+
+    if state.get("local_no_approval"):
+        return
+    version = bare_version(str(op(state, "status", read=True, timeout=60).get("version") or ""))
+    if not version:
+        _fail("the local realm's status names no version: its list cannot be written")
+    published = {pid: p for pid, p in (state.get("published") or {}).items() if p.get("digest")}
+    entries = [{"id": pid, "kind": p.get("kind", "extension"), "version": p["version"], "digest": p["digest"],
+                "dependencies": p.get("dependencies") or []} for pid, p in published.items()]
+    missing = {e["id"]: [d for d in e["dependencies"] if d not in published] for e in entries if e["kind"] == "codex"}
+    for pid, deps in missing.items():
+        if deps:
+            console.print(f"  [yellow]{pid} is not listed: publish its dependencies first ({', '.join(deps)})[/yellow]")
+    data = build_lock([e for e in entries if not missing.get(e["id"])], version)
+    namespace, registry = lock_namespace(version), state["canisters"]["file_registry"]
+    with tempfile.TemporaryDirectory() as tmp:
+        local = Path(tmp) / LOCK_NAME
+        local.write_bytes(data)
+        if _upload_one_file(registry, namespace, LOCK_NAME, str(local), network_url(state), LOCAL_IDENTITY) == "failed":
+            _fail(f"the list of {version} did not reach the local registry")
+    _publish_namespace(registry, namespace, network_url(state), LOCAL_IDENTITY)
+    console.print(f"  list of release {version}: {len(json.loads(data)['packages'])} packages ({namespace}/{LOCK_NAME})")
+
+
 def pin_published(state: Dict[str, Any]) -> None:
     """In setup, pin the digests of the packages this tool published in the realm's trust policy, so that the setup
     wizard (which names no checksum) installs exactly those packages, with approval kept on. Nothing to do once the
@@ -391,15 +439,24 @@ def install(state: Dict[str, Any], op_name: str, args: Dict[str, Any], package: 
     if entry.get("digest") and entry.get("version") == args.get("version") and require_checksum_checks(state):
         args = {**args, "checksum": entry["digest"]}
     if "checksum" not in args or op(state, "setup_state", timeout=60).get("status") == "setup":
-        return op(state, op_name, args, timeout=600)
-    filed = op(state, "proposal_create", {"title": f"Install {package} {args.get('version')}",
-                                          "action": {"op": op_name, "args": args}}, timeout=300)
-    pid = filed["proposal"]
-    op(state, "proposal_vote", {"proposal": pid, "choice": "yes"}, timeout=600)
-    row = op(state, "proposal_get", {"proposal": pid}, read=True, timeout=60)
-    status = row.get("status") or (row.get("proposal") or {}).get("status")
-    console.print(f"  {op_name} {package}: proposal {pid} names {args['checksum']} ({status})")
-    return {"ok": True, "proposal": pid, "status": status}
+        reply = op(state, op_name, args, timeout=600)
+    else:
+        filed = op(state, "proposal_create", {"title": f"Install {package} {args.get('version')}",
+                                              "action": {"op": op_name, "args": args}}, timeout=300)
+        reply = {**filed, "requires_vote": True}
+    ran, said = decided(state, reply)
+    if not ran or reply.get("requires_vote"):
+        console.print(f"  {op_name} {package}: {said}")
+    return {**reply, "ran": ran}
+
+
+def decided(state: Dict[str, Any], reply: Dict[str, Any]) -> Tuple[bool, str]:
+    """``realm_api.outcome`` of a reply of the local realm: its identity is the founder, a member who votes, so a
+    call the realm filed as a proposal gets the founder's yes, which decides it while the founder is its only voter."""
+    from ..realm_api import outcome
+
+    return outcome(reply, lambda name, args=None, read=False: op(state, name, args, read=read, check=False,
+                                                                  timeout=600), vote=True)
 
 
 # ── project ──────────────────────────────────────────────────────────────
@@ -545,9 +602,46 @@ def op(
 # ── commands ─────────────────────────────────────────────────────────────
 
 
+ANONYMOUS_PRINCIPAL = "2vxsx-fae"
+
+
+def is_principal(text: str) -> bool:
+    """Whether ``text`` is a principal in its textual form: the base32 of its CRC-32 and its bytes (at most 29), in
+    lowercase groups of five joined by dashes. The anonymous principal and the management canister's (no bytes) are not
+    ones a realm can be founded by."""
+    import base64
+    import zlib
+
+    if not re.fullmatch(r"[a-z2-7]{1,5}(-[a-z2-7]{1,5})*", text or "") or text == ANONYMOUS_PRINCIPAL:
+        return False
+    raw = text.replace("-", "").upper()
+    try:
+        data = base64.b32decode(raw + "=" * (-len(raw) % 8))
+    except ValueError:
+        return False
+    body = data[4:]
+    if not 0 < len(body) <= 29 or zlib.crc32(body).to_bytes(4, "big") != data[:4]:
+        return False
+    canonical = base64.b32encode(data).decode().rstrip("=").lower()
+    return "-".join(canonical[i:i + 5] for i in range(0, len(canonical), 5)) == text
+
+
+def check_founder(founder: str, network: str) -> None:
+    """``realms local start --founder``: the principal the realm's install names as founder in place of the local
+    identity, such as a test login of the test variant (``?ti=0``), so that a browser can walk the setup wizard. A
+    local network only, and a principal."""
+    if network != "local":
+        _fail(f"--founder is for a local network only, not {network!r}")
+    if not is_principal(founder):
+        _fail(f"--founder {founder!r} is not a principal")
+
+
 def start_command(
-    port: int, version: str, yes: bool, fresh: bool, core_ui: bool = True, local_no_approval: bool = False
+    port: int, version: str, yes: bool, fresh: bool, core_ui: bool = True, local_no_approval: bool = False,
+    founder: Optional[str] = None,
 ) -> Dict[str, Any]:
+    if founder is not None:
+        check_founder(founder, "local")  # before anything starts
     if core_ui:
         from .scaffold import require_node
 
@@ -575,8 +669,10 @@ def start_command(
             console.print("[bold]Resuming[/bold]: the core extensions were not published yet")
             state["core_extensions"] = seed_core_extensions(state, build_ui=core_ui)
             save_state(state)
+            write_local_list(state)
             pin_published(state)
             console.print("[green]✓ Local realm deployed (in setup)[/green]")
+            print_token_hint()
             print_status(state)
             return state
         _fail(
@@ -627,7 +723,9 @@ def start_command(
         canister="realm_frontend",
     )
     console.print("  setup_step install")
-    op(state, "setup_step", {"step": "install", "network": "local", "founder": principal}, timeout=180)
+    if founder:
+        console.print(f"  founder: {founder} (--founder; the local identity {principal} stays the controller)")
+    op(state, "setup_step", {"step": "install", "network": "local", "founder": founder or principal}, timeout=180)
     op(
         state,
         "setup_step",
@@ -649,11 +747,19 @@ def start_command(
 
     state["core_extensions"] = seed_core_extensions(state, build_ui=core_ui)
     save_state(state)
+    write_local_list(state)
     pin_published(state)
 
     console.print("[green]✓ Local realm deployed (in setup)[/green]")
+    print_token_hint()
     print_status(state)
     return state
+
+
+def print_token_hint() -> None:
+    """What the setup wizard's token step takes on a local network: a launch needs a treasury token."""
+    console.print(f"  a launch needs a treasury token: this network's ICP ledger {LOCAL_ICP_LEDGER} (index "
+                  f"{LOCAL_ICP_INDEX}), as the wizard's custom token or `realms local setup --token-canister`")
 
 
 def print_status(state: Dict[str, Any]) -> None:
@@ -725,6 +831,18 @@ def publish_command(paths: List[str], install: bool = False) -> None:
     published = state.setdefault("published", {})
     # Extensions first: a codex lists them as dependencies.
     ordered = sorted((Path(p).expanduser().resolve() for p in paths), key=lambda p: _package_kind(p) == "codex")
+    # A codex goes into the realm's list only with every package it depends on: say which are missing before
+    # anything is uploaded (write_local_list).
+    coming = {_package_id(json.loads((p / "manifest.json").read_text()), p) for p in ordered}
+    for path in ordered:
+        if _package_kind(path) != "codex" or state.get("local_no_approval"):
+            continue
+        deps = json.loads((path / "manifest.json").read_text()).get("dependencies") or []
+        names = [d if isinstance(d, str) else str(d.get("id") or d.get("name") or "") for d in deps]
+        missing = [d for d in names if d not in published and d not in coming]
+        if missing:
+            _fail(f"{path.name} depends on {', '.join(missing)}: publish {'them' if len(missing) > 1 else 'it'} first "
+                  f"(realms local publish <dir> for each), or with it in one call; nothing was published")
     for path in ordered:
         kind = _package_kind(path)
         manifest = json.loads((path / "manifest.json").read_text())
@@ -737,8 +855,9 @@ def publish_command(paths: List[str], install: bool = False) -> None:
         }
         if kind == "extension":
             if manifest.get("runtime") == "sandboxed" and (path / "frontend").is_dir() \
-                    and not (path / "frontend" / "dist" / "index.html").is_file():
-                _fail(f"{path}: frontend/dist is missing; run `npm install && npm run build` first")
+                    and not _publishes_its_page(path, manifest):
+                _fail(f"{path}: no frontend/dist/index.html to publish; build its frontend-rt (`realms files build`) "
+                      f"or its frontend (`npm install && npm run build`) first")
             console.print(f"[bold]publish extension[/bold] {path}")
             out = publish_extension_command(
                 registry, str(path), network=network_url(state), identity=LOCAL_IDENTITY
@@ -751,6 +870,7 @@ def publish_command(paths: List[str], install: bool = False) -> None:
         published[_package_id(manifest, path)]["digest"] = (out or {}).get("digest")
         save_state(state)
     console.print("[green]✓ Published[/green]")
+    write_local_list(state)
     pin_published(state)
     if install:
         for path in ordered:
@@ -835,12 +955,21 @@ def setup_command(codex: str, codex_version: Optional[str], token_canister: str)
 
 
 def add_admin_command(principal: str) -> None:
+    """``principal`` a user with the admin profile: at once in setup; after the launch each step is the realm's vote,
+    which the founder's yes decides only while the founder is its only voter."""
     state = require_state()
     for name, args, already in (("user_add", {"user": principal}, "already a user"),
                                 ("role_assign", {"user": principal, "profile": "admin"}, "already has")):
         reply = op(state, name, args, check=False, timeout=180)
-        if not reply.get("ok") and already not in str(reply.get("error")):
-            _fail(f"{name}: {reply.get('error')}")
+        if not reply.get("ok"):
+            if already not in str(reply.get("error")):
+                _fail(f"{name}: {reply.get('error')}")
+            continue
+        ran, said = decided(state, reply)
+        if not ran:
+            console.print(f"[yellow]{name} {principal}: {said}[/yellow]")
+            console.print(f"{principal} is not an admin yet: it takes the realm's vote")
+            return
     console.print(f"[green]✓ {principal} is an admin of the local realm[/green]")
 
 

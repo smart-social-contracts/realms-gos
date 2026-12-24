@@ -18,6 +18,7 @@ reports.
 """
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -61,14 +62,27 @@ def _package_version(name: str) -> Optional[str]:
         return None
 
 
+def built_at() -> str:
+    """The build's time, in UTC: ``SOURCE_DATE_EPOCH`` when it is set (reproducible-builds.org), else the time of the
+    commit, else now. One commit then builds one wasm, wherever it is built."""
+    epoch = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
+    if epoch:
+        if not epoch.isdigit():
+            raise SystemExit(f"SOURCE_DATE_EPOCH is {epoch!r}, not a number of seconds")
+        seconds: Optional[int] = int(epoch)
+    else:
+        committed = _git(ROOT, "log", "-1", "--format=%ct")
+        seconds = int(committed) if committed and committed.isdigit() else None
+    when = datetime.now(timezone.utc) if seconds is None else datetime.fromtimestamp(seconds, timezone.utc)
+    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def stamp_values(version: Optional[str]) -> Dict[str, str]:
     values = {
         "SHA_PLACEHOLDER": _git(ROOT, "rev-parse", "--short", "HEAD"),
         "COMMIT_HASH_PLACEHOLDER": _git(ROOT, "rev-parse", "HEAD"),
         "COMMIT_DATETIME_PLACEHOLDER": _git(ROOT, "log", "-1", "--format=%cI"),
-        "BUILT_AT_ISO_PLACEHOLDER": datetime.now(timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        ),
+        "BUILT_AT_ISO_PLACEHOLDER": built_at(),
         "VERSION_PLACEHOLDER": version,
     }
     # The extensions submodule, when it is checked out as its own repository

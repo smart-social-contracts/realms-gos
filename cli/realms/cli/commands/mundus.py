@@ -22,7 +22,7 @@ from rich.console import Console
 
 from .. import release_assets
 from ..descriptor_flags import TEST_PARAM_MAP
-from ..realm_api import call_op
+from ..realm_api import call_op, outcome
 from ..utils import console, get_project_root
 
 DEPLOYER_URL = os.environ.get("DEPLOYER_URL", "https://deploy.realmsgos.dev")
@@ -718,6 +718,8 @@ def _post_deploy_config(realm: dict, network: str, version: str, parameters: dic
             reply = {"error": e}
         if not reply.get("ok"):
             console.print(f"  [yellow]⚠ {name} failed: {reply.get('error')}[/yellow]")
+        elif reply.get("requires_vote"):  # a launched realm decides its configuration by vote
+            console.print(f"  [yellow]{name}: {outcome(reply)[1]}: it applies once the realm approves it[/yellow]")
 
     # Upload branding and pin /custom/ on the frontend canister
     if frontend_id:

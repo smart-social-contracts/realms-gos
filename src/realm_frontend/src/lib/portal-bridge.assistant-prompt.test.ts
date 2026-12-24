@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { frameInPortal, sendBridgeInit } from './test-stubs/portal-frame';
 
 /**
  * `assistant:prompt` carries a question and the text it is about up to the
@@ -11,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 /** A fresh module instance: portal-bridge keeps the port in module state. */
 async function freshBridge() {
 	vi.resetModules();
+	frameInPortal();
 	return await import('./portal-bridge.ts');
 }
 
@@ -30,12 +32,7 @@ function handshake(): {
 		else sent.push(event.data);
 	};
 	channel.port1.start?.();
-	window.dispatchEvent(
-		new MessageEvent('message', {
-			data: { type: 'bridge:init', version: '1' },
-			ports: [channel.port2]
-		})
-	);
+	sendBridgeInit(channel.port2);
 	/**
 	 * Everything the realm has posted on this port so far has arrived. jsdom has no MessageChannel, so this one is
 	 * Node's: it delivers in the event loop's poll phase, and a setTimeout(0) can run first. A port keeps its order,

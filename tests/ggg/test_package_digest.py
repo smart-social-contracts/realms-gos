@@ -157,18 +157,45 @@ def test_nothing_reaches_the_realms_frontend_for_an_install_that_is_refused():
     assert stored.sent("store") == [] and Extension["board"] is None
 
 
-def test_a_pin_of_the_package_digest_or_of_the_old_checksum_trusts_the_extension():
+def test_a_pin_of_the_package_digest_trusts_the_extension_and_a_changed_file_is_not_trusted():
     held, _ = serve(approval={"approved": False, "status": "unapproved"})
     digest = digest_of_files(package(held))
     ok("realm_configure_trust_policy", "ctl", trusted_approvers=[digest])
     assert ok("extension_install", "ctl", extension="board", version="1.0.0")["approved_by"] == digest
-    old = "sha256:" + checksum(MANIFEST, ENTRY)
-    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[old])
-    assert ok("extension_install", "ctl", extension="board", version="1.0.0")["approved_by"] == old
     held["frontend/i18n/en.json"] = b"{}"  # a changed frontend file: the package pin no longer matches it
     ok("realm_configure_trust_policy", "ctl", trusted_approvers=[digest])
     out = call("extension_install", "ctl", extension="board", version="1.0.0")
     assert not out["ok"] and "not approved by the marketplace" in out["error"], out
+
+
+OLD_PIN = "sha256:" + checksum(MANIFEST, ENTRY)  # the older checksum: the manifest and the backend, no other file
+
+
+def test_an_old_pin_trusts_a_package_with_no_website_files():
+    held, stored = serve(files=False, approval={"approved": False, "status": "unapproved"})
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[OLD_PIN])
+    assert ok("extension_install", "ctl", extension="board", version="1.0.0")["approved_by"] == OLD_PIN
+    assert stored.sent("store") == []
+
+
+def test_an_old_pin_does_not_let_website_files_in_and_the_refusal_names_the_digest_to_pin():
+    held, stored = serve(approval={"approved": False, "status": "unapproved"})
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[OLD_PIN])
+    out = call("extension_install", "ctl", extension="board", version="1.0.0")
+    digest = digest_of_files(package(held))
+    assert not out["ok"] and f"covers its manifest and backend, not its website files: pin its package digest {digest}" \
+        in out["error"], out
+    assert stored.sent("store") == [] and Extension["board"] is None  # nothing of it reached the realm's site
+    held["frontend/dist/index.js"] = b"swapped"  # whatever the website files are, the old pin does not cover them
+    assert not call("extension_install", "ctl", extension="board", version="1.0.0")["ok"]
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[OLD_PIN, digest_of_files(package(held))])
+    assert ok("extension_install", "ctl", extension="board", version="1.0.0")["approved_by"] == digest_of_files(package(held))
+
+
+def test_an_old_pin_beside_a_marketplace_approval_still_installs_by_the_approval():
+    held, _ = serve()
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[OLD_PIN, "mkt"])
+    assert ok("extension_install", "ctl", extension="board", version="1.0.0")["approved_by"] == "mkt"
 
 
 def serve_codex(approval=APPROVED):

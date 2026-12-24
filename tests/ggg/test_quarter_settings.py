@@ -142,7 +142,7 @@ def test_a_quarter_applies_the_capitals_push_and_no_one_else_s(monkeypatch):
         "Agora", "Be kind", "AGR", 2, ["ca", "en"], "beta")
     assert push({**SETTINGS, "name": "Fake"}, sender="north")["kind"] == "forbidden"
     refused = call("federation_message", "ctl", topic=quarters.SETTINGS_TOPIC, body=SETTINGS, to="north")
-    assert refused["kind"] == "forbidden" and "never relayed" in refused["error"]
+    assert refused["kind"] == "forbidden" and "nobody sends one by hand" in refused["error"]
     assert r.name == "Agora"
 
 

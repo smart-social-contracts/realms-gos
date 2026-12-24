@@ -1558,7 +1558,7 @@ def codex_registry_install_command(canister: str, registry: str, codex_id: str, 
 def extension_command(
     action: str = typer.Argument(
         ...,
-        help="Action to perform: list, install-from-source, package, install, uninstall, generate-manifests, runtime-install, runtime-uninstall, runtime-list, registry-install, resync-frontends, publish",
+        help="Action to perform: list, install-from-source, package, install, uninstall, generate-manifests, runtime-install, runtime-uninstall, runtime-list, registry-install, reinstall-by-list, resync-frontends, publish",
     ),
     extension_id: Optional[str] = typer.Option(
         None, "--extension-id", help="Extension ID for package/uninstall operations"
@@ -1610,6 +1610,14 @@ def extension_command(
         "--frontend-canister",
         help="Realm frontend asset canister (runtime-install / resync-frontends)",
     ),
+    realm_registry: Optional[str] = typer.Option(
+        None,
+        "--realm-registry",
+        help="Realm registry whose catalog keeps the sha256 of each release's list (reinstall-by-list)",
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Show the table of what is installed against the list, install nothing (reinstall-by-list)"
+    ),
 ) -> None:
     """Manage Realm extensions."""
 
@@ -1659,6 +1667,13 @@ def extension_command(
             console.print("[red]Error: --extension-id is required for registry-install[/red]")
             raise typer.Exit(1)
         registry_install_command(canister, registry, extension_id, version, network, identity)
+    elif action == "reinstall-by-list":
+        if not (canister and registry and realm_registry):
+            console.print("[red]Error: --canister, --registry and --realm-registry are required for reinstall-by-list[/red]")
+            raise typer.Exit(1)
+        from .extension_reinstall import reinstall_by_list_command
+
+        reinstall_by_list_command(canister, registry, realm_registry, network, identity, dry_run)
     elif action == "resync-frontends":
         if not canister:
             console.print("[red]Error: --canister is required for resync-frontends[/red]")
@@ -1688,7 +1703,7 @@ def extension_command(
     else:
         console.print(f"[red]Unknown action: {action}[/red]")
         console.print(
-            "[yellow]Available actions: list, install-from-source, generate-manifests, package, install, uninstall, runtime-install, runtime-uninstall, runtime-list, registry-install, resync-frontends, publish[/yellow]"
+            "[yellow]Available actions: list, install-from-source, generate-manifests, package, install, uninstall, runtime-install, runtime-uninstall, runtime-list, registry-install, reinstall-by-list, resync-frontends, publish[/yellow]"
         )
         raise typer.Exit(1)
 

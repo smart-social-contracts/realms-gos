@@ -191,18 +191,24 @@ def build_lock(packages: list, gos_version: str) -> bytes:
     return data
 
 
-def registry_lock(call, version: str) -> Optional[dict]:
-    """The list of the release ``version`` that a file registry holds (``read_lock``), or None only where ``list_files``
-    of release/<version> names no ``packages.lock.json``. Any other answer is a ValueError: a list that exists and
-    cannot be read stops the tool, so that it never falls back to the registry's newest versions."""
-    gos_version = bare_version(version)
-    namespace = lock_namespace(gos_version)
+def registry_lock_file(call, version: str) -> Optional[bytes]:
+    """The bytes of the list of the release ``version`` that a file registry holds, or None only where ``list_files``
+    of release/<version> names no ``packages.lock.json``; any other answer is a ValueError."""
+    namespace = lock_namespace(bare_version(version))
     listing = call("list_files", {"namespace": namespace})
     if not isinstance(listing, list):
         raise ValueError(f"list_files {namespace}: {listing}")
     if not any(isinstance(entry, dict) and entry.get("path") == LOCK_NAME for entry in listing):
         return None
-    return read_lock(registry_file(call, namespace, LOCK_NAME), gos_version)
+    return registry_file(call, namespace, LOCK_NAME)
+
+
+def registry_lock(call, version: str) -> Optional[dict]:
+    """The list of the release ``version`` that a file registry holds (``read_lock``), or None only where ``list_files``
+    of release/<version> names no ``packages.lock.json``. Any other answer is a ValueError: a list that exists and
+    cannot be read stops the tool, so that it never falls back to the registry's newest versions."""
+    data = registry_lock_file(call, version)
+    return None if data is None else read_lock(data, bare_version(version))
 
 
 # ── a release's packages as one file ─────────────────────────────────────────
@@ -260,12 +266,21 @@ def read_packages_tar(data: bytes) -> dict:
 def lock_entries(packages: Mapping) -> list:
     """The entries of a release's list (``build_lock``) for ``packages``, ``{(id, version): {path: bytes}}``: the kind
     from each manifest (a codex must hold backend/hooks.py), the digest over the files a realm's install takes, and the
-    ids a codex depends on."""
+    ids a codex depends on. A ValueError for an id at more than one version, and for a package whose folder is not
+    its manifest's id (``id``, else ``name``; one that names none keeps its folder's) and version."""
     entries = []
+    ids = [pid for pid, _ in packages]
+    twice = sorted({pid for pid in ids if ids.count(pid) > 1})
+    if twice:
+        raise ValueError(f"{', '.join(twice)} is in the packages at more than one version")
     for (pid, version), files in sorted(packages.items()):
         if "manifest.json" not in files:
             raise ValueError(f"{pid} {version} has no manifest.json")
         manifest = json.loads(files["manifest.json"])
+        named = manifest.get("id") or manifest.get("name")  # a manifest that names none keeps its folder's name
+        if (named and named != pid) or (manifest.get("version") or "0.0.0") != version:
+            raise ValueError(f"ext/{pid}/{version} holds the manifest of {named or pid} "
+                             f"{manifest.get('version') or '0.0.0'}: a package's folder is its manifest's id and version")
         kind = "codex" if manifest.get("kind") == "codex" else "extension"
         if kind == "codex" and "backend/hooks.py" not in files:
             raise ValueError(f"{pid}: a codex of a release is a package with \"kind\": \"codex\" and backend/hooks.py")

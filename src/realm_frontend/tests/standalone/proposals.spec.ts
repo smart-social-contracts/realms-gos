@@ -7,6 +7,7 @@
 // (federal) vote, treasury transaction.
 import { expect, test, type Page } from '@playwright/test';
 import { extensionVersion, openExtension } from './fixtures/extension';
+import { expectDone } from './fixtures/ops';
 import {
 	founderIdentity,
 	loadRealm,
@@ -259,7 +260,7 @@ test('a treasury transaction is voted and executed', async ({ page }) => {
 	const symbol = 'E2E';
 	const run = async (op: string, args: Record<string, unknown>) => {
 		const reply = await runOp(realm, op, args, founder);
-		expect(reply.ok, `${op}: ${reply.error}`).toBe(true);
+		expectDone(op, reply);
 		return reply;
 	};
 	await run('token_register', { symbol, ledger: realm.token_ledger, decimals: 8, fee: 10_000 });

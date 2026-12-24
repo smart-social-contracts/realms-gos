@@ -53,10 +53,14 @@ sha256(json.dumps(manifest, sort_keys=True) + "\n" + source)
 
 and accepts it when either:
 
-1. `sha256:<checksum>`, or the package digest below, is pinned in `trusted_approvers`, or
+1. the package digest below is pinned in `trusted_approvers`, or `sha256:<checksum>` is and the package has no
+   frontend files (the checksum covers the manifest and the backend only, so it never lets the files the realm serves
+   from its own site in), or
 2. the registry says the namespace is approved, the approver is one the realm trusts, and the approval names the
    package digest the install computed over the files it fetched (the approval's `digest`). An approval that names
    another digest, or none, does not count: the files are not the ones reviewed, or nobody said which they were.
+
+An install refused because its pin covers no frontend files says which package digest to pin instead.
 
 The registry records each approval with the package digest of the files it holds when it records it (file-registry
 `set_namespace_approval`). An approver that is not a controller, such as the marketplace, must name the digest the
@@ -177,7 +181,9 @@ Each release has `packages.lock.json`: every codex and extension it offers, with
   runs other people's scripts), the tar and the list. The release job runs no npm: it computes the list again from
   the tar, stops if it differs, and adds `packages-<tag>.tar.gz` and `packages-<tag>.lock.json` to the assets and to
   the signed `checksums-<tag>.txt`.
-- **Publishing the packages.** `realms files publish-packages packages.tar.gz --lock packages.lock.json` publishes them
+- **Publishing the packages.** First check `packages-<tag>.tar.gz` and `packages-<tag>.lock.json` against the release's
+  signed `checksums-<tag>.txt`: the list alone says nothing about who made it.
+  `realms files publish-packages packages.tar.gz --lock packages.lock.json` then publishes them
   exactly as the tar holds them. Before the first upload it checks, in memory, that the tar holds only regular files
   under `ext/<id>/<version>/`, with no absolute path, `..`, link or name twice. It also checks that every listed
   package is there at its listed version and digest, and nothing else. A bundle built again elsewhere may differ byte
@@ -205,8 +211,13 @@ profiles and departments see an extension.
 the package digest of each package it publishes itself (the core extensions, and what `realms local publish`
 publishes), over the same files the realm will take, and handles them like this:
 
-- **In setup**, it pins those digests in the realm's trust policy (`setup_step trust_policy`). The setup wizard, which
-  names no checksum, then installs exactly those packages and nothing else.
+- **In setup**, it writes the list of the packages it published to the local registry, at
+  `release/<the realm's version>/packages.lock.json`, and pins their digests in the realm's trust policy
+  (`setup_step trust_policy`), as an installer does. The setup wizard then installs from the list, exactly those
+  packages and nothing else. A codex is listed only with every package it depends on: `realms local publish` names a
+  missing one before it uploads anything. A local realm that has pins from before the list existed stops the wizard
+  with "the list of release … is not in its file registry". Publishing again (`realms local publish`, or rerunning
+  `realms local start`) writes the list.
 - **Its own installs** (`realms local setup`, `realms local publish --install`) name the digest as their `checksum`.
   In setup the founder's call approves it. After the launch the tool files a realm-wide proposal that names it and
   votes for it as the founder.

@@ -200,9 +200,11 @@ def _gzip(wasm_path: Path) -> Path:
 
     The base WASM tends to live in a few-hundred-KB to a few-MB range,
     well within the IC inter-canister 2 MiB hop, so this is mostly a
-    bandwidth optimization for the publish-to-file_registry step."""
+    bandwidth optimization for the publish-to-file_registry step. The gzip
+    header holds no time (``mtime=0``), so one wasm gzips to one file."""
     gz_path = wasm_path.with_suffix(wasm_path.suffix + ".gz")
-    with wasm_path.open("rb") as fin, gzip.open(gz_path, "wb", compresslevel=9) as fout:
+    with wasm_path.open("rb") as fin, gz_path.open("wb") as raw, \
+            gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=9, mtime=0) as fout:
         shutil.copyfileobj(fin, fout)
     return gz_path
 

@@ -23,6 +23,15 @@ MOVES = {"active": {"inactive", "suspended", "banned"}, "inactive": {"active", "
          "suspended": {"active", "banned"}, "banned": set()}
 
 
+def may_act_now(principal):
+    """Whether ``principal`` may act here now as far as a move goes: not from the first call of a move to another quarter
+    to its end (``Member.moving_to``), when the realm's directory of homes says where they live. Whatever asks whether
+    someone may vote or move asks this; their status is for core.auth and the electorate's rules
+    (api.proposals.in_electorate) to read."""
+    m = Member[principal]
+    return m is None or not m.moving_to
+
+
 def within(c, perms):
     """I-ID-3: nobody hands out a permission they do not hold. A realm-wide vote acts for the realm, and so does a
     legacy codex's effect (``Call.legacy``, the mark only the legacy hook path sets); a department's vote holds only
@@ -192,9 +201,10 @@ def redeemed_at_capital(code, principal):
 @op("quarter.sync", secret=("code", "census"))
 def quarter_invite_redeem(c, args):
     """On the capital, for one of its quarters (the caller): redeem the invite ``code`` for ``user``, who joins that
-    quarter. Counts the use here and returns the ``profile`` the code gives and, for a registration letter, the
-    ``census`` record it verifies (core.letters). A code that gives a seat is not redeemed for a quarter: the seat is
-    the capital's, so its holder joins the capital."""
+    quarter. Counts the use here, gives them that home in the realm's directory (refused, the code unused, when they
+    live in another quarter), and returns the ``profile`` the code gives and, for a registration letter, the ``census``
+    record it verifies (core.letters). A code that gives a seat is not redeemed for a quarter: the seat is the
+    capital's, so its holder joins the capital."""
     from api import quarters
 
     if quarters.federated():
@@ -203,6 +213,7 @@ def quarter_invite_redeem(c, args):
     inv = redeemable(args["code"], args["user"])
     if inv.position:
         raise Fail("this invite code gives a seat: join the realm's capital with it")
+    quarters.claim(c.user, [args["user"]])
     return {"profile": inv.profile, "census": redeem(inv, args["user"], c.user)}
 
 
@@ -249,6 +260,31 @@ def realm_join(c, args):
     ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). A member can join again with a code to gain its
     profile and seat. The code of a registration letter also verifies who they are (core.letters). Returns ``user``, ``status`` and ``profiles``.
     Example: ``{"code": "X7K-29Q"}`` → ``{"user": "bob", "status": "active", "profiles": ["member"]}``."""
+    from api import quarters  # it imports this module
+
+    member, inv, at_capital = admission(c, args)
+    if member is not None:  # joining again with a code: the home is here already
+        return (yield from enter(c, args, inv))
+    # Before anything is written: a join the capital refuses, or misses, leaves the code unused.
+    profile, record = None, ""
+    if at_capital:  # the capital gives the home with the code
+        profile, record = yield from redeemed_at_capital(args["code"], c.user)
+    else:
+        yield from quarters.take_home(c.user)
+    try:
+        member, inv, at_capital = admission(c, args)  # again: another join may have come in while the capital answered
+        if member is not None:
+            raise Conflict("you are already a member")
+        return (yield from enter(c, args, inv, profile, record))
+    except Fail:
+        yield from quarters.refused_after_claim([c.user])
+        raise
+
+
+def admission(c, args):
+    """realm_join's checks for ``c.user`` and ``args``, made before the capital is asked and again once it has answered.
+    Returns the membership they hold here, the invite of this canister's own they use and whether their code is the
+    capital's."""
     member, realm = Member[c.user], Realm["1"]
     code = args.get("code") or ""
     at_capital = capitals_code(code)
@@ -260,9 +296,12 @@ def realm_join(c, args):
     open_door = realm and (realm.open_registration or build_variant.self_registration(realm))
     if inv is None and not at_capital and not open_door and not chain.is_controller(c.user):
         raise Fail("this realm needs an invite code to join")
-    profile, record = None, ""
-    if at_capital:
-        profile, record = yield from redeemed_at_capital(code, c.user)
+    return member, inv, at_capital
+
+
+def enter(c, args, inv, profile=None, record=""):
+    """realm_join's writes, once ``admission`` has accepted it: the seat and profile of ``inv``, or the ``profile`` and
+    census ``record`` the capital gave with its code. A generator."""
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
@@ -356,25 +395,49 @@ def private_data_update(c, args):
 def user_add(c, args):
     """Add ``user`` (a principal not yet known) as an active member with an optional ``nickname``. Returns ``user``.
     An optional ``department`` (one that handles adding users) decides instead of the root department."""
+    from api import quarters  # it imports this module
+
     if User[args["user"]]:
         raise Conflict(f"{args['user']} is already a user")
-    enroll(args["user"], args.get("nickname", ""))
+    yield from quarters.take_home(args["user"])
+    try:
+        if User[args["user"]]:  # again: another addition may have come in while the capital answered
+            raise Conflict(f"{args['user']} is already a user")
+        enroll(args["user"], args.get("nickname", ""))
+    except Fail:
+        yield from quarters.refused_after_claim([args["user"]])
+        raise
     joined()
     return {"user": args["user"]}
 
 
 @op("user.add", governed=in_charge("user.add"))
 def user_import(c, args):
-    """Add many members at once: ``users``, a list of ``{"user", "nickname"}``. Returns ``added``, their number.
-    Nobody is added if one is already known or listed twice; an optional ``department`` decides as in user_add."""
+    """Add many members at once: ``users``, a list of ``{"user", "nickname"}``, at most quarters.HOME_PAGE on a quarter or
+    a capital, whose directory of homes takes them all or none. Returns ``added``, their number. Nobody is added if one
+    is already known, listed twice or a member of another quarter; an optional ``department`` decides as in user_add."""
+    from api import quarters  # it imports this module
+
     ids = [u["user"] for u in args["users"]]
+    known_or_repeated(ids)
+    if len(ids) > quarters.HOME_PAGE and (quarters.federated() or quarters.is_capital()):
+        raise Fail(f"a realm with quarters imports at most {quarters.HOME_PAGE} members at a time")
+    yield from quarters.take_homes(ids)
+    try:
+        known_or_repeated(ids)  # again: another addition may have come in while the capital answered
+        for u in args["users"]:
+            enroll(u["user"], u.get("nickname", ""))
+    except Fail:
+        yield from quarters.refused_after_claim(ids)
+        raise
+    joined()
+    return {"added": len(ids)}
+
+
+def known_or_repeated(ids):
     taken = sorted(i for i in set(ids) if User[i]) or sorted({i for i in ids if ids.count(i) > 1})
     if taken:
         raise Conflict(f"already known or repeated: {', '.join(taken)}")
-    for u in args["users"]:
-        enroll(u["user"], u.get("nickname", ""))
-    joined()
-    return {"added": len(ids)}
 
 
 def joined():
@@ -406,7 +469,9 @@ def user_edit(c, args):
 @op("user.update_status", governed=in_charge("user.update_status"), parties=subject)
 def user_set_status(c, args):
     """Set ``user``'s membership ``status``: active, inactive, suspended or banned (final; inactive and suspended
-    return only to active). Returns ``status``. An optional ``department`` decides as in user_add.
+    return only to active). Returns ``status``. An optional ``department`` decides as in user_add. For a member on the
+    move to another quarter the status holds here, and ends the move unless the destination has taken them in already;
+    ``note`` then says how it ended (api.quarters.status_on_the_move).
     Example: ``{"user": "mallory", "status": "suspended"}`` → proposal ``P-9``."""
     m = find(Member, args["user"])
     if args["status"] not in MOVES[m.status]:
@@ -414,13 +479,21 @@ def user_set_status(c, args):
     if args["status"] == "active":
         m.active_since = chain.now()  # back from inactive or suspended: a vote open now does not count them
     m.status = args["status"]
-    return {"status": m.status}
+    if not m.moving_to:
+        return {"status": m.status}
+    from api import quarters  # it imports this module
+
+    note = yield from quarters.status_on_the_move(m)  # the move ends as the realm's directory says
+    return {"status": args["status"], **({"note": note} if note else {})}
 
 
 @op("user.delete", governed=in_charge("user.delete"), parties=subject)
 def user_remove(c, args):
     """Delete ``user`` and their membership; they must hold no active appointment.
-    An optional ``department`` decides as in user_add."""
+    An optional ``department`` decides as in user_add. On a quarter whose capital has not let go of their home yet,
+    ``note`` says so: the removal stands, and the quarter tells the capital at its catch-ups."""
+    from api import quarters  # it imports this module
+
     user = find(User, args["user"])
     if any(a.status == "active" for a in each(Appointment, "user", user.id)):
         raise Conflict(f"{user.id} still holds appointments; end them first")
@@ -432,6 +505,8 @@ def user_remove(c, args):
 
     email.forget(user.id)
     user.delete()
+    note = yield from quarters.leave_home(user.id)  # last: leaving never waits for the capital
+    return {"note": note} if note else {}
 
 
 def person(user):

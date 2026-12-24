@@ -88,7 +88,7 @@ def extension(
         ...,
         help="Action to perform (list, install-from-source, package, install, uninstall, "
         "generate-manifests, runtime-install, runtime-uninstall, runtime-list, "
-        "registry-install, publish)",
+        "registry-install, reinstall-by-list, publish)",
     ),
     extension_id: Optional[str] = typer.Option(None, "--extension-id", help="Extension ID"),
     package_path: Optional[str] = typer.Option(None, "--package-path", help="Package path"),
@@ -123,6 +123,13 @@ def extension(
         None, "--frontend-canister",
         help="Realm frontend asset canister (runtime-install: upload frontend-rt bundle same-origin)",
     ),
+    realm_registry: Optional[str] = typer.Option(
+        None, "--realm-registry",
+        help="Realm registry whose catalog keeps the sha256 of each release's list (reinstall-by-list)",
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Show the table against the release's list, install nothing (reinstall-by-list)",
+    ),
 ) -> None:
     """Manage Realm extensions."""
     extension_command(
@@ -141,6 +148,8 @@ def extension(
         namespace_prefix,
         skip_publish_marker,
         frontend_canister,
+        realm_registry,
+        dry_run,
     )
 
 
@@ -457,8 +466,14 @@ def new(
 
     --deploy-mode=gaas (default) mirrors the *.gos.earth wizard: charges 5
     registry credits, enqueues request_deployment, then completes founder
-    setup (codex / token / branding / launch). --from-stage resumes after a
-    named stage (same idea as gaas new --from-phase).
+    setup (codex / token / branding), co-admin, config and data, and launches:
+    from the launch what the codex puts to a vote is only proposed.
+    --from-stage resumes after a named stage (same idea as gaas new --from-phase).
+
+    A spec's "root_policy" says how the root department decides, as the wizard
+    asks: "officer" (one officer) or "vote" (a vote of all members), over what
+    the codex declares. With none, where the codex decides nothing either, one
+    officer decides, and the summary says how to change it.
 
     --deploy-mode=standalone deploys two canisters from the Realms GitHub
     release (or --version latest). No credits, no installer, not listed on
@@ -2028,12 +2043,18 @@ def local_start(
         help="Turn marketplace approval off on this local realm, so it installs any code its registry holds. "
              "Without it, approval stays on and the realm pins the packages this tool publishes.",
     ),
+    founder: Optional[str] = typer.Option(
+        None, "--founder",
+        help="The principal the realm's install names as founder (default: the local identity), such as a test "
+             "login of the test variant (?ti=0), so that a browser walks the setup wizard. The local identity stays "
+             "the controller.",
+    ),
 ) -> None:
     """Start the local network and deploy a realm (in setup), a file registry and core extensions."""
     from .commands.local import start_command
 
     start_command(port=port, version=version, yes=yes, fresh=fresh, core_ui=core_ui,
-                  local_no_approval=local_no_approval)
+                  local_no_approval=local_no_approval, founder=founder)
 
 
 @local_app.command("publish")
@@ -2054,7 +2075,8 @@ def local_setup(
     codex: str = typer.Option(..., "--codex", help="Codex package id (published to the local registry)"),
     codex_version: Optional[str] = typer.Option(None, "--codex-version", help="Default: latest"),
     token_canister: str = typer.Option(
-        "ryjl3-tyaaa-aaaaa-aaaba-cai", "--token-canister", help="Treasury ledger (default: local ICP ledger)"
+        "ryjl3-tyaaa-aaaaa-aaaba-cai", "--token-canister",
+        help="Treasury ledger (default: the local ICP ledger, local.LOCAL_ICP_LEDGER)"
     ),
 ) -> None:
     """Run founder setup: install the codex (and its extensions), set the token, launch."""

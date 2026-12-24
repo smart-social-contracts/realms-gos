@@ -2,6 +2,7 @@
 import { DelegationChain, Ed25519KeyIdentity, Ed25519PublicKey } from '@icp-sdk/core/identity';
 import { Principal } from '@icp-sdk/core/principal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { frameInPortal, sendBridgeInit } from './test-stubs/portal-frame';
 
 /** The portal's end: what the realm sent, and a way to answer with a delegation. */
 let sent: any[];
@@ -40,11 +41,12 @@ beforeEach(async () => {
 	window.history.replaceState({}, '', '/?portal=1');
 	sent = [];
 	bridge = await import('./portal-bridge');
+	frameInPortal();
 	dispose = bridge.initPortalBridge();
 	const channel = new MessageChannel();
 	hostPort = channel.port1 as unknown as MessagePort;
 	hostPort.onmessage = (event) => sent.push(event.data);
-	window.dispatchEvent(new MessageEvent('message', { data: { type: 'bridge:init' }, ports: [channel.port2 as any] }));
+	sendBridgeInit(channel.port2 as any);
 	await settle();
 });
 afterEach(() => {

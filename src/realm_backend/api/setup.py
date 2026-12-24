@@ -155,7 +155,9 @@ def start(installer=""):
     installs.pause_after_upgrade()
     tasks.rearm()
     from api import links, listing, proposals, quarters, sync_checks, treasury
+    from core import frontend_branding
 
+    frontend_branding.after_start()
     links.resume()
     listing.resume()
     proposals.resume()
@@ -363,12 +365,18 @@ def undecided_root(department):
 
 
 def root_policy():
-    """The root department's policy, and whether somebody has decided it, for the setup wizard."""
+    """The root department's policy, and whether somebody has decided it, for the setup wizard, with the policy in
+    words as a notice reads it (``shown``: ``orgs.shown_policy``), and ``realm_rule``: the realm's own rule, its
+    threshold and its words (``proposals.rule_words``), which decides the root's calls once its policy puts them to a
+    vote (``proposals.default_rule``), whatever m of n or quorum the policy names."""
     from api import orgs  # it imports this module through api.members
 
     department = root()
     by = orgs.policy_chosen_by(department)
-    return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by}
+    rule = proposals.realm_rule()  # what decides the root's votes: proposals.default_rule
+    return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by,
+            "shown": orgs.shown_policy({"m": 1, "n": 1, **(department.policy or {})}),
+            "realm_rule": {"threshold": rule["threshold"], "words": proposals.rule_words(rule)}}
 
 
 def notes():
@@ -408,9 +416,8 @@ def setup_step(c, args):
     fee = (yield from ledger_fee(values)) if args["step"] == "tokens" else None
     apply_step(args["step"], values)
     register_currency(fee)
-    if args["step"] == "branding":
-        yield from frontend_branding.publish(values)
-    return setup_state(c, {})
+    refused = (yield from frontend_branding.publish(values)) if args["step"] == "branding" else []
+    return {**setup_state(c, {}), **({"notes": refused} if refused else {})}
 
 
 # The fields that name the realm's currency and the ledger it is paid through.
@@ -590,12 +597,12 @@ def realm_configure_branding(c, args):
     """Set any of ``logo_url``, ``background_image_url`` and ``primary_color`` (like ``#1E6B52``). An image is a URL or
     a data URL of at most 960,000 characters, about 700 KiB. A quarter refuses them: its capital keeps them in sync.
     The realm's frontend gets the images too, where its tab icon, its loading screen and a portal's realm card read them
-    (core.frontend_branding)."""
+    (core.frontend_branding): a PNG, JPEG, WebP or GIF only; the reply's ``notes`` name an image it did not publish."""
     from core import frontend_branding
 
     reply = configure(FIELDS["branding"], args)
-    yield from frontend_branding.publish(args)
-    return reply
+    refused = yield from frontend_branding.publish(args)
+    return {**reply, **({"notes": refused} if refused else {})}
 
 
 @op("realm.configure.tokens", governed=launched, check=configurable)

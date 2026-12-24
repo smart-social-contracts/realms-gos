@@ -301,3 +301,29 @@ def test_publish_with_the_list_checks_every_package_before_it_uploads_one(tmp_pa
             files.files_publish_command("local", lock=str(out))
     codex.assert_not_called()  # lex is as listed, and still nothing was published
     extension.assert_not_called()
+
+
+def test_a_tar_with_one_id_at_two_versions_is_refused_before_any_upload(tmp_path):
+    root, tar = packed(tmp_path)
+    lock = tmp_path / "list.json"
+    files.files_lock_command("0.8.4", str(lock), from_tar=str(tar))
+    packages = pd.read_packages_tar(tar.read_bytes())
+    older = {**packages[("voting", "2.1.0")],
+             "manifest.json": json.dumps({"name": "voting", "version": "2.0.0", "backend": True}).encode()}
+    pd.write_packages_tar({**packages, ("voting", "2.0.0"): older}, tmp_path / "two.tar.gz")
+    with pytest.raises(typer.Exit):
+        publishing(tmp_path, tmp_path / "two.tar.gz", lock)
+    with pytest.raises(ValueError, match="voting is in the packages at more than one version"):
+        pd.lock_entries({**packages, ("voting", "2.0.0"): older})
+
+
+def test_a_folder_that_is_not_its_manifests_id_and_version_is_refused(tmp_path):
+    root, tar = packed(tmp_path)
+    packages = pd.read_packages_tar(tar.read_bytes())
+    voting = packages.pop(("voting", "2.1.0"))
+    with pytest.raises(ValueError, match="ext/voting/9.9.9 holds the manifest of voting 2.1.0"):
+        pd.lock_entries({**packages, ("voting", "9.9.9"): voting})
+    with pytest.raises(ValueError, match="ext/ballot/2.1.0 holds the manifest of voting 2.1.0"):
+        pd.lock_entries({**packages, ("ballot", "2.1.0"): voting})
+    unnamed = {**voting, "manifest.json": json.dumps({"version": "2.1.0", "backend": True}).encode()}
+    assert pd.lock_entries({("voting", "2.1.0"): unnamed})[0]["id"] == "voting"  # no id: the folder's name stands

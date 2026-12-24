@@ -171,3 +171,19 @@ export function getFileRegistryCanisterIds(): string[] {
 }
 
 export const _internal = { fetchJson };
+
+/**
+ * The text of the list of the packages of release ``version`` (written without a leading "v") that the registry
+ * holds at release/<version>/packages.lock.json, or null when it holds none (HTTP 404).
+ */
+export async function getReleaseListText(
+  registryCanisterId: string,
+  version: string,
+): Promise<string | null> {
+  const base = fileRegistryBaseUrlFor(registryCanisterId);
+  const url = `${base}/release/${encodeURIComponent(version)}/packages.lock.json`;
+  const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (resp.status === 404) return null;
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} from ${url}`);
+  return resp.text();
+}

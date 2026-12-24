@@ -45,7 +45,8 @@ day until filming. Every step is idempotent and can be run again by name.
 ## Two targets, one script
 
 Only the signing differs. Locally the founder is geister's key for València's seed (105), the key the mundus minted
-it with. On the IC the founder is an `icp` identity, a delegation from the production key, and its calls go through
+it with; geister makes it from the seed, the name and this machine's secret file
+(`~/.local/share/geister/agents.secret`). On the IC the founder is an `icp` identity, a delegation from the production key, and its calls go through
 `icp canister call`. Its principal is given, not read: check it with `icp identity list` first.
 
 Everyone else is a key of the **kept key file**, `~/.config/ssc-demo-recording/valencia-keys.json` (mode 600, never

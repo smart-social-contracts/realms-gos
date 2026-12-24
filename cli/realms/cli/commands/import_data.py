@@ -7,9 +7,11 @@ from typing import Optional
 import typer
 
 from ..constants import MAX_BATCH_SIZE
+from ..realm_api import outcome
 from ..utils import (
     console,
     display_error_panel,
+    display_info_panel,
     display_success_panel,
     get_effective_cwd,
 )
@@ -31,6 +33,12 @@ CREATORS = {
     "Land": ("land_register", lambda r: {
         k: r[k] for k in ("x", "y", "width", "height", "kind", "owner", "metadata") if k in r}),
 }
+
+
+def _caller(canister, network, identity, cwd):
+    """``call(op, args, read=False)`` on the realm ``canister``, as ``realm_api.outcome`` takes it."""
+    return lambda op, args=None, read=False: realm_op(canister, op, args, network, identity, read=read, cwd=cwd,
+                                                      timeout=300)
 
 
 def _parents_first(departments):
@@ -121,27 +129,36 @@ def import_data_command(
             display_success_panel("Dry Run Complete", f"Would import {len(data)} records from {file_path}")
             return
 
-        effective_cwd = get_effective_cwd(folder)
+        call = _caller(canister, network, identity, get_effective_cwd(folder))
         done = present = 0
+        proposed = []
         for i, (name, args) in enumerate(calls, 1):
             console.print(f"📊 {i}/{len(calls)} {name}")
-            reply = realm_op(canister, name, args, network, identity, cwd=effective_cwd, timeout=120)
+            reply = call(name, args)
             error = str(reply.get("error", ""))
             if reply.get("ok"):
-                done += 1
-                if reply.get("proposal"):
-                    console.print(f"[yellow]  filed as proposal {reply['proposal']}: applies once approved[/yellow]")
+                ran, said = outcome(reply, call, vote=network == "local")
+                if ran:
+                    done += 1
+                else:
+                    proposed.append(reply["proposal"])
+                if reply.get("requires_vote"):
+                    console.print(f"[yellow]  {said}[/yellow]")
             elif "exists" in error or "already" in error:
                 present += 1
                 console.print(f"[yellow]  skipped: {error}[/yellow]")
             else:
                 raise RuntimeError(f"{name}: {error}")
 
-        display_success_panel(
-            "Import Data Complete! 🎉",
-            f"Successfully imported {len(data)} records from {file_path} "
-            f"({done} operations, {present} skipped as already present)",
-        )
+        counts = f"{done} operations done, {present} skipped as already present"
+        if proposed:
+            display_info_panel(
+                "Import Data Proposed",
+                f"{counts}, {len(proposed)} proposed and waiting for the realm's vote "
+                f"({', '.join(proposed)}): their records are not in the realm until it approves them",
+            )
+        else:
+            display_success_panel("Import Data Complete! 🎉", f"Imported {len(data)} records from {file_path} ({counts})")
 
     except Exception as e:
         display_error_panel("Backend Import Data Failed", str(e))
@@ -188,16 +205,15 @@ def import_codex_command(
             )
             return
 
-        reply = realm_op(canister, "codex_install", {"manifest": manifest, "source": hooks.read_text()},
-                         network, identity, cwd=get_effective_cwd(folder), timeout=300)
+        call = _caller(canister, network, identity, get_effective_cwd(folder))
+        reply = call("codex_install", {"manifest": manifest, "source": hooks.read_text()})
         if not reply.get("ok"):
             raise RuntimeError(reply.get("error"))
-
-        display_success_panel(
-            "Codex Import Complete! 🎉",
-            f"Filed codex '{codex_name}' as proposal {reply['proposal']}" if reply.get("proposal")
-            else f"Successfully imported codex '{codex_name}' from {file_path}",
-        )
+        ran, said = outcome(reply, call, vote=network == "local")
+        if ran:
+            display_success_panel("Codex Import Complete! 🎉", f"Installed codex '{codex_name}' from {file_path}")
+        else:
+            display_info_panel("Codex Import Proposed", f"codex_install '{codex_name}': {said}")
 
     except Exception as e:
         display_error_panel("Codex Import Failed", str(e))
