@@ -280,6 +280,7 @@ def test_the_pass_after_an_upgrade_indexes_the_status_of_a_pending_transfer_of_t
     fake_chain.state["replies"][ICRC1] = Exception("the ledger is down")
     pending = pay(100)["transfer"]
     row = Transfer[pending]
+    row.status = "pending"  # what the release before made of a rejected call
     Database.get_instance().field_index_remove("Transfer", "status", "pending", row._id)  # not in the index of its release
     stored_as_version_1(Transfer, pending, drop=("contract",))
     assert not list(each(Transfer, "status", "pending"))
@@ -331,7 +332,8 @@ def test_a_period_does_not_close_while_a_rejected_transfer_waits_to_be_reverted(
     staged_line()
     fake_chain.state["replies"][ICRC1] = Exception("the ledger is down")
     pending = pay(100)["transfer"]
-    assert Transfer[pending].status == "pending"
+    assert Transfer[pending].status == "unconfirmed"
+    Transfer[pending].status = "pending"  # what the release before made of a rejected call
     assert call("period_close", "bob", period="FY2026")["kind"] == "conflict"
 
     ok("transfer_revert", "ctl", transfer=pending)

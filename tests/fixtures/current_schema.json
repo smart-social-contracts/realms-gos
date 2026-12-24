@@ -5633,6 +5633,11 @@
     "kind": "property",
     "type": "String"
    },
+   "sent_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "status": {
     "default": "sending",
     "kind": "property",

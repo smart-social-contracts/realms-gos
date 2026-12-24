@@ -1,8 +1,14 @@
 """Reading an ICRC-3 ledger's log of blocks (``icrc3_get_blocks``): the capital looks up the block a quarter names for
-its sweep (api.sweeps.shown), and a quarter looks for a sweep whose answer was lost (api.sweeps.sent_before)."""
+its sweep (api.sweeps.shown), a quarter looks for a sweep whose answer was lost (api.sweeps.sent_before), and the
+treasury for a payout whose answer was lost, before it gives the money back (api.treasury.transfer_revert). A reply
+counts only when it says plainly what it holds: blocks that run on from where it was asked without a gap, each
+readable. Anything else tells nothing, and the caller neither sends again nor gives back on it."""
 
 from core import candid, chain, principal
 from core.db import Unavailable
+
+BLOCKS_A_CALL = 100
+DRIFT = 300  # seconds a ledger's clock may be behind this canister's: blocks that much older may still be the transfer
 
 
 def named(value):
@@ -96,3 +102,62 @@ def log_length(ledger):
     except Exception:  # noqa: BLE001  a reject, or an answer that says nothing
         return -1
     return length if type(length) is int and length >= 0 else -1
+
+
+def blocks(ledger, start, length):
+    """Blocks ``start`` to ``start + length`` of the ledger's log as ``(log_length, [(index, block)])``, each block as
+    plain data; ``(log_length, None)`` when the reply does not hold them all from ``start`` on, without a gap, or holds
+    one this reader cannot read. Raises NoBlocks for a ledger without ICRC-3, Unavailable for one that does not answer
+    or says nothing. A generator."""
+    try:
+        reply = yield from chain.call(ledger, "icrc3_get_blocks",
+                                      f"(vec {{ record {{ start = {int(start)} : nat; length = {int(length)} : nat }} }})")
+    except Exception as e:  # noqa: BLE001  a reject
+        if no_such_method(str(e)):
+            raise NoBlocks()
+        raise Unavailable(f"the ledger did not answer ({str(e)[:120]})")
+    try:
+        (result,) = candid.Reader(reply).args()
+        fields = named(result)
+        log = fields.get(candid.idl_hash("log_length"))
+        entries = [named(e) for e in fields.get(candid.idl_hash("blocks")) or []]
+    except Exception:  # noqa: BLE001  an answer that says nothing
+        raise Unavailable("the ledger's answer says nothing")
+    if type(log) is not int:
+        raise Unavailable("the ledger's answer says nothing of its log")
+    ids = [e.get(candid.idl_hash("id")) for e in entries]
+    if ids != list(range(start, start + len(ids))) or len(ids) < min(length, max(0, log - start)):
+        return log, None  # blocks it did not give from ``start`` on, archived or left out
+    try:
+        return log, [(index, plain(e.get(candid.idl_hash("block")))) for index, e in zip(ids, entries)]
+    except Exception:  # noqa: BLE001  a block it cannot read
+        return log, None
+
+
+def search_back(ledger, since, match, most):
+    """Look back through the ledger's log from its end for a block that ``match`` takes, until its blocks are older
+    than ``since`` (seconds), less DRIFT. Returns its index; False once blocks older than that are reached, or the log's
+    start, without it; None when the log cannot tell: a ledger without ICRC-3, one that does not answer, a part it does
+    not give or that cannot be read, a block with no time, or more than ``most`` blocks to read. A generator."""
+    end = yield from log_length(ledger)
+    if end < 0:
+        return None
+    oldest, read = (since - DRIFT) * 1_000_000_000, 0
+    while end > 0 and read < most:
+        start = max(0, end - BLOCKS_A_CALL)
+        try:
+            _, entries = yield from blocks(ledger, start, end - start)
+        except (NoBlocks, Unavailable):
+            return None
+        if entries is None or len(entries) != end - start:
+            return None
+        for index, block in reversed(entries):
+            if match(block):
+                return index
+            ts = block.get("ts") if isinstance(block, dict) else None
+            if type(ts) is not int:
+                return None
+            if ts < oldest:
+                return False
+        read, end = read + len(entries), start
+    return False if end == 0 else None
