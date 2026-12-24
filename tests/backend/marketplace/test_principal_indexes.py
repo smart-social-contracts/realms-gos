@@ -8,7 +8,7 @@ from marketplace_backend.api import likes as likes_api
 from marketplace_backend.api import status as status_api
 from marketplace_backend.core import models
 
-from .conftest import grant_license
+from .conftest import grant_license, run_upgrade
 
 INDEXED = ((models.PurchaseEntity, "realm_principal"), (models.LikeEntity, "principal"))
 
@@ -25,7 +25,7 @@ def _publish(extension_id="demo"):
         icon="x",
         categories="tools",
         screenshots="",
-        file_registry_canister_id="fr",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"ext/{extension_id}/1.0.0",
         download_url="",
     )
@@ -44,7 +44,7 @@ def _publish_codex(codex_id="syntropia"):
         price_e8s=0,
         icon="x",
         categories="c",
-        file_registry_canister_id="fr",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"codex/{codex_id}/1.0.0",
     )
     assert r["success"], r
@@ -103,7 +103,7 @@ def test_backfill_indexes_rows_written_before_the_index(as_caller):
     _written_by_v0_7_0()
     assert models.purchases_of("realm-1") == []
 
-    models.backfill_principal_indexes()
+    run_upgrade()
 
     assert ext_api.has_purchased_extension("realm-1", "a")
     assert [r["item_id"] for r in likes_api.my_likes("realm-1")] == ["a"]
@@ -121,7 +121,7 @@ def test_rows_written_after_a_downgrade_are_found(as_caller):
     _publish_codex("syntropia")
     ext_api.buy_extension("realm-old", "vault")
     likes_api.like_item("realm-old", "ext", "vault")
-    models.backfill_principal_indexes()  # the release that indexed them (rc3 on staging)
+    run_upgrade()  # the release that indexed them (rc3 on staging)
     downgraded_at = _high_water()
 
     # Downgraded: the older release takes purchases and likes without indexing them
@@ -134,7 +134,7 @@ def test_rows_written_after_a_downgrade_are_found(as_caller):
     assert _found("seed-buyer") == ([], [])
     assert _found("realm-old") == (["vault"], ["vault"])
 
-    models.backfill_principal_indexes()  # the upgrade
+    run_upgrade()  # the upgrade
 
     assert _found("seed-buyer") == (["import_export", "syntropia", "vault"], ["syntropia", "vault"])
     assert ext_api.has_purchased_extension("seed-buyer", "import_export")
@@ -153,8 +153,8 @@ def test_marker_of_an_earlier_release_hides_nothing(as_caller):
     db.save("_system", models._INDEX_BACKFILL_KEY, "1")
     db.save("_system", models._RANKING_BACKFILL_KEY, "1")
 
-    models.backfill_principal_indexes()
-    models.backfill_ranking_indexes()
+    run_upgrade()
+    run_upgrade()
 
     assert _found("seed-buyer") == (["vault"], ["vault"])
     # Gone, so that an earlier release run again does not trust it either
@@ -167,7 +167,7 @@ def test_an_upgrade_reads_only_the_rows_written_since_the_last(as_caller, monkey
     _publish("a")
     for i in range(5):
         ext_api.buy_extension(f"realm-{i}", "a")
-    models.backfill_principal_indexes()
+    run_upgrade()
     ext_api.buy_extension("realm-new", "a")
 
     read_from = []
@@ -178,11 +178,11 @@ def test_an_upgrade_reads_only_the_rows_written_since_the_last(as_caller, monkey
         return rebuild(cls, field, from_id=from_id, batch=batch)
 
     monkeypatch.setattr(models.PurchaseEntity, "rebuild_field_index", classmethod(spy))
-    models.backfill_principal_indexes()
+    run_upgrade()
     assert read_from == [models.PurchaseEntity.max_id()]
     # Nothing new: nothing read
     read_from.clear()
-    models.backfill_principal_indexes()
+    run_upgrade()
     assert read_from == [models.PurchaseEntity.max_id() + 1]
     assert [p.item_id for p in models.purchases_of("realm-new")] == ["a"]
 
@@ -190,6 +190,7 @@ def test_an_upgrade_reads_only_the_rows_written_since_the_last(as_caller, monkey
 def test_status_counts_without_loading_tables(as_caller):
     _publish("a")
     ext_api.buy_extension("realm-1", "a")
+    as_caller("controller", controller=True)  # the purchase and like counts are an admin's to read
     s = status_api.get_status()
     assert s["extensions_count"] == 1
     assert s["purchases_count"] == 1

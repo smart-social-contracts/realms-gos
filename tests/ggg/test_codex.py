@@ -16,6 +16,7 @@ from core import op
 import world
 from ggg import Codex, Department, Event, Invoice, LayeredCodex, Proposal, Realm, Token
 from kit import call, denied, fire_timers, ok, rows
+from registry_digest import approved_for
 from test_spec import spec_ops
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -219,7 +220,7 @@ def registry(approval, files):
     def get_file(arg):
         return {"content_b64": base64.b64encode(files[json.loads(arg)["path"]].encode()).decode()}
 
-    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approval)
+    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approved_for(approval, files))
     Realm["1"].file_registry_canister_id, Realm["1"].marketplace_canister_id = "registry", "mkt"
 
 
@@ -241,7 +242,7 @@ def test_I_EXT_3_code_from_args_needs_an_allowlisted_checksum():
 ])
 def test_I_EXT_3_registry_code_needs_a_trusted_approval(approval, trusted, error):
     build(approval=True)
-    files = {"manifest.json": json.dumps(manifest()), "backend/hooks.py": SOURCE}
+    files = {"manifest.json": json.dumps(manifest(kind="codex")), "backend/hooks.py": SOURCE}
     registry({"namespace": "ext/test/1.0.0", **approval}, files)
     Realm["1"].trusted_approvers = trusted
     out = call("codex_install", "ctl", codex="test", version="1.0.0")

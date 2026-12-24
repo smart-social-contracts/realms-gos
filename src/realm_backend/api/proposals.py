@@ -7,7 +7,7 @@ from core.db import (Conflict, Fail, Forbidden, Unavailable, bounded, each, find
 from ggg import (Appointment, Budget, Calendar, Contract, ContractAmendment, Delegation, Department, External, Mandate,
                  Member, Proposal, ProposalEdge, Realm, Task, TaskSchedule, Tender, Transfer, Vote)
 from api import tasks
-from core.op import direct, dispatch, op, ops
+from core.op import decides, dispatch, op, ops
 from core.pending import quoted, readable, you_sign
 from core.ratio import ONE, PERCENT, refuse_renamed
 
@@ -836,6 +836,12 @@ def proposal_vote(c, args):
                         "member's delegates filed")
     if not eligible(p, c.user):
         raise Forbidden(f"you are not eligible to vote on {p.id}")
+    from api import members  # it imports this module
+
+    if not members.may_act_now(c.user):
+        # A vote cast before stays where it was cast, and still counts; the quarter they move to does not count them in
+        # a vote open when they arrive. A veto holder on the move still holds the vote open: the move may end here.
+        raise Forbidden(f"you are on the move to another quarter: you vote on {p.id} once the move has ended here")
     key = f"{p.id}:{c.user}"
     v = Vote["id", key] or Vote(id=key, proposal=p, proposal_id=p.id, voter=c.user)
     tally = p.tally or {}
@@ -986,6 +992,45 @@ def listed_by_tags(tags, status, args):
     return [Proposal.load(str(i)) for i in ids[:count]], ids[count] if len(ids) > count else cursor
 
 
+def ids_down(read_up, matches, start, count, cost=0):
+    """Up to ``count`` + 1 ids at or below ``start`` that ``read_up`` gives and ``matches`` keeps, newest first, and the id
+    the next read down starts at (0 once id 1 has been read). ``read_up(lo, n)`` gives up to ``n`` ids from ``lo`` up, as
+    an index read does: the ids from ``lo`` to ``hi`` are at most ``hi - lo + 1``, so one read of that many holds every
+    one of them, and the windows go down from ``start``, each twice as wide as the one before while the page is not
+    full. A page costs about what it holds and a read for each doubling, not what the realm holds. ``cost`` is what
+    keeping an id costs, in reads; past about ``CHECK_LIMIT`` reads the call stops, and its page is short."""
+    ids, hi, width, spent = [], start, count + 1, 0
+    while hi >= 1 and len(ids) <= count and spent < CHECK_LIMIT:
+        lo = max(1, hi - width + 1)
+        read = read_up(lo, hi - lo + 1)
+        found = [i for i in read if i <= hi]  # an index read goes on past the window when the window holds fewer
+        spent += len(read) + len(found) * cost + 1
+        ids += [i for i in reversed(found) if matches(i)]
+        hi, width = lo - 1, width * 2
+    return ids, hi
+
+
+def listed_newest_first(tags, status, args):
+    """One page of ``proposal_list`` from the newest down (``newest_first``): the rows from id ``from`` (default the
+    newest) down, ``count`` at a time, filtered as the list from the oldest up is, and the id the next page starts at,
+    going down (None at the end)."""
+    _, count = page_window(args)
+    start = int(args.get("from") or 0) or Proposal.max_id()
+    by_tag_lists = bool(tags) and bool(Realm["1"].manifest_data.get(TAG_INDEX))
+    if by_tag_lists:
+        read_up, matches = id_sources(tags, status)
+        cost = len(tags) if status else 0
+    elif status:
+        read_up, matches, cost = (lambda lo, n: indexed_ids(Proposal, "status", status, lo, n)), (lambda i: True), 0
+    else:
+        read_up, matches, cost = (lambda lo, n: [int(r._id) for r in Proposal.load_some(lo, n)]), (lambda i: True), 0
+    ids, below = ids_down(read_up, matches, start, count, cost)
+    rows = [Proposal.load(str(i)) for i in ids[:count]]
+    if tags and not by_tag_lists:  # a realm that has not listed its tags yet: as the list from the oldest up does
+        rows = [r for r in rows if set(tags) & set(r.tags or [])]
+    return rows, ids[count] if len(ids) > count else (below or None)
+
+
 @op("realm.data_view", read=True, public=True, returns="proposals")
 def proposal_list(c, args):
     """Proposals, which are public, each as proposal_get shows it to anyone (its tally among them, not who voted how),
@@ -996,15 +1041,22 @@ def proposal_list(c, args):
     matches; but with a ``status`` too, a call that has spent about 2,000 index reads (an id counts once for each tag
     it is read from or checked in) stops: its page is short, even empty, and ``next`` is the id after the last it
     checked. So is a page with ``tags`` in the minutes after an upgrade, while the realm puts its proposals on the lists
-    of their tags again: follow ``next``."""
+    of their tags again: follow ``next``. With ``newest_first`` true the list goes the other way: from id ``from``
+    (default the newest proposal) down, and ``next`` is the id the next page starts at, going down; a page then stops
+    after about 2,000 index reads whatever it filters by, short or even empty, and ``next`` goes on."""
     tags, status = args.get("tags") or [], args.get("status")
+    newest = args.get("newest_first", False)
+    if not isinstance(newest, bool):
+        raise Fail("newest_first is true or false")
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         raise Fail("tags is a list of text")
     if len(tags) > MAX_TAGS:
         raise Fail(f"a list filters by at most {MAX_TAGS} tags")
     if any(len(tag) > MAX_TAG for tag in tags):  # none can match, and on the status path each makes a check dearer
         raise Fail(f"a tag is at most {MAX_TAG} code points")
-    if tags and Realm["1"].manifest_data.get(TAG_INDEX):
+    if newest:
+        rows, nxt = listed_newest_first(tags, status, args)
+    elif tags and Realm["1"].manifest_data.get(TAG_INDEX):
         rows, nxt = listed_by_tags(tags, status, args)
     else:
         rows, nxt = page_by(Proposal, "status", status, args) if status else page(Proposal, args)
@@ -1253,13 +1305,15 @@ def contract_get(c, args):
     """``contract`` and its amendments, oldest first, ``count`` at a time (default 100, at most 500) from row ``from``
     (default 1); ``next`` continues them (null at the end). It also says what an amendment is held to: ``paid``, the
     least its value may be amended to (ggg I-FIN-11); ``governed_by``, the department that governs it, and
-    ``needs_vote``, whether that department's policy makes a member's amendment a proposal; and ``budgets``, the budget
+    ``needs_vote``, whether an amendment the caller makes is a proposal of that department (op.decides); and
+    ``budgets``, the budget
     lines its payments are charged to."""
     k = find(Contract, args["contract"])
     owner = contract_owner(args)
     amendments, nxt = page_by(ContractAmendment, "contract", k.id, args)
     return {"contract": view(k), "amendments": [view(a) for a in amendments], "next": nxt, "paid": Transfer.paid_on(k.id),
-            "governed_by": owner.id, "needs_vote": not direct(owner), "budgets": charged_lines(k)}
+            "governed_by": owner.id, "needs_vote": not decides(owner, c.user, "contract.amend"),
+            "budgets": charged_lines(k)}
 
 
 @op("realm.data_view", read=True, returns="contracts")
@@ -1364,8 +1418,11 @@ def quorum_decided():
 def notes():
     """How the realm's own votes are set up, in words, for realm_monitor: not faults, since a quorum of 0 may be a
     realm's choice."""
+    from api import quarters  # it imports this module
+
     realm = Realm["1"]
-    return [NO_QUORUM] if realm and realm.status != "setup" and not realm_rule()["quorum"] else []
+    return ([NO_QUORUM] if realm and realm.status != "setup" and not realm_rule()["quorum"] else []) + (
+        quarters.vacated_notes() if realm else [])
 
 
 @op("governance.update", governed=launched, check=voting_rules)

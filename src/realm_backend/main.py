@@ -7,7 +7,7 @@ from basilisk import Async, StableBTreeMap, init, post_upgrade, query, text, upd
 from basilisk.canisters.management import HttpResponse, HttpTransformArgs
 from ic_python_db import Database
 
-__basilisk_features__ = ["shell", "browse"]
+__basilisk_features__ = ["shell"]  # __shell__, for the canister's controllers only
 
 Database.init(db_storage=StableBTreeMap[str, str](memory_id=1, max_key_size=256, max_value_size=100_000))
 

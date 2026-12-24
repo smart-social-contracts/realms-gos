@@ -1,0 +1,75 @@
+"""Accepting, withdrawing and declining the offer of a listing (api.developers.transfer_listing makes it).
+
+The owner's transfer of a listing is an offer: the listing changes hands when the principal it is offered to accepts
+it, with an active developer licence of its own and not suspended, while the offer holds (OFFER_SECONDS, and the listing
+still its offerer's) and its offerer is not suspended. An admin's transfer needs no acceptance.
+"""
+
+from typing import Dict
+
+from api.config import caller_is_admin
+from api.developers import TRANSFER_KINDS, _hand_over, _listing, _now, _offer_key, is_suspended
+from api.licenses import has_active_license
+from core.models import TransferOfferEntity, by_alias
+
+
+def going_along(item_kind: str, item_id: str, owner: str) -> str:
+    """The listing of the other kind that changes hands with ``item_kind``:``item_id`` ("codex:<id>", "ext:<id>"),
+    because it has the same owner and the two share one registry namespace; "" when none does."""
+    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    twin = _listing(other, item_id) if other else None
+    return f"{other}:{item_id}" if twin is not None and str(twin.developer or "") == owner else ""
+
+
+def accept_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
+    """``caller`` takes over a listing offered to it: while the offer holds, with an active developer licence of its
+    own, and not suspended."""
+    offer = by_alias(TransferOfferEntity, _offer_key(item_kind, item_id)) if item_kind in TRANSFER_KINDS else None
+    if offer is None or str(offer.offered_to or "") != caller:
+        return {"success": False,
+                "error": f"Only the principal a listing is offered to accepts it: {item_kind}:{item_id} is not offered to you"}
+    listing = _listing(item_kind, item_id)
+    if float(offer.expires_at or 0) < _now() or listing is None or str(listing.developer or "") != offer.offered_by:
+        offer.delete()
+        return {"success": False, "error": f"The offer of {item_kind}:{item_id} no longer holds: it expired, or the "
+                                           "listing changed hands or was deleted"}
+    if is_suspended(caller):
+        return {"success": False, "error": "This account is suspended: it takes over no listing"}
+    if is_suspended(str(offer.offered_by or "")):
+        # The offer stays: it holds again if the suspension is lifted while it lasts
+        return {"success": False, "error": f"The owner of {item_kind}:{item_id} is suspended: the listing changes no "
+                                           "hands until the suspension is lifted"}
+    if not has_active_license(caller):
+        return {"success": False, "error": "An active developer license is required to take over a listing"}
+    return _hand_over(listing, item_kind, item_id, str(offer.offered_by), caller)
+
+
+def cancel_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
+    """Withdraw an offer (its owner, or an admin) or decline it (whoever it is offered to)."""
+    offer = by_alias(TransferOfferEntity, _offer_key(item_kind, item_id)) if item_kind in TRANSFER_KINDS else None
+    if offer is None:
+        return {"success": False, "error": f"{item_kind}:{item_id} is not on offer"}
+    if caller not in (str(offer.offered_by or ""), str(offer.offered_to or "")) and not caller_is_admin():
+        return {"success": False, "error": "Only the owner or the recipient of an offer withdraws or declines it"}
+    offer.delete()
+    return {"success": True, "action": "withdrawn" if caller != str(offer.offered_to or "") else "declined"}
+
+
+def transfer_offers(caller: str) -> Dict:
+    """The offers that still hold to ``caller`` and those ``caller`` made: ``{"to_me": [...], "by_me": [...]}``."""
+    now = _now()
+
+    def offers(field):
+        found, cursor = [], 1
+        while cursor is not None:
+            page, cursor = TransferOfferEntity.find_by(field, caller, from_id=cursor, count=100)
+            found.extend(page)
+        return found
+
+    def row(offer):
+        return {"item_kind": str(offer.item_kind), "item_id": str(offer.item_id), "offered_by": str(offer.offered_by),
+                "offered_to": str(offer.offered_to), "expires_at": float(offer.expires_at or 0),
+                "along": going_along(str(offer.item_kind), str(offer.item_id), str(offer.offered_by))}
+
+    return {"to_me": [row(o) for o in offers("offered_to") if float(o.expires_at or 0) >= now],
+            "by_me": [row(o) for o in offers("offered_by") if float(o.expires_at or 0) >= now]}

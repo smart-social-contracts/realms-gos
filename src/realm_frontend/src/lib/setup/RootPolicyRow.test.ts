@@ -20,6 +20,49 @@ const meaning = () => screen.getByTestId('review-root-policy-meaning').textConte
 const radio = (value: string) => screen.getByDisplayValue(value) as HTMLInputElement;
 
 describe('who decides for the realm, in the setup review', () => {
+	it('says who the officer would be, "you" for the founder, and another by principal', async () => {
+		const { unmount } = render(RootPolicyRow, {
+			root: { ...undecided, officer: 'founder-p' },
+			thresholdPercent: 50,
+			quorumPercent: 20,
+			founder: 'founder-p'
+		});
+		await fireEvent.click(radio('officer'));
+		expect(screen.getByTestId('review-root-policy-officer').textContent).toContain('The officer: you.');
+		expect(screen.queryByTestId('review-root-policy-nobody')).toBeNull();
+		unmount();
+		render(RootPolicyRow, { root: { ...undecided, officer: 'alice-p' }, thresholdPercent: 50, quorumPercent: 20, founder: 'founder-p' });
+		await fireEvent.click(radio('officer'));
+		expect(screen.getByTestId('review-root-policy-officer').textContent).toContain('The officer: alice-p.');
+	});
+
+	it('warns when nobody could be the officer, in what an empty root means, and offers it unticked', async () => {
+		render(RootPolicyRow, { root: { ...undecided, officer: '' }, thresholdPercent: 50, quorumPercent: 20 });
+		await fireEvent.click(radio('officer'));
+		const warning = screen.getByTestId('review-root-policy-nobody').textContent ?? '';
+		expect(warning).toContain('Nobody could be that officer after the launch');
+		expect(warning).toContain('no single officer could fill Administration or change how it decides');
+		expect(warning).toContain('only a vote of all members could, or a controller of the canister, if there is one');
+		const box = screen.getByTestId('review-root-policy-empty-root') as HTMLInputElement;
+		expect(box.checked).toBe(false);
+		await fireEvent.click(box);
+		expect(box.checked).toBe(true);
+	});
+
+	it('says nothing of an officer to a realm that does not report one', async () => {
+		render(RootPolicyRow, { root: undecided, thresholdPercent: 50, quorumPercent: 20 });
+		await fireEvent.click(radio('officer'));
+		expect(screen.queryByTestId('review-root-policy-officer')).toBeNull();
+		expect(screen.queryByTestId('review-root-policy-nobody')).toBeNull();
+	});
+
+	it('names no officer and offers no empty root under a vote', async () => {
+		render(RootPolicyRow, { root: { ...undecided, officer: '' }, thresholdPercent: 50, quorumPercent: 20 });
+		await fireEvent.click(radio('vote'));
+		expect(screen.queryByTestId('review-root-policy-officer')).toBeNull();
+		expect(screen.queryByTestId('review-root-policy-nobody')).toBeNull();
+	});
+
 	it('picks nothing for the founder and says why the launch waits', () => {
 		render(RootPolicyRow, { root: undecided, thresholdPercent: 50, quorumPercent: 20 });
 		expect(radio('officer').checked).toBe(false);

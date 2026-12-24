@@ -20,6 +20,10 @@ export const idlFactory = ({ IDL }) => {
     'file_registry_namespace' : IDL.Text,
     'developer' : IDL.Text,
   });
+  const AdminListingPage = IDL.Record({
+    'listings' : IDL.Vec(AdminListing),
+    'next_cursor' : IDL.Nat64,
+  });
   const AdminUser = IDL.Record({
     'is_suspended' : IDL.Bool,
     'principal' : IDL.Text,
@@ -35,6 +39,23 @@ export const idlFactory = ({ IDL }) => {
     'license_expires_at' : IDL.Float64,
     'suspended_reason' : IDL.Text,
     'has_license' : IDL.Bool,
+  });
+  const MarketplaceUser = IDL.Record({
+    'is_suspended' : IDL.Bool,
+    'principal' : IDL.Text,
+    'is_admin' : IDL.Bool,
+    'is_reviewer' : IDL.Bool,
+    'display_name' : IDL.Text,
+    'license_active' : IDL.Bool,
+    'license_note' : IDL.Text,
+    'license_payment_method' : IDL.Text,
+    'license_expires_at' : IDL.Float64,
+    'suspended_reason' : IDL.Text,
+    'has_license' : IDL.Bool,
+  });
+  const AdminUserPage = IDL.Record({
+    'users' : IDL.Vec(MarketplaceUser),
+    'next_cursor' : IDL.Nat64,
   });
   const DeveloperLicense = IDL.Record({
     'last_payment_amount_usd_cents' : IDL.Nat64,
@@ -205,6 +226,18 @@ export const idlFactory = ({ IDL }) => {
     'is_reviewer' : IDL.Bool,
     'is_controller' : IDL.Bool,
   });
+  const TransferOffer = IDL.Record({
+    'along' : IDL.Text,
+    'item_kind' : IDL.Text,
+    'offered_by' : IDL.Text,
+    'offered_to' : IDL.Text,
+    'expires_at' : IDL.Float64,
+    'item_id' : IDL.Text,
+  });
+  const TransferOffers = IDL.Record({
+    'to_me' : IDL.Vec(TransferOffer),
+    'by_me' : IDL.Vec(TransferOffer),
+  });
   const Header = IDL.Tuple(IDL.Text, IDL.Text);
   const HttpRequest = IDL.Record({
     'url' : IDL.Text,
@@ -257,6 +290,10 @@ export const idlFactory = ({ IDL }) => {
     'item_id' : IDL.Text,
     'developer' : IDL.Text,
   });
+  const PendingAuditPage = IDL.Record({
+    'listings' : IDL.Vec(PendingAudit),
+    'next_cursor' : IDL.Nat64,
+  });
   const LikeRecord = IDL.Record({
     'item_kind' : IDL.Text,
     'created_at' : IDL.Float64,
@@ -292,12 +329,37 @@ export const idlFactory = ({ IDL }) => {
   const StatusResult = IDL.Variant({ 'Ok' : StatusRecord, 'Err' : IDL.Text });
   return IDL.Service({
     '__get_candid_interface_tmp_hack' : IDL.Func([], [IDL.Text], ['query']),
+    'accept_listing_transfer' : IDL.Func(
+        [IDL.Text, IDL.Text],
+        [GenericResult],
+        [],
+      ),
     'add_admin' : IDL.Func([IDL.Text], [GenericResult], []),
     'add_reviewer' : IDL.Func([IDL.Text], [GenericResult], []),
-    'admin_approve_namespace' : IDL.Func([IDL.Text, IDL.Text], [IDL.Text], []),
+    'admin_add_reviewer' : IDL.Func([IDL.Text], [IDL.Text], []),
+    'admin_approve_namespace' : IDL.Func(
+        [IDL.Text, IDL.Text, IDL.Text],
+        [IDL.Text],
+        [],
+      ),
+    'admin_delete_listing' : IDL.Func(
+        [IDL.Text, IDL.Text],
+        [GenericResult],
+        [],
+      ),
     'admin_grant_publisher' : IDL.Func([IDL.Text], [IDL.Text], []),
     'admin_list_listings' : IDL.Func([], [IDL.Vec(AdminListing)], ['query']),
+    'admin_list_listings_page' : IDL.Func(
+        [IDL.Nat64, IDL.Nat64],
+        [AdminListingPage],
+        ['query'],
+      ),
     'admin_list_users' : IDL.Func([], [IDL.Vec(AdminUser)], ['query']),
+    'admin_list_users_page' : IDL.Func(
+        [IDL.Nat64, IDL.Nat64],
+        [AdminUserPage],
+        ['query'],
+      ),
     'admin_set_developer_name' : IDL.Func([IDL.Text], [IDL.Text], []),
     'admin_set_listing_active' : IDL.Func(
         [IDL.Text, IDL.Text, IDL.Bool],
@@ -313,6 +375,11 @@ export const idlFactory = ({ IDL }) => {
     'buy_assistant' : IDL.Func([IDL.Text], [GenericResult], []),
     'buy_codex' : IDL.Func([IDL.Text], [GenericResult], []),
     'buy_extension' : IDL.Func([IDL.Text], [GenericResult], []),
+    'cancel_listing_transfer' : IDL.Func(
+        [IDL.Text, IDL.Text],
+        [GenericResult],
+        [],
+      ),
     'check_license' : IDL.Func([IDL.Text], [LicenseResult], ['query']),
     'check_upload' : IDL.Func(
         [IDL.Text, IDL.Text, IDL.Text],
@@ -347,6 +414,7 @@ export const idlFactory = ({ IDL }) => {
     'get_my_extensions' : IDL.Func([], [IDL.Vec(ExtensionListing)], ['query']),
     'get_my_purchases' : IDL.Func([], [IDL.Vec(PurchaseRecord)], ['query']),
     'get_my_roles' : IDL.Func([], [MyRolesRecord], ['query']),
+    'get_my_transfer_offers' : IDL.Func([], [TransferOffers], ['query']),
     'get_purchases_enabled' : IDL.Func([], [IDL.Bool], ['query']),
     'grant_manual_license' : IDL.Func(
         [IDL.Text, IDL.Nat64, IDL.Text],
@@ -409,7 +477,13 @@ export const idlFactory = ({ IDL }) => {
         ['query'],
       ),
     'list_pending_audits' : IDL.Func([], [IDL.Vec(PendingAudit)], ['query']),
+    'list_pending_audits_page' : IDL.Func(
+        [IDL.Nat64, IDL.Nat64],
+        [PendingAuditPage],
+        ['query'],
+      ),
     'list_reviewers' : IDL.Func([], [IDL.Vec(IDL.Text)], ['query']),
+    'listing_indexes_ready' : IDL.Func([], [IDL.Bool], ['query']),
     'my_likes' : IDL.Func([], [IDL.Vec(LikeRecord)], ['query']),
     'prepare_upload' : IDL.Func([IDL.Text, IDL.Text, IDL.Text], [IDL.Text], []),
     'record_license_payment' : IDL.Func(
@@ -421,8 +495,14 @@ export const idlFactory = ({ IDL }) => {
     'remove_admin' : IDL.Func([IDL.Text], [GenericResult], []),
     'remove_reviewer' : IDL.Func([IDL.Text], [GenericResult], []),
     'request_audit' : IDL.Func([IDL.Text, IDL.Text], [GenericResult], []),
+    'resume_reindex' : IDL.Func([], [GenericResult], []),
     'review_listing' : IDL.Func(
         [IDL.Text, IDL.Text, IDL.Bool, IDL.Text],
+        [IDL.Text],
+        [],
+      ),
+    'review_package' : IDL.Func(
+        [IDL.Text, IDL.Text, IDL.Text, IDL.Text, IDL.Bool, IDL.Text],
         [IDL.Text],
         [],
       ),

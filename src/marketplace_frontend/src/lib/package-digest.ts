@@ -1,0 +1,63 @@
+// The package digest a reviewer approves: what a realm's install computes over the files it takes from a package
+// (docs/architecture/trust-and-registry.md, "The package digest"), computed here over the bytes the reviewer's browser
+// fetched from the marketplace's file registry. tests/fixtures/package-digest-vectors.json holds the digests of four
+// packages, which the realm, the CLI, the file registry and this module all compute. No canister import.
+
+export const DIGEST_HEADER = 'realms-gos/package-digest 1\n';
+
+export type PackageKind = 'ext' | 'codex' | 'assistant';
+
+/** Where the registry holds a listing's package: a realm installs extensions and codices from ext/<id>/<version>. */
+export function packageNamespace(kind: PackageKind, id: string, version: string): string {
+  return `${kind === 'assistant' ? 'assistant' : 'ext'}/${id}/${version}`;
+}
+
+/** Whether a realm's install takes the file at `path` of a package whose manifest is `manifest`. */
+export function taken(path: string, manifest: Record<string, unknown>): boolean {
+  if (path === 'manifest.json') return true;
+  if (manifest.kind === 'codex') return path === 'backend/hooks.py';
+  return path.startsWith('frontend/') || (path === 'backend/entry.py' && Boolean(manifest.backend));
+}
+
+const encoder = new TextEncoder();
+
+/** Order two paths as their UTF-8 bytes order them (JavaScript's own < orders UTF-16 code units). */
+export function byUtf8(a: string, b: string): number {
+  const x = encoder.encode(a);
+  const y = encoder.encode(b);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    if (x[i] !== y[i]) return x[i] - y[i];
+  }
+  return x.length - y.length;
+}
+
+export async function sha256Hex(data: Uint8Array): Promise<string> {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export interface PackageFile {
+  path: string;
+  size: number;
+  sha256: string;
+}
+
+/** The files a realm takes of `files` (path → bytes), with their hashes, in digest order, and the package digest. */
+export async function packageDigest(
+  files: Map<string, Uint8Array>,
+): Promise<{ digest: string; files: PackageFile[] }> {
+  const manifestBytes = files.get('manifest.json');
+  if (!manifestBytes) throw new Error('the package holds no manifest.json');
+  const manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    throw new Error('the package manifest.json is not a record');
+  }
+  const paths = [...files.keys()].filter((p) => taken(p, manifest)).sort(byUtf8);
+  const listed: PackageFile[] = [];
+  for (const path of paths) {
+    const data = files.get(path)!;
+    listed.push({ path, size: data.length, sha256: await sha256Hex(data) });
+  }
+  const text = DIGEST_HEADER + listed.map((f) => `${f.path}\t${f.sha256}\n`).join('');
+  return { digest: `sha256:${await sha256Hex(encoder.encode(text))}`, files: listed };
+}

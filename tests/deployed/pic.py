@@ -170,15 +170,18 @@ class Canister:
     def launch(self, founder, quorum=QUORUM):
         """Give the realm a realm-wide ``quorum``, decide its root department's policy as 1 of 1 where nobody has, and
         launch it as ``founder`` (a principal): this release launches no realm without both (api.setup.setup_launch).
-        An earlier build ignores the quorum's name and says nothing of the root's policy. Returns setup_launch's
-        reply."""
+        A root of one officer that nobody but a controller could fill or re-decide launches with ``empty_root``, as
+        setup_launch asks: these realms' controller does what the root decides. An earlier build ignores the quorum's
+        name, says nothing of the root's policy, and is sent no empty_root. Returns setup_launch's reply."""
         out = self.call("governance_update", {"voting_quorum": quorum}, sender=founder)
         assert out["ok"], ("governance_update", out)
         root = self.call("setup_state", {}, sender=founder).get("root_policy") or {}
         if root and not root.get("decided"):
             out = self.call("department_set_policy", {"department": root["department"], "m": 1, "n": 1}, sender=founder)
             assert out["ok"], ("department_set_policy", out)
-        out = self.call("setup_launch", {}, sender=founder)
+            root = self.call("setup_state", {}, sender=founder).get("root_policy") or {}
+        empty = bool(root.get("by_one")) and not root.get("officer")
+        out = self.call("setup_launch", {"empty_root": True} if empty else {}, sender=founder)
         assert out["ok"], ("setup_launch", out)
         return out
 

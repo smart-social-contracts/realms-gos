@@ -8,6 +8,8 @@ from core.op import GENERATOR, dispatch, op
 from core.ratio import ONE
 
 PASSED = ("accepted", "executed")
+COUNTS = ("yes", "no", "abstain", "eligible")
+GRACE = quarters.GRACE
 
 
 def leg_id(vote, quarter):
@@ -56,20 +58,23 @@ def open_vote(action, proposer, by, origin, prepared_by=""):
     FederalVote(id=vid, origin_quarter=origin, action=action, rule=rule, hash=h, deadline=deadline)
     body = {"vote": vid, "action": action, "rule": rule, "deadline": deadline, "hash": h, "proposer": proposer,
             "origin": origin, "prepared_by": prepared_by}
-    legs = {}
+    legs, named = {}, {}
+    # What the capital knows of each quarter's people before the round of calls: their legs are bounded by it.
+    before = {q.id: quarters.counted_before(q.id) for q in each(Quarter, "status", "active")}
     try:
-        for cid in [q.id for q in each(Quarter, "status", "active")]:
+        for cid in before:
             reply = yield from quarters.ask(cid, "federation_message", {"topic": "federal_vote.open", "body": body})
             if not reply.get("ok"):
                 raise Fail(f"{cid} refused {vid}: {reply.get('error')}")
-            legs[cid] = reply["proposal"]
+            legs[cid], named[cid] = reply["proposal"], reply.get("voters")
     except Exception:
         find(FederalVote, vid).status = "cancelled"  # it never opened: its id stays taken
         raise
     v = find(FederalVote, vid)
     legs[chain.self_id()] = ballot(vid, action, deadline, proposer, by, prepared_by).id
     for cid, pid in legs.items():
-        FederalVoteLeg(id=leg_id(vid, cid), vote=v, quarter=cid, proposal_id=pid, hash=h)
+        bound = quarters.leg_bound(cid, before[cid], named.get(cid)) if cid in before else -1
+        FederalVoteLeg(id=leg_id(vid, cid), vote=v, quarter=cid, proposal_id=pid, hash=h, bound=bound)
     return {"vote": vid, "hash": h, "deadline": deadline, "quarters": len(legs)}
 
 
@@ -93,14 +98,48 @@ def leg_data(leg):
             "eligible": leg.eligible, "hash": leg.hash, "codex": leg.codex}
 
 
+def reporting_ends(v):
+    """The last second the capital takes a quarter's leg of ``v``: its deadline, and the grace its rule gives."""
+    return v.deadline + int(rule_of(v).get("grace", GRACE))
+
+
+def waiting_ends(v):
+    """The last second a vote whose rule says ``absent: wait`` waits for the legs still missing, None to wait for as long
+    as it takes: what its rule chose, or a vote opened before a release kept it, which waits as before."""
+    rule = rule_of(v)
+    if "grace" not in rule or rule.get("wait_at_most") is None:
+        return None
+    return reporting_ends(v) + int(rule["wait_at_most"])
+
+
 def record_leg(q, data):
+    """Quarter ``q`` reports its leg of a federal vote. The capital takes what it can check: the leg names the vote's
+    published action and rule, its numbers are whole and add up, it counts no more voters than the people the capital
+    knew in ``q`` when the vote opened (quarters.leg_bound), and it comes once, by the vote's deadline and grace
+    (reporting_ends). The same report again changes nothing; one with other figures is refused. How the people of ``q``
+    voted, within those numbers, is the quarter's word: a leg carries counts, never names."""
     leg = find(FederalVoteLeg, leg_id(data["vote"], q.id))
-    if leg.vote.status != "open":
-        raise Conflict(f"{leg.vote.id} is already {leg.vote.status}")
-    if data.get("hash") != leg.vote.hash:
-        raise Fail(f"the leg does not match {leg.vote.id}'s published action and rule")
-    leg.outcome, leg.status = "passed" if data["outcome"] == "passed" else "failed", "reported"
-    leg.yes, leg.no, leg.abstain, leg.eligible = (int(data.get(k, 0)) for k in ("yes", "no", "abstain", "eligible"))
+    v = leg.vote
+    if v.status != "open":
+        raise Conflict(f"{v.id} is already {v.status}")
+    if data.get("hash") != v.hash:
+        raise Fail(f"the leg does not match {v.id}'s published action and rule")
+    counts = {k: data.get(k, 0) for k in COUNTS}
+    if data.get("outcome") not in ("passed", "failed") or not all(type(n) is int and n >= 0 for n in counts.values()):
+        raise Fail("a leg reports its outcome, passed or failed, and its yes, no, abstain and eligible as whole numbers")
+    if counts["yes"] + counts["no"] + counts["abstain"] > counts["eligible"]:
+        raise Fail(f"the leg holds more votes than the {counts['eligible']} voters it counts")
+    bound = leg.bound if leg.bound >= 0 else quarters.bound_now(q.id)
+    if counts["eligible"] > bound:
+        raise Fail(f"the leg counts {counts['eligible']} voters, and the capital knows of {bound} people in {q.id}")
+    if leg.status == "reported":
+        if [leg.outcome] + [getattr(leg, k) for k in COUNTS] != [data["outcome"]] + list(counts.values()):
+            raise Conflict(f"{q.id} has reported its leg of {v.id} already, with other figures")
+        return
+    if chain.now() > reporting_ends(v):
+        raise Conflict(f"the legs of {v.id} were taken until {reporting_ends(v)}")
+    leg.outcome, leg.status = data["outcome"], "reported"
+    leg.yes, leg.no, leg.abstain, leg.eligible = (counts[k] for k in COUNTS)
     leg.codex = data.get("codex", "")
     leg.compliance = propagation.judge(q, data.get("codex"), propagation.required())
 
@@ -110,7 +149,10 @@ def rule_of(v):
 
 
 def count(v):
-    """Apply the vote's frozen rule to the legs (I-FED-2)."""
+    """Apply the vote's frozen rule to the legs (I-FED-2). Under majority_of_quarters, a vote that waited for absent
+    quarters until its wait ended counts each of them as a quarter against: they cannot pass it by keeping silent,
+    nor hold it open for ever. Under majority_of_members their members' votes are not in the pool, as under any
+    ``absent``."""
     rule, legs = rule_of(v), list(v.legs)
     reported = [leg for leg in legs if leg.status == "reported"]
     absent = len(legs) - len(reported)
@@ -118,7 +160,7 @@ def count(v):
         yes, no = sum(leg.yes for leg in reported), sum(leg.no for leg in reported)
     else:
         yes = sum(leg.outcome == "passed" for leg in reported)
-        no = len(reported) - yes + (absent if rule["absent"] == "no" else 0)
+        no = len(reported) - yes + (absent if rule["absent"] in ("no", "wait") else 0)
     status = "passed" if yes * ONE > int(rule["threshold"]) * (yes + no) else "failed"
     return status, {"yes": yes, "no": no, "absent": absent, "quarters": len(legs)}
 
@@ -195,8 +237,11 @@ def federal_vote_cancel(c, args):
 
 @op(None, public=True, returns="vote")
 def federal_vote_finalize(c, args):
-    """On a quarter: settle and report the local leg of ``vote``. On the capital: decide the vote and announce it.
-    The capital waits for missing legs, even past the deadline if the rule says wait; a passed vote runs its action."""
+    """On a quarter: settle and report the local leg of ``vote``. On the capital: decide the vote and announce it; a
+    passed vote runs its action. The capital decides once every quarter has reported, or once the deadline and the
+    grace for the quarters to report have passed (reporting_ends): absent quarters then count as the rule says, and
+    under ``wait`` the vote waits for them until its wait ends (waiting_ends), then counts them as ``count`` says.
+    Whoever calls, and when, the outcome is the same."""
     v = find(FederalVote, args["vote"])
     if v.status != "open":
         raise Conflict(f"{v.id} is already {v.status}")
@@ -208,8 +253,11 @@ def federal_vote_finalize(c, args):
         reply = yield from quarters.ask(quarters.capital(), "quarter_report", {**quarters.report(), "leg": leg_data(own)})
         return {"vote": v.id, "leg": own.outcome, "reported": bool(reply.get("ok")), "error": reply.get("error", "")}
     missing = [leg.quarter for leg in v.legs if leg.status != "reported" and leg.quarter != here]
-    if missing and (chain.now() <= v.deadline or rule_of(v)["absent"] == "wait"):
-        raise Conflict(f"{v.id} is waiting for legs from {', '.join(missing)}")
+    if missing and chain.now() <= reporting_ends(v):
+        raise Conflict(f"{v.id} is waiting for legs from {', '.join(missing)}, which it takes until {reporting_ends(v)}")
+    if missing and rule_of(v)["absent"] == "wait" and (waiting_ends(v) is None or chain.now() <= waiting_ends(v)):
+        until = f", until {waiting_ends(v)}" if waiting_ends(v) is not None else ""
+        raise Conflict(f"{v.id} is waiting for legs from {', '.join(missing)}{until}")
     if own.status != "reported":
         settle(own)
     status, tally = count(v)
@@ -225,9 +273,17 @@ def federal_vote_finalize(c, args):
 
 
 def on_propose(c, body):
+    """A quarter passes on a federal vote one of its members proposes. The capital takes its word for who, as far as its
+    directory of homes can tell: the proposer is held by that quarter, and the delegate it names, who keeps out of
+    the vote, is no member of another quarter."""
     if quarters.federated():
         raise Forbidden("federal votes are opened by the capital")
-    return (yield from open_vote(body["action"], body["proposer"], c.by, c.by, body.get("prepared_by", "")))
+    proposer, prepared_by = body["proposer"], body.get("prepared_by", "")
+    if not quarters.holds(c.by, proposer):
+        raise Forbidden(f"{proposer} is no member of {c.by}: a quarter proposes for its own members")
+    if prepared_by and quarters.home_of(prepared_by) and not quarters.holds(c.by, prepared_by):
+        raise Forbidden(f"{prepared_by} is a member of another quarter: a quarter names only its own")
+    return (yield from open_vote(body["action"], proposer, c.by, c.by, prepared_by))
 
 
 def on_open(c, body):
@@ -240,7 +296,7 @@ def on_open(c, body):
                     hash=body["hash"], deadline=body["deadline"])
     p = ballot(v.id, v.action, v.deadline, body["proposer"], c.by, body.get("prepared_by", ""))
     FederalVoteLeg(id=leg_id(v.id, chain.self_id()), vote=v, quarter=chain.self_id(), proposal_id=p.id, hash=v.hash)
-    return {"proposal": p.id}
+    return {"proposal": p.id, "voters": proposals.count(p)[1]}  # the electorate the leg fixed, which bounds its report
 
 
 def mirrored(c, body):
@@ -255,6 +311,10 @@ def on_result(c, body):
     """A quarter runs a passed vote's action too, except one that changes a setting the capital keeps in sync: the
     capital ran it, and its push brings the change here (a quarter would refuse it)."""
     v = mirrored(c, body)
+    own = FederalVoteLeg["id", leg_id(v.id, chain.self_id())]
+    if own is not None and own.status != "reported" and chain.now() <= reporting_ends(v):
+        raise Conflict(f"a result of {v.id} comes once every quarter has reported or the time to report has ended: this "
+                       "quarter has not reported its leg")
     v.status = body["status"]
     if v.status == "passed" and quarters.changes_synced(v.action):
         return {"status": v.status, "result": {"ok": True, "skipped": "the capital's settings push carries it"}}
@@ -270,15 +330,17 @@ def on_cancel(c, body):
     return {"status": "cancelled"}
 
 
-TOPICS = {"user.arrive": quarters.on_arrive, "quarter.secede": quarters.on_secede, "codex": quarters.on_codex,
+# Every message between the canisters of a realm, by its topic, and the operation that sends it: a move
+# (self_change_quarter), a secession (quarter_secede), the settings (quarter_configure, a change of a synced setting),
+# a codex (its install and revert) and a federal vote (its own operations). The realm's own code sends each of them,
+# and nothing else does: no person, an admin or a controller included, and no chapter. The capital's codex reaches a
+# quarter in every quarter_sync answer.
+TOPICS = {"user.arrive": quarters.on_arrive, "quarter.secede": quarters.on_secede,
           quarters.LOCAL_SETTINGS: quarters.on_local_settings, quarters.SETTINGS_TOPIC: quarters.on_settings,
           propagation.STAGE: propagation.on_stage, propagation.UNSTAGE: propagation.on_unstage,
           propagation.REVERT: propagation.on_revert,
           "federal_vote.propose": on_propose, "federal_vote.open": on_open, "federal_vote.result": on_result,
           "federal_vote.cancel": on_cancel}
-# The realm's own messages: only its own operations send them (an install, a revert, a realm-wide vote's
-# quarter_configure, a change of a synced setting), so federation_message never relays one for a member, or a chapter.
-OWN = propagation.OWN + (quarters.LOCAL_SETTINGS, quarters.SETTINGS_TOPIC)
 
 
 def recorded(topic, body):
@@ -288,25 +350,19 @@ def recorded(topic, body):
 
 @op("quarter.sync", secret=("census",))
 def federation_message(c, args):
-    """From a registered quarter: handle ``topic`` with ``body``, and record the checksum of the codex the sender ran,
-    the ``codex`` it carries, and its flag. A ``user.arrive`` also carries the arriving member's ``census`` record
-    (core.letters), which neither the audit log nor the record of the message keeps. From a local holder of quarter.sync: send it out, to quarter ``to`` or by
-    default to every active quarter."""
+    """From a registered canister of this federation: handle ``topic`` (one of ``TOPICS``) with ``body``, and record
+    the checksum of the codex the sender ran, the ``codex`` it carries, and its flag. A ``user.arrive`` also carries
+    the arriving member's ``census`` record (core.letters), which neither the audit log nor the record of the message
+    keeps. The realm's own operations send these messages; anyone else, a holder of quarter.sync here included, is
+    refused, and so is a topic this realm does not handle."""
     topic, body = args["topic"], args.get("body", {})
     if Quarter["id", c.by] is None:
-        if topic in OWN:
-            raise Forbidden(f"{topic} is the realm's own: only its own operations send it, it is never relayed")
-        targets = [find(Quarter, args["to"]).id] if args.get("to") else [
-            q.id for q in each(Quarter, "status", "active")]
-        replies = {}
-        for cid in targets:
-            replies[cid] = yield from quarters.ask(cid, "federation_message", {"topic": topic, "body": body})
-        m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=chain.self_id(),
-                              body=recorded(topic, body), response=replies, codex=quarters.codex()["id"],
-                              compliance=quarters.own_compliance())
-        return {"message": m.id, "replies": replies}
+        raise Forbidden("federation messages are sent by this realm's own operations, from one of its canisters to "
+                        "another: nobody sends one by hand")
     flag, handler = Quarter["id", c.by].compliance, TOPICS.get(topic)  # read first: a quarter that secedes is forgotten
-    out = handler(c, {**body, "census": args.get("census")} if topic == "user.arrive" else body) if handler else {}
+    if handler is None:
+        raise Fail(f"{topic!r} is no federation message this realm handles")
+    out = handler(c, {**body, "census": args.get("census")} if topic == "user.arrive" else body)
     if isinstance(out, GENERATOR):
         out = yield from out
     m = FederationMessage(id=next_id(FederationMessage, "FM"), topic=topic, source=c.by, body=recorded(topic, body),

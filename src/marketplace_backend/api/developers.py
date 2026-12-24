@@ -11,12 +11,14 @@ import json
 from typing import Dict
 
 from _cdk import ic
-from api.config import caller_is_admin, get_admins
+from api.config import ANONYMOUS, caller_is_admin, get_admins
 from core.models import (
     AssistantListingEntity,
     CodexListingEntity,
     DeveloperProfileEntity,
     ExtensionListingEntity,
+    TransferOfferEntity,
+    by_alias,
 )
 from ic_python_logging import get_logger
 
@@ -34,7 +36,7 @@ def _now() -> float:
 def developer_name(principal: str) -> str:
     if not principal:
         return ""
-    profile = DeveloperProfileEntity[principal]
+    profile = by_alias(DeveloperProfileEntity, principal)
     return str(profile.display_name or "") if profile is not None else ""
 
 
@@ -56,7 +58,7 @@ def set_developer_name(principal: str, name: str) -> Dict:
         return {"success": False, "error": "principal is required"}
     if len(name) > MAX_NAME_LENGTH:
         return {"success": False, "error": f"name is longer than {MAX_NAME_LENGTH} characters"}
-    profile = DeveloperProfileEntity[principal]
+    profile = by_alias(DeveloperProfileEntity, principal)
     if not name:
         if profile is not None:
             if profile.suspended:
@@ -99,12 +101,12 @@ def set_developer_name_from_json(args: str) -> Dict:
 def is_suspended(principal: str) -> bool:
     if not principal:
         return False
-    profile = DeveloperProfileEntity[principal]
+    profile = by_alias(DeveloperProfileEntity, principal)
     return bool(profile.suspended) if profile is not None else False
 
 
 def suspension_reason(principal: str) -> str:
-    profile = DeveloperProfileEntity[principal] if principal else None
+    profile = by_alias(DeveloperProfileEntity, principal) if principal else None
     return str(profile.suspended_reason or "") if profile is not None else ""
 
 
@@ -123,7 +125,7 @@ def set_user_suspended(principal: str, suspended: bool, reason: str = "") -> Dic
         return {"success": False, "error": f"reason is longer than {MAX_REASON_LENGTH} characters"}
     if suspended and principal in get_admins():
         return {"success": False, "error": "Admins cannot be suspended; a controller must remove the admin first"}
-    profile = DeveloperProfileEntity[principal]
+    profile = by_alias(DeveloperProfileEntity, principal)
     if profile is None:
         if not suspended:
             return {"success": True, "action": "unchanged"}
@@ -148,16 +150,47 @@ def set_user_suspended(principal: str, suspended: bool, reason: str = "") -> Dic
 def _listing(item_kind: str, item_id: str):
     alias = (item_id or "").replace("/", "__")
     if item_kind == "ext":
-        return ExtensionListingEntity[item_id]
+        return by_alias(ExtensionListingEntity, item_id)
     if item_kind == "codex":
-        return CodexListingEntity[alias]
-    return AssistantListingEntity[alias]
+        return by_alias(CodexListingEntity, alias)
+    return by_alias(AssistantListingEntity, alias)
+
+
+# An offer of a listing holds this long, unless it is accepted, withdrawn or declined
+OFFER_SECONDS = 30 * 24 * 3600
+
+
+def _offer_key(item_kind: str, item_id: str) -> str:
+    return f"{item_kind}:{(item_id or '').replace('/', '__')}"
+
+
+def _hand_over(listing, item_kind: str, item_id: str, previous: str, new_developer: str) -> Dict:
+    """Make ``new_developer`` the owner of ``listing``, and of the listing of the other kind with the same id when it
+    has the same owner (the reply's ``with``): the two share one registry namespace. One that belongs to somebody else
+    stays as it is. A pending offer of either is void."""
+    listing.developer = new_developer
+    reply = {"success": True, "action": "transferred", "developer": new_developer, "previous": previous}
+    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    twin = _listing(other, item_id) if other else None
+    if twin is not None and str(twin.developer or "") == previous:
+        twin.developer = new_developer
+        reply["with"] = f"{other}:{item_id}"
+    for kind in (item_kind, other):
+        offer = by_alias(TransferOfferEntity, _offer_key(kind, item_id)) if kind else None
+        if offer is not None:
+            offer.delete()
+    logger.info(f"transferred {item_kind}:{item_id}{' and ' + reply['with'] if 'with' in reply else ''} "
+                f"from {previous} to {new_developer} (by {ic.caller()})")
+    return reply
 
 
 def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: str) -> Dict:
-    """Make ``new_developer`` the owner of a listing. The current owner or an
-    admin may do this. Version, files and review state stay as they are:
-    the bytes on offer have not changed, only who answers for them."""
+    """Hand a listing to ``new_developer``. An admin's call does it at once. The owner's call offers it: the listing
+    changes hands when ``new_developer`` accepts (accept_listing_transfer), with a licence of its own, within
+    OFFER_SECONDS, while the listing is still the owner's. A suspended owner offers nothing. Version, files and review
+    state stay as they are: the bytes on offer have not changed, only who answers for them. The listing of the other
+    kind with the same id goes along when it has the same owner (the reply's ``with``): the two share one registry
+    namespace."""
     if item_kind not in TRANSFER_KINDS:
         return {"success": False, "error": f"item_kind must be one of {TRANSFER_KINDS}"}
     new_developer = (new_developer or "").strip()
@@ -165,14 +198,31 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
         return {"success": False, "error": "new_developer is required"}
     if len(new_developer) > 128:
         return {"success": False, "error": "new_developer too long"}
+    if new_developer == ANONYMOUS:
+        return {"success": False, "error": "A listing is not handed to the anonymous principal"}
     listing = _listing(item_kind, item_id)
     if listing is None:
         return {"success": False, "error": f"{item_kind}:{item_id} not found"}
     previous = str(listing.developer or "")
-    if previous != caller and not caller_is_admin():
-        return {"success": False, "error": "Not the owner"}
     if previous == new_developer:
         return {"success": True, "action": "unchanged", "developer": new_developer}
-    listing.developer = new_developer
-    logger.info(f"transferred {item_kind}:{item_id} from {previous} to {new_developer} (by {caller})")
-    return {"success": True, "action": "transferred", "developer": new_developer, "previous": previous}
+    if caller_is_admin():
+        return _hand_over(listing, item_kind, item_id, previous, new_developer)
+    if previous != caller:
+        return {"success": False, "error": "Not the owner"}
+    if is_suspended(caller):
+        return {"success": False, "error": "This account is suspended: it hands on no listing"}
+    key = _offer_key(item_kind, item_id)
+    offer = by_alias(TransferOfferEntity, key)
+    if offer is not None:
+        offer.delete()
+    now = _now()
+    expires_at = now + OFFER_SECONDS * 1_000_000_000
+    TransferOfferEntity(offer_id=key, item_kind=item_kind, item_id=item_id, offered_by=caller,
+                        offered_to=new_developer, offered_at=now, expires_at=expires_at)
+    logger.info(f"{caller} offered {item_kind}:{item_id} to {new_developer}")
+    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    twin = _listing(other, item_id) if other else None
+    along = f"{other}:{item_id}" if twin is not None and str(twin.developer or "") == previous else ""
+    return {"success": True, "action": "offered", "developer": previous, "offered_to": new_developer,
+            "expires_at": expires_at, "along": along}

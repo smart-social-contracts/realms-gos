@@ -42,3 +42,7 @@ class FederalVoteLeg(Row):
     hash = String(default="")
     codex = String(default="")  # the checksum of the codex the quarter ran when it reported the leg
     compliance = String(default='"unknown"')  # the quarter's flag when it reported, as JSON text (core.compliance)
+    # The realm's own, not GGG's: on the capital, the most voters it knew in the quarter when the vote opened, which the
+    # leg it reports may not exceed (api.federation.record_leg); -1 for a leg from before, which is held to what the
+    # capital knows when it reports.
+    bound = Integer(default=-1)

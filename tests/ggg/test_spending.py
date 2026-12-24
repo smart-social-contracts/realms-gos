@@ -7,7 +7,7 @@ from api import treasury
 from core.db import each
 from ggg import Budget, Department, Fund, FiscalPeriod, LedgerEntry, Proposal, Transfer
 from ic_python_db import Database
-from kit import call, fire_timers, later, ok
+from kit import call, fire_timers, later, ok, timers_but_the_look
 from test_ratios import stored_as_version_1
 from test_treasury import LEDGER, draft, finish, fund_roads_with_budget, ledger_ok, payouts, propose, start, suspended
 
@@ -270,7 +270,7 @@ def test_the_pass_after_an_upgrade_reads_every_page_of_transfers(monkeypatch):
     monkeypatch.setattr(treasury, "MIGRATE_PAGE", 2)
 
     treasury.resume()
-    assert len(fake_chain.state["timers"]) == 1 and Transfer.paid_on(k) == 200
+    assert len(timers_but_the_look()) == 1 and Transfer.paid_on(k) == 200
     fire_timers()
     assert Transfer.paid_on(k) == 300
 

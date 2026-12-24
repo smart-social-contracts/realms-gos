@@ -122,7 +122,7 @@ jobs:
       # nothing) and leaves it up; the product CLI then publishes one package to
       # the fleet registry and lists it on the marketplace, and the script
       # asserts the listing ends `verified` — which only happens if the whole
-      # chain works: registry ACL → create_extension (license) → review_listing
+      # chain works: registry ACL → create_extension (license) → review_package
       # (reviewer) → set_namespace_approval on the registry (marketplace is
       # _approvers). One extension keeps the step short; production publishes all.
       - name: casals up + publish + verify (scripts/up.sh)

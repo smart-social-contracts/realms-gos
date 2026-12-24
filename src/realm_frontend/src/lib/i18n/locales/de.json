@@ -221,6 +221,12 @@
       "review_root_policy_quorum": "mindestens {percent} % aller Mitglieder müssen abstimmen",
       "review_root_policy_quorum_zero": "bei einem Quorum von 0 kann eine einzige Stimme für alle entscheiden",
       "review_root_policy_quorum_codex": "es gilt das Quorum, das der Codex festlegt",
+      "review_root_policy_officer_is": "Die Amtsperson: {who}.",
+      "review_root_policy_officer_you": "Sie",
+      "review_root_policy_nobody": "Nach dem Start könnte niemand diese Amtsperson sein: Außer einem Controller des Canisters hat niemand einen Sitz in {department} oder das Recht, dorthin zu berufen oder zu ändern, wie es entscheidet.",
+      "review_root_policy_empty_root": "Mit leerer Wurzel starten",
+      "review_root_policy_empty_root_means": "Dann könnte keine einzelne Amtsperson {department} besetzen oder ändern, wie es entscheidet: Das könnte nur eine Abstimmung aller Mitglieder oder, falls vorhanden, ein Controller des Canisters.",
+      "launch_blocked_empty_root": "Das Reich kann noch nicht starten: Nach dem Start könnte keine einzelne Amtsperson {department} besetzen oder ändern, wie es entscheidet. Wählen Sie eine Abstimmung aller Mitglieder, bitten Sie den Host des Reichs, Sie zur Administration zu machen, oder kreuzen Sie „Mit leerer Wurzel starten“ an.",
       "review_default": "Standard",
       "how_it_will_look": "So wird es aussehen",
       "launch_progress": "Startfortschritt",
@@ -672,5 +678,16 @@
     "built_on_ic": "Auf dem Internet Computer gebaut",
     "local_deployment": "Lokale Bereitstellung",
     "test_flags": "Test-Flags"
+  },
+  "portal_session": {
+    "other_account_title": "Anderes Konto",
+    "other_account_body": "Das Portal ist jetzt mit einem anderen Konto angemeldet, deshalb bleibt diese Seite beim Konto, mit dem sie geöffnet wurde, bis du dich abmeldest."
+  },
+  "extension_runtime": {
+    "not_in_release": "Diese Erweiterung gehört nicht zur Version dieses Realms und kann daher nur isoliert laufen (\"runtime\": \"sandboxed\" in ihrem Manifest).",
+    "no_checksum": "Diese Erweiterung wurde installiert, bevor das Realm Prüfsummen speicherte. Installiere sie neu, um sie hier zu öffnen."
+  },
+  "extension_dialog": {
+    "from": "Von der Erweiterung {extension}"
   }
 }

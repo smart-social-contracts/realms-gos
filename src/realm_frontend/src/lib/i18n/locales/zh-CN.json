@@ -221,6 +221,12 @@
       "review_root_policy_quorum": "至少 {percent}% 的全体成员必须投票",
       "review_root_policy_quorum_zero": "法定人数为 0 时，一票即可替所有人做决定",
       "review_root_policy_quorum_codex": "适用法典声明的法定人数",
+      "review_root_policy_officer_is": "负责人：{who}。",
+      "review_root_policy_officer_you": "你",
+      "review_root_policy_nobody": "启动后没有人能担任这名负责人：除容器（canister）的控制者外，没有人在{department}中拥有席位，也没有人有权任命该部门的成员或改变其决策方式。",
+      "review_root_policy_empty_root": "以空的根部门启动",
+      "review_root_policy_empty_root_means": "这样一来，任何单独的负责人都无法填补{department}或改变其决策方式：只有全体成员投票才能做到，如果有容器的控制者，控制者也可以。",
+      "launch_blocked_empty_root": "该领域暂时无法启动：启动后，任何单独的负责人都无法填补{department}或改变其决策方式。请选择由全体成员投票，请领域的托管方将你设为管理员，或勾选“以空的根部门启动”。",
       "review_default": "默认",
       "how_it_will_look": "外观预览",
       "launch_progress": "启动进度",
@@ -672,5 +678,16 @@
     "built_on_ic": "基于 Internet Computer 构建",
     "local_deployment": "本地部署",
     "test_flags": "测试标志"
+  },
+  "portal_session": {
+    "other_account_title": "另一个账户",
+    "other_account_body": "门户现在登录的是另一个账户，因此在你退出登录之前，此页面仍保持打开时使用的账户。"
+  },
+  "extension_runtime": {
+    "not_in_release": "此扩展不属于本领域的版本，因此只能在沙箱中运行（在其清单中设置 \"runtime\": \"sandboxed\"）。",
+    "no_checksum": "此扩展是在领域开始保存校验和之前安装的。请重新安装后在此打开。"
+  },
+  "extension_dialog": {
+    "from": "来自扩展 {extension}"
   }
 }

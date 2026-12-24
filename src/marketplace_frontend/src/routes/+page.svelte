@@ -54,6 +54,7 @@ function stripBullet(text) {
 let kind = "ext";
 let metric = "downloads";
 let verifiedOnly = true;
+let indexesReady = true;
 let selectedCategory = "";
 let selectedLanguage = "";
 let loading = true;
@@ -68,6 +69,7 @@ function scrollToCatalog(k) {
   catalogSection?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 onMount(async () => {
+  void marketplaceClient.listingIndexesReady().then((ready) => (indexesReady = ready));
   const params = $page.url.searchParams;
   const k = params.get("kind");
   if (k === "ext" || k === "codex" || k === "assistant") kind = k;
@@ -237,6 +239,9 @@ function extensionThumbnail(ext) {
     <InfoTip text={$_('filter.verified_help')} label={$_('filter.verified_help_label')} />
   </label>
 </div>
+{#if verifiedOnly && !indexesReady}
+  <p class="reindex-notice" role="status">{$_('filter.reindexing')}</p>
+{/if}
 
 {#if kind === 'ext' && availableCategories.length > 0}
   <div class="cat-filter" role="group" aria-label="Filter extensions by category">
@@ -567,6 +572,14 @@ function extensionThumbnail(ext) {
     color: var(--text);
     font-weight: 600;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  }
+  .reindex-notice {
+    margin: 0 0 1rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+    background: #fff7e0;
+    color: #5c4400;
+    font-size: 0.9rem;
   }
   .verified-toggle {
     display: inline-flex;

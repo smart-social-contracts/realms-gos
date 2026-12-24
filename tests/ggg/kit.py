@@ -34,6 +34,13 @@ def later(seconds):
     fake_chain.state["now"] += seconds
 
 
+def timers_but_the_look():
+    """The timers set so far, but the daily listing look that every realm's start arms (api.listing.resume)."""
+    from api import listing
+
+    return [timer for timer in fake_chain.state["timers"] if timer[1] is not listing.look]
+
+
 def fire_timers():
     """Run the timers set so far, as the replica would once their delay had passed."""
     timers, fake_chain.state["timers"] = fake_chain.state["timers"], []

@@ -578,9 +578,15 @@ type LikeRecord = record { item_kind : text; item_id : text; created_at : float6
 type DeveloperLicense = record { "principal" : text; created_at : float64; expires_at : float64; last_payment_id : text; last_payment_amount_usd_cents : nat64; payment_method : text; note : text; is_active : bool };
 type LicensePaymentInput = record { "principal" : text; stripe_session_id : text; amount_usd_cents : nat64; duration_seconds : nat64; payment_method : text; note : text };
 type PendingAudit = record { item_kind : text; item_id : text; name : text; developer : text; version : text; updated_at : float64 };
+type PendingAuditPage = record { listings : vec PendingAudit; next_cursor : nat64 };
 type MyRolesRecord = record { is_controller : bool; is_admin : bool; is_reviewer : bool };
 type AdminListing = record { item_kind : text; item_id : text; name : text; developer : text; developer_name : text; version : text; verification_status : text; verification_notes : text; is_active : bool; installs : nat64; likes : nat64; file_registry_namespace : text; created_at : float64; updated_at : float64 };
 type AdminUser = record { "principal" : text; display_name : text; is_admin : bool; is_reviewer : bool; is_suspended : bool; suspended_reason : text; has_license : bool; license_active : bool; license_expires_at : float64; license_payment_method : text; license_note : text; extensions_count : nat64; codices_count : nat64; assistants_count : nat64 };
+type TransferOffer = record { item_kind : text; item_id : text; offered_by : text; offered_to : text; expires_at : float64; along : text };
+type TransferOffers = record { to_me : vec TransferOffer; by_me : vec TransferOffer };
+type AdminListingPage = record { listings : vec AdminListing; next_cursor : nat64 };
+type MarketplaceUser = record { "principal" : text; display_name : text; is_admin : bool; is_reviewer : bool; is_suspended : bool; suspended_reason : text; has_license : bool; license_active : bool; license_expires_at : float64; license_payment_method : text; license_note : text };
+type AdminUserPage = record { users : vec MarketplaceUser; next_cursor : nat64 };
 type MarketplaceInitArg = record { file_registry : opt text; billing_service_principal : opt text };
 type Header = record { 0 : text; 1 : text };
 type HttpRequest = record { method : text; url : text; headers : vec Header; body : blob };
@@ -1010,6 +1016,5 @@ service : (text) -> {
   "frontend_pin" : (text) -> (text);
   "http_transform" : (HttpTransformArgs) -> (HttpResponse) query;
   "__shell__" : (text) -> (text);
-  "__browse__" : (text) -> (text) query;
   "__get_candid_interface_tmp_hack" : () -> (text) query;
 }

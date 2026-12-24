@@ -8,7 +8,7 @@ from core import pending
 from core import poa
 from core import ranges
 from core import surrogates
-from core.db import Fail, Forbidden, bounded
+from core.db import Fail, Forbidden, bounded, each
 
 OPS = {}
 MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entitlements", "extensions", "external",
@@ -200,8 +200,9 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
 
         record = None if reading else audited
         # A delegate's governed call is always a proposal: where the department decides directly, the member's own
-        # vote is what lets it through. The filing is a proposal_create to the legislation.
-        if governing is not None and (grant or not direct(governing)):
+        # vote is what lets it through. So is the call of a holder the department does not decide through (decides).
+        # The filing is a proposal_create to the legislation.
+        if governing is not None and (grant or not decides(governing, user, auth.permission_needed(spec, args))):
             if spec["unfiled"]:  # GGG's reply for this operation has no Proposed to answer the filing with
                 raise Forbidden(spec["unfiled"](args, governing))
             from api import proposals
@@ -246,6 +247,59 @@ def filing(name, args, department):
             "action": {"op": name, "args": args}}
 
 
+def decides(department, user, permission):
+    """Whether ``user``'s call that ``department`` governs runs at once, as that department's decision. The department
+    decides it alone (``direct``), and ``user`` holds ``permission`` through one of its seats (GGG I-ORG-10, I-ORG-15),
+    or a seat of a department above it, the root included, that decides alone as well (I-ORG-14, I-GOV-13), or a seat
+    of a department one of those granted the authority to use ``permission`` (I-ORG-1). A permission held through no
+    seat, a profile, a direct grant or as a controller, counts too in this release, as ``admin`` does until it ends.
+    A holder through any other seat files the call as a proposal of ``department``, as under a vote, and so does
+    everyone where the department votes. The root of a realm in setup decides as ``direct`` says, for whoever holds the
+    permission."""
+    from ggg import Realm
+
+    if not direct(department):
+        return False
+    if department.is_root and Realm["1"] and Realm["1"].status == "setup":
+        return True
+    return holds_through({d.id for d in above(department) if direct(d)}, user, permission)
+
+
+def holds_for(department, user, permission):
+    """Whether ``user`` holds ``permission`` for ``department``, whatever its policy: through one of its seats, a seat of
+    a department above it, the root included (GGG I-ORG-14), or of a department one of those granted the authority to
+    use it (I-ORG-1); or through no seat, a profile, a direct grant or as a controller, in this release. A decision a
+    department makes without a vote, such as one on a filing it has, is made so (api.entitlements, api.requests)."""
+    return holds_through({d.id for d in above(department)}, user, permission)
+
+
+def holds_through(departments, user, permission):
+    """Whether ``user`` holds ``permission`` through a seat of one of ``departments`` (ids), of a department one of them
+    granted the authority to use it, or through no seat at all."""
+    from ggg import Authority
+
+    def seated(a):
+        d = a.position.department
+        return d is not None and (d.id in departments or any(
+            g.grantor and g.grantor.id in departments and permission in (g.operations or [])
+            for g in each(Authority, "target", f"Department:{d.id}")))
+
+    held = auth.permissions(user, seated=seated)
+    return "all" in held or permission in held
+
+
+def above(department):
+    """``department`` and the departments above it, up to the root; one without a parent is under the root."""
+    from api.proposals import root
+
+    chain_, seen, d = [], set(), department
+    while d is not None and d.id not in seen:
+        chain_.append(d)
+        seen.add(d.id)
+        d = None if d.is_root else (d.parent or root())
+    return chain_
+
+
 def direct(department):
     """Whether ``department`` decides a call without a vote: its policy is 1 of 1 with no quorum, no veto, and not
     counted over the votes cast (``threshold_of`` cast is a vote, as the policy says, whatever its m of n), or it is
@@ -255,7 +309,13 @@ def direct(department):
 
     if department.is_root and Realm["1"] and Realm["1"].status == "setup":
         return True
-    p = department.policy or {}
+    return by_one(department.policy)
+
+
+def by_one(policy):
+    """Whether ``policy`` decides without a vote: 1 of 1, with no quorum and no veto, and not counted over the votes cast
+    (``threshold_of`` cast is a vote, whatever its m of n)."""
+    p = policy or {}
     return (int(p.get("m", 1)) <= 1 and int(p.get("n", 1)) <= 1 and not p.get("quorum") and not p.get("veto")
             and p.get("threshold_of") != "cast")
 

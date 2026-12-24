@@ -471,11 +471,17 @@ def test_switching_by_hand_before_t_is_refused_and_after_t_it_is_harmless(monkey
 # ---- Calls between quarters carry the sender's codex checksum.
 
 
+def signed_move(sender, who):
+    """The body of a member's move from ``sender`` to this canister, as the quarter they leave signs it."""
+    signature = quarters.digest({"subject": f"User:{who}", "from": sender, "to": fake_chain.SELF, "moved_at": 1})
+    return {"user": who, "from": sender, "moved_at": 1, "signature": signature}
+
+
 def test_a_message_from_a_quarter_is_recorded_with_its_codex_and_the_flag_the_capital_gives_it(federation):
     layer = own_layer()
     install(change_list(layer))
     report("south", OTHER)
-    ok("federation_message", "south", topic="ping", body={}, codex=OTHER)
+    ok("federation_message", "south", topic="user.arrive", body=signed_move("south", "bob"), codex=OTHER)
     message = rows(FederationMessage)[-1]
     assert (message.source, message.codex) == ("south", OTHER) and compliance.of(message.compliance) != "compliant"
 
@@ -509,10 +515,12 @@ class Federation(above("federation")):
 def test_legislation_decides_on_a_message_by_the_codex_it_carries_and_the_flag_of_its_sender(monkeypatch):
     quarter(monkeypatch, "north", "south")
     activate(layered({(TOWN, "federation"): FEDERATION_CHAPTER % {"other": OTHER}}, layers=[TOWN]))
-    assert call("federation_message", "south", topic="ping", body={}, codex=OTHER)["error"] == "the sender runs sha256:bbbbbb"
-    assert ok("federation_message", "south", topic="ping", body={}, codex=expected_id(own_layer()))
-    arrival = {"user": "bob", "from": "south", "moved_at": 1, "signature": "x"}
+    moved = signed_move("south", "zoe")
+    assert call("federation_message", "south", topic="user.arrive", body=moved, codex=OTHER)["error"] == \
+        "the sender runs sha256:bbbbbb"
     Quarter["south"].compliance = compliance.valid("compliant")
+    assert ok("federation_message", "south", topic="user.arrive", body=moved, codex=expected_id(own_layer()))
+    arrival = {"user": "bob", "from": "south", "moved_at": 1, "signature": "x"}
     assert "signature does not match" in call("federation_message", "south", topic="user.arrive", body=arrival)["error"]
     Quarter["south"].compliance = compliance.valid({"NonCompliant": {"since": 5, "stale": ["arcadia"]}})
     assert "not compliant are refused" in call("federation_message", "south", topic="user.arrive", body=arrival)["error"]
@@ -765,15 +773,14 @@ def test_a_quarter_refuses_a_revert_to_a_codex_it_never_ran_and_from_anyone_but_
 # ---- What the review found: the relay, the switch at T, and the proposal ids.
 
 
-@pytest.mark.parametrize("topic", ["codex.stage", "codex.unstage", "codex.revert"])
-def test_an_admin_cannot_relay_the_realms_own_topics_to_the_quarters(federation, topic):
+@pytest.mark.parametrize("topic", ["codex.stage", "codex.unstage", "codex.revert", "ping"])
+def test_an_admin_cannot_relay_a_message_to_the_quarters(federation, topic):
     layer = own_layer()
     body = {"codex": expected_id(layer), "checksum": change_list(layer)["checksum"], "at": 0, "proposal": "P-1"}
     refused = call("federation_message", "ctl", topic=topic, body=body)  # a holder of everything, the controller
-    assert refused["kind"] == "forbidden" and "never relayed" in refused["error"]
+    assert refused["kind"] == "forbidden" and "nobody sends one by hand" in refused["error"]
     for quarter_peer in federation:
         assert quarter_peer.sent("federation_message") == []
-    assert ok("federation_message", "ctl", topic="ping", body={})["replies"].keys() == {"north", "south"}  # others go
 
 
 def required_by(name):

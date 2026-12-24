@@ -73,6 +73,14 @@ OWN = {
     "ops_list": ("none", None, None, None),
     "scale_status": ("none", None, None, None),
     "quarter_invite_redeem": ("none", None, None, None),
+    # A quarter's canister keeps the capital's directory of homes (api.quarters): no member's act.
+    "quarter_home": ("none", None, None, None),
+    # Who is a member of more than one quarter, for the realm's people to settle: read as user_list is.
+    "home_conflicts": ("direct", "office", None, None),
+    # Ending one's own move that has had no answer (api.quarters): the member's own, as the move they confirmed.
+    # Looking on the ledger again for a sweep a quarter reported, and booking it once it is there: as sweep_resolve.
+    "sweep_confirm": ("direct", "money", None, None),
+    "move_cancel": ("member", None, None, None),
     # An official vouches for a person of the census, and looks one up. Theirs alone: a pending action that a delegate
     # prepared would keep the person's census id in clear.
     "identity_invite_create": ("none", None, None, None),

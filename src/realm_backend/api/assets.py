@@ -39,6 +39,24 @@ def value(v):
     return f"variant {{ Text = {quote(v)} }}"
 
 
+def metadata_value(v):
+    """A metadata value as the ledger's MetadataValue: Nat or Int for a number, Text for anything else."""
+    if isinstance(v, int) and not isinstance(v, bool):
+        return {"Nat": v} if v >= 0 else {"Int": v}
+    return {"Text": str(v)}
+
+
+def mint_arg(owner, meta):
+    """The ledger's mint argument for principal ``owner`` and the metadata ``meta``, as binary Candid typed by the
+    ledger's MintArg (ggg_api.OUTSIDE). Not Candid text: the IC's encoder types a list by its first item, so that
+    metadata mixing Nat and Text reached the ledger malformed, and the ledger could not decode it."""
+    import ggg_api  # it imports what imports this module
+
+    metadata = [(k, metadata_value(v)) for k, v in meta.items()]
+    return ggg_api.to_binary({"token_id": None, "owner": {"owner": owner, "subaccount": None},
+                              "metadata": metadata}, "NftMintArg")
+
+
 def literal(text, i):
     """The candid text literal opening at ``text[i]``, and the index after it."""
     j = i + 1
@@ -62,7 +80,9 @@ def token_meta(reply):
 
 
 def ledger(collection, method, arg):
-    reply = yield from chain.call(collection.canister, method, arg)
+    """``method`` on the ledger of ``collection`` with ``arg``, Candid text or binary Candid (mint_arg)."""
+    call = chain.call_encoded if isinstance(arg, bytes) else chain.call
+    reply = yield from call(collection.canister, method, arg)
     found = candid.number(reply, "Ok") if "Ok" in reply else None
     if found is None:
         raise Fail(f"the {collection.id} ledger refused {method}: {reply}")
@@ -72,9 +92,7 @@ def ledger(collection, method, arg):
 def mint(collection, owner, meta):
     if collection.supply_cap and collection.total_supply >= collection.supply_cap:
         raise Conflict(f"{collection.id} has reached its supply cap")
-    pairs = "; ".join(f"record {{ {quote(k)}; {value(v)} }}" for k, v in meta.items())
-    arg = f"(record {{ token_id = null; owner = {account(owner)}; metadata = opt vec {{ {pairs} }} }})"
-    token_id = yield from ledger(collection, "mint", arg)
+    token_id = yield from ledger(collection, "mint", mint_arg(owner, meta))
     collection = find(NFTToken, collection.id)  # read again: another mint may have counted itself while this one was out
     collection.total_supply += 1
     return token_id

@@ -6,7 +6,7 @@ from api import quarters
 from core.ratio import ONE, PERCENT
 import world
 from ggg import Codex, Department, Extension, Forward, GuestUser, Member, Proposal, Quarter, Realm, User, Zone
-from kit import call, denied, ok, rows
+from kit import call, denied, ok, rows, timers_but_the_look
 
 CAPITAL = fake_chain.SELF
 
@@ -32,6 +32,7 @@ def quarter(monkeypatch, me, *peers):
     r.status, r.is_quarter, r.is_capital, r.federation_realm_id = "beta", True, False, CAPITAL
     for i, cid in enumerate((CAPITAL,) + peers):
         Quarter(id=cid, name=cid.title(), index=i, status="active")
+    reply(CAPITAL, "quarter_home")  # the capital keeps the directory of homes and takes every step
 
 
 def test_register_south_story():
@@ -100,7 +101,7 @@ def test_scale_status_records_intent_only():
 
 def test_I_FED_1_bob_moves_to_south(monkeypatch):
     quarter(monkeypatch, "north", "south")
-    reply("south", "federation_message", member="bob")
+    reply("south", "federation_message", member="bob", home_taken=True)
     out = ok("self_change_quarter", "bob", quarter="south")
     cid, method, arg = fake_chain.state["calls"][-1]
     body = json.loads(arg)["body"]
@@ -255,7 +256,7 @@ def test_a_quarter_applies_its_zone_from_its_capital_only_and_no_member_relays_o
     assert "cannot configure name" in denied("federation_message", CAPITAL, topic=quarters.LOCAL_SETTINGS,
                                              body={"name": "Mine"})
     refused = call("federation_message", "ctl", topic=quarters.LOCAL_SETTINGS, body=body, to="north")
-    assert refused["kind"] == "forbidden" and "never relayed" in refused["error"]
+    assert refused["kind"] == "forbidden" and "nobody sends one by hand" in refused["error"]
     assert Realm["1"].timezone == "Asia/Tokyo"
 
 
@@ -303,6 +304,8 @@ TRUST = {"require_marketplace_approval": True, "trusted_approvers": [], "trusted
 VOTING_DIGEST = "sha256:" + "a" * 64  # the package digest the capital's voting row keeps
 VOTING = {"voting_threshold": 50 * PERCENT, "voting_quorum": 0, "voting_window": 7 * 86400}  # the capital's rule
 ROOT = {"department": "Administration", "m": 1, "n": 1, "quorum": 0}  # its root's policy, which nobody decided
+# A root of one officer has nobody in a quarter nobody has joined: the capital launches it with an empty root
+LAUNCH = ("setup_launch", {"empty_root": True})
 FURNISHING = [("realm_configure_trust_policy", TRUST), ("governance_update", VOTING), ("department_set_policy", ROOT),
               ("extension_list", {"count": 500})]
 
@@ -319,7 +322,7 @@ def test_quarter_add_asks_casals_and_adopts_the_quarter_it_builds():
     assert "still being built" in call("quarter_add", "ctl")["error"]
     built("agora-quarter-2", "", status="created")
     fire_timers()
-    assert Quarter.count() == 1 and len(fake_chain.state["timers"]) == 1
+    assert Quarter.count() == 1 and len(timers_but_the_look()) == 1
     built("agora-quarter-2", "south-id")
     adoptable("south-id")
     Realm["1"].open_registration = True
@@ -327,11 +330,11 @@ def test_quarter_add_asks_casals_and_adopts_the_quarter_it_builds():
     to_south = [(m, json.loads(a)) for cid, m, a in fake_chain.state["calls"] if cid == "south-id"]
     assert to_south == [("quarter_join_federation", {"capital": CAPITAL}),
                         ("setup_step", {"step": "realm", "open_registration": True}),  # the realm's name comes by sync
-                        ("quarter_sync", {}), *FURNISHING, ("setup_launch", {})]
+                        ("quarter_sync", {}), *FURNISHING, LAUNCH]
     south = Quarter["south-id"]
     assert (south.name, south.index, south.status) == ("South", 2, "setup")
     s = ok("scale_status", fake_chain.ANONYMOUS)
-    assert not s["in_flight"] and s["pending"] is None and fake_chain.state["timers"] == []
+    assert not s["in_flight"] and s["pending"] is None and timers_but_the_look() == []
 
 
 def test_quarter_add_refusals_and_a_failed_join_is_retried():
@@ -362,14 +365,14 @@ def test_a_quarter_whose_first_sync_fails_stays_pending_and_is_synced_and_launch
     fire_timers()
     p = ok("scale_status", fake_chain.ANONYMOUS)["pending"]
     assert p["done"] == ["join", "configure", "register"] and "capital busy" in p["error"]
-    assert Quarter["east-id"].name == "East" and len(fake_chain.state["timers"]) == 1  # looked at again in ADOPT_EVERY
+    assert Quarter["east-id"].name == "East" and len(timers_but_the_look()) == 1  # looked at again in ADOPT_EVERY
     reply("east-id", "quarter_sync")
     fake_chain.state["calls"].clear()
     fire_timers()
     assert [m for cid, m, _ in fake_chain.state["calls"] if cid == "east-id"] == [
         "quarter_sync", "realm_configure_trust_policy", "governance_update", "department_set_policy", "extension_list",
         "setup_launch"]
-    assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None and fake_chain.state["timers"] == []
+    assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None and timers_but_the_look() == []
 
 
 def test_a_quarter_the_realm_grows_starts_from_its_capitals_voting_rules():
@@ -430,7 +433,7 @@ def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
         ("extension_list", {"count": 500}),
         # an older one is brought up to date, with the digest of the package the capital runs
         ("extension_install", {"extension": "voting", "version": "2.1.0", "checksum": VOTING_DIGEST}),
-        ("setup_launch", {})]
+        LAUNCH]
     assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None
 
 

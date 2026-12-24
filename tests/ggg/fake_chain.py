@@ -266,6 +266,14 @@ def call(cid, method, candid="()", cycles=0):
     yield
 
 
+def call_encoded(cid, method, arg, cycles=0):
+    """chain.call_encoded: the call kept, and handed to a peer, as the text the IC writes for ``arg``."""
+    state["attached"].append((cid, method, cycles))
+    text = candid_decode(arg)
+    return send(cid, method, text, text, "()")
+    yield
+
+
 def raw_rand():
     """The management canister's randomness: 32 bytes, different at every call, the same in every run of a test."""
     state["drawn"] = state.get("drawn", 0) + 1

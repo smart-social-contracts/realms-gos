@@ -1768,6 +1768,11 @@
     "kind": "property",
     "type": "Integer"
    },
+   "bound": {
+    "default": -1,
+    "kind": "property",
+    "type": "Integer"
+   },
    "codex": {
     "default": "",
     "kind": "property",
@@ -2279,6 +2284,46 @@
     "default": "[]",
     "kind": "property",
     "type": "Json"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
+ "HomeQuarter": {
+  "alias": "id",
+  "fields": {
+   "also": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "moving_to": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "noted": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "quarter": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "since": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    }
   },
   "relationships": {},
@@ -3270,6 +3315,16 @@
     "kind": "property",
     "type": "Integer"
    },
+   "moving_to": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "moving_since": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "status": {
     "default": "active",
     "kind": "property",
@@ -4152,6 +4207,16 @@
     "kind": "property",
     "type": "String"
    },
+   "homes_listed": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "homes_taken": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "id": {
     "has_default": false,
     "kind": "property",
@@ -4839,6 +4904,11 @@
     "kind": "property",
     "type": "String"
    },
+   "log_from": {
+    "default": -1,
+    "kind": "property",
+    "type": "Integer"
+   },
    "quarter": {
     "default": "",
     "kind": "property",
@@ -4858,6 +4928,16 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "sent_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "searched_to": {
+    "default": -1,
+    "kind": "property",
+    "type": "Integer"
    },
    "status": {
     "default": "sending",

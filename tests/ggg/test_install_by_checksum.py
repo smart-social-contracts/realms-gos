@@ -8,6 +8,7 @@ import json
 
 import pytest
 
+import asset_canister
 import fake_chain
 import ggg_api
 import world
@@ -48,7 +49,7 @@ def test_in_setup_the_founders_call_that_names_the_digest_installs_a_package_the
     digest = digest_of_files(package(held))
     out = install(checksum=digest)
     assert out["ok"] and out["approved_by"] == "setup" and out["digest"] == digest, out
-    assert Extension["board"].digest == digest and len(stored.sent("store")) == 2
+    assert Extension["board"].digest == digest and len(asset_canister.stored(stored)) == 2
 
 
 @pytest.mark.parametrize("origin", ["task", "extension", "codex"])
@@ -61,7 +62,7 @@ def test_in_setup_a_call_that_is_not_the_founders_own_still_meets_the_trust_poli
     out = json.loads(op.run(op.dispatch("extension_install", json.dumps(args), origin=origin,
                                         declared=("extension_install",))))
     assert not out["ok"] and "not approved by the marketplace" in out["error"], out
-    assert Extension["board"] is None and stored.sent("store") == []
+    assert Extension["board"] is None and stored.calls == []
 
 
 def test_a_checksum_the_package_does_not_have_installs_nothing_and_names_both_digests():
@@ -69,7 +70,7 @@ def test_a_checksum_the_package_does_not_have_installs_nothing_and_names_both_di
     out = install(checksum=OTHER)
     digest = digest_of_files(package(held))
     assert not out["ok"] and f"is {digest}, not the {OTHER} the call names" in out["error"], out
-    assert Extension["board"] is None and stored.sent("store") == []
+    assert Extension["board"] is None and stored.calls == []
 
 
 def test_with_a_checksum_the_manifest_must_be_the_package_the_call_names():
@@ -80,7 +81,7 @@ def test_with_a_checksum_the_manifest_must_be_the_package_the_call_names():
     held["manifest.json"] = json.dumps({**MANIFEST, "name": "board", "version": "9.9.9"}).encode()
     out = install(checksum=digest_of_files(package(held)))
     assert not out["ok"] and "not the 'board' '1.0.0' the call names" in out["error"], out
-    assert Extension["board"] is None and stored.sent("store") == []
+    assert Extension["board"] is None and stored.calls == []
 
 
 @pytest.mark.parametrize("named", ["sha256:" + "A" * 64, "sha256:abc", "md5:" + "0" * 64, 5, None, ""])
@@ -287,7 +288,7 @@ def test_in_setup_a_delegates_call_that_names_a_digest_installs_nothing_until_a_
     ok("governance_update", "frank", voting_window=0)
     digest = digest_of_files(package(held))
     out = ok("extension_install", "claude-conn", on_behalf_of="frank", **EXTENSION, checksum=digest)
-    assert out["requires_vote"] and Extension["board"] is None and stored.sent("store") == []
+    assert out["requires_vote"] and Extension["board"] is None and stored.calls == []
     row = founder_votes(out["proposal"])
     assert row.status == "executed" and row.result["approved_by"] == f"vote {row.id}", row.result
 

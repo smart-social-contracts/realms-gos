@@ -1,4 +1,8 @@
 {
+  "test_mode": {
+    "banner": "Build di test, modalità test: niente qui è reale.",
+    "banner_signed_in": "Build di test, modalità test: hai effettuato l'accesso con una chiave di test pubblica che chiunque può usare. Niente qui è reale."
+  },
   "lang": {
     "select": "Lingua"
   },
@@ -41,7 +45,8 @@
     "verified_help": "Gli annunci verificati sono stati esaminati dal team di Realms per sicurezza e autenticità. Attiva questa opzione per nascondere gli invii non esaminati.",
     "verified_help_label": "Cosa significa verificato?",
     "all": "Tutti",
-    "language": "Lingua"
+    "language": "Lingua",
+    "reindexing": "Il marketplace sta reindicizzando le sue inserzioni dopo un aggiornamento. Per qualche istante questo elenco può omettere inserzioni verificate."
   },
   "landing": {
     "product_name": "Realms GOS",
@@ -74,6 +79,7 @@
     "by": "di",
     "free": "Gratis",
     "installs": "{count} installazioni",
+    "installs_note": "Le installazioni contano ogni account con accesso una sola volta, per quante volte installi.",
     "like": "Mi piace",
     "unlike": "Non mi piace più",
     "sign_in_to_like": "Accedi per mettere mi piace"
@@ -269,6 +275,15 @@
   },
   "developer": {
     "title": "Sviluppatore",
+    "offers_h": "Inserzioni offerte",
+    "offer_to_me": "{from} ti offre {kind} {id}.",
+    "offer_by_me": "Hai offerto {kind} {id} a {to}.",
+    "offer_along": "{along} cambia proprietario con essa.",
+    "offer_accept": "Accetta",
+    "offer_decline": "Rifiuta",
+    "offer_withdraw": "Ritira",
+    "offer_note": "Un'inserzione cambia proprietario quando lo sviluppatore a cui è offerta la accetta, con una licenza da sviluppatore, entro 30 giorni. Versione e revisione restano invariate.",
+    "offer_failed": "Non ha funzionato: {error}",
     "subtitle": "Stato della licenza, i tuoi elementi pubblicati e le richieste di audit.",
     "signin_body": "Accedi con Internet Identity per gestire i tuoi annunci.",
     "license_h": "Licenza da sviluppatore",
@@ -352,6 +367,15 @@
     "relist": "Ripubblica",
     "transfer": "Trasferisci",
     "approve_prompt": "Note di approvazione (facoltative):",
+    "review_title": "Esamina {name} {version}",
+    "review_loading": "Lettura del pacchetto dal registro file del marketplace…",
+    "review_failed": "Impossibile leggere il pacchetto: {error}",
+    "review_namespace": "Spazio dei nomi del registro",
+    "review_version": "Versione",
+    "review_digest": "Digest del pacchetto",
+    "review_files": "File che un realm installa",
+    "review_confirm": "Approva questo pacchetto",
+    "review_cancel": "Annulla",
     "reject_prompt": "Motivo del rifiuto:",
     "reset_note": "Rimesso in coda di revisione da un admin",
     "delist_confirm": "Ritirare '{id}'? Sparirà dal marketplace finché non viene ripubblicato.",
@@ -376,6 +400,7 @@
     "grant_days_prompt": "Giorni da aggiungere alla licenza:",
     "revoke_confirm": "Revocare la licenza di {who}?",
     "suspend_prompt": "Motivo della sospensione (visibile agli admin):",
+    "suspend_listings_up": "{count} delle sue inserzioni restano online dopo la sospensione. Ritirarle anche? OK le ritira; Annulla le lascia.",
     "rename_prompt": "Nome pubblico (lascia vuoto per rimuoverlo):",
     "listings_legend": "Colonna Elementi: estensioni / codici / assistenti. Un utente sospeso non può pubblicare, aggiornare né richiedere audit; ritira i suoi elementi separatamente.",
     "grant_h": "Concedi una licenza a qualsiasi principal",

@@ -21,6 +21,7 @@
 	} from '$lib/setup/api';
 	import { defaultCodexBranding, fetchCodexDescription, repositoryUrl } from '$lib/setup/codexDocs';
 	import RootPolicyRow from '$lib/setup/RootPolicyRow.svelte';
+	import { httpsOnly } from '$lib/outside-links';
 	import type { AvailableCodex, SetupLaunchState, SetupState } from '$lib/setup/types';
 	import {
 		DEFAULT_QUORUM_PERCENT,
@@ -30,6 +31,7 @@
 		founderRules,
 		launchGovernance,
 		rootChoiceOf,
+		rootNobodyActs,
 		rootPolicyBlocksLaunch,
 		rootPolicyToSend,
 		rootVoteThreshold,
@@ -63,7 +65,7 @@
 		tokenDraftFromChoice
 	} from '$lib/setup/sharedTokens';
 	import { lookupLedgerSymbol } from '$lib/setup/ledgerSymbol';
-	import { fileToCompressedDataUrl, urlToCompressedDataUrl } from '$lib/utils/imageDataUrl';
+	import { fileToCompressedDataUrl, svgToRasterDataUrl, urlToCompressedDataUrl } from '$lib/utils/imageDataUrl';
 	import { setupStateStore } from '$lib/stores/setupState';
 	import {
 		demoNoticeBody,
@@ -141,7 +143,10 @@
 	let rootPolicy = $state<SetupState['root_policy'] | null>(null);
 	let rootChoice = $state<RootChoice | null>(null);
 	let rootChoiceTouched = false;
-	const rootBlocked = $derived(rootPolicyBlocksLaunch(rootPolicy, rootChoice));
+	// A root of one officer nobody could fill or re-decide launches only when the founder ticks "empty root"
+	let emptyRoot = $state(false);
+	const rootNobody = $derived(rootNobodyActs(rootPolicy, rootChoice));
+	const rootBlocked = $derived(rootPolicyBlocksLaunch(rootPolicy, rootChoice, emptyRoot));
 	let quorumPercent = $state<number | null>(DEFAULT_QUORUM_PERCENT);
 	// The quorum root votes will use: the realm-wide one (proposals.default_rule decides the root by realm_rule), as
 	// the review above has it; null while the codex's is unknown.
@@ -313,8 +318,9 @@
 		return codex.versions[codex.versions.length - 1] ?? '';
 	}
 
+	/** The codex's repository, as it names it when that is an https address, else the official one. */
 	function codexRepositoryHref(codex: AvailableCodex): string {
-		return codex.repository?.trim() || repositoryUrl(codex.id);
+		return httpsOnly(codex.repository) || repositoryUrl(codex.id);
 	}
 
 	function resolveWelcomeFromState(state: SetupState): string {
@@ -986,7 +992,11 @@
 				return;
 			}
 			await persistDraft(
-				{ governance: launch.governance, root_policy: rootPolicyToSend(rootPolicy, rootChoice) },
+				{
+					governance: launch.governance,
+					root_policy: rootPolicyToSend(rootPolicy, rootChoice),
+					empty_root: emptyRoot && rootNobody
+				},
 				{ refresh: false }
 			);
 			const result = await startSetupLaunch();
@@ -1014,7 +1024,7 @@
 		});
 	}
 
-	function generateBrandingFromIdentity() {
+	async function generateBrandingFromIdentity() {
 		generatingBranding = true;
 		error = '';
 		try {
@@ -1022,10 +1032,15 @@
 				realmName: $realmName || 'Realm',
 				manifesto
 			});
-			logoDataUrl = assets.logoDataUrl;
-			logoPreview = assets.logoDataUrl;
-			backgroundDataUrl = assets.backgroundDataUrl;
-			backgroundPreview = assets.backgroundDataUrl;
+			// The realm's website takes raster images only (its tab icon and the portal's realm card read them there).
+			const [logo, background] = await Promise.all([
+				svgToRasterDataUrl(assets.logoDataUrl, { width: 512, height: 512 }),
+				svgToRasterDataUrl(assets.backgroundDataUrl, { width: 1600, height: 900 })
+			]);
+			logoDataUrl = logo;
+			logoPreview = logo;
+			backgroundDataUrl = background;
+			backgroundPreview = background;
 			primaryColor = assets.primaryColor;
 			brandingCustomized = true;
 			brandingBoundCodexId = selectedCodexId;
@@ -1328,11 +1343,24 @@
 								class="{toolbarNativeClass} {primaryButtonClass}"
 								style={primaryColor ? `background:${primaryColor};border-color:${primaryColor}` : ''}
 								disabled={busy || !summaryCodexPackage || !!rootBlocked}
-								title={rootBlocked ? $_('setup.wizard.review_root_policy_choose') : undefined}
+								title={rootBlocked
+									? rootNobody
+										? $_('setup.wizard.launch_blocked_empty_root', {
+												values: { department: rootPolicy?.department ?? '' }
+											})
+										: $_('setup.wizard.review_root_policy_choose')
+									: undefined}
 								onclick={handleLaunch}
 							>
 								{busy ? $_('setup.wizard.launch_starting') : $_('setup.wizard.launch_start')}
 							</button>
+							{#if rootBlocked && rootNobody}
+								<p class="setup-wizard__launch-blocked" role="note" data-testid="launch-blocked-empty-root">
+									{$_('setup.wizard.launch_blocked_empty_root', {
+										values: { department: rootPolicy?.department ?? '' }
+									})}
+								</p>
+							{/if}
 						{/if}
 					{/if}
 				</div>
@@ -1822,6 +1850,8 @@
 									)}
 									quorumPercent={rootVoteQuorum}
 									disabled={!!launchState && !launchIdle}
+									founder={setupState?.creator ?? ''}
+									bind:emptyRoot
 									onpick={() => (rootChoiceTouched = true)}
 								/>
 							{/if}

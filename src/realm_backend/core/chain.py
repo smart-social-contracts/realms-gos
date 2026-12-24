@@ -75,7 +75,13 @@ def set_timer(secs, cb):
 
 
 def call(cid, method, candid="()", cycles=0):
-    res = yield ic.call_raw(Principal.from_str(cid), method, ic.candid_encode(candid), cycles)
+    return (yield from call_encoded(cid, method, ic.candid_encode(candid), cycles))
+
+
+def call_encoded(cid, method, arg, cycles=0):
+    """``call`` with ``arg`` encoded already, as binary Candid typed by its own types (ggg_api.to_binary): the IC's
+    encoder types Candid text by its values, so that a list takes its first item's type. Returns the reply as text."""
+    res = yield ic.call_raw(Principal.from_str(cid), method, arg, cycles)
     if getattr(res, "Err", None) is not None:
         raise Exception(f"{method} on {cid} failed: {res.Err}")
     return ic.candid_decode(getattr(res, "Ok", res))

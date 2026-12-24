@@ -4,7 +4,7 @@ import json
 from core import chain
 from core import sandbox
 from core import surrogates
-from core.frontend import store
+from core.frontend import EXT_HEADERS, store_files
 from core.db import JSON_MAX, Fail, Forbidden, Unavailable, find, page, view
 from ggg import Department, Extension, Realm, User, UserProfile
 from core.op import WouldWait, dispatch, on_behalf, op, run
@@ -150,11 +150,12 @@ def pinned(digest):
 def trust(digest, namespace=None, path=None, package=None, website=False):
     """I-EXT-3, I-ADM-3: code is accepted when the ``package`` digest of every file fetched (``package_digest``,
     ``sha256:<hex>``) is pinned in the realm's ``trusted_approvers``, or ``sha256:<digest>`` is, or when the file
-    registry reports ``namespace`` approved by a trusted approver (the other entries, by default the marketplace). A pin
-    of ``digest`` alone, the older checksum of a manifest and a backend, covers no other file: it trusts a package with
-    no ``website`` files (frontend files the realm serves from its own site) and no other, and a refusal then names the
-    package digest to pin instead. With ``path``, that file of ``namespace`` must hash to ``digest``: the registry's
-    approval holds only while the namespace's files are the ones approved, but it does not say which hash that is.
+    registry reports ``namespace`` approved by a trusted approver (the other entries, by default the marketplace) for the
+    ``package`` digest itself (the approval's ``digest``), when there is one. A pin of ``digest`` alone, the older
+    checksum of a manifest and a backend, covers no other file: it trusts a package with no ``website`` files (frontend
+    files the realm serves from its own site) and no other, and a refusal then names the package digest to pin instead.
+    With ``path``, that file of ``namespace`` must hash to ``digest``: the registry's approval holds only while the
+    namespace's files are the ones approved, but it does not say which hash that is.
     A generator; returns the pin or the approver ("" when the realm requires no approval)."""
     realm = Realm["1"]
     if not realm.require_marketplace_approval:
@@ -181,6 +182,13 @@ def trust(digest, namespace=None, path=None, package=None, website=False):
                         f"({approval.get('status') or approval.get('error') or 'unapproved'}){hint}")
     if approval.get("approver") not in approvers:
         raise Forbidden(f"{namespace} is approved by {approval.get('approver')}, whom this realm does not trust{hint}")
+    if package is not None and approval.get("digest") != package:
+        # The registry's approval names the package digest it checked against its files; the install's digest is the
+        # one computed here over the bytes fetched. Only the two together say the approved bytes are the ones installed.
+        approved = approval.get("digest")
+        raise Forbidden(f"{namespace} is approved for {approved}, not the {package} this install fetched" if approved
+                        else f"{namespace} is approved without a package digest, so not for the {package} this install "
+                             "fetched: it needs a review that names it")
     return approval["approver"]
 
 
@@ -266,16 +274,17 @@ def fetch_frontend(package):
 
 def store_frontend(package, prefix):
     """Copy the frontend files ``package`` holds, the bytes it hashed, into the realm's frontend under ``prefix``, where
-    the realm frontend loads extension bundles from: one call a file. The realm holds ``Commit`` on its frontend for
-    this. Nothing to do when the realm has no frontend of its own. A generator; returns how many files it copied."""
+    the realm frontend loads extension bundles from, in one batch (core.frontend.store_files) and served as a sandboxed
+    page of their own (``EXT_HEADERS``). The realm holds ``Commit`` on its frontend for this. Nothing to do when the
+    realm has no frontend of its own. A generator; returns how many files it copied."""
     frontend = Realm["1"].frontend_canister_id
-    if not frontend:
+    if not frontend or not package.frontend:
         return 0
-    for path, content_type, data in package.frontend:
-        try:
-            yield from store(frontend, prefix + path, content_type, data)
-        except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
-            raise Fail(f"the realm's frontend did not store {prefix + path}: {str(e)[:200]}")
+    try:
+        yield from store_files(frontend, [(prefix + path, content_type, data)
+                                          for path, content_type, data in package.frontend], EXT_HEADERS)
+    except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
+        raise Fail(f"the realm's frontend did not store the files under {prefix}: {str(e)[:200]}")
     return len(package.frontend)
 
 

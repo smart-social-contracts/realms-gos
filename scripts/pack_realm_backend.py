@@ -94,10 +94,12 @@ def pack(version=None, variant=DEFAULT_VARIANT):
 
 
 def release_gzip(wasm):
-    """What a release publishes: the wasm with its candid:service metadata, gzipped next to it."""
+    """What a release publishes: the wasm with its candid:service metadata, gzipped next to it. The gzip header holds
+    no time (``mtime=0``), so one wasm gzips to one file."""
     embed_candid_service_metadata(wasm, SRC / "realm_backend.did")
     gz = wasm.with_suffix(".wasm.gz")
-    with open(wasm, "rb") as plain, gzip.open(gz, "wb", compresslevel=9) as packed:
+    with open(wasm, "rb") as plain, open(gz, "wb") as raw, \
+            gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=9, mtime=0) as packed:
         shutil.copyfileobj(plain, packed)
     return gz
 

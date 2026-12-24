@@ -498,7 +498,10 @@ def penalty_execute(c, args):
     target, now = deref(p.target), chain.now()
     if p.kind == "suspension" and isinstance(target, User):
         target = find(Member, target.id)
-    note = carry_out(p.kind, target) if p.kind in TARGETS else ""  # refused before anything is written
+    note = (yield from carry_out(p.kind, target)) if p.kind in TARGETS else ""  # refused before anything is written
+    p = find(Penalty, args["penalty"])  # read again: ending a member's move asks the capital first
+    if p.status != "pending":
+        raise Conflict(f"{p.id} is {p.status}")
     p.due_at = p.due_at or now + PAY_WITHIN
     if p.kind in ("fine", "restitution"):
         p.invoice = new_invoice(p.target, [{"concept": p.kind, "amount": p.amount}], p.symbol, p.due_at,
@@ -519,15 +522,16 @@ def carry_out(kind, target):
     """Give ``target`` the status a penalty of ``kind`` gives, by the rule of the operation that gives it otherwise
     (user_set_status, organization_set_status, entitlement_revoke, contract_terminate), so that no penalty lowers a ban or
     reopens what has ended. A target that holds that status or a final one already keeps it: returns why. One that
-    cannot take it now (an inactive member) is refused (Conflict), and the penalty waits."""
+    cannot take it now (an inactive member) is refused (Conflict), and the penalty waits. A member on the move to
+    another quarter: the move ends as for user_set_status, and the sentence that says how is returned. A generator."""
     from api import entitlements, members, orgs, proposals  # they import this module, or what imports it
 
     now = entitlements.status_of(target) if isinstance(target, License) else target.status
     if now == GIVES[kind] or now in SETTLED.get(type(target).__name__, ()):
         return f"{target.id} is {now} already, which a {kind} does not change"
     if isinstance(target, Member):
-        members.change_status(target, GIVES[kind])
-    elif isinstance(target, Organization):
+        return (yield from members.change_status(target, GIVES[kind]))
+    if isinstance(target, Organization):
         orgs.change_status(target, GIVES[kind])
     elif isinstance(target, License):
         entitlements.revoke(target)

@@ -2,7 +2,8 @@ from core import auth, chain
 from core import it_team
 from api import members
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, listed, next_id, page, ref, view
-from ggg import Appointment, Authority, Department, Organization, Position, Proposal, Realm, User, UserProfile
+from ggg import (Appointment, Authority, Department, GuestUser, Member, Organization, Position, Proposal, Realm, User,
+                 UserProfile)
 from ggg.identity.organization import KINDS
 from core.op import direct, op
 from core.pending import held, principal, principals, quoted
@@ -63,6 +64,37 @@ def release(appointments):
             raise Conflict(f"{a.user} supervises {', '.join(orphans)}; end or reassign them first")
     for a in appointments:
         a.status, a.ended_at = "ended", chain.now()
+
+
+def office_of(principal):
+    """What ``principal`` holds in this canister's departments, which a move to another quarter ends (``end_office_of``):
+    their seats, the seats of the agents they supervise there, who would have no supervisor (I-ORG-3), and the
+    departments they head. An organization's representatives are not in it."""
+    seats = [a for a in each(Appointment, "user", principal)
+             if a.status == "active" and a.position is not None and a.position.department is not None]
+    departments = {a.position.department.id: a.position.department for a in seats}
+    mine = {a.id for a in seats}
+    agents = [x for d in departments.values() for pos in d.positions for x in seated(pos)
+              if x.agent and x.supervisor == principal and x.id not in mine]
+    headed, start = [], 1
+    while start is not None:  # a realm has a few departments: they are read a page at a time all the same
+        rows, start = page(Department, {"from": start, "count": 100}, lambda d: bool(d.head) and d.head == principal)
+        headed += rows
+    return seats + agents, headed
+
+
+def end_office_of(principal):
+    """End what ``principal`` holds in this canister's departments (``office_of``): they live in another quarter now,
+    and act in this one no more, as a guest of it (ggg I-FED-1). Returns the seats ended, each as ``appointment``,
+    ``user``, ``position`` and ``department``, and the departments they no longer head."""
+    seats, headed = office_of(principal)
+    now = chain.now()
+    for a in seats:
+        a.status, a.ended_at = "ended", now
+    for d in headed:
+        d.head = ""
+    return ([{"appointment": a.id, "user": a.user, "position": a.position.id, "department": a.position.department.id}
+             for a in seats], [d.id for d in headed])
 
 
 def dept(args):
@@ -383,21 +415,44 @@ def appointing(args):
     return d
 
 
+def seatable(args):
+    """Refuse to seat ``user`` unless they are a member here, or the seat goes to an agent, before a vote is filed. One
+    who lives in another quarter is a guest here and holds no seat here (ggg I-FED-1), as an agent neither: the status
+    their membership has where they live is then the one that decides whether they act. An agent this canister knows
+    nothing of may take a seat."""
+    user, agent = args["user"], args.get("agent")
+    if not agent and not User["id", user]:
+        raise NotFound(f"{user} is not a user of this realm")
+    if (not agent and Member["id", user] is None) or (agent and Member["id", user] is None and lives_elsewhere(user)):
+        raise Conflict(f"{user} is no member here: a seat is held where its holder is a member, and they are a guest "
+                       "here")
+
+
+def lives_elsewhere(principal):
+    """Whether this canister knows ``principal`` to live in another quarter: a guest here whose home is another, or, on
+    the capital, someone its directory of homes has living in one of its quarters."""
+    from api import quarters  # it imports api.members, which this module imports
+
+    guest = GuestUser["id", principal]
+    if guest is not None and guest.home_quarter not in ("", chain.self_id()):
+        return True
+    return quarters.is_capital() and quarters.home_of(principal) not in ("", chain.self_id())
+
+
 def appoint_as(args, kind):
-    if not args.get("agent") and not User["id", args["user"]]:
-        raise NotFound(f"{args['user']} is not a user of this realm")
+    seatable(args)  # again when a vote runs it: they may have left meanwhile
     return fill(dept_seat(args), args["user"], kind, args.get("agent", False), args.get("supervisor", ""))
 
 
-@op("org.appoint", governed=appointing, returns="appointment")
+@op("org.appoint", governed=appointing, returns="appointment", check=seatable)
 def appoint(c, args):
-    """Seat ``user`` (a user of the realm, unless an agent) in department seat ``position``; ``agent`` true (default
+    """Seat ``user`` (a member here, unless an agent) in department seat ``position``; ``agent`` true (default
     false) needs a ``supervisor`` holding a non-agent seat in the same department. The department decides, or the one
     above it while it has too few seat holders to pass its own vote (see appointing). Returns ``appointment``."""
     return appoint_as(args, "substantive")
 
 
-@op("org.appoint", governed=appointing, returns="appointment")
+@op("org.appoint", governed=appointing, returns="appointment", check=seatable)
 def appoint_acting(c, args):
     """Like appoint, but as an acting holder: ``user`` in ``position``, with ``agent`` and ``supervisor`` as there.
     Returns ``appointment``."""

@@ -610,6 +610,22 @@ describe('setup draft and launch', () => {
 		);
 	});
 
+	it('launches with an empty root only when the founder asked for one', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha', empty_root: true })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({ codex: { package: 'syntropia', version: '1.0.0' }, token: 'AAA', empty_root: true });
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		expect(run.mock.calls.filter(([name]) => name === 'setup_launch')).toEqual([['setup_launch', { empty_root: true }]]);
+	});
+
 	it('leaves the realm its languages when the founder chose none', async () => {
 		const { launchLanguages } = await import('./api');
 		expect(launchLanguages(undefined)).toBeUndefined();
