@@ -91,7 +91,7 @@ def test_realm_info_converts_to_ggg():
     assert (r["voting_threshold"], r["voting_quorum"]) == (60_000_000, 25_000_000)
     assert r["installed_version"] == setup.VERSION and r["network"] == "ic"
     ok("department_set_policy", "frank", department="Administration", m=1, n=1)  # the root's, which the launch asks for
-    ok("setup_launch", "frank")
+    ok("setup_launch", "frank", empty_root=True)  # nobody in this world holds a seat in it or every permission
     assert ggg_methods.ggg_realm_info()["status"] == {"Alpha": None}
 
 
