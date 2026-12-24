@@ -663,5 +663,9 @@
   "portal_session": {
     "other_account_title": "另一个账户",
     "other_account_body": "门户现在登录的是另一个账户，因此在你退出登录之前，此页面仍保持打开时使用的账户。"
+  },
+  "extension_runtime": {
+    "not_in_release": "此扩展不属于本领域的版本，因此只能在沙箱中运行（在其清单中设置 \"runtime\": \"sandboxed\"）。",
+    "no_checksum": "此扩展是在领域开始保存校验和之前安装的。请重新安装后在此打开。"
   }
 }

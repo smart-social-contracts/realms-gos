@@ -663,5 +663,9 @@
   "portal_session": {
     "other_account_title": "Otra cuenta",
     "other_account_body": "El portal ha iniciado sesión con otra cuenta, así que esta página sigue con la cuenta con la que se abrió hasta que cierres la sesión."
+  },
+  "extension_runtime": {
+    "not_in_release": "Esta extensión no forma parte de la versión de este reino, así que solo puede ejecutarse aislada (\"runtime\": \"sandboxed\" en su manifiesto).",
+    "no_checksum": "Esta extensión se instaló antes de que el reino guardara sumas de verificación. Reinstálala para abrirla aquí."
   }
 }

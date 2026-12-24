@@ -663,5 +663,9 @@
   "portal_session": {
     "other_account_title": "Another account",
     "other_account_body": "The portal is now signed in to another account, so this page stays with the account it opened with until you sign out."
+  },
+  "extension_runtime": {
+    "not_in_release": "This extension is not part of this realm's release, so it can run only sandboxed (\"runtime\": \"sandboxed\" in its manifest).",
+    "no_checksum": "This extension was installed before the realm kept checksums. Reinstall it to open it here."
   }
 }

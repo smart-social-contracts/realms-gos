@@ -64,8 +64,11 @@ function matchesHostSource(url, entry) {
 
 const BUILT_FOR = portalOriginList(import.meta.env ? import.meta.env.VITE_PORTAL_ORIGINS : undefined);
 
-/** @param {string} hostname */
-function isLocalHost(hostname) {
+/**
+ * Whether `hostname` is this machine's: localhost, a *.localhost canister host or 127.0.0.1.
+ * @param {string} hostname
+ */
+export function isLocalHost(hostname) {
 	return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '127.0.0.1';
 }
 
