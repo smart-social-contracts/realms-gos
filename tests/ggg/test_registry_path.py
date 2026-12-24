@@ -21,11 +21,12 @@ from ggg import Codex, Extension, Proposal, Realm
 from fake_chain import rejects, traps
 from kit import call, fire_timers, later, ok
 from test_codex import SOURCE, build, manifest
+from registry_digest import approved_for, approves, read_whole
 
 HOUR = 3600
 FOUR = ("alice", "bob", "dana", "carla")
 APPROVED = {"namespace": "ext/test/1.0.0", "approved": True, "approver": "mkt"}
-GOOD_MANIFEST = json.dumps(manifest(hooks=["init"], capabilities=[]))
+GOOD_MANIFEST = json.dumps(manifest(hooks=["init"], capabilities=[], kind="codex"))
 
 
 def b64(content):
@@ -44,8 +45,16 @@ def serve(manifest_text=GOOD_MANIFEST, hooks=SOURCE, file_reply=None, approval=A
             return rejects("IC0522: the canister exceeded the instruction limit for a single call")
         return file_reply if file_reply is not None else {"content_b64": b64(files[path])}
 
-    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approval)
+    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approved_for(approval, files)
+                    if file_reply is None and fail_on is None and _json(manifest_text) else approval)
     Realm["1"].file_registry_canister_id, Realm["1"].marketplace_canister_id = "registry", "mkt"
+
+
+def _json(text):
+    try:
+        return isinstance(json.loads(text), dict)
+    except (TypeError, ValueError, RecursionError):
+        return False
 
 
 def manifest_with(**changes):
@@ -277,7 +286,9 @@ def serve_extension(manifest_text=None, approval=EXT_APPROVED, file_reply=None):
         assert json.loads(arg)["path"] == "manifest.json"  # a frontend-only extension: no backend, nothing else
         return {"content_b64": b64(text)}
 
-    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approval,
+    fake_chain.peer("registry", get_file=get_file,
+                    get_namespace_approval_icc=approved_for(approval, {"manifest.json": text})
+                    if file_reply is None and _json(text) else approval,
                     list_files=[{"path": "manifest.json", "content_type": "application/json"}])
     Realm["1"].file_registry_canister_id, Realm["1"].marketplace_canister_id = "registry", "mkt"
 
@@ -396,9 +407,19 @@ def serve_frontend(listing=None, chunk=None, store=None, manifest=None):
     """The registry holds ``board`` with a frontend of one file; the realm has a frontend canister to store it in."""
     listing = LISTING if listing is None else listing
     manifest = json.dumps(EXT_MANIFEST) if manifest is None else manifest
+    chunk = CHUNK if chunk is None else chunk
+
+    def held():
+        files = {"manifest.json": manifest}
+        for entry in listing if isinstance(listing, list) else []:
+            path = entry.get("path") if isinstance(entry, dict) else None
+            if isinstance(path, str) and path.startswith("frontend/"):
+                files[path] = read_whole(chunk, "ext/board/1.0.0", path)
+        return files
+
     fake_chain.peer("registry", get_file=lambda arg: {"content_b64": b64(manifest)},
-                    get_namespace_approval_icc=EXT_APPROVED, list_files=listing,
-                    get_file_chunk=CHUNK if chunk is None else chunk)
+                    get_namespace_approval_icc=approves(EXT_APPROVED, held), list_files=listing,
+                    get_file_chunk=chunk)
     stored = fake_chain.peer("frontend", store=store if store is not None else "()")
     Realm["1"].file_registry_canister_id, Realm["1"].marketplace_canister_id = "registry", "mkt"
     Realm["1"].frontend_canister_id = "frontend"

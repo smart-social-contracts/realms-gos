@@ -13,6 +13,7 @@ import world
 from api.extensions import checksum
 from ggg import Department, Event, Extension, Proposal, Realm, Vote
 from kit import call, denied, ok, rows
+from registry_digest import approved_for
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -42,7 +43,7 @@ def registry(monkeypatch):
         fake_chain.state["calls"].append((cid, method, arg))
         fake_chain.end_message()  # as fake_chain's own call_text does
         if method == "get_namespace_approval_icc":
-            return json.dumps(approvals.get(arg, {"approved": False, "status": "unapproved"}))
+            return json.dumps(approved_for(approvals.get(arg, {"approved": False, "status": "unapproved"}), files))
         if method == "list_files":
             return json.dumps([{"path": path, "content_type": ""} for path in files])
         return json.dumps({"content_b64": base64.b64encode(files[json.loads(arg)["path"]].encode()).decode()})
@@ -78,7 +79,7 @@ def test_a_frontend_only_extension_installs_without_a_backend(registry, monkeypa
     def call_text(cid, method, arg=None):
         fake_chain.end_message()
         if method == "get_namespace_approval_icc":
-            return json.dumps(approvals[arg])
+            return json.dumps(approved_for(approvals[arg], files))
         if method == "list_files":
             return json.dumps([{"path": path, "content_type": ""} for path in files])
         fetched.append(json.loads(arg)["path"])
@@ -104,7 +105,7 @@ def test_install_copies_the_frontend_files_to_the_realms_frontend(registry, monk
     def call_text(cid, method, arg=None):
         fake_chain.end_message()
         if method == "get_namespace_approval_icc":
-            return json.dumps(approvals[arg])
+            return json.dumps(approved_for(approvals[arg], files))
         if method == "list_files":
             return json.dumps([{"path": p, "content_type": "application/javascript" if p.endswith(".js") else ""}
                                for p in files])
@@ -258,7 +259,7 @@ def test_the_extension_realms_new_extension_writes_is_one_this_realm_installs_an
     def call_text(cid, method, arg=None):
         fake_chain.end_message()
         if method == "get_namespace_approval_icc":
-            return json.dumps(approvals[arg])
+            return json.dumps(approved_for(approvals[arg], files))
         if method == "list_files":
             return json.dumps([{"path": path, "content_type": ""} for path in files])
         return json.dumps({"content_b64": base64.b64encode(files[json.loads(arg)["path"]].encode()).decode()})

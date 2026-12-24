@@ -54,7 +54,16 @@ sha256(json.dumps(manifest, sort_keys=True) + "\n" + source)
 and accepts it when either:
 
 1. `sha256:<checksum>`, or the package digest below, is pinned in `trusted_approvers`, or
-2. the registry says the namespace is approved, and the approver is one the realm trusts.
+2. the registry says the namespace is approved, the approver is one the realm trusts, and the approval names the
+   package digest the install computed over the files it fetched (the approval's `digest`). An approval that names
+   another digest, or none, does not count: the files are not the ones reviewed, or nobody said which they were.
+
+The registry records each approval with the package digest of the files it holds when it records it (file-registry
+`set_namespace_approval`). An approver that is not a controller, such as the marketplace, must name the digest the
+reviewer saw, and the registry refuses one that is not that digest; a controller may leave it out. A write to the
+namespace ends the approval. The same package digests,
+computed by a realm's install, the CLI and the file registry, are in `tests/fixtures/package-digest-vectors.json`, a
+file both repositories keep, each with a test.
 
 ### The package digest
 
