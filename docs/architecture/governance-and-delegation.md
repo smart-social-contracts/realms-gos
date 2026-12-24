@@ -151,6 +151,17 @@ A department can only hand out what its own seats hold, but that is enough to be
 seat whose profile is `admin` makes them admin, and a department holding `role.revoke` or `user.update_status` can act
 on realm admins.
 
+**A seat is filled by its department's decision.** A department seat is filled in two ways, and both take the same:
+`appoint` (and `appoint_acting`), and an invite that carries the seat, `invite_create` with a `position`, redeemed by
+`realm_join`. Each needs `org.appoint`, and is decided by the seat's department, or by the one above it while the
+department has too few seat holders to pass its own vote (as one a codex seeds is in setup), up to the root. An invite
+also needs every permission the seat gives: its profile's, the department's own and those of the authorities granted to
+it. GGG's reply to `invite_create` cannot name a proposal, so where the deciding department votes, the call is refused
+and says so; a proposal in that department carries `invite_create` with its code instead, and its proposer hands the
+code on once it is accepted. A delegate's seat invite waits for the member, whose approval is refused the same way.
+Invites handed out before this rule still give their seat. An organization's seats are its admins' to fill
+(`representative_add`), and a quarter never redeems a code that gives a seat.
+
 ## Mandates and contracts
 
 A passed proposal can grant a **mandate**: a scoped, time-limited authority for a department to

@@ -59,7 +59,7 @@ Flags:
 | `attribute_submit` | `attribute.submit` | confirm |  |
 | `dependant_register` | `attribute.submit` | confirm | a guardian registers a person with no account of their own |
 | `attribute_review` | `attribute.review` | confirm, signing |  |
-| `invite_create` | `invite.manage` | delegable |  |
+| `invite_create` | `invite.manage` | delegable | an invite to a seat also takes `org.appoint` and the seat's department's decision: where that department votes, the call is refused and a proposal in it carries the invite, with its code |
 | `invite_revoke` | `invite.manage` | delegable |  |
 | `profile_create` | `permission.grant` | delegable, governed |  |
 | `profile_edit` | `permission.grant` | delegable, governed |  |

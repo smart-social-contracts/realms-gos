@@ -163,11 +163,16 @@ def seats(principal):
 
 
 def seat_permissions(a):
-    """What the appointment ``a`` gives its holder: its position's profile and, for a seat in a department, the
-    department's own permissions and the authorities granted to it."""
+    """What the appointment ``a`` gives its holder (``position_permissions``)."""
+    return position_permissions(a.position)
+
+
+def position_permissions(pos):
+    """What a seat in position ``pos`` gives its holder: its profile and, for a seat in a department, the department's
+    own permissions and the authorities granted to it."""
     from ggg import Authority
 
-    pos, held = a.position, set()
+    held = set()
     if pos.profile:
         held |= set(pos.profile.allowed_to or [])
     if pos.department:

@@ -35,6 +35,7 @@ def pass_proposal(p, *voters):
 
 def test_story_agora_registry():
     depts = world.build()
+    world.grant(depts["Civil Registry"], "org.appoint")  # an invite to a seat takes what appointing to it takes
     ok("position_edit", "ctl", position="civil-registry.clerk", headcount=51)
     inv = ok("invite_create", "dana", profile="member", department="Civil Registry", position="civil-registry.clerk",
              max_uses=50, expires_in=30 * DAY)
@@ -95,6 +96,7 @@ def test_I_ID_2_invite_limits():
     ok("invite_revoke", "dana", invite=gone["id"])
     assert "not valid" in denied("realm_join", "yan", code=gone["code"])
     assert Invite[hashlib.sha256(one.encode()).hexdigest()].uses == 1
+    world.grant(Department["Civil Registry"], "org.appoint")  # an invite to a seat takes what appointing to it takes
     full = code_of(ok("invite_create", "dana", position="civil-registry.clerk", max_uses=3))
     assert "no free seat" in denied("realm_join", "yan", code=full)
     assert User["yan"] is None
@@ -430,3 +432,83 @@ def test_a_production_build_ignores_the_self_registration_flag_whatever_the_row_
     Realm["1"].test_mode, Realm["1"].test_flags = True, {"test_mode_user_self_registration": True}
     assert "invite code" in call("realm_join", "zoe")["error"]
 
+
+
+# ---- a seat is filled by its department's decision (GGG: each department decides by its own voting policy)
+
+SEAT_CODE = "SEAT-2027-Q9XT-04HB-WZ5R"
+
+
+def test_an_invite_to_a_seat_takes_what_appointing_to_it_takes():
+    depts = world.build()
+    assert "org.appoint" in denied("invite_create", "bob", position="civil-registry.head")
+    world.grant(depts["Civil Registry"], "org.appoint")
+    ok("invite_create", "bob", profile="member", code="PLAIN-JOIN")  # an invite with no seat needs no more than before
+    world.grant(depts["Finance"], "transfer.create")  # Finance's own permission, which its seats give
+    Position(id="finance.treasurer", department=depts["Finance"], headcount=1)
+    assert "you do not hold transfer.create" in denied("invite_create", "dana", position="finance.treasurer",
+                                                       department="Finance")
+
+
+def voting_civil_registry():
+    """Civil Registry deciding 2 of 3, with dana, bob and alice in its seats, each holding org.appoint through it."""
+    depts = world.build()
+    world.grant(depts["Civil Registry"], "org.appoint")
+    world.seat("civil-registry.registrar", "alice", depts["Civil Registry"])
+    world.policy(depts["Civil Registry"], 2, 3)
+    Position["civil-registry.clerk"].headcount = 2
+    return depts
+
+
+def test_an_invite_to_a_seat_of_a_voting_department_is_refused_as_a_call_and_made_by_its_proposal():
+    voting_civil_registry()
+    refused = call("invite_create", "bob", position="civil-registry.clerk", code=SEAT_CODE)
+    assert refused["kind"] == "forbidden" and "Civil Registry's decision: file a proposal in Civil Registry" in \
+        refused["error"]
+    assert (Proposal.count(), Invite[members.digest(SEAT_CODE)]) == (0, None)
+    p = ok("proposal_create", "bob", title="A clerk", department="Civil Registry",
+           action={"op": "invite_create", "args": {"position": "civil-registry.clerk", "code": SEAT_CODE}})["proposal"]
+    assert Invite[members.digest(SEAT_CODE)] is None  # nothing until the department decides
+    for voter in ("bob", "dana"):
+        ok("proposal_vote", voter, proposal=p, choice="yes")
+    assert Proposal[p].status == "executed", Proposal[p].result
+    ok("realm_join", "newbie", code=SEAT_CODE)
+    assert any(a.user == "newbie" and a.status == "active" for a in Position["civil-registry.clerk"].appointments)
+
+
+def test_no_other_department_decides_an_invite_to_a_seat():
+    voting_civil_registry()
+    world.seat("finance.clerk", "carla", Department["Finance"])
+    refused = call("proposal_create", "carla", title="A clerk", department="Finance",
+                   action={"op": "invite_create", "args": {"position": "civil-registry.clerk", "code": SEAT_CODE}})
+    assert refused["kind"] == "forbidden" and "not governed by Finance" in refused["error"] and Proposal.count() == 0
+
+
+def test_a_delegates_invite_to_a_seat_of_a_voting_department_is_refused_when_the_member_approves():
+    from test_delegation_keys_people import approved, lend
+
+    voting_civil_registry()
+    lend("dana", "office:Civil Registry")
+    a = ok("invite_create", "claude-conn", on_behalf_of="dana", position="civil-registry.clerk", code=SEAT_CODE)
+    done = approved(a["pending"], "dana")
+    assert done["status"] == "failed" and "Civil Registry's decision" in done["result"]["error"]
+    assert (Proposal.count(), Invite[members.digest(SEAT_CODE)]) == (0, None)
+
+
+def test_a_department_with_too_few_seat_holders_has_the_one_above_decide_as_for_an_appointment():
+    """As in setup, where a codex seeds departments with policies and nobody in them: the root decides, directly."""
+    depts = world.build()
+    world.grant(depts["Civil Registry"], "org.appoint")
+    world.policy(depts["Infrastructure"], 2, 3)  # carla alone holds a seat there
+    Position(id="infrastructure.engineer", department=depts["Infrastructure"], headcount=1)
+    made = ok("invite_create", "dana", position="infrastructure.engineer", department="Infrastructure")
+    assert made["invite"]["code"] and Proposal.count() == 0
+
+
+def test_an_invite_to_a_seat_handed_out_before_still_fills_it():
+    world.build()
+    Position["civil-registry.clerk"].headcount = 2
+    Invite(id=members.digest("OLD-SEAT"), profile="member", department="Civil Registry",
+           position="civil-registry.clerk", max_uses=1, created_by="bob")  # as an earlier release made it
+    ok("realm_join", "newbie", code="OLD-SEAT")
+    assert any(a.user == "newbie" for a in Position["civil-registry.clerk"].appointments)

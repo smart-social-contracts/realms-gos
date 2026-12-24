@@ -47,7 +47,7 @@ class Call:
 
 def op(perm, read=False, delegable=False, governed=None, signing=False, parties=None, public=False, perm_for=None,
        returns=None, check=None, private=(), derived=None, secret=(), fixes=None, releases=None, summary=None,
-       title=None, lists=None, delivers=(), only_reads=False, names=None):
+       title=None, lists=None, delivers=(), only_reads=False, names=None, unfiled=None):
     """Register an operation.
 
     governed(args) -> the Department whose policy governs the call; a policy that is not direct turns
@@ -75,6 +75,8 @@ def op(perm, read=False, delegable=False, governed=None, signing=False, parties=
     delivers -> the ``secret`` reply fields that the member's approval hands to the delegate that prepared the call: the
     pending action keeps them in its result, where the member and that delegate read them (core.pending.blank). Nothing
     else keeps them, and a name in SECRET is never kept.
+    unfiled(args, department) -> for a governed operation whose GGG reply has no Proposed: the reason the call is
+    refused (Forbidden) where it would be filed as a proposal of ``department``, which says how to file one by hand.
     fixes(args, proposal) -> runs when a proposal that carries the call is filed, by the governed call or by
     ``proposal_create``, before the proposal is written: it refuses a call that has nothing to carry and ties the records
     the call will act on to ``proposal``, so that no other proposal takes them.
@@ -99,7 +101,7 @@ def op(perm, read=False, delegable=False, governed=None, signing=False, parties=
                             "returns": returns, "check": check, "private": private, "derived": derived,
                             "secret": tuple(secret), "fixes": fixes, "releases": releases, "summary": summary,
                             "title": title, "lists": lists or {}, "delivers": tuple(delivers),
-                            "only_reads": only_reads, "names": names}
+                            "only_reads": only_reads, "names": names, "unfiled": unfiled}
         poa.classify(OPS[fn.__name__], fn.__name__)
         return fn
     return wrap
@@ -200,6 +202,8 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         # A delegate's governed call is always a proposal: where the department decides directly, the member's own
         # vote is what lets it through. The filing is a proposal_create to the legislation.
         if governing is not None and (grant or not direct(governing)):
+            if spec["unfiled"]:  # GGG's reply for this operation has no Proposed to answer the filing with
+                raise Forbidden(spec["unfiled"](args, governing))
             from api import proposals
 
             pargs = filing(name, args, governing)
