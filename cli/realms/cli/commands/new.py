@@ -147,6 +147,12 @@ STANDALONE_STAGES: Tuple[Tuple[str, str], ...] = (
     ("members", "Join geister members"),
 )
 POST_DEPLOY_STAGES = frozenset({"setup", "co-admin", "config", "data", "launch", "members"})
+# How the root department decides, as the setup wizard offers it: one officer, or a vote of all members (a policy that
+# counts the votes cast is always a vote, at 1 of 1 too; the realm-wide voting rules decide it).
+ROOT_POLICIES: Dict[str, Dict[str, Any]] = {
+    "officer": {"m": 1, "n": 1},
+    "vote": {"m": 1, "n": 1, "threshold_of": "cast"},
+}
 
 
 class StageError(Exception):
@@ -621,6 +627,7 @@ def merge_spec_and_flags(
         "open_registration": merged_open,
         "invite_codes": [str(c).strip() for c in (invite_codes or []) if str(c).strip()],
         "co_admin": merged_co_admin,
+        "root_policy": str(spec.get("root_policy") or "").strip(),
     }
 
 
@@ -694,6 +701,9 @@ def validate_merged_spec(
     members = int(merged.get("members") or 0)
     if members < 0:
         errors.append("--members must be ≥ 0")
+    root_policy = merged.get("root_policy") or ""
+    if root_policy and root_policy not in ROOT_POLICIES:
+        errors.append("root_policy is officer (one officer decides) or vote (a vote of all members decides)")
     ic_err = check_ic_members_policy(
         net, members, bool(merged.get("open_registration")), merged.get("invite_codes") or []
     )
@@ -1820,17 +1830,34 @@ def run_setup_stage(
         )
 
 
-def launch_realm(backend_id: str, network: str, identity: str) -> None:
+def launch_realm(backend_id: str, network: str, identity: str, root_policy: str = "") -> str:
     """``setup_launch``, once co-admin, config and data are in: from the launch what the codex puts to a vote is only
-    proposed. A codex that decides no root policy leaves it to the founder, who decides 1 of 1 here."""
+    proposed. The spec's ``root_policy`` (``ROOT_POLICIES``), the founder's choice, is set first, over the codex's;
+    with none, where no codex decided the root either, the founder decides 1 of 1 here. Returns what the closing
+    summary says of that choice, the one the CLI makes for the founder, or "" when the codex or the spec made it."""
     root = get_setup_state(backend_id, network, identity).get("root_policy") or {}  # an earlier release does not say
-    if root and not root.get("decided"):  # no codex decided it, and a realm launches only once somebody has
-        console.print(f"  department_set_policy {root['department']} 1 of 1: one officer acts alone "
-                      "until a vote changes it")
-        _realm_op(backend_id, "department_set_policy", {"department": root["department"], "m": 1, "n": 1}, network,
-                  identity, stage="launch")
+    note = ""
+    if root and (root_policy or not root.get("decided")):  # a realm launches only once somebody has decided it
+        choice = root_policy or "officer"
+        console.print(f"  department_set_policy {root['department']} {choice}: "
+                      + ("one officer acts alone until a vote changes it" if choice == "officer"
+                         else "a vote of all members decides"))
+        _realm_op(backend_id, "department_set_policy", {"department": root["department"], **ROOT_POLICIES[choice]},
+                  network, identity, stage="launch")
+        if not root_policy:
+            note = root_choice_note(root["department"], backend_id, network)
     console.print("  setup_launch")
     _realm_op(backend_id, "setup_launch", None, network, identity, stage="launch")
+    return note
+
+
+def root_choice_note(department: str, backend_id: str, network: str) -> str:
+    """What the summary says when the CLI chose that one officer decides for the root: neither the codex nor the spec
+    did. Under 1 of 1 whoever holds org.set_policy changes it at once."""
+    vote = json.dumps({"department": department, **ROOT_POLICIES["vote"]})
+    return (f"One officer decides for {department}, the root department: neither the codex nor the spec chose, so "
+            f"realms new did. To have the whole realm vote instead: realms realm call {backend_id} "
+            f"department_set_policy '{vote}' --network {network}, or \"root_policy\": \"vote\" in the spec.")
 
 
 def setup_already_complete(backend_id: str, network: str, identity: str) -> bool:
@@ -2420,6 +2447,7 @@ def new_command(
 ) -> None:
     """Run the live wizard-path create pipeline. Never hits IC from unit tests."""
     stage = "validate"
+    root_note = ""  # what the closing summary says of a root policy realms new chose for the founder
     try:
         spec, spec_dir = load_spec_file(spec_file)
         merged = merge_spec_and_flags(
@@ -2565,7 +2593,7 @@ def new_command(
                 if setup_already_complete(backend_id, network, identity):
                     console.print("  realm already launched — skipping")
                 else:
-                    launch_realm(backend_id, network, identity)
+                    root_note = launch_realm(backend_id, network, identity, merged.get("root_policy") or "")
             member_rows: List[Dict[str, str]] = []
             if "members" in run_ids:
                 stage = "members"
@@ -2581,6 +2609,8 @@ def new_command(
                 "members": member_rows,
             }
             console.print(json.dumps(result, indent=2))
+            if root_note:
+                console.print(f"[yellow]{root_note}[/yellow]")
             return
 
         assert gaas is not None
@@ -2728,7 +2758,7 @@ def new_command(
             if setup_already_complete(backend_id, network, identity):
                 console.print("  realm already launched — skipping")
             else:
-                launch_realm(backend_id, network, identity)
+                root_note = launch_realm(backend_id, network, identity, merged.get("root_policy") or "")
 
         member_rows = []
         if "members" in run_ids:
@@ -2746,6 +2776,8 @@ def new_command(
             "members": member_rows,
         }
         console.print(json.dumps(result, indent=2))
+        if root_note:
+            console.print(f"[yellow]{root_note}[/yellow]")
     except StageError as exc:
         console.print(f"[red]realms new failed at stage: {exc.stage}[/red]")
         console.print(f"[red]{exc.message}[/red]")
