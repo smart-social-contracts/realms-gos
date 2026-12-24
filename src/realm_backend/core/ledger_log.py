@@ -84,12 +84,12 @@ def is_account(value, owner, sub=None):
 
 def is_transfer(block, sender, to, amount, memo):
     """Whether ICRC-3 ``block`` is a transfer from one of ``sender``'s accounts of ``amount`` to the account ``to``
-    (``{"owner", "subaccount"}``), with ``memo``."""
+    (``{"owner", "subaccount"}``; None for any), with ``memo``."""
     tx = block.get("tx") if isinstance(block, dict) else None
     if not isinstance(tx, dict) or (tx.get("op") or block.get("btype")) not in ("xfer", "1xfer"):
         return False
     return (tx.get("amt") == amount and tx.get("memo") == memo and is_account(tx.get("from"), sender, ...)
-            and is_account(tx.get("to"), to["owner"], to.get("subaccount")))
+            and (to is None or is_account(tx.get("to"), to["owner"], to.get("subaccount"))))
 
 
 def log_length(ledger):

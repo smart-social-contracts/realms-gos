@@ -314,7 +314,7 @@ def test_a_period_does_not_close_while_it_holds_a_scheduled_transfer():
     staged_line()
     owed = schedule()
     refused = call("period_close", "bob", period="FY2026")
-    assert refused["kind"] == "conflict" and f"FY2026 holds 1 transfers still scheduled, sending or pending, among them {owed}" in refused["error"]
+    assert refused["kind"] == "conflict" and f"FY2026 holds 1 transfers still scheduled, sending, pending or unconfirmed, among them {owed}" in refused["error"]
     assert FiscalPeriod["FY2026"].status == "open"
 
     ok("transfer_pay", "ctl", transfer=owed)
