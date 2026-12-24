@@ -204,12 +204,16 @@ def rule_to_record():
 def default_rule(department, recorded=None):
     """The rule that decides the proposals of ``department`` unless a proposer states a stricter one (ggg I-GOV-3). The
     realm's own, except that a vote to revert to a codex follows the rule ``recorded`` with that codex (api.codex), so that
-    the codex it undoes cannot have changed it (docs/codices/layered-codex.md §10.1); a department's m of the n seats of
+    the codex it undoes cannot have changed it (docs/codices/layered-codex.md §10.1), a recorded threshold of 100 %
+    taken as 100 % less one unit; a department's m of the n seats of
     its policy, rounded down, with the policy's quorum, or, where its policy counts the votes cast, a majority of them
     with the quorum over its n and its head's casting vote (``majority_of_cast``). A department's threshold is a share
     of its policy's n, never of the seats that happen to be filled: a vacancy does not make a vote easier."""
     if department.is_root:
-        return {name: recorded[name] for name in RULE} if recorded else realm_rule()
+        if not recorded:
+            return realm_rule()
+        # A rule an earlier release recorded at 100 %, which no yes votes can exceed (NEVER_MET), counts a unit less.
+        return {**{name: recorded[name] for name in RULE}, "threshold": min(int(recorded["threshold"]), ONE - 1)}
     policy = department.policy or {}
     if policy.get("threshold_of") == "cast":
         return {"threshold": ONE // 2, "quorum": int(policy.get("quorum", 0)), "threshold_of": "cast",

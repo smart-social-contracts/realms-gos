@@ -131,6 +131,17 @@ def test_a_revert_vote_follows_the_rule_recorded_with_the_codex_restored_whateve
     assert "weaker" in weaker["error"]
 
 
+def test_a_rule_recorded_at_100_percent_counts_a_unit_less_so_that_a_revert_vote_can_pass():
+    build()
+    one, _ = installed("1.0.0", "1.1.0")
+    one.voting_rule = {**one.voting_rule, "threshold": 100 * PERCENT}  # as an earlier release recorded it
+    world.policy(Department["Administration"], 2, 3)
+    revert = ok("codex_revert", "ctl", codex="test@1.0.0")["proposal"]
+    assert rule_of(revert)[0] == 100 * PERCENT - 1
+    vote_through(revert)
+    assert statuses("1.0.0", "1.1.0") == ["active", "reverted"]
+
+
 def test_a_revert_vote_runs_under_the_window_recorded_with_the_codex_restored():
     build()
     ok("governance_update", "ctl", voting_window=2 * DAY)
