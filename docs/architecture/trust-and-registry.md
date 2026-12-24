@@ -92,6 +92,28 @@ when the realm requires no approval.
 Pins are how a realm runs code the marketplace never saw: a codex installed with
 `{"manifest", "source"}` instead of from the registry must be pinned.
 
+### Installing by checksum
+
+`extension_install {extension, version, checksum}` and `codex_install {codex, version, checksum}` name the package
+digest the install must find. The install runs only if:
+
+- the fetched files have exactly that digest (otherwise the error names both digests), and
+- the manifest inside names that extension or codex and that version.
+
+Naming the digest is an approval of that digest, and of nothing else, in two cases:
+
+- a vote: the replay of a proposal whose action names it (GGG, "Decisions"). `approved_by` is `vote <proposal>`.
+- the founder's own call during setup, the authority that decides alone. `approved_by` is `setup`.
+
+Any other call still has to meet the trust policy above: a direct call after the launch under a 1-of-1 policy, a task,
+a codex's or an extension's call. A proposal that names a checksum shows it to the voters as "Package checksum".
+
+For `codex_install`, a `checksum` beside `codex` and `version` is the package's. A `checksum` with a `url`, or without
+`codex`, is a change list's, as before.
+
+GGG's `CodexSource.Registry` has no checksum, so `ggg_codex_install` cannot name one yet. In GGG's view of a
+proposal, such an action keeps its JSON arguments, so the digest is not lost.
+
 ## Who decides to install
 
 Trust is necessary, not sufficient. `extension_install` and `codex_install` are **governed

@@ -255,6 +255,63 @@ def store_frontend(package, prefix):
     return len(package.frontend)
 
 
+CHECKSUM = "checksum is sha256:<64 hex digits>, the package digest"
+
+
+def named_checksum(args):
+    """The ``checksum`` ``args`` name, ``sha256:<64 hex digits>``, or None when they name none; a Fail for any other."""
+    if "checksum" not in args:
+        return None
+    named = args["checksum"]
+    if not (isinstance(named, str) and named.startswith("sha256:") and len(named) == 71
+            and all(ch in "0123456789abcdef" for ch in named[7:])):
+        raise Fail(CHECKSUM)
+    return named
+
+
+def the_package_asked_for(namespace, manifest, name_keys, name, version):
+    """With a checksum, the manifest inside must be the package the call names: the first of ``name_keys`` it has
+    (an extension names itself by ``name``, or ``id``; a codex by ``id``) and its ``version``."""
+    called = next((manifest[key] for key in name_keys if key in manifest), None)
+    if called != name or manifest.get("version") != version:
+        raise Fail(f"{namespace}/manifest.json is {called!r} {manifest.get('version')!r}, not the {name!r} "
+                   f"{version!r} the call names")
+
+
+# The origins of a call by the authority that decides alone during setup: the founder (or their delegate), the host.
+SETUP_AUTHORITY = ("user", "shell", "confirmed")
+
+
+def approve_named(c, named, digest, namespace):
+    """An install that names a ``checksum`` runs only on a package of that digest, and the name is an approval of that
+    digest and nothing else when it comes from a vote (the replay of a proposal whose action names it: GGG,
+    "Decisions") or, during setup, from the authority that decides alone. Returns the approval, or None when the call
+    must still meet the trust policy (``trust``): a call after the launch under a policy that lets it run directly.
+    A Fail names both digests when they differ."""
+    if digest != named:
+        raise Fail(f"{namespace} is {digest}, not the {named} the call names: nothing was installed")
+    if c.origin == "replay" and c.proposal:
+        return f"vote {c.proposal}"
+    if Realm["1"].status == "setup" and c.origin in SETUP_AUTHORITY:
+        return "setup"
+    return None
+
+
+def check_extension_args(args):
+    """``extension_install``'s ``checksum``, when there, is a package digest (``named_checksum``)."""
+    named_checksum(args)
+
+
+def installing_extension(user, args, grant):
+    """What an ``extension_install`` does, in the realm's words: with a checksum, the digest the package must have."""
+    named = args.get("checksum") if isinstance(args, dict) else None
+    if not isinstance(named, str):
+        return []
+    return [{"label": "Package checksum", "value": named},
+            {"label": "Checked against", "value": "the realm hashes every file it fetches and installs nothing unless "
+                                                  "they have this digest"}]
+
+
 def holds(principal):
     """The profiles and departments through which ``principal`` gets extensions."""
     user = User[principal]
@@ -311,7 +368,7 @@ def extension_manifest(namespace, package=None):
     return manifest
 
 
-@op("extension.install", governed=realm_wide)
+@op("extension.install", governed=realm_wide, check=check_extension_args, summary=installing_extension)
 def extension_install(c, args):
     """Install or upgrade ``extension`` at ``version`` from the file registry (``ext/<extension>/<version>``).
     Its manifest's ``operations`` are the only realm operations its frontend and backend may call; its
@@ -320,16 +377,23 @@ def extension_install(c, args):
     install is approved: nothing is copied for an install that is refused. Returns ``approved_by``: if the realm
     requires marketplace approval, its checksum must be pinned or an approver it trusts must have approved it; and
     ``digest``, the package's (``package_digest``: its manifest, its backend and every frontend file), which the
-    extension's row keeps."""
+    extension's row keeps. Optional ``checksum``, ``sha256:<hex>``: the install runs only if the package has that
+    digest and its manifest names ``extension`` and ``version``; a vote that names it, or the founder's own call during
+    setup, approves that digest and nothing else (``approve_named``), and any other call meets the trust policy too."""
+    named = named_checksum(args)
     namespace = f"ext/{args['extension']}/{args['version']}"
     package = Package(namespace)
     manifest = yield from extension_manifest(namespace, package)
+    if named:
+        the_package_asked_for(namespace, manifest, ("name", "id"), args["extension"], args["version"])
     if Extension[args["extension"]] is None:  # an upgrade keeps the access its row has
         fits_a_row(namespace, "access", new_access(manifest))
     source = (yield from fetch(namespace, "backend/entry.py", package)) if manifest.get("backend") else ""
     yield from fetch_frontend(package)
     digest = package.digest()
-    approver = yield from trust(checksum(manifest, source), namespace, package=digest)
+    approver = approve_named(c, named, digest, namespace) if named else None
+    if approver is None:
+        approver = yield from trust(checksum(manifest, source), namespace, package=digest)
     yield from store_frontend(package, f"/{namespace}/")
     ext = Extension[args["extension"]] or Extension(
         id=args["extension"], access=new_access(manifest), sidebar={k: manifest[k] for k in SIDEBAR if k in manifest})

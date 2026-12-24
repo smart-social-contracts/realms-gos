@@ -413,7 +413,7 @@ def check_install_args(args):
     if change_list.names_release(args):
         text_arg(args, "source", "the id of a layer from above: text")
         text_arg(args, "version", "the release's version: text")
-    elif "checksum" in args:
+    elif change_list.names_change_list(args):
         if not isinstance(args["checksum"], str):
             raise Fail("checksum is sha256:<64 hex digits>")
         if "url" in args and not isinstance(args["url"], str):
@@ -430,19 +430,23 @@ def check_install_args(args):
     elif "codex" in args or "version" in args:
         text_arg(args, "codex", "the name of a codex of the file registry: text")
         text_arg(args, "version", "the version of that codex: text")
+        extensions.named_checksum(args)  # the package's digest, when named
 
 
 def filed_install(args, proposal):
     """A "Propose install" (§11.4) that this realm could not build is refused when it is filed
     (api.installs.release_of), rather than when the vote has passed. So is an install that names a release and a
     change list at once (core.change_list.names_both): the realm would install the release, and a reader that tests
-    the checksum first would describe the change list. So is one whose arguments are not of the types the install
+    the checksum first would describe the change list. So is one that names a codex package and a change list's url
+    (core.change_list.names_package_and_list). So is one whose arguments are not of the types the install
     reads, or whose code (one the realm takes without asking) lacks a hook its manifest lists
     (``check_install_args``)."""
-    check_install_args(args)
-    if change_list.names_release(args):
-        from api import installs  # it imports this module
+    from api import installs  # it imports this module
 
+    check_install_args(args)
+    if change_list.names_package_and_list(args):
+        raise Fail(installs.PACKAGE_AND_LIST)
+    if change_list.names_release(args):
         if change_list.names_both(args):
             raise Fail(installs.MIXED)
         installs.release_of(args)
@@ -453,7 +457,10 @@ def codex_install(c, args):
     """Install and activate a codex: ``manifest`` and ``source``, or ``codex`` and ``version`` from the file registry.
     The code must pass the trust policy; the replaced codex is kept to revert to. Returns ``codex``, ``init`` and
     ``governance``: what the core did with the manifest's governance block (``governance_notice``).
-    A change list's ``url`` and ``checksum`` (``sha256:<hex>``, GGG's Code action) install a layered codex instead:
+    With ``codex`` and ``version``, an optional ``checksum`` (``sha256:<hex>``) is the package digest: the install runs
+    only if the package has it and its manifest is that codex and version, and a vote that names it, or the founder's
+    own call during setup, approves that digest and nothing else (``extensions.approve_named``).
+    A change list's ``url`` and ``checksum`` with no ``codex`` (GGG's Code action) install a layered codex instead:
     the install task fetches, checks and builds it step by step (api.installs), and the call returns its ``job``; a
     proposal with an ``effective_at`` stages it at acceptance and switches at that time. One install at a time.
     A release's ``source`` and ``version`` (GGG's ``CodexSource.Release``, the "Propose install" of §11.4) install
@@ -463,7 +470,9 @@ def codex_install(c, args):
     (core.legislation.proposes_release)."""
     from api import installs  # it imports this module
 
-    if "checksum" in args or change_list.names_release(args):
+    if not c.proposal and change_list.names_package_and_list(args):  # a stored vote runs as the change list
+        raise Fail(installs.PACKAGE_AND_LIST)
+    if change_list.names_change_list(args) or change_list.names_release(args):
         return installs.begin(c, args)
     if store.live_job() is not None:
         raise Conflict("an install is running")
@@ -473,9 +482,14 @@ def codex_install(c, args):
         namespace = f"ext/{args['codex']}/{args['version']}"
         package = extensions.Package(namespace)
         manifest, source = yield from fetch(namespace, package)
+    named = extensions.named_checksum(args) if package else None
+    if named:
+        extensions.the_package_asked_for(namespace, manifest, ("id",), args["codex"], args["version"])
     runnable(manifest)
     digest = digest_of(manifest, source)
-    yield from trust(digest, namespace, package=package and package.digest())
+    approved = extensions.approve_named(c, named, package.digest(), namespace) if named else None
+    if approved is None:
+        yield from trust(digest, namespace, package=package and package.digest())
     check_hooks(manifest, compiled(source))  # after the trust policy: it does not compile what it would refuse
     if len(sandbox.readable(manifest.get("capabilities", []))) > sandbox.MAX_ACTIONS:
         raise Fail(f"a codex may declare at most {sandbox.MAX_ACTIONS} read operations")

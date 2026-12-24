@@ -667,6 +667,11 @@ def codex_lines(what):
         return [("Release to install", quoted(f"{what.get('source')} {what.get('version')}")),
                 ("Installed from", "the record of the sync source that vouches for it, whole; the realm's own layer "
                                    "stays as it is")]
+    if change_list.names_package(what) and "checksum" in what:
+        return [("Codex to install", quoted(what.get("codex"))), ("Codex version", quoted(what.get("version"))),
+                ("Package checksum", quoted(what["checksum"])),
+                ("Checked against", "the realm hashes the manifest and code it fetches and installs nothing unless "
+                                    "they have this digest")]
     if "checksum" in what:
         return [("Codex source", quoted(what.get("url", ""))), ("Codex checksum", quoted(what["checksum"]))]
     if "source" in what:
