@@ -11,7 +11,7 @@ import fake_chain
 from api import treasury
 import world
 from ggg import (Proposal, AllocationRule, Budget, Delegation, Department, Event, FinancialReport, FiscalPeriod, Fund,
-                 Invoice, LedgerEntry, PaymentAccount, Position, Token, Transfer, Realm)
+                 Invoice, LedgerEntry, Organization, PaymentAccount, Position, Token, Transfer, Realm)
 from kit import call, denied, ok, rows
 
 LEDGER = "realm-ledger"
@@ -179,6 +179,14 @@ def test_I_FIN_2_money_leaves_a_fund_only_by_transfer_under_the_owners_policy():
     assert "needs transfer.create" in denied("transfer_create", "alice", fund="ROADS", to="buildco", amount=1)
     assert "party" in denied("transfer_create", "carla", fund="ROADS", to="carla", amount=1)
     assert "party" in denied("transfer_create", "carla", fund="ROADS", to="User:carla", amount=1)
+    assert "party" in denied("transfer_create", "carla", fund="ROADS", to="Follower:carla", amount=1)
+    Organization(id="carla-works", description="Carla's own firm", admins=["carla"])
+    for to in ("carla-works", "Organization:carla-works"):
+        assert "party" in denied("transfer_create", "carla", fund="ROADS", to=to, amount=1)
+    account = next(a for a in rows(PaymentAccount) if a.owner == "Organization:buildco")
+    account.address = "carla"  # BuildCo is paid to her
+    assert "party" in denied("transfer_create", "carla", fund="ROADS", to="buildco", amount=1)
+    account.address = "buildco"
     assert "less than" in call("transfer_create", "carla", fund="ROADS", to="buildco", amount=5_000)["error"]
     world.policy(depts["Infrastructure"], 2, 3)
     out = ok("transfer_create", "carla", fund="ROADS", to="buildco", amount=500)

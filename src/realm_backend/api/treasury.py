@@ -494,8 +494,22 @@ def refuse_unpayable(args):
     refuse_overspend(period(), lines, bool(args.get("committed")))
 
 
-@op("transfer.create", governed=fund_department, parties=lambda a: {a.get("to", "")},
-    returns="transfer", check=refuse_unpayable, derived=paying_a_follower)
+def payees(args):
+    """Whom a transfer_create call pays, who may not decide it (ggg: a treasurer never pays themselves): the principal
+    the money goes to (``address``), the user or follower realm ``to`` names, with or without its ``User:`` or
+    ``Follower:``, and the people of the organization it names."""
+    from api.justice import people  # it imports this module
+
+    to = str(args.get("to") or "")
+    plain = to.removeprefix("User:").removeprefix("Follower:").removeprefix("Organization:")
+    paid = {to, plain, address(to, args.get("symbol") or currency())}
+    if Organization["id", plain]:
+        paid |= people(f"Organization:{plain}")
+    return paid - {""}
+
+
+@op("transfer.create", governed=fund_department, parties=payees, returns="transfer", check=refuse_unpayable,
+    derived=paying_a_follower)
 def transfer_create(c, args):
     """Pay ``amount`` of ``symbol`` (default the realm currency) from ``fund`` to ``to`` (principal, user or org); the
     fund must also cover the ledger fee. Optional ``category`` (default transfer), ``description``, ``contract``, ``due_at``
