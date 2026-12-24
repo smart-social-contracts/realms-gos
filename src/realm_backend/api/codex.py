@@ -13,7 +13,8 @@ from ggg import Codex, InstallJob, LayeredCodex, Realm
 from core.op import op
 from api import extensions
 from api.extensions import checksum, trust
-from api.proposals import chosen_by, forget_voting_rules, realm_wide, rule_to_record, set_voting_rules, voting_rules
+from api.proposals import (chosen_by, forget_voting_rules, realm_wide, rule_to_record, set_voting_rules, settings,
+                           voting_rules, window as voting_window)
 
 API = 2  # the hook contract codices declare as `codex_api_version`
 SHOWN = ("id", "version", "status", "checksum", "capabilities", "installed_at", "previous")
@@ -106,6 +107,62 @@ def bring_voting_rules(rules):
     if brought:
         set_voting_rules(brought, by="codex")
     return brought
+
+
+def rule_text(name, value):
+    """A voting rule as a notice reads it: a window in days, a threshold or quorum as a percentage."""
+    if name == "voting_window":
+        return "1 day" if value == 86400 else f"{value / 86400:g} days"
+    return f"{value / PERCENT:g} %"
+
+
+def rules_in_force():
+    """The realm's voting rules as they stand, each ``value`` (as governance_update takes it) with who chose it
+    (``chosen_by``: codex, governance, or "" for a rule nobody has set: the 50 % threshold the realm uses by default,
+    the 7-day window, a quorum not yet decided, which has no value)."""
+    realm, chosen = settings(), chosen_by()
+    values = {"voting_window": voting_window(), "voting_threshold": realm.get("voting_threshold", ONE // 2),
+              "voting_quorum": realm.get("voting_quorum")}
+    return {name: {"value": value, "chosen_by": chosen.get(name, "")} for name, value in values.items()}
+
+
+def kept_note(name, declared, rule):
+    """Why the realm keeps a value of rule ``name`` other than the one a codex ``declared``: in setup, what the founder
+    (on a quarter, its capital) set stands; after the launch, a rule changes only by governance_update."""
+    from api import quarters  # it imports this module
+
+    said = f"the codex declares {rule_text(name, declared)}"
+    if rule["value"] is None:
+        return f"{said}, and the realm has no quorum decided: governance_update decides it"
+    in_setup = Realm["1"].status == "setup"
+    by = {"governance": "that governance set", "codex": "an earlier codex brought"}.get(rule["chosen_by"],
+                                                                                      "it has by default")
+    if in_setup and rule["chosen_by"] == "governance":
+        by = "its capital set" if quarters.federated() else "its founder set"
+    text = f"{said}, the realm keeps the {rule_text(name, rule['value'])} {by}"
+    return text if in_setup else f"{text}: after the launch a voting rule changes by governance_update"
+
+
+def governance_notice(manifest):
+    """What the core does with the ``governance`` block of ``manifest``, its parameter choices applied. ``applied``:
+    each key the core reads (``DECLARED_VOTING``), with the ``rule`` it sets, the value the codex ``declares``, the
+    rule ``in_force`` as governance_update takes it and who chose it, and a ``note`` when the realm keeps another value.
+    ``unused``: the keys the core does not read. A codex's own hooks may read them (``realm.setting``), so they are
+    not refused. ``rules``: the realm's voting rules in force (``rules_in_force``)."""
+    block = configured(manifest or {}).get("governance")
+    block = block if isinstance(block, dict) else {}
+    rules, read = rules_in_force(), {key: (name, unit) for name, key, unit in DECLARED_VOTING}
+    applied = []
+    for key in sorted(set(block) & set(read)):
+        name, unit = read[key]
+        value, rule = block[key], rules[name]
+        entry = {"key": key, "rule": name, "declares": value, "in_force": rule["value"],
+                 "chosen_by": rule["chosen_by"]}
+        number = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if number and round(value * unit) != rule["value"]:
+            entry["note"] = kept_note(name, round(value * unit), rule)
+        applied.append(entry)
+    return {"applied": applied, "unused": sorted(set(block) - set(read)), "rules": rules}
 
 
 def fetch(namespace):
@@ -393,7 +450,8 @@ def filed_install(args, proposal):
 @op("codex.install", governed=realm_wide, returns="codex", fixes=filed_install, check=check_install_args)
 def codex_install(c, args):
     """Install and activate a codex: ``manifest`` and ``source``, or ``codex`` and ``version`` from the file registry.
-    The code must pass the trust policy; the replaced codex is kept to revert to. Returns ``codex`` and ``init``.
+    The code must pass the trust policy; the replaced codex is kept to revert to. Returns ``codex``, ``init`` and
+    ``governance``: what the core did with the manifest's governance block (``governance_notice``).
     A change list's ``url`` and ``checksum`` (``sha256:<hex>``, GGG's Code action) install a layered codex instead:
     the install task fetches, checks and builds it step by step (api.installs), and the call returns its ``job``; a
     proposal with an ``effective_at`` stages it at acceptance and switches at that time. One install at a time.
@@ -433,7 +491,7 @@ def codex_install(c, args):
     if isinstance(current, LayeredCodex):
         legislation.load(None)
     init = yield from hook("init")
-    return {"codex": key, "init": init}
+    return {"codex": key, "init": init, "governance": governance_notice(manifest)}
 
 
 @op("codex.install", governed=realm_wide, returns="codex")
@@ -630,7 +688,9 @@ OPERATIONS = {"problem": {}, "failures": {}, "job": None, "it_team": "", "journa
 def codex_status(c, args):
     """The active codex, whether it is healthy (a legacy codex: its last hook succeeded; a layered codex: no chapter's
     method is failing, see ``failures``: per chapter and method, the count, the last error and when), its hooks and
-    configuration, and one page of the install ``history``: ``count`` installs (default 100, at most 500) from row ``from`` (default 1), with
+    configuration, ``governance``: what the core does with the governance block of a legacy codex's manifest and the
+    realm's voting rules in force (``governance_notice``), and one page of the install ``history``: ``count`` installs
+    (default 100, at most 500) from row ``from`` (default 1), with
     ``next``, the ``from`` of the next page (null at the end). The history lists the legacy codices, then the layered
     ones. A layered codex shows its layers, layer paths and chapters (source, version, checksum, who vouched for it,
     route, fetch time), its status and ``activates_at``. ``pending`` is the layered codex waiting for its time, and
@@ -662,6 +722,7 @@ def codex_status(c, args):
     status = {"codex": shown(codex) if codex else None, "healthy": codex is not None and not problem and not failures,
               "problem": problem, "failures": failures, "hooks": (legacy_codex.manifest or {}).get("hooks", []) if legacy_codex else [],
               "config": config(legacy_codex) if legacy_codex else {},
+              "governance": governance_notice(legacy_codex.manifest if legacy_codex else {}),
               "history": [view(x, "id", "version", "status", "installed_at") for x in rows], "next": nxt,
               "pending": shown(waiting) if waiting else None,
               "job": view(job, *JOB_SHOWN) if job else None, "it_team": it_team.department_id(),

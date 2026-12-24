@@ -117,6 +117,19 @@ uninstalled in setup. The founder may change them with `governance_update` until
 and `setup_launch` refuses a realm whose quorum nobody has decided: no codex declared one and no `governance_update`
 set one. An explicit 0, the codex's or the founder's, launches. A codex installed after the launch leaves the realm's
 rule as it is; a realm launched before the launch asked keeps its rule, and `realm_monitor` notes a quorum of 0.
+
+These three are the only keys of the `governance` block the core reads. Any other key there is for the codex's own
+hooks, which read it with `realm.setting`; the core neither applies nor refuses it. The reply of `codex_install` and
+`codex_status` show it in `governance`:
+
+- `applied`: each key the core read, with the `rule` it sets, the value the codex `declares`, the rule `in_force` (as
+  `governance_update` takes it) and who chose that value (`chosen_by`: `codex`, `governance`, or "" for a rule
+  nobody set). A `note` says why when the realm keeps another value, for example "the codex declares 50 %, the
+  realm keeps the 60 % its founder set".
+- `unused`: the keys the core did not read.
+- `rules`: the realm's voting rules in force, each with its `value` and `chosen_by`. A quorum nobody has decided has
+  no value.
+
 `parameters` describes the values a founder may tune in the setup wizard:
 
 ```json

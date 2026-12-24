@@ -183,5 +183,66 @@ def test_a_quarter_keeps_the_quorum_its_capital_gave_it_when_its_codex_is_instal
     Realm["1"].status, Realm["1"].require_marketplace_approval = "setup", False
     push(SETTINGS)
     ok("governance_update", "ctl", voting_quorum=0)  # what furnish() sends from a capital whose quorum is 0
-    ok("codex_install", "ctl", **package("agora"))
+    notice = ok("codex_install", "ctl", **package("agora"))["governance"]
     assert rule()[1] == 0 and proposals.chosen_by()["voting_quorum"] == "governance"
+    quorum = {a["key"]: a for a in notice["applied"]}["quorum_percent"]
+    assert quorum["note"] == "the codex declares 20 %, the realm keeps the 0 % its capital set"
+
+
+def test_codex_install_says_which_governance_keys_the_core_applied_and_which_it_leaves_to_the_codex():
+    set_up()
+    notice = ok("codex_install", "frank", **package("agora", governance=governance(stage="beta")))["governance"]
+    assert [(a["key"], a["rule"], a["in_force"], a["chosen_by"]) for a in notice["applied"]] == [
+        ("approval_threshold", "voting_threshold", 50 * PERCENT, "codex"),
+        ("quorum_percent", "voting_quorum", 20 * PERCENT, "codex"),
+        ("voting_window_days", "voting_window", 7 * DAY, "codex")]
+    assert not any("note" in a for a in notice["applied"])  # the realm runs what the codex declares
+    assert notice["unused"] == ["proposal_types", "stage"]  # for the codex's own hooks, if any read them
+    assert ok("codex_status", "alice")["governance"] == notice
+
+
+def test_a_rule_the_founder_set_stands_and_the_notice_says_so():
+    set_up()
+    ok("governance_update", "frank", voting_threshold=60 * PERCENT)
+    notice = ok("codex_install", "frank", **package("agora"))["governance"]
+    kept = {a["key"]: a for a in notice["applied"]}["approval_threshold"]
+    assert (kept["declares"], kept["in_force"], kept["chosen_by"]) == (0.5, 60 * PERCENT, "governance")
+    assert kept["note"] == "the codex declares 50 %, the realm keeps the 60 % its founder set"
+
+
+def test_after_the_launch_the_notice_says_that_a_rule_changes_by_governance_update():
+    set_up()
+    ok("governance_update", "frank", voting_quorum=30 * PERCENT, voting_window=3 * DAY)
+    ok("setup_launch", "frank")
+    notice = ok("codex_install", "ctl", **package("agora"))["governance"]
+    assert {a["key"]: a.get("note") for a in notice["applied"]} == {
+        "approval_threshold": None,  # the realm's default is the 50 % the codex declares
+        "quorum_percent": "the codex declares 20 %, the realm keeps the 30 % that governance set: after the launch a "
+                          "voting rule changes by governance_update",
+        "voting_window_days": "the codex declares 7 days, the realm keeps the 3 days that governance set: after the "
+                              "launch a voting rule changes by governance_update"}
+
+
+def test_codex_status_shows_the_voting_rules_in_force_and_who_chose_each():
+    set_up()
+    assert ok("codex_status", "alice")["governance"] == {"applied": [], "unused": [], "rules": {
+        "voting_window": {"value": 7 * DAY, "chosen_by": ""},
+        "voting_threshold": {"value": 50 * PERCENT, "chosen_by": ""},
+        "voting_quorum": {"value": None, "chosen_by": ""}}}
+    ok("governance_update", "frank", voting_quorum=30 * PERCENT)
+    ok("codex_install", "frank", **package("agora"))
+    rules = ok("codex_status", "alice")["governance"]["rules"]
+    assert rules["voting_quorum"] == {"value": 30 * PERCENT, "chosen_by": "governance"}
+    assert rules["voting_threshold"] == {"value": 50 * PERCENT, "chosen_by": "codex"}
+
+
+def test_the_ggg_reply_of_codex_status_stays_the_standards_codex_view():
+    import ggg_did
+    import ggg_methods
+
+    set_up()
+    ok("governance_update", "frank", voting_quorum=30 * PERCENT)
+    ok("codex_install", "frank", **package("agora"))
+    reply = ggg_methods.ggg_codex_status({"cursor": None, "limit": None, "on_behalf_of": None})["Ok"]
+    assert set(reply) == set(ggg_did.SCHEMA["CodexView"][1])  # the realm's own reply alone carries ``governance``
+    assert "governance" in ok("codex_status", "alice")
