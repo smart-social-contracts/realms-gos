@@ -7,8 +7,10 @@ recipe, CLI build lines, and docker setup to
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -301,3 +303,36 @@ def test_no_python_a_realm_bundles_names_the_cedar_engine_marker():
     marker = bct.CEDAR_ENGINE_MARKER
     named = [str(f) for root in roots for f in root.rglob("*.py") if marker in f.read_bytes()]
     assert named == []
+
+
+# ── one wasm, one .wasm.gz ──────────────────────────────────────────────────
+
+WASM = b"\0asm\x01\0\0\0" + bytes(range(256)) * 64
+
+
+def test_the_release_gzip_of_a_wasm_is_the_same_whenever_it_is_made(tmp_path, monkeypatch):
+    wasm = tmp_path / "realm_backend.wasm"
+    wasm.write_bytes(WASM)
+    monkeypatch.setattr(pack, "embed_candid_service_metadata", lambda *_: None)
+    first = pack.release_gzip(wasm).read_bytes()
+    monkeypatch.setattr(time, "time", lambda: 2_000_000_000.0)  # another moment
+    second = pack.release_gzip(wasm).read_bytes()
+    assert first == second and first[4:8] == bytes(4) and gzip.decompress(first) == WASM  # MTIME 0
+
+
+def test_the_base_wasm_gzip_is_the_same_whenever_it_is_made(tmp_path, monkeypatch):
+    import build_base_wasm as bbw
+
+    wasm = tmp_path / "realm_backend.wasm"
+    wasm.write_bytes(WASM)
+    first = bbw._gzip(wasm).read_bytes()
+    monkeypatch.setattr(time, "time", lambda: 2_000_000_000.0)
+    second = bbw._gzip(wasm).read_bytes()
+    assert first == second and first[4:8] == bytes(4) and gzip.decompress(first) == WASM
+
+
+def test_the_release_gzips_the_marketplace_wasm_with_no_name_or_time():
+    release = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text()
+    step = release.split("- name: Build backend WASM\n", 1)[1].split("\n      - name:", 1)[0]
+    assert "gzip -nkf .basilisk/marketplace_backend/marketplace_backend.wasm" in step
+    assert not [line for line in step.splitlines() if "gzip -" in line and "gzip -n" not in line]
