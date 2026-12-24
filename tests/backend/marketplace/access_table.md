@@ -103,6 +103,7 @@ whatever it finds.
 | record_license_payment | refused | refused | refused | refused | refused | refused | allowed | allowed | the billing service, or a controller |
 | grant_manual_license | refused | refused | refused | refused | refused | allowed | refused | allowed | admins |
 | admin_grant_publisher | refused | refused | refused | refused | refused | allowed | refused | allowed | admins: a licence, and with `reviewer` the right to review |
+| admin_add_reviewer | refused | refused | refused | refused | refused | allowed | refused | allowed | an admin appoints a reviewer, for a sheet row; no licence comes with it |
 | admin_set_developer_name | refused | refused | refused | refused | refused | allowed | refused | allowed | admins |
 | transfer_listing | refused | refused | refused | allowed | refused | allowed | refused | allowed | the owner, or an admin |
 | admin_status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |

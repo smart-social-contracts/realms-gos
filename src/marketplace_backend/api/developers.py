@@ -157,7 +157,9 @@ def _listing(item_kind: str, item_id: str):
 def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: str) -> Dict:
     """Make ``new_developer`` the owner of a listing. The current owner or an
     admin may do this. Version, files and review state stay as they are:
-    the bytes on offer have not changed, only who answers for them."""
+    the bytes on offer have not changed, only who answers for them. The
+    listing of the other kind with the same id goes along when it has the
+    same owner (the reply's ``with``): the two share one registry namespace."""
     if item_kind not in TRANSFER_KINDS:
         return {"success": False, "error": f"item_kind must be one of {TRANSFER_KINDS}"}
     new_developer = (new_developer or "").strip()
@@ -174,5 +176,14 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
     if previous == new_developer:
         return {"success": True, "action": "unchanged", "developer": new_developer}
     listing.developer = new_developer
-    logger.info(f"transferred {item_kind}:{item_id} from {previous} to {new_developer} (by {caller})")
-    return {"success": True, "action": "transferred", "developer": new_developer, "previous": previous}
+    reply = {"success": True, "action": "transferred", "developer": new_developer, "previous": previous}
+    # An extension and a codex of one id share the registry's ext/<id>, and one developer holds both: the other kind
+    # goes along. One that belongs to somebody else already stays as it is.
+    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    twin = _listing(other, item_id) if other else None
+    if twin is not None and str(twin.developer or "") == previous:
+        twin.developer = new_developer
+        reply["with"] = f"{other}:{item_id}"
+    logger.info(f"transferred {item_kind}:{item_id}{' and ' + reply['with'] if 'with' in reply else ''} "
+                f"from {previous} to {new_developer} (by {caller})")
+    return reply

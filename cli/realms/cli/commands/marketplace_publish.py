@@ -227,6 +227,23 @@ def parse_review_result(raw: str) -> tuple[bool, str]:
 
 WAITING = "waiting for a review"
 
+# What a review without a release's list vouches for, said once by the command
+REGISTRY_ONLY = ("the reviews name the digest of what the registry holds now: pass --packages-lock "
+                 "<packages.lock.json> to review the digests a release lists")
+
+
+def listed_digest(lock: dict, lst: Listing) -> str:
+    """The digest a release's list (``package_digest.read_lock``) has for this listing's id, version and kind; a
+    ValueError when it has none."""
+    entry = lock.get(lst.item_id)
+    if entry is None:
+        raise ValueError(f"{lst.item_id} is not in the release's list")
+    if entry.get("kind") != lst.kind:
+        raise ValueError(f"the release's list has {lst.item_id} as {entry.get('kind')}, not {lst.kind}")
+    if entry.get("version") != lst.fields["version"]:
+        raise ValueError(f"the release's list has {lst.item_id} {entry.get('version')}, not {lst.fields['version']}")
+    return entry["digest"]
+
 
 def review_command_for(marketplace: str, registry: str, network: str, filters: str = "") -> str:
     """The command that gives the reviews the listings wait for, from a machine that holds the reviewer's key."""
@@ -246,14 +263,18 @@ def publish_listings(
     review_only: bool = False,
     call=_dfx_call,
     digest_of=None,
+    lock: Optional[dict] = None,
 ) -> tuple[int, int, list]:
     """Create/update each listing as ``identity`` (unless ``review_only``), then, with ``approve``, review it as
     ``reviewer_identity``. Returns (ok, failed, waiting): ``waiting`` lists the listings published that wait for a
     review, because no reviewer was named.
 
-    A review names the listing's version and the package digest of what the registry holds in its namespace now, read
-    and hashed here as a realm's install will (``digest_of(namespace)``, by default
-    ``package_digest.registry_package_digest``): the registry refuses it if its files are not those."""
+    A review names the listing's version and a package digest, which the registry refuses unless its files have it.
+    With ``lock``, a release's packages.lock.json (``package_digest.read_lock``), the digest is the one the list has for
+    that id and version, and a listing the list lacks, or has at another version or as another kind, is a failure, not
+    reviewed: the review vouches for the release's bytes. Without it, the digest of what the registry holds in the
+    namespace now, read and hashed here as a realm's install will (``digest_of(namespace)``, by default
+    ``package_digest.registry_package_digest``)."""
     if digest_of is None:
         from ..package_digest import registry_caller, registry_package_digest
 
@@ -281,7 +302,7 @@ def publish_listings(
             waiting.append(lst)
         elif created and approve:
             try:
-                digest = digest_of(namespace_for(lst))
+                digest = listed_digest(lock, lst) if lock is not None else digest_of(namespace_for(lst))
             except (ValueError, KeyError) as exc:
                 approved, detail = False, f"no digest of {namespace_for(lst)}: {exc}"
             else:
@@ -315,9 +336,11 @@ def marketplace_publish_command(
     approve: bool,
     reviewer_identity: Optional[str] = None,
     review_only: bool = False,
+    packages_lock: Optional[str] = None,
     project_root: Optional[Path] = None,
 ) -> None:
     from .files import _find_project_root
+    from ..package_digest import read_lock
 
     if reviewer_identity is not None and reviewer_identity == identity:
         console.print("[red]--reviewer-identity names the publisher: the marketplace refuses a review of one's own "
@@ -326,6 +349,13 @@ def marketplace_publish_command(
     if review_only and reviewer_identity is None:
         console.print("[red]--review-only needs --reviewer-identity: the key that reviews[/red]")
         raise typer.Exit(code=2)
+    lock = None
+    if packages_lock:
+        try:
+            lock = read_lock(Path(packages_lock).read_bytes())
+        except (OSError, ValueError) as exc:
+            console.print(f"[red]--packages-lock {packages_lock}: {exc}[/red]")
+            raise typer.Exit(code=2)
 
     root = project_root or _find_project_root()
     ext_names = {s.strip() for s in extensions_filter.split(",") if s.strip()} if extensions_filter else None
@@ -340,9 +370,11 @@ def marketplace_publish_command(
         console.print("[yellow]nothing to list[/yellow]")
         raise typer.Exit(code=1)
     console.print(f"{len(listings)} listing(s) → registry {registry}")
+    if approve and reviewer_identity is not None and lock is None:
+        console.print(f"[yellow]{REGISTRY_ONLY}[/yellow]")
     ok, failed, waiting = publish_listings(listings, marketplace=marketplace, registry=registry, network=network,
                                            identity=identity, approve=approve, reviewer_identity=reviewer_identity,
-                                           review_only=review_only)
+                                           review_only=review_only, lock=lock)
     if failed:
         console.print(f"[red]{failed} listing(s) failed, {ok} ok[/red]")
         raise typer.Exit(code=1)

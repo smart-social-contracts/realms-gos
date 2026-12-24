@@ -163,24 +163,65 @@ keys").
 ### Content
 
 `casals up` creates canisters; it does not fill them. The sheet grants the **operator**
-(`environments.<env>.principals.operator`) what publishing needs:
+(`environments.<env>.principals.operator`) what publishing needs, and the **reviewer**
+(`environments.<env>.principals.reviewer`), another key, what reviewing needs: nobody reviews a listing of their own.
 
-| Canister | Grant | So the operator can |
+| Canister | Grant | So |
 |---|---|---|
-| `fleet-file-registry` | `grant_publish {namespace: "*"}` | Upload every package |
-| `fleet-file-registry` | `grant_publish {namespace: "_approvers"}` to the marketplace | Let `review_package` stamp approvals on the registry |
-| `marketplace-backend` | `admin_grant_publisher {reviewer: true}` | Hold a developer licence and a reviewer seat |
+| `fleet-file-registry` | `grant_publish {namespace: "*"}` | the operator can upload every package |
+| `fleet-file-registry` | `grant_publish {namespace: "_approvers"}` to the marketplace | `review_package` can stamp approvals on the registry |
+| `marketplace-backend` | `admin_grant_publisher {reviewer: false}` to the operator | the operator holds a developer licence, and no reviewer seat |
+| `marketplace-backend` | `admin_add_reviewer {principal}` to the reviewer | the reviewer holds a reviewer seat, and no licence |
+
+For staging, test, demo and production the release lead fills in the reviewer's principal, changes the operator's row
+and adds the reviewer's in one edit of the sheet. Until then the sheet holds the placeholder below, which is no
+principal: Casals refuses to apply it, and `scripts/up.sh` stops on it before it builds anything.
+
+```json
+"principals": {
+  "operator": "$deployer",
+  "reviewer": "<the reviewer's principal: fill in before casals up>"
+}
+```
+
+```json
+{
+  "method": "admin_grant_publisher",
+  "args": {"principal": "$principal:operator", "duration_seconds": 315360000, "note": "operator (sheet)", "reviewer": false},
+  "converged_when": {"query": "admin_status", "contains": {"licensed": ["$principal:operator"]}}
+},
+{
+  "method": "admin_add_reviewer",
+  "args": {"principal": "$principal:reviewer"},
+  "converged_when": {"query": "admin_status", "contains": {"reviewers": ["$principal:reviewer"]}}
+}
+```
+
+`admin_grant_publisher {reviewer: false}` does not take away a seat the operator already holds, and a row cannot say
+"not in the list": on a marketplace that has one, call `remove_reviewer` for the operator once, after the sheet has
+converged. Nothing goes wrong in between, since the marketplace refuses the operator's review of its own listings.
 
 ```bash
 realms files publish -n ic --registry <fleet-file-registry> --identity <operator>
-realms marketplace publish -n ic --marketplace <marketplace-backend> --registry <fleet-file-registry> --identity <operator>
+realms marketplace publish -n ic --marketplace <marketplace-backend> --registry <fleet-file-registry> \
+  --identity <operator> --reviewer-identity <reviewer> --packages-lock packages-<tag>.lock.json
 ```
 
 `files publish` uploads the first-party extensions and codices from the `extensions/` and
-`codices/` submodules; unchanged files are skipped. `marketplace publish` creates or updates a
-listing for each and approves it as reviewer. A listing is `verified` only once the registry
-accepted the approval stamp. Realms check that stamp before installing
-([Trust](../architecture/trust-and-registry.md)).
+`codices/` submodules; unchanged files are skipped. `marketplace publish` creates or updates a listing for each, as the
+operator, and has the reviewer approve the version it lists. The review names the package digest the release's list
+(`packages-<tag>.lock.json`, a release asset) has for it, and the registry records the approval only if its files have
+that digest: the form for staging and production. Without `--packages-lock` a review names the digest of whatever the
+registry holds at that moment, and the command says so. Without `--reviewer-identity` the listings are published and
+wait for a review; the command prints the `--review-only` command that gives it, from any machine that holds the
+reviewer's key. A listing is `verified` only once the registry accepted the approval stamp. Realms check that stamp
+before installing ([Trust](../architecture/trust-and-registry.md)).
+
+`scripts/up.sh` takes the two keys as `--identity` and `--reviewer-identity` (or `REVIEWER_IDENTITY`), and the list as
+`--packages-lock` (or `PACKAGES_LOCK`). Outside local it stops before the build without a reviewer, with
+`local-reviewer`, with a reviewer named as the operator, or with a sheet whose `principals.reviewer` is no principal.
+It compares names and the sheet's text; the marketplace compares principals. A local run without a reviewer ends with
+its listings published, waiting for a review.
 
 Realms created through GaaS install from the GaaS orchestra's own file registry, so first-party
 packages are published there too.

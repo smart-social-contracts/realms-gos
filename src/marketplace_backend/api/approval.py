@@ -97,6 +97,12 @@ def admin_approve_namespace(*, namespace: str, digest: str, notes: str = "") -> 
             "file_count": response.get("file_count", 0)}
 
 
+def listing_id(item_kind: str, listing) -> str:
+    """The id a listing of ``item_kind`` holds itself (``extension_id``, ``codex_id``, ``assistant_id``)."""
+    field = {"ext": "extension_id", "codex": "codex_id", "assistant": "assistant_id"}[item_kind]
+    return str(getattr(listing, field) or "")
+
+
 def package_namespace(item_kind: str, item_id: str, version: str) -> str:
     """Where the file registry holds the package of a listing, worked out from its kind, id and version: a realm installs
     an extension and a codex from ``ext/<id>/<version>``, so that is where a review and an upload of either goes; an
@@ -134,6 +140,8 @@ def review_package(
         return {"success": False, "error": "Listing not found"}
     if str(listing.developer or "") == caller:
         return {"success": False, "error": "Nobody reviews a listing of their own: another reviewer decides on it"}
+    # The listing's own id, not the one asked for: a codex is found by its alias, which "a/b" and "a__b" both name
+    item_id = listing_id(item_kind, listing)
     twin = twin_listing(item_kind, item_id)
     if twin is not None and str(twin.developer or "") != str(listing.developer or ""):
         return {"success": False, "error": (

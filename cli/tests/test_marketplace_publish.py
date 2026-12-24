@@ -256,3 +256,58 @@ class TestWithoutAReviewer:
                                            extensions_only=False, codices_only=False, extensions_filter="",
                                            codices_filter="", approve=True, review_only=True,
                                            project_root=_tree(tmp_path))
+
+
+class TestWithARelease:
+    """--packages-lock: a review names the digest the release's list has for the listing's id and version."""
+
+    def _run(self, tmp_path, lock):
+        calls = []
+
+        def fake_call(canister, method, arg, network, identity, **kw):
+            calls.append((method, arg))
+            if method.startswith("create_"):
+                return '(variant { Ok = "created:x" })'
+            return json.dumps({"success": True, "verification_status": "verified"})
+
+        def registry_must_not_be_asked(namespace):
+            raise AssertionError("with a release's list the registry's files are not what the review names")
+
+        result = mp.publish_listings(mp.discover(_tree(tmp_path)), marketplace="mp", registry="reg", network="ic",
+                                     identity="op", approve=True, call=fake_call, reviewer_identity="rev",
+                                     digest_of=registry_must_not_be_asked, lock=lock)
+        return result, calls
+
+    def test_the_review_names_the_listed_digest(self, tmp_path):
+        lock = {"agora": {"kind": "codex", "version": "1.0.0", "digest": "sha256:" + "1" * 64},
+                "llm_chat": {"kind": "extension", "version": "1.0.22", "digest": "sha256:" + "2" * 64}}
+        root = _tree(tmp_path / "probe")
+        lock["agora"]["version"] = [lst for lst in mp.discover(root) if lst.item_id == "agora"][0].fields["version"]
+        (ok, failed, waiting), calls = self._run(tmp_path, lock)
+        assert (ok, failed) == (2, 0)
+        reviews = [arg for method, arg in calls if method == "review_package"]
+        assert f'"{"sha256:" + "1" * 64}"' in reviews[0] and f'"{"sha256:" + "2" * 64}"' in reviews[1]
+
+    def test_a_listing_the_release_lacks_or_has_at_another_version_is_a_failure_not_a_review(self, tmp_path):
+        lock = {"llm_chat": {"kind": "extension", "version": "9.9.9", "digest": "sha256:" + "2" * 64}}
+        (ok, failed, waiting), calls = self._run(tmp_path, lock)
+        assert (ok, failed) == (0, 2)
+        assert [method for method, _ in calls if method == "review_package"] == []
+
+    def test_without_a_list_the_command_says_what_a_review_vouches_for(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(mp, "publish_listings", lambda listings, **kw: (len(list(listings)), 0, []))
+        mp.marketplace_publish_command(marketplace="mp", registry="reg", network="ic", identity="op",
+                                       extensions_only=False, codices_only=False, extensions_filter="",
+                                       codices_filter="", approve=True, reviewer_identity="rev",
+                                       project_root=_tree(tmp_path))
+        out = " ".join(capsys.readouterr().out.split())
+        assert "the digest of what the registry holds now" in out and "--packages-lock" in out
+
+    def test_the_list_is_read_with_the_installers_rules(self, tmp_path):
+        bad = tmp_path / "packages.lock.json"
+        bad.write_text('{"format": "something else"}')
+        with pytest.raises(typer.Exit):
+            mp.marketplace_publish_command(marketplace="mp", registry="reg", network="ic", identity="op",
+                                           extensions_only=False, codices_only=False, extensions_filter="",
+                                           codices_filter="", approve=True, reviewer_identity="rev",
+                                           packages_lock=str(bad), project_root=_tree(tmp_path / "tree"))

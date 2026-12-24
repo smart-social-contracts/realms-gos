@@ -9,6 +9,7 @@ marketplace canister's controller list is curated by Smart Social
 Contracts. Admins may manage the reviewer list.
 """
 
+import json
 from typing import Dict, Optional
 
 from _cdk import ic
@@ -123,6 +124,18 @@ def add_reviewer(principal: str) -> Dict:
         _ensure_config().reviewers = ",".join(reviewers)
         logger.info(f"add_reviewer -> {principal}")
     return {"success": True, "reviewers": reviewers}
+
+
+def add_reviewer_from_json(args: str) -> Dict:
+    """add_reviewer from one JSON argument, {"principal": str}: the shape a Casals sheet config row sends through the
+    conductor. A reviewer seat and nothing else: no developer licence."""
+    try:
+        params = json.loads(args or "{}")
+    except (TypeError, ValueError) as exc:
+        return {"success": False, "error": f"args must be JSON: {exc}"}
+    if not isinstance(params, dict):
+        return {"success": False, "error": "args must be a JSON object"}
+    return add_reviewer(str(params.get("principal") or ""))
 
 
 def remove_reviewer(principal: str) -> Dict:
