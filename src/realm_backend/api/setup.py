@@ -393,7 +393,7 @@ def root_officer(department):
                 if able(user.id):
                     return user.id
     for name in sorted(ROOT_KEYS):
-        permission = Permission[name]
+        permission = Permission["id", name]
         for user in (permission.users if permission else []):
             if able(user.id):
                 return user.id
