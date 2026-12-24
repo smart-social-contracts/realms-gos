@@ -304,6 +304,8 @@ TRUST = {"require_marketplace_approval": True, "trusted_approvers": [], "trusted
 VOTING_DIGEST = "sha256:" + "a" * 64  # the package digest the capital's voting row keeps
 VOTING = {"voting_threshold": 50 * PERCENT, "voting_quorum": 0, "voting_window": 7 * 86400}  # the capital's rule
 ROOT = {"department": "Administration", "m": 1, "n": 1, "quorum": 0}  # its root's policy, which nobody decided
+# A root of one officer has nobody in a quarter nobody has joined: the capital launches it with an empty root
+LAUNCH = ("setup_launch", {"empty_root": True})
 FURNISHING = [("realm_configure_trust_policy", TRUST), ("governance_update", VOTING), ("department_set_policy", ROOT),
               ("extension_list", {"count": 500})]
 
@@ -328,7 +330,7 @@ def test_quarter_add_asks_casals_and_adopts_the_quarter_it_builds():
     to_south = [(m, json.loads(a)) for cid, m, a in fake_chain.state["calls"] if cid == "south-id"]
     assert to_south == [("quarter_join_federation", {"capital": CAPITAL}),
                         ("setup_step", {"step": "realm", "open_registration": True}),  # the realm's name comes by sync
-                        ("quarter_sync", {}), *FURNISHING, ("setup_launch", {})]
+                        ("quarter_sync", {}), *FURNISHING, LAUNCH]
     south = Quarter["south-id"]
     assert (south.name, south.index, south.status) == ("South", 2, "setup")
     s = ok("scale_status", fake_chain.ANONYMOUS)
@@ -431,7 +433,7 @@ def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
         ("extension_list", {"count": 500}),
         # an older one is brought up to date, with the digest of the package the capital runs
         ("extension_install", {"extension": "voting", "version": "2.1.0", "checksum": VOTING_DIGEST}),
-        ("setup_launch", {})]
+        LAUNCH]
     assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None
 
 

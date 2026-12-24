@@ -4,10 +4,12 @@
 	 * is shown, with what it means; otherwise the founder picks one officer or a vote of all members, nothing picked
 	 * for them, and a policy set before the wizard (one that is neither) is shown and left alone unless they pick. A
 	 * root that votes is decided by the realm's own rule, its threshold and its quorum, whatever the policy names.
+	 * Under one officer it says who that officer would be after the launch (the founder sees "you"); when nobody could
+	 * fill the root or change how it decides, it says so and offers to launch with an empty root, unticked.
 	 */
 	import { _ } from 'svelte-i18n';
 	import type { SetupRootPolicy } from './types';
-	import { rootChoiceOf, rootPolicyIsVote, type RootChoice } from './wizardLogic';
+	import { ROOT_POLICIES, rootChoiceOf, rootPolicyIsVote, type RootChoice } from './wizardLogic';
 
 	let {
 		root,
@@ -15,6 +17,8 @@
 		thresholdPercent,
 		quorumPercent,
 		disabled = false,
+		founder = '',
+		emptyRoot = $bindable(false),
 		onpick = () => {}
 	}: {
 		root: SetupRootPolicy;
@@ -22,6 +26,10 @@
 		thresholdPercent: number | null;
 		quorumPercent: number | null;
 		disabled?: boolean;
+		/** The founder's principal: the officer it names reads "you" for them. */
+		founder?: string;
+		/** Whether the founder asked to launch with a root nobody could fill or re-decide. */
+		emptyRoot?: boolean;
 		onpick?: () => void;
 	} = $props();
 
@@ -40,6 +48,15 @@
 	const votes = $derived($_('setup.wizard.review_root_policy_vote_means', { values: { rule, quorum } }));
 	const officer = $derived($_('setup.wizard.review_root_policy_officer_means'));
 	const otherwise = $derived(root.decided && root.chosen_by !== 'codex' && rootChoiceOf(root.policy) === null);
+	// One officer decides after the launch: by the founder's pick (never over a codex's decision), or by the policy set
+	const byOne = $derived(
+		choice !== null && root.chosen_by !== 'codex'
+			? !rootPolicyIsVote(ROOT_POLICIES[choice])
+			: root.decided && !rootPolicyIsVote(root.policy)
+	);
+	const who = $derived(
+		root.officer && root.officer === founder ? $_('setup.wizard.review_root_policy_officer_you') : (root.officer ?? '')
+	);
 
 	function pick(next: RootChoice) {
 		choice = next;
@@ -98,9 +115,34 @@
 			{/if}
 		</em>
 	{/if}
+	{#if byOne}
+		{#if root.officer}
+			<p data-testid="review-root-policy-officer">
+				{$_('setup.wizard.review_root_policy_officer_is', { values: { who } })}
+			</p>
+		{:else if root.officer === ''}
+			<div class="setup-wizard__empty-root" data-testid="review-root-policy-nobody">
+				<p>{$_('setup.wizard.review_root_policy_nobody', { values: { department: root.department } })}</p>
+				<label>
+					<input type="checkbox" bind:checked={emptyRoot} {disabled} data-testid="review-root-policy-empty-root" />
+					{$_('setup.wizard.review_root_policy_empty_root')}
+				</label>
+				<em>{$_('setup.wizard.review_root_policy_empty_root_means', { values: { department: root.department } })}</em>
+			</div>
+		{/if}
+	{/if}
 </li>
 
 <style>
+	.setup-wizard__empty-root {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		margin: 0.5rem 0;
+		padding: 0.5rem 0.75rem;
+		border-left: 3px solid #b45309;
+		background: #fffbeb;
+	}
 	.setup-wizard__root-choices {
 		display: flex;
 		flex-direction: column;

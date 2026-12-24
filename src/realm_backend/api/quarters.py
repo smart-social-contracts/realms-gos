@@ -581,6 +581,22 @@ def built(member):
     return row["canister_id"] if row and row.get("status") == "ready" and row.get("canister_id") else None
 
 
+def furnished_root_policy():
+    """The root department's policy a new quarter starts from: the capital's, without its veto holders, who hold no
+    seat in the quarter."""
+    return {k: v for k, v in (proposals.root().policy or {}).items() if k != "veto"}
+
+
+def quarter_launch_args():
+    """What the capital launches a new quarter with. A root that decides by one officer, which the quarter takes from
+    the capital, has no officer in a quarter nobody has joined yet: it launches with ``empty_root``, as setup_launch
+    asks, and only a vote of the quarter's members can then fill its root or change how it decides. A root that votes
+    launches without it."""
+    from core.op import by_one
+
+    return {"empty_root": True} if by_one(furnished_root_policy()) else {}
+
+
 def adoption_step(step, cid, name):
     """One step of ``adopt`` for the quarter ``cid``, registered here as ``name``: it fails unless the quarter says it
     is done. A generator."""
@@ -595,7 +611,7 @@ def adoption_step(step, cid, name):
     operation, args = {"join": ("quarter_join_federation", {"capital": chain.self_id()}),
                        "configure": ("setup_step", registration),
                        "sync": ("quarter_sync", {}),
-                       "launch": ("setup_launch", {})}[step]
+                       "launch": ("setup_launch", quarter_launch_args())}[step]
     reply = json.loads((yield from chain.call_op(cid, operation, args)) or "{}")
     if not reply.get("ok") and not (step == "join" and "already belongs" in str(reply.get("error"))):
         raise Fail(f"{cid} did not {step}: {reply.get('error')}")
@@ -628,8 +644,7 @@ def furnish(cid):
              "trusted_principals": list(r.trusted_principals or [])}
     rule = proposals.realm_rule()
     voting = {"voting_threshold": rule["threshold"], "voting_quorum": rule["quorum"], "voting_window": proposals.window()}
-    top = proposals.root()
-    policy = {"department": top.id, **{k: v for k, v in (top.policy or {}).items() if k != "veto"}}
+    policy = {"department": proposals.root().id, **furnished_root_policy()}
     for operation, args in (("realm_configure_infrastructure", infrastructure),
                             ("realm_configure_trust_policy", trust), ("governance_update", voting),
                             ("department_set_policy", policy)):

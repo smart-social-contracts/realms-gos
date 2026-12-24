@@ -1837,8 +1837,10 @@ def launch_realm(backend_id: str, network: str, identity: str, root_policy: str 
     summary says of that choice, the one the CLI makes for the founder, or "" when the codex or the spec made it."""
     root = get_setup_state(backend_id, network, identity).get("root_policy") or {}  # an earlier release does not say
     note = ""
+    by_one = bool(root.get("by_one"))
     if root and (root_policy or not root.get("decided")):  # a realm launches only once somebody has decided it
         choice = root_policy or "officer"
+        by_one = choice == "officer"
         console.print(f"  department_set_policy {root['department']} {choice}: "
                       + ("one officer acts alone until a vote changes it" if choice == "officer"
                          else "a vote of all members decides"))
@@ -1846,8 +1848,16 @@ def launch_realm(backend_id: str, network: str, identity: str, root_policy: str 
                   network, identity, stage="launch")
         if not root_policy:
             note = root_choice_note(root["department"], backend_id, network)
-    console.print("  setup_launch")
-    _realm_op(backend_id, "setup_launch", None, network, identity, stage="launch")
+    # A root of one officer that no single officer but a controller could fill or re-decide (no --co-admin, the
+    # founder a deploy key that controls the canister) launches only with empty_root; an earlier release, which
+    # does not report the officer, is sent nothing new.
+    empty = "officer" in root and by_one and not root.get("officer")
+    if empty:
+        console.print(f"[yellow]  no single officer but a controller could fill {root['department']} or change how "
+                      "it decides: it launches with an empty root (empty_root), and only a vote of all members could. "
+                      "Pass --co-admin <your-II-principal> to have an officer[/yellow]")
+    console.print("  setup_launch" + (" empty_root" if empty else ""))
+    _realm_op(backend_id, "setup_launch", {"empty_root": True} if empty else None, network, identity, stage="launch")
     return note
 
 

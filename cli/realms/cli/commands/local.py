@@ -943,9 +943,24 @@ def setup_command(codex: str, codex_version: Optional[str], token_canister: str)
         console.print(f"  department_set_policy {root['department']} 1 of 1: one officer acts alone "
                       "until a vote changes it")
         op(state, "department_set_policy", {"department": root["department"], "m": 1, "n": 1})
+    founder = setup.get("founder") or ""
+    if founder:
+        # As GaaS does: the host makes the founder the realm's administrator while it is in setup, so that somebody
+        # can act for a root that decides by one officer after the launch (api.setup.setup_launch).
+        console.print(f"  role_assign {founder} admin")
+        given = op(state, "role_assign", {"user": founder, "profile": "admin"}, check=False)
+        if not given.get("ok") and "already has" not in str(given.get("error")):
+            _fail(f"role_assign {founder} admin: {given.get('error')}")
+    root = op(state, "setup_state").get("root_policy") or {}
+    empty = bool(root.get("by_one")) and not root.get("officer")
+    if empty:  # the founder is the local identity, which controls the canisters: a controller counts for nobody
+        console.print(f"[yellow]  no single officer but the controller of the local canisters could fill "
+                      f"{root['department']} or change how it decides: it launches with an empty root (empty_root), "
+                      "and only a vote of all members could. Name another founder with realms local start --founder "
+                      "to have one[/yellow]")
 
-    console.print("  setup_launch")
-    op(state, "setup_launch", timeout=600)
+    console.print("  setup_launch" + (" empty_root" if empty else ""))
+    op(state, "setup_launch", {"empty_root": True} if empty else None, timeout=600)
 
     state["codex"] = codex
     save_state(state)

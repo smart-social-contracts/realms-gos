@@ -7,6 +7,7 @@ import {
 	launchGovernance,
 	ROOT_POLICIES,
 	rootChoiceOf,
+	rootNobodyActs,
 	rootPolicyBlocksLaunch,
 	rootPolicyIsVote,
 	rootPolicyToSend,
@@ -627,6 +628,28 @@ describe('who decides for the realm after the launch (the root department)', () 
 		expect(rootPolicyToSend(undecided, null)).toBeNull();
 		expect(rootPolicyToSend(undecided, 'vote')).toEqual({ m: 1, n: 1, threshold_of: 'cast' });
 		expect(rootPolicyToSend(undecided, 'officer')).toEqual({ m: 1, n: 1 });
+	});
+
+	it('waits, under one officer nobody could be, until the founder asks for an empty root', () => {
+		const nobody = { ...undecided, decided: true, chosen_by: 'governance' as const, officer: '' };
+		expect(rootNobodyActs(nobody, null)).toBe(true);
+		expect(rootPolicyBlocksLaunch(nobody, null)).toBe(true);
+		expect(rootPolicyBlocksLaunch(nobody, null, true)).toBe(false);
+		expect(rootNobodyActs(nobody, 'vote')).toBe(false); // a vote needs no officer
+		const nobodyYet = { ...undecided, officer: '' };
+		expect(rootPolicyBlocksLaunch(nobodyYet, 'officer')).toBe(true);
+		expect(rootPolicyBlocksLaunch(nobodyYet, 'officer', true)).toBe(false);
+		expect(rootNobodyActs(undecided, 'officer')).toBe(false); // a realm that does not report the officer: unknown
+		expect(rootNobodyActs({ ...nobody, officer: 'founder-principal' }, 'officer')).toBe(false); // on GaaS, the founder
+		const byCodex = {
+			...undecided,
+			policy: { m: 2, n: 2, threshold_of: 'cast' as const },
+			decided: true,
+			chosen_by: 'codex' as const,
+			officer: ''
+		};
+		expect(rootNobodyActs(byCodex, 'officer')).toBe(false); // a codex's vote stands, whatever was picked
+		expect(rootNobodyActs(nobodyYet, null)).toBe(false); // the choice itself waits first
 	});
 
 	it('reads a vote as the realm does: cast, more than 1 of 1, a quorum or a veto make one', () => {

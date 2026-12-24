@@ -558,7 +558,8 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 			const department = (state.ok && state.root_policy?.department) || 'Administration';
 			return setupRun('department_set_policy', { department, ...root });
 		},
-		complete: () => setupRun('setup_launch')
+		// A root nobody could act for launches only when the founder said so (setup_launch's empty_root)
+		complete: () => setupRun('setup_launch', draft.empty_root ? { empty_root: true } : {})
 	};
 	for (const { name } of LAUNCH_PHASES) {
 		setLaunchStep(name, 'running');

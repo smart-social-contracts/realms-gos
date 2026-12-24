@@ -70,6 +70,15 @@ export interface SetupRootPolicy {
 	shown?: string;
 	/** The realm's own rule, which decides the root's votes: its threshold (hundred-millionths) and its words. */
 	realm_rule?: { threshold: number; words: string };
+	/** Whether the policy as it stands decides by one officer (1 of 1, no quorum, no veto, not over the votes cast). */
+	by_one?: boolean;
+	/**
+	 * Who could act as that officer once the realm has launched ("" for nobody): a holder of a seat in the root, or a
+	 * user who holds every permission or one of the root's, through the admin profile, a root position's profile or a
+	 * direct grant; never a controller of the canister, and never through the founder's setup profile, which the launch
+	 * ends (api.setup.root_officer).
+	 */
+	officer?: string;
 }
 
 export interface SetupDraft {
@@ -82,6 +91,8 @@ export interface SetupDraft {
 	governance?: SetupGovernance | null;
 	/** The root's policy the founder picked, to send at the launch (department_set_policy); none: nothing sent. */
 	root_policy?: SetupRootPolicyValue | null;
+	/** The founder asked to launch with a root nobody could act for (setup_launch's empty_root). */
+	empty_root?: boolean;
 }
 
 export type SetupLaunchStatus = 'idle' | 'running' | 'failed' | 'completed';
@@ -164,6 +175,7 @@ export type SetupDraftPartial = {
 	languages?: SetupLanguages | null;
 	governance?: SetupGovernance | null;
 	root_policy?: SetupRootPolicyValue | null;
+	empty_root?: boolean;
 };
 
 export interface SetupDraftSaveResult {

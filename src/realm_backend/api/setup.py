@@ -10,7 +10,7 @@ from api.extensions import trust
 from ggg import Calendar, Department, Event, Fund, Member, Realm, Registry, Treasury, User, UserProfile
 from ic_python_db import Database, Entity
 from api import codex, installs, proposals
-from core.op import audit, call, op, ops
+from core.op import audit, by_one, call, op, ops
 from core.ratio import ONE
 from core.pending import quoted, without_secrets
 from api.proposals import root
@@ -364,6 +364,54 @@ def undecided_root(department):
             f"or install a codex that declares it")
 
 
+# What lets somebody fill the root department or change how it decides: every permission, appointing to it, or setting
+# its policy. A holder of anything less acts for it only in that, and cannot hand the rest on.
+ROOT_KEYS = frozenset({"all", "org.appoint", "org.set_policy"})
+
+
+def root_officer(department):
+    """Somebody other than a controller of the canister who, once the realm has launched, could fill the root
+    ``department`` or change how it decides, or "": a holder of one of its seats whose seat gives every permission,
+    org.appoint or org.set_policy (``auth.seat_permissions``), or a user who holds one of them through the admin
+    profile, the profile of one of the root's positions or a direct grant; the founder's profile, which the launch ends,
+    does not count. Those are the profiles looked in, not every profile (a read of a whole collection): a profile a codex
+    made elsewhere is not, and such a realm launches with ``empty_root`` or once its host gives somebody the admin
+    profile. A holder who is suspended or banned acts in nothing (``auth.acts_in_office``), as in ``acting_holders``."""
+    from ggg import Permission
+
+    def able(principal):
+        return not chain.is_controller(principal) and auth.acts_in_office(principal)
+
+    for pos in sorted(department.positions, key=lambda pos: pos.id):
+        for a in pos.appointments:
+            if a.status == "active" and able(a.user) and ROOT_KEYS & auth.seat_permissions(a):
+                return a.user
+    profiles = [UserProfile["admin"]] + [pos.profile for pos in department.positions]
+    for profile in profiles:
+        if profile is not None and profile.id != "founder" and ROOT_KEYS & set(profile.allowed_to or []):
+            for user in profile.users:
+                if able(user.id):
+                    return user.id
+    for name in sorted(ROOT_KEYS):
+        permission = Permission[name]
+        for user in (permission.users if permission else []):
+            if able(user.id):
+                return user.id
+    return ""
+
+
+def empty_root(department):
+    """Why a realm whose root ``department`` decides by one officer, and no single officer could fill or re-decide, does
+    not launch, and the ways out."""
+    return (f"after the launch no single officer could fill {department.id}, the root department, or change how it "
+            f"decides: it decides by one officer, and nobody but a controller of the canister holds a seat in it, or "
+            f"every permission, org.appoint or org.set_policy, that would let them. Seat an officer who holds one of "
+            f"them, give somebody such a profile (role_assign, which takes a holder of every permission it gives: the "
+            f"realm's host can make the founder its administrator), or let the members vote (department_set_policy on "
+            f"{department.id} with threshold_of cast); or launch with empty_root true: then only a vote of all members "
+            f"could fill the root or change how it decides")
+
+
 def root_policy():
     """The root department's policy, and whether somebody has decided it, for the setup wizard, with the policy in
     words as a notice reads it (``shown``: ``orgs.shown_policy``), and ``realm_rule``: the realm's own rule, its
@@ -374,9 +422,11 @@ def root_policy():
     department = root()
     by = orgs.policy_chosen_by(department)
     rule = proposals.realm_rule()  # what decides the root's votes: proposals.default_rule
+    alone = by_one(department.policy)
     return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by,
             "shown": orgs.shown_policy({"m": 1, "n": 1, **(department.policy or {})}),
-            "realm_rule": {"threshold": rule["threshold"], "words": proposals.rule_words(rule)}}
+            "realm_rule": {"threshold": rule["threshold"], "words": proposals.rule_words(rule)},
+            "by_one": alone, "officer": root_officer(department)}
 
 
 def notes():
@@ -535,7 +585,11 @@ def host_infrastructure(c, args):
 @op("realm.configure", returns="realm")
 def setup_launch(c, args):
     """Open the realm (status ``alpha``; a quarter takes its capital's stage). The founder's setup rights end;
-    configuration is governed from now on. Returns ``realm`` and its ``status``."""
+    configuration is governed from now on. Returns ``realm`` and its ``status``.
+    A root department that decides by one officer needs somebody who could fill it or change how it decides: a realm
+    where nobody but a controller of the canister could (``root_officer``) launches only with ``empty_root`` true, which
+    the audit log keeps with the call and the reply repeats. Only a vote of all members can then fill the root or change
+    how it decides."""
     from api import listing, quarters  # they import this module
 
     realm, d = Realm["1"], draft()
@@ -546,17 +600,24 @@ def setup_launch(c, args):
     stage = launch_stage()
     if not proposals.quorum_decided():
         raise Conflict(proposals.UNDECIDED_QUORUM)
-    if not root_policy()["decided"]:
+    policy = root_policy()
+    if not policy["decided"]:
         raise Conflict(undecided_root(root()))
+    empty = args.get("empty_root", False)
+    if not isinstance(empty, bool):
+        raise Fail("empty_root is true or false")
+    nobody = policy["by_one"] and not policy["officer"]
+    if nobody and not empty:
+        raise Conflict(empty_root(root()))
     if d.get("founder"):
         founder = User["id", d["founder"]]
         founder.profiles = [p for p in founder.profiles if p.id != "founder"]
     realm.status = stage
-    remember("setup", {**d, "launched_at": chain.now()})
+    remember("setup", {**d, "launched_at": chain.now(), **({"empty_root": True} if nobody else {})})
     quarters.push_settings()
     listing.publish_soon()
     yield from codex.hook("on_stage_change", {"stage": stage})
-    return {"realm": realm.id, "status": realm.status}
+    return {"realm": realm.id, "status": realm.status, **({"empty_root": True} if nobody else {})}
 
 
 def launch_stage():
