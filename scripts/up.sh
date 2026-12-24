@@ -255,7 +255,10 @@ if [ "$PUBLISH_ONLY" = 0 ] && [ "$SKIP_BUILD" = 0 ]; then
      python3 -m basilisk marketplace_backend src/marketplace_backend/main.py
    ls -l .basilisk/realm_backend/realm_backend.wasm .basilisk/marketplace_backend/marketplace_backend.wasm)
 
-  say "Build: frontends (realm_frontend REALMS_BUILD_VARIANT=$BUILD_VARIANT, marketplace_frontend)"
+  # A release build of the marketplace page allows no localhost in its browser policy, so a local up builds the page's
+  # test variant. That variant also has the test sign-in: no other environment builds it, whatever the shell exports.
+  if [ "$ENV" = local ]; then MARKETPLACE_VARIANT=test; else MARKETPLACE_VARIANT=""; fi
+  say "Build: frontends (realm_frontend REALMS_BUILD_VARIANT=$BUILD_VARIANT, marketplace_frontend MARKETPLACE_BUILD_VARIANT=${MARKETPLACE_VARIANT:-release})"
   (cd "$REALMS_DIR"
    # Root workspace install: a workspace-local install strands vite away from the
    # hoisted @sveltejs/kit. extension-bridge is imported from its dist/, so first.
@@ -263,7 +266,7 @@ if [ "$PUBLISH_ONLY" = 0 ] && [ "$SKIP_BUILD" = 0 ]; then
    npm run build --workspace packages/extension-bridge
    (cd src/realm_frontend && REALMS_BUILD_VARIANT="$BUILD_VARIANT" npm run build && test -f dist/index.html)
    python3 scripts/check_frontend_variant.py src/realm_frontend/dist "$BUILD_VARIANT"
-   (cd src/marketplace_frontend && npm run build && test -f dist/index.html))
+   (cd src/marketplace_frontend && MARKETPLACE_BUILD_VARIANT="$MARKETPLACE_VARIANT" npm run build && test -f dist/index.html))
 fi
 [ "$BUILD_ONLY" = 1 ] && { say "Build only: done"; exit 0; }
 
