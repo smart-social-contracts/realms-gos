@@ -7,7 +7,7 @@
     "start": "vite --port 3002",
     "prebuild": "node scripts/check-declarations.mjs",
     "build": "vite build",
-    "postbuild": "node scripts/write-version-file.js",
+    "postbuild": "node scripts/write-version-file.js && node scripts/write-csp.js",
     "test": "node --experimental-strip-types --test src/lib/*.test.ts && node --test ../../scripts/build-info.test.js",
     "test:unit": "node --experimental-strip-types --test src/lib/*.test.ts && node --test ../../scripts/build-info.test.js",
     "test:e2e": "playwright test",
