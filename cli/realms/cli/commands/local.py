@@ -350,6 +350,16 @@ def seed_core_extensions(state: Dict[str, Any], build_ui: bool) -> List[str]:
 # ── what this tool published, and installs that name it ──────────────────
 
 
+def _publishes_its_page(path: Path, manifest: Dict[str, Any]) -> bool:
+    """Whether a publish of the extension at ``path`` uploads ``frontend/dist/index.html``, the page a sandboxed
+    extension opens: from frontend/dist, or from frontend-rt/dist, which a publish and a release's packing store under
+    frontend/dist too (extension.extension_uploads)."""
+    from .extension import extension_uploads
+
+    specs, _ = extension_uploads(str(path), manifest, _package_id(manifest, path))
+    return any(dest == "frontend/dist/index.html" for dest, _local in specs)
+
+
 def write_local_list(state: Dict[str, Any]) -> None:
     """Write the list of the packages this tool published (package_digest.build_lock) to the local registry, at
     release/<the realm's status version, without its v>/packages.lock.json: the tool is the local realm's installer,
@@ -794,8 +804,9 @@ def publish_command(paths: List[str], install: bool = False) -> None:
         }
         if kind == "extension":
             if manifest.get("runtime") == "sandboxed" and (path / "frontend").is_dir() \
-                    and not (path / "frontend" / "dist" / "index.html").is_file():
-                _fail(f"{path}: frontend/dist is missing; run `npm install && npm run build` first")
+                    and not _publishes_its_page(path, manifest):
+                _fail(f"{path}: no frontend/dist/index.html to publish; build its frontend-rt (`realms files build`) "
+                      f"or its frontend (`npm install && npm run build`) first")
             console.print(f"[bold]publish extension[/bold] {path}")
             out = publish_extension_command(
                 registry, str(path), network=network_url(state), identity=LOCAL_IDENTITY

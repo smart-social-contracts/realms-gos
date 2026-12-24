@@ -342,3 +342,41 @@ def test_publishing_a_codex_whose_dependencies_are_not_published_says_which_befo
             local.publish_command([str(codex)])
     assert "depends on land_registry: publish it first" in fail.call_args[0][0]
     publish.assert_not_called()
+
+
+# ── a sandboxed extension's page, wherever its build put it ─────────────────
+
+
+def _sandboxed(tmp_path, built):
+    ext = tmp_path / "system_info"
+    (ext / "frontend" / "src").mkdir(parents=True)  # the sources of its page
+    (ext / "manifest.json").write_text(json.dumps({"id": "system_info", "version": "1.1.0", "runtime": "sandboxed"}))
+    dist = ext / built / "dist"
+    dist.mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html>")
+    (dist / "index.js").write_text("export default {};")
+    return ext
+
+
+@pytest.mark.parametrize("built", ["frontend-rt", "frontend"])
+def test_a_sandboxed_extension_publishes_the_page_its_build_made_in_either_folder(tmp_path, monkeypatch, built):
+    _half_started(tmp_path, monkeypatch, deployed=True)
+    ext = _sandboxed(tmp_path, built)
+    with patch("realms.cli.commands.extension.publish_extension_command",
+               return_value={"digest": D1}) as publish, \
+         patch.object(local, "write_local_list"), patch.object(local, "pin_published"):
+        local.publish_command([str(ext)])
+    publish.assert_called_once()
+
+
+def test_a_sandboxed_extension_with_no_page_built_is_not_published(tmp_path, monkeypatch):
+    _half_started(tmp_path, monkeypatch, deployed=True)
+    ext = _sandboxed(tmp_path, "frontend-rt")
+    for f in (ext / "frontend-rt" / "dist").iterdir():
+        f.unlink()
+    with patch("realms.cli.commands.extension.publish_extension_command") as publish, \
+         patch.object(local, "_fail", side_effect=SystemExit) as fail:
+        with pytest.raises(SystemExit):
+            local.publish_command([str(ext)])
+    assert "no frontend/dist/index.html to publish" in fail.call_args[0][0]
+    publish.assert_not_called()
