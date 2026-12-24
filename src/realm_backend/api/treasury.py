@@ -1062,12 +1062,34 @@ def registered(cls, symbol):
     return cls[symbol] or cls(id=symbol)
 
 
+def in_use(symbol):
+    """Refuse a move of ``symbol`` to another ledger while a fund holds it on the realm's books or an invoice in it is
+    open (pending or overdue): both are on the ledger it names now, which the realm would no longer read."""
+    held, cursor = [], 1
+    while cursor is not None:
+        rows, cursor = page(Fund, {"from": cursor})
+        held += [f.id for f in rows if (f.balances or {}).get(symbol)]
+    if held:
+        raise Conflict(f"{symbol} is held by {', '.join(held)} on its ledger: move it before the ledger changes")
+    for status in ("pending", "overdue"):
+        if any(inv.symbol == symbol for inv in each(Invoice, "status", status)):
+            raise Conflict(f"an invoice in {symbol} is {status} on its ledger: settle or cancel it before the ledger "
+                           "changes")
+
+
 @op("treasury.manage", governed=realm_wide, returns="token")
 def token_register(c, args):
     """Register or update the fungible token ``symbol``: its ``ledger`` canister, optional ``indexer``, ``decimals``
     (default 8), ``fee`` (default 0) and ``rounding``, the decimals legislation counts it in (default 2, the cent; at
-    most ``decimals``). Omitted options keep their current value. At most 100 tokens."""
+    most ``decimals``). Omitted options keep their current value. At most 100 tokens. ``ledger`` and ``indexer`` are
+    canister ids. A symbol moves to another ledger only while the realm holds none of it on its books and bills
+    nothing in it: its balances and its open invoices are on the ledger it names now."""
     old = Token[args["symbol"]]
+    for key in ("ledger", "indexer"):
+        if args.get(key) is not None and not chain.is_principal(args[key]):
+            raise Fail(f"{key} is a canister id, such as ryjl3-tyaaa-aaaaa-aaaba-cai")
+    if old and old.ledger and args["ledger"] != old.ledger:
+        in_use(args["symbol"])
     decimals = int(args.get("decimals", old.decimals if old else 8))
     rounding = args.get("rounding", old.rounding if old else None)
     valid_rounding(rounding, decimals)
