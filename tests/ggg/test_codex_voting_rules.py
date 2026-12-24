@@ -1,7 +1,8 @@
 """A codex installed while the realm is in setup brings the voting rules its manifest declares (``governance``:
 ``voting_window_days``, ``approval_threshold``, ``quorum_percent``), which the founder may change until the launch;
-the launch refuses a realm-wide quorum of 0. A codex installed after the launch leaves the realm's rule as it is, and a
-realm that launched without a quorum keeps its rule, which realm_monitor names as a problem."""
+the launch refuses a realm whose quorum nobody has decided, and takes an explicit 0. A codex installed after the launch
+leaves the realm's rule as it is, and a realm that launched before the launch asked keeps its rule and grows; for any
+realm with no quorum realm_monitor notes it, as a choice and not a fault."""
 
 import pytest
 
@@ -59,19 +60,28 @@ def test_after_a_launch_with_the_codex_one_yes_alone_does_not_pass_a_proposal():
     assert ok("proposal_finalize", "ctl", proposal=heard)["status"] == "accepted"  # 2 of 7 votes
 
 
-def test_a_realm_without_a_quorum_does_not_launch_until_it_sets_one():
+def test_a_realm_whose_quorum_nobody_has_decided_does_not_launch_until_someone_does():
     set_up()
     out = call("setup_launch", "frank")
-    assert out["kind"] == "conflict" and "set a quorum before the launch" in out["error"], out
+    assert out["kind"] == "conflict" and "nobody has decided the quorum" in out["error"], out
     assert Realm["1"].status == "setup"
     ok("governance_update", "frank", voting_quorum=10 * PERCENT)
     assert ok("setup_launch", "frank")["status"] == "alpha"
+    assert proposals.NO_QUORUM not in ok("realm_monitor", "ctl")["notes"]
 
 
-def test_a_codex_that_declares_a_quorum_of_0_does_not_launch_until_the_founder_sets_one():
+def test_a_founder_who_chooses_no_quorum_launches_and_realm_monitor_notes_it_as_a_choice():
+    set_up()
+    ok("governance_update", "frank", voting_quorum=0)
+    assert ok("setup_launch", "frank")["status"] == "alpha"
+    monitor = ok("realm_monitor", "ctl")
+    assert proposals.NO_QUORUM in monitor["notes"] and proposals.NO_QUORUM not in monitor["problems"]
+
+
+def test_a_codex_that_declares_a_quorum_of_0_launches_with_it():
     set_up("agora", governance={"voting_window_days": 7, "quorum_percent": 0, "approval_threshold": 0.5})
     assert rule()[1] == 0
-    assert "set a quorum before the launch" in call("setup_launch", "frank")["error"]
+    assert ok("setup_launch", "frank")["status"] == "alpha"
 
 
 @pytest.mark.parametrize("governance, refused", [
@@ -95,11 +105,23 @@ def test_a_codex_installed_after_the_launch_leaves_the_rule_as_it_is():
     assert rule() == (60 * PERCENT, 30 * PERCENT, 7 * DAY)
 
 
-def test_a_realm_that_launched_without_a_quorum_keeps_its_rule_and_realm_monitor_names_it():
+def test_a_realm_that_launched_before_the_launch_asked_keeps_its_rule_and_realm_monitor_notes_it():
     set_up()
     Realm["1"].status = "alpha"  # launched by a release that did not ask for a quorum
-    assert rule()[1] == 0 and proposals.NO_QUORUM in ok("realm_monitor", "ctl")["problems"]
+    assert not proposals.quorum_decided() and rule()[1] == 0
+    assert proposals.NO_QUORUM in ok("realm_monitor", "ctl")["notes"]
     p = ok("proposal_create", "alice", title="x")["proposal"]
     assert Proposal[p].quorum == 0  # nothing changed its rule
     ok("governance_update", "ctl", voting_quorum=20 * PERCENT)
-    assert proposals.NO_QUORUM not in ok("realm_monitor", "ctl")["problems"]
+    assert proposals.NO_QUORUM not in ok("realm_monitor", "ctl")["notes"]
+
+
+def test_a_quarter_given_its_capitals_quorum_of_0_launches(monkeypatch):
+    from test_quarter_settings import SETTINGS, push
+    from test_quarters import quarter
+
+    quarter(monkeypatch, "south")
+    Realm["1"].status = "setup"
+    push(SETTINGS)  # the capital's stage, beta
+    ok("governance_update", "ctl", voting_quorum=0)  # what furnish() sends from a capital whose quorum is 0
+    assert ok("setup_launch", "ctl")["status"] == "beta"

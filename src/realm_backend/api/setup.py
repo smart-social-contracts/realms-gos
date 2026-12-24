@@ -473,8 +473,8 @@ def setup_launch(c, args):
     if not realm.name:
         raise Conflict("name the realm first")
     stage = launch_stage()
-    if not proposals.realm_rule()["quorum"]:
-        raise Conflict(f"set a quorum before the launch: {proposals.NO_QUORUM}")
+    if not proposals.quorum_decided():
+        raise Conflict(proposals.UNDECIDED_QUORUM)
     if d.get("founder"):
         founder = User[d["founder"]]
         founder.profiles = [p for p in founder.profiles if p.id != "founder"]
@@ -651,15 +651,16 @@ def orchestration_decide(c, args):
 @op("realm.monitor", read=True)
 def realm_monitor(c, args):
     """Health figures: status, running and installed versions, cycles, stable ``memory`` in bytes, counts of
-    operations, events and rows per entity, the last accepted ``upgrade``, and the ``problems`` of its settings, in
-    words: what they keep the realm from doing, such as booking a payment."""
+    operations, events and rows per entity, the last accepted ``upgrade``, the ``problems`` of its settings, in
+    words: what they keep the realm from doing, such as booking a payment, and ``notes`` on how it is set up that are
+    its own choice, such as votes with no quorum."""
     from api import treasury
 
     realm = Realm["1"]
     return {"status": realm.status, "version": VERSION, "installed_version": realm.installed_version or VERSION,
             "cycles": chain.cycles(), "memory": chain.memory(), "operations": len(ops()), "events": Event.max_id(),
             "rows": {n: getattr(ggg, n).count() for n in COUNTED}, "upgrade": realm.manifest_data.get("upgrade", {}),
-            "problems": treasury.problems() + proposals.problems()}
+            "problems": treasury.problems(), "notes": proposals.notes()}
 
 
 # Entities whose rows hold personal data in clear: exporting them takes their readers' permission too (I-PRV-1).

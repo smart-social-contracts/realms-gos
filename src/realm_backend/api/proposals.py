@@ -180,9 +180,12 @@ def filed_for(p, member):
 
 
 RULE = ("threshold", "quorum", "threshold_of", "casting_vote")
-# What setup_launch refuses, and realm_monitor reports of a realm that launched before it did.
-NO_QUORUM = ("realm-wide votes have no quorum, so a proposal that only its proposer votes on passes at its deadline: "
-             "set voting_quorum with governance_update, such as 20 % (20000000)")
+# Why setup_launch refuses a realm whose quorum nobody has decided.
+UNDECIDED_QUORUM = ("nobody has decided the quorum of realm-wide votes: install a codex that declares one, or set "
+                    "voting_quorum with governance_update, such as 20 % (20000000); 0 lets a proposal pass on any "
+                    "number of votes")
+# What realm_monitor notes of a launched realm whose realm-wide votes have no quorum, chosen or never set.
+NO_QUORUM = "realm-wide votes have no quorum: a proposal passes at its deadline on any number of votes, one included"
 
 
 def realm_rule():
@@ -1269,9 +1272,16 @@ def set_voting_rules(args):
     realm.manifest_data = data
 
 
-def problems():
-    """What leaves a launched realm's own votes to too few voters, in words, for realm_monitor: realm-wide votes with no
-    quorum. A realm that launched before the launch asked for one keeps its rule until it votes another."""
+def quorum_decided():
+    """Whether someone has decided the quorum of realm-wide votes: a codex installed in setup that declares one, or a
+    ``governance_update`` that set it, 0 included. A realm launched before setup_launch asked has never decided it, and
+    runs, grows and votes as it did."""
+    return "voting_quorum" in settings()
+
+
+def notes():
+    """How the realm's own votes are set up, in words, for realm_monitor: not faults, since a quorum of 0 may be a
+    realm's choice."""
     realm = Realm["1"]
     return [NO_QUORUM] if realm and realm.status != "setup" and not realm_rule()["quorum"] else []
 
