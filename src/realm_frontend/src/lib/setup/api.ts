@@ -9,7 +9,7 @@ import {
 import coreExtensions from '../../../../../core-extensions.json';
 import { lookupLedgerSymbol } from './ledgerSymbol';
 import { catalogTokenOptions, configureTokenPayload, type SharedTokenOption } from './sharedTokens';
-import { LAUNCH_PHASES } from './wizardLogic';
+import { LAUNCH_PHASES, declaredQuorumPercent } from './wizardLogic';
 import type {
 	AvailableCodex,
 	SetupActionResult,
@@ -210,6 +210,16 @@ export async function listAvailableCodices(): Promise<AvailableCodex[]> {
 			};
 		})
 	);
+}
+
+/**
+ * The realm-wide quorum ``codex`` declares, a percentage, or null when it declares none or its manifest cannot be read:
+ * the wizard then asks the founder for one.
+ */
+export async function codexQuorumPercent(codex: { package: string; version: string }): Promise<number | null> {
+	const registry = await setupRegistry();
+	const manifest = registry ? await getExtensionManifest(registry, codex.package, codex.version) : null;
+	return declaredQuorumPercent(manifest);
 }
 
 export function isAmbiguousInstallError(error: unknown): boolean {
@@ -466,11 +476,16 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 				welcome_message: draft.identity?.welcome_message,
 				languages: launchLanguages(draft.languages)
 			}),
-		// The voting window new proposals get (seconds; 0: open until the outcome is certain).
-		configure_governance: async () =>
-			draft.governance?.voting_window == null
-				? null
-				: setupRun('governance_update', { voting_window: draft.governance.voting_window }),
+		// The voting window new proposals get (seconds; 0: open until the outcome is certain), and the quorum the founder
+		// chose when the codex declares none. It comes after install_codex: a quorum the codex declares is not overridden.
+		configure_governance: async () => {
+			const { voting_window, voting_quorum } = draft.governance ?? {};
+			const rules = {
+				...(voting_window == null ? {} : { voting_window }),
+				...(voting_quorum == null ? {} : { voting_quorum })
+			};
+			return Object.keys(rules).length ? setupRun('governance_update', rules) : null;
+		},
 		complete: () => setupRun('setup_launch')
 	};
 	for (const { name } of LAUNCH_PHASES) {

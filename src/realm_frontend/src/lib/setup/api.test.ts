@@ -167,6 +167,25 @@ describe('listAvailableCodices', () => {
 	});
 });
 
+describe('codexQuorumPercent', () => {
+	it('reads the quorum the chosen version of the codex declares, 0 included', async () => {
+		const { codexQuorumPercent } = await import('./api');
+		registry.getExtensionManifest.mockResolvedValue({ governance: { quorum_percent: 20 } });
+		expect(await codexQuorumPercent({ package: 'agora', version: '1.4.2' })).toBe(20);
+		expect(registry.getExtensionManifest).toHaveBeenCalledWith('registry-id', 'agora', '1.4.2');
+		registry.getExtensionManifest.mockResolvedValue({ governance: { quorum_percent: 0 } });
+		expect(await codexQuorumPercent({ package: 'agora', version: '1.4.2' })).toBe(0);
+	});
+
+	it('is null when the codex declares none, or its manifest cannot be read: the founder chooses', async () => {
+		const { codexQuorumPercent } = await import('./api');
+		registry.getExtensionManifest.mockResolvedValue({ governance: { voting_window_days: 7 } });
+		expect(await codexQuorumPercent({ package: 'layered', version: '1.0.0' })).toBeNull();
+		registry.getExtensionManifest.mockResolvedValue(null);
+		expect(await codexQuorumPercent({ package: 'layered', version: '1.0.0' })).toBeNull();
+	});
+});
+
 describe('installSetupCodex', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -580,6 +599,54 @@ describe('setup draft and launch', () => {
 		const names = run.mock.calls.map(([name]) => name).filter((name) => name !== 'setup_state');
 		expect(names.slice(-2)).toEqual(['governance_update', 'setup_launch']);
 		expect(run.mock.calls.find(([name]) => name === 'governance_update')?.[1]).toEqual({ voting_window: 0 });
+	});
+
+	it('sets the quorum the founder chose, after the codex is installed, before opening the realm', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			governance_update: () => ({ ok: true }),
+			setup_launch: () => ({ ok: true, status: 'alpha' })
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		await saveSetupDraft({
+			codex: { package: 'layered', version: '1.0.0' },
+			token: 'AAA',
+			governance: { voting_window: 3 * 86400, voting_quorum: 0 }
+		});
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('completed'));
+
+		const names = run.mock.calls.map(([name]) => name).filter((name) => name !== 'setup_state');
+		expect(names.indexOf('codex_install')).toBeLessThan(names.indexOf('governance_update'));
+		expect(run.mock.calls.find(([name]) => name === 'governance_update')?.[1]).toEqual({
+			voting_window: 3 * 86400,
+			voting_quorum: 0
+		});
+	});
+
+	it('says what to do when the realm refuses to launch without a quorum', async () => {
+		useOps({
+			...extensionsMissing([]),
+			codex_install: () => ({ ok: true }),
+			setup_step: () => ({ ok: true }),
+			setup_launch: () => ({
+				ok: false,
+				error: 'nobody has decided the quorum of realm-wide votes: install a codex that declares one, ...'
+			})
+		});
+		const { saveSetupDraft, startSetupLaunch, fetchSetupLaunchStatus } = await import('./api');
+		const { founderLaunchError } = await import('./wizardLogic');
+		await saveSetupDraft({ codex: { package: 'layered', version: '1.0.0' }, token: 'AAA' });
+
+		await startSetupLaunch();
+		await vi.waitFor(async () => expect((await fetchSetupLaunchStatus()).status).toBe('failed'));
+
+		const failed = (await fetchSetupLaunchStatus()).steps.find((step) => step.status === 'failed');
+		expect(failed?.name).toBe('complete');
+		expect(founderLaunchError(failed?.error)).toMatch(/Enter one under "Quorum" in the review/);
 	});
 
 	it('stops before the codex when an extension the realm needs is not published', async () => {

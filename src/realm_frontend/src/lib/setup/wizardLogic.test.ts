@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+	DEFAULT_QUORUM_PERCENT,
+	declaredQuorumPercent,
+	founderLaunchError,
+	quorumFromPercent,
 	canAdvanceFromCodexStep,
 	canAdvanceFromWelcomeStep,
 	canNavigateToWizardStep,
@@ -450,5 +454,35 @@ describe('codex default branding', () => {
 		expect(codexDefaultsApply({ codexId: 'syntropia', boundCodexId: '', ...fresh, ...none })).toBe(true);
 		expect(codexDefaultsApply({ codexId: 'syntropia', boundCodexId: 'syntropia', ...fresh, ...shown })).toBe(false);
 		expect(codexDefaultsApply({ codexId: '', boundCodexId: '', ...fresh, ...none })).toBe(false);
+	});
+});
+
+describe('the quorum of realm-wide votes', () => {
+	it('is the one the codex declares, 0 included, and none for a manifest without one', () => {
+		expect(declaredQuorumPercent({ governance: { quorum_percent: 20 } })).toBe(20);
+		expect(declaredQuorumPercent({ governance: { quorum_percent: 0 } })).toBe(0);
+		expect(declaredQuorumPercent({ governance: { voting_window_days: 7 } })).toBeNull();
+		expect(declaredQuorumPercent({})).toBeNull();
+		expect(declaredQuorumPercent(null)).toBeNull();
+		expect(declaredQuorumPercent({ governance: { quorum_percent: 'twenty' } })).toBeNull();
+		expect(declaredQuorumPercent({ governance: { quorum_percent: 150 } })).toBeNull();
+	});
+
+	it('takes the founder\'s percentage from 0 to 100, as hundred-millionths', () => {
+		expect(DEFAULT_QUORUM_PERCENT).toBe(20);
+		expect(quorumFromPercent(20)).toEqual({ quorum: 20_000_000 });
+		expect(quorumFromPercent(0)).toEqual({ quorum: 0 });
+		expect(quorumFromPercent('12.5')).toEqual({ quorum: 12_500_000 });
+		for (const wrong of [null, '', -1, 101, 'many', undefined]) {
+			expect(quorumFromPercent(wrong)).toHaveProperty('error');
+		}
+	});
+
+	it('turns the realm\'s refusal of a launch with no quorum into a step the founder can take', () => {
+		expect(founderLaunchError('nobody has decided the quorum of realm-wide votes: ...')).toMatch(
+			/no quorum for its votes yet\. Enter one under "Quorum"/
+		);
+		expect(founderLaunchError('name the realm first')).toBe('name the realm first');
+		expect(founderLaunchError(null)).toBe('');
 	});
 });

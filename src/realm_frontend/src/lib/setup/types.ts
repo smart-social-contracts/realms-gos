@@ -20,6 +20,8 @@ export interface SetupIdentity {
 export interface SetupGovernance {
 	/** Seconds new realm-wide proposals stay open; 0 keeps them open until their outcome is certain. */
 	voting_window?: number;
+	/** The realm-wide quorum the founder chose, in hundred-millionths, when the codex declares none; 0 is a choice. */
+	voting_quorum?: number;
 }
 
 export interface SetupLanguages {

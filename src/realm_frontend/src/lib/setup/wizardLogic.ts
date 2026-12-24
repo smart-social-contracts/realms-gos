@@ -40,6 +40,41 @@ export const LAUNCH_PHASES = [
 	{ name: 'complete', label: 'Complete setup' }
 ] as const;
 
+/** The realm-wide quorum the wizard fills in when the codex declares none: 20 %, what the shipped codices declare. */
+export const DEFAULT_QUORUM_PERCENT = 20;
+
+/**
+ * The realm-wide quorum a codex manifest declares (``governance.quorum_percent``), a percentage, 0 included: the realm
+ * applies it when the codex is installed. Null when the manifest declares none, or a value the realm would refuse.
+ */
+export function declaredQuorumPercent(manifest: Record<string, unknown> | null | undefined): number | null {
+	const governance = manifest?.governance;
+	if (!governance || typeof governance !== 'object') return null;
+	const value = (governance as Record<string, unknown>).quorum_percent;
+	return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+}
+
+/** The founder's quorum, a percentage from 0 to 100, as governance_update takes it (hundred-millionths), or why not. */
+export function quorumFromPercent(value: unknown): { quorum: number } | { error: string } {
+	const percent = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
+	if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+		return { error: 'The quorum is a share of the members, a percentage from 0 to 100' };
+	}
+	return { quorum: Math.round(percent * 1_000_000) };
+}
+
+/** What a failed launch step tells the founder: the realm's refusal, in words the founder can act on. */
+export function founderLaunchError(error: string | null | undefined): string {
+	const text = String(error || '');
+	if (/nobody has decided the quorum/i.test(text)) {
+		return (
+			'The realm has no quorum for its votes yet. Enter one under "Quorum" in the review (20 % is common; 0 means ' +
+			'a proposal passes on any number of votes) and launch again.'
+		);
+	}
+	return text;
+}
+
 export function firstFailedLaunchStepError(
 	launch?: {
 		status?: string;
