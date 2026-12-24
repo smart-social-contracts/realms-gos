@@ -192,9 +192,10 @@ def redeemed_at_capital(code, principal):
 @op("quarter.sync", secret=("code", "census"))
 def quarter_invite_redeem(c, args):
     """On the capital, for one of its quarters (the caller): redeem the invite ``code`` for ``user``, who joins that
-    quarter. Counts the use here and returns the ``profile`` the code gives and, for a registration letter, the
-    ``census`` record it verifies (core.letters). A code that gives a seat is not redeemed for a quarter: the seat is
-    the capital's, so its holder joins the capital."""
+    quarter. Counts the use here, gives them that home in the realm's directory (refused, the code unused, when they
+    live in another quarter), and returns the ``profile`` the code gives and, for a registration letter, the ``census``
+    record it verifies (core.letters). A code that gives a seat is not redeemed for a quarter: the seat is the
+    capital's, so its holder joins the capital."""
     from api import quarters
 
     if quarters.federated():
@@ -203,6 +204,7 @@ def quarter_invite_redeem(c, args):
     inv = redeemable(args["code"], args["user"])
     if inv.position:
         raise Fail("this invite code gives a seat: join the realm's capital with it")
+    quarters.claim(c.user, [args["user"]])
     return {"profile": inv.profile, "census": redeem(inv, args["user"], c.user)}
 
 
@@ -249,6 +251,8 @@ def realm_join(c, args):
     ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). A member can join again with a code to gain its
     profile and seat. The code of a registration letter also verifies who they are (core.letters). Returns ``user``, ``status`` and ``profiles``.
     Example: ``{"code": "X7K-29Q"}`` → ``{"user": "bob", "status": "active", "profiles": ["member"]}``."""
+    from api import quarters  # it imports this module
+
     member, realm = Member[c.user], Realm["1"]
     code = args.get("code") or ""
     at_capital = capitals_code(code)
@@ -261,8 +265,10 @@ def realm_join(c, args):
     if inv is None and not at_capital and not open_door and not chain.is_controller(c.user):
         raise Fail("this realm needs an invite code to join")
     profile, record = None, ""
-    if at_capital:
+    if at_capital:  # the capital gives the home with the code
         profile, record = yield from redeemed_at_capital(code, c.user)
+    elif member is None:  # before anything is written: a join the capital refuses, or misses, leaves the code unused
+        yield from quarters.take_home(c.user)
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
@@ -356,8 +362,11 @@ def private_data_update(c, args):
 def user_add(c, args):
     """Add ``user`` (a principal not yet known) as an active member with an optional ``nickname``. Returns ``user``.
     An optional ``department`` (one that handles adding users) decides instead of the root department."""
+    from api import quarters  # it imports this module
+
     if User[args["user"]]:
         raise Conflict(f"{args['user']} is already a user")
+    yield from quarters.take_home(args["user"])
     enroll(args["user"], args.get("nickname", ""))
     joined()
     return {"user": args["user"]}
@@ -365,12 +374,18 @@ def user_add(c, args):
 
 @op("user.add", governed=in_charge("user.add"))
 def user_import(c, args):
-    """Add many members at once: ``users``, a list of ``{"user", "nickname"}``. Returns ``added``, their number.
-    Nobody is added if one is already known or listed twice; an optional ``department`` decides as in user_add."""
+    """Add many members at once: ``users``, a list of ``{"user", "nickname"}``, at most quarters.HOME_PAGE on a quarter or
+    a capital, whose directory of homes takes them all or none. Returns ``added``, their number. Nobody is added if one
+    is already known, listed twice or a member of another quarter; an optional ``department`` decides as in user_add."""
+    from api import quarters  # it imports this module
+
     ids = [u["user"] for u in args["users"]]
     taken = sorted(i for i in set(ids) if User[i]) or sorted({i for i in ids if ids.count(i) > 1})
     if taken:
         raise Conflict(f"already known or repeated: {', '.join(taken)}")
+    if len(ids) > quarters.HOME_PAGE and (quarters.federated() or quarters.is_capital()):
+        raise Fail(f"a realm with quarters imports at most {quarters.HOME_PAGE} members at a time")
+    yield from quarters.take_homes(ids)
     for u in args["users"]:
         enroll(u["user"], u.get("nickname", ""))
     joined()
@@ -421,6 +436,8 @@ def user_set_status(c, args):
 def user_remove(c, args):
     """Delete ``user`` and their membership; they must hold no active appointment.
     An optional ``department`` decides as in user_add."""
+    from api import quarters  # it imports this module
+
     user = find(User, args["user"])
     if any(a.status == "active" for a in each(Appointment, "user", user.id)):
         raise Conflict(f"{user.id} still holds appointments; end them first")
@@ -432,6 +449,7 @@ def user_remove(c, args):
 
     email.forget(user.id)
     user.delete()
+    yield from quarters.leave_home(user.id)  # last: leaving never waits for the capital
 
 
 def person(user):

@@ -1,13 +1,14 @@
-"""A member moves from one quarter to another: two quarters and their capital, each a canister of its own, the move
-sent by the quarter left and handled by the one entered."""
+"""A member joins, moves between and leaves the quarters of a realm: two quarters and their capital, each a canister
+of its own. The capital keeps the realm's directory of homes; a move is sent by the quarter left and taken by the one
+entered."""
 
 import pytest
 
 import fake_chain
 import world
 from api import quarters
-from fake_chain import Peer
-from ggg import GuestUser, Member, Quarter, User
+from fake_chain import Peer, rejects
+from ggg import GuestUser, HomeQuarter, Invite, Member, Quarter, Realm, User
 from kit import call, denied, ok
 from sites import Site
 
@@ -26,7 +27,12 @@ def wire(sender, receiver):
 
 @pytest.fixture
 def federation():
+    """The test world's people are members of both quarters, as a realm from before the directory may have them, and
+    of no capital: north lists them first, so the directory has them living there."""
     capital = Site("capital")
+    with capital.here():
+        for who in world.PEOPLE:
+            Member[who].delete()
     north, south = Site("north", capital), Site("south", capital)
     for quarter in (north, south):
         capital.register(quarter)
@@ -39,15 +45,137 @@ def profiles(who):
     return [p.id for p in User[who].profiles]
 
 
+def home(capital, who):
+    with capital.here():
+        row = HomeQuarter[who]
+        return (row.quarter, row.moving_to, list(row.also)) if row else None
+
+
+def opened(site):
+    with site.here():
+        Realm["1"].open_registration = True
+
+
 def arrival(who, sender, to, moved_at=1, **over):
     signature = quarters.digest({"subject": f"User:{who}", "from": sender, "to": to, "moved_at": moved_at})
     return {"user": who, "from": sender, "moved_at": moved_at, "signature": signature, **over}
 
 
+# ---- The directory of homes
+
+
+def test_the_members_a_realm_had_before_are_listed_and_those_in_two_quarters_shown_to_its_people(federation):
+    capital, north, south = federation
+    assert home(capital, "alice") == ("north", "", ["south"])
+    with capital.here():
+        listed = ok("home_conflicts", "ctl")["homes"]
+        assert {h["id"] for h in listed} == set(world.PEOPLE)
+        assert Quarter["north"].homes_listed and Quarter["south"].homes_listed
+    for site in (north, south):  # nobody is removed
+        with site.here():
+            assert all(Member[who].status == "active" for who in world.PEOPLE)
+
+
+def test_a_newcomer_joins_one_quarter_and_not_a_second(federation):
+    capital, north, south = federation
+    opened(north), opened(south)
+    with north.here():
+        ok("realm_join", "zoe")
+    assert home(capital, "zoe") == ("north", "", [])
+    with south.here():
+        refused = denied("realm_join", "zoe")
+        assert "member of the quarter north already" in refused and Member["zoe"] is None
+
+
+def test_a_join_the_capital_refuses_or_misses_leaves_the_invite_unused(federation):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    with capital.here():
+        code = ok("invite_create", "ctl")["invite"]["code"]
+    with south.here():
+        assert "member of the quarter north already" in denied("realm_join", "zoe", code=code)
+    with capital.here():
+        assert Invite[quarters.members.digest(code)].uses == 0
+    with south.here():
+        Invite(id=quarters.members.digest("SOUTH-1"), profile="member", max_uses=1)
+        fake_chain.state["peers"]["capital"].answer("quarter_home", rejects("the capital is upgrading"))
+        assert "try again" in denied("realm_join", "pau", code="SOUTH-1")
+        assert Invite[quarters.members.digest("SOUTH-1")].uses == 0 and Member["pau"] is None
+
+
+def test_a_move_changes_the_home_and_a_removal_ends_it(federation):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+        ok("self_change_quarter", "zoe", quarter="south")
+    assert home(capital, "zoe") == ("south", "", [])
+    with south.here():
+        Member["zoe"].status = "suspended"  # a suspension or a ban keeps the home
+    assert home(capital, "zoe") == ("south", "", [])
+    with south.here():
+        ok("user_remove", "ctl", user="zoe")
+    assert home(capital, "zoe") is None
+
+
+def test_a_removal_the_capital_misses_reaches_it_at_the_next_catch_up(federation):
+    capital, north, _ = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+    fake_chain.state["peers"]["capital"].answer("quarter_home", rejects("the capital is upgrading"))
+    with north.here():
+        ok("user_remove", "ctl", user="zoe")  # leaving does not wait for the capital
+        assert Member["zoe"] is None
+    assert home(capital, "zoe") == ("north", "", [])
+    fake_chain.state["peers"]["capital"].answer("quarter_home", north.ask_capital("quarter_home"))
+    assert north.catch_up() == ""
+    assert home(capital, "zoe") is None
+
+
+def test_an_arrival_counts_only_when_the_directory_has_the_person_moving_from_the_sender(federation):
+    capital, north, south = federation
+    with south.here():
+        world.person("eve")  # unknown to the directory
+        Member["eve"].delete()
+        refused = call("federation_message", "north", topic="user.arrive", body=arrival("eve", "north", "south"))
+        assert refused["kind"] == "forbidden" and "no move of eve from north to south" in refused["error"]
+        assert "no move of alice" in call("federation_message", "north", topic="user.arrive",
+                                          body=arrival("alice", "north", "south"))["error"]
+
+
+def test_a_realm_without_quarters_asks_nobody_and_keeps_no_directory():
+    world.build()
+    Realm["1"].open_registration = True
+    sent = len(fake_chain.state["calls"])
+    ok("realm_join", "zoe")
+    ok("user_remove", "ctl", user="zoe")
+    assert fake_chain.state["calls"][sent:] == [] and HomeQuarter.count() == 0
+
+
+def test_a_quarter_whose_capital_keeps_no_directory_works_as_before(federation):
+    capital, north, south = federation
+    opened(north)
+    old = {"ok": False, "error": "unknown operation 'quarter_home'", "kind": "invalid_argument"}
+    fake_chain.state["peers"]["capital"].answer("quarter_home", old)
+    with north.here():
+        ok("realm_join", "zoe")
+        ok("self_change_quarter", "zoe", quarter="south")
+    with south.here():
+        assert Member["zoe"].status == "active"
+
+
+# ---- What an arrival does to someone who is a member of the quarter entered already
+
+
 def test_a_newcomer_arrives_as_an_active_member_with_the_member_profile(federation):
     _, north, south = federation
+    opened(north)
     with north.here():
-        world.person("zoe", "admin")  # what she holds in the quarter she leaves stays there
+        ok("realm_join", "zoe")
+        User["zoe"].profiles = list(User["zoe"].profiles) + [world.profile("admin")]  # what she holds there stays there
         ok("self_change_quarter", "zoe", quarter="south")
         assert Member["zoe"] is None and GuestUser["zoe"].home_quarter == "south"
     with south.here():
@@ -55,36 +183,48 @@ def test_a_newcomer_arrives_as_an_active_member_with_the_member_profile(federati
         assert User["zoe"].home_quarter == "south"
 
 
-def test_a_move_to_a_quarter_where_they_are_a_member_changes_nothing_there(federation):
-    _, north, south = federation
+def test_an_active_member_of_the_quarter_entered_stays_as_they_are(federation):
+    capital, north, south = federation
     with south.here():
         world.person("alice", "admin")
-        Member["mallory"].status = "suspended"
-        Member["carla"].status = "inactive"
-        before = {who: (Member[who].status, Member[who].joined_at, Member[who].active_since, profiles(who))
-                  for who in ("alice", "mallory", "carla")}
+        before = (Member["alice"].status, Member["alice"].joined_at, Member["alice"].active_since, profiles("alice"))
     with north.here():
-        for who in ("alice", "mallory", "carla"):  # active here
-            ok("self_change_quarter", who, quarter="south")
-            assert Member[who] is None
+        ok("self_change_quarter", "alice", quarter="south")
+        assert Member["alice"] is None
     with south.here():
-        assert {who: (Member[who].status, Member[who].joined_at, Member[who].active_since, profiles(who))
-                for who in ("alice", "mallory", "carla")} == before
+        assert (Member["alice"].status, Member["alice"].joined_at, Member["alice"].active_since,
+                profiles("alice")) == before
+    assert home(capital, "alice") == ("south", "", [])
 
 
-def test_a_member_banned_in_the_quarter_entered_cannot_move_there(federation):
+def test_an_inactive_member_of_the_quarter_entered_is_active_again_from_the_move(federation):
     _, north, south = federation
     with south.here():
-        Member["bob"].status = "banned"
+        Member["carla"].status = "inactive"
+        joined = Member["carla"].joined_at
+    fake_chain.state["now"] += 60
     with north.here():
-        assert "banned here" in denied("self_change_quarter", "bob", quarter="south")
+        ok("self_change_quarter", "carla", quarter="south")
+    with south.here():
+        m = Member["carla"]
+        assert (m.status, m.joined_at, m.active_since) == ("active", joined, fake_chain.now())
+
+
+@pytest.mark.parametrize("status", ["suspended", "banned"])
+def test_a_suspended_or_banned_member_of_the_quarter_entered_cannot_move_there(federation, status):
+    capital, north, south = federation
+    with south.here():
+        Member["bob"].status = status
+    with north.here():
+        assert f"bob is {status} here" in denied("self_change_quarter", "bob", quarter="south")
         assert Member["bob"].status == "active" and GuestUser["bob"] is None
     with south.here():
-        assert Member["bob"].status == "banned"
+        assert Member["bob"].status == status
+    assert home(capital, "bob") == ("north", "", ["south"])  # the move was taken back
 
 
 def test_a_member_who_is_not_active_does_not_move(federation):
-    _, north, south = federation
+    _, north, _ = federation
     with north.here():
         for status, why in (("suspended", "only an active member"), ("inactive", "only an active member"),
                             ("banned", "a banned member can only read")):

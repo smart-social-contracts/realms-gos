@@ -32,6 +32,7 @@ def quarter(monkeypatch, me, *peers):
     r.status, r.is_quarter, r.is_capital, r.federation_realm_id = "beta", True, False, CAPITAL
     for i, cid in enumerate((CAPITAL,) + peers):
         Quarter(id=cid, name=cid.title(), index=i, status="active")
+    reply(CAPITAL, "quarter_home")  # the capital keeps the directory of homes and takes every step
 
 
 def test_register_south_story():

@@ -60,6 +60,29 @@ realms realm call capital quarter_configure '{"quarter": "<canister id>", "statu
 The UI calls the active quarter with `quarter.read` / `quarter.run` from
 [`realm.ts`](../../src/realm_frontend/src/lib/realm.ts), and the capital with `read` / `run`.
 
+## The directory of homes
+
+GGG gives each member one home quarter, and has the capital place new members. The capital keeps
+the realm's **directory of homes** (`HomeQuarter`, the realm's own record, which no `ggg_` read
+returns): the quarter each member of its quarters lives in. Its own members need no row.
+
+- A join or an addition on a quarter (`realm_join`, `user_add`, `user_import`) first asks the capital
+  for the home (`quarter_home`, step `claim`), before it writes anything. Someone who lives in another
+  quarter is refused; a capital that does not answer refuses the join with a sentence to try again,
+  and the invite code is not used. A code the capital redeems for the quarter claims the home in the
+  same message.
+- A move is the capital changing the home: the quarter they live in lets them go (`move`), the quarter
+  they move to takes them in (`arrive`) only when the directory has them moving from its sender to it,
+  and a move the destination refuses is taken back (`cancel`).
+- A suspension or a ban leaves the home as it is. A removal (`user_remove`) releases it; a quarter
+  whose capital does not answer tells it at a later catch-up, so leaving never waits for the capital.
+- A quarter lists the members it had before the directory existed, 500 at each catch-up. People held
+  by two quarters are noted on their row, not moved: `home_conflicts` shows them to the realm's people,
+  and the realm removes nobody by itself. Until a quarter has listed them all, a member the directory
+  does not know counts as living there.
+- A realm without quarters makes no call and writes no row. A quarter whose capital is of the release
+  before (no `quarter_home`) works as before, without a directory.
+
 ## Keeping in sync
 
 `quarter_sync`, called on a quarter, reports its population, codex and the zones its members live in
