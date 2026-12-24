@@ -291,10 +291,13 @@ def new_proposal(title, user, by, department, action=None, description="", effec
 
 
 def open_vote(p):
-    """Start the tally and count the eligible voters, for the quorum and for the end when everyone has voted: a member who
-    joins or a seat that fills later does not change it (ggg I-GOV-3). A department's vote keeps the policy's n, which its
-    threshold is a share of (``seats``), and its veto holders, as they are now."""
+    """Start the tally and fix the electorate: the eligible voters are counted, for the quorum and for the end when
+    everyone has voted, and only they may vote (``in_electorate``). A member who joins, or a seat that fills, later
+    changes neither (ggg I-GOV-2, I-GOV-3). A department's vote keeps the policy's n, which its threshold is a share of
+    (``seats``), and its veto holders, as they are now."""
     p.tally = {**{c: 0 for c in CHOICES}, "eligible": electorate_size(p)}
+    p.next_member_row, p.next_seat_row = Member.max_id() + 1, Appointment.max_id() + 1
+    p.electorate_at = chain.now()
     if scoped_to_department(p):
         policy = p.department.policy or {}
         p.tally = {**p.tally, "seats": int(policy.get("n", 1)), "veto": list(policy.get("veto", []))}
@@ -447,14 +450,45 @@ def seated(principal, department):
 
 
 def eligible(p, principal):
-    """Whether ``principal`` may vote on ``p``: a member for a realm-wide proposal, a seat holder for a department's. A
-    head who holds no seat in it does not vote, nor cast the deciding vote (ggg I-GOV-2, I-GOV-3)."""
+    """Whether ``principal`` may vote on ``p``: one of the electorate fixed when its vote opened, an active member then
+    and now for a realm-wide proposal, the holder of a seat in its department filled by then for a department's. A head
+    who holds no seat in it does not vote, nor cast the deciding vote (ggg I-GOV-2, I-GOV-3)."""
     if p.department is None:
         return False
     if p.department.is_root:
         m = Member[principal]
-        return m is not None and m.status == "active"
-    return has_seat(principal, p.department)
+        return m is not None and m.status == "active" and in_electorate(p, m)
+    return any(a.position.department and a.position.department.id == p.department.id and seated_when_it_opened(p, a)
+               for a in appointed(principal))
+
+
+def carried_over(p):
+    """Whether the vote of ``p`` opened under a release that kept no row numbers for its electorate (``next_member_row``
+    0; a vote this release opens has 1 at least). Such a vote goes by the second each membership or seat started."""
+    return not p.next_member_row
+
+
+def electorate_second(p):
+    """The second that decides the electorate of a carried-over vote: the one its vote opened, kept as ``electorate_at``
+    when a tie put it to a second vote (``second_vote``). A vote whose second vote was already open when the realm was
+    upgraded keeps only that second vote's opening, the earliest second the realm still knows of it."""
+    return p.electorate_at or p.opens_at
+
+
+def in_electorate(p, m):
+    """Whether member ``m`` was counted when the vote of ``p`` opened: its membership was made by then, and it has not
+    become active again since. A member who leaves and joins again has a new membership, and one who comes back from
+    inactive or suspended counts from that second: both wait for the next vote."""
+    if carried_over(p):
+        return m.joined_at <= electorate_second(p) and m.active_since < electorate_second(p)
+    return int(m._id) < p.next_member_row and m.active_since < p.electorate_at
+
+
+def seated_when_it_opened(p, a):
+    """Whether seat ``a`` was filled when the vote of ``p`` opened: a seat handed to someone else since is a new one."""
+    if carried_over(p):
+        return a.started_at <= electorate_second(p)
+    return int(a._id) < p.next_seat_row
 
 
 def electorate_size(p):
@@ -545,6 +579,7 @@ def second_vote(p):
     for vote in list(p.votes):
         vote.delete()
     p.tally = {**{c: 0 for c in CHOICES}, "eligible": size, "seats": seats, "veto": veto}
+    p.electorate_at = p.electorate_at or p.opens_at  # a carried-over vote keeps the second its first vote opened
     p.opens_at = chain.now()
     p.deadline = p.opens_at + window if window else 0
     if p.deadline:

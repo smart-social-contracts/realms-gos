@@ -3250,6 +3250,11 @@
  "Member": {
   "alias": "id",
   "fields": {
+   "active_since": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "id": {
     "has_default": false,
     "kind": "property",
@@ -3947,6 +3952,11 @@
     "kind": "property",
     "type": "Integer"
    },
+   "electorate_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "filed_under": {
     "default": "",
     "kind": "property",
@@ -3987,6 +3997,16 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "next_member_row": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "next_seat_row": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    },
    "on_behalf_of": {
     "default": "",

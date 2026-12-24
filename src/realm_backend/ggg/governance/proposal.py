@@ -38,6 +38,13 @@ class Proposal(Row):
     majority_of_cast = Boolean(default=False)  # a department that counts the votes cast decides it (ggg I-GOV-3, I-GOV-14)
     first_vote = Json(None)  # the count of a first vote that tied; ``tally`` is then the second vote's
     tally = Json({})
+    # Who may vote, fixed when the vote opens with ``tally["eligible"]`` (ggg I-GOV-2, I-GOV-3): rows are numbered in
+    # the order they are made, and these are the numbers the next membership (Member) and the next seat (Appointment)
+    # made after it opened take, and the second it opened. A second vote keeps them. The rows are 0 for a vote opened by
+    # a release that did not keep them, whose second vote keeps the second its first vote opened in ``electorate_at``.
+    next_member_row = Integer(default=0)
+    next_seat_row = Integer(default=0)
+    electorate_at = Integer(default=0)
     result = Json(None)
     links = Json([])  # [{"kind": "replaces" | "relates_to", "proposal": id}], fixed at creation like the action
     tags = Json([])  # the proposer's own words for what it is about, replaced only while a draft (ggg I-GOV-15)

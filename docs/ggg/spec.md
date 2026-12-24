@@ -86,7 +86,10 @@ Otherwise they predate the model's Internet Computer conventions (decision D6), 
   `tally.seats`, whoever sits in them: the default needs exactly `m` yes votes, a stricter `t` needs ceil(`t` · `n`), a
   direct policy needs one, and a vacancy never makes a vote easier (a departure from the model, which words it over the
   eligible seats). The electorate is counted when the vote opens, in `tally.eligible`, for the quorum and for the end
-  when everyone has voted. The realm's casting vote is set with `governance_update` (`casting_vote`: the principal of an active
+  when everyone has voted, and only those it counts may vote (I-GOV-2): the members active then who are active
+  still, or for a department the holders of the seats filled then. A member who joins, joins again or becomes active
+  again after the vote opened, and a seat filled after it, vote on the next proposal; a second vote keeps the first's
+  electorate. The realm's casting vote is set with `governance_update` (`casting_vote`: the principal of an active
   member or `""`, as `department_edit` names a head, kept with the other voting rules, outside the `Realm` row) and copied onto a realm-wide proposal when it is
   filed; a department's proposals have none;
 - a proposal settles itself: the deciding vote, the last vote of every eligible member, or its deadline

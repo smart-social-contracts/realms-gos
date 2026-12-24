@@ -1208,6 +1208,8 @@ def on_arrive(c, body):
     members.carried_picture(user, body.get("avatar", ""))
     user.home_quarter, user.profiles = chain.self_id(), [UserProfile["member"]]
     m = m or Member(id=who, joined_at=chain.now())
+    if m.status != "active":
+        m.active_since = chain.now()  # active again: a vote open now does not count them (api.proposals.in_electorate)
     m.status = "active"
     if GuestUser[who]:
         GuestUser[who].delete()
