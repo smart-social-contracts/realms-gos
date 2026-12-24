@@ -20,7 +20,6 @@ a row, and checks the methods that decide for themselves.
 | `hook_effects` | trap | trap | trap | allowed | Applies a hook's effects in a message of their own: only the realm calls it, from its hooks. |
 | `http_transform` | allowed | allowed | allowed | allowed | A query the replica runs on each node's reply to an HTTPS outcall. It returns the reply it is given, without the headers, and reads nothing stored. |
 | `__shell__` | trap | trap | allowed | trap | Added by basilisk (the `shell` feature). Runs Python in the canister; basilisk's guard lets only a controller call it. |
-| `__browse__` | allowed | allowed | allowed | allowed | Added by basilisk (the `browse` feature). A query over the stable structures `main.py` names at its top level, and the entity schema. The realm names none: its one map goes to the database unnamed. So it answers the schema alone, which the code shows too. |
 | `__get_candid_interface_tmp_hack` | allowed | allowed | allowed | allowed | Added by basilisk. The canister's Candid interface. |
 | `init` | — | — | — | — | Run by the IC once, when a controller installs the canister. Its argument names the installer. |
 | `post_upgrade` | — | — | — | — | Run by the IC at each upgrade a controller makes. |
