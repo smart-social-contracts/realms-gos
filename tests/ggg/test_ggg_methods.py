@@ -191,6 +191,14 @@ def test_a_caller_is_answered_about_itself():
     assert g.ggg_user_get(P("mallory"))["Ok"]["user"]["id"] == "mallory"
 
 
+def test_a_controller_with_no_user_record_is_answered_about_itself():
+    world.build()
+    assert User["ctl"] is None
+    caller("ctl")
+    me = g.ggg_me({"on_behalf_of": None})["Ok"]
+    assert (me["user"]["id"], me["member"], me["permissions"]) == ("ctl", None, ["all"])
+
+
 def install_args(founder="frank", **kw):
     return {"founder": P(founder), "network": "staging", "registry": None, "test_mode": False, **kw}
 

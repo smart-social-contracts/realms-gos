@@ -167,7 +167,7 @@ def record(to, rule):
     """This epoch's sweep of ``rule``, recorded before any money moves: what the fund holds above what it keeps and the
     ledger's fee, when that is more than nothing. A rule has at most one a treasury epoch (I-FED-5)."""
     epoch = epoch_start(chain.now())
-    fund, token = Fund[rule["fund"]], Token[rule["symbol"]]
+    fund, token = Fund["id", rule["fund"]], Token["id", rule["symbol"]]
     if fund is None or token is None or any(s.epoch == epoch for s in of_rule(rule)):
         return None
     amount = treasury.balance(fund, token.id) - rule["keep"] - token.fee
@@ -192,10 +192,10 @@ def attempt(s):
         # says where to look for it.
         s.status, s.reason = "needs_check", "sent by the release before with no answer, and the realm cannot look for it"
         return s
-    token = Token[s.symbol]
+    token = Token["id", s.symbol]
     if s.sent_at:
         found = yield from sent_before(s, token)
-        s = Sweep[s.id]  # read again after the calls, as below
+        s = Sweep["id", s.id]  # read again after the calls, as below
         if s.status != "sending":
             return s
         if found is not None and found is not False:
@@ -222,7 +222,7 @@ def attempt(s):
     s.sent_at = chain.now()  # before any call: another attempt meanwhile sends nothing
     if first:  # where the log stands now: the transfer's block comes after it
         log_from = yield from log_length(token.ledger)
-        s = Sweep[s.id]  # read again after the call, as below
+        s = Sweep["id", s.id]  # read again after the call, as below
         if s.status != "sending":
             return s
         s.log_from = log_from
@@ -230,7 +230,7 @@ def attempt(s):
         reply = yield from chain.call(token.ledger, "icrc1_transfer", arg)
     except Exception:  # noqa: BLE001  no answer: the outcome is unknown, and the ledger's log says later where it went
         return s
-    s = Sweep[s.id]  # read again: the instance read before the call cannot see what another message wrote meanwhile
+    s = Sweep["id", s.id]  # read again: the instance read before the call cannot see what another message wrote meanwhile
     if s.status != "sending":  # another call settled it while the ledger answered
         return s
     status, detail = answer(reply)
@@ -275,7 +275,7 @@ def mark_sent(s, block):
     """The ledger gave a block: the quarter books the sweep, ``amount`` out of its fund in the category ``sweep`` and the
     ledger's ``fee`` in ``ledger_fee`` (ggg I-FED-7). The money has moved, so the entries are booked even where the period
     that covers now has closed."""
-    fund = Fund[s.fund]
+    fund = Fund["id", s.fund]
     lines = [("asset", "cash", 0, s.amount + s.fee, fund), ("equity", CATEGORY, s.amount, 0, fund),
              ("expense", treasury.FEE, s.fee, 0, fund)]
     treasury.post(treasury.booking_period(), lines, s.symbol, f"sweep {s.id} (block {block})", sweep=s)
@@ -291,7 +291,7 @@ def report(s):
                                         {**view(s, *SWEEP), "block": int(s.block)})
     except Exception:  # noqa: BLE001  the capital cannot be reached
         return s
-    s = Sweep[s.id]  # read again after the call, as in attempt
+    s = Sweep["id", s.id]  # read again after the call, as in attempt
     # A capital of the release before books on the quarter's word and says no status; this one books once the ledger shows
     # the transfer, and until then the quarter reports it again at each sweep.
     if reply.get("ok") and s.status == "sent" and reply.get("status", "booked") == "booked":
@@ -316,7 +316,7 @@ def quarter_sweep_report(c, args):
              "block": str(args["block"])}
     if moved["to"]["owner"] != chain.self_id():
         raise Fail("a sweep is reported to the capital whose account it reached")
-    earlier = Sweep[key]
+    earlier = Sweep["id", key]
     if earlier is not None:
         if {k: getattr(earlier, k) for k in moved} != moved:
             raise Conflict(f"the sweep {key} was reported with other figures")
@@ -325,7 +325,7 @@ def quarter_sweep_report(c, args):
     find(Fund, args["into"])
     Sweep(id=key, quarter=quarter.id, rule=f"{args['fund']}:{args['symbol']}", status="sent", reported_at=chain.now(),
           **moved)
-    s = yield from confirm(Sweep[key])
+    s = yield from confirm(Sweep["id", key])
     return {"sweep": s.id, "status": s.status}
 
 
@@ -353,14 +353,14 @@ class NoBlocks(Exception):
 def confirm(s):
     """On the capital: book ``s``, a sweep a quarter reported, once the ledger shows it (``shown``). A ledger that does
     not answer leaves it as it is. A generator; returns the sweep."""
-    token = Token[s.symbol]
+    token = Token["id", s.symbol]
     if token is None or s.status != "sent" or s.quarter == chain.self_id():
         return s
     try:
         seen = yield from shown(s, token)
     except Unavailable:
-        return Sweep[s.id]
-    s = Sweep[s.id]  # read again: another report of it may have booked it while the ledger answered
+        return Sweep["id", s.id]
+    s = Sweep["id", s.id]  # read again: another report of it may have booked it while the ledger answered
     if seen and s.status == "sent":
         into = find(Fund, s.into)
         lines = [("asset", "cash", s.amount, 0, into), ("equity", CATEGORY, 0, s.amount, into)]
@@ -497,7 +497,7 @@ def sent_before(s, token):
             if is_transfer(block, chain.self_id(), s.to, s.amount, s.id.encode()):
                 return index
         start += len(ids)
-        current = Sweep[s.id]
+        current = Sweep["id", s.id]
         if current is not None:
             current.searched_to = start
         if start >= length:

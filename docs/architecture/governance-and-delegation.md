@@ -44,8 +44,14 @@ def user_add(c, args): ...
 
 When someone calls a governed operation:
 
-- If the governing department's policy is **direct**, the operation runs at once (it is still
-  authorized by Cedar and audited).
+- If the governing department's policy is **direct** and the caller decides for that department, the operation runs
+  at once (it is still authorized by Cedar and audited). One of the department's own seats decides for it (GGG
+  I-ORG-10, I-ORG-15), and so does a seat of a department above it whose policy is direct too, the root included
+  (I-ORG-14), or a seat of a department it granted the authority to use the permission with `authority_grant`
+  (I-ORG-1). A holder of the permission through any other seat files the call as a proposal of the governing
+  department, as under a vote. In this release a permission held through a profile, a direct grant or as a controller
+  decides too. GGG has the department's seats decide, so that is a known gap of the release, until the `admin` profile
+  ends (`core.op.decides`).
 - Otherwise the call **does not run**. It files a proposal instead and replies
   `{"ok": true, "proposal": "P-12", "requires_vote": true}`. If the proposal passes, the exact call
   is replayed.
@@ -58,7 +64,7 @@ founder configure a realm in setup without votes, so while the realm is in setup
 whatever its policy says; every other department keeps its own policy, and a delegate's call is filed or prepared as at
 any time. The root's policy holds from the launch, and `setup_launch` refuses a realm whose root policy nobody has
 decided: `department_set_policy` on the root (the founder holds `org.set_policy` in setup), an explicit 1 of 1 included,
-or a codex that declares one. Under 1 of 1 one officer who holds a permission acts alone for the whole realm, its money
+or a codex that declares one. Under 1 of 1 one officer of the root who holds a permission acts alone for the whole realm, its money
 included; with more than 1, each such act is a realm-wide vote. The realm records who chose each department's policy, as
 it does for the voting rules: a codex, or governance (`department_set_policy` by the founder, a vote, or a capital for
 its new quarter); a policy other than the default (1 of 1, no quorum, no veto) kept before the realm recorded it counts
@@ -156,7 +162,7 @@ change what the rule is measured against.
 
 | | Realm-wide proposal (root department) | Department proposal |
 |---|---|---|
-| Eligible voters | every active member | the head and the holders of active seats |
+| Eligible voters | every active member | the holders of active seats in the department, the head among them only through a seat of their own (a head with no seat in it does not vote) |
 | Passes when | turnout ≥ the stored `quorum` and yes *exceed* the stored `threshold` of yes + no (`cast`) or of all the eligible voters (`eligible`). Under `cast`, a tie exactly at the threshold passes if the casting member is still a member and voted yes | yes *reach* the stored `threshold` of the policy's `n` seats (exactly `m` under the policy's own rule), turnout ≥ the stored `quorum` of the eligible voters, and no veto holder voted no |
 | Rejected when | the rule above fails at the end of the vote | the rule above fails at the end of the vote |
 | Can close early | yes, once every eligible member has voted | yes, once every eligible member has voted, or as soon as it passes and every veto holder who can still vote has voted. Only an acceptance ends it early: until the deadline, or until every eligible member has voted, a no (a veto holder's too) can be replaced, even when the threshold is out of reach |
@@ -170,7 +176,8 @@ on realm admins.
 
 **A suspended or banned member holds a seat but acts in none.** GGG: a suspended member keeps what concerns only
 themselves, and until reinstated holds none of the powers of their profiles and seats and does not vote; a banned member
-can only read. Who occupies a seat and who acts in it are two questions, with two functions each: `holders` and
+reads only what is public and their own records (`auth.BANNED_KEEP`): not what members read, not for anyone they act
+for, not an organization's they run, not with a key given to them in an office. Who occupies a seat and who acts in it are two questions, with two functions each: `holders` and
 `appointed` (occupancy: the headcount, a full seat, ending an appointment, expelling, a veto holder who must hold a
 seat) count every holder; `acting_holders` and `acting_seats` (and `auth.seats`) skip a member whose status is suspended
 or banned, never one with no membership, such as an agent. So a suspended or banned holder gets nothing from the seat,

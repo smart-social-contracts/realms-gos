@@ -206,7 +206,7 @@ def payers(entry, start, count):
         return {p.owner for p in Land.load_some(start, count) if p.status == "active" and p.owner}
     exempt = set(entry["facts"].get("exempt_profiles") or [])
     return {f"User:{m.id}" for m in Member.load_some(start, count)
-            if m.status == "active" and not (User[m.id] and exempt & {p.id for p in User[m.id].profiles})}
+            if m.status == "active" and not (User["id", m.id] and exempt & {p.id for p in User["id", m.id].profiles})}
 
 
 def taxable(entry, payer):

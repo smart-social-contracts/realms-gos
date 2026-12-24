@@ -1,9 +1,9 @@
 """The realms of a local mundus: minted through its GaaS portal, launched by their founders, given a swarm.
 
 Each realm is born the way a person makes one: ``request_deployment`` on the realm registry, which the portal's wizard
-sends, signed by the founder. The founder's key is geister's key for (seed, "founder"), so the swarm's administration
-is the realm's administrator. Then the founder does what the wizard does at launch (extensions, branding, setup steps,
-launch) and opens the realm to a browser with two invite codes.
+sends, signed by the founder. The founder's key is geister's key for (seed, "founder"), made with this machine's geister
+secret file, so the swarm's administration is the realm's administrator. Then the founder does what the wizard does at
+launch (extensions, branding, setup steps, launch) and opens the realm to a browser with two invite codes.
 
 What each realm became is kept in ``<state>/realms/<name>.json``.
 
@@ -250,19 +250,19 @@ def checkout_package(m, package: str):
 def install_one(call, args: dict, launched: bool) -> dict:
     """``extension_install`` with ``args`` as the founder: in setup at once, the checksum it names approved by the
     founder; after the launch, as a realm-wide proposal that names it, which the founder votes for (``ok`` once it ran;
-    one still open says so)."""
+    one still open or ended otherwise says so, in ``error``)."""
     if not launched or "checksum" not in args:
-        return call("extension_install", args)
-    filed = call("proposal_create", {"title": f"Install {args['extension']} {args['version']}",
-                                     "action": {"op": "extension_install", "args": args}})
-    if not filed.get("ok"):
-        return filed
-    pid = filed["proposal"]
-    call("proposal_vote", {"proposal": pid, "choice": "yes"})
-    row = call("proposal_get", {"proposal": pid}, read=True)
-    status = row.get("status") or (row.get("proposal") or {}).get("status")
-    return {"ok": status == "executed", "proposal": pid,
-            "error": None if status == "executed" else f"proposal {pid} naming {args['checksum']} is {status}"}
+        reply = call("extension_install", args)
+    else:
+        filed = call("proposal_create", {"title": f"Install {args['extension']} {args['version']}",
+                                         "action": {"op": "extension_install", "args": args}})
+        reply = {**filed, "requires_vote": True}
+    if not reply.get("ok"):
+        return reply
+    from ..realm_api import outcome
+
+    ran, said = outcome(reply, call, vote=True)
+    return {**reply, "ok": ran, "error": None if ran else said}
 
 
 def install_extensions(m, call, codex: str, extra: list) -> list:
@@ -295,9 +295,7 @@ def install_extensions(m, call, codex: str, extra: list) -> list:
             continue
         args = {"extension": ext, "version": version, **({"checksum": mine[1]} if mine else {})}
         out = install_one(call, args, launched)
-        ok = bool(out.get("ok")) and not out.get("requires_vote")
-        results.append({"extension": ext, "version": version, "ok": ok,
-                        "error": None if ok else out.get("error") or f"filed as proposal {out.get('proposal')}"})
+        results.append({"extension": ext, "version": version, "ok": bool(out.get("ok")), "error": out.get("error")})
     for r in results:
         print(f"    extension {r['extension']} {r.get('version', '')}: {'ok' if r['ok'] else r['error']}", flush=True)
     return results
@@ -477,10 +475,12 @@ def sign_in(m, test: bool) -> None:
     network is the mundus identity."""
     sys.path.insert(0, str(m.realms_dir / "scripts"))
     import e2e_gaas_scale as portal
+    from ..realm_api import outcome
 
     for record in records(m):
-        out = as_founder(m, record)("realm_configure", {"test_mode": test, "test_flags": {k: test for k in TEST_FLAGS}})
-        print(f"  {record['name']}: {'ok' if out.get('ok') and not out.get('requires_vote') else out}")
+        call = as_founder(m, record)
+        out = call("realm_configure", {"test_mode": test, "test_flags": {k: test for k in TEST_FLAGS}})
+        print(f"  {record['name']}: {outcome(out, call, vote=True)[1] if out.get('ok') else out.get('error')}")
     dr = platform(m)
     b = dr.bindings(dr.conductor_backend())
     portal.through_multisig(Path(dr.PROJECT_DIR), m.identity, b["multisig"], b["realm-registry-backend"],

@@ -1865,9 +1865,9 @@ proposal's `effective_at` (§5.2).
    `role_revoke` a user). A department that is the team cannot be deleted until another is designated. A
    realm still in setup when it was upgraded to the release that has `it_team_set` has a founder profile
    without `it_team.set` (existing profiles are not rewritten): its admins designate the team.
-4. **Reserved operations:** `codex.revert`, `codex.revert_fast`, `it_team.set`,
-   `sync_source_remove` (no chapter can forbid a follower's leaving), and `codex_check_config` and
-   `codex_check_now`, when the realm checks its sync sources (§11.2).
+4. **Reserved operations:** `codex.revert`, `codex.revert_fast`, `codex_uninstall` (no codex can keep the root from
+   removing it), `it_team.set`, `sync_source_remove` (no chapter can forbid a follower's leaving), and
+   `codex_check_config` and `codex_check_now`, when the realm checks its sync sources (§11.2).
    - No chapter may forbid them, guard them or hook them. The checker refuses it, and the runtime
      never calls chapters for them.
    - A proposal whose action is a reserved operation runs no legislation at all: no chapter's guard,

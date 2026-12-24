@@ -452,8 +452,10 @@ FIX = {
 
 
 def entry(user):
+    """A UserEntry: the User, and the Member where there is one. A caller with no User row (the controller) is a User
+    of its principal alone."""
     uid = ident(user)
-    return {"user": uid, "member": ggg.Member[uid]}
+    return {"user": ggg.User[uid] or {"id": uid}, "member": ggg.Member[uid]}
 
 
 def unaction(case, payload):
@@ -856,7 +858,7 @@ def load(t, key):
         return None
     if isinstance(key, dict):
         key = key.get("id")
-    return (db.LISTING or {}).get((cls, str(key))) or cls[str(key)]  # a row the operation just listed is not read again
+    return (db.LISTING or {}).get((cls, str(key))) or db.named(cls, key)  # a row the operation just listed is not read again
 
 
 def result(op, out, t):

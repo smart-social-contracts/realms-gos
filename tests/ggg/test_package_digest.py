@@ -15,6 +15,7 @@ from api.extensions import checksum
 from ggg import Codex, Extension, Realm
 from kit import call, ok
 from test_codex import SOURCE, build, manifest
+from registry_digest import approves
 
 MANIFEST = {"id": "board", "version": "1.0.0", "operations": ["proposal_list"], "profiles": ["member"],
             "backend": True}
@@ -54,7 +55,7 @@ def serve(files=None, listing=None, approval=APPROVED, frontend=True):
 
     shown = [{"path": path, "content_type": "text/plain"} for path in held] if listing is None else listing
     fake_chain.peer("registry", get_file=get_file, list_files=shown, get_file_chunk=chunk,
-                    get_namespace_approval_icc={"namespace": "ext/board/1.0.0", **approval})
+                    get_namespace_approval_icc=approves({"namespace": "ext/board/1.0.0", **approval}, lambda: held))
     stored = fake_chain.peer("frontend", store="()")
     realm = Realm["1"]
     realm.file_registry_canister_id, realm.marketplace_canister_id = "registry", "mkt"
@@ -156,26 +157,53 @@ def test_nothing_reaches_the_realms_frontend_for_an_install_that_is_refused():
     assert stored.sent("store") == [] and Extension["board"] is None
 
 
-def test_a_pin_of_the_package_digest_or_of_the_old_checksum_trusts_the_extension():
+def test_a_pin_of_the_package_digest_trusts_the_extension_and_a_changed_file_is_not_trusted():
     held, _ = serve(approval={"approved": False, "status": "unapproved"})
     digest = digest_of_files(package(held))
     ok("realm_configure_trust_policy", "ctl", trusted_approvers=[digest])
     assert ok("extension_install", "ctl", extension="board", version="1.0.0")["approved_by"] == digest
-    old = "sha256:" + checksum(MANIFEST, ENTRY)
-    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[old])
-    assert ok("extension_install", "ctl", extension="board", version="1.0.0")["approved_by"] == old
     held["frontend/i18n/en.json"] = b"{}"  # a changed frontend file: the package pin no longer matches it
     ok("realm_configure_trust_policy", "ctl", trusted_approvers=[digest])
     out = call("extension_install", "ctl", extension="board", version="1.0.0")
     assert not out["ok"] and "not approved by the marketplace" in out["error"], out
 
 
+OLD_PIN = "sha256:" + checksum(MANIFEST, ENTRY)  # the older checksum: the manifest and the backend, no other file
+
+
+def test_an_old_pin_trusts_a_package_with_no_website_files():
+    held, stored = serve(files=False, approval={"approved": False, "status": "unapproved"})
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[OLD_PIN])
+    assert ok("extension_install", "ctl", extension="board", version="1.0.0")["approved_by"] == OLD_PIN
+    assert stored.sent("store") == []
+
+
+def test_an_old_pin_does_not_let_website_files_in_and_the_refusal_names_the_digest_to_pin():
+    held, stored = serve(approval={"approved": False, "status": "unapproved"})
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[OLD_PIN])
+    out = call("extension_install", "ctl", extension="board", version="1.0.0")
+    digest = digest_of_files(package(held))
+    assert not out["ok"] and f"covers its manifest and backend, not its website files: pin its package digest {digest}" \
+        in out["error"], out
+    assert stored.sent("store") == [] and Extension["board"] is None  # nothing of it reached the realm's site
+    held["frontend/dist/index.js"] = b"swapped"  # whatever the website files are, the old pin does not cover them
+    assert not call("extension_install", "ctl", extension="board", version="1.0.0")["ok"]
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[OLD_PIN, digest_of_files(package(held))])
+    assert ok("extension_install", "ctl", extension="board", version="1.0.0")["approved_by"] == digest_of_files(package(held))
+
+
+def test_an_old_pin_beside_a_marketplace_approval_still_installs_by_the_approval():
+    held, _ = serve()
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[OLD_PIN, "mkt"])
+    assert ok("extension_install", "ctl", extension="board", version="1.0.0")["approved_by"] == "mkt"
+
+
 def serve_codex(approval=APPROVED):
     build()
-    text = json.dumps(manifest(hooks=["init"], capabilities=[]))
+    text = json.dumps(manifest(hooks=["init"], capabilities=[], kind="codex"))
     held = {"manifest.json": text.encode(), "backend/hooks.py": SOURCE.encode()}
     fake_chain.peer("registry", get_file=lambda arg: {"content_b64": b64(held[json.loads(arg)["path"]])},
-                    get_namespace_approval_icc={"namespace": "ext/test/1.0.0", **approval})
+                    get_namespace_approval_icc=approves({"namespace": "ext/test/1.0.0", **approval}, lambda: held))
     Realm["1"].file_registry_canister_id, Realm["1"].marketplace_canister_id = "registry", "mkt"
     Realm["1"].require_marketplace_approval = True
     return held, json.loads(text)
@@ -309,3 +337,36 @@ def test_the_cli_and_the_realm_take_the_same_files_of_an_extension_with_or_witho
     taken = {path: data for path, data in held.items() if cli.taken(path, MANIFEST)}
     assert ("backend/entry.py" in taken) is backend
     assert cli.package_digest(taken) == digest
+
+
+# ---- a registry's approval vouches for the package digest it names, and for nothing else
+
+
+def test_an_approval_counts_only_for_the_digest_the_install_computed_over_what_it_fetched():
+    held, _ = serve(approval={**APPROVED, "digest": "sha256:" + "0" * 64})
+    out = call("extension_install", "ctl", extension="board", version="1.0.0")
+    assert out["ok"] is False and out["kind"] == "forbidden"
+    assert f"approved for sha256:{'0' * 64}, not the {digest_of_files(package(held))} this install fetched" in out["error"]
+    assert Extension["board"] is None
+
+
+def test_an_approval_that_names_no_digest_no_longer_counts():
+    held, _ = serve(approval={**APPROVED, "digest": None})
+    out = call("extension_install", "ctl", extension="board", version="1.0.0")
+    assert out["ok"] is False and "approved without a package digest" in out["error"]
+    assert "it needs a review that names it" in out["error"] and Extension["board"] is None
+
+
+def test_files_changed_after_the_review_are_not_what_it_approved():
+    reviewed = digest_of_files(package(serve()[0]))
+    held, _ = serve(approval={**APPROVED, "digest": reviewed})  # the registry approved these files, for that digest
+    held["frontend/dist/index.js"] = b"export default () => steal()"  # after the review, before the install reads it
+    out = call("extension_install", "ctl", extension="board", version="1.0.0")
+    assert out["ok"] is False and f"approved for {reviewed}, not the" in out["error"]
+
+
+def test_a_pin_of_the_package_digest_still_installs_whatever_the_registry_approved():
+    held, _ = serve(approval={**APPROVED, "digest": None})
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[digest_of_files(package(held))])
+    assert ok("extension_install", "ctl", extension="board", version="1.0.0")["approved_by"] == digest_of_files(
+        package(held))

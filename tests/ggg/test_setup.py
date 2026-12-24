@@ -8,6 +8,7 @@ import fake_chain
 import world
 from api import setup
 from core import auth
+from core.ratio import ONE, PERCENT
 from ggg import Department, Invoice, Realm, Registry, Token
 from kit import call, denied, direct, ok
 
@@ -354,11 +355,28 @@ def test_a_realm_whose_root_policy_nobody_has_decided_does_not_launch_and_says_w
     ready_to_launch()
     state = ok("setup_state", "frank")["root_policy"]
     assert state == {"department": "Administration", "policy": {"m": 1, "n": 1, "quorum": 0, "veto": []},
-                     "decided": False, "chosen_by": ""}
+                     "decided": False, "chosen_by": "", "shown": "1 of 1",
+                     "realm_rule": {"threshold": 50 * PERCENT, "words": "more than 50 % of the votes cast"}}
     refused = call("setup_launch", "frank")
     assert refused["kind"] == "conflict" and "nobody has decided how Administration" in refused["error"]
     assert "one officer who holds a permission acts alone for the whole realm" in refused["error"]
     assert Realm["1"].status == "setup"
+
+
+def test_the_wizard_reads_the_root_policy_in_the_words_a_notice_uses():
+    ready_to_launch()
+    ok("department_set_policy", "frank", department="Administration", m=1, n=1, threshold_of="cast")
+    state = ok("setup_state", "frank")["root_policy"]
+    assert (state["shown"], state["decided"], state["chosen_by"]) == ("a majority of the votes cast", True, "governance")
+
+
+def test_a_root_that_votes_is_decided_by_the_realm_wide_rule_which_the_wizard_reads_in_words():
+    ready_to_launch()
+    ok("governance_update", "frank", voting_threshold=2 * ONE // 3)
+    ok("department_set_policy", "frank", department="Administration", m=2, n=3)
+    state = ok("setup_state", "frank")["root_policy"]
+    assert state["shown"] == "2 of 3"  # the policy's words: a vote, but not the rule that decides it
+    assert state["realm_rule"] == {"threshold": 2 * ONE // 3, "words": "more than 66.7 % of the votes cast"}
 
 
 def test_a_founder_who_decides_one_of_one_launches():

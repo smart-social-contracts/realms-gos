@@ -183,6 +183,7 @@ export async function fetchSetupState(): Promise<SetupState> {
 		realm_token_canister_id: realm.token_canister_id || null,
 		token_catalog: catalog.ok ? catalogTokenOptions(catalog.tokens) : [],
 		voting_rules: (status.ok && status.governance?.rules) || undefined,
+		root_policy: state.root_policy || undefined,
 		draft: loadDraft().draft,
 		launch: launch ?? undefined
 	};
@@ -546,7 +547,16 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 				...(voting_window == null ? {} : { voting_window }),
 				...(voting_quorum == null ? {} : { voting_quorum })
 			};
-			return Object.keys(rules).length ? setupRun('governance_update', rules) : null;
+			if (Object.keys(rules).length) {
+				const set = await setupRun('governance_update', rules);
+				if (!set.ok) return set;
+			}
+			// The root's policy the founder picked, after the voting rules: in setup the root decides it directly.
+			const root = draft.root_policy;
+			if (!root) return null;
+			const state = await setupRun('setup_state');
+			const department = (state.ok && state.root_policy?.department) || 'Administration';
+			return setupRun('department_set_policy', { department, ...root });
 		},
 		complete: () => setupRun('setup_launch')
 	};

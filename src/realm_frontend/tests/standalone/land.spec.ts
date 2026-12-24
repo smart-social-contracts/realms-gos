@@ -14,6 +14,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { openExtension, type ExtensionPage } from './fixtures/extension';
+import { expectDone } from './fixtures/ops';
 import {
 	founderIdentity,
 	loadRealm,
@@ -106,7 +107,7 @@ type Reply = Record<string, unknown>;
 /** Calls `op` as `who` and expects the realm to have done it. */
 async function done(op: string, args: Record<string, unknown>, who: Ed25519KeyIdentity) {
 	const reply: Reply = await runOp(realm, op, args, who);
-	expect(reply.ok, `${op}: ${reply.error}`).toBe(true);
+	expectDone(op, reply);
 	return reply;
 }
 
@@ -182,8 +183,8 @@ const square: Parcel = {
 test.describe.configure({ mode: 'serial' });
 
 test('the neighbour and a judge of the community court join the realm', async () => {
-	await done('realm_join', {}, neighbour);
-	await done('realm_join', {}, judge);
+	await done('realm_join', { code: realm.invite_code }, neighbour);
+	await done('realm_join', { code: realm.invite_code }, judge);
 	await done('role_assign', { user: principal(judge), profile: 'justice.judge' }, founder());
 	communityCourt = (await rows<Court>('Court')).find((c) => c.name === 'Community Court')!.id;
 	expect(communityCourt, 'the codex seeded the community court').toBeTruthy();

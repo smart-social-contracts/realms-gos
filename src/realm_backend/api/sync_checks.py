@@ -132,7 +132,7 @@ def check_source(key):
     """Read the record of sync source ``key`` and keep what it says; report to its capital if it is a realm. A record
     that cannot be read, or is refused, raises Fail. A generator."""
     record = yield from records.read_record(key)
-    link = SyncSource[key]
+    link = SyncSource["id", key]
     link.checked_at, link.check_error = chain.now(), ""
     keep_found(record)
     judge(link, record)
@@ -142,7 +142,7 @@ def check_source(key):
 
 def failed(key, error):
     """The check of sync source ``key`` failed with ``error``: the realm's flag against it is ``unknown``, and why."""
-    link = SyncSource[key]
+    link = SyncSource["id", key]
     link.checked_at, link.compliance, link.check_error = chain.now(), compliance.valid("unknown"), str(error)[:300]
 
 
@@ -168,7 +168,7 @@ def running_layers():
 def found_published(source, version):
     """When the publisher published release ``version`` of layer ``source``, as a check logged it when it read it in a
     record (``keep_found``), or None for a release no check has read."""
-    found = FoundRelease[f"{source}@{version}"]
+    found = FoundRelease['id', f"{source}@{version}"]
     return found.published if found is not None else None
 
 
@@ -206,7 +206,7 @@ def keep_found(record):
     official journal (§9.6)."""
     for release in record["releases"]:
         key = f"{release['source']}@{release['version']}"
-        if FoundRelease[key] is None:
+        if FoundRelease["id", key] is None:
             found = FoundRelease(id=key, source=release["source"], version=release["version"],
                                  published=release["published"], effective_from=release["effective_from"],
                                  notes=release["notes"], found_in=record["key"], found_at=record["checked_at"])
@@ -240,7 +240,7 @@ def rejudge():
 
 
 def rejudge_source(key):
-    link, kept = SyncSource[key], SourceRecord[key]
+    link, kept = SyncSource["id", key], SourceRecord["id", key]
     if link is not None and kept is not None and compliance.of(link.compliance) != "unknown":
         judge(link, {"source": kept.source, "releases": kept.releases})
 

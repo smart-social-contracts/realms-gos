@@ -36,6 +36,7 @@ from realms.cli.commands.new import (
     ensure_founder_installed,
     format_stage_catalog,
     identity_refuse_message,
+    launch_realm,
     load_gaas_config,
     load_spec_file,
     merge_spec_and_flags,
@@ -465,20 +466,66 @@ class TestSetupSteps:
         assert self._steps(calls, "branding") == [{"step": "branding", "primary_color": "#123456"}]
         assert "not supported by this realm version" in capsys.readouterr().out
 
+    @staticmethod
+    def _launch(state: dict, root_policy: str = "") -> list:
+        """The calls of the launch stage; ``state`` is what the realm answers to setup_state."""
+        return TestSetupSteps._launched(state, root_policy)[0]
+
+    @staticmethod
+    def _launched(state: dict, root_policy: str = ""):
+        """The calls of the launch stage and what it says in the closing summary."""
+        calls: list = []
+        with patch(
+            "realms.cli.commands.new.call_op",
+            side_effect=lambda backend, name, args=None, **k: (
+                calls.append((name, args)) or (state if name == "setup_state" else {"ok": True})
+            ),
+        ):
+            note = launch_realm("be-1", "test", "deployer", root_policy)
+        return calls, note
+
+    def test_the_root_policy_the_cli_chose_is_said_again_with_the_command_that_changes_it(self):
+        undecided = {"ok": True, "root_policy": {"department": "Administration", "decided": False}}
+        _, note = self._launched(undecided)
+        assert "One officer decides for Administration" in note
+        assert "realms realm call be-1 department_set_policy" in note and '"threshold_of": "cast"' in note
+        assert '"root_policy": "vote"' in note
+
+    def test_the_spec_s_root_policy_is_the_founder_s_choice_over_the_codex_s(self):
+        by_codex = {"ok": True, "root_policy": {"department": "Administration", "decided": True, "chosen_by": "codex"}}
+        calls, note = self._launched(by_codex, "vote")
+        assert ("department_set_policy", {"department": "Administration", "m": 1, "n": 1,
+                                          "threshold_of": "cast"}) in calls
+        assert note == ""
+        calls, note = self._launched(by_codex, "officer")
+        assert ("department_set_policy", {"department": "Administration", "m": 1, "n": 1}) in calls and note == ""
+
+    def test_a_root_policy_the_wizard_does_not_offer_is_refused(self):
+        merged = _merged(root_policy="two of three")
+        assert merged["root_policy"] == "two of three"
+        with pytest.raises(StageError) as exc:
+            validate_merged_spec(merged, network="staging", identity="alice")
+        assert "root_policy is officer" in exc.value.message
+
     def test_the_root_policy_no_codex_decided_is_decided_one_of_one_before_the_launch(self):
         undecided = {"ok": True, "root_policy": {"department": "Administration", "decided": False}}
-        names = [name for name, _ in self._drive({"primary": "#123456"}, undecided)]
+        names = [name for name, _ in self._launch(undecided)]
         assert names[-2:] == ["department_set_policy", "setup_launch"]
         decided = {"ok": True, "root_policy": {"department": "Administration", "decided": True}}
-        assert "department_set_policy" not in [name for name, _ in self._drive({"primary": "#123456"}, decided)]
+        assert [name for name, _ in self._launch(decided)] == ["setup_state", "setup_launch"]
 
-    def test_branding_precedes_launch(self):
+    def test_the_setup_stage_leaves_the_launch_to_its_own_stage(self):
         names = [
             args["step"] if name == "setup_step" else name
             for name, args in self._drive({"primary": "#123456"})
         ]
-        assert names.index("branding") < names.index("setup_launch")
-        assert names[-1] == "setup_launch"
+        assert "branding" in names and "setup_launch" not in names
+
+    def test_the_launch_comes_after_everything_setup_can_do_and_before_the_members(self):
+        for stages in (GAAS_STAGES, STANDALONE_STAGES):
+            ids = [sid for sid, _title in stages]
+            assert ids.index("setup") < ids.index("co-admin") < ids.index("config") < ids.index("data")
+            assert ids.index("data") < ids.index("launch") < ids.index("members")
 
     def test_text_only_branding_goes_to_the_realm_step(self):
         calls = self._drive({"manifesto": "We build together."})
@@ -819,6 +866,7 @@ class TestDeployMode:
                 deploy_mode="standalone",
             )
 
+    @patch("realms.cli.commands.new.launch_realm")
     @patch("realms.cli.commands.new.join_geister_members", return_value=[])
     @patch("realms.cli.commands.new.import_data_overlay")
     @patch("realms.cli.commands.new.apply_runtime_config")
@@ -849,6 +897,7 @@ class TestDeployMode:
         _config,
         _data,
         _members,
+        _launch,
         capsys,
     ):
         new_command(
@@ -888,6 +937,7 @@ class TestGaasFlow:
         )
         return str(path)
 
+    @patch("realms.cli.commands.new.launch_realm")
     @patch("realms.cli.commands.new.join_geister_members", return_value=[])
     @patch("realms.cli.commands.new.import_data_overlay")
     @patch("realms.cli.commands.new.apply_runtime_config")
@@ -926,6 +976,7 @@ class TestGaasFlow:
         _runtime,
         _data,
         _members,
+        _launch,
         tmp_path: Path,
         capsys,
     ):
@@ -950,6 +1001,7 @@ class TestGaasFlow:
         assert "test.gos.earth/r/acme" in out
         assert "job-123" in out
 
+    @patch("realms.cli.commands.new.launch_realm")
     @patch("realms.cli.commands.new.join_geister_members", return_value=[])
     @patch("realms.cli.commands.new.import_data_overlay")
     @patch("realms.cli.commands.new.apply_runtime_config")
@@ -986,6 +1038,7 @@ class TestGaasFlow:
         _runtime,
         _data,
         _members,
+        _launch,
         tmp_path: Path,
         capsys,
     ):

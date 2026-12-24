@@ -380,6 +380,7 @@ jobs:
       # dependency versions are the packed ones.
       - name: Build backend WASM
         run: |
+          export PYTHONHASHSEED=0  # one commit, one wasm: basilisk may order what it embeds by Python's hash seed
           python3 scripts/pack_realm_backend.py --variant production --version "$RELEASE_TAG" --gzip
           mv .basilisk/realm_backend/realm_backend.wasm.gz ./realm_backend.wasm.gz
           echo "✅ Backend WASM built ($(stat -c%s realm_backend.wasm.gz) bytes)"
@@ -391,9 +392,11 @@ jobs:
           python3 -m venv /tmp/marketplace-venv
           /tmp/marketplace-venv/bin/pip install -q -r src/marketplace_backend/requirements.txt
           /tmp/marketplace-venv/bin/python scripts/stamp_build.py marketplace_backend --version "$RELEASE_TAG"
-          CANISTER_CANDID_PATH="$(pwd)/src/marketplace_backend/marketplace_backend.did" \
+          MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_cedar_template.py marketplace)"  # pinned and checked, or stop
+          [ -f "$MARKETPLACE_TEMPLATE" ] || { echo "::error::marketplace template $MARKETPLACE_TEMPLATE is not a file: basilisk would pack on its own"; exit 1; }
+          BASILISK_TEMPLATE_WASM="$MARKETPLACE_TEMPLATE" CANISTER_CANDID_PATH="$(pwd)/src/marketplace_backend/marketplace_backend.did" \
             /tmp/marketplace-venv/bin/python -m basilisk marketplace_backend src/marketplace_backend/main.py
-          gzip -kf .basilisk/marketplace_backend/marketplace_backend.wasm
+          gzip -nkf .basilisk/marketplace_backend/marketplace_backend.wasm  # -n: no name or time in the header
           cp .basilisk/marketplace_backend/marketplace_backend.wasm.gz ./marketplace_backend.wasm.gz
           echo "✅ Marketplace WASM built ($(stat -c%s marketplace_backend.wasm.gz) bytes)"
 
@@ -404,6 +407,22 @@ jobs:
           cp src/realm_backend/realm_backend.did ./realm_backend.did
           echo "✅ Candid declarations copied, DID file ready"
 
+      # The packages job's tar and list. No npm runs here: the list is computed again from the tar, and the release
+      # stops if it differs from the one that job wrote. Both are then signed with the other assets; the packages are
+      # published from the tar (`realms files publish-packages`), so the registry gets the bytes the list names.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages
+
+      - name: The release's list of packages, computed again from its tar
+        run: |
+          realms files lock --version "${RELEASE_TAG#v}" --from-tar "packages-${RELEASE_TAG}.tar.gz" \
+            --out "$RUNNER_TEMP/packages.lock.json"
+          if ! cmp "$RUNNER_TEMP/packages.lock.json" "packages-${RELEASE_TAG}.lock.json"; then
+            echo "::error::The packages job's list is not the one its tar gives"
+            exit 1
+          fi
+
       - name: Build frontend
         run: |
           # Workspace install from the repo root, exactly as package-lock.json says (the unit job of ci-pr.yml
@@ -413,8 +432,14 @@ jobs:
           # that workspace package first. No REALMS_BUILD_VARIANT = production.
           npm ci
           npm run build --workspace packages/extension-bridge
-          (cd src/realm_frontend && npm run build && test -f dist/index.html)
+          # The page runs inside itself only the extensions the release's list names (docs/architecture/sandboxing.md),
+          # so it is built with the list checked above, and each listed extension's digest must be in the bundle.
+          lock="$GITHUB_WORKSPACE/packages-${RELEASE_TAG}.lock.json"
+          (cd src/realm_frontend && REALMS_PACKAGES_LOCK="$lock" npm run build && test -f dist/index.html)
           python3 scripts/check_frontend_variant.py src/realm_frontend/dist production
+          for digest in $(python3 -c 'import json, sys; print(" ".join(p["digest"] for p in json.load(open(sys.argv[1]))["packages"] if p["kind"] == "extension"))' "$lock"); do
+            grep -rqF "$digest" src/realm_frontend/dist/_app || { echo "::error::the realm page does not vouch for $digest of the list"; exit 1; }
+          done
           # A Casals asset bundle (Casals/docs/BUNDLES.md): canonical tarball with
           # manifest.json inside; its *bundle hash* is what a sheet pins in
           # registry.publish[].sha256 and what /files → Upload bundle verifies.
@@ -480,22 +505,6 @@ jobs:
             exit 1
           fi
           twine check cli-dist/*
-
-      # The packages job's tar and list. No npm runs here: the list is computed again from the tar, and the release
-      # stops if it differs from the one that job wrote. Both are then signed with the other assets; the packages are
-      # published from the tar (`realms files publish-packages`), so the registry gets the bytes the list names.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: packages
-
-      - name: The release's list of packages, computed again from its tar
-        run: |
-          realms files lock --version "${RELEASE_TAG#v}" --from-tar "packages-${RELEASE_TAG}.tar.gz" \
-            --out "$RUNNER_TEMP/packages.lock.json"
-          if ! cmp "$RUNNER_TEMP/packages.lock.json" "packages-${RELEASE_TAG}.lock.json"; then
-            echo "::error::The packages job's list is not the one its tar gives"
-            exit 1
-          fi
 
       # The tag is already in the download URL. The filename carries it too, so a
       # downloaded copy is identifiable: realm-backend-v0.6.0.wasm.gz. v0.6.0 and

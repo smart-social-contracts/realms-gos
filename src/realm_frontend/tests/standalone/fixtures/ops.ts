@@ -27,6 +27,16 @@ export async function row<T extends { id: string }>(
 	return found!;
 }
 
+/** Expects `reply` to say the realm did `op`: not refused, and not only filed as a proposal, which a realm whose
+ * department or whole membership decides by vote answers with `requires_vote` and `ok` true. */
+export function expectDone(op: string, reply: Reply) {
+	expect(reply.ok, `${op}: ${reply.error}`).toBe(true);
+	expect(
+		reply.requires_vote,
+		`${op} was only proposed (${reply.proposal}): it has not run`
+	).toBeFalsy();
+}
+
 /** Calls `op` as `who` and expects the realm to have done it. */
 export async function done<T = Reply>(
 	realm: StandaloneRealm,
@@ -35,7 +45,7 @@ export async function done<T = Reply>(
 	who: Ed25519KeyIdentity
 ): Promise<T> {
 	const reply: Reply = await runOp(realm, op, args, who);
-	expect(reply.ok, `${op}: ${reply.error}`).toBe(true);
+	expectDone(op, reply);
 	return reply as T;
 }
 

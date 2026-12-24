@@ -200,7 +200,7 @@ def test_codex_install_says_which_governance_keys_the_core_applied_and_which_it_
         ("quorum_percent", "voting_quorum", 20 * PERCENT, "codex"),
         ("voting_window_days", "voting_window", 7 * DAY, "codex")]
     assert not any("note" in a for a in notice["applied"])  # the realm runs what the codex declares
-    assert notice["unused"] == ["proposal_types", "stage"]  # for the codex's own hooks, if any read them
+    assert notice["unused"] == ["stage"]  # for the codex's own hooks, if any read them
     assert ok("codex_status", "alice")["governance"] == notice
 
 
@@ -228,7 +228,7 @@ def test_after_the_launch_the_notice_says_that_a_rule_changes_by_governance_upda
 
 def test_codex_status_shows_the_voting_rules_in_force_and_who_chose_each():
     set_up()
-    assert ok("codex_status", "alice")["governance"] == {"applied": [], "unused": [], "rules": {
+    assert ok("codex_status", "alice")["governance"] == {"applied": [], "unused": [], "notes": [], "rules": {
         "voting_window": {"value": 7 * DAY, "chosen_by": ""},
         "voting_threshold": {"value": 50 * PERCENT, "chosen_by": ""},
         "voting_quorum": {"value": None, "chosen_by": ""}}}
@@ -249,3 +249,25 @@ def test_the_ggg_reply_of_codex_status_stays_the_standards_codex_view():
     reply = ggg_methods.ggg_codex_status({"cursor": None, "limit": None, "on_behalf_of": None})["Ok"]
     assert set(reply) == set(ggg_did.SCHEMA["CodexView"][1])  # the realm's own reply alone carries ``governance``
     assert "governance" in ok("codex_status", "alice")
+
+
+def seeding_root(quorum):
+    """Agora's seed with a policy for Administration, the root, of ``quorum`` hundred-millionths."""
+    return {"departments": [{"name": "Administration",
+                             "policy": {"m": 1, "n": 1, "threshold_of": "cast", "quorum": quorum}}]}
+
+
+def test_a_codex_whose_root_quorum_is_not_the_realm_wide_one_is_told_that_the_realm_wide_one_applies():
+    set_up()
+    out = ok("codex_install", "frank", **package("agora", governance=governance(quorum_percent=10),
+                                                 seed=seeding_root(40 * PERCENT)))
+    assert out["governance"]["notes"] == [
+        "the codex declares a quorum of 40 % for Administration, the root department; its votes are realm-wide and use "
+        "the realm-wide quorum, 10 %"]
+    assert proposals.realm_rule()["quorum"] == 10 * PERCENT  # a note, and nothing else changes
+
+
+def test_a_codex_whose_root_quorum_is_the_realm_wide_one_gets_no_note():
+    set_up()
+    out = ok("codex_install", "frank", **package("agora", seed=seeding_root(20 * PERCENT)))
+    assert out["governance"]["notes"] == []

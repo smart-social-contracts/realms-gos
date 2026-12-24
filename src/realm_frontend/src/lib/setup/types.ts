@@ -52,6 +52,26 @@ export interface SetupDraftBranding {
 	colors?: { primary?: string };
 }
 
+/** A policy of the root department as department_set_policy takes it. */
+export interface SetupRootPolicyValue {
+	m: number;
+	n: number;
+	quorum?: number;
+	veto?: string[];
+	threshold_of?: 'cast' | 'eligible';
+}
+
+/** The root department's policy as setup_state gives it: whether, and by whom, it was decided, and in words. */
+export interface SetupRootPolicy {
+	department: string;
+	policy: Partial<SetupRootPolicyValue> | null;
+	decided: boolean;
+	chosen_by: 'codex' | 'governance' | '';
+	shown?: string;
+	/** The realm's own rule, which decides the root's votes: its threshold (hundred-millionths) and its words. */
+	realm_rule?: { threshold: number; words: string };
+}
+
 export interface SetupDraft {
 	step?: SetupDraftStep;
 	codex?: SetupCodexSelection;
@@ -60,6 +80,8 @@ export interface SetupDraft {
 	identity?: SetupIdentity | null;
 	languages?: SetupLanguages | null;
 	governance?: SetupGovernance | null;
+	/** The root's policy the founder picked, to send at the launch (department_set_policy); none: nothing sent. */
+	root_policy?: SetupRootPolicyValue | null;
 }
 
 export type SetupLaunchStatus = 'idle' | 'running' | 'failed' | 'completed';
@@ -106,6 +128,8 @@ export interface SetupState {
 	/** The realm's voting rules as they stand, by name (voting_window, voting_threshold, voting_quorum); absent from a
 	 * realm whose release does not show them. */
 	voting_rules?: Record<string, SetupVotingRule>;
+	/** The root department's policy (setup_state); absent from a realm whose release does not give it. */
+	root_policy?: SetupRootPolicy;
 }
 
 export interface AvailableCodex {
@@ -138,6 +162,8 @@ export type SetupDraftPartial = {
 	branding?: SetupDraftSaveBranding | null;
 	identity?: SetupIdentity | null;
 	languages?: SetupLanguages | null;
+	governance?: SetupGovernance | null;
+	root_policy?: SetupRootPolicyValue | null;
 };
 
 export interface SetupDraftSaveResult {

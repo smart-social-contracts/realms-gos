@@ -1,0 +1,5 @@
+{
+  "$comment": "The lists of packages (packages.lock.json) of the releases this one can be upgraded from: the extensions they list keep running inside the realm page after the upgrade, until a realm reinstalls them by this release's list (scripts/in-page-extensions.ts). Each file sits next to this one and must have the sha256 named here, taken from its release's signed checksums. An entry of left_out is not vouched for although its release lists it: an old version found unsafe, with why.",
+  "lists": [],
+  "left_out": []
+}

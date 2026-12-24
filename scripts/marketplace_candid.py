@@ -14,7 +14,6 @@ Run it with the marketplace's own environment, the one release.yml builds in:
     /tmp/marketplace-venv/bin/python scripts/marketplace_candid.py
 """
 
-import os
 import re
 import subprocess
 import sys
@@ -78,6 +77,8 @@ def prune(did: str) -> str:
 
 
 def build_did() -> str:
+    from basilisk_cedar_template import apply_marketplace_template_env  # beside this script, as generate_declarations
+
     with tempfile.TemporaryDirectory() as scratch:
         generated = Path(scratch) / "marketplace_backend.did"
         subprocess.run(
@@ -89,7 +90,8 @@ def build_did() -> str:
                 "src/marketplace_backend/main.py",
             ],
             cwd=ROOT,
-            env={**os.environ, "CANISTER_CANDID_PATH": str(generated)},
+            # The pinned template, checked, not the one basilisk cached for itself
+            env={**apply_marketplace_template_env(), "CANISTER_CANDID_PATH": str(generated)},
             check=True,
         )
         return generated.read_text()

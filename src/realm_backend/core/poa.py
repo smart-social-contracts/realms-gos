@@ -380,7 +380,7 @@ def inbox_recipient(name, args):
     if name == "notification_read" and not args.get("all"):
         from ggg import Notification
 
-        found = Notification[str(args.get("notification") or "")]
+        found = Notification["id", str(args.get("notification") or "")]
         return found.recipient if found else None
     return args.get("recipient")
 
@@ -608,10 +608,10 @@ def notice(grant_id, name, args, out):
         return
     from ggg import Delegation, Notification
 
-    grant, now = Delegation[grant_id], chain.now()
+    grant, now = Delegation["id", grant_id], chain.now()
     who, proposal = grant.label or grant.delegate, out.get("proposal") or args.get("proposal")
     act = f"{name} {proposal}" if proposal else name
-    shared = Notification[grant.notice] if grant.notice else None
+    shared = Notification["id", grant.notice] if grant.notice else None
     if shared is None or now - shared.at >= NOTICE_WINDOW:
         grant.notice = Notification(
             id=next_id(Notification, "N"), recipient=f"User:{grant.grantor}", topic=TOPIC, title=f"{who} did {act}",

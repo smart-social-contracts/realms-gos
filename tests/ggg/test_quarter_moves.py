@@ -9,9 +9,9 @@ import world
 from api import members, proposals, quarters
 from fake_chain import Peer, rejects
 from core.db import each
-from ggg import (Appointment, Department, Forward, GuestUser, HomeQuarter, Human, Identity, Invite, Member, Position,
-                 Proposal, Quarter, Realm, User)
-from kit import call, denied, fire_timers, ok, rows
+from ggg import (Appointment, Department, Forward, GuestUser, HomeQuarter, Human, Identity, Invite, Member, Penalty,
+                 Position, Proposal, Quarter, Realm, User, Verdict)
+from kit import call, denied, fire_timers, later, ok, rows
 from sites import Site
 
 
@@ -580,6 +580,40 @@ def test_a_status_given_once_the_destination_has_taken_them_ends_with_the_member
         assert ok("self_change_quarter", "zoe", quarter="south")["home_quarter"] == "south"
         assert "zoe lives in south now" in given["out"]["note"] and Member["zoe"] is None
         assert len(rows(Forward)) == 1
+    with south.here():
+        assert Member["zoe"].status == "active"
+    assert home(capital, "zoe") == ("south", "", [])
+
+
+def judged_suspension(who):
+    """On the site this runs in, a final verdict that suspends ``who``, and carla seated to carry it out: the penalty's
+    id (test_justice.trial, in a quarter)."""
+    world.seat("justice.enforcer", "carla", Department["Justice"], "access.revoke")
+    court = ok("court_create", "ctl", name="North Court", operator="Department:Justice")["court"]
+    judge = ok("judge_appoint", "ctl", user="elena", court=court, specialization="civil")["judge"]
+    dispute = ok("dispute_file", "alice", respondent=who, title="Spam")["dispute"]
+    case = ok("dispute_accept", "elena", dispute=dispute, court=court)["case"]
+    ok("case_assign", "ctl", case=case, judge=judge)
+    verdict = ok("verdict_draft", "elena", case=case, decision="Spam: upheld",
+                 penalties=[{"target": who, "kind": "suspension"}])["verdict"]
+    ok("verdict_issue", "elena", verdict=verdict)
+    later(15 * 86400)
+    ok("verdict_finalize", "elena", verdict=verdict)
+    return Verdict[verdict].penalties[0].id
+
+
+def test_a_suspension_by_verdict_once_the_destination_has_taken_them_ends_the_move_as_any_status_does(federation):
+    capital, north, south = federation
+    opened(north)
+    with north.here():
+        ok("realm_join", "zoe")
+        penalty = judged_suspension("zoe")
+    given = {}
+    hold(north, south, after=lambda: given.update(out=ok("penalty_execute", "carla", penalty=penalty)))
+    with north.here():
+        assert ok("self_change_quarter", "zoe", quarter="south")["home_quarter"] == "south"
+        assert "zoe lives in south now" in given["out"]["note"] and Member["zoe"] is None
+        assert Penalty[penalty].status == "executed"
     with south.here():
         assert Member["zoe"].status == "active"
     assert home(capital, "zoe") == ("south", "", [])

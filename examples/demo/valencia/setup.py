@@ -15,8 +15,9 @@ of ``STEPS`` runs, in order. Each step is idempotent: what exists already is kep
 step can run again after a fix, and the whole setup again after a rebuild.
 
 **The two targets differ only in how a call is signed.** Locally the founder is geister's key for València's seed (the
-key the mundus minted it with); on the IC the founder is an ``icp`` identity (a delegation from the production YubiKey),
-whose calls go through ``icp canister call``. Everyone else is a key of the **kept key file**,
+key the mundus minted it with, which geister makes from the seed, the name and this machine's secret file); on the IC
+the founder is an ``icp`` identity (a delegation from the production YubiKey), whose calls go through
+``icp canister call``. Everyone else is a key of the **kept key file**,
 ``~/.config/ssc-demo-recording/valencia-keys.json`` (mode 600, never in git): the cast, the residents, the citizen's
 wallet, the nonce secret of the sealed bids and the invite codes, made at random on first use. So the cast has the
 same principals on both targets, and nobody who reads this file can act as them. What a run made that the realm cannot
@@ -26,8 +27,9 @@ list back (its courts and judges) is kept beside it, one file per network.
 2026): the capital holds the named people only (the founder, the cast, the residents and the people the camera
 follows), so that its turnout and its lists are theirs, and 85 quarters (``--quarters``) of 10,000 (``--capacity``)
 hold the rest. Each of those is an AI-simulated resident, geister's roster (geister/roster.py, geister#9): member ``i``
-of the quarters is the agent ``resident-<i+1>``, whose key geister makes from ``SEED`` and its name, so the ``swarm``
-step can act as any of them, a few hundred a day (the user, 4 Dec 2026: "go ahead with the 850k agents"). With fewer
+of the quarters is the agent ``resident-<i+1>``, whose key geister makes from ``SEED``, its name and the secret file
+of this machine (``~/.local/share/geister/agents.secret``, or ``GEISTER_SECRET``), so the ``swarm`` step can act as any
+of them, a few hundred a day (the user, 4 Dec 2026: "go ahead with the 850k agents"). With fewer
 quarters, the realm shows 850,000 as a simulated head count over the rows it has (``demo_population``, realms-gos#840;
 a test build of the realm only). The quarters are the realm's own: ``population`` asks for the first, each quarter
 reports itself full, the realm proposes the next ("Add Quarter n"), the cast votes it through, Casals builds it and the
@@ -58,7 +60,7 @@ import time
 from pathlib import Path
 
 REALM = "valencia"
-SEED = 105  # València's seed in the mundus file: its founder's key, locally, and the simulator's names
+SEED = 105  # València's seed in the mundus file: the founder's key (with geister's secret file), the simulator's names
 UNIT = 10 ** 8  # the realm currency has 8 decimals
 KEPT = Path.home() / ".config" / "ssc-demo-recording"
 HERE = Path(__file__).resolve().parent
@@ -182,7 +184,7 @@ def candid_reply(raw: bytes) -> dict:
 
 
 class Local:
-    """València on a local mundus: its founder is geister's key for the realm's seed."""
+    """València on a local mundus: its founder is geister's key for the realm's seed and this machine's secret."""
 
     passport_environments = ["test"]  # a test registry: made-up passports, which only a test build accepts
 
@@ -520,9 +522,13 @@ def fill(r: Realm, k: int, q: dict, target: int) -> bool:
     def run(function: str, args: dict) -> dict:
         out = r.call("founder", "quarter_extension_call", {"quarter": q["id"], "extension": "demo_simulator",
                                                            "function": function, "args": args})
-        if out.get("requires_vote"):  # 850 votes would not do: the founder runs it directly while the realm grows
-            sys.exit(f"population: {q['name']}: quarter_extension_call needs a vote ({out.get('proposal')}); the root "
-                     "department must decide directly while the quarters grow")
+        # 850 votes would not do: the founder runs it directly while the realm grows, and so must the quarter's root,
+        # where demo_simulator's user_import is filed as a proposal otherwise (its result's status is "proposed").
+        result = out.get("result") if isinstance(out.get("result"), dict) else {}
+        filed = out.get("proposal") if out.get("requires_vote") else result.get("proposal")
+        if out.get("requires_vote") or result.get("status") == "proposed":
+            sys.exit(f"population: {q['name']}: {function} needs a vote ({filed}); the root department must decide "
+                     "directly while the quarters grow")
         return out
     status = run("get_status", {})
     if not status.get("ok"):
@@ -534,7 +540,8 @@ def fill(r: Realm, k: int, q: dict, target: int) -> bool:
     n = min(IMPORT_BATCH, target - have)
     out = log("population", f"{q['name']}: residents {have + 1:,} to {have + n:,} of {target:,}",
               run("import_members", {"users": roster(r).members(k * r.capacity + have, n)}))
-    return out.get("ok") and have + n >= target
+    imported = out.get("ok") and (out.get("result") or {}).get("success") is not False
+    return imported and have + n >= target
 
 
 def population(r: Realm) -> None:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-build_runtime_bundles.py — npm install + vite build for every extension's
+build_runtime_bundles.py — npm ci + vite build for every extension's
 frontend-rt/ directory.
 
 For every directory matching::
@@ -9,8 +9,10 @@ For every directory matching::
 
 this script runs (in order):
 
-    1. npm install --no-audit --no-fund --silent           (skipped if node_modules/ exists and --skip-install-existing)
+    1. npm ci --ignore-scripts --no-audit --no-fund        (skipped if node_modules/ exists and --skip-install-existing)
     2. npm run build                                       (must produce dist/index.js)
+
+A page is built only from its package-lock.json: without one, or with one npm ci refuses, it is not built.
 
 It then verifies that ``dist/index.js`` exists and prints the bundle size,
 treating missing or zero-byte bundles as failures.
@@ -149,16 +151,13 @@ def _build_one(
     )
 
     if needs_install:
-        rc, out = _run(
-            [npm, "install", "--no-audit", "--no-fund", "--silent"],
-            cwd=rt_dir,
-        )
+        if not (rt_dir / "package-lock.json").is_file():
+            return (rt_dir, False, f"  ✗ {ext_id}: no package-lock.json; a page is built only from its lockfile "
+                                   "(make one with `npm install --package-lock-only --ignore-scripts` and commit it)")
+        rc, out = _run([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=rt_dir)
         if rc != 0:
-            return (
-                rt_dir,
-                False,
-                f"  ✗ {ext_id}: npm install failed (rc={rc})\n{out[-1000:]}",
-            )
+            return (rt_dir, False, f"  ✗ {ext_id}: npm ci refused its package-lock.json (it does not match "
+                                   f"package.json, or a locked package could not be fetched)\n{out[-1000:]}")
 
     rc, out = _run([npm, "run", "build"], cwd=rt_dir)
     if rc != 0:
@@ -197,7 +196,7 @@ def _build_one(
 
 def main(argv: Iterable[str]) -> int:
     parser = argparse.ArgumentParser(
-        description="npm install + vite build for every extension's frontend-rt/."
+        description="npm ci (from each page's lockfile) + vite build for every extension's frontend-rt/."
     )
     parser.add_argument(
         "--extensions-repo",
@@ -220,12 +219,12 @@ def main(argv: Iterable[str]) -> int:
     parser.add_argument(
         "--skip-install-existing",
         action="store_true",
-        help="Skip 'npm install' if node_modules/ already exists",
+        help="Skip 'npm ci' if node_modules/ already exists",
     )
     parser.add_argument(
         "--force-install",
         action="store_true",
-        help="Always run 'npm install' even if node_modules/ exists",
+        help="Always run 'npm ci' even if node_modules/ exists",
     )
     parser.add_argument(
         "--npm",

@@ -208,6 +208,19 @@
       "review_token": "Token",
       "review_skipped": "Übersprungen",
       "review_color": "Farbe",
+      "review_root_policy": "Wer für das Reich entscheidet",
+      "review_root_policy_from_codex": "Vom Codex festgelegt.",
+      "review_root_policy_set_otherwise": "Vor dem Assistenten festgelegt. Es bleibt so, außer du wählst unten eine der beiden Möglichkeiten.",
+      "review_root_policy_officer": "Ein Amtsträger entscheidet",
+      "review_root_policy_vote": "Eine Abstimmung aller Mitglieder entscheidet",
+      "review_root_policy_choose": "Wähle, wer nach dem Start für das Reich entscheidet: ein Amtsträger oder eine Abstimmung aller Mitglieder.",
+      "review_root_policy_officer_means": "Nach dem Start handelt ein Amtsträger mit einer Berechtigung allein für das ganze Reich, auch über sein Geld.",
+      "review_root_policy_vote_means": "Nach dem Start sind die Entscheidungen der Wurzel des Reichs (Zahlungen aus dem Allgemeinen Fonds, Installationen, Konfiguration, Rollen) Abstimmungen aller Mitglieder: {rule}; {quorum}.",
+      "review_root_policy_rule": "mehr als {percent} % der abgegebenen Stimmen",
+      "review_root_policy_rule_codex": "die Mehrheit der abgegebenen Stimmen, die der Codex festlegt",
+      "review_root_policy_quorum": "mindestens {percent} % aller Mitglieder müssen abstimmen",
+      "review_root_policy_quorum_zero": "bei einem Quorum von 0 kann eine einzige Stimme für alle entscheiden",
+      "review_root_policy_quorum_codex": "es gilt das Quorum, das der Codex festlegt",
       "review_default": "Standard",
       "how_it_will_look": "So wird es aussehen",
       "launch_progress": "Startfortschritt",
@@ -659,5 +672,16 @@
     "built_on_ic": "Auf dem Internet Computer gebaut",
     "local_deployment": "Lokale Bereitstellung",
     "test_flags": "Test-Flags"
+  },
+  "portal_session": {
+    "other_account_title": "Anderes Konto",
+    "other_account_body": "Das Portal ist jetzt mit einem anderen Konto angemeldet, deshalb bleibt diese Seite beim Konto, mit dem sie geöffnet wurde, bis du dich abmeldest."
+  },
+  "extension_runtime": {
+    "not_in_release": "Diese Erweiterung gehört nicht zur Version dieses Realms und kann daher nur isoliert laufen (\"runtime\": \"sandboxed\" in ihrem Manifest).",
+    "no_checksum": "Diese Erweiterung wurde installiert, bevor das Realm Prüfsummen speicherte. Installiere sie neu, um sie hier zu öffnen."
+  },
+  "extension_dialog": {
+    "from": "Von der Erweiterung {extension}"
   }
 }

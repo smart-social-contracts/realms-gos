@@ -119,12 +119,13 @@ def test_I_ID_4_banned_member_only_reads():
     ok("user_set_status", "ctl", user="mallory", status="banned")
     denied("profile_update", "mallory", nickname="spam")
     denied("realm_join", "mallory")
-    ok("department_list", "mallory")
+    assert "needs realm.data_view" in denied("department_list", "mallory")  # only public data and their own records
     ok("status", "mallory")
+    assert ok("me", "mallory")["user"]["status"] == "banned"
     assert "cannot become" in denied("user_set_status", "ctl", user="mallory", status="active")
 
 
-def test_a_banned_delegate_acts_for_nobody_and_still_reads():
+def test_a_banned_delegate_acts_and_reads_for_nobody():
     world.build()
     grant = ok("delegation_grant", "alice", delegate="bob", groups=["profile", "vote", "propose", "see"],
                expires_in=DAY)["delegation"]
@@ -136,7 +137,8 @@ def test_a_banned_delegate_acts_for_nobody_and_still_reads():
     p = ok("proposal_create", "alice", title="Parks")["proposal"]
     assert "banned" in denied("proposal_vote", "bob", on_behalf_of="alice", proposal=p, choice="yes")
     assert "banned" in denied("proposal_create", "bob", on_behalf_of="alice", title="More parks")
-    assert ok("me", "bob", on_behalf_of="alice")  # GGG: a banned member can only read
+    assert "reads for nobody" in denied("me", "bob", on_behalf_of="alice")  # GGG: only public data and their own
+    assert ok("me", "bob")["user"]["id"] == "bob"
     ok("profile_update", "alice", nickname="Alice")  # and the member acts in person as before
     assert User["alice"].nickname == "Alice"
 
@@ -149,7 +151,8 @@ def test_a_banned_officer_neither_votes_nor_acts_through_a_seat():
     assert "dana is banned" in denied("proposal_vote", "dana", proposal=p, choice="yes")
     assert "dana is banned" in denied("invite_create", "dana", profile="member", code="DANA-1")
     assert "needs user.view" in denied("user_get", "dana", user="alice")  # nor reads through it: she acts in no seat
-    assert ok("department_list", "dana")  # what any member reads, she still reads
+    assert "needs realm.data_view" in denied("department_list", "dana")  # nor what members read: what is public
+    assert ok("me", "dana")["user"]["status"] == "banned"  # and her own records
 
 
 def test_I_ID_5_private_data_only_for_its_owner():
@@ -447,7 +450,13 @@ def test_an_invite_to_a_seat_takes_what_appointing_to_it_takes():
     ok("invite_create", "bob", profile="member", code="PLAIN-JOIN")  # an invite with no seat needs no more than before
     world.grant(depts["Finance"], "transfer.create")  # Finance's own permission, which its seats give
     Position(id="finance.treasurer", department=depts["Finance"], headcount=1)
-    assert "you do not hold transfer.create" in denied("invite_create", "dana", position="finance.treasurer",
+    # dana holds org.appoint through a seat of Civil Registry, which does not decide for Finance
+    assert "Finance's decision: file a proposal in Finance" in denied("invite_create", "dana",
+                                                                      position="finance.treasurer", department="Finance")
+    # mallory holds it through a profile, which counts in this release, but not what the seat gives
+    UserProfile(id="appointer", allowed_to=["org.appoint", "invite.manage"])
+    User["mallory"].profiles = [UserProfile["member"], UserProfile["appointer"]]
+    assert "you do not hold transfer.create" in denied("invite_create", "mallory", position="finance.treasurer",
                                                        department="Finance")
 
 

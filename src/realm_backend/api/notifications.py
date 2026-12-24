@@ -37,16 +37,16 @@ def sender_card(sender, sent_as=""):
     realm = Realm["1"]
     if not sender or sender == chain.self_id():
         return {"kind": "realm", "name": realm.name or ""}
-    user = User[sender]
+    user = User["id", sender]
     if user and sent_as:
         return {"kind": "office", "name": sent_as.partition(":")[2], "by": (user.nickname or "").strip()}
     if user:
         titles = sorted({a.position.title for a in appointed(sender) if a.position and a.position.title})
         return {"kind": "user", "name": (user.nickname or "").strip(), "seats": titles}
-    quarter = Quarter[sender]
+    quarter = Quarter["id", sender]
     if quarter:
         return {"kind": "quarter", "name": quarter.name or f"Quarter {quarter.index}"}
-    for link in (SyncSource[sender], Follower[sender]):
+    for link in (SyncSource["id", sender], Follower["id", sender]):
         if link:
             return {"kind": "realm", "name": link.name or ""}
     if sender == (realm.federation_realm_id or ""):
@@ -66,7 +66,7 @@ def addressed_to(c):
     the inboxes of an office belong to the people who hold its seats."""
     held = seats(c.user)
     if c.delegated:
-        return {f"User:{c.user}"} | {r for r in held if poa.reads_inbox(Delegation[c.grant], r)}
+        return {f"User:{c.user}"} | {r for r in held if poa.reads_inbox(Delegation["id", c.grant], r)}
     return {f"User:{c.user}"} | held
 
 
@@ -86,7 +86,7 @@ def notification_list(c, args):
     notification's ``from`` says who sent it (sender_card)."""
     rows, nxt = page_by(Notification, "recipient", inbox(c, args), args)
     rows = [n for n in rows if not (args.get("unread") and c.user in n.read_by)]
-    reader = User[c.user]
+    reader = User["id", c.user]
     tag = reader.language if reader else ""
     cards = {k: sender_card(*k) for k in {(n.sender, n.sent_as) for n in rows}}
     return {"notifications": [{**view(n, *SHOWN), **in_language(n, tag), "read": c.user in n.read_by,

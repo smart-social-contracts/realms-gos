@@ -135,7 +135,7 @@ def start(installer=""):
     if shell_flags(flags) != flags:  # a realm that was configured before it renamed them
         Realm["1"].test_flags = shell_flags(flags)
     for name, allowed in PROFILES.items():
-        if UserProfile[name] is None:
+        if UserProfile["id", name] is None:
             UserProfile(id=name, allowed_to=allowed)
     founder = UserProfile["founder"]
     if Realm["1"].status == "setup" and list(founder.allowed_to or []) == EARLIER_FOUNDER:
@@ -155,7 +155,9 @@ def start(installer=""):
     installs.pause_after_upgrade()
     tasks.rearm()
     from api import links, listing, proposals, quarters, sync_checks, treasury
+    from core import frontend_branding
 
+    frontend_branding.after_start()
     links.resume()
     listing.resume()
     proposals.resume()
@@ -347,10 +349,10 @@ def install(values):
     realm.network, realm.can_test_mode = values.get("network", realm.network), bool(values.get("can_test_mode"))
     founder = values.get("founder")
     if founder:
-        user = User[founder] or User(id=founder)
+        user = User["id", founder] or User(id=founder)
         held = [*user.profiles, UserProfile["member"], UserProfile["founder"]]
         user.profiles = list({p.id: p for p in held}.values())
-        Member[founder] or Member(id=founder, joined_at=chain.now())
+        Member["id", founder] or Member(id=founder, joined_at=chain.now())
     return founder or ""
 
 
@@ -363,12 +365,18 @@ def undecided_root(department):
 
 
 def root_policy():
-    """The root department's policy, and whether somebody has decided it, for the setup wizard."""
+    """The root department's policy, and whether somebody has decided it, for the setup wizard, with the policy in
+    words as a notice reads it (``shown``: ``orgs.shown_policy``), and ``realm_rule``: the realm's own rule, its
+    threshold and its words (``proposals.rule_words``), which decides the root's calls once its policy puts them to a
+    vote (``proposals.default_rule``), whatever m of n or quorum the policy names."""
     from api import orgs  # it imports this module through api.members
 
     department = root()
     by = orgs.policy_chosen_by(department)
-    return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by}
+    rule = proposals.realm_rule()  # what decides the root's votes: proposals.default_rule
+    return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by,
+            "shown": orgs.shown_policy({"m": 1, "n": 1, **(department.policy or {})}),
+            "realm_rule": {"threshold": rule["threshold"], "words": proposals.rule_words(rule)}}
 
 
 def notes():
@@ -408,9 +416,8 @@ def setup_step(c, args):
     fee = (yield from ledger_fee(values)) if args["step"] == "tokens" else None
     apply_step(args["step"], values)
     register_currency(fee)
-    if args["step"] == "branding":
-        yield from frontend_branding.publish(values)
-    return setup_state(c, {})
+    refused = (yield from frontend_branding.publish(values)) if args["step"] == "branding" else []
+    return {**setup_state(c, {}), **({"notes": refused} if refused else {})}
 
 
 # The fields that name the realm's currency and the ledger it is paid through.
@@ -473,9 +480,10 @@ def is_host(principal):
 
 
 def hosted(c):
-    """Only the realm's host (``is_host``); ``all`` is not enough."""
+    """Only the realm's host (``is_host``); ``all`` is not enough. Whether the call belongs to the setup is the
+    operation's to say (host_install, host_infrastructure): host_registry is the host's at any time."""
     if not is_host(c.by):
-        raise Forbidden("only the realm's host does this, during setup")
+        raise Forbidden("only the realm's host does this")
 
 
 # GGG's names for the canisters Realms GOS keeps as infrastructure fields.
@@ -541,7 +549,7 @@ def setup_launch(c, args):
     if not root_policy()["decided"]:
         raise Conflict(undecided_root(root()))
     if d.get("founder"):
-        founder = User[d["founder"]]
+        founder = User["id", d["founder"]]
         founder.profiles = [p for p in founder.profiles if p.id != "founder"]
     realm.status = stage
     remember("setup", {**d, "launched_at": chain.now()})
@@ -590,12 +598,12 @@ def realm_configure_branding(c, args):
     """Set any of ``logo_url``, ``background_image_url`` and ``primary_color`` (like ``#1E6B52``). An image is a URL or
     a data URL of at most 960,000 characters, about 700 KiB. A quarter refuses them: its capital keeps them in sync.
     The realm's frontend gets the images too, where its tab icon, its loading screen and a portal's realm card read them
-    (core.frontend_branding)."""
+    (core.frontend_branding): a PNG, JPEG, WebP or GIF only; the reply's ``notes`` name an image it did not publish."""
     from core import frontend_branding
 
     reply = configure(FIELDS["branding"], args)
-    yield from frontend_branding.publish(args)
-    return reply
+    refused = yield from frontend_branding.publish(args)
+    return {**reply, **({"notes": refused} if refused else {})}
 
 
 @op("realm.configure.tokens", governed=launched, check=configurable)
@@ -664,7 +672,7 @@ def realm_register(c, args):
     reply = yield from chain.call(args["registry"], "register_realm", "(" + ", ".join(map(text, fields)) + ")")
     if "Err" in reply:
         raise Fail(f"the registry refused: {reply}")
-    Registry[args["registry"]] or Registry(id=args["registry"], principal_id=args["registry"], description=realm.name)
+    Registry["id", args["registry"]] or Registry(id=args["registry"], principal_id=args["registry"], description=realm.name)
     listing.publish_soon()
     return {"registry": args["registry"]}
 

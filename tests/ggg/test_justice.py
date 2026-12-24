@@ -2,7 +2,7 @@ import fake_chain
 import world
 from ggg import (Case, Contract, Delegation, Department, Invoice, License, Member, Notification, Organization,
                  Penalty, User, UserProfile, Verdict, Realm)
-from kit import denied, later, ok
+from kit import call, denied, later, ok
 
 DAY = 86400
 PLANS = {"ref": "vetkey:bob:plans", "hash": "sha256:4be1"}
@@ -117,6 +117,30 @@ def test_penalties_suspend_and_terminate_a_contract():
     assert Member["mallory"].status == "suspended" and Contract["C-9"].status == "terminated"
 
 
+
+def test_a_penalty_never_lowers_a_ban_nor_reopens_what_has_ended():
+    a = agora()
+    Contract(id="C-9", title="Done works", parties=["Organization:buildco"], status="active")
+    case, v = trial(a, "alice", "mallory", "Spam and fraud", [
+        {"target": "mallory", "kind": "suspension"}, {"target": "Organization:buildco", "kind": "suspension"},
+        {"target": "Contract:C-9", "kind": "termination"}, {"target": "dr-ana", "kind": "suspension"}])
+    later(15 * DAY)
+    ok("verdict_finalize", "elena", verdict=v)
+    member, org, contract, inactive = Verdict[v].penalties
+    world.seat("justice.enforcer", "carla", a["depts"]["Justice"], "access.revoke", "contract.terminate")
+    Member["mallory"].status, Organization["buildco"].status, Contract["C-9"].status = "banned", "dissolved", "fulfilled"
+    Member["dr-ana"].status = "inactive"
+    for p, kept in ((member, "banned"), (org, "dissolved"), (contract, "fulfilled")):
+        out = ok("penalty_execute", "carla", penalty=p.id)
+        assert f"is {kept} already" in out["note"] and Penalty[p.id].status == "executed"
+    assert (Member["mallory"].status, Organization["buildco"].status, Contract["C-9"].status) == (
+        "banned", "dissolved", "fulfilled")
+    assert "cannot become suspended" in denied("penalty_execute", "carla", penalty=inactive.id)
+    assert Penalty[inactive.id].status == "pending" and Member["dr-ana"].status == "inactive"
+    Member["dr-ana"].status = "active"  # back: the suspension is carried out now
+    assert "note" not in ok("penalty_execute", "carla", penalty=inactive.id)
+    assert Member["dr-ana"].status == "suspended"
+
 def test_penalty_execute_needs_the_permission_of_its_kind():
     a = agora()
     case, v = trial(a, "alice", "mallory", "Spam", [
@@ -161,6 +185,17 @@ def test_verdict_modify_terms_reopens_the_window():
     assert [p.amount for p in Verdict[v].penalties] == [200]
     later(5 * DAY)
     assert "can be appealed" in denied("verdict_finalize", "elena", verdict=v)
+
+
+def test_a_final_verdict_keeps_its_terms():
+    """Its judges correct an issued verdict, which reopens its appeal window; a final one they no longer change: only an
+    appeal or a decision of the root overturns a verdict (GGG I-JUS-2)."""
+    a = agora()
+    case, v = trial(a, "alice", "mallory", "Spam", [{"target": "mallory", "amount": 500, "symbol": "REALM"}])
+    later(15 * DAY)
+    ok("verdict_finalize", "elena", verdict=v)
+    assert "final and cannot change" in call("verdict_modify_terms", "elena", verdict=v, decision="x")["error"]
+    assert Verdict[v].status == "final" and [p.amount for p in Verdict[v].penalties] == [500]
 
 
 def test_dispute_withdraw_reject_and_delegation():

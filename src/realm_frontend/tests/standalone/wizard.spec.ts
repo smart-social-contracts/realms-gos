@@ -127,7 +127,12 @@ test('after launch /setup sends the founder to the public dashboard', async ({ p
 test('a second member joins through the Terms step', async ({ page }) => {
 	const member = memberIdentity();
 	await exposeSigner(page, member);
-	const { frame, close } = await openInPortal(page, realm, '/join');
+	// The realm takes members by invitation: the second member follows a join link with the code setup made.
+	const { frame, close } = await openInPortal(
+		page,
+		realm,
+		`/join?code=${encodeURIComponent(realm.invite_code)}`
+	);
 	try {
 		const agree = frame.locator('#join-terms-agree');
 		const next = frame.getByRole('button', { name: 'Continue' });
@@ -138,7 +143,6 @@ test('a second member joins through the Terms step', async ({ page }) => {
 		await expect(next).toBeEnabled();
 		await next.click();
 
-		// The codex opens registration, so no invitation code is needed.
 		await frame.getByRole('button', { name: 'Join Realm' }).click();
 		await expect(frame.getByText(/You've successfully joined the realm/)).toBeVisible({
 			timeout: 120_000

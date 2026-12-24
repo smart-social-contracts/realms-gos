@@ -41,12 +41,13 @@ def realm(wasm_of, people):
     ledger = mock_ledger.install(realm.pic, FUNDS)
     ok(realm, "token_register", ctl, symbol="DOM", ledger=ledger, decimals=8)
     ok(realm, "codex_install", founder, **codex_of("dominion"))
+    # A proposal closes as soon as its outcome is certain, instead of after the voting window. Set in setup: from the
+    # launch the whole realm votes on it.
+    ok(realm, "governance_update", ctl, voting_window=0)
     realm.launch(founder)
     code = ok(realm, "invite_create", ctl, max_uses=5)["invite"]["code"]
     for member in (alice, bob):
         ok(realm, "realm_join", member, code=code)
-    # A proposal closes as soon as its outcome is certain, instead of after the voting window.
-    ok(realm, "governance_update", ctl, voting_window=0)
     items = [{"concept": "funds", "amount": FUNDS}]  # paid into ROOT, the fund setup made for invoice payments
     invoice = ok(realm, "invoice_create", ctl, payer=alice, amount=FUNDS, items=items)["invoice"]
     assert ok(realm, "invoice_check", alice, invoice=invoice)["status"] == "paid"

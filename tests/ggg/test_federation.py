@@ -83,6 +83,24 @@ def test_I_FED_2_rule_and_absence_policy_decide():
     assert Realm["1"].manifest_data.get("governance", {}).get("voting_threshold") is None
 
 
+
+def test_a_federal_vote_stays_open_a_window_of_its_own_when_the_realms_is_zero_or_less():
+    from api.proposals import DEFAULT_WINDOW
+    from ggg import Calendar
+    capital(*QUARTERS)
+    Calendar["1"].voting_window = 0  # the realm's own proposals have no deadline: its choice
+    for q in QUARTERS:
+        reply(q, "federation_message", proposal="P-1")
+    v = ok("federal_vote_propose", "alice", title="x", action=ACTION)["vote"]
+    assert FederalVote[v].deadline == fake_chain.now() + DEFAULT_WINDOW == fake_chain.now() + FederalVote[v].rule["window"]
+    assert Calendar["1"].voting_window == 0
+    ok("quarter_configure", "ctl", rule={"window": -5})
+    v = ok("federal_vote_propose", "alice", title="y", action=ACTION)["vote"]
+    assert FederalVote[v].deadline == fake_chain.now() + DEFAULT_WINDOW
+    ok("quarter_configure", "ctl", rule={"window": 3600})
+    v = ok("federal_vote_propose", "alice", title="z", action=ACTION)["vote"]
+    assert FederalVote[v].deadline == fake_chain.now() + 3600
+
 def test_I_FED_2_votes_by_members_when_the_rule_says_so():
     v = open_fv("north", rule={"kind": "majority_of_members"})
     local_vote(v, "yes", "alice", "bob")

@@ -208,6 +208,19 @@
       "review_token": "Token",
       "review_skipped": "Saltato",
       "review_color": "Colore",
+      "review_root_policy": "Chi decide per il regno",
+      "review_root_policy_from_codex": "Fissato dal codice.",
+      "review_root_policy_set_otherwise": "Fissato prima della procedura guidata. Resta così, a meno che tu scelga una delle due opzioni qui sotto.",
+      "review_root_policy_officer": "Decide un responsabile",
+      "review_root_policy_vote": "Decide una votazione di tutti i membri",
+      "review_root_policy_choose": "Scegli chi decide per il regno dopo l'avvio: un responsabile o una votazione di tutti i membri.",
+      "review_root_policy_officer_means": "Dopo l'avvio, un responsabile che ha un permesso agisce da solo per tutto il regno, anche con il suo denaro.",
+      "review_root_policy_vote_means": "Dopo l'avvio, le decisioni radice del regno (pagamenti dal fondo Generale, installazioni, configurazione, ruoli) sono votazioni di tutti i membri: {rule}; {quorum}.",
+      "review_root_policy_rule": "più del {percent} % dei voti espressi",
+      "review_root_policy_rule_codex": "la maggioranza dei voti espressi che il codice dichiara",
+      "review_root_policy_quorum": "deve votare almeno il {percent} % di tutti i membri",
+      "review_root_policy_quorum_zero": "con un quorum di 0, un solo voto può decidere per tutti",
+      "review_root_policy_quorum_codex": "si applica il quorum che il codice dichiara",
       "review_default": "Predefinito",
       "how_it_will_look": "Come apparirà",
       "launch_progress": "Avanzamento lancio",
@@ -659,5 +672,16 @@
     "built_on_ic": "Costruito su Internet Computer",
     "local_deployment": "Distribuzione locale",
     "test_flags": "Flag di test"
+  },
+  "portal_session": {
+    "other_account_title": "Un altro account",
+    "other_account_body": "Il portale ora ha effettuato l’accesso con un altro account, quindi questa pagina resta con l’account con cui è stata aperta finché non esci."
+  },
+  "extension_runtime": {
+    "not_in_release": "Questa estensione non fa parte della versione di questo regno, quindi può funzionare solo isolata (\"runtime\": \"sandboxed\" nel suo manifesto).",
+    "no_checksum": "Questa estensione è stata installata prima che il regno conservasse i checksum. Reinstallala per aprirla qui."
+  },
+  "extension_dialog": {
+    "from": "Dall’estensione {extension}"
   }
 }

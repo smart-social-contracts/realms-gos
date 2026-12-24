@@ -20,6 +20,8 @@
 		startSetupLaunch
 	} from '$lib/setup/api';
 	import { defaultCodexBranding, fetchCodexDescription, repositoryUrl } from '$lib/setup/codexDocs';
+	import RootPolicyRow from '$lib/setup/RootPolicyRow.svelte';
+	import { httpsOnly } from '$lib/outside-links';
 	import type { AvailableCodex, SetupLaunchState, SetupState } from '$lib/setup/types';
 	import {
 		DEFAULT_QUORUM_PERCENT,
@@ -28,6 +30,11 @@
 		founderLaunchError,
 		founderRules,
 		launchGovernance,
+		rootChoiceOf,
+		rootPolicyBlocksLaunch,
+		rootPolicyToSend,
+		rootVoteThreshold,
+		type RootChoice,
 		type DeclaredVoting,
 		canNavigateToWizardStep,
 		codexDefaultsApply,
@@ -57,7 +64,7 @@
 		tokenDraftFromChoice
 	} from '$lib/setup/sharedTokens';
 	import { lookupLedgerSymbol } from '$lib/setup/ledgerSymbol';
-	import { fileToCompressedDataUrl, urlToCompressedDataUrl } from '$lib/utils/imageDataUrl';
+	import { fileToCompressedDataUrl, svgToRasterDataUrl, urlToCompressedDataUrl } from '$lib/utils/imageDataUrl';
 	import { setupStateStore } from '$lib/stores/setupState';
 	import {
 		demoNoticeBody,
@@ -131,7 +138,21 @@
 	let windowTouched = $state(false);
 	// The quorum the founder already set in the realm, in an earlier launch attempt; it stands over the codex's.
 	let founderQuorum = $state<number | null>(null);
+	// The root department's policy (setup_state) and the founder's pick: nothing is picked for them.
+	let rootPolicy = $state<SetupState['root_policy'] | null>(null);
+	let rootChoice = $state<RootChoice | null>(null);
+	let rootChoiceTouched = false;
+	const rootBlocked = $derived(rootPolicyBlocksLaunch(rootPolicy, rootChoice));
 	let quorumPercent = $state<number | null>(DEFAULT_QUORUM_PERCENT);
+	// The quorum root votes will use: the realm-wide one (proposals.default_rule decides the root by realm_rule), as
+	// the review above has it; null while the codex's is unknown.
+	const rootVoteQuorum = $derived(
+		founderQuorum !== null || (codexRules && codexRules.quorumPercent === null)
+			? Number(quorumPercent)
+			: codexRules
+				? codexRules.quorumPercent
+				: null
+	);
 	let welcomeMessageTouched = $state(false);
 	let manifestoTouched = $state(false);
 	let leftSetup = $state(false);
@@ -293,8 +314,9 @@
 		return codex.versions[codex.versions.length - 1] ?? '';
 	}
 
+	/** The codex's repository, as it names it when that is an https address, else the official one. */
 	function codexRepositoryHref(codex: AvailableCodex): string {
-		return codex.repository?.trim() || repositoryUrl(codex.id);
+		return httpsOnly(codex.repository) || repositoryUrl(codex.id);
 	}
 
 	function resolveWelcomeFromState(state: SetupState): string {
@@ -405,6 +427,12 @@
 		}
 		const draftQuorum = state?.draft?.governance?.voting_quorum;
 		if (typeof draftQuorum === 'number') quorumPercent = draftQuorum / 1_000_000;
+		rootPolicy = state?.root_policy ?? null;
+		if (!rootChoiceTouched) {
+			// A policy the founder decided earlier is their pick again; one set otherwise (the API) is left alone.
+			rootChoice =
+				rootPolicy?.decided && rootPolicy.chosen_by === 'governance' ? rootChoiceOf(rootPolicy.policy) : null;
+		}
 		// What the founder already set in the realm stands over what the codex declares: the review shows it.
 		const founder = founderRules(state?.voting_rules);
 		founderQuorum = founder.quorumPercent;
@@ -959,7 +987,10 @@
 				error = launch.error;
 				return;
 			}
-			await persistDraft({ governance: launch.governance }, { refresh: false });
+			await persistDraft(
+				{ governance: launch.governance, root_policy: rootPolicyToSend(rootPolicy, rootChoice) },
+				{ refresh: false }
+			);
 			const result = await startSetupLaunch();
 			if (!result.success) {
 				error = result.error || 'Could not start launch';
@@ -985,7 +1016,7 @@
 		});
 	}
 
-	function generateBrandingFromIdentity() {
+	async function generateBrandingFromIdentity() {
 		generatingBranding = true;
 		error = '';
 		try {
@@ -993,10 +1024,15 @@
 				realmName: $realmName || 'Realm',
 				manifesto
 			});
-			logoDataUrl = assets.logoDataUrl;
-			logoPreview = assets.logoDataUrl;
-			backgroundDataUrl = assets.backgroundDataUrl;
-			backgroundPreview = assets.backgroundDataUrl;
+			// The realm's website takes raster images only (its tab icon and the portal's realm card read them there).
+			const [logo, background] = await Promise.all([
+				svgToRasterDataUrl(assets.logoDataUrl, { width: 512, height: 512 }),
+				svgToRasterDataUrl(assets.backgroundDataUrl, { width: 1600, height: 900 })
+			]);
+			logoDataUrl = logo;
+			logoPreview = logo;
+			backgroundDataUrl = background;
+			backgroundPreview = background;
 			primaryColor = assets.primaryColor;
 			brandingCustomized = true;
 			brandingBoundCodexId = selectedCodexId;
@@ -1298,7 +1334,8 @@
 								type="button"
 								class="{toolbarNativeClass} {primaryButtonClass}"
 								style={primaryColor ? `background:${primaryColor};border-color:${primaryColor}` : ''}
-								disabled={busy || !summaryCodexPackage}
+								disabled={busy || !summaryCodexPackage || !!rootBlocked}
+								title={rootBlocked ? $_('setup.wizard.review_root_policy_choose') : undefined}
 								onclick={handleLaunch}
 							>
 								{busy ? $_('setup.wizard.launch_starting') : $_('setup.wizard.launch_start')}
@@ -1781,6 +1818,20 @@
 									</em>
 								{/if}
 							</li>
+							{#if rootPolicy}
+								<RootPolicyRow
+									root={rootPolicy}
+									bind:choice={rootChoice}
+									thresholdPercent={rootVoteThreshold(
+										rootPolicy,
+										founderRules(setupState?.voting_rules),
+										codexRules
+									)}
+									quorumPercent={rootVoteQuorum}
+									disabled={!!launchState && !launchIdle}
+									onpick={() => (rootChoiceTouched = true)}
+								/>
+							{/if}
 							<li>
 								<span>{$_('setup.wizard.review_color')}</span>
 								<strong class="setup-wizard__review-color">
@@ -2313,6 +2364,11 @@
 		font-style: normal;
 		font-size: 0.8125rem;
 		color: #64748b;
+	}
+
+	.setup-wizard__error,
+	.setup-wizard__launch-step {
+		overflow-wrap: anywhere;
 	}
 
 	.setup-wizard__inline-link {

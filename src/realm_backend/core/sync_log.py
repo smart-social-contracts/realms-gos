@@ -31,7 +31,7 @@ def slot_id(n):
 
 def slot(n):
     """The row that holds the change numbered ``n``, while the log keeps it."""
-    return SyncChange[slot_id(n)]
+    return SyncChange["id", slot_id(n)]
 
 
 def note(part, key=""):

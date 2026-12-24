@@ -7,7 +7,7 @@ import fake_chain
 from api import quarters, sweeps, treasury
 from core import candid, principal
 from ggg import FiscalPeriod, LedgerEntry, Quarter, Realm, Sweep
-from kit import call, direct, fire_timers, later, ok
+from kit import call, direct, fire_timers, later, ok, timers_but_the_look
 from test_quarters import CAPITAL
 from test_treasury import LEDGER, finish, ledger_ok, payouts, receive, setup_finance, start, suspended
 
@@ -516,7 +516,7 @@ def test_two_calls_at_once_record_one_sweep_send_it_once_and_book_it_once(monkey
 def test_a_quarter_sweeps_when_its_treasury_epoch_ends(monkeypatch):
     north(monkeypatch)
     ledger_ok()
-    assert not fake_chain.state["timers"]
+    assert not timers_but_the_look()
     ok("quarter_sync", "ctl")  # the rules arrive: the timer is armed for the end of the epoch
     (seconds, _), *_ = [t for t in fake_chain.state["timers"] if t[1] is sweeps.end_of_epoch]
     assert seconds == EPOCH - fake_chain.state["now"] % EPOCH

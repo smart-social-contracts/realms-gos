@@ -13,6 +13,11 @@
 #   --identity NAME             deploy identity; default local-dev for local, required otherwise.
 #                               With a touch-policy YubiKey pass a session identity made with
 #                               `icp identity delegation` (Casals/docs/OPERATIONS.md, "Hardware keys")
+#   --reviewer-identity NAME    the marketplace reviewer: another key than --identity, since nobody
+#                               reviews a listing of their own (or REVIEWER_IDENTITY). Required except on
+#                               local, where it is local-reviewer, from a public seed (local replica only)
+#   --packages-lock FILE        a release's packages.lock.json: the reviews name the digests it lists
+#                               (or PACKAGES_LOCK; the form for staging and production)
 #   --skip-build                reuse the artifacts already on disk
 #   --build-only                stop after the build phase
 #   --skip-publish              stop after up + domains (provision only)
@@ -54,16 +59,20 @@ export TERM="${TERM:-xterm}"
 export DFX_WARNING=-mainnet_plaintext_identity
 export PYTHONUNBUFFERED=1
 
-ENV="" IDENTITY=""
+ENV="" IDENTITY="" REVIEWER_IDENTITY="${REVIEWER_IDENTITY:-}" PACKAGES_LOCK="${PACKAGES_LOCK:-}"
 SKIP_BUILD=0 BUILD_ONLY=0 SKIP_PUBLISH=0 PUBLISH_ONLY=0 NO_DOMAINS=0 BRANDING=0 YES=0 BOOTSTRAP=0
 EXTENSIONS="" CODICES="" PUBLISH_FILTER=()
-usage() { sed -n '2,41p' "$0"; }
+usage() { sed -n '2,46p' "$0"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     -e|--env) ENV="$2"; shift 2 ;;
     --env=*) ENV="${1#*=}"; shift ;;
     --identity) IDENTITY="$2"; shift 2 ;;
     --identity=*) IDENTITY="${1#*=}"; shift ;;
+    --reviewer-identity) REVIEWER_IDENTITY="$2"; shift 2 ;;
+    --reviewer-identity=*) REVIEWER_IDENTITY="${1#*=}"; shift ;;
+    --packages-lock) PACKAGES_LOCK="$2"; shift 2 ;;
+    --packages-lock=*) PACKAGES_LOCK="${1#*=}"; shift ;;
     --skip-build) SKIP_BUILD=1; shift ;;
     --build-only) BUILD_ONLY=1; shift ;;
     --skip-publish) SKIP_PUBLISH=1; shift ;;
@@ -138,6 +147,30 @@ else
   ORCH_HOME="$CASALS_HOME"
 fi
 BINDINGS_FILE="$ORCH_HOME/$ORCHESTRA.$ENV.json"
+
+# ── the reviewer ──────────────────────────────────────────────────────────────
+# Another key reviews what --identity publishes: nobody reviews a listing of their own. Checked before anything is
+# built or published. These checks compare names and the sheet's text; the marketplace compares principals, and
+# refuses a review by a listing's own developer.
+# The local replica's reviewer, local-reviewer, comes from a public seed (scripts/local_reviewer_key.py): its principal,
+# which casals.local.json names, counts on a local replica only.
+LOCAL_REVIEWER_PRINCIPAL="$(python3 -c 'import json, sys
+print(json.load(open(sys.argv[1]))["environments"]["local"].get("principals", {}).get("reviewer") or "")' \
+  "$REALMS_DIR/casals.local.json")"
+SHEET_REVIEWER="$(sheet_get 'env.get("principals", {}).get("reviewer")')"
+if [ "$ENV" = local ]; then
+  REVIEWER_IDENTITY="${REVIEWER_IDENTITY:-local-reviewer}"
+else
+  [ -n "$REVIEWER_IDENTITY" ] || die "--reviewer-identity (or REVIEWER_IDENTITY) is required for -e $ENV: the key that reviews the listings $IDENTITY publishes. Nothing was built or published"
+  [ "$REVIEWER_IDENTITY" != local-reviewer ] || die "local-reviewer is the local replica's reviewer: never on -e $ENV"
+  [[ "$SHEET_REVIEWER" =~ ^[a-z0-9]{1,5}(-[a-z0-9]{1,5})+$ ]] \
+    || die "principals.reviewer of $ENV in $SHEET is not a principal (${SHEET_REVIEWER:-none}): fill in the reviewer's (docs/deployment/README.md, \"Content\")"
+  [ -z "$LOCAL_REVIEWER_PRINCIPAL" ] || [ "$SHEET_REVIEWER" != "$LOCAL_REVIEWER_PRINCIPAL" ] \
+    || die "$SHEET names the local replica's reviewer ($LOCAL_REVIEWER_PRINCIPAL), from a public seed, as principals.reviewer of $ENV: name the $ENV reviewer"
+fi
+[ -z "$REVIEWER_IDENTITY" ] || [ "$REVIEWER_IDENTITY" != "$IDENTITY" ] \
+  || die "--reviewer-identity is --identity ($IDENTITY): nobody reviews a listing of their own, so the reviewer is another key"
+[ -z "$PACKAGES_LOCK" ] || [ -f "$PACKAGES_LOCK" ] || die "--packages-lock $PACKAGES_LOCK: no such file"
 mkdir -p "$ORCH_HOME"
 
 casals() { (cd "$CASALS_DIR" && CASALS_HOME="$ORCH_HOME" python3 -m casals_cli.main -e "$ENV" --identity "$IDENTITY" "$@"); }
@@ -163,6 +196,17 @@ if [ "$ENV" = local ]; then
   if ! icp identity list 2>/dev/null | awk '{print $1=="*"?$2:$1}' | grep -qx "$IDENTITY"; then
     icp identity new "$IDENTITY" --storage plaintext
   fi
+  # The local reviewer, from its public seed, for this local replica only; the default identity stays as it is
+  if [ "$REVIEWER_IDENTITY" = local-reviewer ] \
+     && ! icp identity list 2>/dev/null | awk '{print $1=="*"?$2:$1}' | grep -qx local-reviewer; then
+    reviewer_pem="$(mktemp)"
+    python3 "$REALMS_DIR/scripts/local_reviewer_key.py" --pem > "$reviewer_pem"
+    icp identity import local-reviewer --from-pem "$reviewer_pem" --storage plaintext
+    rm -f "$reviewer_pem"
+  fi
+  reviewer_principal="$(icp identity principal --identity "$REVIEWER_IDENTITY")"
+  [ "$reviewer_principal" = "$SHEET_REVIEWER" ] \
+    || die "--reviewer-identity $REVIEWER_IDENTITY is $reviewer_principal, but $SHEET names $SHEET_REVIEWER as principals.reviewer"
   # A sidecar replica (CASALS_REPLICA_PORT) leaves its coordinates under CASALS_HOME.
   if [ -f "$CASALS_HOME/.replica/env" ] && [ -z "${CASALS_REPLICA_HOME:-}" ]; then
     set -a
@@ -205,7 +249,9 @@ if [ "$PUBLISH_ONLY" = 0 ] && [ "$SKIP_BUILD" = 0 ]; then
   (cd "$REALMS_DIR"
    CANISTER_CANDID_PATH="$PWD/src/realm_backend/realm_backend.did" \
      python3 scripts/pack_realm_backend.py --variant "$BUILD_VARIANT"
-   CANISTER_CANDID_PATH="$PWD/src/marketplace_backend/marketplace_backend.did" \
+   MARKETPLACE_TEMPLATE="$(python3 scripts/basilisk_cedar_template.py marketplace)"  # pinned and checked, or stop
+   [ -f "$MARKETPLACE_TEMPLATE" ] || die "marketplace template $MARKETPLACE_TEMPLATE is not a file: basilisk would pack on its own"
+   BASILISK_TEMPLATE_WASM="$MARKETPLACE_TEMPLATE" PYTHONHASHSEED=0 CANISTER_CANDID_PATH="$PWD/src/marketplace_backend/marketplace_backend.did" \
      python3 -m basilisk marketplace_backend src/marketplace_backend/main.py
    ls -l .basilisk/realm_backend/realm_backend.wasm .basilisk/marketplace_backend/marketplace_backend.wasm)
 
@@ -319,7 +365,7 @@ fi
 # publish rights on the fleet registry and a developer license + reviewer seat
 # on the marketplace; the product CLI fills them. Both commands are idempotent
 # (unchanged files skipped, listings upserted). A listing ends `verified` only if
-# registry ACL → create_extension → review_listing → set_namespace_approval all work.
+# registry ACL → create_extension → review_package → set_namespace_approval all work.
 pub_filter=(${PUBLISH_FILTER[@]+"${PUBLISH_FILTER[@]}"})
 [ -n "$EXTENSIONS" ] && pub_filter+=(--extensions "$EXTENSIONS")
 [ -n "$CODICES" ]    && pub_filter+=(--codices "$CODICES")
@@ -331,9 +377,12 @@ if [ "$BRANDING" = 1 ]; then
   (cd "$REALMS_DIR" && realms files publish-branding --network "$PUBLISH_NET" --registry "$FLEET_REGISTRY" --identity "$IDENTITY") \
     || note "branding publish skipped (no demo branding sources)"
 fi
-say "Publish: marketplace listings on $MARKETPLACE (created/updated + review-approved)"
+review_args=()
+[ -n "$REVIEWER_IDENTITY" ] && review_args+=(--reviewer-identity "$REVIEWER_IDENTITY")
+[ -n "$PACKAGES_LOCK" ] && review_args+=(--packages-lock "$PACKAGES_LOCK")
+say "Publish: marketplace listings on $MARKETPLACE (created/updated, reviewed by ${REVIEWER_IDENTITY:-nobody yet})"
 (cd "$REALMS_DIR" && realms marketplace publish --network "$PUBLISH_NET" --marketplace "$MARKETPLACE" --registry "$FLEET_REGISTRY" \
-   --identity "$IDENTITY" ${pub_filter[@]+"${pub_filter[@]}"})
+   --identity "$IDENTITY" ${review_args[@]+"${review_args[@]}"} ${pub_filter[@]+"${pub_filter[@]}"})
 
 # ── verify ────────────────────────────────────────────────────────────────────
 say "Verify"

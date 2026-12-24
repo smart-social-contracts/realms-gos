@@ -9,7 +9,7 @@ lives, who vouches for it, and how a realm decides to accept it.
 flowchart LR
     Dev[developer] -->|1. listing| MP[marketplace_backend]
     Dev -->|2. upload files| FR[file_registry]
-    Rev[reviewer] -->|3. review_listing approve| MP
+    Rev[reviewer] -->|3. review_package approve, naming the digest| MP
     MP -->|4. stamp approval| FR
     Realm[realm_backend] -->|5. fetch + check approval| FR
 ```
@@ -17,7 +17,7 @@ flowchart LR
 | Canister | Role |
 |---|---|
 | [file_registry](https://github.com/smart-social-contracts/file-registry) | Stores package files by **namespace**: `ext/<id>/<version>/…`. It also keeps approval stamps (`get_namespace_approval_icc`). |
-| `marketplace_backend` ([`src/marketplace_backend`](../../src/marketplace_backend)) | Listings, developer licences, reviewers. A reviewer's `review_listing` stamps the approval onto the registry. |
+| `marketplace_backend` ([`src/marketplace_backend`](../../src/marketplace_backend)) | Listings, developer licences, reviewers. A reviewer's `review_package` stamps the approval onto the registry. |
 | `realm_backend` | Fetches a package, checks the trust policy, installs it. |
 
 ## What a package looks like in the registry
@@ -53,8 +53,43 @@ sha256(json.dumps(manifest, sort_keys=True) + "\n" + source)
 
 and accepts it when either:
 
-1. `sha256:<checksum>`, or the package digest below, is pinned in `trusted_approvers`, or
-2. the registry says the namespace is approved, and the approver is one the realm trusts.
+1. the package digest below is pinned in `trusted_approvers`, or `sha256:<checksum>` is and the package has no
+   frontend files (the checksum covers the manifest and the backend only, so it never lets the files the realm serves
+   from its own site in), or
+2. the registry says the namespace is approved, the approver is one the realm trusts, and the approval names the
+   package digest the install computed over the files it fetched (the approval's `digest`). An approval that names
+   another digest, or none, does not count: the files are not the ones reviewed, or nobody said which they were.
+
+An install refused because its pin covers no frontend files says which package digest to pin instead.
+
+The registry records each approval with the package digest of the files it holds when it records it (file-registry
+`set_namespace_approval`). An approver that is not a controller, such as the marketplace, must name the digest the
+reviewer saw, and the registry refuses one that is not that digest; a controller may leave it out. A write to the
+namespace ends the approval. The same package digests,
+computed by a realm's install, the CLI and the file registry, are in `tests/fixtures/package-digest-vectors.json`, a
+file both repositories keep, each with a test.
+
+### What a review vouches for
+
+A marketplace review (`review_package {item_kind, item_id, version, digest, approve, notes}`) is of one version of a
+listing's package:
+
+- It goes to the marketplace's own file registry, for the namespace of that version: `ext/<id>/<version>` for an
+  extension or a codex (where a realm installs both from), `assistant/<id>/<version>` for an assistant. The canister
+  and namespace a listing names are kept for old clients and used for nothing else.
+- An approval names the package digest the reviewer saw. The marketplace's admin page reads the files from that
+  registry and computes it in the browser (`src/marketplace_frontend/src/lib/package-digest.ts`); `realms marketplace
+  publish` reads them as a realm does (`package_digest.registry_package_digest`). The registry refuses a digest that is
+  not the one of the files it holds.
+- After the registry answers, the marketplace reads the listing again and writes its review status, and nothing else,
+  only while the listing is still at that version.
+- Nobody reviews a listing of their own, controllers included. First-party publishing uses two keys: `realms
+  marketplace publish --identity <publisher> --reviewer-identity <reviewer>`, or `--review-only` with the reviewer's key
+  on another machine.
+- An extension and a codex of one id share `ext/<id>`: one developer holds that id. A listing, an upload or a review
+  of an id whose other kind belongs to another developer is refused.
+
+`review_listing` still records a rejection; an approval through it is refused.
 
 ### The package digest
 

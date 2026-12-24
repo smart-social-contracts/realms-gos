@@ -7,7 +7,7 @@ from core import surrogates
 from core.frontend import store
 from core.db import JSON_MAX, Fail, Forbidden, Unavailable, find, page, view
 from ggg import Department, Extension, Realm, User, UserProfile
-from core.op import dispatch, on_behalf, op, run
+from core.op import WouldWait, dispatch, on_behalf, op, run
 from api.proposals import acting_seats, realm_wide
 
 SIDEBAR = ("show_in_sidebar", "sidebar_label", "categories", "icon")
@@ -147,22 +147,28 @@ def pinned(digest):
     return not realm.require_marketplace_approval or f"sha256:{digest}" in (realm.trusted_approvers or [])
 
 
-def trust(digest, namespace=None, path=None, package=None):
-    """I-EXT-3, I-ADM-3: code is accepted when ``sha256:<digest>`` is pinned in the realm's ``trusted_approvers``, or the
-    ``package`` digest of every file fetched (``package_digest``, ``sha256:<hex>``) is, or when the file registry
-    reports ``namespace`` approved by a trusted approver (the other entries, by default the marketplace). With ``path``,
-    that file of ``namespace`` must hash to ``digest``: the registry's approval holds only while the namespace's files
-    are the ones approved, but it does not say which hash that is.
+def trust(digest, namespace=None, path=None, package=None, website=False):
+    """I-EXT-3, I-ADM-3: code is accepted when the ``package`` digest of every file fetched (``package_digest``,
+    ``sha256:<hex>``) is pinned in the realm's ``trusted_approvers``, or ``sha256:<digest>`` is, or when the file
+    registry reports ``namespace`` approved by a trusted approver (the other entries, by default the marketplace) for the
+    ``package`` digest itself (the approval's ``digest``), when there is one. A pin of ``digest`` alone, the older
+    checksum of a manifest and a backend, covers no other file: it trusts a package with no ``website`` files (frontend
+    files the realm serves from its own site) and no other, and a refusal then names the package digest to pin instead.
+    With ``path``, that file of ``namespace`` must hash to ``digest``: the registry's approval holds only while the
+    namespace's files are the ones approved, but it does not say which hash that is.
     A generator; returns the pin or the approver ("" when the realm requires no approval)."""
     realm = Realm["1"]
     if not realm.require_marketplace_approval:
         return ""
     pins = [a for a in realm.trusted_approvers or [] if a.startswith("sha256:")]
     approvers = [a for a in realm.trusted_approvers or [] if a not in pins] or [realm.marketplace_canister_id]
-    if f"sha256:{digest}" in pins:
-        return f"sha256:{digest}"
     if package is not None and package in pins:
         return package
+    old_pin = f"sha256:{digest}" in pins
+    if old_pin and not website:
+        return f"sha256:{digest}"
+    hint = (f"; its pin sha256:{digest} covers its manifest and backend, not its website files: pin its package "
+            f"digest {package} to trust it" if old_pin else "")
     if namespace is None:
         raise Forbidden(f"code sha256:{digest} is neither allowlisted nor approved by the marketplace")
     if path is not None:
@@ -173,9 +179,16 @@ def trust(digest, namespace=None, path=None, package=None):
                                f"get_namespace_approval_icc {namespace}")
     if not approval.get("approved"):
         raise Forbidden(f"{namespace} is not approved by the marketplace "
-                   f"({approval.get('status') or approval.get('error') or 'unapproved'})")
+                        f"({approval.get('status') or approval.get('error') or 'unapproved'}){hint}")
     if approval.get("approver") not in approvers:
-        raise Forbidden(f"{namespace} is approved by {approval.get('approver')}, whom this realm does not trust")
+        raise Forbidden(f"{namespace} is approved by {approval.get('approver')}, whom this realm does not trust{hint}")
+    if package is not None and approval.get("digest") != package:
+        # The registry's approval names the package digest it checked against its files; the install's digest is the
+        # one computed here over the bytes fetched. Only the two together say the approved bytes are the ones installed.
+        approved = approval.get("digest")
+        raise Forbidden(f"{namespace} is approved for {approved}, not the {package} this install fetched" if approved
+                        else f"{namespace} is approved without a package digest, so not for the {package} this install "
+                             "fetched: it needs a review that names it")
     return approval["approver"]
 
 
@@ -335,11 +348,12 @@ def approve_named(c, named, digest, namespace):
     return None
 
 
-def trusted_or_founder(c, named, digest, namespace, legacy_digest):
+def trusted_or_founder(c, named, digest, namespace, legacy_digest, website=False):
     """``trust`` for an install that no vote and no setup authority approved; a delegate's call in setup that names a
-    checksum it refuses says that the founder can install it. A generator; returns the approval."""
+    checksum it refuses says that the founder can install it. ``website``: the package has frontend files. A
+    generator; returns the approval."""
     try:
-        return (yield from trust(legacy_digest, namespace, package=digest))
+        return (yield from trust(legacy_digest, namespace, package=digest, website=website))
     except Forbidden as e:
         if named and Realm["1"].status == "setup" and (c.grant or c.delegated):
             raise Forbidden(f"{e}; {FOUNDER_APPROVES}")
@@ -363,7 +377,7 @@ def installing_extension(user, args, grant):
 
 def holds(principal):
     """The profiles and departments through which ``principal`` gets extensions."""
-    user = User[principal]
+    user = User["id", principal]
     return ({p.id for p in user.profiles} if user else set(),
             {a.position.department.id for a in acting_seats(principal) if a.position.department})
 
@@ -436,16 +450,17 @@ def extension_install(c, args):
     manifest = yield from extension_manifest(namespace, package)
     if named:
         the_package_asked_for(namespace, manifest, ("name", "id"), args["extension"], args["version"])
-    if Extension[args["extension"]] is None:  # an upgrade keeps the access its row has
+    if Extension["id", args["extension"]] is None:  # an upgrade keeps the access its row has
         fits_a_row(namespace, "access", new_access(manifest))
     source = (yield from fetch(namespace, "backend/entry.py", package)) if manifest.get("backend") else ""
     yield from fetch_frontend(package)
     digest = package.digest()
     approver = approve_named(c, named, digest, namespace) if named else None
     if approver is None:
-        approver = yield from trusted_or_founder(c, named, digest, namespace, checksum(manifest, source))
+        approver = yield from trusted_or_founder(c, named, digest, namespace, checksum(manifest, source),
+                                                 website=bool(package.frontend))
     yield from store_frontend(package, f"/{namespace}/")
-    ext = Extension[args["extension"]] or Extension(
+    ext = Extension["id", args["extension"]] or Extension(
         id=args["extension"], access=new_access(manifest), sidebar={k: manifest[k] for k in SIDEBAR if k in manifest})
     ext.version, ext.status, ext.manifest, ext.source = args["version"], "installed", manifest, source
     ext.operations, ext.digest = list(manifest.get("operations", [])), digest
@@ -461,7 +476,11 @@ def extension_uninstall(c, args):
 @op("extension.call")
 def extension_call(c, args):
     """Run ``function`` of ``extension``'s backend with ``args`` (its keyword arguments); it can call only its declared
-    operations, as you (I-EXT-1). Called by your delegate, it calls them as the delegate for you, so under the grant.
+    operations, as you (I-EXT-1), in this one message: an operation that has to wait for another canister (a payment
+    to a ledger, a vote whose action calls one) traps the message, so that nothing it or the backend did stands and the
+    backend cannot catch it. Such a function cannot be a task's step or a proposal's action either: the schedule stops,
+    the proposal stays open; cancel the task (``task_cancel``), withdraw the proposal (``proposal_withdraw``, its
+    proposer) or vote it down, which run no action. Called by your delegate, it calls them as the delegate for you, so under the grant.
     The extension must be available to you, or you a controller, who holds every permission: a quarter's capital,
     the only principal a quarter it grew answers to, is no member there and has no profile. Returns ``result``."""
     ext = find(Extension, args["extension"])
@@ -474,8 +493,12 @@ def extension_call(c, args):
     def rpc(name, payload):
         # It acts for the member who called it, whoever it names: it holds no power of attorney to lend.
         args = {k: v for k, v in payload.items() if k != "on_behalf_of"}
-        return json.loads(run(dispatch(name, json.dumps(on_behalf(c.user, c.by, args)), origin="extension",
-                                       signer=c.by, declared=declared, root=c.root)))
+        try:
+            return json.loads(run(dispatch(name, json.dumps(on_behalf(c.user, c.by, args)), origin="extension",
+                                           signer=c.by, declared=declared, root=c.root)))
+        except WouldWait:  # it stopped at a wait this message cannot make, with what it wrote before still written
+            chain.trap(f"{ext.id}: {name} has to wait for another canister, which an extension's backend cannot; "
+                       "nothing of this call stands")
 
     return {"result": sandbox.execute(ext.source, args["function"], args.get("args") or {}, rpc, declared)}
 

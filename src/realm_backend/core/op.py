@@ -8,7 +8,7 @@ from core import pending
 from core import poa
 from core import ranges
 from core import surrogates
-from core.db import Fail, Forbidden, bounded
+from core.db import Fail, Forbidden, bounded, each
 
 OPS = {}
 MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entitlements", "extensions", "external",
@@ -200,8 +200,9 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
 
         record = None if reading else audited
         # A delegate's governed call is always a proposal: where the department decides directly, the member's own
-        # vote is what lets it through. The filing is a proposal_create to the legislation.
-        if governing is not None and (grant or not direct(governing)):
+        # vote is what lets it through. So is the call of a holder the department does not decide through (decides).
+        # The filing is a proposal_create to the legislation.
+        if governing is not None and (grant or not decides(governing, user, auth.permission_needed(spec, args))):
             if spec["unfiled"]:  # GGG's reply for this operation has no Proposed to answer the filing with
                 raise Forbidden(spec["unfiled"](args, governing))
             from api import proposals
@@ -244,6 +245,45 @@ def filing(name, args, department):
     args = names(args) if names else args
     return {"title": f"{name} {json.dumps(args, sort_keys=True)[:120]}", "department": department.id,
             "action": {"op": name, "args": args}}
+
+
+def decides(department, user, permission):
+    """Whether ``user``'s call that ``department`` governs runs at once, as that department's decision. The department
+    decides it alone (``direct``), and ``user`` holds ``permission`` through one of its seats (GGG I-ORG-10, I-ORG-15),
+    or a seat of a department above it, the root included, that decides alone as well (I-ORG-14, I-GOV-13), or a seat
+    of a department one of those granted the authority to use ``permission`` (I-ORG-1). A permission held through no
+    seat, a profile, a direct grant or as a controller, counts too in this release, as ``admin`` does until it ends.
+    A holder through any other seat files the call as a proposal of ``department``, as under a vote, and so does
+    everyone where the department votes. The root of a realm in setup decides as ``direct`` says, for whoever holds the
+    permission."""
+    from ggg import Authority, Realm
+
+    if not direct(department):
+        return False
+    if department.is_root and Realm["1"] and Realm["1"].status == "setup":
+        return True
+    deciding = {d.id for d in above(department) if direct(d)}
+
+    def seated(a):
+        d = a.position.department
+        return d is not None and (d.id in deciding or any(
+            g.grantor and g.grantor.id in deciding and permission in (g.operations or [])
+            for g in each(Authority, "target", f"Department:{d.id}")))
+
+    held = auth.permissions(user, seated=seated)
+    return "all" in held or permission in held
+
+
+def above(department):
+    """``department`` and the departments above it, up to the root; one without a parent is under the root."""
+    from api.proposals import root
+
+    chain_, seen, d = [], set(), department
+    while d is not None and d.id not in seen:
+        chain_.append(d)
+        seen.add(d.id)
+        d = None if d.is_root else (d.parent or root())
+    return chain_
 
 
 def direct(department):
@@ -308,6 +348,12 @@ def oldest_event():
 _synchronous = []  # the generators ``run`` is driving now: nothing in them can wait for another canister
 
 
+class WouldWait(RuntimeError):
+    """What ``run`` raises when the generator it drives stops to wait for another canister, which the message cannot:
+    what it wrote before then is still written, so a caller that can catch it (an extension's backend) must not get it
+    (api.extensions.extension_call traps instead)."""
+
+
 def run(gen):
     _synchronous.append(gen)
     try:
@@ -316,7 +362,7 @@ def run(gen):
         return done.value
     finally:
         _synchronous.pop()
-    raise RuntimeError("a query cannot call other canisters")
+    raise WouldWait("a query cannot call other canisters")
 
 
 def awaitable():

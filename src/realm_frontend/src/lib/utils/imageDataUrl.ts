@@ -4,13 +4,41 @@ const DEFAULT_MAX_BYTES = 700 * 1024;
 /** The image in ``file``, loaded from a data: URL: the realm's CSP (static/.ic-assets.json5) allows data: images and
  * not blob: ones, so an object URL would never load. */
 async function loadImageFromFile(file: File): Promise<HTMLImageElement> {
-	const url = await blobToDataUrl(file);
+	return loadImage(await blobToDataUrl(file));
+}
+
+function loadImage(dataUrl: string): Promise<HTMLImageElement> {
 	return new Promise((resolve, reject) => {
 		const img = new Image();
 		img.onload = () => resolve(img);
 		img.onerror = () => reject(new Error('Could not read image file'));
-		img.src = url;
+		img.src = dataUrl;
 	});
+}
+
+/**
+ * The SVG ``svgDataUrl`` drawn at ``width`` x ``height`` as an image the realm's website takes (a PNG, JPEG, WebP or
+ * GIF: core.frontend_branding): a PNG, which keeps a logo's transparency, when it fits in ``maxBytes``, and otherwise
+ * a JPEG on white, compressed to fit.
+ */
+export async function svgToRasterDataUrl(
+	svgDataUrl: string,
+	{ width, height }: { width: number; height: number },
+	maxBytes: number = DEFAULT_MAX_BYTES
+): Promise<string> {
+	const img = await loadImage(svgDataUrl);
+	const canvas = document.createElement('canvas');
+	canvas.width = width;
+	canvas.height = height;
+	const ctx = canvas.getContext('2d');
+	if (!ctx) throw new Error('Canvas not supported');
+	ctx.drawImage(img, 0, 0, width, height);
+	const png = await canvasToBlob(canvas, 'image/png', 1);
+	if (png.size <= maxBytes) return blobToDataUrl(png);
+	ctx.globalCompositeOperation = 'destination-over';
+	ctx.fillStyle = '#ffffff';
+	ctx.fillRect(0, 0, width, height);
+	return (await encodeCanvas(canvas, maxBytes)).dataUrl;
 }
 
 export function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob> {

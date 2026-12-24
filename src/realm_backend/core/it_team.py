@@ -2,7 +2,7 @@
 Its seats and its policy are whatever the admins set; this module only says which department it is, and which calls
 would change it or its seat holders, for the realm to refuse when a codex makes them (§10.3)."""
 
-from core.db import Fail, Forbidden, each
+from core.db import Fail, Forbidden, each, named
 
 # The permission the team's seat holders hold, to start ``codex_revert_fast`` (the department's own policy decides it).
 # Only the seats of the team give it: no profile may list it.
@@ -30,7 +30,7 @@ def department():
     from ggg import Department
 
     team = department_id()
-    return Department[team] if team else None
+    return Department["id", team] if team else None
 
 
 def refuse_grant(permissions):
@@ -40,9 +40,9 @@ def refuse_grant(permissions):
 
 
 def _row(cls, value):
-    """The row of ``cls`` that ``value`` names, found as the operations find it (``core.db.find``): by the key they are
-    given, the internal id before the alias, and an integer as its text. None for none."""
-    return cls[str(value)] if value not in (None, "") else None
+    """The row of ``cls`` that ``value`` names, found as the operations find it (``core.db.named``): by its alias field
+    alone, an integer as its text. None for none."""
+    return named(cls, value)
 
 
 def _seat_of(position, team):
@@ -61,12 +61,12 @@ def _held_by_team(profile, team):
     """Whether ``profile`` is one that a seat of the team gives, or that a holder of such a seat has."""
     from ggg import Department, User
 
-    department = Department[team]
+    department = Department["id", team]
     for position in department.positions if department else []:
         if position.profile and position.profile.id == profile:
             return True
         for appointment in position.appointments:
-            holder = User[appointment.user] if appointment.status == "active" else None
+            holder = User["id", appointment.user] if appointment.status == "active" else None
             if holder and any(p.id == profile for p in holder.profiles):
                 return True
     return False

@@ -16,6 +16,7 @@ from core import op
 import world
 from ggg import Codex, Department, Event, Invoice, LayeredCodex, Proposal, Realm, Token
 from kit import call, denied, fire_timers, ok, rows
+from registry_digest import approved_for
 from test_spec import spec_ops
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -219,7 +220,7 @@ def registry(approval, files):
     def get_file(arg):
         return {"content_b64": base64.b64encode(files[json.loads(arg)["path"]].encode()).decode()}
 
-    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approval)
+    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approved_for(approval, files))
     Realm["1"].file_registry_canister_id, Realm["1"].marketplace_canister_id = "registry", "mkt"
 
 
@@ -241,7 +242,7 @@ def test_I_EXT_3_code_from_args_needs_an_allowlisted_checksum():
 ])
 def test_I_EXT_3_registry_code_needs_a_trusted_approval(approval, trusted, error):
     build(approval=True)
-    files = {"manifest.json": json.dumps(manifest()), "backend/hooks.py": SOURCE}
+    files = {"manifest.json": json.dumps(manifest(kind="codex")), "backend/hooks.py": SOURCE}
     registry({"namespace": "ext/test/1.0.0", **approval}, files)
     Realm["1"].trusted_approvers = trusted
     out = call("codex_install", "ctl", codex="test", version="1.0.0")
@@ -266,7 +267,7 @@ def test_story_agora_upgrade_by_realm_wide_vote_then_revert():
 
 
 def test_a_community_adopting_agora_staffs_its_economy_department():
-    """Agora seeds Economy with a 2 of 3 policy and nobody in it, so it cannot pass a vote of its own: its first seats
+    """Agora seeds Economy with a 2 of 5 policy and nobody in it, so it cannot pass a vote of its own: its first seats
     are filled by the department above it (the root, which decides directly here), then Economy decides the rest."""
     build()
     ok("codex_install", "ctl", **package("agora"))
@@ -526,10 +527,12 @@ def test_codex_compute_gives_no_answer_until_the_layered_runtime_gives_one():
 
 
 def agora_declaring(policy):
-    """Agora, with ``policy`` declared for Administration, the root department every realm starts with."""
+    """Agora, with ``policy`` declared for Administration, the root department every realm starts with, or with
+    none for it (None)."""
     pkg = package("agora")
     seed = pkg["manifest"]["seed"]
-    departments = [{**d, "policy": policy} if d["name"] == "Administration" else d for d in seed["departments"]]
+    administration = {"name": "Administration", **({"policy": policy} if policy else {})}
+    departments = [administration if d["name"] == "Administration" else d for d in seed["departments"]]
     return {**pkg, "manifest": {**pkg["manifest"], "seed": {**seed, "departments": departments}}}
 
 
@@ -599,7 +602,7 @@ def test_a_second_codex_picked_in_setup_brings_its_own_policy_in_place_of_the_fi
 
 def test_a_second_codex_that_declares_no_policy_leaves_the_root_undecided_again():
     in_setup_with({"m": 2, "n": 3})
-    ok("codex_install", "frank", **another(package("agora")))
+    ok("codex_install", "frank", **another(agora_declaring(None)))
     root = ok("setup_state", "frank")["root_policy"]
     assert (root["policy"], root["decided"]) == ({"m": 1, "n": 1, "quorum": 0, "veto": []}, False)
     assert "nobody has decided how Administration" in call("setup_launch", "frank")["error"]
@@ -609,13 +612,13 @@ def test_a_department_an_earlier_codex_made_keeps_its_policy_when_the_next_codex
     from api import orgs
 
     in_setup_with({"m": 2, "n": 3})
-    assert Department["Economy"].policy["m"] == 2  # Agora's seed made it 2 of 3
+    assert Department["Economy"].policy["m"] == 2  # Agora's seed made it 2 of 5
     pkg = another(package("agora"))
     seed = pkg["manifest"]["seed"]
     pkg["manifest"]["seed"] = {**seed, "departments": [d for d in seed["departments"] if d["name"] != "Economy"]}
     ok("codex_install", "frank", **pkg)
     economy = Department["Economy"]
-    assert (economy.policy["m"], economy.policy["n"], orgs.policy_chosen_by(economy)) == (2, 3, "codex")
+    assert (economy.policy["m"], economy.policy["n"], orgs.policy_chosen_by(economy)) == (2, 5, "codex")
     third = agora_declaring({"m": 2, "n": 3})
     seed = third["manifest"]["seed"]
     economy_policy = [{**d, "policy": {"m": 3, "n": 5}} if d["name"] == "Economy" else d for d in seed["departments"]]
@@ -662,3 +665,58 @@ def test_a_department_made_again_under_a_deleted_ones_name_starts_with_nobodys_p
     ok("department_delete", "ctl", department="Parks")
     ok("department_create", "ctl", department="Parks")
     assert not orgs.policy_decided(Department["Parks"])
+
+
+SENT_AND_NAMED = "an install sends its code (manifest and source) or names a codex of the file registry (codex and version), not both"
+
+
+def test_an_install_that_sends_code_and_names_a_codex_is_refused_when_filed_and_when_called():
+    build()
+    decoy = {"codex": "agora", "version": "1.0.1", "manifest": manifest(), "source": SOURCE}
+    for args in (decoy, {k: v for k, v in decoy.items() if k != "version"}, {k: v for k, v in decoy.items() if k != "codex"}):
+        assert SENT_AND_NAMED in denied("proposal_create", "alice", title="Upgrade",
+                                        action={"op": "codex_install", "args": args})
+        assert SENT_AND_NAMED in denied("codex_install", "ctl", **args)
+    assert Proposal.count() == 0 and Codex.count() == 0
+    ok("codex_install", "ctl", manifest=manifest(), source=SOURCE)  # sent code alone still installs
+
+
+def test_a_proposal_stored_with_both_is_described_as_the_code_sent_and_installs_nothing():
+    from api.proposals import codex_lines
+
+    build()
+    ok("governance_update", "ctl", voting_window=0)
+    pid = ok("proposal_create", "alice", title="Upgrade",
+             action={"op": "codex_install", "args": {"manifest": manifest(), "source": SOURCE}})["proposal"]
+    stored = {"manifest": manifest(), "source": SOURCE, "codex": "agora", "version": "1.0.1"}
+    Proposal[pid].action = {"op": "codex_install", "args": stored}  # as it was stored before the shape was refused
+    shown = dict(codex_lines(stored))
+    assert shown["Codex source"] == "the code sent with the proposal" and shown["Codex checksum"].startswith("sha256:")
+    assert "Codex version" not in shown and "agora" not in json.dumps(shown)
+    for v in world.PEOPLE:
+        if Proposal[pid].status != "voting":
+            break
+        ok("proposal_vote", v, proposal=pid, choice="yes")
+    assert Proposal[pid].status == "failed" and SENT_AND_NAMED in Proposal[pid].result["error"]
+    assert Codex.count() == 0
+
+
+def test_proposal_get_describes_each_install_as_the_install_takes_it():
+    build()
+    ok("governance_update", "ctl", voting_window=3600)
+    shapes = {
+        "sent": ({"manifest": manifest(), "source": SOURCE}, "Codex source", "the code sent with the proposal"),
+        "package": ({"codex": "agora", "version": "1.0.1"}, "Codex to install", '"agora"'),
+        "package with its digest": ({"codex": "agora", "version": "1.0.1", "checksum": "sha256:" + "b" * 64},
+                                    "Package checksum", '"sha256:' + "b" * 64 + '"'),
+        "change list": ({"url": "https://example.org/l.json", "checksum": "sha256:" + "c" * 64}, "Codex source",
+                        '"https://example.org/l.json"'),
+    }
+    for name, (args, label, value) in shapes.items():
+        pid = ok("proposal_create", "alice", title=name, action={"op": "codex_install", "args": args})["proposal"]
+        lines = {line["label"]: line["value"] for line in ok("proposal_get", "bob", proposal=pid)["install"]}
+        assert value in lines[label], (name, lines)  # what the proposer wrote is quoted, as the realm quotes it
+    sent = ok("proposal_get", "bob", proposal="P-1")["install"]
+    assert sent[1]["label"] == "Codex checksum" and sent[1]["value"].startswith("sha256:")
+    poll = ok("proposal_create", "alice", title="A poll")["proposal"]
+    assert "install" not in ok("proposal_get", "bob", proposal=poll)
