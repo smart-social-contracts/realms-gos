@@ -252,9 +252,9 @@ jobs:
 
   # The release's packages (docs/architecture/trust-and-registry.md): every codex and extension, as a publish uploads
   # them, in one deterministic tar, and the list of their digests (packages.lock.json). The extension bundles are built
-  # here with `npm install`, which runs other people's install scripts, so this job can read and nothing more: no
-  # write permission, no token kept in the checkout. The release job takes the tar and the list as an artifact, runs
-  # no npm, and signs them only if the list it computes from the tar is the same.
+  # here, each from its committed package-lock.json with `npm ci --ignore-scripts` (realms files build); the job can
+  # still read and nothing more: no write permission, no token kept in the checkout. The release job takes the tar and
+  # the list as an artifact, runs no npm, and signs them only if the list it computes from the tar is the same.
   packages:
     name: The release's packages and their list
     needs: tag
