@@ -22,6 +22,7 @@
 		type SandboxMountResult
 	} from '$lib/extension-loader';
 	import { isPrivilegedExtension } from '$lib/extension-privileged';
+	import { appPagePath } from '$lib/extension-navigation';
 	import { loadExtensionTranslation } from '$lib/i18n';
 	import { createMarketplaceExtensionBackend } from '$lib/marketplace-extension-backend';
 	import { assistantAvailable } from '$lib/host-bridge';
@@ -131,6 +132,16 @@
 		fileRegistryCanisterId: getFileRegistryCanisterIds()[0] ?? ''
 	};
 
+	/** An extension's `navigate`: to a page of the app only (extension-navigation.ts), in the page or sandboxed. */
+	async function navigateToAppPage(path: string) {
+		const target = appPagePath(path, window.location.origin);
+		if (!target) {
+			console.warn('[extension] navigate dropped, not a page of the app:', path);
+			return;
+		}
+		await goto(target);
+	}
+
 	async function buildContext(id: string, version: string): Promise<RealmExtensionContext> {
 		let extensionBackend: unknown = realmExtensionBackend;
 		let marketplaceAdapter: Awaited<ReturnType<typeof createMarketplaceExtensionBackend>> | null =
@@ -202,7 +213,7 @@
 				}),
 				...infraConfig
 			},
-			navigate: goto,
+			navigate: navigateToAppPage,
 			notify: (level, message) => {
 				void showBridgeNotify(level, message);
 			},
