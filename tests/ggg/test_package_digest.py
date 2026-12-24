@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+import asset_canister
 import fake_chain
 from api import extensions
 from api.extensions import checksum
@@ -38,7 +39,7 @@ def digest_of_files(files):
 
 def serve(files=None, listing=None, approval=APPROVED, frontend=True):
     """A file registry holding board 1.0.0: its manifest, backend and ``files`` (the frontend), listed by ``listing``
-    when given; a realm with a frontend canister, whose store calls the returned peer records."""
+    when given; a realm with a frontend canister, played by the returned peer (asset_canister)."""
     build()
     files = {**FRONTEND, **({} if files is None else files)} if files is not False else {}
     held = {"manifest.json": json.dumps(MANIFEST).encode(), "backend/entry.py": ENTRY.encode(), "README.md": b"x",
@@ -55,7 +56,7 @@ def serve(files=None, listing=None, approval=APPROVED, frontend=True):
     shown = [{"path": path, "content_type": "text/plain"} for path in held] if listing is None else listing
     fake_chain.peer("registry", get_file=get_file, list_files=shown, get_file_chunk=chunk,
                     get_namespace_approval_icc={"namespace": "ext/board/1.0.0", **approval})
-    stored = fake_chain.peer("frontend", store="()")
+    stored = asset_canister.frontend()
     realm = Realm["1"]
     realm.file_registry_canister_id, realm.marketplace_canister_id = "registry", "mkt"
     realm.frontend_canister_id = "frontend" if frontend else ""
@@ -73,16 +74,16 @@ def test_an_extension_keeps_the_digest_of_its_manifest_backend_and_frontend_file
     assert out["digest"] == Extension["board"].digest == digest_of_files(package(held))
     listed = next(e for e in ok("extension_list", "alice")["extensions"] if e["id"] == "board")
     assert listed["digest"] == out["digest"]
-    keys = [arg.split('key = "')[1].split('"')[0] for arg in stored.sent("store")]
-    assert keys == ["/ext/board/1.0.0/frontend/dist/index.js", "/ext/board/1.0.0/frontend/i18n/en.json"]
+    files = asset_canister.stored(stored)
+    assert [f["key"] for f in files] == ["/ext/board/1.0.0/frontend/dist/index.js", "/ext/board/1.0.0/frontend/i18n/en.json"]
     escaped = "".join("\\%02x" % b for b in BUNDLE)
-    assert 'content = blob "' + escaped + '"' in stored.sent("store")[0]  # the bytes that were hashed
+    assert files[0]["content"] == 'blob "' + escaped + '"'  # the bytes that were hashed
 
 
 def test_the_digest_is_the_packages_whether_or_not_the_realm_has_a_frontend():
     held, stored = serve(frontend=False)
     assert ok("extension_install", "ctl", extension="board", version="1.0.0")["digest"] == digest_of_files(package(held))
-    assert stored.sent("store") == []
+    assert stored.calls == []
 
 
 def test_any_changed_file_changes_the_digest():
@@ -106,7 +107,7 @@ def test_a_path_that_could_read_two_ways_is_refused_and_nothing_is_stored(path):
     held, stored = serve(files={path: b"x"})
     out = call("extension_install", "ctl", extension="board", version="1.0.0")
     assert not out["ok"] and "file path the realm does not take" in out["error"], out
-    assert Extension["board"] is None and stored.sent("store") == []
+    assert Extension["board"] is None and stored.calls == []
 
 
 @pytest.mark.parametrize("path", ["/manifest.json", "", "a\tb", "a\nb", "a/../b", "a//b", "a/", "./a", "\x00",
@@ -140,7 +141,7 @@ def test_an_install_larger_than_the_realm_takes_is_refused_while_it_is_fetched(m
     out = call("extension_install", "ctl", extension="board", version="1.0.0")
     assert not out["ok"] and "larger than the 143360 bytes the realm takes in one install" in out["error"], out
     # the bundle's second chunk passed the bound: no more was asked for, and nothing was stored
-    assert len(fake_chain.state["peers"]["registry"].sent("get_file_chunk")) == 2 and stored.sent("store") == []
+    assert len(fake_chain.state["peers"]["registry"].sent("get_file_chunk")) == 2 and stored.calls == []
 
 
 def test_the_limits_hold_the_largest_shipped_extension_with_room_to_spare():
@@ -153,7 +154,7 @@ def test_nothing_reaches_the_realms_frontend_for_an_install_that_is_refused():
     held, stored = serve(approval={"approved": False, "status": "unapproved"})
     out = call("extension_install", "ctl", extension="board", version="1.0.0")
     assert not out["ok"] and "not approved" in out["error"]
-    assert stored.sent("store") == [] and Extension["board"] is None
+    assert stored.calls == [] and Extension["board"] is None
 
 
 def test_a_pin_of_the_package_digest_or_of_the_old_checksum_trusts_the_extension():
@@ -255,7 +256,7 @@ def test_a_path_with_a_lone_surrogate_from_the_registry_is_a_refusal_not_a_trap(
     held, stored = serve(files={"frontend/\ud800.js": b"x"})  # the listing's JSON escapes it, as a registry's can
     out = call("extension_install", "ctl", extension="board", version="1.0.0")
     assert not out["ok"] and "lone surrogate" in out["error"], out
-    assert Extension["board"] is None and stored.sent("store") == []
+    assert Extension["board"] is None and stored.calls == []
 
 
 def test_the_realm_decides_each_frontend_files_content_type_by_its_name_not_by_the_listing():
@@ -265,8 +266,7 @@ def test_the_realm_decides_each_frontend_files_content_type_by_its_name_not_by_t
     claimed = [{"path": path, "content_type": "text/html"} for path in held]  # what a registry could claim
     fake_chain.state["peers"]["registry"].answer("list_files", claimed)
     ok("extension_install", "ctl", extension="board", version="1.0.0")
-    stored_as = {arg.split('key = "')[1].split('"')[0].removeprefix("/ext/board/1.0.0/"):
-                 arg.split('content_type = "')[1].split('"')[0] for arg in stored.sent("store")}
+    stored_as = {f["key"].removeprefix("/ext/board/1.0.0/"): f["content_type"] for f in asset_canister.stored(stored)}
     assert stored_as == {"frontend/dist/index.js": "application/javascript", "frontend/i18n/en.json": "application/json",
                          "frontend/data.bin": "application/octet-stream", "frontend/fonts/F.WOFF2": "font/woff2",
                          "frontend/style.css": "text/css", "frontend/map.pbf": "application/x-protobuf"}
