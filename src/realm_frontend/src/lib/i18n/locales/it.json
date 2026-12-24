@@ -680,5 +680,8 @@
   "extension_runtime": {
     "not_in_release": "Questa estensione non fa parte della versione di questo regno, quindi può funzionare solo isolata (\"runtime\": \"sandboxed\" nel suo manifesto).",
     "no_checksum": "Questa estensione è stata installata prima che il regno conservasse i checksum. Reinstallala per aprirla qui."
+  },
+  "extension_dialog": {
+    "from": "Dall’estensione {extension}"
   }
 }

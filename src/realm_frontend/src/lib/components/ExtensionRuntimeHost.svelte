@@ -211,10 +211,11 @@
 			},
 			navigate: navigateToAppPage,
 			notify: (level, message) => {
-				void showBridgeNotify(level, message);
+				void showBridgeNotify(level, message, id);
 			},
 			openModal: (payload) =>
 				requestBridgeModal({
+					from: id,
 					title: payload.title,
 					body: payload.body,
 					actions: payload.actions,

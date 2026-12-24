@@ -21,6 +21,7 @@
 	} from '$lib/setup/api';
 	import { defaultCodexBranding, fetchCodexDescription, repositoryUrl } from '$lib/setup/codexDocs';
 	import RootPolicyRow from '$lib/setup/RootPolicyRow.svelte';
+	import { httpsOnly } from '$lib/outside-links';
 	import type { AvailableCodex, SetupLaunchState, SetupState } from '$lib/setup/types';
 	import {
 		DEFAULT_QUORUM_PERCENT,
@@ -313,8 +314,9 @@
 		return codex.versions[codex.versions.length - 1] ?? '';
 	}
 
+	/** The codex's repository, as it names it when that is an https address, else the official one. */
 	function codexRepositoryHref(codex: AvailableCodex): string {
-		return codex.repository?.trim() || repositoryUrl(codex.id);
+		return httpsOnly(codex.repository) || repositoryUrl(codex.id);
 	}
 
 	function resolveWelcomeFromState(state: SetupState): string {

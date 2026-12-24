@@ -223,6 +223,13 @@ describe('resolveExtensionRepoUrl', () => {
 		expect(resolveExtensionRepoUrl(manifest, 'vault')).toBe('https://github.com/example/vault');
 	});
 
+	it('links only to an https address, whatever the manifest names', () => {
+		for (const doc_url of ['javascript:alert(1)', 'data:text/html,<b>x</b>', 'http://example.org/doc', '//evil.example']) {
+			expect(resolveExtensionRepoUrl({ name: 'evil', doc_url }, 'evil'), doc_url).toBeNull();
+		}
+		expect(resolveExtensionRepoUrl({ name: 'evil', repository: 'vbscript:msgbox(1)' }, 'evil')).toBeNull();
+	});
+
 	it('falls back to realms-extensions when no link is in manifest', () => {
 		expect(resolveExtensionRepoUrl({ name: 'metrics', doc_url: null }, 'metrics')).toBe(
 			'https://github.com/smart-social-contracts/realms-extensions/tree/main/extensions/metrics',

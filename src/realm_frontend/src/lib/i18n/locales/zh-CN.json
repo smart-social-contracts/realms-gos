@@ -680,5 +680,8 @@
   "extension_runtime": {
     "not_in_release": "此扩展不属于本领域的版本，因此只能在沙箱中运行（在其清单中设置 \"runtime\": \"sandboxed\"）。",
     "no_checksum": "此扩展是在领域开始保存校验和之前安装的。请重新安装后在此打开。"
+  },
+  "extension_dialog": {
+    "from": "来自扩展 {extension}"
   }
 }
