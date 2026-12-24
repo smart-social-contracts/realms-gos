@@ -84,6 +84,12 @@ def needing_check():
           status="needs_check")
 
 
+def reported_sweep():
+    """This realm the capital of QUARTER, which reported its sweep SW-1 before the ledger showed it."""
+    on_capital()
+    ok("quarter_sweep_report", QUARTER, **SWEPT)
+
+
 def moving_to_south():
     on_quarter(quarter_home=ok_reply())  # the capital keeps the realm's directory of homes
     fake_chain.peer(SOUTH, federation_message=ok_reply(member="moved"))
@@ -282,6 +288,7 @@ CALLS = {
     "quarter_sweep": (synced_quarter, {}, None),
     "quarter_sweep_report": (on_capital, SWEPT, None),
     "sweep_resolve": (needing_check, {"sweep": "SW-1"}, "Infrastructure"),
+    "sweep_confirm": (reported_sweep, {"sweep": f"{QUARTER}/SW-1"}, None),  # the capital's id of the quarter's sweep
     "sweep_list": (needing_check, {}, None),
     "quarter_register": (None, {"quarter": QUARTER, "name": "North"}, "Administration"),
     "quarter_deregister": (on_capital, {"quarter": QUARTER}, "Administration"),
