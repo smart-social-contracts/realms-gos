@@ -1120,7 +1120,9 @@ BUILD = {
     "me": me,
     "delegation_list": delegations,
     "my_invoices": page_of("invoices", lambda i: {"invoice": i, "pay_to": i["pay_to"]}),
-    "resolution_query": page_of("verdicts", lambda v: {"verdict": v, "penalties": v.get("penalties", [])}),
+    # A verdict's penalties are shown inside it, so each is the verdict's without naming it.
+    "resolution_query": page_of("verdicts", lambda v: {"verdict": v, "penalties": [
+        {**pen, "verdict": v["id"]} for pen in v.get("penalties", [])]}),
     "treasury_view": treasury,
     "department_get": lambda o, a: detail("department", o),
     "organization_get": lambda o, a: detail("organization", o),

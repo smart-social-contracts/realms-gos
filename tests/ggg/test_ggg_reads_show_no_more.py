@@ -82,3 +82,13 @@ def test_a_proposal_list_gives_each_proposal_its_tally_and_rule_as_its_get_does(
     assert listed == got
     row = next(r for r in ok("proposal_list", "stranger-1")["proposals"] if r["id"] == ids["proposal"])
     assert row["tally"]["yes"] == 1 and {"threshold", "threshold_of", "quorum", "opens_at", "description"} <= set(row)
+
+
+def test_a_verdicts_penalties_name_the_verdict_they_are_shown_in():
+    """resolution_query shows each penalty inside its verdict; GGG's Penalty names the verdict, the one that holds it."""
+    from test_justice import agora, trial
+    case, v = trial(agora(), "alice", "mallory", "Spam", [{"target": "mallory", "amount": 500, "symbol": "REALM"}])
+    fake_chain.state["caller"] = "ctl"
+    items = ggg_methods.ggg_resolution_query({"cursor": None, "limit": None, "since": None, "search": None})["Ok"]["items"]
+    found = next(i for i in items if i["verdict"]["id"] == v)
+    assert found["penalties"] and {p["verdict"] for p in found["penalties"]} == {v}
