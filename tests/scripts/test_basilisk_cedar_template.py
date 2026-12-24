@@ -101,6 +101,13 @@ def test_the_pack_runs_basilisk_on_a_fixed_hash_seed(tmp_path, monkeypatch):
     assert captured["env"]["PYTHONHASHSEED"] == bct.BUILD_HASH_SEED == "0"
 
 
+def test_the_marketplace_environment_runs_basilisk_on_the_fixed_hash_seed_too(monkeypatch):
+    """``marketplace_candid.py`` builds on it."""
+    monkeypatch.setattr(bct, "ensure_marketplace_template", lambda: "/pinned/template.wasm")
+    env = bct.apply_marketplace_template_env({"PYTHONHASHSEED": "random"})
+    assert env["PYTHONHASHSEED"] == bct.BUILD_HASH_SEED and env["BASILISK_TEMPLATE_WASM"] == "/pinned/template.wasm"
+
+
 def test_every_other_wasm_build_runs_on_a_fixed_hash_seed():
     """The builds that run basilisk without the pack: the release's marketplace, ``up.sh``'s, and the registry's."""
     release = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text()

@@ -243,9 +243,11 @@ def ensure_marketplace_template() -> str:
 def apply_marketplace_template_env(
     env: Optional[Mapping[str, str]] = None,
 ) -> MutableMapping[str, str]:
-    """Copy *env* with ``BASILISK_TEMPLATE_WASM`` set to the marketplace's pinned template."""
+    """Copy *env* with ``BASILISK_TEMPLATE_WASM`` set to the marketplace's pinned template, and ``PYTHONHASHSEED`` to
+    ``BUILD_HASH_SEED``, as a realm pack has it."""
     out: MutableMapping[str, str] = dict(os.environ if env is None else env)
     out["BASILISK_TEMPLATE_WASM"] = ensure_marketplace_template()
+    out["PYTHONHASHSEED"] = BUILD_HASH_SEED
     return out
 
 
