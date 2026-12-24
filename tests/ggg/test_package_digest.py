@@ -285,3 +285,27 @@ def test_the_types_are_those_the_cli_publishes_each_file_with():
     for name in ("a.json", "a.js", "a.mjs", "a.css", "a.html", "a.wasm", "a.wasm.gz", "a.svg", "a.png", "a.jpg",
                  "a.jpeg", "a.webp", "a.md", "a.txt", "a.py", "a.bin", "A.JS"):
         assert extensions.content_type_of(f"frontend/{name}") == namespace["_content_type_for"](name), name
+
+
+def test_the_cli_and_the_realm_take_the_same_files_of_a_codex_with_a_frontend_file():
+    """A codex install fetches its manifest and hooks and nothing else, whatever else the package holds."""
+    cli = cli_package_digest()
+    held, m = serve_codex()
+    package_files = {**held, "frontend/dist/index.js": b"x", "backend/entry.py": b"y"}  # what a publish may upload
+    m_kind = {**json.loads(held["manifest.json"]), "kind": "codex"}
+    held["manifest.json"] = json.dumps(m_kind).encode()
+    package_files["manifest.json"] = held["manifest.json"]
+    out = ok("codex_install", "ctl", codex="test", version="1.0.0")
+    taken = {path: data for path, data in package_files.items() if cli.taken(path, m_kind)}
+    assert cli.package_digest(taken) == Codex[out["codex"]].digest == digest_of_files(held)
+
+
+@pytest.mark.parametrize("backend", [True, False])
+def test_the_cli_and_the_realm_take_the_same_files_of_an_extension_with_or_without_a_backend(backend, monkeypatch):
+    cli = cli_package_digest()
+    monkeypatch.setitem(MANIFEST, "backend", backend)
+    held, _ = serve()  # its registry holds backend/entry.py either way
+    digest = ok("extension_install", "ctl", extension="board", version="1.0.0")["digest"]
+    taken = {path: data for path, data in held.items() if cli.taken(path, MANIFEST)}
+    assert ("backend/entry.py" in taken) is backend
+    assert cli.package_digest(taken) == digest

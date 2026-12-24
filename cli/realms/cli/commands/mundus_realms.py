@@ -276,10 +276,17 @@ def install_extensions(m, call, codex: str, extra: list) -> list:
         wanted += json.loads(manifest.read_text()).get("dependencies", [])
     wanted += extra
     have = {x["id"]: x.get("version") for x in call("extension_list", {"count": 500}, read=True).get("extensions", [])}
+    from ..package_digest import UNCHECKED, checks_checksums
+
     available, results = published(m), []
-    launched = call("status", read=True).get("status") not in (None, "setup")
+    status = call("status", read=True)
+    launched = status.get("status") not in (None, "setup")
+    checked = checks_checksums(status)
     for ext in dict.fromkeys(wanted):
-        mine = checkout_package(m, ext)
+        if not checked and not m.spec.get("local_no_approval"):
+            results.append({"extension": ext, "ok": False, "error": UNCHECKED})
+            continue
+        mine = checkout_package(m, ext) if checked else None
         version = mine[0] if mine else newest(available.get(ext, []))
         if ext in have and (not version or newest([have[ext] or "0", version]) == have[ext]):
             continue  # installed, and no newer version is published

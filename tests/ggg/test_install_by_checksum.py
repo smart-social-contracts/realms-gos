@@ -222,3 +222,8 @@ def test_a_proposal_stored_with_both_runs_as_the_change_list_its_voters_were_sho
         ok("proposal_vote", voter, proposal=pid, choice="yes")
     [job] = InstallJob.load_some(1, 10)
     assert job.proposal == pid and job.change_list == CHANGE and Codex.count() == 0  # the change list, not the package
+
+
+def test_the_realm_says_that_it_checks_the_checksum_an_install_names():
+    serve_codex()
+    assert ok("status", "alice")["installs_by_checksum"] is True

@@ -1087,10 +1087,11 @@ class TestFromStage:
         assert _unwrap_ok_json({"Ok": json.dumps(inner)}) == inner
         assert _unwrap_ok_json(inner) == inner
 
+    @patch("realms.cli.commands.new._require_checksum_checks")
     @patch("realms.cli.commands.new._registry_checksum", return_value="sha256:" + "c" * 64)
     @patch("realms.cli.commands.new._latest_version", return_value="0.9.6")
     @patch("realms.cli.commands.new.call_op")
-    def test_codex_install_resolves_latest(self, mock_call, mock_latest, mock_digest):
+    def test_codex_install_resolves_latest(self, mock_call, mock_latest, mock_digest, _checks):
         from realms.cli.commands.new import call_codex_install
 
         mock_call.return_value = {"ok": True, "codex": "agora@0.9.6", "init": None}
@@ -1111,6 +1112,21 @@ class TestFromStage:
         assert read.call_args[0][1] == "ext/agora/1.0.0"
         assert FROM_REGISTRY in " ".join(capsys.readouterr().out.split())  # rich wraps the line
 
+    @patch("realms.cli.commands.new.call_op", return_value={"ok": True, "version": "v0.8.3-rc7"})
+    def test_on_a_realm_that_does_not_check_checksums_it_says_so_and_stops(self, _status):
+        from realms.cli.commands import new
+        from realms.cli.package_digest import UNCHECKED
+
+        with pytest.raises(StageError, match="does not check a package's checksum"):
+            new._require_checksum_checks("be", "test", "alice")
+        assert UNCHECKED.startswith("this realm's release does not check")
+
+    @patch("realms.cli.commands.new.call_op", return_value={"ok": True, "installs_by_checksum": True})
+    def test_a_realm_of_this_release_checks_them(self, _status):
+        from realms.cli.commands import new
+
+        new._require_checksum_checks("be", "test", "alice")
+
     def test_realms_new_never_turns_marketplace_approval_off(self):
         import inspect
 
@@ -1118,9 +1134,10 @@ class TestFromStage:
 
         assert "require_marketplace_approval" not in inspect.getsource(new)
 
+    @patch("realms.cli.commands.new._require_checksum_checks")
     @patch("realms.cli.commands.new._registry_checksum", return_value="sha256:" + "c" * 64)
     @patch("realms.cli.commands.new.call_op")
-    def test_codex_install_accepts_already_active(self, mock_call, _digest):
+    def test_codex_install_accepts_already_active(self, mock_call, _digest, _checks):
         from realms.cli.commands.new import call_codex_install
 
         mock_call.return_value = {"ok": False, "error": "agora@1.0.0 is already active"}

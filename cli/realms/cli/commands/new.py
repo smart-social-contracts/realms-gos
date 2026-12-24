@@ -1351,6 +1351,16 @@ def apply_bootstrap_canister_config(
     # the package as the registry holds it (_registry_checksum), which the realm's setup authority approves.
 
 
+def _require_checksum_checks(backend_id: str, network: str, identity: str) -> None:
+    """Stop, in one line, before installing on a realm whose release ignores ``checksum`` (package_digest.UNCHECKED):
+    its installs would be refused with approval on, or run unchecked where approval is off."""
+    from ..package_digest import UNCHECKED, checks_checksums
+
+    status = call_op(backend_id, "status", {}, network=network, identity=identity, read=True, timeout=60)
+    if not checks_checksums(status):
+        _fail("setup", f"{UNCHECKED} (realm {status.get('version') or 'of an unknown release'})")
+
+
 def _registry_checksum(package: str, version: str, network: str, identity: str) -> str:
     """The digest of ``package`` at ``version`` as the file registry holds it now, read and hashed as the realm's install
     will (package_digest.registry_package_digest): the ``checksum`` the install names, so that the realm installs
@@ -1551,6 +1561,7 @@ def preinstall_codex_dependencies(
     if not pending:
         return
     console.print(f"  preinstall {len(pending)} remaining packages for {package}")
+    _require_checksum_checks(backend_id, network, identity)
     for ext_id in pending:
         version = _latest_version(ext_id, network, identity)
         console.print(f"  extension_install {ext_id} {version}")
@@ -1651,6 +1662,7 @@ def call_codex_install(
     """Install and activate the codex (``latest`` resolved in the file registry); already active is fine."""
     version = version if version and version != "latest" else _latest_version(package, network, identity)
     console.print(f"  codex_install {package} {version}")
+    _require_checksum_checks(backend_id, network, identity)
     checksum = _registry_checksum(package, version, network, identity)
     try:
         reply = call_op(

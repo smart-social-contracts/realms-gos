@@ -360,6 +360,7 @@ def pin_published(state: Dict[str, Any]) -> None:
     setup = op(state, "setup_state", timeout=60)
     if setup.get("status") != "setup":
         return
+    require_checksum_checks(state)
     digests = sorted({p["digest"] for p in (state.get("published") or {}).values() if p.get("digest")})
     have = list((setup.get("realm") or {}).get("trusted_approvers") or [])
     pins = have + [d for d in digests if d not in have]
@@ -369,12 +370,25 @@ def pin_published(state: Dict[str, Any]) -> None:
         op(state, "setup_step", {"step": "trust_policy", "trusted_approvers": pins})
 
 
+def require_checksum_checks(state: Dict[str, Any]) -> bool:
+    """Whether the local realm checks the ``checksum`` an install names. One of a release that does not stops the tool
+    with that in one line, unless it was started with ``--local-no-approval``: it then installs without naming one,
+    and claims no check."""
+    from ..package_digest import UNCHECKED, checks_checksums
+
+    if checks_checksums(op(state, "status", read=True, timeout=60)):
+        return True
+    if state.get("local_no_approval"):
+        return False
+    _fail(f"{UNCHECKED}, or start it with --local-no-approval ({state.get('version')})")
+
+
 def install(state: Dict[str, Any], op_name: str, args: Dict[str, Any], package: str) -> Dict[str, Any]:
     """``extension_install`` or ``codex_install`` of ``package`` with ``args``, naming the digest of the package this
     tool published at that version as its ``checksum``. In setup the founder's call approves that digest; after the
     launch it is a realm-wide proposal that names it, which the founder votes for (it runs once the realm accepts it)."""
     entry = (state.get("published") or {}).get(package) or {}
-    if entry.get("digest") and entry.get("version") == args.get("version"):
+    if entry.get("digest") and entry.get("version") == args.get("version") and require_checksum_checks(state):
         args = {**args, "checksum": entry["digest"]}
     if "checksum" not in args or op(state, "setup_state", timeout=60).get("status") == "setup":
         return op(state, op_name, args, timeout=600)

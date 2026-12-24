@@ -193,9 +193,14 @@ def test_local_call_runs_operations_and_extension_functions(tmp_path, monkeypatc
 D1, D2 = "sha256:" + "1" * 64, "sha256:" + "2" * 64
 
 
+CHECKS = {"ok": True, "version": "v0.8.4", "installs_by_checksum": True}  # a realm of this release's status reply
+
+
 def _ops(replies):
-    """A stand-in for ``local.op``: records each call and answers from ``replies`` (a dict, or a function of the args)."""
+    """A stand-in for ``local.op``: records each call and answers from ``replies`` (a dict, or a function of the args);
+    ``status`` is a realm that checks checksums unless ``replies`` says otherwise."""
     calls = []
+    replies = {"status": CHECKS, **replies}
 
     def op(state, name, args=None, **kw):
         calls.append((name, args))
@@ -220,7 +225,7 @@ def test_after_the_launch_or_with_the_flag_nothing_is_pinned():
     with patch.object(local, "op", op):
         local.pin_published(state)
         local.pin_published({**state, "local_no_approval": True})
-    assert [name for name, _ in calls] == ["setup_state"]
+    assert [name for name, _ in calls if name != "status"] == ["setup_state"]
 
 
 def test_in_setup_an_install_names_the_digest_the_tool_published():
@@ -267,3 +272,26 @@ def test_a_publish_returns_the_digest_of_the_files_a_realm_takes(tmp_path):
 def test_local_start_offers_the_explicit_flag():
     result = CliRunner().invoke(app, ["local", "start", "--help"])
     assert result.exit_code == 0 and "--local-no-approval" in result.output
+
+
+OLDER = {"ok": True, "version": "v0.8.3-rc7"}  # a release that ignores checksum
+
+
+def test_on_a_realm_that_does_not_check_checksums_the_tool_says_so_and_stops():
+    state = {"published": {"voting": {"version": "1.2.0", "digest": D1}}, "version": "v0.8.3-rc7"}
+    op, calls = _ops({"status": OLDER, "setup_state": {"ok": True, "status": "setup", "realm": {}}})
+    with patch.object(local, "op", op), patch.object(local, "_fail", side_effect=SystemExit) as fail:
+        with pytest.raises(SystemExit):
+            local.install(state, "extension_install", {"extension": "voting", "version": "1.2.0"}, "voting")
+        with pytest.raises(SystemExit):
+            local.pin_published(state)
+    assert "does not check a package's checksum: use the CLI of that release" in fail.call_args[0][0]
+    assert not any(name in ("extension_install", "setup_step") for name, _ in calls)  # nothing installed, approval kept
+
+
+def test_with_the_explicit_flag_it_installs_on_such_a_realm_without_naming_a_checksum():
+    state = {"published": {"voting": {"version": "1.2.0", "digest": D1}}, "local_no_approval": True}
+    op, calls = _ops({"status": OLDER, "setup_state": {"ok": True, "status": "setup"}})
+    with patch.object(local, "op", op):
+        local.install(state, "extension_install", {"extension": "voting", "version": "1.2.0"}, "voting")
+    assert ("extension_install", {"extension": "voting", "version": "1.2.0"}) in calls  # no check claimed

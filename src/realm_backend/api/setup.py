@@ -179,10 +179,13 @@ def ease_threshold_never_met():
 @op(None, read=True, public=True)
 def status(c, args):
     """The realm's ``version``, ``build_variant`` (production or test), ``status``, ``name``, ``canister`` id and
-    number of ``operations``."""
+    number of ``operations``, and ``installs_by_checksum``: an install that names a package's ``checksum`` runs only on
+    a package of that digest (api.extensions). A release before it ignores the argument, so a tool that names one
+    asks first."""
     realm = Realm["1"]
     return {"version": VERSION, "build_variant": build_variant.BUILD_VARIANT, "status": realm.status if realm else "",
-            "name": realm.name if realm else "", "canister": chain.self_id(), "operations": len(ops())}
+            "name": realm.name if realm else "", "canister": chain.self_id(), "operations": len(ops()),
+            "installs_by_checksum": True}
 
 
 @op(None, read=True, public=True)

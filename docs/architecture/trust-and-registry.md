@@ -59,9 +59,14 @@ and accepts it when either:
 ### The package digest
 
 An install from the registry also computes the digest of every file it takes, over the bytes it fetched. A hash the
-registry reports is never used. The files are `manifest.json`, `backend/entry.py` when the manifest sets `backend`
-(`backend/hooks.py` for a codex), and every `frontend/**` file `list_files` names. The digest is `sha256:` followed by
-the hex SHA-256 of this text:
+registry reports is never used. The files are those the install fetches:
+
+- **An extension** (`extension_install`): `manifest.json`, `backend/entry.py` when the manifest sets `backend`, and
+  every `frontend/**` file `list_files` names.
+- **A codex** (`codex_install` with `codex` and `version`): `manifest.json` and `backend/hooks.py`, and nothing else,
+  even if the package holds frontend files.
+
+The digest is `sha256:` followed by the hex SHA-256 of this text:
 
 ```
 realms-gos/package-digest 1\n

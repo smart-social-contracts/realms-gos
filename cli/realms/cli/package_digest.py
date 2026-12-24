@@ -1,8 +1,9 @@
 """The digest a realm computes over the files an install takes (``api.extensions.package_digest`` in the realm), computed
 here over the files this tool published itself: never from what a registry reports holding.
 
-The files a realm takes from ``ext/<id>/<version>``: ``manifest.json``; ``backend/entry.py`` when the manifest sets
-``backend``, ``backend/hooks.py`` for a codex (``"kind": "codex"``); and every ``frontend/**`` file. The digest is
+The files a realm takes from ``ext/<id>/<version>``: of an extension, ``manifest.json``, ``backend/entry.py`` when the
+manifest sets ``backend``, and every ``frontend/**`` file; of a codex (``"kind": "codex"``), ``manifest.json`` and
+``backend/hooks.py``, nothing else (``taken``). The digest is
 ``sha256:`` and the SHA-256 of a header line, then a line per file, its path, a tab and the hex SHA-256 of its bytes,
 in the order of the paths' UTF-8 bytes.
 """
@@ -24,12 +25,15 @@ def package_digest(files: Mapping[str, bytes]) -> str:
 
 
 def taken(path: str, manifest: Mapping) -> bool:
-    """Whether a realm's install takes the file at registry ``path`` of a package with ``manifest``."""
-    if path == "manifest.json" or path.startswith("frontend/"):
+    """Whether a realm's install takes the file at registry ``path`` of a package with ``manifest``: of a codex
+    (``"kind": "codex"``), ``manifest.json`` and ``backend/hooks.py`` and nothing else, as ``codex_install`` fetches; of
+    an extension, ``manifest.json``, ``backend/entry.py`` when the manifest sets ``backend``, and every ``frontend/**``
+    file, as ``extension_install`` fetches."""
+    if path == "manifest.json":
         return True
     if manifest.get("kind") == "codex":
         return path == "backend/hooks.py"
-    return path == "backend/entry.py" and bool(manifest.get("backend"))
+    return path.startswith("frontend/") or (path == "backend/entry.py" and bool(manifest.get("backend")))
 
 
 def digest_of_published(published: Mapping[str, str]) -> str:
@@ -46,6 +50,14 @@ def digest_of_published(published: Mapping[str, str]) -> str:
 
 
 FROM_REGISTRY = "digest computed from what the registry holds, not compared with a release"
+# What a tool says, and stops on, when the realm it installs on is of a release that ignores ``checksum``: it neither
+# turns approval off nor claims a check the realm does not make.
+UNCHECKED = "this realm's release does not check a package's checksum: use the CLI of that release to install on it"
+
+
+def checks_checksums(status: Mapping) -> bool:
+    """Whether the realm whose ``status`` reply this is checks the ``checksum`` an install names."""
+    return bool(isinstance(status, Mapping) and status.get("installs_by_checksum"))
 
 
 def registry_file(call, namespace: str, path: str) -> bytes:
