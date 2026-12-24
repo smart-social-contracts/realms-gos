@@ -221,6 +221,12 @@
       "review_root_policy_quorum": "ha de votar almenys el {percent} % de tots els membres",
       "review_root_policy_quorum_zero": "amb un quòrum de 0, un sol vot pot decidir per tots",
       "review_root_policy_quorum_codex": "s'aplica el quòrum que declara el còdex",
+      "review_root_policy_officer_is": "El càrrec: {who}.",
+      "review_root_policy_officer_you": "tu",
+      "review_root_policy_nobody": "Ningú no podria ocupar eixe càrrec després del llançament: ningú, llevat d'un controlador del canister, té un lloc en {department} ni el dret de nomenar-hi o de canviar com decidix.",
+      "review_root_policy_empty_root": "Llançar amb l'arrel buida",
+      "review_root_policy_empty_root_means": "Aleshores cap càrrec tot sol no podria ocupar {department} ni canviar com decidix: només ho podria fer una votació de tots els membres, o un controlador del canister, si n'hi ha.",
+      "launch_blocked_empty_root": "El regne encara no es pot llançar: després del llançament cap càrrec tot sol no podria ocupar {department} ni canviar com decidix. Tria una votació de tots els membres, demana a l'amfitrió del regne que et faça administrador o marca «Llançar amb l'arrel buida».",
       "review_default": "Predeterminat",
       "how_it_will_look": "Com es veurà",
       "launch_progress": "Progrés del llançament",
@@ -672,5 +678,16 @@
     "built_on_ic": "Construït a Internet Computer",
     "local_deployment": "Desplegament local",
     "test_flags": "Banderes de prova"
+  },
+  "portal_session": {
+    "other_account_title": "Un altre compte",
+    "other_account_body": "El portal ha iniciat sessió amb un altre compte, així que esta pàgina es queda amb el compte amb què es va obrir fins que tanques la sessió."
+  },
+  "extension_runtime": {
+    "not_in_release": "Esta extensió no forma part de la versió d’este regne, així que només pot executar-se aïllada (\"runtime\": \"sandboxed\" en el seu manifest).",
+    "no_checksum": "Esta extensió es va instal·lar abans que el regne guardara sumes de verificació. Reinstal·la-la per a obrir-la ací."
+  },
+  "extension_dialog": {
+    "from": "De l’extensió {extension}"
   }
 }

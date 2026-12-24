@@ -43,7 +43,7 @@ def store_chapter(sha256, text):
     found = checksum(text)
     if found != sha256:
         raise Fail(f"the text is {found}, not {sha256}")
-    return ChapterSource[sha256] or ChapterSource(sha256=sha256, source=text)
+    return ChapterSource["sha256", sha256] or ChapterSource(sha256=sha256, source=text)
 
 
 def own_source():

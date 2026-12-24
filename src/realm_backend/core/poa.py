@@ -73,6 +73,14 @@ OWN = {
     "ops_list": ("none", None, None, None),
     "scale_status": ("none", None, None, None),
     "quarter_invite_redeem": ("none", None, None, None),
+    # A quarter's canister keeps the capital's directory of homes (api.quarters): no member's act.
+    "quarter_home": ("none", None, None, None),
+    # Who is a member of more than one quarter, for the realm's people to settle: read as user_list is.
+    "home_conflicts": ("direct", "office", None, None),
+    # Ending one's own move that has had no answer (api.quarters): the member's own, as the move they confirmed.
+    # Looking on the ledger again for a sweep a quarter reported, and booking it once it is there: as sweep_resolve.
+    "sweep_confirm": ("direct", "money", None, None),
+    "move_cancel": ("member", None, None, None),
     # An official vouches for a person of the census, and looks one up. Theirs alone: a pending action that a delegate
     # prepared would keep the person's census id in clear.
     "identity_invite_create": ("none", None, None, None),
@@ -372,7 +380,7 @@ def inbox_recipient(name, args):
     if name == "notification_read" and not args.get("all"):
         from ggg import Notification
 
-        found = Notification[str(args.get("notification") or "")]
+        found = Notification["id", str(args.get("notification") or "")]
         return found.recipient if found else None
     return args.get("recipient")
 
@@ -600,10 +608,10 @@ def notice(grant_id, name, args, out):
         return
     from ggg import Delegation, Notification
 
-    grant, now = Delegation[grant_id], chain.now()
+    grant, now = Delegation["id", grant_id], chain.now()
     who, proposal = grant.label or grant.delegate, out.get("proposal") or args.get("proposal")
     act = f"{name} {proposal}" if proposal else name
-    shared = Notification[grant.notice] if grant.notice else None
+    shared = Notification["id", grant.notice] if grant.notice else None
     if shared is None or now - shared.at >= NOTICE_WINDOW:
         grant.notice = Notification(
             id=next_id(Notification, "N"), recipient=f"User:{grant.grantor}", topic=TOPIC, title=f"{who} did {act}",

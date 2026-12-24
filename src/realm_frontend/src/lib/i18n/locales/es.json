@@ -221,6 +221,12 @@
       "review_root_policy_quorum": "debe votar al menos el {percent} % de todos los miembros",
       "review_root_policy_quorum_zero": "con un quórum de 0, un solo voto puede decidir por todos",
       "review_root_policy_quorum_codex": "se aplica el quórum que declara el códice",
+      "review_root_policy_officer_is": "El cargo: {who}.",
+      "review_root_policy_officer_you": "tú",
+      "review_root_policy_nobody": "Nadie podría ocupar ese cargo tras el lanzamiento: nadie, salvo un controlador del canister, tiene un puesto en {department} ni el derecho a nombrar en él o a cambiar cómo decide.",
+      "review_root_policy_empty_root": "Lanzar con la raíz vacía",
+      "review_root_policy_empty_root_means": "Entonces ningún cargo por sí solo podría ocupar {department} ni cambiar cómo decide: solo podría hacerlo una votación de todos los miembros, o un controlador del canister, si lo hay.",
+      "launch_blocked_empty_root": "El reino aún no puede lanzarse: tras el lanzamiento ningún cargo por sí solo podría ocupar {department} ni cambiar cómo decide. Elige una votación de todos los miembros, pide al anfitrión del reino que te haga su administrador o marca «Lanzar con la raíz vacía».",
       "review_default": "Predeterminado",
       "how_it_will_look": "Cómo se verá",
       "launch_progress": "Progreso del lanzamiento",
@@ -672,5 +678,16 @@
     "built_on_ic": "Construido en Internet Computer",
     "local_deployment": "Despliegue local",
     "test_flags": "Banderas de prueba"
+  },
+  "portal_session": {
+    "other_account_title": "Otra cuenta",
+    "other_account_body": "El portal ha iniciado sesión con otra cuenta, así que esta página sigue con la cuenta con la que se abrió hasta que cierres la sesión."
+  },
+  "extension_runtime": {
+    "not_in_release": "Esta extensión no forma parte de la versión de este reino, así que solo puede ejecutarse aislada (\"runtime\": \"sandboxed\" en su manifiesto).",
+    "no_checksum": "Esta extensión se instaló antes de que el reino guardara sumas de verificación. Reinstálala para abrirla aquí."
+  },
+  "extension_dialog": {
+    "from": "De la extensión {extension}"
   }
 }

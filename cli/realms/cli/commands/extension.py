@@ -874,10 +874,26 @@ def _local_file_sha256(path: str) -> str:
     return h.hexdigest()
 
 
+def _registry_hashes(files: list) -> dict:
+    """{path: sha256} of the files in a list_files reply whose sha256 the registry computed itself.
+
+    A file stored in chunks before the registry hashed them has the uploader's statement for its hash
+    (sha256_source "uploader" or "unknown"); the registry approves no package over 256 KiB with such a file until
+    it is stored again. Those are left out, so a publish sends them again rather than skipping them as unchanged.
+    A registry that gives no sha256_source is taken at its word, as before.
+    """
+    return {
+        f["path"]: f.get("sha256", "")
+        for f in files
+        if isinstance(f, dict) and "path" in f and f.get("sha256_source", "registry") == "registry"
+    }
+
+
 def _fetch_namespace_hashes(
     registry: str, namespace: str, network: str, identity: Optional[str],
 ) -> dict:
-    """Query list_files for a namespace and return {path: sha256} dict.
+    """Query list_files for a namespace and return {path: sha256} of the files whose hash the registry computed
+    (_registry_hashes).
 
     Uses --query (free, no cycles burned). Returns empty dict on any error
     so callers fall through to uploading everything.
@@ -891,7 +907,7 @@ def _fetch_namespace_hashes(
         )
         files = json.loads(raw)
         if isinstance(files, list):
-            return {f["path"]: f.get("sha256", "") for f in files}
+            return _registry_hashes(files)
     except Exception:
         pass
     return {}
@@ -999,18 +1015,23 @@ def _upload_one_file(
                 f"  [dim]{registry} has no finalize_chunked_file_step; "
                 "using finalize_chunked_file[/dim]"
             )
-            raw = _dfx_call(
-                registry,
-                "finalize_chunked_file",
-                oneshot_arg,
-                network,
-                identity,
-                timeout=600,
-            )
-            try:
-                res = json.loads(raw)
-            except json.JSONDecodeError:
-                res = {"raw": raw}
+            # It appends at most 256 KiB of chunks that came out of order per call, and answers "again": true
+            # while some wait: each call appends at least one.
+            for _ in range(total_chunks + 1):
+                raw = _dfx_call(
+                    registry,
+                    "finalize_chunked_file",
+                    oneshot_arg,
+                    network,
+                    identity,
+                    timeout=600,
+                )
+                try:
+                    res = json.loads(raw)
+                except json.JSONDecodeError:
+                    res = {"raw": raw}
+                if not (isinstance(res, dict) and res.get("again") is True):
+                    break
             if isinstance(res, dict) and (res.get("ok") is True or res.get("success") is True):
                 label = "chunked" if total_chunks > 1 else "stored"
                 console.print(f"  [green]✓[/green] {namespace}/{registry_path} ({size:,} bytes, {label})")
@@ -1537,7 +1558,7 @@ def codex_registry_install_command(canister: str, registry: str, codex_id: str, 
 def extension_command(
     action: str = typer.Argument(
         ...,
-        help="Action to perform: list, install-from-source, package, install, uninstall, generate-manifests, runtime-install, runtime-uninstall, runtime-list, registry-install, resync-frontends, publish",
+        help="Action to perform: list, install-from-source, package, install, uninstall, generate-manifests, runtime-install, runtime-uninstall, runtime-list, registry-install, reinstall-by-list, resync-frontends, publish",
     ),
     extension_id: Optional[str] = typer.Option(
         None, "--extension-id", help="Extension ID for package/uninstall operations"
@@ -1589,6 +1610,14 @@ def extension_command(
         "--frontend-canister",
         help="Realm frontend asset canister (runtime-install / resync-frontends)",
     ),
+    realm_registry: Optional[str] = typer.Option(
+        None,
+        "--realm-registry",
+        help="Realm registry whose catalog keeps the sha256 of each release's list (reinstall-by-list)",
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Show the table of what is installed against the list, install nothing (reinstall-by-list)"
+    ),
 ) -> None:
     """Manage Realm extensions."""
 
@@ -1638,6 +1667,13 @@ def extension_command(
             console.print("[red]Error: --extension-id is required for registry-install[/red]")
             raise typer.Exit(1)
         registry_install_command(canister, registry, extension_id, version, network, identity)
+    elif action == "reinstall-by-list":
+        if not (canister and registry and realm_registry):
+            console.print("[red]Error: --canister, --registry and --realm-registry are required for reinstall-by-list[/red]")
+            raise typer.Exit(1)
+        from .extension_reinstall import reinstall_by_list_command
+
+        reinstall_by_list_command(canister, registry, realm_registry, network, identity, dry_run)
     elif action == "resync-frontends":
         if not canister:
             console.print("[red]Error: --canister is required for resync-frontends[/red]")
@@ -1667,7 +1703,7 @@ def extension_command(
     else:
         console.print(f"[red]Unknown action: {action}[/red]")
         console.print(
-            "[yellow]Available actions: list, install-from-source, generate-manifests, package, install, uninstall, runtime-install, runtime-uninstall, runtime-list, registry-install, resync-frontends, publish[/yellow]"
+            "[yellow]Available actions: list, install-from-source, generate-manifests, package, install, uninstall, runtime-install, runtime-uninstall, runtime-list, registry-install, reinstall-by-list, resync-frontends, publish[/yellow]"
         )
         raise typer.Exit(1)
 

@@ -4,7 +4,7 @@ import sys
 from typing import Any, Dict
 
 from _cdk import ic
-from api.config import get_config
+from api.config import caller_is_admin, get_config
 from core.models import (
     AssistantListingEntity,
     CodexListingEntity,
@@ -24,7 +24,20 @@ def _stamped(value: str) -> str:
     return "" if "PLACEHOLDER" in value else value
 
 
+# What a status answer tells only an admin (controllers included): who the billing relay is, how many purchases, likes
+# and licences there are, and the build's dependencies and Python. A stranger's answer has them empty: the public pages
+# read the version and whether the caller is a controller, the admin page the rest.
+ADMIN_ONLY = {"billing_service_principal": "", "purchases_count": 0, "likes_count": 0, "licenses_count": 0,
+              "dependencies": [], "python_version": ""}
+
+
 def get_status() -> Dict[str, Any]:
+    """The marketplace's status: everything for an admin, and for anyone else all but ADMIN_ONLY, which is empty."""
+    status = _full_status()
+    return status if caller_is_admin() else {**status, **ADMIN_ONLY}
+
+
+def _full_status() -> Dict[str, Any]:
     logger.info("Marketplace status check requested")
 
     try:

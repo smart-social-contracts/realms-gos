@@ -23,12 +23,16 @@ import { IDL } from '@icp-sdk/core/candid';
 import { getIdentity } from './auth';
 import { CONFIG } from './config';
 import { screenshots as parseScreenshots } from './format';
+import { packageNamespace, type PackageKind } from './package-digest';
+import { isPrincipalText } from './principal-text';
 
 // ---------------------------------------------------------------------------
 // URL helpers
 // ---------------------------------------------------------------------------
 
+/** The registry's URL, or "" when `canisterId` is not a principal: nothing else goes into a host name. */
 export function fileRegistryBaseUrl(canisterId: string): string {
+  if (!isPrincipalText(canisterId)) return '';
   if (typeof window === 'undefined') return `https://${canisterId}.icp0.io`;
   const host = window.location.host;
   const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
@@ -40,8 +44,23 @@ export function fileRegistryBaseUrl(canisterId: string): string {
 }
 
 export function fileUrl(canisterId: string, namespace: string, path: string): string {
+  const base = fileRegistryBaseUrl(canisterId);
+  if (!base) return '';
   const cleanPath = path.replace(/^\/+/, '');
-  return `${fileRegistryBaseUrl(canisterId)}/${namespace}/${cleanPath}`;
+  return `${base}/${namespace}/${cleanPath}`;
+}
+
+/**
+ * Where a listing's package is: the marketplace's own registry, at the namespace of the version on offer, the files a
+ * review vouches for. The canister and namespace a listing names are not used.
+ */
+export function packageLocation(
+  kind: PackageKind,
+  item: { extension_id?: string; codex_id?: string; assistant_id?: string; version?: string },
+): { registry: string; namespace: string } {
+  const id = item.extension_id ?? item.codex_id ?? item.assistant_id ?? '';
+  const registry = isPrincipalText(CONFIG.file_registry_canister_id) ? CONFIG.file_registry_canister_id : '';
+  return { registry, namespace: id && item.version ? packageNamespace(kind, id, item.version) : '' };
 }
 
 /** Builtin catalog rows leave canister id empty; use the env's registry. */
@@ -50,10 +69,13 @@ export function listingScreenshotUrls(item: {
   file_registry_canister_id?: string;
   file_registry_namespace?: string;
 }): string[] {
-  const canister = item.file_registry_canister_id || CONFIG.file_registry_canister_id;
+  // The marketplace's own registry; a listing's own canister only where none is configured, and a principal either way
+  const canister = isPrincipalText(CONFIG.file_registry_canister_id)
+    ? CONFIG.file_registry_canister_id
+    : isPrincipalText(item.file_registry_canister_id) ? item.file_registry_canister_id! : '';
   const ns = item.file_registry_namespace || '';
   if (!canister || !ns) return [];
-  return parseScreenshots(item.screenshots ?? '').map((p) => fileUrl(canister, ns, p));
+  return parseScreenshots(item.screenshots ?? '').map((p) => fileUrl(canister, ns, p)).filter(Boolean);
 }
 
 export interface RegistryFile {
@@ -65,7 +87,9 @@ export interface RegistryFile {
 }
 
 export async function listFiles(canisterId: string, namespace: string): Promise<RegistryFile[]> {
-  const url = `${fileRegistryBaseUrl(canisterId)}/${namespace}`;
+  const base = fileRegistryBaseUrl(canisterId);
+  if (!base) throw new Error('no file registry: the marketplace names none');
+  const url = `${base}/${namespace}`;
   const resp = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} from ${url}`);
   return (await resp.json()) as RegistryFile[];

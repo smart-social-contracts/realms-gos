@@ -509,12 +509,29 @@ export function rootPolicyToSend(
 	return ROOT_POLICIES[choice];
 }
 
-/** Whether the launch waits on the root policy: nobody has decided it, and the founder has not picked. */
+/**
+ * Whether the root would decide by one officer after the launch, by the founder's pick (never over a codex's decision)
+ * or by the policy it has, and nobody could act as that officer: the realm then launches only with an empty root.
+ */
+export function rootNobodyActs(root: SetupRootPolicy | null | undefined, choice: RootChoice | null): boolean {
+	if (!root || root.officer === undefined) return false; // a realm that does not say who the officer would be
+	const policy = choice !== null && root.chosen_by !== 'codex' ? ROOT_POLICIES[choice] : root.policy;
+	if (!root.decided && (choice === null || root.chosen_by === 'codex')) return false; // the choice still waits
+	return !rootPolicyIsVote(policy) && !root.officer;
+}
+
+/**
+ * Whether the launch waits on the root policy: nobody has decided it and the founder has not picked, or it decides by
+ * one officer nobody could be and the founder has not asked for an empty root.
+ */
 export function rootPolicyBlocksLaunch(
 	root: SetupRootPolicy | null | undefined,
-	choice: RootChoice | null
+	choice: RootChoice | null,
+	emptyRoot = false
 ): boolean {
-	return !!root && !root.decided && choice === null;
+	if (!root) return false;
+	if (!root.decided && choice === null) return true;
+	return rootNobodyActs(root, choice) && !emptyRoot;
 }
 
 /**

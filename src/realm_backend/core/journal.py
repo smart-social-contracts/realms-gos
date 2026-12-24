@@ -172,7 +172,7 @@ def decision(proposal):
     """The decision behind a change: the id of the ``proposal`` that carried it ("" for a change nobody proposed) and,
     when the realm still has that proposal, the ``vote`` it ended with: the votes for, against and abstaining, and how
     many could vote. Counts only: who voted is not for the journal."""
-    row = Proposal[proposal] if proposal else None
+    row = Proposal["id", proposal] if proposal else None
     if row is None or not row.tally:
         return {"proposal": proposal}
     return {"proposal": proposal, "vote": {name: row.tally.get(name) for name in ("yes", "no", "abstain", "eligible")}}

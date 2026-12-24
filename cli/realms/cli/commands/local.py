@@ -36,8 +36,11 @@ ICP_CLI_NPM = "@icp-sdk/icp-cli@1.3.0"
 IC_WASM_NPM = "@icp-sdk/ic-wasm"
 LOCAL_IDENTITY = "realms-local"
 DEFAULT_PORT = 8000
-LOCAL_ICP_LEDGER = "ryjl3-tyaaa-aaaaa-aaaba-cai"
 CANISTERS = ("realm_backend", "realm_frontend", "file_registry")
+# The ICP ledger and its index, which the local network runs at their mainnet ids: the token a local realm can launch
+# with (a launch needs a treasury token), and the default of `realms local setup --token-canister`.
+LOCAL_ICP_LEDGER = "ryjl3-tyaaa-aaaaa-aaaba-cai"
+LOCAL_ICP_INDEX = "qhbym-qaaaa-aaaaa-aaafq-cai"
 
 
 def realms_home() -> Path:
@@ -350,6 +353,16 @@ def seed_core_extensions(state: Dict[str, Any], build_ui: bool) -> List[str]:
 # ── what this tool published, and installs that name it ──────────────────
 
 
+def _publishes_its_page(path: Path, manifest: Dict[str, Any]) -> bool:
+    """Whether a publish of the extension at ``path`` uploads ``frontend/dist/index.html``, the page a sandboxed
+    extension opens: from frontend/dist, or from frontend-rt/dist, which a publish and a release's packing store under
+    frontend/dist too (extension.extension_uploads)."""
+    from .extension import extension_uploads
+
+    specs, _ = extension_uploads(str(path), manifest, _package_id(manifest, path))
+    return any(dest == "frontend/dist/index.html" for dest, _local in specs)
+
+
 def write_local_list(state: Dict[str, Any]) -> None:
     """Write the list of the packages this tool published (package_digest.build_lock) to the local registry, at
     release/<the realm's status version, without its v>/packages.lock.json: the tool is the local realm's installer,
@@ -588,9 +601,46 @@ def op(
 # ── commands ─────────────────────────────────────────────────────────────
 
 
+ANONYMOUS_PRINCIPAL = "2vxsx-fae"
+
+
+def is_principal(text: str) -> bool:
+    """Whether ``text`` is a principal in its textual form: the base32 of its CRC-32 and its bytes (at most 29), in
+    lowercase groups of five joined by dashes. The anonymous principal and the management canister's (no bytes) are not
+    ones a realm can be founded by."""
+    import base64
+    import zlib
+
+    if not re.fullmatch(r"[a-z2-7]{1,5}(-[a-z2-7]{1,5})*", text or "") or text == ANONYMOUS_PRINCIPAL:
+        return False
+    raw = text.replace("-", "").upper()
+    try:
+        data = base64.b32decode(raw + "=" * (-len(raw) % 8))
+    except ValueError:
+        return False
+    body = data[4:]
+    if not 0 < len(body) <= 29 or zlib.crc32(body).to_bytes(4, "big") != data[:4]:
+        return False
+    canonical = base64.b32encode(data).decode().rstrip("=").lower()
+    return "-".join(canonical[i:i + 5] for i in range(0, len(canonical), 5)) == text
+
+
+def check_founder(founder: str, network: str) -> None:
+    """``realms local start --founder``: the principal the realm's install names as founder in place of the local
+    identity, such as a test login of the test variant (``?ti=0``), so that a browser can walk the setup wizard. A
+    local network only, and a principal."""
+    if network != "local":
+        _fail(f"--founder is for a local network only, not {network!r}")
+    if not is_principal(founder):
+        _fail(f"--founder {founder!r} is not a principal")
+
+
 def start_command(
-    port: int, version: str, yes: bool, fresh: bool, core_ui: bool = True, local_no_approval: bool = False
+    port: int, version: str, yes: bool, fresh: bool, core_ui: bool = True, local_no_approval: bool = False,
+    founder: Optional[str] = None,
 ) -> Dict[str, Any]:
+    if founder is not None:
+        check_founder(founder, "local")  # before anything starts
     if core_ui:
         from .scaffold import require_node
 
@@ -621,6 +671,7 @@ def start_command(
             write_local_list(state)
             pin_published(state)
             console.print("[green]✓ Local realm deployed (in setup)[/green]")
+            print_token_hint()
             print_status(state)
             return state
         _fail(
@@ -671,7 +722,9 @@ def start_command(
         canister="realm_frontend",
     )
     console.print("  setup_step install")
-    op(state, "setup_step", {"step": "install", "network": "local", "founder": principal}, timeout=180)
+    if founder:
+        console.print(f"  founder: {founder} (--founder; the local identity {principal} stays the controller)")
+    op(state, "setup_step", {"step": "install", "network": "local", "founder": founder or principal}, timeout=180)
     op(
         state,
         "setup_step",
@@ -697,8 +750,15 @@ def start_command(
     pin_published(state)
 
     console.print("[green]✓ Local realm deployed (in setup)[/green]")
+    print_token_hint()
     print_status(state)
     return state
+
+
+def print_token_hint() -> None:
+    """What the setup wizard's token step takes on a local network: a launch needs a treasury token."""
+    console.print(f"  a launch needs a treasury token: this network's ICP ledger {LOCAL_ICP_LEDGER} (index "
+                  f"{LOCAL_ICP_INDEX}), as the wizard's custom token or `realms local setup --token-canister`")
 
 
 def print_status(state: Dict[str, Any]) -> None:
@@ -794,8 +854,9 @@ def publish_command(paths: List[str], install: bool = False) -> None:
         }
         if kind == "extension":
             if manifest.get("runtime") == "sandboxed" and (path / "frontend").is_dir() \
-                    and not (path / "frontend" / "dist" / "index.html").is_file():
-                _fail(f"{path}: frontend/dist is missing; run `npm install && npm run build` first")
+                    and not _publishes_its_page(path, manifest):
+                _fail(f"{path}: no frontend/dist/index.html to publish; build its frontend-rt (`realms files build`) "
+                      f"or its frontend (`npm install && npm run build`) first")
             console.print(f"[bold]publish extension[/bold] {path}")
             out = publish_extension_command(
                 registry, str(path), network=network_url(state), identity=LOCAL_IDENTITY
@@ -882,9 +943,24 @@ def setup_command(codex: str, codex_version: Optional[str], token_canister: str)
         console.print(f"  department_set_policy {root['department']} 1 of 1: one officer acts alone "
                       "until a vote changes it")
         op(state, "department_set_policy", {"department": root["department"], "m": 1, "n": 1})
+    founder = setup.get("founder") or ""
+    if founder:
+        # As GaaS does: the host makes the founder the realm's administrator while it is in setup, so that somebody
+        # can act for a root that decides by one officer after the launch (api.setup.setup_launch).
+        console.print(f"  role_assign {founder} admin")
+        given = op(state, "role_assign", {"user": founder, "profile": "admin"}, check=False)
+        if not given.get("ok") and "already has" not in str(given.get("error")):
+            _fail(f"role_assign {founder} admin: {given.get('error')}")
+    root = op(state, "setup_state").get("root_policy") or {}
+    empty = bool(root.get("by_one")) and not root.get("officer")
+    if empty:  # the founder is the local identity, which controls the canisters: a controller counts for nobody
+        console.print(f"[yellow]  no single officer but the controller of the local canisters could fill "
+                      f"{root['department']} or change how it decides: it launches with an empty root (empty_root), "
+                      "and only a vote of all members could. Name another founder with realms local start --founder "
+                      "to have one[/yellow]")
 
-    console.print("  setup_launch")
-    op(state, "setup_launch", timeout=600)
+    console.print("  setup_launch" + (" empty_root" if empty else ""))
+    op(state, "setup_launch", {"empty_root": True} if empty else None, timeout=600)
 
     state["codex"] = codex
     save_state(state)

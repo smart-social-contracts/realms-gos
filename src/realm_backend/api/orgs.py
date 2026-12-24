@@ -1,8 +1,9 @@
 from core import auth, chain
 from core import it_team
 from api import members
-from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, ref, view
-from ggg import Appointment, Authority, Department, Organization, Position, Proposal, Realm, User, UserProfile
+from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, listed, next_id, page, ref, view
+from ggg import (Appointment, Authority, Department, GuestUser, Member, Organization, Position, Proposal, Realm, User,
+                 UserProfile)
 from ggg.identity.organization import KINDS
 from core.op import direct, op
 from core.pending import held, principal, principals, quoted
@@ -65,6 +66,37 @@ def release(appointments):
         a.status, a.ended_at = "ended", chain.now()
 
 
+def office_of(principal):
+    """What ``principal`` holds in this canister's departments, which a move to another quarter ends (``end_office_of``):
+    their seats, the seats of the agents they supervise there, who would have no supervisor (I-ORG-3), and the
+    departments they head. An organization's representatives are not in it."""
+    seats = [a for a in each(Appointment, "user", principal)
+             if a.status == "active" and a.position is not None and a.position.department is not None]
+    departments = {a.position.department.id: a.position.department for a in seats}
+    mine = {a.id for a in seats}
+    agents = [x for d in departments.values() for pos in d.positions for x in seated(pos)
+              if x.agent and x.supervisor == principal and x.id not in mine]
+    headed, start = [], 1
+    while start is not None:  # a realm has a few departments: they are read a page at a time all the same
+        rows, start = page(Department, {"from": start, "count": 100}, lambda d: bool(d.head) and d.head == principal)
+        headed += rows
+    return seats + agents, headed
+
+
+def end_office_of(principal):
+    """End what ``principal`` holds in this canister's departments (``office_of``): they live in another quarter now,
+    and act in this one no more, as a guest of it (ggg I-FED-1). Returns the seats ended, each as ``appointment``,
+    ``user``, ``position`` and ``department``, and the departments they no longer head."""
+    seats, headed = office_of(principal)
+    now = chain.now()
+    for a in seats:
+        a.status, a.ended_at = "ended", now
+    for d in headed:
+        d.head = ""
+    return ([{"appointment": a.id, "user": a.user, "position": a.position.id, "department": a.position.department.id}
+             for a in seats], [d.id for d in headed])
+
+
 def dept(args):
     return find(Department, args["department"])
 
@@ -99,7 +131,7 @@ def profile_of(c, args):
 def department_create(c, args):
     """Create ``department`` (a new name) under ``parent`` (default the root), with an optional ``description`` and
     ``kind`` (what the body is, such as plenary). Returns ``department``."""
-    if Department[args["department"]]:
+    if Department["id", args["department"]]:
         raise Conflict(f"department {args['department']} exists")
     d = Department(id=args["department"], description=args.get("description", ""), kind=args.get("kind", ""),
                    parent=parent_of(args))
@@ -228,7 +260,7 @@ def declared_policies(manifest):
     entries = (manifest.get("seed") or {}).get("departments") if isinstance(manifest.get("seed"), dict) else None
     found = {}
     for entry in entries if isinstance(entries, list) else ():
-        d = Department[entry.get("name")] if isinstance(entry, dict) and isinstance(entry.get("name"), str) else None
+        d = Department["id", entry.get("name")] if isinstance(entry, dict) and isinstance(entry.get("name"), str) else None
         if d is not None and isinstance(entry.get("policy"), dict):
             try:
                 found[d.id] = checked_policy(d, entry["policy"])
@@ -251,7 +283,7 @@ def bring_policies(declared):
         choose(top, "")
     notes = []
     for name, policy in declared.items():
-        d, by = Department[name], policy_chosen_by(Department[name])
+        d, by = Department["id", name], policy_chosen_by(Department["id", name])
         if not by or (in_setup and by == "codex"):
             d.policy = policy
             choose(d, "codex")
@@ -270,16 +302,21 @@ def shown_policy(policy):
 
 def seat_view(pos):
     held = seated(pos)
-    return {**view(pos, "id", "title", "headcount", "salary", "salary_period", "status"),
+    return {**view(pos, "id", "title", "headcount", "salary", "salary_period", "status", "inherit_from_capital"),
+            "department": pos.department.id if pos.department else "",
+            "organization": pos.organization.id if pos.organization else "",
             "profile": pos.profile.id if pos.profile else "", "filled": len(held),
-            "holders": [view(a, "id", "user", "kind", "agent", "supervisor") for a in held]}
+            "holders": [{**view(a, "id", "user", "kind", "agent", "supervisor", "started_at", "status", "source_quarter"),
+                         "position": pos.id} for a in held]}
 
 
 def chart(d):
+    """Department ``d`` as department_get shows it (``department`` its id), with its seats and filled seats, then each
+    sub-department the same way."""
     seats = [seat_view(p) for p in d.positions]
-    return {"department": d.id, "head": d.head, "policy": d.policy, "positions": seats,
-            "seats": sum(s["headcount"] for s in seats), "filled": sum(s["filled"] for s in seats),
-            "children": [chart(x) for x in d.children]}
+    shown = {k: v for k, v in department_view(d).items() if k != "id"}
+    return {**shown, "department": d.id, "positions": seats, "seats": sum(s["headcount"] for s in seats),
+            "filled": sum(s["filled"] for s in seats), "children": [chart(x) for x in d.children]}
 
 
 @op("realm.data_view", read=True)
@@ -287,20 +324,26 @@ def department_get(c, args):
     """``department`` with its parent, head and policy, whether somebody set that policy (``policy_decided``), and its
     ``positions`` with their holders."""
     d = dept(args)
-    return {"department": {**view(d, "id", "description", "kind", "is_root", "head", "policy"),
-                           "parent": d.parent.id if d.parent else "", "policy_decided": policy_decided(d)},
-            "positions": [seat_view(p) for p in d.positions]}
+    return {"department": department_view(d), "positions": [seat_view(p) for p in d.positions]}
+
+
+def department_view(d):
+    """Department ``d`` as department_get and department_list show it, to whoever reads the realm's departments: its
+    parent, head, policy, whether somebody set that policy, and its fund, which budget_view shows them too."""
+    return {**view(d, "id", "description", "kind", "is_root", "head", "policy"), "parent": d.parent.id if d.parent else "",
+            "policy_decided": policy_decided(d), "fund": d.fund.id if d.fund else ""}
 
 
 @op("realm.data_view", read=True, returns="departments")
 def department_list(c, args):
-    """Departments, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1), each with whether
-    somebody set its policy (``policy_decided``). Returns ``departments`` and ``next``, the ``from`` of the next page
-    (null at the end)."""
+    """Departments, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1), each as
+    department_get shows it (``department_view``), without its positions. Returns ``departments`` and ``next``, the
+    ``from`` of the next page (null at the end)."""
     rows, nxt = page(Department, args)
-    return {"departments": [{**view(d, "id", "description", "kind", "is_root", "head"),
-                             "parent": d.parent.id if d.parent else "", "policy_decided": policy_decided(d)}
-                            for d in rows], "next": nxt}
+    realm = Realm["1"]  # held while the page is read: each department's policy_decided reads it
+    shown = [department_view(listed(d)) for d in rows]
+    del realm
+    return {"departments": shown, "next": nxt}
 
 
 @op("realm.data_view", read=True)
@@ -315,7 +358,7 @@ def position_create(c, args):
     """Open seat ``position`` (a new key) in ``department``: ``headcount`` (default 1), optional ``title``, ``salary``,
     ``salary_period`` and ``profile`` its holders get (one whose permissions you hold). Returns ``position``."""
     d = dept(args)
-    if Position[args["position"]]:
+    if Position["id", args["position"]]:
         raise Conflict(f"position {args['position']} exists")
     if int(args.get("headcount", 1)) < 1:
         raise Fail("headcount must be at least 1")
@@ -372,21 +415,44 @@ def appointing(args):
     return d
 
 
+def seatable(args):
+    """Refuse to seat ``user`` unless they are a member here, or the seat goes to an agent, before a vote is filed. One
+    who lives in another quarter is a guest here and holds no seat here (ggg I-FED-1), as an agent neither: the status
+    their membership has where they live is then the one that decides whether they act. An agent this canister knows
+    nothing of may take a seat."""
+    user, agent = args["user"], args.get("agent")
+    if not agent and not User["id", user]:
+        raise NotFound(f"{user} is not a user of this realm")
+    if (not agent and Member["id", user] is None) or (agent and Member["id", user] is None and lives_elsewhere(user)):
+        raise Conflict(f"{user} is no member here: a seat is held where its holder is a member, and they are a guest "
+                       "here")
+
+
+def lives_elsewhere(principal):
+    """Whether this canister knows ``principal`` to live in another quarter: a guest here whose home is another, or, on
+    the capital, someone its directory of homes has living in one of its quarters."""
+    from api import quarters  # it imports api.members, which this module imports
+
+    guest = GuestUser["id", principal]
+    if guest is not None and guest.home_quarter not in ("", chain.self_id()):
+        return True
+    return quarters.is_capital() and quarters.home_of(principal) not in ("", chain.self_id())
+
+
 def appoint_as(args, kind):
-    if not args.get("agent") and not User[args["user"]]:
-        raise NotFound(f"{args['user']} is not a user of this realm")
+    seatable(args)  # again when a vote runs it: they may have left meanwhile
     return fill(dept_seat(args), args["user"], kind, args.get("agent", False), args.get("supervisor", ""))
 
 
-@op("org.appoint", governed=appointing, returns="appointment")
+@op("org.appoint", governed=appointing, returns="appointment", check=seatable)
 def appoint(c, args):
-    """Seat ``user`` (a user of the realm, unless an agent) in department seat ``position``; ``agent`` true (default
+    """Seat ``user`` (a member here, unless an agent) in department seat ``position``; ``agent`` true (default
     false) needs a ``supervisor`` holding a non-agent seat in the same department. The department decides, or the one
     above it while it has too few seat holders to pass its own vote (see appointing). Returns ``appointment``."""
     return appoint_as(args, "substantive")
 
 
-@op("org.appoint", governed=appointing, returns="appointment")
+@op("org.appoint", governed=appointing, returns="appointment", check=seatable)
 def appoint_acting(c, args):
     """Like appoint, but as an acting holder: ``user`` in ``position``, with ``agent`` and ``supervisor`` as there.
     Returns ``appointment``."""
@@ -458,7 +524,7 @@ def kind_of(args, default):
 def organization_register(c, args):
     """Register ``organization`` (a new name) with an optional ``description`` and ``kind`` (company, party, union,
     association, or other, the default); you become its only admin. Returns ``organization``."""
-    if Organization[args["organization"]]:
+    if Organization["id", args["organization"]]:
         raise Conflict(f"organization {args['organization']} exists")
     Organization(id=args["organization"], description=args.get("description", ""), admins=[c.user],
                  kind=kind_of(args, "other"))
@@ -489,7 +555,7 @@ def organization_edit(c, args):
 
 def seating(user, args, grant):
     """Who will act for the organisation, and in which seat."""
-    org, pos = administered(user, args), Position[args["position"]]
+    org, pos = administered(user, args), Position["id", args["position"]]
     seat = quoted(pos.title or pos.id) if pos else f"a new seat {quoted(args.get('title') or args['position'])}"
     person = principal(args["user"])
     agent = f", as an agent supervised by {principal(args.get('supervisor'))}" if args.get("agent") else ""
@@ -502,7 +568,7 @@ def representative_add(c, args):
     """As an admin of ``organization``, seat ``user`` in its seat ``position``, created if new with ``title``,
     ``profile`` and ``headcount`` (default 1); ``agent`` true needs a ``supervisor`` holding a non-agent seat there.
     Returns ``appointment``."""
-    org, pos = admin_of(c, args), Position[args["position"]]
+    org, pos = admin_of(c, args), Position["id", args["position"]]
     if pos is not None and ref(pos.organization) != ref(org):
         raise Fail(f"{pos.id} is not a seat of {org.id}")
     if pos is None:
@@ -528,12 +594,18 @@ def organization_set_status(c, args):
     """Set ``organization``'s ``status``: active, suspended, or dissolved, which is final and ends all its seats.
     Returns ``status``."""
     org = find(Organization, args["organization"])
-    if args["status"] not in ORG_MOVES[org.status]:
-        raise Conflict(f"a {org.status} organization cannot become {args['status']}")
-    if args["status"] == "dissolved":
-        release([a for pos in org.positions for a in seated(pos)])
-    org.status = args["status"]
+    change_status(org, args["status"])
     return {"status": org.status}
+
+
+def change_status(org, status):
+    """Organization ``org``'s status moved to ``status`` as ORG_MOVES allows, whoever moves it (organization_set_status,
+    a penalty): dissolved is final and ends all its seats. Conflict otherwise."""
+    if status not in ORG_MOVES[org.status]:
+        raise Conflict(f"a {org.status} organization cannot become {status}")
+    if status == "dissolved":
+        release([a for pos in org.positions for a in seated(pos)])
+    org.status = status
 
 
 @op("realm.data_view", read=True)
@@ -551,4 +623,4 @@ def organization_list(c, args):
     ``next``."""
     wanted = {f: args[f] for f in ("status", "kind") if args.get(f)}
     rows, nxt = page(Organization, args, lambda o: all(getattr(o, f) == v for f, v in wanted.items()))
-    return {"organizations": [view(o, "id", "description", "status", "kind") for o in rows], "next": nxt}
+    return {"organizations": [view(o, "id", "description", "status", "admins", "kind") for o in rows], "next": nxt}

@@ -115,7 +115,7 @@ def test_the_department_that_owns_the_fund_decides_its_budget_by_its_own_seats()
     out = ok("budget_propose", "bob", fund="ROADS", period="FY2026")
     p = out["proposal"]
     assert out["requires_vote"] and Proposal[p].department.id == "Infrastructure"
-    assert Proposal[p].tally["eligible"] == 3  # the department's seats, not the realm's seven members
+    assert Proposal[p].tally["eligible"] == 4  # the department's seats, bob's among them, not the realm's members
     assert "not eligible" in denied("proposal_vote", "mallory", proposal=p, choice="yes")
     vote(p, "carla")
     assert states(capital) == [("proposed", p)]

@@ -10,7 +10,7 @@ from api.extensions import trust
 from ggg import Calendar, Department, Event, Fund, Member, Realm, Registry, Treasury, User, UserProfile
 from ic_python_db import Database, Entity
 from api import codex, installs, proposals
-from core.op import audit, call, op, ops
+from core.op import audit, by_one, call, op, ops
 from core.ratio import ONE
 from core.pending import quoted, without_secrets
 from api.proposals import root
@@ -135,7 +135,7 @@ def start(installer=""):
     if shell_flags(flags) != flags:  # a realm that was configured before it renamed them
         Realm["1"].test_flags = shell_flags(flags)
     for name, allowed in PROFILES.items():
-        if UserProfile[name] is None:
+        if UserProfile["id", name] is None:
             UserProfile(id=name, allowed_to=allowed)
     founder = UserProfile["founder"]
     if Realm["1"].status == "setup" and list(founder.allowed_to or []) == EARLIER_FOUNDER:
@@ -155,7 +155,9 @@ def start(installer=""):
     installs.pause_after_upgrade()
     tasks.rearm()
     from api import links, listing, proposals, quarters, sync_checks, treasury
+    from core import frontend_branding
 
+    frontend_branding.after_start()
     links.resume()
     listing.resume()
     proposals.resume()
@@ -194,6 +196,26 @@ def version(c, args):
     return {"version": VERSION}
 
 
+def public_facts(realm):
+    """What anyone reads of ``realm`` beyond its profile, as GGG's Realm has it: its id, its voting rules, the members
+    it counts (a quarter its own, a capital also what its quarters last reported), the release it runs, its calendar and
+    treasury, its rounding, and its federation and trust settings."""
+    from api import quarters
+
+    rules = proposals.settings()
+    members = quarters.population() + (0 if quarters.federated() else sum(q.population for q in quarters.known()))
+    decimals = realm.accounting_currency_decimals if realm.accounting_currency else None
+    rounding = realm.accounting_currency_rounding if realm.accounting_currency_rounding is not None else \
+        min(2, int(decimals or 0))
+    return {"id": realm.id, "member_count": members, "voting_threshold": int(rules.get("voting_threshold", ONE // 2)),
+            "voting_quorum": int(rules.get("voting_quorum", 0)), "casting_vote": rules.get("casting_vote"),
+            "installed_version": realm.installed_version or VERSION,
+            "accounting_currency_rounding": rounding if realm.accounting_currency else None,
+            "calendar": realm.calendar.id if realm.calendar else "", "treasury": realm.treasury.id if realm.treasury else "",
+            **view(realm, "is_quarter", "federation_realm_id", "federation_codex", "quarter_join_mode", "memberships",
+                   "trusted_principals", "require_marketplace_approval", "trusted_approvers")}
+
+
 @op(None, read=True, public=True)
 def realm_info(c, args):
     """The realm's public profile: name, manifesto, terms, welcome message, status, branding, accounting currency and
@@ -201,7 +223,8 @@ def realm_info(c, args):
     registries' directory and globe), its network, time zone and languages, and its test mode and test flags, and its
     ``sync_sources``: the realms it takes legislation from, each with the status
     of its link. ``official_timezone`` is the zone of the realm's official time: its own, or on a quarter its
-    capital's as of the last sync (``timezone`` is the quarter's own)."""
+    capital's as of the last sync (``timezone`` is the quarter's own). Also what anyone reads of it beyond its profile
+    (``public_facts``): its voting rules, member count, release, calendar, treasury and federation and trust settings."""
     from api import links, quarters
 
     realm = Realm["1"]
@@ -209,7 +232,7 @@ def realm_info(c, args):
                              "background_image_url", "primary_color", "accounting_currency",
                              "accounting_currency_decimals", "open_registration", "is_capital", "network", "timezone",
                              "languages", "journal_signing", "test_mode", "test_flags", "unlisted"),
-                      "official_timezone": quarters.official_timezone()} if realm else {},
+                      "official_timezone": quarters.official_timezone(), **public_facts(realm)} if realm else {},
             "sync_sources": [links.source_view(s) for s in links.sources()]}
 
 
@@ -347,10 +370,10 @@ def install(values):
     realm.network, realm.can_test_mode = values.get("network", realm.network), bool(values.get("can_test_mode"))
     founder = values.get("founder")
     if founder:
-        user = User[founder] or User(id=founder)
+        user = User["id", founder] or User(id=founder)
         held = [*user.profiles, UserProfile["member"], UserProfile["founder"]]
         user.profiles = list({p.id: p for p in held}.values())
-        Member[founder] or Member(id=founder, joined_at=chain.now())
+        Member["id", founder] or Member(id=founder, joined_at=chain.now())
     return founder or ""
 
 
@@ -360,6 +383,54 @@ def undecided_root(department):
             f"a permission acts alone for the whole realm, its money included; with more than 1, each such act is a "
             f"realm-wide vote. Decide it with department_set_policy on {department.id}, an explicit 1 of 1 included, "
             f"or install a codex that declares it")
+
+
+# What lets somebody fill the root department or change how it decides: every permission, appointing to it, or setting
+# its policy. A holder of anything less acts for it only in that, and cannot hand the rest on.
+ROOT_KEYS = frozenset({"all", "org.appoint", "org.set_policy"})
+
+
+def root_officer(department):
+    """Somebody other than a controller of the canister who, once the realm has launched, could fill the root
+    ``department`` or change how it decides, or "": a holder of one of its seats whose seat gives every permission,
+    org.appoint or org.set_policy (``auth.seat_permissions``), or a user who holds one of them through the admin
+    profile, the profile of one of the root's positions or a direct grant; the founder's profile, which the launch ends,
+    does not count. Those are the profiles looked in, not every profile (a read of a whole collection): a profile a codex
+    made elsewhere is not, and such a realm launches with ``empty_root`` or once its host gives somebody the admin
+    profile. A holder who is suspended or banned acts in nothing (``auth.acts_in_office``), as in ``acting_holders``."""
+    from ggg import Permission
+
+    def able(principal):
+        return not chain.is_controller(principal) and auth.acts_in_office(principal)
+
+    for pos in sorted(department.positions, key=lambda pos: pos.id):
+        for a in pos.appointments:
+            if a.status == "active" and able(a.user) and ROOT_KEYS & auth.seat_permissions(a):
+                return a.user
+    profiles = [UserProfile["admin"]] + [pos.profile for pos in department.positions]
+    for profile in profiles:
+        if profile is not None and profile.id != "founder" and ROOT_KEYS & set(profile.allowed_to or []):
+            for user in profile.users:
+                if able(user.id):
+                    return user.id
+    for name in sorted(ROOT_KEYS):
+        permission = Permission["id", name]
+        for user in (permission.users if permission else []):
+            if able(user.id):
+                return user.id
+    return ""
+
+
+def empty_root(department):
+    """Why a realm whose root ``department`` decides by one officer, and no single officer could fill or re-decide, does
+    not launch, and the ways out."""
+    return (f"after the launch no single officer could fill {department.id}, the root department, or change how it "
+            f"decides: it decides by one officer, and nobody but a controller of the canister holds a seat in it, or "
+            f"every permission, org.appoint or org.set_policy, that would let them. Seat an officer who holds one of "
+            f"them, give somebody such a profile (role_assign, which takes a holder of every permission it gives: the "
+            f"realm's host can make the founder its administrator), or let the members vote (department_set_policy on "
+            f"{department.id} with threshold_of cast); or launch with empty_root true: then only a vote of all members "
+            f"could fill the root or change how it decides")
 
 
 def root_policy():
@@ -372,9 +443,11 @@ def root_policy():
     department = root()
     by = orgs.policy_chosen_by(department)
     rule = proposals.realm_rule()  # what decides the root's votes: proposals.default_rule
+    alone = by_one(department.policy)
     return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by,
             "shown": orgs.shown_policy({"m": 1, "n": 1, **(department.policy or {})}),
-            "realm_rule": {"threshold": rule["threshold"], "words": proposals.rule_words(rule)}}
+            "realm_rule": {"threshold": rule["threshold"], "words": proposals.rule_words(rule)},
+            "by_one": alone, "officer": root_officer(department)}
 
 
 def notes():
@@ -414,9 +487,8 @@ def setup_step(c, args):
     fee = (yield from ledger_fee(values)) if args["step"] == "tokens" else None
     apply_step(args["step"], values)
     register_currency(fee)
-    if args["step"] == "branding":
-        yield from frontend_branding.publish(values)
-    return setup_state(c, {})
+    refused = (yield from frontend_branding.publish(values)) if args["step"] == "branding" else []
+    return {**setup_state(c, {}), **({"notes": refused} if refused else {})}
 
 
 # The fields that name the realm's currency and the ledger it is paid through.
@@ -479,9 +551,10 @@ def is_host(principal):
 
 
 def hosted(c):
-    """Only the realm's host (``is_host``); ``all`` is not enough."""
+    """Only the realm's host (``is_host``); ``all`` is not enough. Whether the call belongs to the setup is the
+    operation's to say (host_install, host_infrastructure): host_registry is the host's at any time."""
     if not is_host(c.by):
-        raise Forbidden("only the realm's host does this, during setup")
+        raise Forbidden("only the realm's host does this")
 
 
 # GGG's names for the canisters Realms GOS keeps as infrastructure fields.
@@ -533,7 +606,11 @@ def host_infrastructure(c, args):
 @op("realm.configure", returns="realm")
 def setup_launch(c, args):
     """Open the realm (status ``alpha``; a quarter takes its capital's stage). The founder's setup rights end;
-    configuration is governed from now on. Returns ``realm`` and its ``status``."""
+    configuration is governed from now on. Returns ``realm`` and its ``status``.
+    A root department that decides by one officer needs somebody who could fill it or change how it decides: a realm
+    where nobody but a controller of the canister could (``root_officer``) launches only with ``empty_root`` true, which
+    the audit log keeps with the call and the reply repeats. Only a vote of all members can then fill the root or change
+    how it decides."""
     from api import listing, quarters  # they import this module
 
     realm, d = Realm["1"], draft()
@@ -544,17 +621,24 @@ def setup_launch(c, args):
     stage = launch_stage()
     if not proposals.quorum_decided():
         raise Conflict(proposals.UNDECIDED_QUORUM)
-    if not root_policy()["decided"]:
+    policy = root_policy()
+    if not policy["decided"]:
         raise Conflict(undecided_root(root()))
+    empty = args.get("empty_root", False)
+    if not isinstance(empty, bool):
+        raise Fail("empty_root is true or false")
+    nobody = policy["by_one"] and not policy["officer"]
+    if nobody and not empty:
+        raise Conflict(empty_root(root()))
     if d.get("founder"):
-        founder = User[d["founder"]]
+        founder = User["id", d["founder"]]
         founder.profiles = [p for p in founder.profiles if p.id != "founder"]
     realm.status = stage
-    remember("setup", {**d, "launched_at": chain.now()})
+    remember("setup", {**d, "launched_at": chain.now(), **({"empty_root": True} if nobody else {})})
     quarters.push_settings()
     listing.publish_soon()
     yield from codex.hook("on_stage_change", {"stage": stage})
-    return {"realm": realm.id, "status": realm.status}
+    return {"realm": realm.id, "status": realm.status, **({"empty_root": True} if nobody else {})}
 
 
 def launch_stage():
@@ -596,12 +680,12 @@ def realm_configure_branding(c, args):
     """Set any of ``logo_url``, ``background_image_url`` and ``primary_color`` (like ``#1E6B52``). An image is a URL or
     a data URL of at most 960,000 characters, about 700 KiB. A quarter refuses them: its capital keeps them in sync.
     The realm's frontend gets the images too, where its tab icon, its loading screen and a portal's realm card read them
-    (core.frontend_branding)."""
+    (core.frontend_branding): a PNG, JPEG, WebP or GIF only; the reply's ``notes`` name an image it did not publish."""
     from core import frontend_branding
 
     reply = configure(FIELDS["branding"], args)
-    yield from frontend_branding.publish(args)
-    return reply
+    refused = yield from frontend_branding.publish(args)
+    return {**reply, **({"notes": refused} if refused else {})}
 
 
 @op("realm.configure.tokens", governed=launched, check=configurable)
@@ -670,7 +754,7 @@ def realm_register(c, args):
     reply = yield from chain.call(args["registry"], "register_realm", "(" + ", ".join(map(text, fields)) + ")")
     if "Err" in reply:
         raise Fail(f"the registry refused: {reply}")
-    Registry[args["registry"]] or Registry(id=args["registry"], principal_id=args["registry"], description=realm.name)
+    Registry["id", args["registry"]] or Registry(id=args["registry"], principal_id=args["registry"], description=realm.name)
     listing.publish_soon()
     return {"registry": args["registry"]}
 

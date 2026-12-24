@@ -21,7 +21,7 @@ def _create_ext(extension_id="voting", developer="dev-1"):
         icon="",
         categories="other",
         screenshots="",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"ext/{extension_id}/0.1.0",
     )
 
@@ -32,13 +32,13 @@ def _create_ext(extension_id="voting", developer="dev-1"):
 
 def test_only_controller_can_set_config(as_caller):
     as_caller("anon-1", controller=False)
-    r = cfg_api.set_file_registry_canister_id("fr-test")
+    r = cfg_api.set_file_registry_canister_id("nfs6d-saaaa-aaaae-qkjya-cai")
     assert r["success"] is False
 
     as_caller("admin", controller=True)
-    r2 = cfg_api.set_file_registry_canister_id("fr-test")
+    r2 = cfg_api.set_file_registry_canister_id("nfs6d-saaaa-aaaae-qkjya-cai")
     assert r2["success"] is True
-    assert cfg_api.get_file_registry_canister_id() == "fr-test"
+    assert cfg_api.get_file_registry_canister_id() == "nfs6d-saaaa-aaaae-qkjya-cai"
 
 
 def test_only_controller_can_set_casals_frontend(as_caller):
@@ -82,12 +82,12 @@ def test_migrates_legacy_yearly_license_pricing(as_caller):
 # ---------------------------------------------------------------------------
 
 def test_record_license_payment_rejects_non_billing_principal(as_caller):
-    as_caller("billing-svc", controller=False)
+    as_caller("ryjl3-tyaaa-aaaaa-aaaba-cai", controller=False)
     cfg_api.set_file_registry_canister_id  # smoke
 
     # Configure billing principal as someone else.
     as_caller("admin", controller=True)
-    cfg_api.set_billing_service_principal("billing-other")
+    cfg_api.set_billing_service_principal("rrkah-fqaaa-aaaaa-aaaaq-cai")
 
     # Now a different non-controller principal tries.
     as_caller("attacker", controller=False)
@@ -100,9 +100,9 @@ def test_record_license_payment_rejects_non_billing_principal(as_caller):
 
 def test_record_license_payment_works_for_billing_principal(as_caller):
     as_caller("admin", controller=True)
-    cfg_api.set_billing_service_principal("billing-svc")
+    cfg_api.set_billing_service_principal("ryjl3-tyaaa-aaaaa-aaaba-cai")
 
-    as_caller("billing-svc", controller=False)
+    as_caller("ryjl3-tyaaa-aaaaa-aaaba-cai", controller=False)
     r = lic_api.record_license_payment(
         principal="dev-1",
         stripe_session_id="cs_xyz",
@@ -258,6 +258,46 @@ def test_json_grant_without_reviewer_flag_only_licenses(as_caller):
     as_caller("conductor", controller=True)
     lic_api.grant_publisher_from_json('{"principal": "op-1", "duration_seconds": 3600}')
     assert lic_api.publishing_status() == {"reviewers": [], "admins": [], "licensed": ["op-1"], "names": []}
+
+
+def _local_sheet_rows(*methods):
+    """The local sheet's config rows for ``methods``, with their principals filled in as the conductor does."""
+    import json
+    from pathlib import Path
+
+    sheet = json.loads((Path(__file__).resolve().parents[3] / "casals.local.json").read_text())
+    found = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("method") in methods:
+                found.append(node)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(sheet)
+    fill = {"$principal:operator": "op-1", "$principal:reviewer": "reviewer-1"}
+    return [(row["method"], json.dumps({k: fill.get(v, v) for k, v in row["args"].items()})) for row in found]
+
+
+def test_the_local_sheets_publisher_and_reviewer_rows_run_again_without_change(as_caller):
+    """The conductor runs every row each time: a second run succeeds and takes no reviewer seat away, also from an
+    operator who still holds one from an earlier sheet."""
+    run = {"admin_grant_publisher": lic_api.grant_publisher_from_json,
+           "admin_add_reviewer": cfg_api.add_reviewer_from_json}
+    rows = _local_sheet_rows(*run)
+    assert sorted(method for method, _ in rows) == ["admin_add_reviewer", "admin_grant_publisher"]
+    as_caller("conductor", controller=True)
+    cfg_api.add_reviewer("op-1")
+    for _ in range(2):
+        for method, args in rows:
+            assert run[method](args)["success"] is True, method
+        assert lic_api.publishing_status() == {"reviewers": ["op-1", "reviewer-1"], "admins": [],
+                                               "licensed": ["op-1"], "names": []}
+    assert lic_api.has_active_license("reviewer-1") is False
 
 
 def test_json_grant_rejects_bad_input(as_caller):

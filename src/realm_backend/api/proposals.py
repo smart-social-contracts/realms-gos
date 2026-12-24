@@ -3,11 +3,11 @@ import json
 from core import auth, chain, legislation, ranges
 from core.civil import civil_from_days
 from core.db import (Conflict, Fail, Forbidden, Unavailable, bounded, each, find, first, has_indexed, indexed_ids,
-                     next_id, page, page_by, listed, view, window as page_window)
+                     next_id, page, page_by, listed, sized, view, window as page_window)
 from ggg import (Appointment, Budget, Calendar, Contract, ContractAmendment, Delegation, Department, External, Mandate,
                  Member, Proposal, ProposalEdge, Realm, Task, TaskSchedule, Tender, Transfer, Vote)
 from api import tasks
-from core.op import direct, dispatch, op, ops
+from core.op import decides, dispatch, op, ops
 from core.pending import quoted, readable, you_sign
 from core.ratio import ONE, PERCENT, refuse_renamed
 
@@ -168,14 +168,14 @@ def check_grant(grant_id, grantor, action, filed_at):
 
 def filer(p):
     """The delegate that filed ``p`` under a power of attorney, or prepared it for the member who approved it, if any."""
-    grant = Delegation[p.filed_under] if p.filed_under else None
+    grant = Delegation["id", p.filed_under] if p.filed_under else None
     return grant.delegate if grant else p.prepared_by
 
 
 def filed_for(p, member):
     """Whether a delegate of ``member`` filed ``p``: under a grant of theirs, whoever holds it and whatever its status
     is now, or prepared it as a pending action the member approved (I-ID-13)."""
-    grant = Delegation[p.filed_under] if p.filed_under else None
+    grant = Delegation["id", p.filed_under] if p.filed_under else None
     return grant.grantor == member if grant else bool(p.prepared_by) and p.proposer == member
 
 
@@ -315,7 +315,7 @@ def new_proposal(title, user, by, department, action=None, description="", effec
     for link in links:
         ProposalEdge(id=next_id(ProposalEdge, "L"), source=p.id, target=link["proposal"], kind=link["kind"])
         if link["kind"] == "replaces":
-            Proposal[link["proposal"]].replaced_by = p.id
+            Proposal["id", link["proposal"]].replaced_by = p.id
     open_vote(p)
     if p.deadline:
         arm(p)
@@ -342,7 +342,7 @@ def arm(p):
 def expire(pid, deadline):
     """At its deadline, a proposal still open is settled. The timer of a first vote that tied and ended early finds the
     second vote's deadline instead of its own, and leaves it."""
-    p = Proposal[pid]
+    p = Proposal["id", pid]
     if p is not None and p.status == "voting" and p.deadline == deadline:
         yield from settle(p, True)
 
@@ -410,7 +410,7 @@ def status_at_effective_time(p):
 def schedule(p):
     """Run the action at ``effective_at`` as a one-step task of the realm's task scheduler, which arms its timer again
     after an upgrade (tasks.rearm). The step runs as the realm itself: the vote is the authority, not the proposer."""
-    if Task[scheduled_task_name(p)]:
+    if Task["name", scheduled_task_name(p)]:
         raise Conflict(f"task '{scheduled_task_name(p)}' exists")
     task = Task(name=scheduled_task_name(p), metadata=json.dumps({"creator": chain.self_id()}), status="pending")
     tasks.define(task, [("proposal_run_scheduled", {"proposal": p.id}, 0)])
@@ -489,7 +489,7 @@ def eligible(p, principal):
     if p.department is None:
         return False
     if p.department.is_root:
-        m = Member[principal]
+        m = Member["id", principal]
         return m is not None and m.status == "active" and in_electorate(p, m)
     return acting_when_it_opened(p, principal) and any(
         a.position.department and a.position.department.id == p.department.id and seated_when_it_opened(p, a)
@@ -529,7 +529,7 @@ def acting_when_it_opened(p, principal):
     """Whether ``principal`` acted in their seats when the vote of ``p`` opened: one suspended or banned then and
     reinstated since waits for the next vote, as a member does (``in_electorate``). One with no membership, such as an
     agent, acted."""
-    m = Member[principal]
+    m = Member["id", principal]
     return m is None or m.active_since < (electorate_second(p) if carried_over(p) else p.electorate_at)
 
 
@@ -553,7 +553,7 @@ def count(p):
     size = (p.tally or {}).get("eligible")
     if size is None:  # a vote opened before the count was kept: count now
         size = electorate_size(p)
-    vetoes = (Vote[f"{p.id}:{v}"] for v in (p.tally or {}).get("veto", []))
+    vetoes = (Vote['id', f"{p.id}:{v}"] for v in (p.tally or {}).get("veto", []))
     return tally, size, any(v is not None and v.choice == "no" for v in vetoes)
 
 
@@ -567,7 +567,7 @@ def quorum_met(p, tally, size):
 def veto_pending(p):
     """Whether a veto holder of the department proposal ``p`` who can still vote has yet to vote. One who has left the
     department cannot, and does not hold the vote open."""
-    return any(Vote[f"{p.id}:{v}"] is None and eligible(p, v) for v in (p.tally or {}).get("veto", []))
+    return any(Vote['id', f"{p.id}:{v}"] is None and eligible(p, v) for v in (p.tally or {}).get("veto", []))
 
 
 def department_outcome(p, tally, size, vetoed, final):
@@ -636,7 +636,7 @@ def exceeds(p, tally, size):
 
 def casting_yes(p):
     """Whether the casting member of ``p``, who is still one of the voters, voted yes."""
-    caster = Vote[f"{p.id}:{p.casting_vote}"] if p.casting_vote and eligible(p, p.casting_vote) else None
+    caster = Vote['id', f"{p.id}:{p.casting_vote}"] if p.casting_vote and eligible(p, p.casting_vote) else None
     return caster is not None and caster.choice == "yes"
 
 
@@ -691,8 +691,8 @@ def codex_lines(what):
     """What a ``codex_install`` action would put in place, as (label, value), by the branch the install itself takes
     (api.codex): a release of a layer from above by its source and version (``names_release``: first, so that a proposal
     stored with a change list beside it reads as the release that runs), a layered codex by its url and checksum, code
-    sent with the call, or a codex of the registry by its name and version. Everything the proposer wrote is quoted; the
-    checksum of sent code is the realm's own."""
+    sent with the call (whatever name is written beside it), or a codex of the registry by its name and version.
+    Everything the proposer wrote is quoted; the checksum of sent code is the realm's own."""
     from api.extensions import checksum
     from core import change_list
 
@@ -700,20 +700,20 @@ def codex_lines(what):
         return [("Release to install", quoted(f"{what.get('source')} {what.get('version')}")),
                 ("Installed from", "the record of the sync source that vouches for it, whole; the realm's own layer "
                                    "stays as it is")]
-    if change_list.names_package(what) and "checksum" in what:
-        return [("Codex to install", quoted(what.get("codex"))), ("Codex version", quoted(what.get("version"))),
-                ("Package checksum", quoted(what["checksum"])),
-                ("Checked against", "the realm hashes the manifest and code it fetches and installs nothing unless "
-                                    "they have this digest")]
-    if "checksum" in what:
+    if change_list.names_change_list(what):
         return [("Codex source", quoted(what.get("url", ""))), ("Codex checksum", quoted(what["checksum"]))]
-    if "source" in what:
-        manifest, source = what.get("manifest"), what["source"]
+    if "manifest" in what:  # code sent with the call, whatever name is written beside it (which the install refuses)
+        manifest, source = what["manifest"], what.get("source")
         manifest = manifest if isinstance(manifest, dict) else {}
         lines = [("Codex source", "the code sent with the proposal")]
         if isinstance(source, str):
             lines.append(("Codex checksum", "sha256:" + checksum(manifest, source)))
         return lines + [("Codex to install", quoted(f"{manifest.get('id')}@{manifest.get('version')}"))]
+    if "checksum" in what:
+        return [("Codex to install", quoted(what.get("codex"))), ("Codex version", quoted(what.get("version"))),
+                ("Package checksum", quoted(what["checksum"])),
+                ("Checked against", "the realm hashes the manifest and code it fetches and installs nothing unless "
+                                    "they have this digest")]
     return [("Codex to install", quoted(what.get("codex"))), ("Codex version", quoted(what.get("version")))]
 
 
@@ -738,11 +738,26 @@ def proposing_action(user, args, grant):
     return lines + [{"label": "What changes", "value": effect}]
 
 
-@op("proposal.create", returns="proposal", summary=proposing_action, title="File a proposal that carries an action")
+TITLE_MAX, DESCRIPTION_MAX = 256, 65_536  # code points: what a proposal or a tender is filed with
+
+
+def texts_of(args):
+    """Refuse a ``title`` or ``description`` that is not text or is longer than a filing takes (TITLE_MAX,
+    DESCRIPTION_MAX). Rows stored before stay as they are."""
+    for name, most in (("title", TITLE_MAX), ("description", DESCRIPTION_MAX)):
+        text = args.get(name, "")
+        if not isinstance(text, str) or len(text) > most:
+            raise Fail(f"a {name} is a text of at most {most} characters")
+
+
+@op("proposal.create", returns="proposal", summary=proposing_action, title="File a proposal that carries an action",
+    check=texts_of)
 def proposal_create(c, args):
-    """File a proposal: ``title``, optional ``description``, ``department`` (default the whole realm) and ``action``
+    """File a proposal: ``title`` (at most 256 characters), optional ``description`` (at most 65,536), ``department``
+    (default the whole realm) and ``action``
     (``{op, args}``, run once accepted; a department's proposal may only carry actions that department or one under it
-    governs). Voting opens at once. Optional ``kind`` and ``matter``: what it is and what it decides, in the realm's words.
+    governs; an extension's function that has to wait for another canister cannot be one: the vote that would accept it
+    traps and the proposal stays open, which its proposer's ``proposal_withdraw``, or a vote against it, ends). Voting opens at once. Optional ``kind`` and ``matter``: what it is and what it decides, in the realm's words.
     Optional ``threshold``, ``quorum`` (hundred-millionths) and ``threshold_of`` (``cast`` or ``eligible``): a rule
     stricter than the scope's own, which decides it, fixed like the action. A realm-wide proposal's default is the
     realm's threshold and quorum over the votes cast, a department's m of the n seats of its policy; a weaker rule
@@ -835,8 +850,14 @@ def proposal_vote(c, args):
                         "member's delegates filed")
     if not eligible(p, c.user):
         raise Forbidden(f"you are not eligible to vote on {p.id}")
+    from api import members  # it imports this module
+
+    if not members.may_act_now(c.user):
+        # A vote cast before stays where it was cast, and still counts; the quarter they move to does not count them in
+        # a vote open when they arrive. A veto holder on the move still holds the vote open: the move may end here.
+        raise Forbidden(f"you are on the move to another quarter: you vote on {p.id} once the move has ended here")
     key = f"{p.id}:{c.user}"
-    v = Vote[key] or Vote(id=key, proposal=p, proposal_id=p.id, voter=c.user)
+    v = Vote["id", key] or Vote(id=key, proposal=p, proposal_id=p.id, voter=c.user)
     tally = p.tally or {}
     if v.choice:
         tally[v.choice] -= 1
@@ -898,7 +919,7 @@ def proposal_stop(c, args):
     p = find(Proposal, args["proposal"])
     if p.status != "execution_scheduled":
         raise Conflict(f"{p.id} is {p.status}; only a proposal waiting for its effective time can be stopped")
-    task = Task[scheduled_task_name(p)]
+    task = Task["name", scheduled_task_name(p)]
     if task:
         tasks.stop(task)
     end(p, "withdrawn")
@@ -931,16 +952,23 @@ def proposal_get(c, args):
     (``secret=``), such as the code of an invite, in its action or its result. One
     whose action installs a release of a layer the realm runs also has ``release_change``: how that release stands
     against the one the realm runs, ``step_back`` true when it was published earlier and installing it takes the realm
-    back (api.sync_checks.release_change, §11.6)."""
+    back (api.sync_checks.release_change, §11.6). One whose action is a ``codex_install`` has ``install``: what the
+    install would put in place, in the realm's words, as ``[{label, value}]`` (``codex_lines``), by the branch the
+    install itself takes, so that a page shows that and need not read the arguments itself."""
     from api import sync_checks  # it imports the install task, which imports this module
 
     p = find(Proposal, args["proposal"])
     tally, size, _ = count(p)
     votes, nxt = page_by(Vote, "proposal_id", p.id, args) if auth.sees_members_view(c.user) else ([], None)
     shown = {"proposal": legislation.proposal_shown(view(p)), "tally": tally, "eligible": size,
-             "votes": [view(v, "voter", "choice", "cast_by") for v in votes], "next": nxt}
+             "votes": [view(v, "voter", "choice", "cast_by", "cast_at") for v in votes], "next": nxt}
     change = sync_checks.release_change(p.action)
-    return {**shown, "release_change": change} if change else shown
+    if change:
+        shown["release_change"] = change
+    action = p.action if isinstance(p.action, dict) else {}
+    if action.get("op") == "codex_install" and isinstance(action.get("args"), dict):
+        shown["install"] = [{"label": label, "value": value} for label, value in codex_lines(action["args"])]
+    return shown
 
 
 def id_sources(tags, status):
@@ -978,30 +1006,79 @@ def listed_by_tags(tags, status, args):
     return [Proposal.load(str(i)) for i in ids[:count]], ids[count] if len(ids) > count else cursor
 
 
+def ids_down(read_up, matches, start, count, cost=0):
+    """Up to ``count`` + 1 ids at or below ``start`` that ``read_up`` gives and ``matches`` keeps, newest first, and the id
+    the next read down starts at (0 once id 1 has been read). ``read_up(lo, n)`` gives up to ``n`` ids from ``lo`` up, as
+    an index read does: the ids from ``lo`` to ``hi`` are at most ``hi - lo + 1``, so one read of that many holds every
+    one of them, and the windows go down from ``start``, each twice as wide as the one before while the page is not
+    full. A page costs about what it holds and a read for each doubling, not what the realm holds. ``cost`` is what
+    keeping an id costs, in reads; past about ``CHECK_LIMIT`` reads the call stops, and its page is short."""
+    ids, hi, width, spent = [], start, count + 1, 0
+    while hi >= 1 and len(ids) <= count and spent < CHECK_LIMIT:
+        lo = max(1, hi - width + 1)
+        read = read_up(lo, hi - lo + 1)
+        found = [i for i in read if i <= hi]  # an index read goes on past the window when the window holds fewer
+        spent += len(read) + len(found) * cost + 1
+        ids += [i for i in reversed(found) if matches(i)]
+        hi, width = lo - 1, width * 2
+    return ids, hi
+
+
+def listed_newest_first(tags, status, args):
+    """One page of ``proposal_list`` from the newest down (``newest_first``): the rows from id ``from`` (default the
+    newest) down, ``count`` at a time, filtered as the list from the oldest up is, and the id the next page starts at,
+    going down (None at the end)."""
+    _, count = page_window(args)
+    start = int(args.get("from") or 0) or Proposal.max_id()
+    by_tag_lists = bool(tags) and bool(Realm["1"].manifest_data.get(TAG_INDEX))
+    if by_tag_lists:
+        read_up, matches = id_sources(tags, status)
+        cost = len(tags) if status else 0
+    elif status:
+        read_up, matches, cost = (lambda lo, n: indexed_ids(Proposal, "status", status, lo, n)), (lambda i: True), 0
+    else:
+        read_up, matches, cost = (lambda lo, n: [int(r._id) for r in Proposal.load_some(lo, n)]), (lambda i: True), 0
+    ids, below = ids_down(read_up, matches, start, count, cost)
+    rows = [Proposal.load(str(i)) for i in ids[:count]]
+    if tags and not by_tag_lists:  # a realm that has not listed its tags yet: as the list from the oldest up does
+        rows = [r for r in rows if set(tags) & set(r.tags or [])]
+    return rows, ids[count] if len(ids) > count else (below or None)
+
+
 @op("realm.data_view", read=True, public=True, returns="proposals")
 def proposal_list(c, args):
-    """Proposals, which are public (id, title, status, deadline, effective_at, proposer, tags), or only those with
+    """Proposals, which are public, each as proposal_get shows it to anyone (its tally among them, not who voted how),
+    or only those with
     ``status`` (e.g. voting) and carrying at least one of ``tags`` (at most 16, compared exactly), ``count`` at a time
     (default 100, at most 500) from row ``from`` (default 1). Returns ``proposals`` and ``next`` (null at the end). A page by ``tags``
     is full unless it is the last, however few proposals carry them, and ``next`` is the id of the next proposal that
     matches; but with a ``status`` too, a call that has spent about 2,000 index reads (an id counts once for each tag
     it is read from or checked in) stops: its page is short, even empty, and ``next`` is the id after the last it
     checked. So is a page with ``tags`` in the minutes after an upgrade, while the realm puts its proposals on the lists
-    of their tags again: follow ``next``."""
+    of their tags again: follow ``next``. With ``newest_first`` true the list goes the other way: from id ``from``
+    (default the newest proposal) down, and ``next`` is the id the next page starts at, going down; a page then stops
+    after about 2,000 index reads whatever it filters by, short or even empty, and ``next`` goes on. Any page, either
+    way, also ends before the proposal that would take it past about a million characters (core.db.sized): it is then
+    shorter than ``count``, holds at least one proposal, and ``next`` is the first it left out, where the list goes on."""
     tags, status = args.get("tags") or [], args.get("status")
+    newest = args.get("newest_first", False)
+    if not isinstance(newest, bool):
+        raise Fail("newest_first is true or false")
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         raise Fail("tags is a list of text")
     if len(tags) > MAX_TAGS:
         raise Fail(f"a list filters by at most {MAX_TAGS} tags")
     if any(len(tag) > MAX_TAG for tag in tags):  # none can match, and on the status path each makes a check dearer
         raise Fail(f"a tag is at most {MAX_TAG} code points")
-    if tags and Realm["1"].manifest_data.get(TAG_INDEX):
+    if newest:
+        rows, nxt = listed_newest_first(tags, status, args)
+    elif tags and Realm["1"].manifest_data.get(TAG_INDEX):
         rows, nxt = listed_by_tags(tags, status, args)
     else:
         rows, nxt = page_by(Proposal, "status", status, args) if status else page(Proposal, args)
         rows = [p for p in rows if not tags or set(tags) & set(p.tags or [])]
-    return {"proposals": [view(listed(p), "id", "title", "status", "deadline", "effective_at", "proposer", "tags")
-                          for p in rows], "next": nxt}
+    shown, nxt = sized(rows, lambda p: legislation.proposal_shown(view(listed(p))), nxt)
+    return {"proposals": shown, "next": nxt}
 
 
 @op("mandate.create", governed=realm_wide, returns="mandate")
@@ -1205,7 +1282,7 @@ def contract_owner(args):
     k = find(Contract, args["contract"])
     if k.mandate is not None and k.mandate.executor is not None:
         return k.mandate.executor
-    tender = Tender[k.tender] if k.tender else None
+    tender = Tender["id", k.tender] if k.tender else None
     return tender.requester if tender is not None and tender.requester is not None else root()
 
 
@@ -1236,7 +1313,7 @@ def contract_amend(c, args):
 def charged_lines(k):
     """The budget lines the payments counted on contract ``k`` are charged to, each once: ``id``, ``fund``, ``period``
     and ``category``."""
-    lines = [Budget[line] for line in dict.fromkeys(t.budget for t in Transfer.counted_on(k.id) if t.budget)]
+    lines = [Budget["id", line] for line in dict.fromkeys(t.budget for t in Transfer.counted_on(k.id) if t.budget)]
     return [{"id": b.id, "fund": b.fund.id, "period": b.period.id, "category": b.category} for b in lines]
 
 
@@ -1245,13 +1322,15 @@ def contract_get(c, args):
     """``contract`` and its amendments, oldest first, ``count`` at a time (default 100, at most 500) from row ``from``
     (default 1); ``next`` continues them (null at the end). It also says what an amendment is held to: ``paid``, the
     least its value may be amended to (ggg I-FIN-11); ``governed_by``, the department that governs it, and
-    ``needs_vote``, whether that department's policy makes a member's amendment a proposal; and ``budgets``, the budget
+    ``needs_vote``, whether an amendment the caller makes is a proposal of that department (op.decides); and
+    ``budgets``, the budget
     lines its payments are charged to."""
     k = find(Contract, args["contract"])
     owner = contract_owner(args)
     amendments, nxt = page_by(ContractAmendment, "contract", k.id, args)
     return {"contract": view(k), "amendments": [view(a) for a in amendments], "next": nxt, "paid": Transfer.paid_on(k.id),
-            "governed_by": owner.id, "needs_vote": not direct(owner), "budgets": charged_lines(k)}
+            "governed_by": owner.id, "needs_vote": not decides(owner, c.user, "contract.amend"),
+            "budgets": charged_lines(k)}
 
 
 @op("realm.data_view", read=True, returns="contracts")
@@ -1273,16 +1352,22 @@ def terminating(user, args, grant):
 def contract_terminate(c, args):
     """Terminate ``contract``, unless it is already terminated or fulfilled."""
     k = find(Contract, args["contract"])
+    terminate(k)
+    return {"contract": k.id}
+
+
+def terminate(k):
+    """Contract ``k`` terminated, whoever terminates it (contract_terminate, a penalty), unless it is already terminated
+    or fulfilled: Conflict then."""
     if k.status in ("terminated", "fulfilled"):
         raise Conflict(f"{k.id} is already {k.status}")
     k.status = "terminated"
-    return {"contract": k.id}
 
 
 def casting_member(principal):
     """The casting member a ``governance_update`` names, as ``department_edit`` names a head: the principal of an active
     member, or "" for nobody."""
-    member = Member[principal] if isinstance(principal, str) and principal else None
+    member = Member["id", principal] if isinstance(principal, str) and principal else None
     if principal != "" and (member is None or member.status != "active"):
         raise Fail('casting_vote is the principal of an active member, or "" for nobody')
     return principal
@@ -1350,8 +1435,11 @@ def quorum_decided():
 def notes():
     """How the realm's own votes are set up, in words, for realm_monitor: not faults, since a quorum of 0 may be a
     realm's choice."""
+    from api import quarters  # it imports this module
+
     realm = Realm["1"]
-    return [NO_QUORUM] if realm and realm.status != "setup" and not realm_rule()["quorum"] else []
+    return ([NO_QUORUM] if realm and realm.status != "setup" and not realm_rule()["quorum"] else []) + (
+        quarters.vacated_notes() if realm else [])
 
 
 @op("governance.update", governed=launched, check=voting_rules)

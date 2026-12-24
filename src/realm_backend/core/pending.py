@@ -173,7 +173,8 @@ def summary_of(user, name, spec, args, grant):
     if spec["summary"]:
         lines += spec["summary"](user, args, grant)
     department = spec["governed"](args) if spec["governed"] else None
-    lines.append({"label": "What happens next", "value": consequence(department, name)})
+    lines.append({"label": "What happens next",
+                  "value": consequence(department, name, user, auth.permission_needed(spec, args))})
     return lines
 
 
@@ -200,7 +201,7 @@ def money(units, symbol):
     """``units`` of the token ``symbol`` in its own decimals; a symbol that is no token of the realm is quoted."""
     from ggg import Token
 
-    token = Token[str(symbol)]
+    token = Token["id", str(symbol)]
     return f"{amount(units, token.decimals)} {token.id}" if token else f"{units} {quoted(symbol)}"
 
 
@@ -223,7 +224,7 @@ def nicknamed(value):
     """``value`` with the nickname of the member it names, if it names one."""
     from ggg import User
 
-    member = User[value] if isinstance(value, str) and len(value) <= 64 else None
+    member = User["id", value] if isinstance(value, str) and len(value) <= 64 else None
     return f"{value} ({quoted(member.nickname)})" if member and member.nickname else value
 
 
@@ -254,7 +255,7 @@ def shown(key, value, args):
     call names the token, any structure as JSON, and text with a line break or another unprintable character quoted."""
     from ggg import Token
 
-    token = Token[str(args["symbol"])] if args.get("symbol") else None
+    token = Token["id", str(args["symbol"])] if args.get("symbol") else None
     if key == "amount" and isinstance(value, int) and not isinstance(value, bool) and token:
         return f"{amount(value, token.decimals)} {token.id}"
     if isinstance(value, str):
@@ -270,14 +271,15 @@ def amount(units, decimals):
     return f"{whole}.{part:0{decimals}d}".rstrip("0").rstrip(".") if decimals else str(whole)
 
 
-def consequence(department, name):
-    """What approving the call of ``name`` does: a call no department governs, or one a department decides alone, runs
-    at once. One that carries an action only starts the vote that decides whether the action runs."""
-    from core.op import direct
+def consequence(department, name, user, permission):
+    """What approving the call of ``name`` does: a call no department governs, or one ``department`` decides as
+    ``user``'s, who approves it, runs at once (op.decides). One that carries an action only starts the vote that
+    decides whether the action runs."""
+    from core.op import decides
 
     if name in CARRIES:
         return f"{OPENS[name]} when you approve; the action runs only if the vote passes"
-    if department is None or direct(department):
+    if department is None or decides(department, user, permission):
         return "Runs at once when you approve"
     return f"Files a proposal under {department.id}; the realm votes"
 
@@ -307,7 +309,7 @@ def card(c, a, result=None):
     other reader, such as a task or an extension, they are blank (``without_secrets``)."""
     from ggg import User
 
-    out = {**view(a, *CARD), "title": title_of(a.method), "delegate_is_member": User[a.delegate] is not None,
+    out = {**view(a, *CARD), "title": title_of(a.method), "delegate_is_member": User["id", a.delegate] is not None,
            "result": a.result if result is None else result}
     return out if reads(c, a) and c.origin == "user" else without_secrets(a.method, out)
 
@@ -341,7 +343,7 @@ def holds(a):
     from core.op import ops
     from ggg import Delegation
 
-    grant, spec = Delegation[a.grant], ops().get(a.method)
+    grant, spec = Delegation["id", a.grant], ops().get(a.method)
     return bool(grant and spec and grant.status == "active" and auth.in_force(grant, chain.now())
                 and poa.covered(grant, a.method, spec, spec["perm"], a.args)
                 and auth.status_of(a.delegate) not in ("banned", "suspended"))
@@ -428,7 +430,7 @@ def approve(c, aid, sent):
     spec = ops()[a.method]
     # A signing act is described from the records it acts on, which the hash does not seal (a draft verdict can be
     # edited, a ledger grows): the official signs what they were shown, or nothing.
-    if spec["signing"] and summary_of(a.grantor, a.method, spec, a.args, Delegation[a.grant]) != a.summary:
+    if spec["signing"] and summary_of(a.grantor, a.method, spec, a.args, Delegation["id", a.grant]) != a.summary:
         raise Conflict(f"what {a.id} shows has changed since it was prepared: decline it and ask for it again")
     a.decided_at = chain.now()
     if spec["read"]:  # a read is approved once, and its delegate collects it

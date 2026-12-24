@@ -467,8 +467,13 @@ class TestSetupSteps:
         assert "not supported by this realm version" in capsys.readouterr().out
 
     @staticmethod
-    def _launch(state: dict) -> list:
+    def _launch(state: dict, root_policy: str = "") -> list:
         """The calls of the launch stage; ``state`` is what the realm answers to setup_state."""
+        return TestSetupSteps._launched(state, root_policy)[0]
+
+    @staticmethod
+    def _launched(state: dict, root_policy: str = ""):
+        """The calls of the launch stage and what it says in the closing summary."""
         calls: list = []
         with patch(
             "realms.cli.commands.new.call_op",
@@ -476,8 +481,31 @@ class TestSetupSteps:
                 calls.append((name, args)) or (state if name == "setup_state" else {"ok": True})
             ),
         ):
-            launch_realm("be-1", "test", "deployer")
-        return calls
+            note = launch_realm("be-1", "test", "deployer", root_policy)
+        return calls, note
+
+    def test_the_root_policy_the_cli_chose_is_said_again_with_the_command_that_changes_it(self):
+        undecided = {"ok": True, "root_policy": {"department": "Administration", "decided": False}}
+        _, note = self._launched(undecided)
+        assert "One officer decides for Administration" in note
+        assert "realms realm call be-1 department_set_policy" in note and '"threshold_of": "cast"' in note
+        assert '"root_policy": "vote"' in note
+
+    def test_the_spec_s_root_policy_is_the_founder_s_choice_over_the_codex_s(self):
+        by_codex = {"ok": True, "root_policy": {"department": "Administration", "decided": True, "chosen_by": "codex"}}
+        calls, note = self._launched(by_codex, "vote")
+        assert ("department_set_policy", {"department": "Administration", "m": 1, "n": 1,
+                                          "threshold_of": "cast"}) in calls
+        assert note == ""
+        calls, note = self._launched(by_codex, "officer")
+        assert ("department_set_policy", {"department": "Administration", "m": 1, "n": 1}) in calls and note == ""
+
+    def test_a_root_policy_the_wizard_does_not_offer_is_refused(self):
+        merged = _merged(root_policy="two of three")
+        assert merged["root_policy"] == "two of three"
+        with pytest.raises(StageError) as exc:
+            validate_merged_spec(merged, network="staging", identity="alice")
+        assert "root_policy is officer" in exc.value.message
 
     def test_the_root_policy_no_codex_decided_is_decided_one_of_one_before_the_launch(self):
         undecided = {"ok": True, "root_policy": {"department": "Administration", "decided": False}}
@@ -485,6 +513,16 @@ class TestSetupSteps:
         assert names[-2:] == ["department_set_policy", "setup_launch"]
         decided = {"ok": True, "root_policy": {"department": "Administration", "decided": True}}
         assert [name for name, _ in self._launch(decided)] == ["setup_state", "setup_launch"]
+
+    def test_a_root_of_one_officer_nobody_could_be_launches_with_an_empty_root_and_only_then(self):
+        nobody = {"department": "Administration", "decided": False, "by_one": True, "officer": ""}
+        calls = self._launch({"ok": True, "root_policy": nobody})
+        assert calls[-1] == ("setup_launch", {"empty_root": True})
+        co_admin = {**nobody, "officer": "co-admin-principal"}  # --co-admin was made administrator first
+        assert self._launch({"ok": True, "root_policy": co_admin})[-1] == ("setup_launch", None)
+        assert self._launch({"ok": True, "root_policy": nobody}, "vote")[-1] == ("setup_launch", None)
+        earlier = {"department": "Administration", "decided": False}  # a release that does not report the officer
+        assert self._launch({"ok": True, "root_policy": earlier})[-1] == ("setup_launch", None)
 
     def test_the_setup_stage_leaves_the_launch_to_its_own_stage(self):
         names = [

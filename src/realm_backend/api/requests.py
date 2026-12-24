@@ -4,11 +4,11 @@ The kinds are the realm's. Legislation sets a request's due date and says what s
 ``request_decide``. A ``body`` or ``reply`` that holds personal data is the id of an encrypted Document. A request is a
 filing: it goes to the department the filer chose or its kind's Procedure names, or waits for whoever routes filings
 (api.filings)."""
-from core import chain
+from core import auth, chain
 from core.db import Conflict, Fail, Forbidden, NotFound, find, next_id, page, view
-from ggg import Organization, Request
-from api.entitlements import administers, principals, routed_to
-from core.op import op
+from ggg import Department, Organization, Request
+from api.entitlements import administers, on_its_department, principals, routed_to
+from core.op import holds_for, op
 
 
 def filer(user, organization):
@@ -55,8 +55,8 @@ def request_get(c, args):
     """``request`` (an id), if it is yours or your organization's; any other is not found. Anyone who decides
     requests lists them with request_list. Returns the ``request``."""
     r = find(Request, args["request"])
-    if c.user not in principals(r.by):
-        raise NotFound(f"unknown Request '{r.id}'")
+    if c.user not in principals(r.by) or (auth.is_banned(c.user) and r.by != f"User:{c.user}"):
+        raise NotFound(f"unknown Request '{r.id}'")  # a banned member reads only their own, not an organization's
     return {"request": view(r)}
 
 
@@ -70,14 +70,31 @@ def listed(r, args):
 def request_list(c, args):
     """One page of requests (``from``, ``count``), optionally only those of ``kind``, ``status`` (filed or
     decided), ``department`` and ``assignee``, and with ``routed`` false those waiting to be routed; ``next`` continues
-    it. A page can hold fewer matches than ``count``: follow ``next``."""
-    rows, more = page(Request, args, lambda r: listed(r, args))
+    it. A page can hold fewer matches than ``count``: follow ``next``. It lists the requests of the departments the caller
+    holds request.decide for (op.holds_for), and those waiting to be routed; a ``department`` the caller does not hold
+    it for is refused."""
+    if args.get("department"):
+        on_its_department(c, find(Department, args["department"]), "request.decide",
+                          f"the list of {args['department']}'s requests")
+    held = {}
+
+    def theirs(r):
+        if not r.department or c.origin in ("replay", "codex"):
+            return True
+        if r.department not in held:
+            d = Department["id", r.department]
+            held[r.department] = d is None or holds_for(d, c.user, "request.decide")
+        return held[r.department]
+
+    rows, more = page(Request, args, lambda r: listed(r, args) and theirs(r))
     return {"requests": [view(r) for r in rows], "next": more}
 
 
-def open_request(args):
-    """The request a deadline or a decision is about: it must still be filed (I-LIC-3: a decided request is final)."""
+def open_request(c, args):
+    """The request a deadline or a decision is about: it must still be filed (I-LIC-3: a decided request is final), and
+    the caller hold request.decide for the department it is with (entitlements.on_its_department)."""
     r = find(Request, args["request"])
+    on_its_department(c, Department["id", r.department] if r.department else None, "request.decide", r.id)
     if r.status != "filed":
         raise Conflict(f"{r.id} is {r.status}")
     return r
@@ -87,7 +104,7 @@ def open_request(args):
 def request_set_due(c, args):
     """Set or move the deadline ``due_at`` of the filed ``request``, never past its ``extension_limit``. The limit
     can be given once, with the first deadline or later; a second one is a conflict."""
-    r, given = open_request(args), args.get("extension_limit")
+    r, given = open_request(c, args), args.get("extension_limit")
     if given and r.extension_limit:
         raise Conflict(f"{r.id} has its extension limit already")
     limit = given or r.extension_limit
@@ -102,7 +119,7 @@ def request_decide(c, args):
     """Decide the filed ``request``: ``decision`` is the realm's word for the outcome (granted, refused,
     refused_by_silence), with an optional ``reply``; a reply that holds personal data is the id of an encrypted
     Document. A decided request is final."""
-    r = open_request(args)
+    r = open_request(c, args)
     if not (isinstance(args["decision"], str) and args["decision"]):
         raise Fail("a decision says what was decided")
     r.status, r.decision, r.reply, r.decided_at = "decided", args["decision"], args.get("reply", ""), chain.now()

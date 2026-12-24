@@ -39,6 +39,24 @@ def value(v):
     return f"variant {{ Text = {quote(v)} }}"
 
 
+def metadata_value(v):
+    """A metadata value as the ledger's MetadataValue: Nat or Int for a number, Text for anything else."""
+    if isinstance(v, int) and not isinstance(v, bool):
+        return {"Nat": v} if v >= 0 else {"Int": v}
+    return {"Text": str(v)}
+
+
+def mint_arg(owner, meta):
+    """The ledger's mint argument for principal ``owner`` and the metadata ``meta``, as binary Candid typed by the
+    ledger's MintArg (ggg_api.OUTSIDE). Not Candid text: the IC's encoder types a list by its first item, so that
+    metadata mixing Nat and Text reached the ledger malformed, and the ledger could not decode it."""
+    import ggg_api  # it imports what imports this module
+
+    metadata = [(k, metadata_value(v)) for k, v in meta.items()]
+    return ggg_api.to_binary({"token_id": None, "owner": {"owner": owner, "subaccount": None},
+                              "metadata": metadata}, "NftMintArg")
+
+
 def literal(text, i):
     """The candid text literal opening at ``text[i]``, and the index after it."""
     j = i + 1
@@ -62,7 +80,9 @@ def token_meta(reply):
 
 
 def ledger(collection, method, arg):
-    reply = yield from chain.call(collection.canister, method, arg)
+    """``method`` on the ledger of ``collection`` with ``arg``, Candid text or binary Candid (mint_arg)."""
+    call = chain.call_encoded if isinstance(arg, bytes) else chain.call
+    reply = yield from call(collection.canister, method, arg)
     found = candid.number(reply, "Ok") if "Ok" in reply else None
     if found is None:
         raise Fail(f"the {collection.id} ledger refused {method}: {reply}")
@@ -72,9 +92,7 @@ def ledger(collection, method, arg):
 def mint(collection, owner, meta):
     if collection.supply_cap and collection.total_supply >= collection.supply_cap:
         raise Conflict(f"{collection.id} has reached its supply cap")
-    pairs = "; ".join(f"record {{ {quote(k)}; {value(v)} }}" for k, v in meta.items())
-    arg = f"(record {{ token_id = null; owner = {account(owner)}; metadata = opt vec {{ {pairs} }} }})"
-    token_id = yield from ledger(collection, "mint", arg)
+    token_id = yield from ledger(collection, "mint", mint_arg(owner, meta))
     collection = find(NFTToken, collection.id)  # read again: another mint may have counted itself while this one was out
     collection.total_supply += 1
     return token_id
@@ -156,7 +174,7 @@ def land_zone_set(c, args):
     if len(zones) > ZONES_MAX or len(set(zones)) != len(zones):
         raise Fail(f"a parcel lies in at most {ZONES_MAX} zones, each named once")
     for zone in zones:
-        if not (Zone[zone] and Zone[zone].defined):
+        if not (Zone["id", zone] and Zone["id", zone].defined):
             raise NotFound(f"{zone} is not a zone of the realm")
     land.lies_in = zones
     return {"land": land.id}
@@ -307,7 +325,7 @@ def land_unfreeze(c, args):
 def zone_set(c, args):
     """Make ``zone`` (an h3 cell) your home, with optional ``name`` and ``kind``; it replaces your previous home. The
     cell is personal data: it reaches neither the legislation nor the audit log (``secret``)."""
-    zone = Zone[args["zone"]]
+    zone = Zone["id", args["zone"]]
     if zone and zone.defined:
         raise Fail(f"zone {zone.id} is a zone of the realm, not a cell to make your home")
     if zone and zone.user not in ("", c.user):
@@ -329,7 +347,7 @@ def zone_define(c, args):
 def define_zone(zone_id, name, kind):
     """The zone of the realm ``zone_id``, created or redefined in place (its population stays). A member's home cell
     is no zone of the realm."""
-    zone = Zone[zone_id]
+    zone = Zone["id", zone_id]
     if zone and not zone.defined:
         raise Conflict(f"zone {zone.id} is a member's home cell")
     created = zone is None
@@ -363,7 +381,7 @@ def counted(zone):
 
 def defined_zone(zone_id):
     """The zone of the realm called ``zone_id``; a member's home cell, or no zone at all, is a bad argument."""
-    zone = Zone[zone_id]
+    zone = Zone["id", zone_id]
     if zone is None or not zone.defined:
         raise Fail(f"'{zone_id}' is no zone of the realm: define it with zone_define")
     return zone
@@ -382,7 +400,7 @@ def move_home(user, zone_id):
 
 def leave_home(user):
     """Take ``user`` out of the population of their home zone, if they have one."""
-    home = Zone[user.home_zone] if user.home_zone else None
+    home = Zone["id", user.home_zone] if user.home_zone else None
     if home:
         home.population -= 1
         counted(home)
@@ -502,7 +520,7 @@ def credential_revoke(c, args):
 def credential_verify(c, args):
     """Check a token's `ggg:` ``header`` (as read from the ledger, with its ``frozen`` flag) against this realm."""
     h, now = args["header"], chain.now()
-    rule, used = schema_of(h["ggg:schema"]), License[h.get("ggg:license") or "-"]
+    rule, used = schema_of(h["ggg:schema"]), License["id", h.get("ggg:license") or "-"]
     genuine = bool(used and used.holder == h["ggg:issuer"] and used.kind == rule["license"]
                    and used.issued_at and used.issued_at <= int(h["ggg:issued_at"]))
     checks = {"ours": h.get("ggg:quarter") == chain.self_id(), "revoked": bool(args.get("frozen")),

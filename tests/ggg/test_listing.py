@@ -338,6 +338,9 @@ def test_only_the_host_tells_the_realm_its_registry_and_it_must_be_a_canister_id
     assert "canister id" in call("host_registry", "ctl", registry="not a canister")["error"]
     Realm["1"].installer_canister_id = "installer"
     denied("host_registry", "installer", registry=REGISTRY)  # launched: the installer's right ended with the setup
+    world.person("ada", "admin")  # holds all, and is no host
+    refused = denied("host_registry", "ada", registry=REGISTRY)
+    assert "only the realm's host does this" in refused and "setup" not in refused  # the host does it at any time
     ok("host_registry", "ctl", registry=REGISTRY)
     assert Registry[REGISTRY] is not None
 

@@ -8,11 +8,13 @@ carries a denormalised counter that mirrors the row count in the
 from typing import Any, Dict, List
 
 from _cdk import ic
+from api.config import anonymous_refusal
 from core.models import (
     AssistantListingEntity,
     CodexListingEntity,
     ExtensionListingEntity,
     LikeEntity,
+    by_alias,
     likes_of,
 )
 from ic_python_logging import get_logger
@@ -41,30 +43,56 @@ def _safe_assistant_alias(assistant_id: str) -> str:
 
 def _adjust_counter(item_kind: str, item_id: str, delta: int) -> None:
     if item_kind == "ext":
-        ext = ExtensionListingEntity[item_id]
+        ext = by_alias(ExtensionListingEntity, item_id)
         if ext is not None:
             new_val = max(0, int(ext.likes or 0) + delta)
             ext.likes = new_val
     elif item_kind == "codex":
-        c = CodexListingEntity[_safe_codex_alias(item_id)]
+        c = by_alias(CodexListingEntity, _safe_codex_alias(item_id))
         if c is not None:
             new_val = max(0, int(c.likes or 0) + delta)
             c.likes = new_val
     elif item_kind == "assistant":
-        a = AssistantListingEntity[_safe_assistant_alias(item_id)]
+        a = by_alias(AssistantListingEntity, _safe_assistant_alias(item_id))
         if a is not None:
             new_val = max(0, int(a.likes or 0) + delta)
             a.likes = new_val
 
 
+# The longest id a listing has (extension_id, codex_id, assistant_id): a like names one
+MAX_ITEM_ID_LENGTH = 128
+
+
+def _listed(item_kind: str, item_id: str):
+    """The listing a like may name: one that exists and is up; None otherwise."""
+    if item_kind == "ext":
+        listing = by_alias(ExtensionListingEntity, item_id)
+    elif item_kind == "codex":
+        listing = by_alias(CodexListingEntity, _safe_codex_alias(item_id))
+    else:
+        listing = by_alias(AssistantListingEntity, _safe_assistant_alias(item_id))
+    if listing is None or not (listing.is_active if listing.is_active is not None else True):
+        return None
+    return listing
+
+
 def like_item(principal: str, item_kind: str, item_id: str) -> Dict:
+    """One like per principal and listing, of a listing that exists and is up: a like of anything else is refused, so
+    no row is kept for it."""
+    refused = anonymous_refusal(principal)
+    if refused:
+        return {"success": False, "error": refused}
     if item_kind not in VALID_KINDS:
         return {"success": False, "error": f"item_kind must be one of {VALID_KINDS}"}
     if not item_id or not item_id.strip():
         return {"success": False, "error": "item_id is required"}
+    if len(item_id) > MAX_ITEM_ID_LENGTH:
+        return {"success": False, "error": f"item_id is longer than {MAX_ITEM_ID_LENGTH} characters"}
+    if _listed(item_kind, item_id) is None:
+        return {"success": False, "error": f"{item_kind}:{item_id} is not listed"}
 
     lid = _like_id(principal, item_kind, item_id)
-    existing = LikeEntity[lid]
+    existing = by_alias(LikeEntity, lid)
     if existing is not None:
         return {"success": True, "like_id": lid, "action": "exists"}
 
@@ -81,11 +109,14 @@ def like_item(principal: str, item_kind: str, item_id: str) -> Dict:
 
 
 def unlike_item(principal: str, item_kind: str, item_id: str) -> Dict:
+    refused = anonymous_refusal(principal)
+    if refused:
+        return {"success": False, "error": refused}
     if item_kind not in VALID_KINDS:
         return {"success": False, "error": f"item_kind must be one of {VALID_KINDS}"}
 
     lid = _like_id(principal, item_kind, item_id)
-    existing = LikeEntity[lid]
+    existing = by_alias(LikeEntity, lid)
     if existing is None:
         return {"success": True, "like_id": lid, "action": "noop"}
 
@@ -96,7 +127,7 @@ def unlike_item(principal: str, item_kind: str, item_id: str) -> Dict:
 
 
 def has_liked(principal: str, item_kind: str, item_id: str) -> bool:
-    return LikeEntity[_like_id(principal, item_kind, item_id)] is not None
+    return by_alias(LikeEntity, _like_id(principal, item_kind, item_id)) is not None
 
 
 def my_likes(principal: str) -> List[Dict[str, Any]]:

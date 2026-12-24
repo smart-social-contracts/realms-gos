@@ -14,9 +14,17 @@ realm-side runtime are out of scope for this canister.
 from typing import Any, Dict, List, Optional
 
 from _cdk import ic
-from api.config import caller_is_admin, purchase_refusal
-from api.developers import developer_name, is_suspended
-from core.models import AssistantListingEntity, PurchaseEntity, newest_first, purchases_of
+from api.config import anonymous_refusal, caller_is_admin, canister_refusal, https_refusal, purchase_refusal
+from api.developers import developer_name
+from api.licenses import publishing_refusal
+from core.models import (
+    AssistantListingEntity,
+    PurchaseEntity,
+    by_alias,
+    is_retired,
+    listings_newest_first,
+    purchases_of,
+)
 from ic_python_logging import get_logger
 
 logger = get_logger("api.assistants")
@@ -113,15 +121,27 @@ def create_assistant(
     err = _validate_id(assistant_id)
     if err:
         return {"success": False, "error": err}
+    # Shown as links and fetched by the pages: a canister id is a canister's principal, an address is https
+    bad = (canister_refusal("file_registry_canister_id", file_registry_canister_id)
+           or https_refusal("endpoint_url", endpoint_url)
+           or https_refusal("eval_report_url", eval_report_url))
+    if bad:
+        return {"success": False, "error": bad}
     if runtime and runtime not in VALID_RUNTIMES:
         return {"success": False, "error": f"runtime must be one of {VALID_RUNTIMES} (got {runtime!r})"}
 
-    if is_suspended(developer) and not _is_controller():
-        return {"success": False, "error": "This account is suspended from publishing"}
+    refusal = publishing_refusal(developer)
+    if refusal:
+        return {"success": False, "error": refusal}
 
     alias = _safe_assistant_alias(assistant_id)
     now = _now()
-    existing = AssistantListingEntity[alias]
+    existing = by_alias(AssistantListingEntity, alias)
+    # "a/b" and "a__b" are one listing's alias: a new id holds no "__", so it can never take another's
+    if existing is None and "__" in assistant_id:
+        return {"success": False, "error": "assistant_id must not contain '__': 'a/b' is stored as 'a__b'"}
+    if existing is None and is_retired("assistant", alias):
+        return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:
         if str(existing.developer) != developer and not _is_controller():
             return {"success": False, "error": "Not the owner of this assistant"}
@@ -143,17 +163,12 @@ def create_assistant(
         existing.eval_report_url = eval_report_url
         existing.file_registry_canister_id = file_registry_canister_id
         existing.file_registry_namespace = file_registry_namespace
-        existing.is_active = True
+        existing.is_active = not existing.admin_delisted  # an owner's update never undoes an admin's takedown
         existing.updated_at = now
-        # Updating an assistant version sends it back to "unverified" — same
-        # rule as extensions/codices, so an audit can't be quietly carried
-        # forward across a code change.
-        if existing.verification_status in (None, "rejected", "pending_audit"):
-            existing.verification_status = "unverified"
-            existing.verification_notes = ""
-        elif existing.verification_status == "verified":
-            existing.verification_status = "unverified"
-            existing.verification_notes = "Verification reset on version update"
+        # New bytes, new review, as for extensions and codices: a review cannot be carried forward across a change.
+        was_verified = existing.verification_status == "verified"
+        existing.verification_status = "pending_review"
+        existing.verification_notes = "Review reset on version update" if was_verified else ""
         logger.info(f"updated assistant listing {assistant_id} v{version}")
         return {"success": True, "assistant_id": assistant_id, "action": "updated"}
 
@@ -181,7 +196,7 @@ def create_assistant(
         file_registry_namespace=file_registry_namespace,
         installs=0,
         likes=0,
-        verification_status="unverified",
+        verification_status="pending_review",  # never live on arrival: a reviewer decides
         verification_notes="",
         is_active=True,
         created_at=now,
@@ -193,12 +208,14 @@ def create_assistant(
 
 def delist_assistant(developer: str, assistant_id: str) -> Dict:
     alias = _safe_assistant_alias(assistant_id)
-    a = AssistantListingEntity[alias]
+    a = by_alias(AssistantListingEntity, alias)
     if a is None:
         return {"success": False, "error": "Assistant not found"}
     if str(a.developer) != developer and not caller_is_admin():
         return {"success": False, "error": "Not the owner"}
     a.is_active = False
+    if str(a.developer) != developer:  # an admin took it down: only an admin lists it again
+        a.admin_delisted = True
     a.updated_at = _now()
     logger.info(f"delisted assistant {assistant_id}")
     return {"success": True, "message": f"Assistant '{assistant_id}' delisted"}
@@ -206,7 +223,7 @@ def delist_assistant(developer: str, assistant_id: str) -> Dict:
 
 def get_assistant_details(assistant_id: str) -> Dict:
     alias = _safe_assistant_alias(assistant_id)
-    a = AssistantListingEntity[alias]
+    a = by_alias(AssistantListingEntity, alias)
     if a is None or not (a.is_active if a.is_active is not None else True):
         return {"success": False, "error": "Assistant not found"}
     return {"success": True, "assistant": _to_dict(a)}
@@ -265,9 +282,9 @@ def search_assistants(query: str, verified_only: bool) -> List[Dict]:
 
 def list_assistants_page(cursor: int, count: int, verified_only: bool) -> Dict:
     """One page of listings, newest first, with a bounded read per call
-    (see core.models.newest_first). Returns listings and next_cursor."""
-    items, next_cursor = newest_first(
-        AssistantListingEntity, cursor, count, lambda a: _visible(a, verified_only)
+    (see core.models.listings_newest_first). Returns listings and next_cursor."""
+    items, next_cursor = listings_newest_first(
+        AssistantListingEntity, cursor, count, verified_only, lambda a: _visible(a, verified_only)
     )
     return {"listings": [_to_dict(a) for a in items], "next_cursor": next_cursor}
 
@@ -276,8 +293,8 @@ def search_assistants_page(query: str, cursor: int, count: int, verified_only: b
     """One page of search matches, newest first, with a bounded read per call.
     A page can be short or empty while next_cursor is non-zero."""
     q = (query or "").lower().strip()
-    items, next_cursor = newest_first(
-        AssistantListingEntity, cursor, count,
+    items, next_cursor = listings_newest_first(
+        AssistantListingEntity, cursor, count, verified_only,
         lambda a: _visible(a, verified_only) and _matches(a, q),
     )
     return {"listings": [_to_dict(a) for a in items], "next_cursor": next_cursor}
@@ -303,8 +320,11 @@ def buy_assistant(realm_principal: str, assistant_id: str) -> Dict:
     count and credits the developer balance just like buy_extension /
     buy_codex.
     """
+    refused = anonymous_refusal(realm_principal)
+    if refused:
+        return {"success": False, "error": refused}
     alias = _safe_assistant_alias(assistant_id)
-    a = AssistantListingEntity[alias]
+    a = by_alias(AssistantListingEntity, alias)
     if a is None or not (a.is_active if a.is_active is not None else True):
         return {"success": False, "error": "Assistant not found"}
 

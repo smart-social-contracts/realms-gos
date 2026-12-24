@@ -7,7 +7,7 @@ from api import treasury
 from core.db import each
 from ggg import Budget, Department, Fund, FiscalPeriod, LedgerEntry, Proposal, Transfer
 from ic_python_db import Database
-from kit import call, fire_timers, later, ok
+from kit import call, fire_timers, later, ok, timers_but_the_look
 from test_ratios import stored_as_version_1
 from test_treasury import LEDGER, draft, finish, fund_roads_with_budget, ledger_ok, payouts, propose, start, suspended
 
@@ -270,7 +270,7 @@ def test_the_pass_after_an_upgrade_reads_every_page_of_transfers(monkeypatch):
     monkeypatch.setattr(treasury, "MIGRATE_PAGE", 2)
 
     treasury.resume()
-    assert len(fake_chain.state["timers"]) == 1 and Transfer.paid_on(k) == 200
+    assert len(timers_but_the_look()) == 1 and Transfer.paid_on(k) == 200
     fire_timers()
     assert Transfer.paid_on(k) == 300
 
@@ -280,6 +280,7 @@ def test_the_pass_after_an_upgrade_indexes_the_status_of_a_pending_transfer_of_t
     fake_chain.state["replies"][ICRC1] = Exception("the ledger is down")
     pending = pay(100)["transfer"]
     row = Transfer[pending]
+    row.status = "pending"  # what the release before made of a rejected call
     Database.get_instance().field_index_remove("Transfer", "status", "pending", row._id)  # not in the index of its release
     stored_as_version_1(Transfer, pending, drop=("contract",))
     assert not list(each(Transfer, "status", "pending"))
@@ -313,7 +314,7 @@ def test_a_period_does_not_close_while_it_holds_a_scheduled_transfer():
     staged_line()
     owed = schedule()
     refused = call("period_close", "bob", period="FY2026")
-    assert refused["kind"] == "conflict" and f"FY2026 holds 1 transfers still scheduled, sending or pending, among them {owed}" in refused["error"]
+    assert refused["kind"] == "conflict" and f"FY2026 holds 1 transfers still scheduled, sending, pending or unconfirmed, among them {owed}" in refused["error"]
     assert FiscalPeriod["FY2026"].status == "open"
 
     ok("transfer_pay", "ctl", transfer=owed)
@@ -331,7 +332,8 @@ def test_a_period_does_not_close_while_a_rejected_transfer_waits_to_be_reverted(
     staged_line()
     fake_chain.state["replies"][ICRC1] = Exception("the ledger is down")
     pending = pay(100)["transfer"]
-    assert Transfer[pending].status == "pending"
+    assert Transfer[pending].status == "unconfirmed"
+    Transfer[pending].status = "pending"  # what the release before made of a rejected call
     assert call("period_close", "bob", period="FY2026")["kind"] == "conflict"
 
     ok("transfer_revert", "ctl", transfer=pending)

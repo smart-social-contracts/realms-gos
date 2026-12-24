@@ -17,6 +17,30 @@ class Quarter(Row):
     last_activity_at = Integer(default=0)
     zones = Json({})  # zone id -> members living there, as the quarter last reported (api.quarters.record)
     told_population = Integer(default=0)  # the population its row of the directory last carried to the quarters (announce)
+    # On a capital, when the quarter last finished listing its members for the directory of homes (HomeQuarter); 0
+    # until it has. The realm's own, not GGG's.
+    homes_listed = Integer(default=0)
+    # On a capital, how many times the directory of homes has taken someone in there, never less: what a federal vote's
+    # bound adds for those who came while the quarters opened their legs (api.quarters.leg_bound). The realm's own.
+    homes_taken = Integer(default=0)
+
+
+class HomeQuarter(Row):
+    """On a capital: the quarter one person lives in, for every member of its quarters (api.quarters, the directory of
+    homes). It is the realm's own record, not GGG's, and no ggg_ read returns it: GGG has each member's home quarter
+    (``User.home_quarter``) and a capital that places new members; this row is how the capital keeps that home one
+    across its canisters. The capital's own members have none: its Member rows answer for them. ``moving_to``: the
+    quarter the person is moving to, until it takes them. ``also``: other quarters that hold a membership of the same
+    person too, found when they listed their members, for the realm's people to settle; ``noted`` is 1 while there are
+    any, so that the capital finds them when it counts the people a quarter holds (api.quarters.known_people)."""
+
+    __alias__ = "id"
+    id = String()  # the person's principal
+    quarter = String(default="", indexed=True)
+    moving_to = String(default="")
+    also = Json([])
+    noted = Integer(default=0, indexed=True)
+    since = Integer(default=0)
 
 
 class Forward(Row):

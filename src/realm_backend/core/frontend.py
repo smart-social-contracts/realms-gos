@@ -5,12 +5,63 @@ from core import chain
 from core.candid import quote
 
 
-def store(frontend, key, content_type, data):
-    """Store ``data`` at ``key`` on ``frontend``. A generator; raises when the frontend refuses."""
+# The headers the realm's own files are served with. An extension's files (/ext/) run as a sandboxed page of their own
+# even when one is opened directly, as the iframe that shows an extension runs them; the realm's branding images
+# (/custom/) are served as the type they were stored with and nothing else.
+EXT_HEADERS = (("Content-Security-Policy", "sandbox allow-scripts allow-modals"), ("X-Content-Type-Options", "nosniff"))
+CUSTOM_HEADERS = (("X-Content-Type-Options", "nosniff"),)
+
+
+def store_files(frontend, files, headers):
+    """Store ``files`` (``(key, content_type, data)`` each) on ``frontend``, each served with ``headers``, through the
+    asset canister's batches, which certify the headers with the content (a lone ``set_asset_properties`` leaves its
+    certification stale, and the gateway refuses the file). Each batch holds one kind of operation, as a Candid text
+    list can (chain.call types a list by its first item).
+
+    The bytes go up first, into the batch that will set them: an upload that fails, the likeliest step to, fails before
+    anything is changed, and the files already there stay served. Then three commits, one after the other: what is at
+    those keys is deleted, each file is created with its type and headers, and each gets its bytes. A file is never
+    served without its headers: between the first and the last commit, a key of these files answers nothing. Two calls
+    a batch and one a file for its bytes. A generator; raises when the frontend refuses."""
+    batch = yield from open_batch(frontend)
+    contents = []
+    for key, _, data in files:
+        reply = yield from chain.call(frontend, "create_chunk",
+                                      f"(record {{ batch_id = {batch} : nat; content = {blob(data)} }})")
+        contents.append(f"variant {{ SetAssetContent = record {{ key = {quote(key)}; content_encoding = \"identity\"; "
+                        f"chunk_ids = vec {{ {only_nat(reply)} : nat }}; sha256 = null }} }}")
+    yield from commit(frontend, [f"variant {{ DeleteAsset = record {{ key = {quote(key)} }} }}" for key, _, _ in files])
+    served = "; ".join(f"record {{ {quote(name)}; {quote(value)} }}" for name, value in headers)
+    yield from commit(frontend, [f"variant {{ CreateAsset = record {{ key = {quote(key)}; content_type = {quote(kind)}; "
+                                 f"headers = opt vec {{ {served} }} }} }}" for key, kind, _ in files])
+    # The batch of the bytes expires about five minutes after its last use, when another batch is opened: the two
+    # commits above open two, seconds after the last upload.
+    yield from commit(frontend, contents, batch)
+
+
+def open_batch(frontend):
+    """A new batch on ``frontend``, by its id. A generator."""
+    return only_nat((yield from chain.call(frontend, "create_batch", "(record {})")))
+
+
+def commit(frontend, operations, batch=None):
+    """Commit ``operations``, all of one kind, in ``batch`` or a new one. A generator."""
+    batch = (yield from open_batch(frontend)) if batch is None else batch
+    yield from chain.call(frontend, "commit_batch",
+                          f"(record {{ batch_id = {batch} : nat; operations = vec {{ {'; '.join(operations)} }} }})")
+
+
+def blob(data):
+    """``data`` as a Candid text blob."""
     hexed = data.hex()
-    blob = "".join("\\" + hexed[i:i + 2] for i in range(0, len(hexed), 2))
-    yield from chain.call(frontend, "store", f"(record {{ key = {quote(key)}; content_type = {quote(content_type)}; "
-                                             f'content_encoding = "identity"; content = blob "{blob}"; sha256 = null }})')
+    return 'blob "' + "".join("\\" + hexed[i:i + 2] for i in range(0, len(hexed), 2)) + '"'
+
+
+def only_nat(reply):
+    """The one number of a reply that holds one, such as create_batch's ``batch_id`` or create_chunk's ``chunk_id``
+    (``(record { batch_id = 7 : nat })``; Candid decoded without the type may name the field by its hash)."""
+    value = str(reply).split("=", 1)[1].split(":", 1)[0]
+    return int("".join(ch for ch in value if ch.isdigit()))
 
 
 # The folders the realm writes on its frontend at runtime: extension bundles (api.extensions.publish_frontend) and its

@@ -16,6 +16,7 @@ from core import op
 import world
 from ggg import Codex, Department, Event, Invoice, LayeredCodex, Proposal, Realm, Token
 from kit import call, denied, fire_timers, ok, rows
+from registry_digest import approved_for
 from test_spec import spec_ops
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -219,7 +220,7 @@ def registry(approval, files):
     def get_file(arg):
         return {"content_b64": base64.b64encode(files[json.loads(arg)["path"]].encode()).decode()}
 
-    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approval)
+    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approved_for(approval, files))
     Realm["1"].file_registry_canister_id, Realm["1"].marketplace_canister_id = "registry", "mkt"
 
 
@@ -241,7 +242,7 @@ def test_I_EXT_3_code_from_args_needs_an_allowlisted_checksum():
 ])
 def test_I_EXT_3_registry_code_needs_a_trusted_approval(approval, trusted, error):
     build(approval=True)
-    files = {"manifest.json": json.dumps(manifest()), "backend/hooks.py": SOURCE}
+    files = {"manifest.json": json.dumps(manifest(kind="codex")), "backend/hooks.py": SOURCE}
     registry({"namespace": "ext/test/1.0.0", **approval}, files)
     Realm["1"].trusted_approvers = trusted
     out = call("codex_install", "ctl", codex="test", version="1.0.0")
@@ -664,3 +665,58 @@ def test_a_department_made_again_under_a_deleted_ones_name_starts_with_nobodys_p
     ok("department_delete", "ctl", department="Parks")
     ok("department_create", "ctl", department="Parks")
     assert not orgs.policy_decided(Department["Parks"])
+
+
+SENT_AND_NAMED = "an install sends its code (manifest and source) or names a codex of the file registry (codex and version), not both"
+
+
+def test_an_install_that_sends_code_and_names_a_codex_is_refused_when_filed_and_when_called():
+    build()
+    decoy = {"codex": "agora", "version": "1.0.1", "manifest": manifest(), "source": SOURCE}
+    for args in (decoy, {k: v for k, v in decoy.items() if k != "version"}, {k: v for k, v in decoy.items() if k != "codex"}):
+        assert SENT_AND_NAMED in denied("proposal_create", "alice", title="Upgrade",
+                                        action={"op": "codex_install", "args": args})
+        assert SENT_AND_NAMED in denied("codex_install", "ctl", **args)
+    assert Proposal.count() == 0 and Codex.count() == 0
+    ok("codex_install", "ctl", manifest=manifest(), source=SOURCE)  # sent code alone still installs
+
+
+def test_a_proposal_stored_with_both_is_described_as_the_code_sent_and_installs_nothing():
+    from api.proposals import codex_lines
+
+    build()
+    ok("governance_update", "ctl", voting_window=0)
+    pid = ok("proposal_create", "alice", title="Upgrade",
+             action={"op": "codex_install", "args": {"manifest": manifest(), "source": SOURCE}})["proposal"]
+    stored = {"manifest": manifest(), "source": SOURCE, "codex": "agora", "version": "1.0.1"}
+    Proposal[pid].action = {"op": "codex_install", "args": stored}  # as it was stored before the shape was refused
+    shown = dict(codex_lines(stored))
+    assert shown["Codex source"] == "the code sent with the proposal" and shown["Codex checksum"].startswith("sha256:")
+    assert "Codex version" not in shown and "agora" not in json.dumps(shown)
+    for v in world.PEOPLE:
+        if Proposal[pid].status != "voting":
+            break
+        ok("proposal_vote", v, proposal=pid, choice="yes")
+    assert Proposal[pid].status == "failed" and SENT_AND_NAMED in Proposal[pid].result["error"]
+    assert Codex.count() == 0
+
+
+def test_proposal_get_describes_each_install_as_the_install_takes_it():
+    build()
+    ok("governance_update", "ctl", voting_window=3600)
+    shapes = {
+        "sent": ({"manifest": manifest(), "source": SOURCE}, "Codex source", "the code sent with the proposal"),
+        "package": ({"codex": "agora", "version": "1.0.1"}, "Codex to install", '"agora"'),
+        "package with its digest": ({"codex": "agora", "version": "1.0.1", "checksum": "sha256:" + "b" * 64},
+                                    "Package checksum", '"sha256:' + "b" * 64 + '"'),
+        "change list": ({"url": "https://example.org/l.json", "checksum": "sha256:" + "c" * 64}, "Codex source",
+                        '"https://example.org/l.json"'),
+    }
+    for name, (args, label, value) in shapes.items():
+        pid = ok("proposal_create", "alice", title=name, action={"op": "codex_install", "args": args})["proposal"]
+        lines = {line["label"]: line["value"] for line in ok("proposal_get", "bob", proposal=pid)["install"]}
+        assert value in lines[label], (name, lines)  # what the proposer wrote is quoted, as the realm quotes it
+    sent = ok("proposal_get", "bob", proposal="P-1")["install"]
+    assert sent[1]["label"] == "Codex checksum" and sent[1]["value"].startswith("sha256:")
+    poll = ok("proposal_create", "alice", title="A poll")["proposal"]
+    assert "install" not in ok("proposal_get", "bob", proposal=poll)
