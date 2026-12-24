@@ -162,7 +162,7 @@ change what the rule is measured against.
 
 | | Realm-wide proposal (root department) | Department proposal |
 |---|---|---|
-| Eligible voters | every active member | the head and the holders of active seats |
+| Eligible voters | every active member | the holders of active seats in the department, the head among them only through a seat of their own (a head with no seat in it does not vote) |
 | Passes when | turnout ≥ the stored `quorum` and yes *exceed* the stored `threshold` of yes + no (`cast`) or of all the eligible voters (`eligible`). Under `cast`, a tie exactly at the threshold passes if the casting member is still a member and voted yes | yes *reach* the stored `threshold` of the policy's `n` seats (exactly `m` under the policy's own rule), turnout ≥ the stored `quorum` of the eligible voters, and no veto holder voted no |
 | Rejected when | the rule above fails at the end of the vote | the rule above fails at the end of the vote |
 | Can close early | yes, once every eligible member has voted | yes, once every eligible member has voted, or as soon as it passes and every veto holder who can still vote has voted. Only an acceptance ends it early: until the deadline, or until every eligible member has voted, a no (a veto holder's too) can be replaced, even when the threshold is out of reach |
