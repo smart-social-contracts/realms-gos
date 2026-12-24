@@ -37,9 +37,19 @@ def ballot(vote, action, deadline, proposer, by, prepared_by=""):
     return p
 
 
+def federal_rule():
+    """The rule a federal vote opens with: the published one, whose ``window`` is the realm's own voting window unless
+    the federal rule sets one. A federal vote has a deadline (ggg FederalVote), and a window of 0 or less would close it
+    before anyone could vote: such a window, a realm's own "no deadline" among them, gives the default window instead."""
+    rule = quarters.published_rule()
+    if int(rule.get("window") or 0) <= 0:
+        rule = {**rule, "window": proposals.DEFAULT_WINDOW}
+    return rule
+
+
 def open_vote(action, proposer, by, origin, prepared_by=""):
     proposals.check_action(action)
-    rule = quarters.published_rule()
+    rule = federal_rule()
     deadline = chain.now() + rule["window"]
     vid, h = next_id(FederalVote, "FV"), freeze(action, rule, deadline)
     # Recorded before the first call, so that a vote opened while the quarters answer takes the next id, not this one.
