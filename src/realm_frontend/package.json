@@ -28,7 +28,7 @@
     "@tabler/icons-svelte": "^3.44.0",
     "h3-js": "^4.4.0",
     "leaflet": "^1.9.4",
-    "maplibre-gl": "^5.0.1",
+    "maplibre-gl": "^5.24.1",
     "monaco-editor": "^0.52.2",
     "svelte": "^5.19.0",
     "svelte-highlight": "^7.8.2",

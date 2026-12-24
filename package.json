@@ -34,6 +34,7 @@
     "esbuild": "0.21.5",
     "flatted": "^3.4.2",
     "immutable": "^5.1.6",
+    "maplibre-gl": "^5.24.1",
     "vite": {
       "esbuild": "0.21.5",
       "rollup": "^4.59.0"

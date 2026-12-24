@@ -111,13 +111,29 @@ def files_reset_command(
     console.print("[bold green]File registry reset complete.[/bold green]")
 
 
+# A page's packages are exactly the ones its package-lock.json lists, and no package's install script runs.
+NPM_CI = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+
+
+def install_page(fe_dir: Path) -> str:
+    """Install the packages of the page in ``fe_dir`` from its lockfile; "" once done, else why not."""
+    if not (fe_dir / "package-lock.json").is_file():
+        return ("it has no package-lock.json, and a page is built only from its lockfile: make one there with "
+                "`npm install --package-lock-only --ignore-scripts` and commit it")
+    result = subprocess.run(NPM_CI, cwd=fe_dir, capture_output=True, text=True)
+    if result.returncode != 0:
+        return ("npm ci refused its package-lock.json (it does not match package.json, or a locked package could "
+                f"not be fetched): {result.stderr.strip()[-300:]}")
+    return ""
+
+
 def files_build_command(
     extension_names: Optional[list[str]] = None,
 ):
     """Build frontend-rt bundles for extensions that have a package.json.
 
-    Runs ``npm install && npm run build`` in each extension's frontend-rt/ directory
-    and verifies that dist/index.js is produced.
+    Installs each extension's frontend-rt/ from its package-lock.json (``npm ci --ignore-scripts``), runs
+    ``npm run build`` and verifies that dist/index.js is produced.
     """
     root = _find_project_root()
     ext_root = root / "extensions" / "extensions"
@@ -148,12 +164,9 @@ def files_build_command(
         fe_dir = ed / "frontend-rt"
         console.print(f"[blue]  Building {ed.name}...[/blue]")
 
-        result = subprocess.run(
-            ["npm", "install"], cwd=fe_dir, capture_output=True, text=True
-        )
-        if result.returncode != 0:
-            console.print(f"[red]    ✗ npm install failed[/red]")
-            console.print(f"[dim]      {result.stderr.strip()[:200]}[/dim]")
+        problem = install_page(fe_dir)
+        if problem:
+            console.print(f"[red]    ✗ {ed.name} is not built: {problem}[/red]")
             failed.append(ed.name)
             continue
 
