@@ -479,6 +479,33 @@ def test_a_report_of_the_senders_applies_its_good_entries_and_names_those_it_ski
     assert not MemberEmail["bob"].bounced
 
 
+def test_a_report_that_names_a_mail_or_a_member_twice_applies_the_first_and_skips_the_rest(agora):
+    give("alice")
+    (item,) = rows(EmailOut)
+    sent = {"item": item.id, "status": "sent", "code_hash": hashed(item.id)}
+    reply = ok("email_done", SENDER, items=[sent, sent, {"item": item.id, "status": "bounced"}])
+    assert reply["done"] == 1
+    assert reply["skipped"] == [{"item": item.id, "error": "named twice: the first is applied"}] * 2
+    assert rows(EmailOut) == [] and MemberEmail["alice"].code_hash == hashed(item.id)
+    assert not MemberEmail["alice"].bounced
+
+    give("bob", "bob@example.org")
+    (bob_item,) = rows(EmailOut)
+    reply = ok("email_done", SENDER, items=[{"item": bob_item.id, "status": "bounced"}, sent | {"item": bob_item.id}])
+    assert reply["done"] == 1 and MemberEmail["bob"].bounced and MemberEmail["bob"].code_hash == ""
+
+    senders(OTHER)  # epoch 2: carla's address of epoch 1 waits to be encrypted again
+    MemberEmail(id="carla", for_senders=ct("senders:1:carla@example.org"), own_copy=ct("own"), epoch=1)
+    first, again = (ct(f"senders:2:carla{n}@example.org") for n in (1, 2))
+    reply = ok("email_done", OTHER, bounced=["alice", "alice"],
+               rewrapped=[{"member": "carla", "epoch": 1, "for_senders": first},
+                          {"member": "carla", "epoch": 1, "for_senders": again}])
+    assert reply["skipped"] == [{"rewrapped": 1, "error": "named twice: the first is applied"},
+                                {"bounced": 1, "error": "named twice: the first is applied"}]
+    assert (MemberEmail["carla"].for_senders, MemberEmail["carla"].epoch) == (first, 2)
+    assert MemberEmail["alice"].bounced
+
+
 def test_an_address_is_refused_when_its_ciphertext_is_longer_than_a_plain_address_encrypts_to(agora):
     longest = "ab" * 898  # 1796 hex characters: an address of 254 characters of 3 bytes each
     assert give("alice", epoch=1)["code"] == "asked"

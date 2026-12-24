@@ -439,20 +439,28 @@ def entries(args, name):
     return (value, []) if isinstance(value, list) else ([], [{"field": name, "error": f"{name} is a list"}])
 
 
+TWICE = "named twice: the first is applied"
+
+
 def results(args):
     """The well-formed ``items`` of email_done with the mail each names, and the others, each named with why it is
-    skipped: one malformed item keeps no other from being applied. An item already dealt with is left out."""
+    skipped: one malformed item keeps no other from being applied. An item already dealt with is left out; one the
+    report names again after its first entry is skipped."""
     out, given, skipped = [], *entries(args, "items")
+    seen = set()
     for result in given:
         item = EmailOut[str(result.get("item") or "")] if isinstance(result, dict) else None
         if item is None:
             continue
-        if result.get("status") not in ("sent", "bounced"):
+        if item.id in seen:
+            skipped.append({"item": item.id, "error": TWICE})
+        elif result.get("status") not in ("sent", "bounced"):
             skipped.append({"item": item.id, "error": "status is sent or bounced"})
         elif result["status"] == "sent" and item.kind == "code" and not is_hex(result.get("code_hash"), 64):
             skipped.append({"item": item.id, "error": "code_hash is the sha256 (hex) of <item>:<code>"})
         else:
             out.append((item, result))
+        seen.add(item.id)
     return out, skipped
 
 
@@ -473,14 +481,30 @@ def rewrapped(args):
     """The well-formed ``rewrapped`` entries of email_done, and the others, each named by its place in the list with
     why it is skipped, as ``items``."""
     out, given, skipped = [], *entries(args, "rewrapped")
+    seen = set()
     for i, entry in enumerate(given):
         if not isinstance(entry, dict):
             skipped.append({"rewrapped": i, "error": "each rewrapped entry is {member, epoch, for_senders}"})
+        elif str(entry.get("member")) in seen:
+            skipped.append({"rewrapped": i, "error": TWICE})
         elif not is_hex(entry.get("for_senders"), ADDRESS_CIPHERTEXT_MAX):
             skipped.append({"rewrapped": i, "error": f"for_senders is hex (lower case), at most "
                                                       f"{ADDRESS_CIPHERTEXT_MAX} characters"})
         else:
             out.append(entry)
+            seen.add(str(entry.get("member")))
+    return out, skipped
+
+
+def bounced_members(args):
+    """The members of email_done's ``bounced``, each once, and the later entries naming one again, skipped."""
+    given, skipped = entries(args, "bounced")
+    out = []
+    for i, member in enumerate(given):
+        if str(member) in out:
+            skipped.append({"bounced": i, "error": TWICE})
+        else:
+            out.append(str(member))
     return out, skipped
 
 
@@ -503,7 +527,7 @@ def email_done(c, args):
     place in ``rewrapped``, or its ``field``."""
     sender_only(c)
     (dealt, bad_items), (rewraps_given, bad_rewraps) = results(args), rewrapped(args)
-    members, bad_bounced = entries(args, "bounced")
+    members, bad_bounced = bounced_members(args)
     skipped = bad_items + bad_rewraps + bad_bounced
     until = args.get("notices_until")
     if until is not None and (isinstance(until, bool) or not isinstance(until, int)):
@@ -516,7 +540,7 @@ def email_done(c, args):
             bounced(item.member)
         item.delete()
     for member in members:
-        bounced(str(member))
+        bounced(member)
     for entry in rewraps_given:
         rewrap(entry)
     if until is not None:
