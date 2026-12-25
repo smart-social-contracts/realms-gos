@@ -11,8 +11,8 @@ realm and nothing else is asked, as before.
 - A **single-file codex** has them in its manifest's ``update_rules``, and the functions are hooks it lists. Its files are
   ``manifest.json`` and ``backend/hooks.py``.
 
-A function gets the change: ``files``, each with its ``file``, ``change`` (added, changed or removed), ``members`` (the
-names and kinds the new chapter defines) and ``acts`` (what it may do by itself); the ``department`` that decided and
+A function gets the change: ``files``, each with its ``file``, ``change`` (added, changed or removed), ``members`` (what the new
+  chapter defines: the ``name`` and ``kind`` of each, and a setting's ``value``) and ``acts`` (what it may do by itself); the ``department`` that decided and
 whether it was the ``whole_realm``; and ``votes`` (``yes``, ``no``, ``abstain``, ``eligible``). It answers True or a refusal.
 
 A revert asks nobody here: no codex can keep the realm from going back (§10).
@@ -117,7 +117,7 @@ def described(change, views, own):
     entry = {"file": change.path, "change": change.kind, "members": [], "acts": []}
     view = views.get(change.path) if "/" not in change.path else None
     if change.kind != "removed" and view is not None:
-        entry["members"] = [{"name": m["name"], "kind": m["kind"]} for m in view["members"]
+        entry["members"] = [{"name": m["name"], "kind": m["kind"], "value": m.get("value")} for m in view["members"]
                             if any(layer["source"] == own for layer in m["layers"])]
         entry["acts"] = list(legislation.acts_in(view))
     return entry

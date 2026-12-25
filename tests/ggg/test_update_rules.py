@@ -8,7 +8,7 @@ import pytest
 import world
 from api import setup
 from core import op, sandbox
-from ggg import Department, Event, Fund, InstallJob, Proposal, Realm, Task, UserProfile
+from ggg import Department, Event, Fund, InstallJob, Proposal, Realm, Task, TaskSchedule, UserProfile
 from kit import denied, fire_timers, later, ok, rows
 from test_installs import FOUR, active_id, change_list, install, job, realm, run_job  # noqa: F401  realm: a fixture
 
@@ -19,7 +19,7 @@ class Constitution(above("constitution")):
     update_rules = {"finances": "by_justice", "roads": "by_justice", "*": "by_everyone", "*/*": "from_above"}
 
     def by_justice(self, change):
-        if [m for f in change.files for m in f["members"] if m["kind"] != "setting"]:
+        if [m for f in change.files for m in f["members"] if m["kind"] != "setting" or m["value"] == 99]:
             return self.deny("a bylaw is only settings")
         return change.whole_realm or change.department == "Justice"
 
@@ -35,18 +35,18 @@ from realms.legislation import above
 
 class Worker(above("worker")):
     acts = [%s]
+    schedules = {"tick": 3600, "too_often": 60}
 
     def on_codex_activate(self, event):
         self.ggg.fund_create(fund="CHEST", name="Chest")
-        self.ggg.codex_task_schedule(hook="worker.tick", every=3600)
 
     def on_codex_task_run(self, event):
         if event.args["hook"] != "worker.tick":
             return
-        kept = self.read("codex_facts").memory
-        self.ggg.codex_remember(memory={"runs": kept.get("runs", 0) + 1})
+        kept = self.realm_read("codex_facts").memory
+        self.ggg.codex_remember(part="worker", memory={"runs": kept.worker.runs + 1 if kept.worker else 1})
 '''
-ACTS = '"fund_create", "codex_task_schedule", "codex_facts", "codex_remember"'
+ACTS = '"fund_create", "codex_facts", "codex_remember"'
 SEVEN = (*FOUR, "elena", "erin", "frank")
 
 
@@ -107,6 +107,7 @@ def test_a_department_changes_the_files_the_codex_lets_it_and_no_other(ruled):
 def test_a_bylaw_that_is_more_than_settings_is_refused(ruled):
     more = FINANCES % 5 + "\n    def check_transfer_create(self, args):\n        return self.deny('no')\n"
     assert "a bylaw is only settings" in judges({"arcadia/finances": text(more)})
+    assert "a bylaw is only settings" in judges({"arcadia/finances": text(FINANCES % 99)})  # it reads the values too
 
 
 def test_the_whole_realm_needs_the_majority_the_codex_asks(ruled):
@@ -196,12 +197,13 @@ def test_a_single_file_codex_has_rules_too(realm):  # noqa: F811
 
 
 def ticks():
-    return ok("codex_facts", "ctl")["memory"]
+    return ok("codex_facts", "ctl")["memory"].get("worker")
 
 
 def test_a_chapter_of_the_own_layer_does_what_its_acts_list(realm):  # noqa: F811
     install(change_list({"arcadia/worker": text(WORKER % ACTS)}))  # the first run is among the timers it fires
     assert ok("codex_status", "alice")["failures"] == {}
+    assert Task["proposal codex function worker.too_often"] is None
     assert Fund["CHEST"] is not None and ticks() == {"runs": 1}
     later(3600)
     fire_timers()
@@ -209,14 +211,25 @@ def test_a_chapter_of_the_own_layer_does_what_its_acts_list(realm):  # noqa: F81
     install(change_list({"arcadia/finances": text(FINANCES % 5)}, replaces=active_id(), remove=["arcadia/worker"]))
     later(3600)
     fire_timers()
-    assert Task["proposal codex function worker.tick"].status != "pending" and ticks() == {"runs": 2}
+    assert TaskSchedule["proposal codex function worker.tick@1"].disabled and ticks() == {"runs": 2}
+
+
+def test_a_scheduled_function_runs_its_own_chapter_and_clears_no_other_failure(realm):  # noqa: F811
+    broken = WORKER.replace("Worker", "Broken").replace("worker", "broken").replace(
+        '        kept = ', '        1 // 0\n        kept = ') % '"codex_facts"'
+    fine = WORKER.replace("Worker", "Zeal").replace("worker", "zeal") % ACTS
+    install(change_list({"arcadia/broken": text(broken), "arcadia/zeal": text(fine)}))
+    later(3600)
+    fire_timers()
+    failures = ok("codex_status", "alice")["failures"]
+    assert "ZeroDivisionError" in failures["arcadia/broken.py"]["on_codex_task_run"]["error"] and "arcadia/zeal.py" not in failures
 
 
 def test_without_acts_a_governed_effect_is_only_proposed(realm):  # noqa: F811
     install(change_list({"arcadia/worker": text(WORKER % '"codex_facts"')}))
     fire_timers()
     assert Fund["CHEST"] is None and rows(Proposal)[-1].action["op"] == "fund_create"
-    assert "only the active codex schedules" in json.dumps(ok("codex_status", "alice")["failures"])
+    assert "only the active codex keeps its memory" in json.dumps(ok("codex_status", "alice")["failures"])
 
 
 def test_a_read_outside_acts_is_refused(realm):  # noqa: F811

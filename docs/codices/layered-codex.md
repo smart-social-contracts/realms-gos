@@ -549,7 +549,7 @@ forms: Spain's `local_regime` declares `uses = ["procedure"]` and calls
 | `from ggg import ...` | read-only access to the fields of GGG's entities that legislation may read: `get(id)`, `each()` and `find(field, value)` on an indexed field. A list reads as a tuple and a mapping as `row["code"]`; values are as the realm stores them (an attribute's status is `verified`, a parcel's owner `User:<id>`) |
 | `Ref(kind, id)` | GGG's `Ref`, e.g. `Ref("external", "INE")` |
 | `self.now()` | the current time, a UTC timestamp, as today |
-| `self.read(op, **args)` | in a hook of the realm's own layer: the reply of read operation `op`, one its `acts` lists (§9.3) |
+| `self.realm_read(op, **args)` | in a hook of the realm's own layer: the reply of read operation `op`, one its `acts` lists (§9.3) |
 | `self.approved_by(department)` | whether the current operation carries that department's approval |
 | `self.legislation.<d>`, `self.layer.<d>` | §4.4 |
 | `self.calendar` | the realm's calendar: the union of the `calendar.json` of the layers it runs (§3.4); `self.calendar.add(day, period)` adds a Period to a realm-local day, counting working days on it |
@@ -1196,7 +1196,7 @@ class Amendment(above("amendment")):
   allows it. Every method that the changes fall under must return True; False, a `self.deny(reason)` or an error fails the
   install, and the codex in force stays.
 - A method gets `change.files` (each with its `file`, `change`: added, changed or removed, the `members` the new chapter
-  defines, by name and kind, and its `acts`), `change.department`, `change.whole_realm` and `change.votes` (`yes`, `no`,
+  defines, by name, kind and, for a setting, value, and its `acts`), `change.department`, `change.whole_realm` and `change.votes` (`yes`, `no`,
   `abstain`, `eligible`).
 - `codex_install` with a `department` that holds `codex.install` is voted on there. A codex without update rules refuses it.
 - The rules decide on **changes**. A realm-wide vote can always revert to a codex the realm ran, or uninstall the one in
@@ -1497,13 +1497,16 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   (I-PRV-1); and no read is answered while the codex loads.
 - **What a realm's own layer does by itself (`acts`):** an effect of an operation that a department or the whole realm
   decides becomes a proposal. A chapter may list in the setting `acts` the operations its hooks run directly instead, as
-  the realm, and the reads they may make with `self.read`: `acts = ["invoice_create", "payroll_run"]`. The vote that
+  the realm, and the reads they may make with `self.realm_read`: `acts = ["invoice_create", "payroll_run"]`. The vote that
   installed the chapter approved the list, as it approves a single-file codex's capabilities. It counts only where the
   realm's own layer alone writes on the subject matter: legislation from above never acts for a realm. What always takes a
   vote (`VOTED` in `core/sandbox.py`: a transfer, a mint, another codex) still does.
-- **Schedules:** a hook whose `acts` list `codex_task_schedule` has the realm run it, at once and then every `every`
-  seconds: `self.ggg.codex_task_schedule(hook="payroll.day", every=86400)` runs the hooks `on_codex_task_run` with
-  `event.args["hook"] == "payroll.day"`. The schedule ends when the realm's own layer no longer has that chapter.
+- **Schedules:** a chapter of the realm's own layer lists in `schedules` what the realm runs now and then every so many
+  seconds, an hour at least: `schedules = {"pay": 3600}` in `payroll` runs the hooks `on_codex_task_run` with
+  `event.args["hook"] == "payroll.pay"`, those of `payroll` alone. It starts at the switch, in the capital and in each quarter, and ends when the
+  codex in force no longer lists it.
+- **Memory:** `self.ggg.codex_remember(part="payroll", memory={...})` keeps a record for later runs and versions, and
+  `self.realm_read("codex_facts").memory` reads all of it; both are in `acts`. A realm's codex keeps 16,000 characters.
 - **Failures:**
   - a hook that raises never fails the caller; it marks the codex unhealthy, as today, and the other subject matters'
     hooks still run;
@@ -2287,6 +2290,10 @@ with `--replaces <codex id | none>` or `--network`, `--canister` and `--identity
 - **`replaces`** is given, or read from the realm's `codex_status` when `--network`, `--canister` and `--identity`
   are all given; the command says which it reads before it does. No network is reached otherwise, there is no
   default network, and no identity is chosen for the caller.
+- **`--adopt SOURCE`** sets every chapter in the folder of a model source, such as `agora`, as the realm's own:
+  `agora/debts.py` becomes `<realm>/debts`, with the same bytes. A realm that adopts a model runs it as its own law and
+  changes it by its own votes; it does not follow it. So Spain can have Agora's Parliament as its own layer and follow the
+  EU's legislation above it, and what it adopts does not reach the realms that follow Spain unless Spain releases it.
 - **Refused.** What the realm would refuse (§7): a chapter outside the realm's own layer (a layer from above comes
   as a release), a name that is not a subject matter id, or is `calendar`, a chapter of 0 bytes, above 256 KB or not UTF-8, more
   than 50 chapters, a change list above 64 KB, an address that is not https. A `release` is always `null`:

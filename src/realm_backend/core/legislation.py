@@ -52,6 +52,7 @@ ACTIONS = ("ggg_read", "local_day", "realm_read")  # what a chapter may ask the 
 # The operation that switches codices: after it the runtime runs the new codex, so the hooks the dispatcher would
 # run for it are the new codex's, which the switch runs once in a message of its own (``activate``), never the old one's.
 ACTIVATE = "codex_activate"
+SCHEDULED = "codex_task_run"  # its ``hook`` is "<subject matter>.<name>", from the chapter's ``schedules``
 # Instructions the realm spends answering one sandbox call's reads, at most: past it the reads are refused and the
 # call fails, so a chapter that loops on reads costs the caller this much and never the whole message.
 READS = 2_000_000_000
@@ -92,7 +93,7 @@ VIEWS = {
     "License": ("id", "kind", "holder", "issued_by", "status", "applied_at", "issued_at", "expires_at", "conditions"),
     "Loan": ("id", "lender", "amount", "symbol", "term", "rate", "fund", "outstanding", "status"),
     "Mandate": ("id", "title", "scope", "executor", "proposal", "status", "expires_at"),
-    "Member": ("id", "status", "joined_at"),
+    "Member": ("id", "status", "status_reason", "joined_at"),
     "Notification": ("id", "recipient", "topic", "sender", "at"),
     "Organization": ("id", "description", "status"),
     "Penalty": ("id", "verdict", "target", "kind", "amount", "symbol", "status", "due_at", "executed_at"),
@@ -365,16 +366,11 @@ def acts_in(view):
 
 def acts_of(entry):
     """The operations the hooks of a subject matter (``entry``, as the sandbox describes it) run directly, as the realm,
-    instead of filing a proposal, and the reads they may make (``self.read``): what its chapter lists in ``acts``, which
+    instead of filing a proposal, and the reads they may make (``self.realm_read``): what its chapter lists in ``acts``, which
     the vote on the codex approved. Only where the realm's own layer alone writes on the subject matter: legislation from
     above, whose text the realm did not vote on, never acts for it."""
     codex = _row_of_running() if entry["acts"] else None
     return tuple(entry["acts"]) if codex is not None and own_only(codex, entry["subject_matter"]) else ()
-
-
-def hooked(op):
-    """The subject matters of the running codex whose chapter hooks ``op``."""
-    return [entry["subject_matter"] for entry in _call("hook_subject_matters", op=op)] if _ensure() else []
 
 
 def update_rules(codex):
@@ -444,6 +440,8 @@ def _hooks(op, args, result, call, department):
         _record("codex", method, str(e))
         return
     _clear(["codex"], method)
+    if op == SCHEDULED:  # a chapter's function runs that chapter alone: another's run would clear its failure
+        subject_matters = [e for e in subject_matters if e["subject_matter"] == args["hook"].partition(".")[0]]
     running = _state["codex"]
     for entry in subject_matters:
         files = entry["files"]

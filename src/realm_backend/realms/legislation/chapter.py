@@ -543,7 +543,7 @@ class Chapter(metaclass=ChapterMeta):
             )
         return self.__context__.local_day(at)
 
-    def read(self, op, **args):
+    def realm_read(self, op, **args):
         """The reply of read operation ``op``, one that ``acts`` lists: only in a hook of the realm's own layer."""
         if self.__context__.read is None:
             raise LegislationError("this context reads no operation: the realm supplies it")
