@@ -2,11 +2,12 @@ import json
 
 import fake_chain
 import ggg_methods as g
+import pytest
 from api import setup, tasks
 import world
 from core import op
 from ggg import Event, Notification, Task, TaskExecution, TaskSchedule, UserProfile
-from kit import call, denied, fire_timers, later, ok, timers_but_the_look
+from kit import call, denied, fire_schedules, fire_timers, later, ok, timers_but_the_look
 
 NS = 1_000_000_000
 
@@ -21,7 +22,7 @@ def test_story_a_daily_invoice_check():
     assert timers_but_the_look()[0][0] == 3600
     for _ in range(4):
         later(DAY)
-        fire_timers()
+        fire_schedules()
     assert Notification.count() == 4 and len(timers_but_the_look()) == 1
     runs = ok("task_logs", "ctl", task="invoice-check", count=3)["runs"]
     assert [r["name"] for r in runs] == ["invoice-check#4", "invoice-check#3", "invoice-check#2"]
@@ -30,6 +31,22 @@ def test_story_a_daily_invoice_check():
     assert listed["next"] is None
     assert listed["tasks"][0]["steps"][0]["op"] == "notification_send"
     assert listed["tasks"][0]["schedules"][0]["repeat_every"] == DAY
+
+
+def test_a_run_that_traps_leaves_the_next_one_set(monkeypatch):
+    """A trap undoes the message it happens in: the next run must have been set in an earlier one."""
+    world.build()
+    ok("task_create", "ctl", name="invoice-check", steps=CHECK)
+    ok("task_add_schedule", "ctl", task="invoice-check", run_at=fake_chain.now() + 3600, repeat_every=DAY)
+    later(3600)
+    monkeypatch.setattr(tasks, "execute", lambda task: pytest.fail("the run shares the message of its schedule"))
+    fire_timers()
+    assert [secs for secs, _ in timers_but_the_look()] == [DAY, 0]
+    monkeypatch.undo()
+    fake_chain.state["timers"].pop()  # the run, which trapped
+    later(DAY)
+    fire_schedules()
+    assert Notification.count() == 1 and Task["invoice-check"].status == "completed"
 
 
 def test_steps_run_as_the_creator_and_wait_between():
@@ -134,7 +151,8 @@ def test_rearm_after_upgrade():
     ok("task_add_schedule", "ctl", task="payroll", run_at=fake_chain.now() + DAY)
     fake_chain.state["timers"] = []
     setup.start()
-    assert len(fake_chain.state["timers"]) == 1
+    # its run, and the timer that runs it once more if that run trapped (tasks.arm)
+    assert [secs for secs, _ in fake_chain.state["timers"]] == [DAY, DAY + tasks.STUCK]
 
 
 def test_rearm_sets_enabled_schedules_a_page_at_a_time(monkeypatch):
@@ -150,10 +168,11 @@ def test_rearm_sets_enabled_schedules_a_page_at_a_time(monkeypatch):
     assert TaskSchedule["a@1"].disabled
     fake_chain.state["timers"] = []
     setup.start()
-    assert [s for s, _ in fake_chain.state["timers"]] == [100, 300, 0]
+    again = tasks.STUCK  # each schedule of one run has a second timer, for a run that trapped (tasks.arm)
+    assert [s for s, _ in fake_chain.state["timers"]] == [100, 100 + again, 300, 300 + again, 0]
     rest = fake_chain.state["timers"].pop()[1]
     rest()
-    assert [s for s, _ in fake_chain.state["timers"]] == [100, 300, 400]
+    assert [s for s, _ in fake_chain.state["timers"]] == [100, 100 + again, 300, 300 + again, 400, 400 + again]
 
 
 def test_task_permissions():
@@ -401,7 +420,7 @@ def test_the_tasks_of_the_scheduler_are_armed_again_after_an_upgrade():
     name = lapse(fake_chain.now() + 100)
     fake_chain.state["timers"] = []
     setup.start()
-    assert len(fake_chain.state["timers"]) == 1
+    assert [secs for secs, _ in fake_chain.state["timers"]] == [100, 100 + tasks.STUCK]
     later(100)
     fire_timers()
     assert Task[name].status == "completed"

@@ -1,0 +1,119 @@
+"""A run of a task that traps undoes its whole message, on the IC as here (``message``), so what keeps a schedule going
+is set in an earlier message: a repeated run's next timer, and for a schedule of one run a second timer, which tries it
+once more after STUCK and then again until a run commits. A codex's function whose run no longer lives is taken for
+dead after STUCK (``stuck``); one that waits between its steps, or took a step within STUCK, lives."""
+import json
+
+import fake_chain
+import world
+from api import tasks
+from core import op
+from ggg import Task, TaskExecution, TaskSchedule
+from ic_python_db import Database
+from kit import later, ok, touch
+
+TRAPS = {"on": True}
+
+
+@op.op(None)
+def t_ledger_step(c, args):
+    if TRAPS["on"]:
+        fake_chain.trap("the ledger's canister is stopped")
+    touch()
+    return {"done": True}
+
+
+def message(callback):
+    """Run a timer's ``callback`` as one message: one that traps leaves nothing of itself, its writes nor its timers."""
+    db = Database.get_instance()
+    store = db._db_storage
+    kept, timers = {k: store.get(k) for k in list(store.keys())}, list(fake_chain.state["timers"])
+    try:
+        out = callback()
+        if out is not None:
+            op.run(out)
+        return True
+    except fake_chain.Trap:
+        for k in [k for k in list(store.keys()) if k not in kept]:
+            store.remove(k)
+        for k, v in kept.items():
+            store.insert(k, v)
+        fake_chain.state["timers"] = timers
+        db.clear_registry()
+        return False
+
+
+def due():
+    """Run every timer set so far, each as a message of its own; the timers they set wait for the next call."""
+    timers, fake_chain.state["timers"] = fake_chain.state["timers"], []
+    return [message(cb) for _, cb in timers]
+
+
+def once(run_at):
+    world.build()
+    ok("task_create", "ctl", name="once", steps=[{"op": "t_ledger_step", "args": {}}])
+    ok("task_add_schedule", "ctl", task="once", run_at=run_at)
+    return TaskSchedule["name", "once@1"]
+
+
+def test_a_run_of_one_that_traps_is_tried_again_until_one_commits():
+    TRAPS["on"] = True
+    once(fake_chain.now() + 60)
+    later(60)
+    assert False in due()  # the run trapped: nothing of its message stands
+    assert not TaskSchedule["name", "once@1"].disabled and Task["name", "once"].status == "pending"
+    later(tasks.STUCK)
+    due()  # the second timer: it sets the next try, then the run traps again in a message of its own
+    assert not TaskSchedule["name", "once@1"].disabled
+    TRAPS["on"] = False
+    later(tasks.STUCK)
+    due()
+    due()
+    assert Task["name", "once"].status == "completed" and TaskSchedule["name", "once@1"].disabled
+    later(tasks.STUCK)
+    due()
+    assert len(TaskExecution.instances()) == 1  # nothing ran again once a run committed
+
+
+def test_a_run_of_one_that_commits_ends_its_schedule_and_its_second_timer_finds_it_done():
+    TRAPS["on"] = False
+    once(fake_chain.now())
+    due()
+    assert Task["name", "once"].status == "completed" and TaskSchedule["name", "once@1"].disabled
+    later(tasks.STUCK)
+    due()
+    assert len(TaskExecution.instances()) == 1
+
+
+def codex_function(status, **noted):
+    """The realm's own task of a codex's function, as codex_task_schedule makes it, with what its run noted."""
+    world.build()
+    task = Task(name=f"{tasks.OWN}codex function tick", status=status,
+                metadata=json.dumps({"creator": "realm", "grant": "", **noted}))
+    TaskExecution(name=f"{task.name}#1", task=task, status="running", started_at=fake_chain.now(), result="")
+    return task
+
+
+def test_a_codex_function_that_waits_between_its_steps_lives_until_its_resume_is_long_past():
+    task = codex_function("waiting", alive_at=fake_chain.now(), resume_at=fake_chain.now() + 2 * tasks.STUCK)
+    later(2 * tasks.STUCK)
+    assert not tasks.stuck(task)  # it waits longer than STUCK, and its resume is due now
+    later(tasks.STUCK + 1)
+    assert tasks.stuck(task)  # its resume never came: an upgrade dropped the timer, or the resume trapped
+
+
+def test_a_running_codex_function_lives_while_it_takes_steps():
+    task = codex_function("running", alive_at=fake_chain.now())
+    later(tasks.STUCK)
+    assert not tasks.stuck(task)
+    tasks.alive(task)
+    later(tasks.STUCK)
+    assert not tasks.stuck(task)
+    later(1)
+    assert tasks.stuck(task)
+
+
+def test_a_run_kept_before_its_steps_were_noted_counts_from_its_start():
+    task = codex_function("running")
+    later(tasks.STUCK + 1)
+    assert tasks.stuck(task)
