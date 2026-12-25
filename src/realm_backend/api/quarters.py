@@ -27,6 +27,7 @@ MAX_QUARTERS = 500
 # GGG 0.3.1 dropped splitting and merging, which nothing ever did: a quarter a release before 0.8.3 put in one of them
 # is still listed, and still goes back to active, but none goes into them.
 STATUSES = ("setup", "active", "suspended", "splitting", "merging")
+CODEX_NAME_MAX = 256  # characters of the codex id and version a quarter reports
 # A realm's stages (GGG's RealmStatus), as the realm keeps them: the ones a capital's settings may give its quarters.
 STAGES = ("setup", "alpha", "beta", "production", "deprecation", "terminated")
 MOVES = {"setup": {"active"}, "active": {"suspended"}, "suspended": {"active"}, "splitting": {"active"},
@@ -309,6 +310,9 @@ def record(c, args):
     if federated():
         raise Conflict("quarters report to their capital")
     q = registered(c.by)
+    for key in ("codex_id", "codex_version"):  # shown to anyone by quarter_directory
+        if key in args and not (isinstance(args[key], str) and len(args[key]) <= CODEX_NAME_MAX):
+            raise Fail(f"{key} is a text of at most {CODEX_NAME_MAX} characters")
     if args.get("leg"):
         from api import federation
 
@@ -1763,10 +1767,11 @@ def let_go(cid, who, to):
 
 def come_in(cid, who, source, census=""):
     """``who`` moves into ``cid`` from ``source``, which let them go there. Refused for a move the directory does not
-    have, but from a quarter that has not listed its members yet. ``census``: the fingerprint of the census record the
-    move carries; the answer's ``census`` says whether it is the one ``who`` joined the realm with (core.letters)."""
+    have, but from another quarter registered here that has not listed its members yet. ``census``: the fingerprint of
+    the census record the move carries; the answer's ``census`` says whether it is the one ``who`` joined the realm with
+    (core.letters)."""
     row = row_of(who)
-    if row is None and not listed(source):
+    if row is None and source != cid and Quarter["id", source] is not None and not listed(source):
         row = HomeQuarter(id=who, quarter=source, moving_to=cid, since=chain.now())
     if row is None or row.quarter != source or row.moving_to != cid:
         raise Forbidden(f"the realm's directory has no move of {who} from {source} to {cid}")

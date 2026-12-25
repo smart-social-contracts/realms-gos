@@ -854,3 +854,25 @@ def test_the_directory_reads_a_person_named_by_the_number_of_a_row_as_that_perso
         assert HomeQuarter["id", row] is None
         quarters.claim("south", [row])  # nobody has a home: the row of that number is someone else's
     assert home(capital, row) == ("south", "", [])
+
+
+@pytest.mark.parametrize("source", ["nowhere", "south"], ids=["a quarter the capital does not know", "the caller"])
+def test_an_arrival_the_directory_does_not_have_is_taken_only_from_another_registered_quarter(federation, source):
+    """A quarter that has not listed its members yet may have some the directory does not know: an arrival from it is
+    taken on its word. Not from a quarter the capital does not know, nor from the quarter that takes them in."""
+    capital, _, _ = federation
+    with capital.here():
+        refused = call("quarter_home", "south", step="arrive", user="newcomer-1", **{"from": source})
+        assert refused["kind"] == "forbidden" and HomeQuarter["newcomer-1"] is None
+        Quarter["north"].homes_listed = 0
+        ok("quarter_home", "south", step="arrive", user="newcomer-2", **{"from": "north"})
+    assert home(capital, "newcomer-2") == ("south", "", [])
+
+
+@pytest.mark.parametrize("value", ["x" * 257, 7, ["a"]], ids=["too long", "a number", "a list"])
+def test_a_quarter_reports_its_codex_as_a_short_text(federation, value):
+    capital, _, _ = federation
+    with capital.here():
+        refused = call("quarter_report", "north", population=3, codex_id=value)
+        assert refused["kind"] == "invalid_argument" and "codex_id is a text" in refused["error"]
+        assert ok("quarter_report", "north", population=3, codex_id="sha256:" + "a" * 64)["ok"]
