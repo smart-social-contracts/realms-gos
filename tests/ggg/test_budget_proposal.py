@@ -18,8 +18,9 @@ def roads_budget(**extra):
     return {"op": "budget_propose", "args": {"fund": "ROADS", "period": "FY2026", **extra}}
 
 
-def file_roads_budget(by="carla", department="Infrastructure"):
-    """A proposal of ``department`` carrying the budget of ROADS, filed as a member files any proposal."""
+def file_roads_budget(by="bob", department="Infrastructure"):
+    """A proposal of ``department`` carrying the budget of ROADS, filed as a member files any proposal; by default by
+    bob, who holds org.manage_budget: only such a proposer's proposal holds the lines."""
     return ok("proposal_create", by, title="Roads budget", department=department, action=roads_budget())["proposal"]
 
 
@@ -152,7 +153,7 @@ def test_a_proposal_carries_the_budget_of_a_fund_only_from_its_owner_or_above_or
     assert out["kind"] == "forbidden" and "only a realm-wide proposal" in out["error"]
     assert Proposal.count() == 0 and states(capital) == [("draft", "")]
     ok("governance_update", "ctl", voting_window=0)
-    p = file_roads_budget("alice", department="Administration")  # the realm's vote carries any call
+    p = file_roads_budget(department="Administration")  # the realm's vote carries any call
     vote(p, *FOUR)
     assert Proposal[p].status == "executed" and states(capital) == [("adopted", p)]
 
@@ -170,6 +171,25 @@ def test_the_lines_are_proposed_with_the_proposal_when_it_is_filed_and_a_later_d
     q = file_roads_budget()
     vote(q, "carla")
     assert states(late) == [("adopted", q)]
+
+
+def test_a_proposal_holds_the_lines_only_if_its_proposer_holds_the_permission_the_budget_needs():
+    """Any member files a realm-wide proposal that carries a budget, but it ties the draft lines to itself only for a
+    proposer who holds org.manage_budget: anyone else's holds none, so the lines stay free for those who may propose
+    them, and accepted, it adopts none."""
+    setup_finance()
+    ok("governance_update", "ctl", voting_window=0)
+    capital = draft("ROADS", "capital", 300)
+    whole = {"op": "budget_propose", "args": {"period": "FY2026"}}
+    member = ok("proposal_create", "mallory", title="Budget", action=whole)["proposal"]
+    assert states(capital) == [("draft", "")]
+    treasurer = ok("proposal_create", "bob", title="Budget", action=whole)["proposal"]
+    assert states(capital) == [("proposed", treasurer)]
+    vote(member, *FOUR)
+    assert Proposal[member].status == "failed" and "fixed no budget line" in Proposal[member].result["error"]
+    assert states(capital) == [("proposed", treasurer)]
+    vote(treasurer, *FOUR)
+    assert Proposal[treasurer].status == "executed" and states(capital) == [("adopted", treasurer)]
 
 
 def test_a_governed_call_fixes_its_lines_when_it_files_the_proposal():
@@ -238,7 +258,7 @@ def test_a_withdrawn_proposal_gives_its_lines_back():
 def test_an_expired_proposal_gives_its_lines_back():
     setup_finance()
     capital = draft("ROADS", "capital", 300)
-    p = ok("proposal_create", "carla", title="Roads budget", department="Infrastructure", action=roads_budget(),
+    p = ok("proposal_create", "bob", title="Roads budget", department="Infrastructure", action=roads_budget(),
            effective_at=fake_chain.now() + HOUR)["proposal"]
     later(2 * HOUR)  # the vote ends after the time the budget was to take effect
     vote(p, "carla")
@@ -249,7 +269,7 @@ def test_an_expired_proposal_gives_its_lines_back():
 def test_a_stopped_proposal_gives_its_lines_back():
     setup_finance()
     capital = draft("ROADS", "capital", 300)
-    p = ok("proposal_create", "carla", title="Roads budget", department="Infrastructure", action=roads_budget(),
+    p = ok("proposal_create", "bob", title="Roads budget", department="Infrastructure", action=roads_budget(),
            effective_at=fake_chain.now() + HOUR)["proposal"]
     vote(p, "carla")
     assert Proposal[p].status == "execution_scheduled" and states(capital) == [("proposed", p)]
@@ -275,7 +295,7 @@ def test_a_proposal_that_ends_frees_only_its_own_lines():
     old = file_roads_budget()
     Budget[capital].status, Budget[capital].proposal = "draft", ""  # as the release before this one filed it
     new = file_roads_budget()
-    ok("proposal_withdraw", "carla", proposal=old)
+    ok("proposal_withdraw", "bob", proposal=old)
     assert states(capital) == [("proposed", new)]
 
 

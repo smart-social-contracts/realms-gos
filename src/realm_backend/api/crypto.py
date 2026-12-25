@@ -15,11 +15,14 @@ DAY = 86400
 # keeps the key it derived for as long as its tab stays signed in as the member (sharing.ts), so a day of sessions and
 # reloads, on more than one device, fits in this.
 KEYS_A_DAY = 30
+# The keys a day for all the members together, about 26 T cycles: however many members the realm has, a day of
+# derivations spends no more.
+KEYS_A_DAY_IN_ALL = 1_000
 # What the realm keeps for its own running: under it, it derives nobody's key, since a canister that runs out of
 # cycles stops answering and is later deleted with its data.
 KEY_FLOOR = 1_000_000_000_000
-# The keys each member had derived today, on the heap: an upgrade starts the day's count again.
-derived = {"day": -1, "by": {}}
+# The keys each member had derived today, and all of them together, on the heap: an upgrade starts the day's count again.
+derived = {"day": -1, "by": {}, "total": 0}
 
 
 def blob(hex_text, name="a blob"):
@@ -65,6 +68,18 @@ def managers(scope):
 def manager(scope, principal):
     if principal not in managers(scope):
         raise Forbidden(f"you do not manage keys at {scope}")
+
+
+def of_a_document(scope):
+    """Whether ``scope`` is written as the key scope of a document (``scope_of``): ``dept:<department>:doc:<id>``."""
+    parts = scope.split(":") if isinstance(scope, str) else []
+    return parts[:1] == ["dept"] and parts[2:3] == ["doc"]
+
+
+def key_permission(args):
+    """The permission a key call at ``scope`` needs: at a document's key scope, ``document.manage``, as the document's
+    own operations (document_share, document_revoke) ask; elsewhere ``self.data_manage``."""
+    return "document.manage" if of_a_document(args.get("scope")) else "self.data_manage"
 
 
 def grant(scope, keys, by):
@@ -117,24 +132,28 @@ def deriving(user, args, grant):
 
 
 def count_key(user):
-    """Count one more key derived for ``user`` today, or refuse it (Unavailable): once they had KEYS_A_DAY today, and
-    while the realm holds less than KEY_FLOOR cycles."""
+    """Count one more key derived for ``user`` today, or refuse it (Unavailable): once they had KEYS_A_DAY today, once
+    the members had KEYS_A_DAY_IN_ALL today together, and while the realm holds less than KEY_FLOOR cycles."""
     if chain.cycles() < KEY_FLOOR:
         raise Unavailable("the realm is short of cycles and derives no key until it is topped up: try again later")
     today = chain.now() // DAY
     if derived["day"] != today:
-        derived.update(day=today, by={})
+        derived.update(day=today, by={}, total=0)
     if derived["by"].get(user, 0) >= KEYS_A_DAY:
         raise Unavailable(f"a member's key is derived at most {KEYS_A_DAY} times a day: try again tomorrow")
+    if derived["total"] >= KEYS_A_DAY_IN_ALL:
+        raise Unavailable(f"the realm derives at most {KEYS_A_DAY_IN_ALL} keys a day for all its members together: "
+                          "try again tomorrow")
     derived["by"][user] = derived["by"].get(user, 0) + 1
+    derived["total"] += 1
 
 
 @op("self.data_manage", returns="encrypted_key", secret=("encrypted_key",), delivers=("encrypted_key",),
     summary=deriving, title="Hand over a copy of your key")
 def crypto_derive_key(c, args):
     """Your vetKey, encrypted to ``transport_public_key`` (hex). It opens only what was wrapped for you. At most
-    KEYS_A_DAY a day for each member, and none while the realm holds less than KEY_FLOOR cycles: each one costs it a
-    vetKD derivation."""
+    KEYS_A_DAY a day for each member and KEYS_A_DAY_IN_ALL for all of them together, and none while the realm holds
+    less than KEY_FLOOR cycles: each one costs it a vetKD derivation."""
     blob(args["transport_public_key"], "transport_public_key")  # a key that cannot be sent is not counted
     count_key(c.user)
     return {"encrypted_key": (yield from vetkey(c.user.encode(), args["transport_public_key"]))}
@@ -151,9 +170,11 @@ def granting(user, args, grant):
     return [{"label": "Keys go to", "value": names}, {"label": "What changes", "value": effect}]
 
 
-@op("self.data_manage", returns="granted", secret=("keys",), summary=granting, title="Give someone a key")
+@op("self.data_manage", perm_for=key_permission, returns="granted", secret=("keys",), summary=granting,
+    title="Give someone a key")
 def crypto_grant(c, args):
-    """Store wrapped keys at ``scope``: ``keys`` maps principal to wrapped key. Replaces earlier wraps."""
+    """Store wrapped keys at ``scope``: ``keys`` maps principal to wrapped key. Replaces earlier wraps. At a document's
+    key scope it takes ``document.manage``, as document_share does."""
     manager(args["scope"], c.user)
     return {"granted": grant(args["scope"], args["keys"], c.user)}
 
@@ -167,9 +188,10 @@ def revoking(user, args, grant):
             {"label": "What changes", "value": f"{names} lose their key to {quoted(args['scope'])}{you}"}]
 
 
-@op("self.data_manage", returns="revoked", summary=revoking, title="Take keys away")
+@op("self.data_manage", perm_for=key_permission, returns="revoked", summary=revoking, title="Take keys away")
 def crypto_revoke(c, args):
-    """Delete the wrapped keys of ``principals`` at ``scope`` (managers only). Returns ``revoked``."""
+    """Delete the wrapped keys of ``principals`` at ``scope`` (managers only). Returns ``revoked``. At a document's key
+    scope it takes ``document.manage``, as document_revoke does."""
     manager(args["scope"], c.user)
     return {"revoked": revoke(args["scope"], args["principals"])}
 
@@ -197,10 +219,11 @@ def crypto_scopes(c, args):
     return {"scopes": [e.scope for e in rows if kept(e.scope, c.user)], "next": nxt}
 
 
-@op("self.data_manage", read=True, returns="principals")
+@op("self.data_manage", read=True, perm_for=key_permission, returns="principals")
 def crypto_access(c, args):
     """Who holds a key at ``scope`` (managers only), ``count`` at a time (default 100, at most 500) from row
-    ``from`` (default 1). Returns ``principals`` and ``next`` (null at the end)."""
+    ``from`` (default 1). Returns ``principals`` and ``next`` (null at the end). At a document's key scope it takes
+    ``document.manage``, as the document's own operations do."""
     manager(args["scope"], c.user)
     rows, nxt = page_by(KeyEnvelope, "scope", args["scope"], args)
     return {"principals": [e.principal for e in rows], "next": nxt}

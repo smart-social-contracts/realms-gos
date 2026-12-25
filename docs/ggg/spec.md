@@ -158,8 +158,10 @@ Otherwise they predate the model's Internet Computer conventions (decision D6), 
   `ggg_budget_propose` proposes every fund's lines; the operation takes it. The lines are fixed when the proposal is
   filed, by the governed call or by `proposal_create`: they are `proposed`, with the proposal, a later `budget_propose`
   takes only the draft lines left (`Conflict` when there are none), and the vote adopts exactly those, in the order
-  they were drafted, so a later line of a fund, period and category amends an earlier one. A proposal that ends without
-  adopting them (`rejected`, `expired`, `withdrawn`, stopped or `failed`) gives them back as `draft`, with no proposal.
+  they were drafted, so a later line of a fund, period and category amends an earlier one. Only a proposal whose
+  proposer holds `org.manage_budget` fixes them: anyone else's is filed and voted on, fixes none and so adopts none
+  (`failed` with a `Conflict` if it is accepted). A proposal that ends without adopting them (`rejected`, `expired`,
+  `withdrawn`, stopped or `failed`) gives them back as `draft`, with no proposal.
   A department that decides alone files no proposal and adopts the draft lines at once. `years` is a fact for
   legislation and is not kept. `budget_extend` copies a period's budget as it stood at the end of the
   period before into the period as `extended` lines, for each fund that has no extended, proposed or adopted line
