@@ -352,7 +352,7 @@ def test_a_batch_books_no_more_transfers_than_fit_in_a_message(monkeypatch):
 
 
 @pytest.mark.parametrize("answer, status", [("(variant { Err = variant { TemporarilyUnavailable } })", "failed"),
-                                            (Exception("no answer"), "pending")])
+                                            (Exception("no answer"), "unconfirmed")])
 def test_a_part_that_does_not_reach_its_invoice_is_paid_to_the_employee(answer, status):
     fund = crew(1)
     fill(fund, 100_000)
@@ -367,13 +367,15 @@ def test_a_part_that_does_not_reach_its_invoice_is_paid_to_the_employee(answer, 
 
     fake_chain.peer("realm-ledger", icrc1_transfer=transfer, icrc1_balance_of="(0 : nat)")
     assert pay(**WITHHOLD)[0] == 1 and rows(Transfer)[1].status == status
-    if status == "pending":  # nobody knows whether it left: it is owed once the department takes it back
+    if status == "unconfirmed":  # nobody knows whether it left: it is owed once its revert shows it is not there
         assert pay(**WITHHOLD) == (0, 0)
-        ok("transfer_revert", "bob", transfer=rows(Transfer)[1].id)
+        later(treasury.IN_FLIGHT)
+        ok("transfer_revert", "bob", transfer=rows(Transfer)[1].id, not_there=True)
     assert pay(**WITHHOLD)[0] == 1 and received() == [2_800]  # refused again: still owed
     answer, Position["infrastructure.planning_officer"].salary = None, 0  # what is owed stays owed
-    if status == "pending":
-        ok("transfer_revert", "bob", transfer=rows(Transfer)[-1].id)
+    if status == "unconfirmed":
+        later(treasury.IN_FLIGHT)
+        ok("transfer_revert", "bob", transfer=rows(Transfer)[-1].id, not_there=True)
     assert pay(**WITHHOLD) == (1, 0) and received() == [2_800, 1_200]
     assert pay(**WITHHOLD) == (0, 0) and funds()["ROADS"] == 100_000 - 4_000 - 2 * 10
 

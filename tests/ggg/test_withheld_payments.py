@@ -1,0 +1,69 @@
+"""A part of a salary withheld for the employee's own overdue invoice (payroll_run's ``withhold``) is a payment of the
+realm's to its own account of that invoice: whatever happens to its ledger call, it is settled as any payment is, by
+what it was sent as, and paid or owed once."""
+
+import fake_chain
+from api import treasury
+from core import ledger_log
+from ggg import Invoice, Transfer
+from kit import later, ok, rows
+from test_codex_tasks import WITHHOLD, crew, fill, owing, pay
+from test_treasury import LEDGER, funds
+from test_unconfirmed_transfers import NS, REALM, block
+
+
+def log_of(t, ours=60):
+    """The ledger's whole log, blocks 0 to 99, as test_unconfirmed_transfers.log has it: other transfers after ``t`` was
+    sent, block 30 from before it, and at ``ours`` (None for nowhere) ``t`` as it was sent: the realm's, of its amount,
+    with its id as memo."""
+    blocks = []
+    for i in range(100):
+        ts = ((t.sent_at - ledger_log.DRIFT - 60) if i == 30 else (t.sent_at + 1)) * NS
+        body = (block(ts, amount=t.amount, memo=t.id, sender=REALM, to=REALM) if i == ours
+                else block(ts, memo=f"TR-other-{i}"))
+        blocks.append(f"record {{ id = {i} : nat; block = {body} }}")
+    return f"(record {{ log_length = 100 : nat; blocks = vec {{ {'; '.join(blocks)} }}; archived_blocks = vec {{}} }})"
+
+
+def withheld_part_unconfirmed(monkeypatch):
+    """carla's salary of 4 000 is paid, and 1 200 of it, withheld for her overdue tax of 5 000, goes out with no answer."""
+    monkeypatch.setattr(fake_chain, "SELF", REALM)
+    fill(crew(1), 100_000)
+    inv = owing(5_000)
+    sent = []
+
+    def transfer(arg):
+        sent.append(arg)
+        if len(sent) > 1:
+            raise Exception("no answer")
+        return "(variant { Ok = 1 : nat })"
+
+    ledger = fake_chain.peer(LEDGER, icrc1_transfer=transfer, icrc1_balance_of="(0 : nat)")
+    assert pay(**WITHHOLD) == (1, 0)
+    part = next(t for t in rows(Transfer) if t.to == f"Invoice:{inv}")
+    assert (part.status, part.amount) == ("unconfirmed", 1_200)
+    return inv, part, ledger
+
+
+def test_an_unconfirmed_withheld_part_the_log_shows_is_completed_and_nothing_is_given_back(monkeypatch):
+    inv, part, ledger = withheld_part_unconfirmed(monkeypatch)
+    roads = funds()["ROADS"]
+    ledger.answer("icrc3_get_blocks", log_of(part))
+    out = ok("transfer_revert", "bob", transfer=part.id)
+    assert (out["status"], out["ledger_tx"]) == ("completed", "60")
+    assert Transfer[part.id].status == "completed" and funds()["ROADS"] == roads  # nothing went back to the fund
+    assert pay(**WITHHOLD) == (0, 0)  # the salary is paid whole: nothing is owed to carla
+    ledger.answer("icrc1_balance_of", "(1_200 : nat)")
+    assert ok("invoice_refresh", "bob", invoice=inv)["ok"] and Invoice[inv].status == "overdue"  # 1 200 of 5 000
+
+
+def test_an_unconfirmed_withheld_part_the_log_shows_is_not_there_goes_back_and_is_owed_to_the_employee(monkeypatch):
+    inv, part, ledger = withheld_part_unconfirmed(monkeypatch)
+    roads = funds()["ROADS"]
+    ledger.answer("icrc3_get_blocks", log_of(part, ours=None))
+    later(treasury.IN_FLIGHT)
+    assert ok("transfer_revert", "bob", transfer=part.id)["status"] == "failed"  # the log shows it is not there
+    assert funds()["ROADS"] == roads + 1_200 + 10  # its amount and fee are the fund's again
+    ledger.answer("icrc1_transfer", "(variant { Ok = 2 : nat })")
+    assert pay(**WITHHOLD) == (1, 0)  # owed again, and paid
+    assert sum(t.amount for t in rows(Transfer) if t.status == "completed") == 4_000
