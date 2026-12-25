@@ -213,3 +213,15 @@ def test_an_answer_that_comes_after_a_later_call_recovered_the_batch_pays_each_s
     assert sorted(t.to for t in rows(Transfer) if t.status == "completed") == ["carla", "worker-1", "worker-2"]
     assert funds()["ROADS"] == roads - 3 * 4_010  # the fund's books are what left it on the ledger
     assert "sending" not in statuses()
+
+
+def test_a_payroll_is_paid_in_one_token():
+    from ggg import Token
+    from kit import denied
+
+    fill(crew(3), 1_000_000)
+    Token(id="DOM", ledger="dom-ledger", fee=10, decimals=8)
+    assert pay(limit=1) == (1, 2)  # one seat paid in REALM
+    refused = denied("payroll_run", "bob", department="Infrastructure", period="2026-11", limit=5, symbol="DOM")
+    assert "is paid in REALM" in refused  # no seat counts as paid, or unpaid, in a token it was not paid in
+    assert pay(limit=5) == (2, 0)  # in its own token it goes on

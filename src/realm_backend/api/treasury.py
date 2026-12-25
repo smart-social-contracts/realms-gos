@@ -1911,6 +1911,10 @@ def pay_batch(c, dept, fund, symbol, note, args):
     recover_stopped(note)
     if span and finished(note, span):
         return nothing
+    other = next((t.symbol for t in each(Transfer, "payroll", note)
+                  if t.symbol != symbol and t.status not in ("failed", "cancelled")), None)
+    if other:  # what a seat was paid is counted in the token it was paid in, never in another
+        raise Conflict(f"{note} is paid in {other}: a payroll is paid in one token, and this call names {symbol}")
     fee = find(Token, symbol).fee
 
     def choose(debts):
