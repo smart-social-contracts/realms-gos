@@ -815,6 +815,8 @@ def proposal_set_tags(c, args):
     p = find(Proposal, args["proposal"])
     if p.proposer != c.user:
         raise Forbidden(f"{p.id} is not your proposal")
+    if c.grant and p.filed_under != c.grant:  # as proposal_withdraw: a delegate acts on what its own grant filed
+        raise Forbidden(f"{p.id} was not filed under this power of attorney")
     if p.status != "draft":
         raise Conflict(f"{p.id} is {p.status}; only a draft's tags are replaced")
     p.set_tags(checked_tags(args["tags"]))
