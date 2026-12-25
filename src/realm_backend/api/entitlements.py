@@ -151,6 +151,23 @@ def routed_to(kind, chosen):
     return find(Department, name) if name else None
 
 
+def given(conditions):
+    """``conditions`` as a caller gives them. Which entitlement an application renews is the realm's to record:
+    entitlement_renew records it, for the entitlement it is asked to renew."""
+    if isinstance(conditions, dict) and "renews" in conditions:
+        raise Fail("conditions do not name the entitlement an application renews: entitlement_renew records it")
+    return conditions
+
+
+def renewed(e):
+    """The active entitlement that granting ``e`` ends: the one it renews (entitlement_renew), when that is still the
+    same holder's, of the same kind. None otherwise."""
+    old = License["id", (e.conditions or {}).get("renews") or "-"] if isinstance(e.conditions, dict) else None
+    if old and old.id != e.id and old.holder == e.holder and old.kind == e.kind and old.status == "active":
+        return old
+    return None
+
+
 def application(c, kind, subject, holder, department, evidence_ref, conditions, land):
     applicant(holder, c.user)
     issuer = routed_to(kind, department)
@@ -172,7 +189,7 @@ def entitlement_apply(c, args):
     to be routed), with optional ``evidence_ref``, ``conditions`` and the parcel ``land`` it is for, which must exist.
     Returns ``entitlement``."""
     return application(c, args["kind"], args.get("subject", ""), args.get("holder") or f"User:{c.user}",
-                       args.get("department"), args.get("evidence_ref", ""), args.get("conditions", {}),
+                       args.get("department"), args.get("evidence_ref", ""), given(args.get("conditions", {})),
                        args.get("land", ""))
 
 
@@ -213,9 +230,9 @@ def deciding(user, args, grant):
     else:  # the default term runs from the day it is signed: a date would differ between the filing and the approval
         expires = f"{review_cycle() // 86400} days after you sign it"
     issuer = find(Department, args.get("department") or (e.issued_by.id if e.issued_by else ""))
-    conditions = {**(e.conditions or {}), **args.get("conditions", {})}
-    renewed = License["id", conditions.get("renews") or "-"]
-    ends = f"; it ends entitlement {renewed.id}, which is active" if renewed and renewed.status == "active" else ""
+    conditions = {**(e.conditions or {}), **given(args.get("conditions", {}))}
+    old = renewed(e)
+    ends = f"; it ends entitlement {old.id}, which is active" if old else ""
     return you_sign(f"Grants {of_the_entitlement(e)}, which expires {expires}{ends}",
                     ("Conditions", readable(conditions)), ("Issuing department", quoted(issuer.id)))
 
@@ -249,7 +266,7 @@ def entitlement_decide(c, args):
     defaults to the one it is with. On approval: ``expires_at`` (default now plus the entitlement review cycle, 2
     years) and extra ``conditions``. When its kind's Procedure gives the holder a time to accept (``acceptance``), a
     grant is offered until ``accept_by``; otherwise it is active at once. Returns ``status`` and ``expires_at``."""
-    e = find(License, args["entitlement"])
+    e, extra = find(License, args["entitlement"]), given(args.get("conditions", {}))
     if e.status != "applied":
         raise Conflict(f"{e.id} is {status_of(e)}, not an application")
     if not (args.get("department") or e.issued_by):
@@ -267,9 +284,9 @@ def entitlement_decide(c, args):
     e.status, e.issued_at = ("offered" if acceptance else "active"), now
     e.accept_by = due_by(e.kind, acceptance, now, "acceptance") if acceptance else 0
     e.expires_at = int(args.get("expires_at") or now + review_cycle())
-    e.conditions = {**(e.conditions or {}), **args.get("conditions", {})}
-    old = License["id", e.conditions.get("renews") or "-"]
-    if old and old.status == "active":
+    e.conditions = {**(e.conditions or {}), **extra}
+    old = renewed(e)
+    if old:
         old.status = "expired"
     return {"entitlement": e.id, "status": e.status, "expires_at": e.expires_at}
 

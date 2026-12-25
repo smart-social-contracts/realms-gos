@@ -256,3 +256,35 @@ def test_a_suspended_member_still_writes_on_a_filing_of_their_own():
     own = "Request:" + ok("request_file", "dr-ana", kind="access_to_information", body={"text": "my file"})["request"]
     ok("user_set_status", "ctl", user="dr-ana", status="suspended")
     ok("filing_message", "dr-ana", filing=own, body="DOC-3")
+
+
+def test_which_entitlement_an_application_renews_is_recorded_by_entitlement_renew_only():
+    agora()
+    lic = apply_clinic()
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+    out = call("entitlement_apply", "alice", kind="health", department="Health", conditions={"renews": lic})
+    assert not out["ok"] and "entitlement_renew records it" in out["error"]
+    mine = ok("entitlement_apply", "alice", kind="health", department="Health", conditions={"hours": "9-17"})["entitlement"]
+    out = call("entitlement_decide", "hector", entitlement=mine, approve=True, conditions={"renews": lic})
+    assert not out["ok"] and "entitlement_renew records it" in out["error"]
+    assert License[mine].status == "applied" and not License[mine].issued_at  # refused before anything was written
+    ok("entitlement_decide", "hector", entitlement=mine, approve=True)
+    assert License[lic].status == "active" and License[mine].status == "active"
+    renewal = ok("entitlement_renew", "dr-ana", entitlement=lic)["entitlement"]
+    assert License[renewal].conditions["renews"] == lic
+    ok("entitlement_decide", "hector", entitlement=renewal, approve=True)
+    assert License[lic].status == "expired" and License[mine].status == "active"
+
+
+@pytest.mark.parametrize("theirs", ["other holder", "other kind"])
+def test_granting_a_stored_application_ends_only_the_same_holders_entitlement_of_its_kind(theirs):
+    """Stored before the realm recorded it alone: an application whose conditions name an entitlement it does not
+    renew. Granting it ends none."""
+    agora()
+    lic = apply_clinic()
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+    holder, kind = ("User:alice", "health") if theirs == "other holder" else ("Organization:clinic-b", "pharmacy")
+    stored = License(id="LIC-90", kind=kind, holder=holder, by="User:dr-ana", subject="", status="applied",
+                     applied_at=fake_chain.now(), conditions={"renews": lic}, issued_by=License[lic].issued_by)
+    ok("entitlement_decide", "hector", entitlement=stored.id, approve=True)
+    assert License[stored.id].status == "active" and License[lic].status == "active"
