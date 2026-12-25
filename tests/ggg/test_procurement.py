@@ -383,3 +383,16 @@ def test_a_dissolved_vendor_is_awarded_nothing():
     refused = call("tender_award", "carla", tender=t)
     assert refused["kind"] == "conflict" and "dissolved" in refused["error"] and not Tender[t].contract
     assert ok("tender_award", "carla", tender=t, bid=b2, justification="the best bidder was dissolved")["winner"] == b2
+
+
+def test_an_export_keeps_a_sealed_bids_reference_back_until_its_tender_closes():
+    agora()
+    t = tender()["tender"]
+    ok("tender_open", "carla", tender=t)
+    b1 = bid(t, "bob", "buildco", 48000, "n1")
+
+    def exported():
+        return {r["id"]: r["payload_ref"] for r in ok("realm_export", "ctl", entity="Bid")["rows"]}
+    assert exported() == {b1: ""}
+    later(31 * DAY)
+    assert exported()[b1] == Bid[b1].payload_ref != ""
