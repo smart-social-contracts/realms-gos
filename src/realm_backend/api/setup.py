@@ -895,8 +895,8 @@ def realm_export(c, args):
     action, a proposal, an event, a federal vote or a federation message is exported without the secrets of the call
     it carries (federation.shown for a vote, as anyone reads it), a task's step with its
     arguments as the task list shows them, a request without its body and reply to whoever does not read it whole
-    (requests.exported), and a sealed bid without its encrypted reference until its tender closes, as tender_get
-    shows it."""
+    (requests.exported), a sealed bid without its encrypted reference until its tender closes, as tender_get
+    shows it, and a membership without the reason its status was set for to whoever does not hold user.view."""
     cls = getattr(ggg, args["entity"], None)
     if not (isinstance(cls, type) and issubclass(cls, Entity)) or cls in (ggg.RealmSecret, ggg.MemberEmail):
         raise Fail(f"unknown entity '{args['entity']}'")
@@ -931,6 +931,8 @@ def realm_export(c, args):
     if args["entity"] == "Bid":
         out = [{**shown, "payload_ref": ""} if bid.sealed and bid.tender and chain.now() < bid.tender.closes_at
                else shown for bid, shown in zip(rows, out)]
+    if args["entity"] == "Member" and not {"all", "user.view"} & auth.permissions(c.user):
+        out = [{**shown, "status_reason": ""} for shown in out]  # personal data member_standing gives to user.view
     return {"entity": args["entity"], "rows": out, "next": nxt}
 
 

@@ -469,7 +469,7 @@ def user_edit(c, args):
     return {"user": user.id}
 
 
-@op("user.update_status", governed=in_charge("user.update_status"), parties=subject)
+@op("user.update_status", governed=in_charge("user.update_status"), parties=subject, private=("reason",))
 def user_set_status(c, args):
     """Set ``user``'s membership ``status``: active, inactive, suspended or banned (final; inactive and suspended
     return only to active), with an optional ``reason`` of at most 200 characters. Returns ``status``. An optional
