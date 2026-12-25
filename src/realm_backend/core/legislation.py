@@ -542,6 +542,15 @@ CODEX_OWN_READS = {
 }
 
 
+# GGG's reads whose reply no entity of VIEWS gives, that a codex reads in a closed shape: each key of the reply a record,
+# or a list of them, with the fields named and no other. department_get: the department as VIEWS shows it, and its
+# seats as VIEWS shows a Position with the number of them taken (``filled``), never who holds them: a codex that needs
+# that reads Appointment through VIEWS.
+CODEX_SHAPED_READS = {
+    "department_get": {"department": VIEWS["Department"], "positions": (*VIEWS["Position"], "filled")},
+}
+
+
 def effect_ops():
     """The operations a codex may make as effects: those GGG defines (ggg.did) that change the realm."""
     if "effects" not in _CODEX:
@@ -649,9 +658,9 @@ def codex_read(op):
 
 
 def codex_reads(op):
-    """Whether a codex reads ``op``: one of GGG's reads whose rows VIEWS shows (``codex_read``), or one of the realm's own
-    reads of CODEX_OWN_READS."""
-    return codex_read(op) is not None or op in CODEX_OWN_READS
+    """Whether a codex reads ``op``: one of GGG's reads whose rows VIEWS shows (``codex_read``) or that it reads in a closed
+    shape (CODEX_SHAPED_READS), or one of the realm's own reads of CODEX_OWN_READS."""
+    return codex_read(op) is not None or op in CODEX_OWN_READS or op in CODEX_SHAPED_READS
 
 
 def shown_reply(op, reply):
@@ -664,6 +673,15 @@ def shown_reply(op, reply):
     entity, fields = CODEX_OWN_READS.get(op, (None, None))
     if fields is not None and entity is None:  # one record, of which the codex sees these fields
         return {"ok": True, **{k: reply.get(k) for k in fields}}
+    if op in CODEX_SHAPED_READS:
+        def record(row, keep):
+            return {k: row.get(k) for k in keep} if isinstance(row, dict) else None
+
+        shaped = {}
+        for key, keep in CODEX_SHAPED_READS[op].items():
+            value = reply.get(key)
+            shaped[key] = [record(r, keep) for r in value] if isinstance(value, list) else record(value, keep)
+        return {"ok": True, **shaped}
     key = ops()[op]["returns"]
     entity, *beside = ENTRIES.get(codex_read(op), (codex_read(op),))
 

@@ -665,27 +665,33 @@ def enter(stage, hook_now=True):
     if hook_now:
         yield from codex.hook("on_stage_change", {"stage": stage})
     else:
-        remember(STAGE_HOOK_DUE, stage)  # until it runs: an upgrade before then clears the timer, start() sets it again
-        chain.set_timer(0, lambda: stage_changed(stage))
+        # Due until it runs, in order: an upgrade before then clears the timer, and start() sets it again
+        remember(STAGE_HOOKS_DUE, [*stages_due(), stage])
+        chain.set_timer(0, stage_changed)
 
 
-STAGE_HOOK_DUE = "stage_hook_due"  # the stage whose on_stage_change has yet to run in a message of its own
+STAGE_HOOKS_DUE = "stage_hooks_due"  # the stages, in order, whose on_stage_change has yet to run in a message of its own
 
 
-def stage_changed(stage):
-    """The codex's ``on_stage_change`` for ``stage``, which the realm entered in an earlier message, once: not when it ran
-    already, or the realm has entered a later stage whose hook is due instead. A generator."""
-    if Realm["1"].manifest_data.get(STAGE_HOOK_DUE) != stage:
+def stages_due():
+    return list(Realm["1"].manifest_data.get(STAGE_HOOKS_DUE) or [])
+
+
+def stage_changed():
+    """The codex's ``on_stage_change`` for the first stage still due, which the realm entered in an earlier message:
+    each one once, in the order the realm entered them, a timer each. It is taken off before it runs, so that a stage
+    the hook sets is due after it. A generator."""
+    due = stages_due()
+    if not due:
         return
-    remember(STAGE_HOOK_DUE, None)  # before it runs: a stage it sets is due in its turn
-    yield from codex.hook("on_stage_change", {"stage": stage})
+    remember(STAGE_HOOKS_DUE, due[1:])
+    yield from codex.hook("on_stage_change", {"stage": due[0]})
 
 
 def resume_stage_hook():
-    """After an upgrade, which clears timers: run the ``on_stage_change`` still due (``enter``)."""
-    due = Realm["1"].manifest_data.get(STAGE_HOOK_DUE)
-    if due:
-        chain.set_timer(0, lambda: stage_changed(due))
+    """After an upgrade, which clears timers: a timer for each ``on_stage_change`` still due (``enter``)."""
+    for _ in stages_due():
+        chain.set_timer(0, stage_changed)
 
 
 def note_stage(stage):

@@ -304,7 +304,8 @@ def test_who_held_a_seat_in_the_span_is_paid_though_they_left_and_who_came_later
     assert pay(limit=100, since=since, until=until) == (2, 0)
     assert sorted(t.to for t in rows(Transfer)) == ["carla", "worker-1"]
     assert pay(limit=100, since=since, until=until) == (0, 0)
-    assert "payroll 2026-11 Infrastructure" in Treasury["1"].payrolls_done  # not counted through again
+    done = [d for d in Treasury["1"].payrolls_done if d.startswith("payroll 2026-11 Infrastructure ")]
+    assert len(done) == 1  # not counted through again: done for that span, which it names
     for wrong in ({"since": since}, {"since": until, "until": since}, {"since": "2026-13-01", "until": until}):
         assert denied("payroll_run", "bob", **PAY, limit=1, **wrong)
 

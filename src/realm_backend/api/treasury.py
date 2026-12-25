@@ -417,7 +417,13 @@ def send(t):
     """Send the ledger transfer of ``t``, which is ``sending``: once, with its id as memo and the second it goes out as
     its created_at_time, so that a ledger that knows it already answers Duplicate. The answer decides it; with none,
     it is ``unconfirmed``: the money may have left, and only the ledger's log can show where it went
-    (``transfer_revert``). A generator."""
+    (``transfer_revert``). A transfer no longer ``sending``, or sent already, is not sent: a payroll's loop that waited
+    for an answer may come back to one that was reversed and paid again meanwhile (``recover_stopped``), and the reply
+    says its status. A definite answer that comes for one taken meanwhile for ``unconfirmed`` decides it, while it still
+    is. A generator."""
+    t = find(Transfer, t.id)  # as it is now: a recovery may have changed it while an earlier call of a batch waited
+    if t.status != "sending" or t.sent_at:
+        return {"transfer": t.id, "status": t.status, "error": f"not sent: it is {t.status}"}
     token = find(Token, t.symbol)
     t.sent_at = chain.now()
     try:
@@ -435,7 +441,7 @@ def send(t):
     else:
         status, tx = outcome(reply)
     t = find(Transfer, t.id)  # read again: the instance read before the call cannot see a reversal made meanwhile
-    if t.status == "sending":
+    if t.status == "sending" or (t.status == "unconfirmed" and status != "unconfirmed"):
         if status == "failed":
             reverse(t, reply[:200])
         else:
@@ -1709,6 +1715,10 @@ def budget_view(c, args):
 
 PAYROLL_MOST = 500  # transfers a payroll_run with a limit books: 11 of the 40 billion instructions a message has
 DEBTS = 5  # overdue invoices one salary pays at most
+# Salaries a batch that withholds pays at most: before paying anyone it reads the ledger for each one's debts, two calls
+# for each of DEBTS invoices, so at most 500 calls, not 5 000, and a call ends well before a run is taken for dead
+# (tasks.STUCK). ``unpaid`` says how many are left for the next call.
+WITHHOLD_MOST = 50
 DONE_KEPT = 500  # finished payrolls remembered, so that they are not counted through again
 
 
@@ -1718,8 +1728,8 @@ def payroll_run(c, args):
     currency) from its fund, once per ``period`` label (e.g. 2026-11): all of them, or nobody when the fund cannot.
     Returns ``transfers``, ``seats``, ``total``.
 
-    With a ``limit`` (1 to 500), pay at most that many of those not yet paid for the period, whom the fund can pay, and
-    leave the others for the next call: ``unpaid`` counts them. Then also, optionally: ``since`` and ``until`` (dates, the
+    With a ``limit`` (1 to 500; 50 at most with ``withhold``), pay at most that many of those not yet paid for the period,
+    whom the fund can pay, and leave the others for the next call: ``unpaid`` counts them. Then also, optionally: ``since`` and ``until`` (dates, the
     second not included), to pay whoever held a seat between them, though it has ended; and ``withhold``, the share of a
     salary (hundred-millionths) that may go to the employee's own overdue invoices of the ``kinds`` named (the reason of an
     invoice before its first colon), the oldest first. A part that does not reach its invoice is owed to the employee: the
@@ -1760,6 +1770,8 @@ def batch_terms(args):
     if share and not (isinstance(args.get("kinds"), list) and args["kinds"]):
         raise Fail("withhold needs kinds, the kinds of invoice a salary may pay")
     kinds = kinds_of(args)
+    if share:
+        limit = min(limit, WITHHOLD_MOST)
     if not args.get("since") and not args.get("until"):
         return limit, share, kinds, None
     try:
@@ -1859,22 +1871,50 @@ def debts_of(user, symbol, kinds):
     return found
 
 
-def finished(note, add=False):
-    """Whether everyone was paid under the payroll ``note`` of a time that is over, or, with ``add``, remember it."""
-    t = Treasury["1"]
+def finished(note, span, add=False):
+    """Whether everyone who held a seat in ``span``, two seconds, was paid under the payroll ``note``, a time that is over;
+    or, with ``add``, remember it. Kept with its span: another span of the same payroll is not done by it."""
+    t, key = Treasury["1"], f"{note} {span[0]}-{span[1]}"
     done = t.payrolls_done if t is not None else []
-    if add and t is not None and note not in done:
-        t.payrolls_done = [*done, note][-DONE_KEPT:]
-    return note in done
+    if add and t is not None and key not in done:
+        t.payrolls_done = [*done, key][-DONE_KEPT:]
+    return key in done
+
+
+def recover_stopped(note):
+    """Take out of ``sending`` the transfers of the payroll ``note`` that a batch booked and stopped sending: a trap after
+    one of its ledger answers, or an upgrade, ends its loop, and nothing else sends the rest. A batch is taken for
+    stopped once nothing of it has moved, no transfer booked nor sent, for IN_FLIGHT, the time an answer may still
+    come: until then it may be running, and a transfer it will still send is not touched. One whose call went out is
+    ``unconfirmed``, settled by the ledger's log as any (transfer_revert); one never sent is reversed, and its seat is
+    owed again."""
+    rows = list(each(Transfer, "payroll", note))
+    if not any(t.status == "sending" for t in rows):
+        return
+    if chain.now() < max(max(t.at or 0, t.sent_at or 0) for t in rows) + IN_FLIGHT:
+        return
+    for t in rows:
+        if t.status != "sending":
+            continue
+        if t.sent_at:
+            t.status, t.reply = "unconfirmed", "its batch stopped before the ledger's answer was kept"
+        else:
+            reverse(t, "its batch stopped before it was sent")
 
 
 def pay_batch(c, dept, fund, symbol, note, args):
-    """payroll_run with a ``limit``. A generator."""
+    """payroll_run with a ``limit``. First what an earlier batch of ``note`` left sending, when it stopped
+    (``recover_stopped``). A generator."""
     limit, share, kinds, span = batch_terms(args)
     nothing = {"transfers": [], "seats": 0, "total": 0, "unpaid": 0}
     c.quiet = True  # until it pays someone: the audit log keeps the passes that did
-    if finished(note):
+    recover_stopped(note)
+    if span and finished(note, span):
         return nothing
+    other = next((t.symbol for t in each(Transfer, "payroll", note)
+                  if t.symbol != symbol and t.status not in ("failed", "cancelled")), None)
+    if other:  # what a seat was paid is counted in the token it was paid in, never in another
+        raise Conflict(f"{note} is paid in {other}: a payroll is paid in one token, and this call names {symbol}")
     fee = find(Token, symbol).fee
 
     def choose(debts):
@@ -1893,9 +1933,12 @@ def pay_batch(c, dept, fund, symbol, note, args):
         dept, fund = find(Department, dept.id), find(Fund, fund.id)  # the ledger's answers ended the message
         chosen, left = choose(debts)
     if not chosen:
-        if not left and span and span[1] <= chain.now() and all(
-                t.status in ("completed", "failed", "cancelled") for t in each(Transfer, "payroll", note)):
-            finished(note, add=True)
+        made = list(each(Transfer, "payroll", note))
+        # Done only when it paid somebody: a span in which nobody held a seat marks nothing, or the right one later
+        # would find it done
+        if not left and span and span[1] <= chain.now() and made and all(
+                t.status in ("completed", "failed", "cancelled") for t in made):
+            finished(note, span, add=True)
         return {**nothing, "unpaid": left}
     p, batch, refusal, total = period(), [], None, 0
     for seat, user, salary, rest, cuts in chosen:
@@ -1915,7 +1958,8 @@ def pay_batch(c, dept, fund, symbol, note, args):
         sent = [(yield from send(find(Transfer, pay)))]
         for cut in cuts:
             if sent[0]["status"] == "failed":  # not paid, so nothing is withheld: the next call pays the whole salary
-                reverse(find(Transfer, cut), "the salary was not paid", status="cancelled")
+                if find(Transfer, cut).status == "sending":  # a recovery may have reversed it already
+                    reverse(find(Transfer, cut), "the salary was not paid", status="cancelled")
                 continue
             sent.append((yield from send(find(Transfer, cut))))
             touched.append(find(Transfer, cut).invoice.id)
