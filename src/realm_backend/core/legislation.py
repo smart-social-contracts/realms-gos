@@ -375,10 +375,15 @@ def acts_of(entry):
 
 def own_word(op):
     """Whether the running codex has a ``compute_<op>`` that may answer in the realm's name, as one that decides a vote does:
-    only a chapter of the realm's own layer, as with ``acts_of``, and not legislation from above."""
+    only a chapter of the realm's own layer, as with ``acts_of``, and not legislation from above, nor a department's word."""
     codex = _row_of_running()
     having = [name for name, view in views().items() if any(m["name"] == f"compute_{op}" for m in view["members"])]
-    return bool(having) and all(own_only(codex, name) for name in having)
+    return bool(having) and all(own_only(codex, name) and not decided_by(codex, name) for name in having)
+
+
+def decided_by(codex, subject_matter):
+    """The department that alone changed the realm's chapter on ``subject_matter`` last (api.update_rules.attribute), or ""."""
+    return codex.chapters.get(f"{codex.layers[-1]}/{subject_matter}", {}).get("decided_by", "")
 
 
 def lacking(op, by):

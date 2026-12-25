@@ -387,13 +387,17 @@ def test_a_member_realm_puts_the_vote_to_its_members_and_reports_counts():
     assert ok("membership_vote_list", "alice", status="reported")["votes"][0]["outcome"] == "passed"
 
 
-def test_legislation_from_above_decides_no_vote_for_the_realm():
+def test_neither_legislation_from_above_nor_a_departments_word_decides_a_vote_for_the_realm():
     from ggg import LayeredCodex
     from test_installs import active_id
 
     governed_by(chapter=CHAPTER)
     codex = LayeredCodex[active_id()]
     assert member_realms.decided_by_codex()
+    entry = codex.chapters["arcadia/foreign"]
+    codex.chapters = {"arcadia/foreign": {**entry, "decided_by": "Justice"}}
+    assert not member_realms.decided_by_codex()
+    codex.chapters = {"arcadia/foreign": entry}
     codex.layers = ["eu", "arcadia"]
     for path in (["eu"], ["eu", "arcadia"]):
         codex.layer_paths = {"foreign": path}

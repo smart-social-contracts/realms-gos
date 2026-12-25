@@ -372,7 +372,7 @@ The `realm` subject matter's two entry points are methods of these kinds, so the
 - `compute_member_realm_report(self, realm, vote, action)`: asked in any one subject matter when a realm this one is a
   member of opens a vote of its member realms: the id of the department that decides this realm's word. Without it the
   whole realm votes. This one and the next answer for the realm, so they count only where its own layer alone writes, as
-  `acts` does (§9.3).
+  `acts` does (§9.3), in a chapter that is not the word of a department alone (§7.1).
 - `compute_federal_vote_finalize(self, vote, action, legs, tally)`: asked in any one subject matter when a vote of this
   realm's member realms ends: `True` passes it, and anything else fails it, a text being the reason. `legs` has one record
   per member realm: `realm`, `name`, `population` on the day the vote opened, `member` (whether it still is one), `status`
