@@ -321,7 +321,8 @@ def proposes_release(op, args):
 def _action_about(op, args):
     """The action an operation is about, when it is about a proposal or a federal vote: the one proposed, voted,
     stopped, withdrawn, cancelled or carried by a message. None otherwise."""
-    from ggg import FederalVoteLeg, Proposal
+    from api.federation import leg_of  # imported here: api.federation imports this module, through api.proposals
+    from ggg import Proposal
 
     if op in ("proposal_create", "federal_vote_propose"):
         return args.get("action")
@@ -339,7 +340,7 @@ def _action_about(op, args):
             return None
         if proposal.action is not None:
             return proposal.action
-        leg = first(FederalVoteLeg, "proposal_id", proposal.id)  # a federal vote's leg carries no action of its own
+        leg = leg_of(proposal.id)  # a federal vote's leg carries no action of its own
         return leg.vote.action if leg is not None and leg.vote is not None else None
     return None
 

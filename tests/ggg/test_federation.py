@@ -5,7 +5,7 @@ import pytest
 from ic_python_db import Database
 from api import federation
 import world
-from core import op
+from core import legislation, op
 from core.ratio import PERCENT
 from api import quarters as quarters_api
 from ggg import (Delegation, Department, FederalVote, FederalVoteLeg, FederationMessage, Member, Proposal, Realm, User,
@@ -310,3 +310,53 @@ def test_a_vote_a_quarter_refuses_is_cancelled_and_keeps_its_id():
     reply("north", "federation_message", proposal="P-1")
     fake_chain.state["peers"].clear()
     assert ok("federal_vote_propose", "alice", title="y", action=ACTION)["vote"] == "FV-2"
+
+
+CODEX_CHANGE = {"op": "codex_uninstall", "args": {}}
+
+
+def legs_sharing_an_id(first, second):
+    """The capital's federal votes ``first`` and ``second``: north names its leg of the first P-2, and the capital's own
+    leg of the second is P-2 too. Returns that id."""
+    capital("north")
+    reply("north", "federation_message", proposal="P-2", voters=9)
+    ok("federal_vote_propose", "alice", title="A", action=first)
+    reply("north", "federation_message", proposal="P-9", voters=9)
+    second_vote = ok("federal_vote_propose", "alice", title="B", action=second)["vote"]
+    pid = FederalVoteLeg["id", federation.leg_id(second_vote, fake_chain.SELF)].proposal_id
+    assert pid == "P-2" and Proposal["id", pid].action is None
+    assert federation.leg_of(pid).vote.id == second_vote
+    return pid
+
+
+def test_the_capitals_own_leg_on_the_codex_is_reserved_when_a_quarters_leg_has_its_id():
+    pid = legs_sharing_an_id(ACTION, CODEX_CHANGE)
+    assert legislation.is_reserved("proposal_vote", {"proposal": pid, "choice": "yes"})
+
+
+def test_the_capitals_own_leg_on_no_codex_is_not_reserved_when_a_quarters_leg_on_the_codex_has_its_id():
+    pid = legs_sharing_an_id(CODEX_CHANGE, ACTION)
+    assert not legislation.is_reserved("proposal_vote", {"proposal": pid, "choice": "yes"})
+
+
+def test_a_proposal_of_the_capital_with_the_id_of_a_quarters_leg_is_no_leg():
+    capital("north")
+    reply("north", "federation_message", proposal="P-2", voters=9)
+    ok("federal_vote_propose", "alice", title="A", action=CODEX_CHANGE)
+    assert ok("proposal_create", "alice", title="A text")["proposal"] == "P-2"
+    assert federation.leg_of("P-2") is None
+    assert not legislation.is_reserved("proposal_vote", {"proposal": "P-2", "choice": "yes"})
+
+
+def opened(vote, action):
+    """The capital's message that opens federal vote ``vote`` on ``action`` for a week."""
+    body = {"vote": vote, "action": action, "rule": {"kind": "majority_of_quarters"},
+            "deadline": fake_chain.now() + 7 * 86400, "proposer": "bob", "origin": CAPITAL}
+    return {**body, "hash": federation.freeze(action, body["rule"], body["deadline"])}
+
+
+def test_a_quarter_finds_its_own_leg_by_its_proposal(monkeypatch):
+    quarter(monkeypatch, "north")
+    out = ok("federation_message", CAPITAL, topic="federal_vote.open", body=opened("FV-7", CODEX_CHANGE))
+    assert federation.leg_of(out["proposal"]).id == federation.leg_id("FV-7", "north")
+    assert legislation.is_reserved("proposal_vote", {"proposal": out["proposal"], "choice": "yes"})
