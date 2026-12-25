@@ -250,6 +250,8 @@ def to_ggg(x, t):
     if t == "Ref":
         return ref(x)
     if k == "record":
+        if STORED and STORED[-1] and isinstance(x, str):
+            x = {"id": x}  # a kept reply's id: the view shows the id alone (encoded)
         # An operation's view of a row, or its id. From a view, the record holds what the view shows and nothing else: a
         # GGG reply never gives a caller more than the operation's own reply does. Its values come from the row, for
         # their types (a relation is a Ref, a time a Timestamp), unless the view shows one otherwise.
@@ -473,17 +475,26 @@ def pending_action(a):
         shown = pending.without_secrets(method, {"args": args or {}, "result": result, "summary": get(a, "summary") or []})
         args, result, out["summary"] = shown["args"], shown["result"], shown["summary"]
     ran = get(a, "status") == "done" and result and result.get("ok")
-    return {**out, "call": call_record(method, args),
-            "result": encoded(method, args, {k: v for k, v in result.items() if k != "ok"}) if ran else None}
+    kept = encoded(method, args, {k: v for k, v in result.items() if k != "ok"}, stored=True) if ran else None
+    return {**out, "call": call_record(method, args), "result": kept}
 
 
-def encoded(op, args, out):
+STORED = []  # set while a stored reply is encoded (``encoded``): a record it names by its id shows the id alone
+
+
+def encoded(op, args, out, stored=False):
     """The reply ``out`` of operation ``op`` called with ``args`` as GGG's ``Ok`` value, Candid-encoded with the method's own
-    type. An operation GGG lacks replies in JSON, as its arguments are."""
+    type. An operation GGG lacks replies in JSON, as its arguments are. A ``stored`` reply, a pending action's kept
+    result, is shown as it was kept: a record it names by its id is the id alone, never the row as it is now, which may
+    hold what the reply did not."""
     if op not in METHODS:
         return json.dumps(out, sort_keys=True).encode()
     ok_t = fields(METHODS[op][1])["Ok"]
-    return to_binary(ok_value(op, args, out, ok_t), ok_t)
+    STORED.append(stored)
+    try:
+        return to_binary(ok_value(op, args, out, ok_t), ok_t)
+    finally:
+        STORED.pop()
 
 
 class Shown:
@@ -1202,7 +1213,9 @@ BUILD = {
     "organization_get": lambda o, a: detail("organization", o),
     "contract_get": lambda o, a: {"contract": o["contract"], "amendments": o["amendments"], "next": nxt(o)},
     "tender_get": lambda o, a: {"tender": o["tender"], "bids": o["tender"].get("bids", []), "next": None},
-    "invoice_refresh": lambda o, a: {"items": list(o.get("invoices") or {}), "next": nxt(o)},
+    # The invoices as the operation's reply shows them, an id and a status each: not the rows, which hold the payer
+    "invoice_refresh": lambda o, a: {"items": [{"id": i, "status": status}
+                                               for i, status in (o.get("invoices") or {}).items()], "next": nxt(o)},
     "quarter_directory": lambda o, a: directory(o),
     "quarter_sync": synced,
     "federal_vote_propose": federal_vote,
