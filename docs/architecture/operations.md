@@ -164,7 +164,8 @@ def token_freeze(c, args):
 
 A call the realm pays for has a limit that the realm's own running sets, whoever may make it: a member's key derivation
 (`crypto_derive_key`, a vetKD derivation of about 26 billion cycles) runs at most 30 times a day for each member and
-1,000 times a day for all of them together, and not at all while the realm holds less than 1 T cycles, and the browser
+1,000 times a day for all of them together (once they had 500, a member who had 3 that day is told to try again
+tomorrow, so the rest stays for those who had fewer), and not at all while the realm holds less than 1 T cycles, and the browser
 derives it once for as long as its tab is signed in as the member; a journal issue is signed once, ever
 (`journal_sign`); the Email senders' keys and mails are counted a day (`api/email.py`); an HTTPS outcall fetches only
 what a vote installs or a sync source names.

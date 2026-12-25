@@ -18,6 +18,9 @@ KEYS_A_DAY = 30
 # The keys a day for all the members together, about 26 T cycles: however many members the realm has, a day of
 # derivations spends no more.
 KEYS_A_DAY_IN_ALL = 1_000
+# The keys a day a member has once the members had half of KEYS_A_DAY_IN_ALL today: the other half is kept for those
+# who had few, so that some members cannot spend every member's day.
+KEYS_A_DAY_PAST_HALF = 3
 # What the realm keeps for its own running: under it, it derives nobody's key, since a canister that runs out of
 # cycles stops answering and is later deleted with its data.
 KEY_FLOOR = 1_000_000_000_000
@@ -133,7 +136,8 @@ def deriving(user, args, grant):
 
 def count_key(user):
     """Count one more key derived for ``user`` today, or refuse it (Unavailable): once they had KEYS_A_DAY today, once
-    the members had KEYS_A_DAY_IN_ALL today together, and while the realm holds less than KEY_FLOOR cycles."""
+    the members had KEYS_A_DAY_IN_ALL today together, once the members had half of that and ``user`` had
+    KEYS_A_DAY_PAST_HALF today, and while the realm holds less than KEY_FLOOR cycles."""
     if chain.cycles() < KEY_FLOOR:
         raise Unavailable("the realm is short of cycles and derives no key until it is topped up: try again later")
     today = chain.now() // DAY
@@ -141,6 +145,9 @@ def count_key(user):
         derived.update(day=today, by={}, total=0)
     if derived["by"].get(user, 0) >= KEYS_A_DAY:
         raise Unavailable(f"a member's key is derived at most {KEYS_A_DAY} times a day: try again tomorrow")
+    if derived["total"] * 2 >= KEYS_A_DAY_IN_ALL and derived["by"].get(user, 0) >= KEYS_A_DAY_PAST_HALF:
+        raise Unavailable(f"the members had half of today's {KEYS_A_DAY_IN_ALL} keys, and the rest is kept for those "
+                          f"who had fewer than {KEYS_A_DAY_PAST_HALF}: try again tomorrow")
     if derived["total"] >= KEYS_A_DAY_IN_ALL:
         raise Unavailable(f"the realm derives at most {KEYS_A_DAY_IN_ALL} keys a day for all its members together: "
                           "try again tomorrow")

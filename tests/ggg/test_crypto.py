@@ -293,6 +293,26 @@ def test_the_members_have_their_keys_derived_up_to_the_realms_limit_a_day_togeth
     assert derive("mallory")["ok"]
 
 
+def test_past_half_of_the_days_keys_a_member_who_had_a_few_waits_and_the_others_still_have_theirs(monkeypatch):
+    """Once the members had half of the day's keys together, a member who had KEYS_A_DAY_PAST_HALF today is refused
+    until tomorrow, and the other half stays for those who had fewer."""
+    from api import crypto
+
+    world.build()
+    fake_chain.state["replies"][("aaaaa-aa", "vetkd_derive_key")] = '(record { 2_345 = blob "\\0a\\ffK\\5c" })'
+    monkeypatch.setattr(crypto, "KEYS_A_DAY_IN_ALL", 10)
+    for _ in range(5):  # alice alone has half of the day's ten
+        assert derive("alice")["ok"]
+    refused = derive("alice")
+    assert refused["kind"] == "unavailable" and "kept for those who had fewer than 3" in refused["error"]
+    for _ in range(3):
+        assert derive("bob")["ok"]
+    assert derive("bob")["kind"] == "unavailable"
+    assert derive("dana")["ok"] and derive("carla")["ok"]
+    fake_chain.state["now"] += crypto.DAY
+    assert derive("alice")["ok"]
+
+
 def test_no_key_is_derived_while_the_realm_is_short_of_cycles():
     from api import crypto
 
