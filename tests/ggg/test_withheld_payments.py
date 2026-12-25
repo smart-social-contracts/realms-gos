@@ -151,3 +151,24 @@ def test_a_batch_still_running_keeps_what_it_booked(monkeypatch):
         except StopIteration:
             break
     assert statuses() == ["completed"] * 3
+
+
+# --- when a payroll of a time that is over is done
+
+def test_a_span_in_which_nobody_held_a_seat_marks_no_payroll_done():
+    import time
+    from ggg import Treasury
+
+    def day(seconds):  # the tests' realm keeps UTC
+        return time.strftime("%Y-%m-%d", time.gmtime(seconds))
+
+    fill(crew(1), 1_000_000)
+    first = day(fake_chain.now())  # carla holds her seat from today
+    later(40 * 86400)
+    last = day(fake_chain.now() - 5 * 86400)
+    assert pay(limit=5, since="2020-01-01", until="2020-02-01") == (0, 0)  # nobody held a seat then
+    assert Treasury["1"].payrolls_done == []
+    assert pay(limit=5, since=first, until=last) == (1, 0)  # the right span still pays her
+    assert pay(limit=5, since=first, until=last) == (0, 0)  # and now it is done, with its span
+    assert [d.rsplit(" ", 1)[1] for d in Treasury["1"].payrolls_done] == [
+        "-".join(str(s) for s in treasury.batch_terms({"limit": 1, "since": first, "until": last})[3])]

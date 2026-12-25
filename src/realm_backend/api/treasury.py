@@ -1859,13 +1859,14 @@ def debts_of(user, symbol, kinds):
     return found
 
 
-def finished(note, add=False):
-    """Whether everyone was paid under the payroll ``note`` of a time that is over, or, with ``add``, remember it."""
-    t = Treasury["1"]
+def finished(note, span, add=False):
+    """Whether everyone who held a seat in ``span``, two seconds, was paid under the payroll ``note``, a time that is over;
+    or, with ``add``, remember it. Kept with its span: another span of the same payroll is not done by it."""
+    t, key = Treasury["1"], f"{note} {span[0]}-{span[1]}"
     done = t.payrolls_done if t is not None else []
-    if add and t is not None and note not in done:
-        t.payrolls_done = [*done, note][-DONE_KEPT:]
-    return note in done
+    if add and t is not None and key not in done:
+        t.payrolls_done = [*done, key][-DONE_KEPT:]
+    return key in done
 
 
 def recover_stopped(note):
@@ -1896,7 +1897,7 @@ def pay_batch(c, dept, fund, symbol, note, args):
     nothing = {"transfers": [], "seats": 0, "total": 0, "unpaid": 0}
     c.quiet = True  # until it pays someone: the audit log keeps the passes that did
     recover_stopped(note)
-    if finished(note):
+    if span and finished(note, span):
         return nothing
     fee = find(Token, symbol).fee
 
@@ -1916,9 +1917,12 @@ def pay_batch(c, dept, fund, symbol, note, args):
         dept, fund = find(Department, dept.id), find(Fund, fund.id)  # the ledger's answers ended the message
         chosen, left = choose(debts)
     if not chosen:
-        if not left and span and span[1] <= chain.now() and all(
-                t.status in ("completed", "failed", "cancelled") for t in each(Transfer, "payroll", note)):
-            finished(note, add=True)
+        made = list(each(Transfer, "payroll", note))
+        # Done only when it paid somebody: a span in which nobody held a seat marks nothing, or the right one later
+        # would find it done
+        if not left and span and span[1] <= chain.now() and made and all(
+                t.status in ("completed", "failed", "cancelled") for t in made):
+            finished(note, span, add=True)
         return {**nothing, "unpaid": left}
     p, batch, refusal, total = period(), [], None, 0
     for seat, user, salary, rest, cuts in chosen:
