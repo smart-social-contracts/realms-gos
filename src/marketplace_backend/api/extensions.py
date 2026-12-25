@@ -10,7 +10,8 @@ frontend). Purchase increments ``installs`` (the new counter that
 from typing import Any, Dict, List, Optional
 
 from _cdk import ic
-from api.config import anonymous_refusal, caller_is_admin, canister_refusal, https_refusal, purchase_refusal
+from api.config import (anonymous_refusal, caller_is_admin, canister_refusal, https_refusal, purchase_refusal,
+                        version_refusal)
 from api.developers import developer_name
 from api.licenses import publishing_refusal
 from api.verification import twin_refusal
@@ -109,6 +110,10 @@ def create_extension(
     bytes are no longer the bytes on offer.
     """
     err = _validate_id(extension_id)
+    if err:
+        return {"success": False, "error": err}
+    # The version makes one segment of the package's registry namespace (approval.package_namespace)
+    err = version_refusal(version)
     if err:
         return {"success": False, "error": err}
     # Shown as links and fetched by the pages: a canister id is a canister's principal, an address is https

@@ -84,6 +84,36 @@ def canister_refusal(field: str, value: str) -> Optional[str]:
     return None
 
 
+# basilisk's CPython has no `re` (its import hook hands back an empty stub).
+_ALNUM = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+
+
+def is_id_segment(segment: str) -> bool:
+    """Letters, digits, '_', '-' and '.', starting with a letter or digit: one segment of a listing's id, which
+    neither adds a segment to a registry namespace nor takes one away ('', '.' and '..' are none)."""
+    return bool(segment) and segment[0] in _ALNUM and all(c in _ALNUM or c in "_.-" for c in segment)
+
+
+def is_semver(version: str) -> bool:
+    """1.2.3, optionally followed by -pre or +build of [0-9A-Za-z.-]: a version, which makes one segment of a registry
+    namespace."""
+    if not isinstance(version, str):
+        return False
+    cut = min([i for i in (version.find("-"), version.find("+")) if i >= 0], default=len(version))
+    core, suffix = version[:cut], version[cut + 1:]
+    nums = core.split(".")
+    if len(nums) != 3 or not all(n and all(c in "0123456789" for c in n) for n in nums):
+        return False
+    return cut == len(version) or (bool(suffix) and all(c in _ALNUM or c in ".-" for c in suffix))
+
+
+def version_refusal(version: str) -> Optional[str]:
+    """Why ``version`` may not be a listing's version, or None: it is not semver."""
+    if is_semver(version):
+        return None
+    return f"version must be semver, such as 1.0.0 or 1.0.0-beta.1, not {str(version)[:40]!r}"
+
+
 def principal_refusal(field: str, value: str) -> Optional[str]:
     """Why ``value`` may not stand in ``field``, a caller's principal: it is neither empty nor a principal that signs,
     which the anonymous principal and the management canister are not."""
