@@ -500,6 +500,7 @@ FIX = {
     "Task": scheduled_task,
     "Dispatch": lambda d: {"status": dispatch_status(d)},
     "Proposal": lambda p: proposal_fix(p),
+    "Invite": lambda i: invite_fix(i),
     # The replayed operation's JSON reply stands in for a Candid one.
     "ProposalResult": lambda r: r if "Reply" in r or "Error" in r else {"Error": r.get("error", "")}
     if not r.get("ok", True) else {"Reply": json.dumps(r, sort_keys=True).encode()},
@@ -519,6 +520,13 @@ FIX = {
     "SetupStep": lambda s: s if len(s) == 1 else {camel(s.get("step")): {k: v for k, v in s.items() if k != "step"}},
     "DepartmentEditArgsHead": lambda h: h if isinstance(h, dict) else {"Set": h} if h else {"Clear": None},
 }
+
+
+def invite_fix(invite):
+    """An invite is named by its handle, as invite_list names it: its id, the code's digest, is no reply's to give."""
+    from api import members
+
+    return {"id": members.handle(invite)} if hasattr(invite, "_id") else {}
 
 
 def proposal_fix(p):
@@ -946,6 +954,13 @@ def load(t, key):
     if isinstance(key, dict):
         key = key.get("id")
     row = (db.LISTING or {}).get((cls, str(key))) or db.named(cls, key)  # a row the operation just listed is not read again
+    if row is None and t == "Invite":  # a reply names an invite by its handle (members.handle)
+        from api import members
+
+        try:
+            row = members.invite_named(key)
+        except db.NotFound:
+            row = None
     if row is not None:
         HELD.append(row)
     return row

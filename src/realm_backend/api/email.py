@@ -23,7 +23,7 @@ import hashlib
 
 from core import auth, chain, email_senders
 from core.db import Conflict, Fail, Forbidden, NotFound, Unavailable, each, next_id, put
-from ggg import EmailOut, EmailState, GuestUser, Invite, Member, MemberEmail, Notification, Quarter, Realm, User
+from ggg import EmailOut, EmailState, GuestUser, Member, MemberEmail, Notification, Quarter, Realm, User
 from core.op import op
 from api import crypto, quarters
 from api.notifications import in_language
@@ -305,11 +305,16 @@ def email_test(c, args):
 
 @op("invite.manage", secret=("ciphertext",))
 def email_invite_send(c, args):
-    """Have the Email senders mail a join link, with their fixed text: ``invite``, the id of an invite that can still be
-    used, and ``ciphertext``, the recipient's address and the invite's code as JSON (``{"to", "code"}``), encrypted
+    """Have the Email senders mail a join link, with their fixed text: ``invite``, the handle of an invite that can still
+    be used, and ``ciphertext``, the recipient's address and the invite's code as JSON (``{"to", "code"}``), encrypted
     for ``email-senders:<epoch>`` with ``epoch`` the current one. The senders mail it only if the code is the invite's.
     At most JOINS_A_DAY a day for this canister. Returns ``queued``."""
-    inv = Invite["id", str(args.get("invite") or "")]
+    from api import members  # imported here: api.members imports this module
+
+    try:
+        inv = members.invite_named(args.get("invite"))
+    except NotFound:
+        inv = None
     if not inv or inv.revoked or inv.uses >= inv.max_uses or (inv.expires_at and chain.now() >= inv.expires_at):
         raise Fail("this invite cannot be used")
     named_senders()

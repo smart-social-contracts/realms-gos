@@ -5,7 +5,7 @@ import json
 
 import fake_chain
 import world
-from api.members import digest
+from api.members import digest, handle
 from ggg import Event, Invite, Proposal, Realm
 from kit import call, fire_timers, later, ok
 
@@ -39,7 +39,9 @@ def test_a_voted_invite_shows_its_code_to_nobody_and_works_for_whom_its_proposer
         assert secret not in json.dumps(ok("events", "ctl"))
         for entity in ("Proposal", "Event"):
             assert secret not in json.dumps(ok("realm_export", "ctl", entity=entity, count=500))
-    assert Invite[digest(CODE)] in [Invite[i["id"]] for i in ok("invite_list", "dana")["invites"]]  # managers find it
+    listed = ok("invite_list", "dana")
+    assert handle(Invite["id", digest(CODE)]) in [i["id"] for i in listed["invites"]]  # managers find it
+    assert digest(CODE) not in json.dumps(listed)  # by its handle: nothing a guess of the code can be tried against
     assert ok("realm_join", "newcomer", code=CODE)  # the code Dana hands on still opens the realm
 
 
@@ -80,3 +82,27 @@ def test_a_task_that_makes_an_invite_keeps_no_code_in_its_runs():
     runs = ok("task_logs", "ctl", task="welcome")["runs"]
     assert runs[0]["status"] == "completed" and "TASK-CODE" not in json.dumps(runs)
     assert "TASK-CODE" not in json.dumps(ok("task_list", "ctl"))
+
+
+def test_nothing_an_invite_manager_reads_names_the_digest_of_a_code():
+    """An invite is shown, revoked and mailed by its handle: invite_create's reply, invite_list, invite_revoke's reply,
+    GGG's Invite records and a registration letter's census record name it so, and a code chosen by a person cannot be
+    tried against what they show. A caller that kept the digest from before still revokes by it."""
+    import ggg_api
+    import ggg_methods as g
+
+    world.build()
+    made = ok("invite_create", "dana", code="WINTER-CLERKS-2027-XYZ", max_uses=2)["invite"]
+    secret = digest("WINTER-CLERKS-2027-XYZ")
+    assert made["id"] == handle(Invite["id", secret]) and made["id"].startswith("IN-")
+    shown = [json.dumps(ok("invite_list", "dana")), json.dumps(ggg_api.to_ggg(secret, "Invite")),
+             json.dumps(ggg_api.to_ggg({"id": made["id"]}, "InvitePage"))]
+    fake_chain.state["caller"] = "dana"
+    shown.append(repr(g.ggg_invite_list({"cursor": None, "limit": None})))
+    assert all(secret not in text for text in shown), shown
+    assert ok("invite_revoke", "dana", invite=made["id"]) == {"ok": True, "invite": made["id"]}
+    assert Invite["id", secret].revoked
+    other = ok("invite_create", "dana", code="SPRING-CLERKS-2027-XYZ")["invite"]
+    assert ok("invite_revoke", "dana", invite=digest("SPRING-CLERKS-2027-XYZ"))["invite"] == other["id"]
+    assert "unknown Invite" in call("invite_revoke", "dana", invite="IN-999")["error"]
+

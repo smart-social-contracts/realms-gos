@@ -10,7 +10,7 @@ from core import language
 from core import letters
 from core import picture
 from core import randomness
-from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, sized, view
+from core.db import Conflict, Fail, Forbidden, NotFound, each, find, next_id, page, page_by, sized, view
 from ggg import (Appointment, Attribute, CensusRecord, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
                  UserPicture, UserProfile)
 from api import codex
@@ -174,6 +174,27 @@ def carried_picture(user, value):
 
 def digest(code):
     return hashlib.sha256(code.strip().upper().encode()).hexdigest()
+
+
+HANDLE = "IN-"
+
+
+def handle(invite):
+    """What an invite is shown and revoked by: the number of its row, which says nothing of its code. Its id, the
+    code's digest, is the key a code is looked up by, and no reply gives it: a code a person chose could be tried
+    against it."""
+    return f"{HANDLE}{invite._id}"
+
+
+def invite_named(key):
+    """The invite ``key`` names: its handle, or its id (the code's digest), which a caller kept from before handles.
+    Raises NotFound for none."""
+    key = str(key or "")
+    number = key[len(HANDLE):] if key.startswith(HANDLE) else ""
+    invite = Invite.load(number) if number.isdigit() else Invite["id", key]
+    if invite is None:
+        raise NotFound(f"unknown Invite '{key[:80]}'")
+    return invite
 
 
 def capitals_code(code):
@@ -725,8 +746,8 @@ def filed_by_hand(args, department):
             "once the proposal is accepted")
 
 
-# The invite's id is its code's digest, so a record keeps it no more than the code (``secret=``), but for the member
-# and the delegate that prepared the call, who read it in the pending action (``delivers``).
+# The reply names the invite by its handle; a record keeps it no more than the code (``secret=``), but for the member and
+# the delegate that prepared the call, who read it in the pending action (``delivers``).
 @op("invite.manage", governed=seat_decider, unfiled=filed_by_hand, secret=("code", "id"), delivers=("id",),
     summary=inviting, fixes=voted_with_code, title="Create an invite that carries a profile or a seat")
 def invite_create(c, args):
@@ -751,10 +772,10 @@ def invite_create(c, args):
         within(c, ["org.appoint", *sorted(auth.position_permissions(pos))])
     if Invite["id", digest(code)]:
         raise Conflict("this code is taken")
-    Invite(id=digest(code), profile=profile.id, department=department, position=pos.id if pos else "",
-           max_uses=int(args.get("max_uses", 1)), expires_at=invite_expiry(args), created_by=c.user)
+    invite = Invite(id=digest(code), profile=profile.id, department=department, position=pos.id if pos else "",
+                    max_uses=int(args.get("max_uses", 1)), expires_at=invite_expiry(args), created_by=c.user)
     # Shown once, nested so the audit log never keeps it.
-    return {"invite": {"id": digest(code), "code": code}}
+    return {"invite": {"id": handle(invite), "code": code}}
 
 
 def never_by_vote(args, proposal):
@@ -788,7 +809,7 @@ def identity_invite_create(c, args):
     letters.refuse_second(record, args.get("replace") is True)
     invite = Invite(id=digest(code), expires_at=expires, created_by=c.user)
     letters.issue(record, invite.id)
-    return {"invite": {"id": invite.id, "code": code, "expires_at": expires}}
+    return {"invite": {"id": handle(invite), "code": code, "expires_at": expires}}
 
 
 @op("identity.review", read=True)
@@ -799,27 +820,29 @@ def census_record_get(c, args):
     kept = CensusRecord["id", letters.fingerprint(args["record"])] if letters.has_key() else None
     if kept is None:
         return {"status": "none", "invite": "", "user": "", "quarter": ""}
-    return {"status": letters.status(kept), "invite": kept.invite, "user": kept.user or "", "quarter": kept.quarter}
+    invite = Invite["id", kept.invite]
+    return {"status": letters.status(kept), "invite": handle(invite) if invite else "", "user": kept.user or "",
+            "quarter": kept.quarter}
 
 
 @op("invite.manage", returns="invite")
 def invite_revoke(c, args):
-    """Revoke ``invite`` (its id, not its code) so nobody can use it any more."""
-    inv = find(Invite, args["invite"])
+    """Revoke ``invite`` (its handle, as invite_list shows it, not its code) so nobody can use it any more."""
+    inv = invite_named(args["invite"])
     if inv.revoked:
         raise Conflict("this invite is already revoked")
     inv.revoked = True
-    return {"invite": inv.id}
+    return {"invite": handle(inv)}
 
 
 @op("invite.manage", read=True, returns="invites")
 def invite_list(c, args):
-    """Invites with their profile, seat, uses, expiry and whether they are revoked; codes are never shown.
-    ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1). Returns ``invites`` and
-    ``next``, the ``from`` of the next page (null at the end)."""
+    """Invites with their profile, seat, uses, expiry and whether they are revoked, each by its ``id``, its handle; codes
+    are never shown, nor anything a code can be tried against. ``count`` rows at a time (default 100, at most 500) from
+    row ``from`` (default 1). Returns ``invites`` and ``next``, the ``from`` of the next page (null at the end)."""
     rows, nxt = page(Invite, args)
-    return {"invites": [view(i, "id", "profile", "department", "position", "max_uses", "uses", "expires_at",
-                             "revoked", "created_by") for i in rows], "next": nxt}
+    return {"invites": [{**view(i, "profile", "department", "position", "max_uses", "uses", "expires_at", "revoked",
+                                "created_by"), "id": handle(i)} for i in rows], "next": nxt}
 
 
 @op("permission.grant", governed=in_charge("permission.grant"), returns="profile")
