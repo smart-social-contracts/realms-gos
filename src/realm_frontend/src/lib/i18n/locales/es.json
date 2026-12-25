@@ -226,6 +226,7 @@
     "dismiss_label": "Descartar aviso de modo de prueba"
   },
   "environment_bar": {
+    "caution": "PRECAUCIÓN:",
     "demo": {
       "label": "Demo",
       "message": "Datos simulados, dinero de juego. Aquí {name} no es un servicio de ninguna ciudad ni organismo público real. Por favor, no introduzcas datos personales reales."

@@ -36,7 +36,7 @@ describe('the bar at the top of a realm', () => {
 	it('says the data is simulated, names the realm and links privacy, terms and reporting', () => {
 		render(EnvironmentBar);
 		const text = banner()?.textContent ?? '';
-		expect(text).toContain('Simulated data, play money.');
+		expect(text).toMatch(/Demo\s+·\s+CAUTION:\s+Simulated data, play money\./);
 		expect(text).toContain('València here is not a service of any real city or public body.');
 		expect(text).toContain("Please don't enter real personal data.");
 		const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
@@ -60,7 +60,7 @@ describe('the bar at the top of a realm', () => {
 		network.set('ic');
 		render(EnvironmentBar);
 		expect(banner()).toBeNull();
-		expect(staging()?.textContent).toContain('Test environment');
+		expect(staging()?.textContent).toMatch(/Staging\s+·\s+CAUTION:\s+Test environment/);
 		await fireEvent.click(screen.getByRole('button', { name: 'Hide', exact: true }));
 		expect(staging()).toBeNull();
 	});

@@ -23,7 +23,7 @@ test.describe('the bar at the top', () => {
     await serveAs(context, 'staging');
     await page.goto('/extensions');
     const n = page.getByRole('region', { name: 'Staging', exact: true });
-    await expect(n).toHaveText(/Staging · Test environment/);
+    await expect(n).toHaveText(/Staging ·\s+CAUTION:\s+Test environment/);
     await expect(n.getByRole('link')).toHaveCount(0);
     // It is at the top and the header starts below it.
     const bar = (await n.boundingBox())!;
@@ -40,6 +40,7 @@ test.describe('the bar at the top', () => {
       const n = notice(page);
       await expect(n).toBeVisible();
       await expect(n.getByText(BODY)).toBeVisible();
+      await expect(n).toHaveText(/Demo ·\s+CAUTION:\s+Simulated data/);
       await expect(n.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', 'https://demo.gos.earth/privacy');
       await expect(n.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', 'https://demo.gos.earth/terms');
       await expect(n.getByRole('link', { name: 'Report content' })).toHaveAttribute(

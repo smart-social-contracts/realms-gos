@@ -226,6 +226,7 @@
     "dismiss_label": "Fermer l'avis du mode test"
   },
   "environment_bar": {
+    "caution": "ATTENTION :",
     "demo": {
       "label": "Demo",
       "message": "Simulated data, play money. {name} here is not a service of any real city or public body. Please don't enter real personal data."

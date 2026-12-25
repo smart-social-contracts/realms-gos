@@ -40,7 +40,9 @@
 {#if !hidden}
   <div class="environment-bar" data-bar={bar} use:inset role="region" aria-label={$_(`environment_bar.${bar}.label`)}>
     <p>
-      <strong>{$_(`environment_bar.${bar}.label`)}</strong> · {$_(`environment_bar.${bar}.message`)}&ensp;
+      <strong>{$_(`environment_bar.${bar}.label`)}</strong> ·
+      {#if bar !== 'unknown'}<strong>{$_('environment_bar.caution')}</strong>{/if}
+      {$_(`environment_bar.${bar}.message`)}&ensp;
       {#if bar === 'demo'}
         <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{$_('environment_bar.privacy')}</a>
         <a href={TERMS_URL} target="_blank" rel="noreferrer">{$_('environment_bar.terms')}</a>

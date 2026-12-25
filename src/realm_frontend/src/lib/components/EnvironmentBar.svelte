@@ -44,6 +44,7 @@
 	>
 		<p class="min-w-0 flex-1">
 			<strong class="text-gray-900">{$_(`environment_bar.${bar}.label`)}</strong> ·
+			<strong class="text-gray-900">{$_('environment_bar.caution')}</strong>
 			{$_(`environment_bar.${bar}.message`, { values: { name: $realmName || $_('environment_bar.this_realm') } })}
 			{#if bar === 'demo'}{' '}<DemoLegalLinks />{/if}
 		</p>

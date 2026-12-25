@@ -1,5 +1,6 @@
 {
   "environment_bar": {
+    "caution": "ATTENTION :",
     "staging": {
       "label": "Staging",
       "message": "Environnement de test"

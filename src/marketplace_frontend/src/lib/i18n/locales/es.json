@@ -1,5 +1,6 @@
 {
   "environment_bar": {
+    "caution": "PRECAUCIÓN:",
     "demo": {
       "label": "Demo",
       "message": "Datos simulados, dinero de juego. Nada de lo que hay aquí es un servicio público real. Todo lo que introduzcas es público y se borra en el próximo reinicio. Por favor, no introduzcas datos personales reales."

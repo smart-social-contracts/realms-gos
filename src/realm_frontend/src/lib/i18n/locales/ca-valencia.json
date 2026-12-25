@@ -226,6 +226,7 @@
     "dismiss_label": "Descarta l'avís del mode de prova"
   },
   "environment_bar": {
+    "caution": "PRECAUCIÓ:",
     "demo": {
       "label": "Demo",
       "message": "Simulated data, play money. {name} here is not a service of any real city or public body. Please don't enter real personal data."
