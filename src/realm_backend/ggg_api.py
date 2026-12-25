@@ -584,6 +584,17 @@ def invite_fix(invite):
     return {"id": members.handle(invite)} if hasattr(invite, "_id") else {}
 
 
+# What invite_list shows of an invite (api.members.invite_list): never who redeemed it, nor its code
+INVITE_SHOWN = ("profile", "department", "position", "max_uses", "uses", "expires_at", "revoked", "created_by")
+
+
+def invite_shown(name):
+    """The invite ``name`` (its handle) names, as invite_list shows it, for the replies that name an invite by it."""
+    from api import members
+
+    return {**db.view(members.invite_named(name), *INVITE_SHOWN), "id": name}
+
+
 def proposal_fix(p):
     """A proposal's carried call and its result as anyone who reads them sees them (legislation.proposal_shown): without
     what the operation keeps secret (``secret=``), so that a record built from the row, where a reply gives only the
@@ -1223,7 +1234,8 @@ BUILD = {
     "read_for": lambda o, a: encoded(a["method"], a["args"], o),
     "action_approve": lambda o, a: Shown(o["action"]),
     "action_collect": lambda o, a: encoded(o["method"], o["args"], {k: v for k, v in o["result"].items() if k != "ok"}),
-    "invite_create": lambda o, a: {"invite": o["invite"]["id"], "code": o["invite"]["code"]},
+    "invite_create": lambda o, a: {"invite": invite_shown(o["invite"]["id"]), "code": o["invite"]["code"]},
+    "invite_revoke": lambda o, a: invite_shown(o["invite"]),
     "me": me,
     "delegation_list": delegations,
     "my_invoices": page_of("invoices", lambda i: {"invoice": i, "pay_to": i["pay_to"]}),

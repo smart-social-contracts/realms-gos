@@ -4,6 +4,7 @@ its id and its status."""
 import fake_chain
 import ggg_api
 import ggg_methods as g
+import world
 from core import op
 from core.candid import Reader
 from ggg import Invoice
@@ -36,3 +37,13 @@ def test_ggg_invoice_refresh_shows_each_invoice_by_its_id_and_status():
     assert [i["id"] for i in items] == [inv] and items[0]["status"] == {"Overdue": None}
     assert items[0]["items"] == [] and items[0]["amount"] in ("", "0", 0) and items[0]["payment"] is None
     assert Invoice[inv].amount == 120
+
+
+def test_ggg_invite_revoke_shows_the_invite_as_invite_list_does_never_who_redeemed_it():
+    world.build()
+    made = ok("invite_create", "bob", max_uses=2)["invite"]
+    ok("realm_join", "maria", code=made["code"])
+    fake_chain.state["caller"] = "bob"
+    shown = op.run(g.ggg_invite_revoke(made["id"]))["Ok"]
+    assert shown["id"] == made["id"] and shown["revoked"] is True and shown["uses"] == 1
+    assert shown["redeemed_by"] == []
