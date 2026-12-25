@@ -560,9 +560,9 @@ def build(job):
             return None
         update_rules.attribute(current, entries, own, job.proposal, job.change_list.get("department", ""))
     else:
-        for chapter, department in job.staged["announced"].get("decided_by", {}).items():
+        for chapter, word in job.staged["announced"].get("decided_by", {}).items():
             if chapter in entries:
-                entries[chapter]["decided_by"] = department
+                entries[chapter].update(decided_by=word["department"], held=word["held"])
     if len(json.dumps(entries)) > JSON_MAX:
         raise Fail(f"a codex of {len(entries)} chapters with these URLs is more than the realm stores per codex")
     when = activates_at_of(job)

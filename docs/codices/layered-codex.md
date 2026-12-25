@@ -371,7 +371,8 @@ The `realm` subject matter's two entry points are methods of these kinds, so the
   zone set-up in it needs no check against creating a zone twice: zones are keyed by their primary ids.
 - `compute_member_realm_report(self, realm, vote, action)`: asked in any one subject matter when a realm this one is a
   member of opens a vote of its member realms: the id of the department that decides this realm's word. Without it the
-  whole realm votes.
+  whole realm votes. This one and the next answer for the realm, so they count only where its own layer alone writes, as
+  `acts` does (§9.3).
 - `compute_federal_vote_finalize(self, vote, action, legs, tally)`: asked in any one subject matter when a vote of this
   realm's member realms ends: `True` passes it, and anything else fails it, a text being the reason. `legs` has one record
   per member realm: `realm`, `name`, `population` on the day the vote opened, `member` (whether it still is one), `status`
@@ -1213,10 +1214,14 @@ class Amendment(above("amendment")):
 - **A department lets the codex do no more than it may do itself.** Whatever the methods answer, an install that a
   department decided is refused when an own chapter it adds or changes lists in `acts` (§9.3), or a single-file codex in its
   capabilities, an operation that the department does not hold the permission of, that a vote decides, that hands out
-  permissions, or whose permission depends on its arguments. The whole realm can approve those. The chapter stays that
+  permissions, that asks for no permission (it goes by who calls, and the codex calls as the realm: `codex_remember`), or
+  whose permission depends on its arguments. So is one that would answer for the whole realm:
+  `compute_federal_vote_finalize` and `compute_member_realm_report`, or their hooks in a single-file codex. The whole realm
+  can approve those. The chapter stays that
   department's word (`decided_by` in the codex's record) until the whole realm changes it. While it is, its hooks do no
   such operation either, listed or not, alone or through another chapter; a governed one they queue is still proposed.
-  A quarter gets the same word from its capital.
+  A quarter gets the same word from its capital, with the permissions the department held there when the codex was
+  announced: it has departments of its own.
 - The rules are those the realm's own layer states: a layer from above on the same subject matter does not take them away.
   An install whose new codex has rules that could not be asked (no `*`, a method that does not exist, rules in two
   chapters) is refused, since only a revert would change that codex again.

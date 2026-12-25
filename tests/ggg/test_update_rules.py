@@ -173,11 +173,28 @@ def test_a_departments_bylaw_never_acts_beyond_the_department(trusting):
     assert "nobody votes on what a chapter does by itself" in judges({"arcadia/finances": text(grab)})
     assert active_id() == before and UserProfile["justice.judge"].allowed_to == held
     for act, reason in (("invoice_create", "does not hold treasury.manage"), ("no_such", "no operation of this realm"),
+                        ("codex_remember", "goes by who calls"), ("proposal_run_scheduled", "goes by who calls"),
                         ("invite_create", "hands out permissions"), ("penalty_execute", "depends on its arguments")):
         judge = UserProfile["justice.judge"]
         judge.allowed_to = [*held, "invite.manage", "fine.apply"]
         assert reason in judges({"arcadia/finances": text(BYLAW % (f'"{act}"', "case_list()"))})
     assert active_id() == before
+
+
+@pytest.mark.parametrize("function", ["compute_federal_vote_finalize(self, vote, action, legs, tally)",
+                                      "compute_member_realm_report(self, realm, vote, action)"])
+def test_a_departments_bylaw_never_answers_for_the_whole_realm(trusting, function):
+    answers = text(FINANCES % 5 + f"\n    def {function}:\n        return True\n")
+    assert "it decides for the whole realm" in judges({"arcadia/finances": answers})
+    assert everyone({"arcadia/finances": answers}, SEVEN, TWO_THIRDS) == ""  # the realm may
+    assert "it decides for the whole realm" in judges({"arcadia/finances": answers.replace(b"5", b"6")})
+
+
+def test_a_departments_bylaw_does_not_write_what_the_codex_remembers(trusting):
+    """The realm's own chapters act on it."""
+    assert judges({"arcadia/finances": bylaw('codex_remember(part="payroll", memory={"pay_to": "JUSTICE"})')}) == ""
+    fire_timers()
+    assert ok("codex_facts", "ctl")["memory"] == {} and "goes by who calls" in failures()
 
 
 def test_a_departments_bylaw_does_what_the_department_may(trusting):
@@ -436,6 +453,10 @@ def test_a_departments_single_file_codex_never_acts_beyond_the_department(realm)
     judge.allowed_to = [*judge.allowed_to, "codex.install"]
     error = denied("codex_install", "elena", department="Justice", **solo("1.1.0", rules={"*": "text"}, capabilities=["fund_create"]))
     assert "may not do fund_create" in error and active_id() == "solo@1.0.0"
+    votes = SINGLE + "\n\n@hook\ndef member_realm_vote(args):\n    return {}\n"
+    error = denied("codex_install", "elena", department="Justice",
+                   **solo("1.1.0", votes, rules={"*": "text"}, hooks=["code", "text", "member_realm_vote"]))
+    assert "it decides for the whole realm" in error
     ok("codex_install", "elena", department="Justice", **solo("1.1.0", rules={"*": "text"}))
     assert active_id() == "solo@1.1.0"
 

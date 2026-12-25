@@ -31,6 +31,8 @@ from ggg import Codex, Department, FederalVoteLeg, LayeredCodex, Proposal, Realm
 from ic_python_repo import Rules, RulesError, changes, matches
 
 MANIFEST, HOOKS = "manifest.json", "backend/hooks.py"
+# The functions of a codex, layered or of a single file, whose answer is a decision of the whole realm (api.member_realms).
+DECIDES = {"compute_federal_vote_finalize", "compute_member_realm_report", "federal_vote_outcome", "member_realm_vote"}
 
 
 def files(codex):
@@ -162,18 +164,22 @@ def alone(found, subject_matter):
     return subject_matter in found and not any(matches(f"*/{subject_matter}", f) for f in found)
 
 
-def refuse_more_than_held(department, was, new, acts):
+def refuse_more_than_held(department, was, new, has):
     """Fail when the word of ``department``, not the whole realm's, would let the codex of files ``new`` do by itself what the
-    department may not do (api.members.beyond). ``acts`` has the operations of each file that acts; a file that acts as
-    before, and is as it was in the files ``was``, is nothing the department decided."""
+    department may not do (api.members.beyond), or decide for the whole realm (``DECIDES``). ``has`` gives the operations
+    each file does by itself and the names of its functions; a file that is as it was in the files ``was`` is nothing the
+    department decided."""
     from api import members  # it imports the install task, which imports this module
 
-    for file, names in sorted(acts.items()):
-        if not (alone(was, file) and was[file] == new[file]):
-            for name in names:
-                why = members.beyond(department, name)
-                if why:
-                    raise Fail(f"{file} may not do {name} by itself on the word of {department.id} alone: {why}")
+    for file, (acts, functions) in sorted(has.items()):
+        if alone(was, file) and was[file] == new[file]:
+            continue
+        for name in sorted(DECIDES & set(functions)):
+            raise Fail(f"{file} may not have {name} on the word of {department.id} alone: it decides for the whole realm")
+        for name in acts:
+            why = members.beyond(name, department.id)
+            if why:
+                raise Fail(f"{file} may not do {name} by itself on the word of {department.id} alone: {why}")
 
 
 def attribute(current, entries, own, proposal_id, directly=""):
@@ -191,10 +197,10 @@ def attribute(current, entries, own, proposal_id, directly=""):
             entry["decided_by"] = by
 
 
-def check(current, new, proposal_id, directly="", views=None, own="", capabilities=()):
+def check(current, new, proposal_id, directly="", views=None, own=""):
     """Before ``new`` (its ``files``) replaces the codex ``current``: every function that ``current`` names for a file that
-    changes allows it, or Fail with the reason. ``views`` and ``own`` describe a layered codex (``core.legislation.build``),
-    ``capabilities`` one of a single file. A generator: a function of a single-file codex is a hook."""
+    changes allows it, or Fail with the reason. ``views`` and ``own`` describe a layered codex (``core.legislation.build``).
+    A generator: a function of a single-file codex is a hook."""
     from api import codex
 
     if current is None or Realm["1"].status == "setup":  # the founder decides until the realm launches (I-ADM-2)
@@ -219,6 +225,10 @@ def check(current, new, proposal_id, directly="", views=None, own="", capabiliti
         raise Fail(f"the codex in force refuses the change: {verdict.reason}"[:500])
     department = Department[decided["department"]]
     if not department.is_root:
-        acts = {MANIFEST: capabilities} if views is None else {
-            name: legislation.acts_in(view) for name, view in views.items() if alone(new, name)}
-        refuse_more_than_held(department, files(current), new, acts)
+        if views is None:
+            manifest = json.loads(new[MANIFEST])
+            has = {MANIFEST: (manifest.get("capabilities", []), manifest.get("hooks", []))}
+        else:
+            has = {name: (legislation.acts_in(view), [m["name"] for m in view["members"]])
+                   for name, view in views.items() if alone(new, name)}
+        refuse_more_than_held(department, files(current), new, has)

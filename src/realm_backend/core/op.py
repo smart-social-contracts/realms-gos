@@ -251,10 +251,10 @@ def decides_alone(user, department, perm):
     return members.decides_alone(user, department, perm)
 
 
-def beyond_department(department, name):
+def beyond_department(name, department, held):
     from api import members  # it imports this module
 
-    return members.beyond(department, name)
+    return members.beyond(name, department, held)
 
 
 def direct(department):

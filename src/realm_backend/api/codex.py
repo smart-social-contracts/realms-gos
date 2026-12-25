@@ -554,8 +554,7 @@ def codex_install(c, args):
     if current and current.id == key:
         raise Conflict(f"{key} is already active")
     update_rules.refuse_unusable(manifest=manifest)
-    yield from update_rules.check(current, update_rules.single(manifest, source), c.proposal, args.get("department", ""),
-                                  capabilities=manifest.get("capabilities", []))
+    yield from update_rules.check(current, update_rules.single(manifest, source), c.proposal, args.get("department", ""))
     row = Codex[key] or Codex(id=key)
     row.version, row.checksum, row.manifest, row.source = manifest["version"], digest, manifest, source
     row.capabilities, row.installed_at, row.schedules = manifest.get("capabilities", []), chain.now(), {}

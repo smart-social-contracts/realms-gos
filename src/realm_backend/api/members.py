@@ -63,10 +63,12 @@ def decides_alone(principal, department, perm):
 HANDS_OUT = ("invite_create", "representative_add")
 
 
-def beyond(department, name):
-    """Why ``department`` cannot let a codex do the operation ``name`` by itself, or "" when it can. A codex does it as the
-    realm, with no vote and no check of who holds what, so the department may allow only what it may do itself whatever the
-    arguments: it holds the permission, nobody votes on the operation, and the operation hands out no permission."""
+def beyond(name, department, held=None):
+    """Why the department named ``department``, which holds the permissions ``held`` (by default, those of this realm's
+    department), cannot let a codex do the operation ``name`` by itself, or "" when it can. A codex does it as the realm, with no vote and no check of who holds what, so the
+    department may allow only what it may do itself whatever the arguments: it holds the permission, nobody votes on the
+    operation, and the operation hands out no permission. One that asks for no permission goes by who calls, and the
+    realm is not the department: only what such a one shows is allowed."""
     spec = ops().get(name)
     if spec is None:
         return "it is no operation of this realm"
@@ -76,9 +78,13 @@ def beyond(department, name):
         return "it hands out permissions"
     if spec["perm_for"]:
         return "the permission it needs depends on its arguments"
-    if spec["perm"] and not {spec["perm"], "all"} & powers(department):
-        return f"{department.id} does not hold {spec['perm']}"
-    return ""
+    if not spec["perm"]:
+        return "" if spec["read"] else "it goes by who calls, not by what they hold"
+    if held is None:
+        if Department[department] is None:
+            return "that department no longer exists"
+        held = powers(Department[department])
+    return "" if {spec["perm"], "all"} & set(held) else f"{department} does not hold {spec['perm']}"
 
 
 def in_charge(perm):

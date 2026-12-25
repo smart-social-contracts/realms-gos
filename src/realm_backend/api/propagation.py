@@ -24,12 +24,12 @@ install job.
 import json
 
 from api import codex as runtime
-from api import installs, links, quarters, tasks
+from api import installs, links, members, quarters, tasks
 from core import chain, change_list, compliance, legislation
 from core import layered_codex as store
 from core.db import JSON_MAX, Conflict, Fail, each, find, first, next_id, put
 from core.op import op
-from ggg import Codex, FederationMessage, InstallJob, LayeredCodex, Quarter, Task, TaskSchedule
+from ggg import Codex, Department, FederationMessage, InstallJob, LayeredCodex, Quarter, Task, TaskSchedule
 
 # The federation_message topics of this module (core.legislation lists them: no chapter, hook or forbid runs on a message
 # that carries one). A local holder of quarter.sync can relay any other topic to the quarters, but never these: only the
@@ -71,9 +71,21 @@ def announce(job):
 
 def words(row):
     """For a quarter that stages the codex ``row``: which of its chapters are a department's word (``decided_by``,
-    api.update_rules.attribute), by chapter id, when some are."""
-    found = {chapter: entry["decided_by"] for chapter, entry in row.chapters.items() if entry.get("decided_by")}
+    api.update_rules.attribute), by chapter id, when some are, each with the ``department`` and the permissions it holds here
+    (``held``): a quarter has departments of its own, and holds the chapter to what the capital's may do."""
+    found = {}
+    for chapter, entry in row.chapters.items():
+        if entry.get("decided_by"):
+            department = Department[entry["decided_by"]]
+            found[chapter] = {"department": entry["decided_by"],
+                              "held": sorted(members.powers(department)) if department is not None else []}
     return {"decided_by": found} if found else {}
+
+
+def is_word(value):
+    """Whether ``value`` is what ``words`` says of a chapter."""
+    return isinstance(value, dict) and isinstance(value.get("department"), str) and isinstance(value.get("held"), list) \
+        and all(isinstance(perm, str) for perm in value["held"])
 
 
 def for_quarters(layers):
@@ -211,8 +223,8 @@ def on_stage(c, body):
     if not ((layers is None and whole is None) or staged_layers(layers)):
         raise Fail("layers are {relays: [...], vouchers: {...}, vouching: {...} or null}")
     words = body.get("decided_by") or {}
-    if not (isinstance(words, dict) and all(isinstance(department, str) for department in words.values())):
-        raise Fail("decided_by is {chapter: department}")
+    if not (isinstance(words, dict) and all(map(is_word, words.values()))):
+        raise Fail("decided_by is {chapter: {department, held: [permissions]}}")
     current = runtime.active()
     if current is not None and current.id == codex_id:
         return {"staged": "active"}

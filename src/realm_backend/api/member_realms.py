@@ -196,7 +196,7 @@ def decided_by_codex():
     running = codex.active_legacy()
     if running is not None:
         return OUTCOME in (running.manifest or {}).get("hooks", [])
-    return any(m["name"] == "compute_federal_vote_finalize" for v in legislation.views().values() for m in v["members"])
+    return legislation.own_word("federal_vote_finalize")
 
 
 def rule_in_force(action):
@@ -256,9 +256,10 @@ def judged(vote, tally):
         out = yield from codex.hook(OUTCOME, asked, question=True)
         if out is not None:
             answer = out.get("result") if out.get("ok") else str(out.get("error"))
-        else:
+        elif legislation.own_word("federal_vote_finalize"):
             answer = yield from codex.compute("federal_vote_finalize", asked)
-            answer = "the codex has no function for it any more" if answer is None else answer
+        else:
+            answer = "the codex has no function for it any more"
     except Exception as e:  # noqa: BLE001  whatever it failed with, the codex has not passed the vote
         answer = str(e)
     if answer is True:
@@ -432,7 +433,7 @@ def deciding(realm, vote, action):
         out = yield from codex.hook("member_realm_vote", {"realm": realm, "vote": vote, "action": action})
         if out is not None:
             chosen = (out.get("result") or {}).get("department") if out.get("ok") else None
-        else:
+        elif legislation.own_word("member_realm_report"):
             chosen = yield from codex.compute("member_realm_report", {"realm": realm, "vote": vote, "action": action})
     except Exception:  # noqa: BLE001  the codex records its own failure
         chosen = None

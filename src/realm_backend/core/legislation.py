@@ -373,6 +373,14 @@ def acts_of(entry):
     return tuple(entry["acts"]) if codex is not None and own_only(codex, entry["subject_matter"]) else ()
 
 
+def own_word(op):
+    """Whether the running codex has a ``compute_<op>`` that may answer in the realm's name, as one that decides a vote does:
+    only a chapter of the realm's own layer, as with ``acts_of``, and not legislation from above."""
+    codex = _row_of_running()
+    having = [name for name, view in views().items() if any(m["name"] == f"compute_{op}" for m in view["members"])]
+    return bool(having) and all(own_only(codex, name) for name in having)
+
+
 def lacking(op, by):
     """Which of the subject matters ``by``, those whose methods were running, each with its ``acts``, do not list ``op``: a
     hook does it by itself when none is missing. A chapter that another uses may be another body's word, or from above,
@@ -383,16 +391,13 @@ def lacking(op, by):
 def beyond(op, by):
     """Why no hook does ``op`` itself while the methods of the subject matters ``by`` are running, or "": a chapter of the
     realm's own layer that a department changed (``decided_by``, api.update_rules.attribute) is that department's word, and
-    does nothing that the department may not (api.members.beyond). The chapters that the whole realm decided do what the
-    realm may."""
-    from ggg import Department
-
+    does nothing that the department may not (api.members.beyond). In a quarter the department is its capital's, which said
+    what it held (``held``, api.propagation.words). The chapters that the whole realm decided do what the realm may."""
     codex = _row_of_running()
     for name in by:
         entry = codex.chapters.get(f"{codex.layers[-1]}/{name}", {}) if codex is not None else {}
         if entry.get("decided_by"):
-            department = Department[entry["decided_by"]]
-            why = beyond_department(department, op) if department is not None else "that department no longer exists"
+            why = beyond_department(op, entry["decided_by"], entry.get("held"))
             if why:
                 return f"{name} is the word of {entry['decided_by']} alone: {why}"
     return ""
