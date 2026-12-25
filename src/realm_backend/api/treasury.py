@@ -300,13 +300,20 @@ def adopted_rule(fund):
 
 # --- transfers ------------------------------------------------------------------------------------
 
+def payout_owner(to):
+    """The owner whose payout accounts pay ``to``: the one its reference names, and no other. A bare principal is a user,
+    ``User:<p>``; an organization only when it is written ``Organization:<id>``; any other kind (a follower realm) as
+    written, which keeps none. An organization whose id reads as a user's is never the payee of a payment to that user."""
+    kind, sep, _ = to.partition(":")
+    return to if sep and kind else f"User:{to}"
+
+
 def payout_account(to, symbol):
-    """The payout account of ``to`` for ``symbol``: the first one that names it, saved under ``to`` as given, as a user
-    or as an organization. None when there is none."""
-    for owner in (to, f"User:{to}", f"Organization:{to}"):
-        for a in each(PaymentAccount, "owner", owner):
-            if a.symbol == symbol:
-                return a
+    """The payout account of ``to`` for ``symbol``: the first one that names it, saved under the owner ``to`` names
+    (``payout_owner``). None when there is none."""
+    for a in each(PaymentAccount, "owner", payout_owner(to)):
+        if a.symbol == symbol:
+            return a
     return None
 
 
@@ -509,8 +516,8 @@ def payees(args):
     to = str(args.get("to") or "")
     plain = to.removeprefix("User:").removeprefix("Follower:").removeprefix("Organization:")
     paid = {to, plain, address(to, args.get("symbol") or currency())}
-    if Organization["id", plain]:
-        paid |= people(f"Organization:{plain}")
+    if to.startswith("Organization:"):  # the organization ``to`` names, as payout_owner reads it, and no other
+        paid |= people(to)
     return paid - {""}
 
 

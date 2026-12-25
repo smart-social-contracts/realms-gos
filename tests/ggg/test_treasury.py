@@ -125,7 +125,7 @@ def test_story_agora_finance():
 
     world.grant(depts["Infrastructure"], "transfer.create")
     world.policy(depts["Infrastructure"], 1, 2)
-    p = ok("transfer_create", "carla", fund="ROADS", to="buildco", amount=50_000, category="capital")["proposal"]
+    p = ok("transfer_create", "carla", fund="ROADS", to="Organization:buildco", amount=50_000, category="capital")["proposal"]
     out = adopt(p)
     assert (out["status"], out["ledger_tx"]) == ("completed", "18234")
     assert 'principal "buildco-wallet"' in fake_chain.state["calls"][-1][2]
@@ -184,15 +184,14 @@ def test_I_FIN_2_money_leaves_a_fund_only_by_transfer_under_the_owners_policy():
     assert "party" in denied("transfer_create", "carla", fund="ROADS", to="User:carla", amount=1)
     assert "party" in denied("transfer_create", "carla", fund="ROADS", to="Follower:carla", amount=1)
     Organization(id="carla-works", description="Carla's own firm", admins=["carla"])
-    for to in ("carla-works", "Organization:carla-works"):
-        assert "party" in denied("transfer_create", "carla", fund="ROADS", to=to, amount=1)
+    assert "party" in denied("transfer_create", "carla", fund="ROADS", to="Organization:carla-works", amount=1)
     account = next(a for a in rows(PaymentAccount) if a.owner == "Organization:buildco")
     account.address = "carla"  # BuildCo is paid to her
-    assert "party" in denied("transfer_create", "carla", fund="ROADS", to="buildco", amount=1)
+    assert "party" in denied("transfer_create", "carla", fund="ROADS", to="Organization:buildco", amount=1)
     account.address = "buildco"
-    assert "less than" in call("transfer_create", "carla", fund="ROADS", to="buildco", amount=5_000)["error"]
+    assert "less than" in call("transfer_create", "carla", fund="ROADS", to="Organization:buildco", amount=5_000)["error"]
     world.policy(depts["Infrastructure"], 2, 3)
-    out = ok("transfer_create", "carla", fund="ROADS", to="buildco", amount=500)
+    out = ok("transfer_create", "carla", fund="ROADS", to="Organization:buildco", amount=500)
     assert out["requires_vote"] and Transfer.count() == 0
     assert not payouts()
 

@@ -1,5 +1,6 @@
 from core import auth, chain
 from core import it_team
+from core.principal import valid as principal_text
 from api import members
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, listed, next_id, page, ref, sized, view
 from ggg import (Appointment, Authority, Department, GuestUser, Member, Organization, Position, Proposal, Realm, User,
@@ -523,7 +524,12 @@ def kind_of(args, default):
 @op("organization.add", returns="organization")
 def organization_register(c, args):
     """Register ``organization`` (a new name) with an optional ``description`` and ``kind`` (company, party, union,
-    association, or other, the default); you become its only admin. Returns ``organization``."""
+    association, or other, the default); you become its only admin. Returns ``organization``. The name is the
+    organization's own: never a principal, nor text with a ``:``, which a reference to a user or another kind reads as."""
+    name = args["organization"]
+    if not isinstance(name, str) or ":" in name or principal_text(name):
+        raise Fail(f"{quoted(str(name)[:80])} cannot be an organization's name: it is a principal or holds a ':', "
+                   "as a reference to a person or to another kind of record does")
     if Organization["id", args["organization"]]:
         raise Conflict(f"organization {args['organization']} exists")
     Organization(id=args["organization"], description=args.get("description", ""), admins=[c.user],

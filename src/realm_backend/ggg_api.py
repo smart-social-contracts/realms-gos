@@ -205,8 +205,8 @@ def ref(x):
     if hasattr(x, "_id"):
         return {"kind": REF_KINDS.get(type(x).__name__, type(x).__name__), "id": ident(x)}
     kind, _, key = str(x or "").rpartition(":")
-    if not kind and key:  # Realms GOS takes a bare id for an organization of that name, or else a user
-        kind = "Organization" if ggg.Organization[key] else "User"
+    if not kind and key:  # a bare id names a user, as Realms GOS reads it; an organization is written Organization:<id>
+        kind = "User"
     return {"kind": REF_KINDS.get(kind, kind), "id": key}
 
 

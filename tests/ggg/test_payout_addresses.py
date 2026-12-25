@@ -66,7 +66,7 @@ def test_a_payout_address_that_is_a_principal_is_saved_and_paid():
     ok("payment_account_add", "dr-ana", organization="clinic-b", network="ICP", address="2vxsx-fae", symbol="REALM")
     assert ok("transfer_create", "ctl", fund="ROOT", to="alice", amount=100)["status"] == "completed"
     assert 'owner = principal "aaaaa-aa"' in payouts()[-1][2]
-    assert ok("transfer_create", "ctl", fund="ROOT", to="clinic-b", amount=100)["status"] == "completed"
+    assert ok("transfer_create", "ctl", fund="ROOT", to="Organization:clinic-b", amount=100)["status"] == "completed"
     assert 'owner = principal "2vxsx-fae"' in payouts()[-1][2]
 
 
@@ -105,7 +105,7 @@ def test_a_proposal_to_pay_an_address_that_is_no_longer_valid_fails_without_payi
 def test_a_payee_with_no_payout_account_yet_can_be_voted_a_payment_and_is_paid_at_the_one_it_adds():
     roads_decided_by_vote()
     Organization(id="Build Co", description="a contractor whose name is not a principal", admins=["bob"])
-    p = ok("transfer_create", "carla", fund="ROADS", to="Build Co", amount=100)["proposal"]
+    p = ok("transfer_create", "carla", fund="ROADS", to="Organization:Build Co", amount=100)["proposal"]
     ok("payment_account_add", "bob", organization="Build Co", network="ICP", address="2vxsx-fae", symbol="REALM")
     ok("proposal_vote", "carla", proposal=p, choice="yes")
     assert Proposal[p].status == "executed" and Proposal[p].result["status"] == "completed"
@@ -237,3 +237,43 @@ def test_the_names_of_the_realms_keys_are_written_as_quoted_text(monkeypatch):
     monkeypatch.setattr(ic_keys, "key_name", lambda: 'key_1"; x = "y')
     assert 'name = "key_1\\"; x = \\"y"' in crypto.key_id()
     assert 'name = "key_1\\"; x = \\"y"' in signing.key_args("journal", 'key_1"; x = "y')
+
+
+@pytest.mark.parametrize("name", ["aaaaa-aa", "2vxsx-fae", "User:alice", "Follower:north", "Organization:acme", "a:b"])
+def test_a_new_organization_takes_no_principal_and_no_reference_as_its_name(name):
+    """An organization's name is its own: a principal, or text a reference reads as another kind, would let it stand
+    where a person or another record is named."""
+    setup_finance()
+    world.profile("org-admin", "organization.add", "organization.edit")
+    world.person("dr-ana", "org-admin")
+    out = call("organization_register", "dr-ana", organization=name)
+    assert not out["ok"] and "cannot be an organization's name" in out["error"], out
+    assert Organization["id", name] is None
+    assert ok("organization_register", "dr-ana", organization="acme-works")["organization"] == "acme-works"
+
+
+def test_an_organization_stored_under_a_users_id_never_takes_that_users_payments():
+    """Stored before such names were refused: an organization named alice, with its own payout account. A payment to
+    alice, bare or as User:alice, goes to Alice; only one written Organization:alice pays the organization, as before."""
+    setup_finance()
+    receive(10_000)
+    ledger_ok()
+    Organization(id="alice", description="named after a member, before names were checked", admins=["mallory"])
+    ok("payment_account_add", "mallory", organization="alice", network="ICP", address="mallory", symbol="REALM")
+    for to in ("alice", "User:alice"):
+        assert ok("transfer_create", "ctl", fund="ROOT", to=to, amount=100)["status"] == "completed"
+        assert 'owner = principal "alice"' in payouts()[-1][2], to
+        assert "mallory" not in treasury.payees({"to": to, "symbol": "REALM"})
+    assert ok("transfer_create", "ctl", fund="ROOT", to="Organization:alice", amount=100)["status"] == "completed"
+    assert 'owner = principal "mallory"' in payouts()[-1][2]
+    assert "mallory" in treasury.payees({"to": "Organization:alice", "symbol": "REALM"})
+
+
+def test_a_salary_goes_to_the_seat_holders_own_account_whatever_organization_shares_their_id():
+    seat_two_salaries()
+    Organization(id="carla", description="named after a member, before names were checked", admins=["mallory"])
+    ok("payment_account_add", "mallory", organization="carla", network="ICP", address="mallory", symbol="REALM")
+    out = ok("payroll_run", "bob", department="Infrastructure", period="2026-11")
+    assert [r["status"] for r in out["transfers"]] == ["completed", "completed"]
+    sent = " ".join(c[2] for c in payouts())
+    assert 'owner = principal "carla"' in sent and "mallory" not in sent
