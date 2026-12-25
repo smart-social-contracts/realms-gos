@@ -100,6 +100,27 @@ def test_a_credential_the_ledger_cannot_take_is_an_error_and_counts_nothing():
         assert NFTToken["CRED"].total_supply == 0
 
 
+@pytest.mark.parametrize("reply", ["(variant { Ok = 4_412 : nat })", "(variant { 17_724 = 4_412 : nat })"],
+                         ids=["label by name", "label by hash, as the IC writes a reply it has no interface for"])
+def test_a_ledger_that_answers_ok_mints_whether_its_label_is_named_or_hashed(reply):
+    agora()
+    land = register("mallory")
+    fake_chain.state["replies"][("land-ledger", "mint")] = reply
+    assert ok("land_mint_nft", "ctl", land=land)["token_id"] == 4412 and Land[land].token_id == "4412"
+    fake_chain.state["replies"][("land-ledger", "freeze_token")] = reply.replace("4_412", "7")
+    assert ok("land_freeze", "ctl", land=land, reason="check")["status"] == "disputed"
+
+
+@pytest.mark.parametrize("reply", ["(variant { Err = variant { Unauthorized } })",
+                                   "(variant { 3_456_837 = variant { 1_234 } })", "(variant { Ok = \"x\" })", "()"])
+def test_a_ledger_that_does_not_answer_ok_with_a_number_mints_nothing(reply):
+    agora()
+    land = register("mallory")
+    fake_chain.state["replies"][("land-ledger", "mint")] = reply
+    out = call("land_mint_nft", "ctl", land=land)
+    assert not out["ok"] and "LAND ledger refused mint" in out["error"] and not Land[land].token_id, out
+
+
 def test_a_mint_argument_keeps_each_metadata_value_as_its_own_kind():
     """Nat, Int and Text in one metadata list, read back by the argument's own types, each as it is."""
     arg = mint_arg("alice", {"v": 1, "lat": -40, "subject": "Land:L-1", "zero": 0})

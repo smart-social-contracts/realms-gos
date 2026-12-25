@@ -88,10 +88,25 @@ def ledger(collection, method, arg):
         reply = yield from call(collection.canister, method, arg)
     except Exception as e:  # noqa: BLE001  rejected, trapped or not there: its message is the reason
         raise Fail(f"the {collection.id} ledger refused {method}: {str(e)[:300]}")
-    found = candid.number(reply, "Ok") if "Ok" in reply else None
+    found = answered(reply)
     if found is None:
-        raise Fail(f"the {collection.id} ledger refused {method}: {reply}")
+        raise Fail(f"the {collection.id} ledger refused {method}: {reply[:300]}")
     return found
+
+
+def answered(reply):
+    """The number a ledger's ``variant { Ok : nat; Err : … }`` answers with under ``Ok``, its label read by its name or
+    by its hash (the IC writes a reply it has no interface for with hashes, as the treasury reads them); None for an
+    ``Err`` or anything else."""
+    try:
+        (answer,) = candid.Reader(reply).args()
+    except Exception:  # noqa: BLE001  a reply that does not parse answers nothing
+        return None
+    if not isinstance(answer, dict):
+        return None
+    fields = {candid.idl_hash(k) if isinstance(k, str) else k: v for k, v in answer.items()}
+    ok = fields.get(candid.idl_hash("Ok"))
+    return ok if isinstance(ok, int) and not isinstance(ok, bool) and ok >= 0 else None
 
 
 def mint(collection, owner, meta):
