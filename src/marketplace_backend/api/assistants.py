@@ -353,7 +353,8 @@ def buy_assistant(realm_principal: str, assistant_id: str) -> Dict:
             return {"success": True, "purchase_id": str(p.purchase_id), "action": "exists"}
 
     now = _now()
-    purchase_id = f"assistant_{realm_principal}_{alias}_{int(now)}"
+    # The row's number and the time: a principal and an id would not fit the field (PurchaseEntity.purchase_id)
+    purchase_id = f"assistant_{PurchaseEntity.max_id() + 1}_{int(now)}"
     PurchaseEntity(
         purchase_id=purchase_id,
         realm_principal=realm_principal,
