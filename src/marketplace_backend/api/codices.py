@@ -13,7 +13,8 @@ Lookups accept the original id; we convert before hitting the entity.
 from typing import Any, Dict, List, Optional
 
 from _cdk import ic
-from api.config import anonymous_refusal, caller_is_admin, canister_refusal, purchase_refusal
+from api.config import anonymous_refusal, caller_is_admin, canister_refusal, purchase_refusal, version_refusal
+from api.approval import id_refusal
 from api.developers import developer_name
 from api.licenses import publishing_refusal
 from api.verification import twin_refusal
@@ -101,6 +102,10 @@ def create_codex(
     err = _validate_id(codex_id)
     if err:
         return {"success": False, "error": err}
+    # The version makes one segment of the package's registry namespace (approval.package_namespace)
+    err = version_refusal(version)
+    if err:
+        return {"success": False, "error": err}
     # The pages fetch from it: a canister id is a canister's principal
     bad = canister_refusal("file_registry_canister_id", file_registry_canister_id)
     if bad:
@@ -116,6 +121,10 @@ def create_codex(
     # "a/b" and "a__b" are one listing's alias: a new id holds no "__", so it can never take another's
     if existing is None and "__" in codex_id:
         return {"success": False, "error": "codex_id must not contain '__': 'a/b' is stored as 'a__b'"}
+    if existing is None:  # a new id makes a namespace of its own (approval.id_refusal)
+        err = id_refusal("codex", codex_id)
+        if err:
+            return {"success": False, "error": err}
     twin = twin_refusal("codex", codex_id, str(existing.developer) if existing is not None else developer)
     if twin:
         return {"success": False, "error": twin}
@@ -287,11 +296,12 @@ def buy_codex(realm_principal: str, codex_id: str) -> Dict:
     if refusal:
         return refusal
 
+    # One purchase per principal and listing, however it is named ("a/b" or its alias "a__b"): kept under its own id
     for p in purchases_of(realm_principal):
         if (
             str(p.realm_principal) == realm_principal
             and str(p.item_kind) == "codex"
-            and str(p.item_id) == codex_id
+            and _safe_codex_alias(str(p.item_id)) == alias
         ):
             return {"success": True, "purchase_id": str(p.purchase_id), "action": "exists"}
 
@@ -301,7 +311,7 @@ def buy_codex(realm_principal: str, codex_id: str) -> Dict:
         purchase_id=purchase_id,
         realm_principal=realm_principal,
         item_kind="codex",
-        item_id=codex_id,
+        item_id=str(c.codex_id),
         developer=str(c.developer),
         price_paid_e8s=int(c.price_e8s or 0),
         purchased_at=now,
@@ -316,7 +326,7 @@ def has_purchased_codex(realm_principal: str, codex_id: str) -> bool:
         if (
             str(p.realm_principal) == realm_principal
             and str(p.item_kind) == "codex"
-            and str(p.item_id) == codex_id
+            and _safe_codex_alias(str(p.item_id)) == _safe_codex_alias(codex_id)
         ):
             return True
     return False

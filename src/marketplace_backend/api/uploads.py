@@ -12,31 +12,15 @@ import json
 from typing import Dict
 
 from _cdk import Async, CallResult, Principal, Service, ic, service_update, text
-from api.approval import _unwrap_call_result, package_namespace
-from api.config import ANONYMOUS, get_file_registry_canister_id
-from api.developers import is_suspended
+from api.approval import _unwrap_call_result, id_refusal, package_namespace
+from api.config import ANONYMOUS, get_file_registry_canister_id, is_id_segment, is_semver
+from api.developers import is_suspended, listing_id
 from api.licenses import has_active_license
 from api.verification import VALID_KINDS, _get_listing, twin_refusal
 from ic_python_logging import get_logger
 
 logger = get_logger("api.uploads")
 
-# basilisk's CPython has no `re` (its import hook hands back an empty stub).
-_ALNUM = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
-
-
-def _is_id_segment(s: str) -> bool:
-    return bool(s) and s[0] in _ALNUM and all(c in _ALNUM or c in "_.-" for c in s)
-
-
-def _is_semver(v: str) -> bool:
-    """1.2.3, optionally followed by -pre or +build of [0-9A-Za-z.-]."""
-    cut = min([i for i in (v.find("-"), v.find("+")) if i >= 0], default=len(v))
-    core, suffix = v[:cut], v[cut + 1:]
-    nums = core.split(".")
-    if len(nums) != 3 or not all(n and all(c in "0123456789" for c in n) for n in nums):
-        return False
-    return cut == len(v) or (bool(suffix) and all(c in _ALNUM or c in ".-" for c in suffix))
 
 
 class FileRegistryGrantService(Service):
@@ -66,13 +50,13 @@ def check_upload(*, caller: str, item_kind: str, item_id: str, version: str) -> 
     segments = item_id.split("/")
     if item_kind == "ext" and len(segments) != 1:
         return {"success": False, "error": "extension_id must not contain '/'"}
-    if len(segments) > 2 or not all(_is_id_segment(s) for s in segments):
+    if len(segments) > 2 or not all(is_id_segment(s) for s in segments):
         return {
             "success": False,
             "error": "id: letters, digits, '_', '-' and '.', starting with a letter or digit"
             + ("" if item_kind == "ext" else ", with at most one '/'"),
         }
-    if not _is_semver((version or "").strip()):
+    if not is_semver((version or "").strip()):
         return {"success": False, "error": "version must be semver, e.g. 0.1.0"}
 
     if not _is_controller():
@@ -88,6 +72,11 @@ def check_upload(*, caller: str, item_kind: str, item_id: str, version: str) -> 
             return {"success": False, "error": f"'{item_id}' belongs to another developer"}
 
     listing = _get_listing(item_kind, item_id)
+    if listing is not None:  # its own id: a codex "a/b" is found by "a__b" too, and its package is under ext/a/b
+        item_id = listing_id(item_kind, listing)
+    bad_id = id_refusal(item_kind, item_id)
+    if bad_id:
+        return {"success": False, "error": bad_id}
     if listing is None and "__" in item_id:  # "a/b" is stored as "a__b": a new id holds no "__"
         return {"success": False, "error": "id must not contain '__': 'a/b' is stored as 'a__b'"}
     twin = twin_refusal(item_kind, item_id, str(listing.developer) if listing is not None else caller)

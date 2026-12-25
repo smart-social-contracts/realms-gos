@@ -15,7 +15,8 @@ realms keep refusing the package.
 import json
 
 from _cdk import Async, CallResult, Principal, Service, ic, service_update, text
-from api.config import get_file_registry_canister_id, is_reviewer
+from api.config import get_file_registry_canister_id, is_id_segment, is_reviewer, is_semver
+from api.developers import listing_id
 from api.verification import VALID_KINDS, _get_listing, twin_listing
 from ic_python_logging import get_logger
 
@@ -97,16 +98,47 @@ def admin_approve_namespace(*, namespace: str, digest: str, notes: str = "") -> 
             "file_count": response.get("file_count", 0)}
 
 
-def listing_id(item_kind: str, listing) -> str:
-    """The id a listing of ``item_kind`` holds itself (``extension_id``, ``codex_id``, ``assistant_id``)."""
-    field = {"ext": "extension_id", "codex": "codex_id", "assistant": "assistant_id"}[item_kind]
-    return str(getattr(listing, field) or "")
+def namespace_refusal(item_kind: str, item_id: str, version: str):
+    """Why a listing of ``item_kind`` with ``item_id`` at ``version`` makes no registry namespace of its own, or None.
+    An id is one segment, an extension's, or at most two, a codex's or an assistant's ("realm_type/name"), each of
+    letters, digits, '_', '-' and '.' starting with a letter or digit; a version is semver. Then each adds exactly the
+    segments it names, so the namespace is the listing's alone: a '/' in a version, or an empty, '.' or '..' segment,
+    would add a segment or take one away, and land on another listing's package."""
+    return id_refusal(item_kind, item_id) or version_refusal_of(item_kind, item_id, version)
+
+
+def id_refusal(item_kind: str, item_id: str):
+    """Why ``item_id`` is no id a registry namespace takes for a listing of ``item_kind`` (``namespace_refusal``). A
+    codex's or an assistant's id does not end in a semver version either: "x/2.0.0" would have its package at
+    ext/x/2.0.0/<version>, inside the namespace of version 2.0.0 of the extension "x", and the registry keeps files in
+    only one of two namespaces where one holds the other."""
+    segments = str(item_id or "").split("/")
+    most = 1 if item_kind == "ext" else 2
+    if len(segments) > most or not all(is_id_segment(segment) for segment in segments):
+        return (f"{item_kind}:{item_id} is no id a registry namespace takes: letters, digits, '_', '-' and '.', "
+                f"starting with a letter or digit" + ("" if item_kind == "ext" else ", with at most one '/'"))
+    if item_kind != "ext" and is_semver(segments[-1]):
+        return (f"{item_kind}:{item_id} ends in {segments[-1]!r}, which reads as a version: a {item_kind}'s id names "
+                f"its package, and one that ends in a version would put the package inside another listing's version")
+    return None
+
+
+def version_refusal_of(item_kind: str, item_id: str, version: str):
+    """Why ``version`` is no version a registry namespace takes (``namespace_refusal``): it is not semver."""
+    if is_semver(version):
+        return None
+    return f"{item_kind}:{item_id} is at version {str(version)[:40]!r}, which is no semver (such as 1.0.0)"
 
 
 def package_namespace(item_kind: str, item_id: str, version: str) -> str:
     """Where the file registry holds the package of a listing, worked out from its kind, id and version: a realm installs
     an extension and a codex from ``ext/<id>/<version>``, so that is where a review and an upload of either goes; an
-    assistant's files are under ``assistant/<id>/<version>``. A listing's own ``file_registry_namespace`` is not used."""
+    assistant's files are under ``assistant/<id>/<version>``. A listing's own ``file_registry_namespace`` is not used.
+    An id or version that would add or take away a segment (``namespace_refusal``) is refused with ValueError: a caller
+    checks first and says why."""
+    refused = namespace_refusal(item_kind, item_id, version)
+    if refused:
+        raise ValueError(refused)
     prefix = "assistant" if item_kind == "assistant" else "ext"
     return f"{prefix}/{item_id}/{version}"
 
@@ -153,6 +185,15 @@ def review_package(
             "success": False,
             "error": f"{item_kind}:{item_id} is at version {listing.version}, not {version}: review the version on offer",
         }
+    # Listings stored before ids and versions were checked: the namespace would not be theirs alone
+    bad_id = id_refusal(item_kind, item_id)
+    if bad_id:
+        return {"success": False, "error": f"{bad_id}, so it is not reviewed: an admin deletes it, and its owner lists "
+                                           f"the package under such an id"}
+    bad_version = version_refusal_of(item_kind, item_id, version)
+    if bad_version:
+        return {"success": False, "error": f"{bad_version}, so it is not reviewed: its owner lists a semver version of "
+                                           f"it first"}
     digest = (digest or "").strip()
     if digest and not valid_digest(digest):
         return {"success": False, "error": "digest must be sha256: and 64 lowercase hex digits"}

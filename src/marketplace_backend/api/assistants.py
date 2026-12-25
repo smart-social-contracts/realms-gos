@@ -14,7 +14,9 @@ realm-side runtime are out of scope for this canister.
 from typing import Any, Dict, List, Optional
 
 from _cdk import ic
-from api.config import anonymous_refusal, caller_is_admin, canister_refusal, https_refusal, purchase_refusal
+from api.config import (anonymous_refusal, caller_is_admin, canister_refusal, https_refusal, purchase_refusal,
+                        version_refusal)
+from api.approval import id_refusal
 from api.developers import developer_name
 from api.licenses import publishing_refusal
 from core.models import (
@@ -121,6 +123,10 @@ def create_assistant(
     err = _validate_id(assistant_id)
     if err:
         return {"success": False, "error": err}
+    # The version makes one segment of the package's registry namespace (approval.package_namespace)
+    err = version_refusal(version)
+    if err:
+        return {"success": False, "error": err}
     # Shown as links and fetched by the pages: a canister id is a canister's principal, an address is https
     bad = (canister_refusal("file_registry_canister_id", file_registry_canister_id)
            or https_refusal("endpoint_url", endpoint_url)
@@ -140,6 +146,10 @@ def create_assistant(
     # "a/b" and "a__b" are one listing's alias: a new id holds no "__", so it can never take another's
     if existing is None and "__" in assistant_id:
         return {"success": False, "error": "assistant_id must not contain '__': 'a/b' is stored as 'a__b'"}
+    if existing is None:  # a new id makes a namespace of its own (approval.id_refusal)
+        err = id_refusal("assistant", assistant_id)
+        if err:
+            return {"success": False, "error": err}
     if existing is None and is_retired("assistant", alias):
         return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:
@@ -332,11 +342,12 @@ def buy_assistant(realm_principal: str, assistant_id: str) -> Dict:
     if refusal:
         return refusal
 
+    # One purchase per principal and listing, however it is named ("a/b" or its alias "a__b"): kept under its own id
     for p in purchases_of(realm_principal):
         if (
             str(p.realm_principal) == realm_principal
             and str(p.item_kind) == "assistant"
-            and str(p.item_id) == assistant_id
+            and _safe_assistant_alias(str(p.item_id)) == alias
         ):
             return {"success": True, "purchase_id": str(p.purchase_id), "action": "exists"}
 
@@ -346,7 +357,7 @@ def buy_assistant(realm_principal: str, assistant_id: str) -> Dict:
         purchase_id=purchase_id,
         realm_principal=realm_principal,
         item_kind="assistant",
-        item_id=assistant_id,
+        item_id=str(a.assistant_id),
         developer=str(a.developer),
         price_paid_e8s=int(a.price_e8s or 0),
         purchased_at=now,
@@ -361,7 +372,7 @@ def has_purchased_assistant(realm_principal: str, assistant_id: str) -> bool:
         if (
             str(p.realm_principal) == realm_principal
             and str(p.item_kind) == "assistant"
-            and str(p.item_id) == assistant_id
+            and _safe_assistant_alias(str(p.item_id)) == _safe_assistant_alias(assistant_id)
         ):
             return True
     return False
