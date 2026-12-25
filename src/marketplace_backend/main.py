@@ -1279,8 +1279,10 @@ def admin_approve_namespace(namespace: text, digest: text, notes: text) -> Async
 
 @query
 def get_billing_service_principal_q() -> text:
+    """The billing relay's principal for an admin (controllers count as admins), as get_marketplace_config and status
+    give it; "" to anyone else."""
     try:
-        return get_billing_service_principal()
+        return get_billing_service_principal() if caller_is_admin_impl() else ""
     except Exception:
         return ""
 
