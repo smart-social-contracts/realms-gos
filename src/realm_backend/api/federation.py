@@ -259,6 +259,21 @@ def shown(v):
     return {**data, "action": legislation.carried(data["action"]), "tally": tally}
 
 
+def message_shown(shown):
+    """``shown``, a FederationMessage as an export gives it: the calls its body and response carry without their
+    secrets, and the result of a federal vote's action that a result message's response holds (one an earlier release
+    kept whole) without what the vote's operation keeps secret, or left out once the vote's row is gone."""
+    body, response = legislation.carried(shown.get("body")), legislation.carried(shown.get("response"))
+    if shown.get("topic") == "federal_vote.result" and isinstance(response, dict) and "result" in response:
+        named = (shown.get("body") or {}).get("vote") if isinstance(shown.get("body"), dict) else None
+        v = FederalVote["id", named] if isinstance(named, str) and named else None
+        if v is not None and isinstance(v.action, dict):
+            response = {**response, "result": kept(v, response["result"])}
+        else:
+            response = {k: x for k, x in response.items() if k != "result"}
+    return {**shown, "body": body, "response": response}
+
+
 def kept(v, result):
     """The ``result`` of running the action of ``v`` as a record or a reply keeps it: without what its operation keeps
     secret (core.legislation.kept), as a proposal's result is kept."""

@@ -867,8 +867,9 @@ def realm_export(c, args):
 
         out = [federation.shown(v) for v in rows]
     if args["entity"] == "FederationMessage":
-        out = [{**r, "body": legislation.carried(r.get("body")), "response": legislation.carried(r.get("response"))}
-               for r in out]
+        from api import federation
+
+        out = [federation.message_shown(r) for r in out]
     if args["entity"] == "TaskStep":
         from api import tasks
 

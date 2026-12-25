@@ -688,3 +688,18 @@ def test_a_quarter_that_cannot_be_reached_ends_the_vote_with_a_refusal_and_is_to
                                                  "error": "'federal_vote.cancel' is no federation message this realm handles"})
     fire_timers()  # north, of an older release, does not know the message: nothing else happens
     assert [b["vote"] for b in cancels_sent("north")] == ["FV-1"] and [b["vote"] for b in cancels_sent("south")] == ["FV-1"]
+
+
+def test_an_export_shows_no_secret_of_a_federal_votes_result_that_a_message_stored_before_kept_whole():
+    """A quarter's answer to federal_vote.result, as an earlier release kept it: the action's raw reply. The export
+    keeps it as the vote's operation keeps a result, and leaves it out once the vote's row is gone."""
+    v = open_fv(*QUARTERS)
+    FederalVote[v].action = INVITE
+    raw = {"status": "passed", "result": {"ok": True, "invite": {"id": "IN-1", "code": CODE}}}
+    FederationMessage(id="FM-98", topic="federal_vote.result", body={"vote": v}, response=raw)
+    FederationMessage(id="FM-97", topic="federal_vote.result", body={"vote": "FV-404"}, response=raw)
+    rows = {r["id"]: r for r in ok("realm_export", "ctl", entity="FederationMessage")["rows"]}
+    assert CODE not in json.dumps(rows)
+    assert rows["FM-98"]["response"] == {"status": "passed", "result": {"ok": True, "invite": {}}}  # invite_create's
+    # secret fields are its code and its id
+    assert rows["FM-97"]["response"] == {"status": "passed"}
