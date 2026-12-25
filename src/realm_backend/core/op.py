@@ -34,12 +34,14 @@ class Call:
     delegate that prepared the call, when the member approved it from a pending action: the call is the member's own.
     ``root`` is the origin of the outermost call: what a task's step runs through the shell or an extension is still a
     task's. ``quiet`` is set by an operation that found nothing to change, which leaves no audit event: the quarters' hourly
-    reports would otherwise fill the log, which keeps EVENTS_KEPT events, with reports that changed nothing."""
+    reports would otherwise fill the log, which keeps EVENTS_KEPT events, with reports that changed nothing. A call from
+    an extension's backend names the ``extension`` and the operations it ``declared``."""
 
     def __init__(self, user, by, origin, proposal="", grant="", legacy=False, prepared_by="", root=""):
         self.user, self.by, self.origin, self.proposal, self.grant = user, by, origin, proposal, grant
         self.legacy, self.prepared_by, self.root = legacy, prepared_by, root or origin
         self.quiet = False
+        self.extension, self.declared = "", ()
 
     @property
     def delegated(self):
@@ -137,7 +139,7 @@ def renamed(name, arg):
 
 
 def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, proposal="", legacy=False, prepared=None,
-             note="", bound=None, root=None, outward=False):
+             note="", bound=None, root=None, outward=False, extension=""):
     """Run an operation; ``query`` when called through the ``read`` endpoint, whose changes are discarded; ``legacy``
     marks a legacy codex's effect (``Call.legacy``). A delegate's call that asks the member each time is filed as a
     pending action with the delegate's ``note`` instead of run (core.pending), unless a task makes it; ``prepared`` is
@@ -146,7 +148,8 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
     ``root`` is the origin of the outermost call that led here (``origin`` when none did): a call made through the shell
     or an extension by a task is a task's, and asks nobody. ``outward`` marks the reply of the ``read`` and ``run``
     endpoints, which leave the canister: they write money and GGG Dates as GGG's JSON does (ggg_api.json_reply), where
-    a call from Python is given the numbers the operation computes with.
+    a call from Python is given the numbers the operation computes with. ``extension`` names the extension whose
+    backend makes the call (origin "extension").
 
     A refusal replies ``ok`` false with the ``error`` for people and its ``kind`` for programs: GGG's error in
     snake case (``not_found``, ``forbidden``, ``conflict``, ...), see core.db.Fail."""
@@ -195,6 +198,7 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         from core import legislation
 
         call = Call(user, by, origin, proposal, grant, legacy, prepared.delegate if prepared else "", root)
+        call.extension, call.declared = extension, tuple(declared)
         reading = spec["read"] or spec["only_reads"]
 
         def audited(out):

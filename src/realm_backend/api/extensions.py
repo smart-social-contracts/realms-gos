@@ -496,7 +496,7 @@ def extension_call(c, args):
         args = {k: v for k, v in payload.items() if k != "on_behalf_of"}
         try:
             return json.loads(run(dispatch(name, json.dumps(on_behalf(c.user, c.by, args)), origin="extension",
-                                           signer=c.by, declared=declared, root=c.root)))
+                                           signer=c.by, declared=declared, root=c.root, extension=ext.id)))
         except WouldWait:  # it stopped at a wait this message cannot make, with what it wrote before still written
             chain.trap(f"{ext.id}: {name} has to wait for another canister, which an extension's backend cannot; "
                        "nothing of this call stands")

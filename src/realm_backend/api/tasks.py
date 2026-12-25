@@ -50,7 +50,8 @@ def own(task):
 
 def owned(c, args):
     """``task``, if you created it or hold ``all``: its steps run as its creator. Any task the realm created is locked,
-    even to an admin."""
+    even to an admin. An extension's backend reaches only a task of the member who called it whose every step it could
+    make itself (``within``)."""
     task = find(Task, args["task"])
     if own(task):
         raise Forbidden(f"task '{task.name}' is the realm's own: only the vote that scheduled it governs it")
@@ -58,6 +59,11 @@ def owned(c, args):
         raise Forbidden(f"task '{task.name}' is not yours")
     if c.delegated and tie(task) != c.grant:  # else it could run what the member wrote, with the member's own authority
         raise Forbidden(f"task '{task.name}' was not made under this power of attorney")
+    if c.origin == "extension":
+        if c.user != creator(task):
+            raise Forbidden(f"task '{task.name}' is not yours")
+        within(c, [(call["op"], call.get("args") or {}, 0)
+                   for call in (upgrade_call(json.loads(step.action)) for step in ordered(task))], task.name)
     return task
 
 
@@ -82,6 +88,20 @@ def checked(steps):
         if s.get("op") not in ops():
             raise Fail(f"unknown operation '{s.get('op')}'")
     return [(s["op"], s.get("args") or {}, int(s.get("wait", 0))) for s in steps]
+
+
+def within(c, steps, name=""):
+    """Refuse ``steps`` (``checked``) that an extension's backend writes or reaches, unless each is an operation the
+    extension declares, or a call of a function of the extension itself: a task's steps run later as the member, and so
+    do only what the extension could do when the member called it. A call of anyone else is not refused here."""
+    if c.origin != "extension":
+        return
+    for op_name, op_args, _ in steps:
+        itself = op_name == "extension_call" and isinstance(op_args, dict) and op_args.get("extension") == c.extension
+        if op_name not in c.declared and not itself:
+            where = f"task '{name}' runs" if name else "a task of it would run"
+            raise Forbidden(f"{where} {op_name}, which the extension {c.extension} does not declare: a task an "
+                            f"extension makes or runs does only what the extension does")
 
 
 def define(task, steps, reason=None):
@@ -201,6 +221,7 @@ def task_create(c, args):
     calls one) traps its run, so a schedule of the task stops without a record of why: ``task_cancel`` ends it. Returns
     ``task``."""
     steps = checked(args["steps"])
+    within(c, steps)
     if args["name"].startswith(OWN):
         raise Forbidden(f"task names starting with '{OWN}' are the realm's own")
     if args["name"].startswith(f"{SCHEDULED}-"):
@@ -217,6 +238,7 @@ def task_edit(c, args):
     """Replace the steps of your ``task`` (any task if you hold all) with ``steps`` (``[{op, args, wait}]``), unless
     it is running or waiting. The task is yours from then on: its steps run as you, never as its earlier creator."""
     task, steps = owned(c, args), checked(args["steps"])
+    within(c, steps)
     if task.status in BUSY:
         raise Conflict(f"task '{task.name}' is {task.status}")
     for s in task.steps:
