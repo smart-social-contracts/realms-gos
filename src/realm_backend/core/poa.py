@@ -88,6 +88,8 @@ OWN = {
     "codex_task_schedule": ("none", None, None, None),
     "codex_task_run": ("none", None, None, None),
     "codex_remember": ("none", None, None, None),
+    "codex_facts": ("direct", "see", None, None),
+    "codex_update_rules": ("direct", "see", None, None),
     "profile_get": ("direct", "see", None, None),
     "codex_setting_set": ("direct", "admin", None, None),
     "realm_stage_set": ("direct", "admin", None, None),

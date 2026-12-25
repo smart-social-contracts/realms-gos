@@ -218,7 +218,8 @@ def fired(action, facts):
 
 
 def context(now, approvals):
-    return STATE["codex"].context(now, approvals, local_day=lambda at: rpc("local_day", at=at))  # noqa: F821
+    return STATE["codex"].context(now, approvals, local_day=lambda at: rpc("local_day", at=at),  # noqa: F821
+                                  read=lambda op, args: rpc("realm_read", op=op, args=args))  # noqa: F821
 
 
 def subject_matters_with(name):
@@ -294,8 +295,14 @@ def guard(op, args, now, approvals):
 
 
 def hook_subject_matters(op):
-    """The subject matters whose chapter defines ``on_<op>``, by name, each with its chapter files top to bottom."""
-    return [{"subject_matter": subject_matter, "files": files_of(subject_matter)}
+    """The subject matters whose chapter defines ``on_<op>``, by name, each with its chapter files top to bottom and the
+    operations its setting ``acts`` lists (none when it is no list of names)."""
+    def acts(subject_matter):
+        member = STATE["codex"].resolved(subject_matter).__members__.get("acts")
+        value = member.value if member is not None and member.kind == "setting" else ()
+        return [n for n in value if type(n) is str] if type(value) in (list, tuple) else []
+
+    return [{"subject_matter": subject_matter, "files": files_of(subject_matter), "acts": acts(subject_matter)}
             for subject_matter in subject_matters_with(f"on_{op}")]
 
 
@@ -313,6 +320,28 @@ def hook(op, subject_matter, event, now, approvals):
     except Exception as e:
         return failure(e)
     return {"effects": ctx.effects.queued}
+
+
+def ask(subject_matter, method, change):
+    """What ``method``, a public method of ``subject_matter``, says of ``change`` (a record, read as ``Args``): the update
+    rules of the realm's own layer (§7.1). ``{"answer"}`` is True, False or the reason of a ``self.deny``."""
+    from realms.legislation.context import Args, Denial
+
+    codex, ctx = STATE["codex"], context(change["now"], [])
+    try:
+        member = codex.resolved(subject_matter).__members__.get(method)
+        if member is None or member.kind != "helper" or method.startswith("_"):
+            raise problem(f"{subject_matter} has no method {method} to ask")
+        answer = getattr(codex.instance(subject_matter, ctx), method)(Args(change))
+        if ctx.effects.queued:
+            raise problem(f"{method} queued an effect: it only answers")
+        if isinstance(answer, Denial):
+            answer = answer.reason
+        if type(answer) not in (bool, str):
+            raise problem(f"{method} returned {type(answer).__name__}: it answers True, False or self.deny(reason)")
+    except Exception as e:
+        return failure(e)
+    return {"answer": answer}
 
 
 def compute(op, kwargs, now, approvals, decimals=None, rounding=2):

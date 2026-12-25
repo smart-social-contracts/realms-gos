@@ -12,11 +12,13 @@ own classes are sealed the same way.
 
 from realms.legislation.context import (
     GGG,
+    Args,
     MAX_DEPTH,
     Denial,
     SubjectMatters,
     Event,
     Ref,
+    plain,
 )
 from realms.legislation.errors import LegislationError, Refused
 from realms.legislation.marks import EXTENSION, FIXED, Forbid, Method, Setting
@@ -540,6 +542,12 @@ class Chapter(metaclass=ChapterMeta):
                 "this context has no local day: the realm supplies it"
             )
         return self.__context__.local_day(at)
+
+    def read(self, op, **args):
+        """The reply of read operation ``op``, one that ``acts`` lists: only in a hook of the realm's own layer."""
+        if self.__context__.read is None:
+            raise LegislationError("this context reads no operation: the realm supplies it")
+        return Args(self.__context__.read(op, plain(args)))
 
     def approved_by(self, department):
         """Whether the current operation carries ``department``'s approval."""

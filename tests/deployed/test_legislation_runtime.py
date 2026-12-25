@@ -494,7 +494,8 @@ def test_d2_hook_effects_refuses_every_caller_but_the_realm_itself(town, people)
 
     founder = people["founder"]
     before = titles(town, founder)
-    effects = json.dumps([["notification_send", {"recipient": "User:" + founder, "topic": "x", "title": "smuggled", "body": ""}]])
+    effects = json.dumps({"effects": [["notification_send", {"recipient": "User:" + founder, "topic": "x", "title": "smuggled",
+                                                          "body": ""}]], "acts": []})
     for who in (Principal.from_str(founder), Principal.from_str(people["ctl"]), Principal.anonymous()):
         town.pic.set_sender(who)
         with pytest.raises(Exception, match="only the realm applies the effects of its hooks"):

@@ -48,7 +48,7 @@ HOOK_ONLY = ("link_notify",)
 # The federation_message topics that carry a codex across a realm's quarters (api.propagation): like the reserved
 # operations, no chapter, hook or forbid runs on a message that carries one, or a codex could refuse its own revert.
 PROPAGATION = ("codex.stage", "codex.unstage", "codex.revert")
-ACTIONS = ("ggg_read", "local_day")  # what a chapter may ask the realm, through the sandbox's rpc
+ACTIONS = ("ggg_read", "local_day", "realm_read")  # what a chapter may ask the realm, through the sandbox's rpc
 # The operation that switches codices: after it the runtime runs the new codex, so the hooks the dispatcher would
 # run for it are the new codex's, which the switch runs once in a message of its own (``activate``), never the old one's.
 ACTIVATE = "codex_activate"
@@ -133,7 +133,8 @@ UNKNOWN = object()  # the running codex before the first look in a new heap
 # codex: the id of the codex the runtime runs (None: a legacy codex or none); box: its sandbox, None when it did not
 # load; failing: whether its row records failures, so a success need not read the row to clear one; reads: the
 # instruction count when the current sandbox call began, and why its reads were stopped, if they were.
-_state = {"codex": UNKNOWN, "box": None, "failing": False, "reads": {"since": 0, "stopped": None}}
+# acts: what the subject matter whose hook is running declares in ``acts``, for its reads.
+_state = {"acts": (), "codex": UNKNOWN, "box": None, "failing": False, "reads": {"since": 0, "stopped": None}}
 
 
 def active():
@@ -346,6 +347,54 @@ def _vote_action(vote_id):
     return vote.action if vote is not None else None
 
 
+def own_only(codex, subject_matter):
+    """Whether only the realm's own layer writes on ``subject_matter`` in ``codex``."""
+    return codex.layer_paths.get(subject_matter) == [codex.layers[-1]]
+
+
+def setting(view, name):
+    """The value of the setting ``name`` in the flattened ``view`` of a subject matter, or None."""
+    return next((m["value"] for m in view["members"] if m["name"] == name and m["kind"] == "setting"), None)
+
+
+def acts_in(view):
+    """The operations the chapter of the flattened ``view`` lists in ``acts``."""
+    names = setting(view, "acts")
+    return tuple(n for n in names if isinstance(n, str)) if isinstance(names, list) else ()
+
+
+def acts_of(entry):
+    """The operations the hooks of a subject matter (``entry``, as the sandbox describes it) run directly, as the realm,
+    instead of filing a proposal, and the reads they may make (``self.read``): what its chapter lists in ``acts``, which
+    the vote on the codex approved. Only where the realm's own layer alone writes on the subject matter: legislation from
+    above, whose text the realm did not vote on, never acts for it."""
+    codex = _row_of_running() if entry["acts"] else None
+    return tuple(entry["acts"]) if codex is not None and own_only(codex, entry["subject_matter"]) else ()
+
+
+def hooked(op):
+    """The subject matters of the running codex whose chapter hooks ``op``."""
+    return [entry["subject_matter"] for entry in _call("hook_subject_matters", op=op)] if _ensure() else []
+
+
+def update_rules(codex):
+    """``(subject matter, rules)`` of the running ``codex``: the ``update_rules`` of the one chapter of its own layer
+    that has them, or None. Two that have them are refused: each would undo the other."""
+    found = [(name, rules) for name, view in sorted(views().items()) if own_only(codex, name)
+             for rules in [setting(view, "update_rules")] if rules is not None]
+    if len(found) > 1:
+        raise Fail(f"update_rules is in {' and '.join(name for name, _ in found)}: one chapter holds the rules")
+    return found[0] if found else None
+
+
+def ask(subject_matter, method, change):
+    """What ``method`` of the running codex's ``subject_matter`` says of ``change``: True, False or a reason."""
+    out = _call("ask", subject_matter=subject_matter, method=method, change={**change, "now": chain.now()})
+    if "error" in out:
+        raise Fail(f"legislation error in {out['chapter'] or subject_matter}: {out['error']}")
+    return out["answer"]
+
+
 def _approvals(call, department):
     """The departments whose approval the operation carries: the one deciding it directly, or the one whose
     accepted proposal it replays."""
@@ -398,16 +447,19 @@ def _hooks(op, args, result, call, department):
     running = _state["codex"]
     for entry in subject_matters:
         files = entry["files"]
+        acts = _state["acts"] = acts_of(entry)
         try:
             outcome = _call("hook", op=op, subject_matter=entry["subject_matter"], event=event, now=chain.now(),
                             approvals=approvals)
         except Fail as e:  # the sandbox failed on this subject matter: its budget or its reads spent
             _record(files[-1], method, str(e))
             continue
+        finally:
+            _state["acts"] = ()
         if "error" in outcome:
             _record(outcome["chapter"] or files[-1], method, outcome["error"])
             continue
-        errors = yield from _in_own_message(outcome["effects"])
+        errors = yield from _in_own_message(outcome["effects"], acts)
         if _state["codex"] != running:
             # Another message switched the codex while these effects waited. The subject matters left, and the
             # failure of this one, belong to the codex it replaced: the sandbox and the record of failures are now the
@@ -419,7 +471,7 @@ def _hooks(op, args, result, call, department):
             _clear(files, method)
 
 
-def _in_own_message(effects):
+def _in_own_message(effects, acts=()):
     """Apply a subject matter's effects in a message of their own, by calling the realm's own ``hook_effects``. An
     operation that raises what it does not expect traps, and a trap undoes the whole message and no handler here sees
     it: here it undoes only that message, and comes back as a rejected call, which is the chapter's failure, while the
@@ -431,30 +483,32 @@ def _in_own_message(effects):
     if not effects:
         return []
     if not awaitable():
-        return (yield from _effects(effects))
+        return (yield from _effects(effects, acts))
     try:
-        reply = yield from chain.call_text(chain.self_id(), "hook_effects", json.dumps(effects))
+        reply = yield from chain.call_text(chain.self_id(), "hook_effects",
+                                           json.dumps({"effects": effects, "acts": list(acts)}))
     except Exception as e:  # noqa: BLE001  the call was rejected: the message of the effects trapped
         return [f"the effects were rejected: {e}"]
     return json.loads(reply)
 
 
 def hook_effects(effects):
-    """The message in which a hook subject matter's effects run (main.hook_effects): ``effects`` as JSON,
-    ``[name, args]`` each, applied by ``_effects``; returns its errors as JSON. Only the realm calls it, from
+    """The message in which a hook subject matter's effects run (main.hook_effects): ``effects``
+    as JSON, ``[name, args]`` each, with the ``acts`` of their subject matter, applied by ``_effects``; returns its errors as JSON. Only the realm calls it, from
     ``_in_own_message``. A generator."""
     if chain.caller() != chain.self_id():
         chain.trap("only the realm applies the effects of its hooks")
-    return json.dumps((yield from _effects(json.loads(effects))))
+    sent = json.loads(effects)
+    return json.dumps((yield from _effects(sent["effects"], sent["acts"])))
 
 
-def _effects(effects):
+def _effects(effects, acts=()):
     """Apply a hook's queued effects in order, as the codex, stopping at the first that fails: GGG operations, with
     ``$eff`` references to earlier results resolved as a legacy codex's are, from replies without their secrets.
     Returns the errors (one at most). A generator."""
     results = []
     for name, args in effects:
-        reply = yield from _effect(name, sandbox.resolve(args, results))
+        reply = yield from _effect(name, sandbox.resolve(args, results), acts)
         results.append(_public(reply, _secret(name)))
         if not reply.get("ok"):
             return [f"{name}: {reply.get('error')}"]
@@ -473,11 +527,12 @@ def _entity_refs(value):
     return value
 
 
-def _effect(name, args):
+def _effect(name, args, acts=()):
     """One effect, as a reply ``{ok, ...}``: a governed operation becomes a proposal the realm files, whatever its
     department's policy, never a direct call; a reserved operation, an operation about a proposal or a vote on one,
     and an effect that would set a time zone (§4.5) are refused; whatever else fails is the chapter's failure,
-    never the caller's."""
+    never the caller's. One that the realm's own layer declares in ``acts`` runs as the realm's, as a legacy codex's
+    capability does: the vote that installed the chapter allowed it."""
     args = _entity_refs(args)
     if name in RESERVED or is_reserved(name, args):
         return {"ok": False, "error": f"{name} is about a reserved operation: no chapter may call it"}
@@ -487,6 +542,8 @@ def _effect(name, args):
     if spec is None:
         return {"ok": False, "error": f"unknown operation '{name}'"}
     try:
+        if name in acts:
+            return (yield from sandbox.apply(name, args, (name,), legacy=True))
         department = spec["governed"](args) if spec["governed"] else None
         if department is not None:
             name, args = "proposal_create", filing(name, args, department)
@@ -710,6 +767,13 @@ def _answer(action, kw):
         return f"{year:04d}-{month:02d}-{dom:02d}"
     if action == "ggg_read":
         return _read(kw)
+    if action == "realm_read":
+        if kw["op"] not in _state["acts"]:
+            raise Fail(f"{kw['op']} is not in the acts of this chapter")
+        reply = sandbox.read(kw["op"], kw["args"], (kw["op"],))
+        if not reply.get("ok"):
+            raise Fail(f"{kw['op']}: {reply.get('error')}")
+        return _public(reply, _secret(kw["op"]))
     raise Fail(f"a chapter cannot ask the realm for {action!r}")
 
 

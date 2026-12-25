@@ -198,10 +198,11 @@ class Context(metaclass=Sealed):
     subject matters' methods are running (``running``, outermost first) and how many calls between subject matters are
     in progress (``depth``, at most ``MAX_DEPTH``)."""
 
-    def __init__(self, codex, now=0, approvals=(), operations=None, local_day=None):
+    def __init__(self, codex, now=0, approvals=(), operations=None, local_day=None, read=None):
         self.codex, self.now, self.approvals = codex, now, frozenset(approvals)
         self.effects = Effects(operations)
         self.running, self.depth = [], 0
+        self.read = read  # the realm's: a read operation and its arguments, to its reply (layered-codex.md §9.3, acts)
         self.local_day = local_day  # the realm's: a UTC timestamp to its local day, YYYY-MM-DD (layered-codex.md §4.5)
 
 

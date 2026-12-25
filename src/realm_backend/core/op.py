@@ -14,7 +14,7 @@ OPS = {}
 MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entitlements", "extensions", "external",
            "federation", "filings", "installs", "journal", "justice", "links", "listing", "members", "notifications",
            "orgs", "procurement", "propagation", "proposals", "quarters", "requests", "setup", "signing", "sweeps",
-           "sync_checks", "tasks", "taxes", "treasury")
+           "sync_checks", "tasks", "taxes", "treasury", "update_rules")
 SECRET = {"code", "private_data", "payload", "ciphertext"}
 # Operations that run another operation, named by ``method``, for a member: a log hides that operation's secrets too.
 FORWARDING = ("call_for", "read_for")
