@@ -1297,6 +1297,14 @@ def publish_extension_command(
         sent[reg_path] = local
 
     specs, warnings = extension_uploads(source_dir, manifest, ext_id, bundle_path)
+    from ..package_digest import package_path
+
+    for reg_path, local in specs:  # before anything is uploaded: a path a realm does not take is no package's
+        try:
+            package_path(reg_path)
+        except ValueError as e:
+            console.print(f"[red]✗ {namespace}: {local}: {e}[/red]")
+            raise typer.Exit(1)
     for warning in warnings:
         console.print(warning)
         failed += 1

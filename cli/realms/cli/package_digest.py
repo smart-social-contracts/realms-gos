@@ -16,8 +16,22 @@ from typing import Mapping, Optional
 HEADER = "realms-gos/package-digest 1\n"
 
 
+def package_path(path: str) -> str:
+    """``path`` as a realm takes the path of a package's file (``api.extensions.package_path``): one way only of naming
+    one file, since the digest's text has a line per file with its path and a tab. A ValueError names a path that is
+    not: one with a control character (a tab or a line break among them) or a lone surrogate, or with an empty, "." or
+    ".." part, a leading or a trailing slash."""
+    if not _package_path_ok(path):
+        raise ValueError(f"{str(path)[:200]!r} is a file path a realm does not take (no control characters or lone "
+                         "surrogates, no empty, '.' or '..' part, no leading or trailing slash)")
+    return path
+
+
 def package_digest(files: Mapping[str, bytes]) -> str:
-    """``sha256:<hex>`` of the package whose installed files are ``files`` (registry path → bytes)."""
+    """``sha256:<hex>`` of the package whose installed files are ``files`` (registry path → bytes); a ValueError for a
+    path a realm does not take (``package_path``)."""
+    for path in files:  # before the sort, which encodes each path: a lone surrogate has no UTF-8
+        package_path(path)
     lines = "".join(
         f"{path}\t{hashlib.sha256(files[path]).hexdigest()}\n" for path in sorted(files, key=str.encode)
     )
@@ -222,9 +236,12 @@ def registry_lock(call, version: str) -> Optional[dict]:
 
 
 def _package_path_ok(path: str) -> bool:
+    """The realm's rule for a package file's path (``api.extensions.package_path``), and a release tar's names."""
+    if not isinstance(path, str) or not path:
+        return False
     parts = path.split("/")
-    return (bool(path) and not path.startswith("/") and "" not in parts and ".." not in parts and "." not in parts
-            and not any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in path))
+    return ("" not in parts and ".." not in parts and "." not in parts
+            and not any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F or 0xD800 <= ord(ch) <= 0xDFFF for ch in path))
 
 
 def write_packages_tar(packages: Mapping, out) -> None:
