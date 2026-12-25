@@ -545,3 +545,20 @@ def test_a_quarter_that_secedes_ends_the_votes_it_holds_open(monkeypatch):
     later(8 * 86400)
     assert "already cancelled" in call("federal_vote_finalize", ANON, vote="FV-3")["error"]
     assert RAN == []
+
+
+def test_a_federal_vote_the_capitals_codex_filed_does_not_change_a_quarters_it_team(monkeypatch):
+    quarter(monkeypatch, "north")
+    Realm["1"].it_team = "Administration"
+    action = {"op": "it_team_set", "args": {"department": ""}}
+    ended = {}
+    for vote, proposer in (("FV-3", CAPITAL), ("FV-4", "bob")):  # the capital's codex, then a member
+        body = {**opened(vote, action), "proposer": proposer}
+        ok("federation_message", CAPITAL, topic="federal_vote.open", body=body)
+        later(8 * 86400 + 1)
+        ended[vote] = ok("federation_message", CAPITAL, topic="federal_vote.result",
+                         body={"vote": vote, "status": "passed", "hash": body["hash"]})["result"]
+        if vote == "FV-3":
+            assert Realm["1"].it_team == "Administration"
+    assert "changes the IT admin team" in ended["FV-3"]["error"] and not ended["FV-3"]["ok"]
+    assert ended["FV-4"]["ok"] and Realm["1"].it_team == ""

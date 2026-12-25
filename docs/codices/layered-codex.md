@@ -1860,7 +1860,8 @@ proposal's `effective_at` (§5.2).
    it is nested, may change the team's department (its policy, its positions, who holds them, an invite to a
    seat of it, an expulsion, its place in the realm or its deletion) or take something from a member who holds a
    seat in it: a status other than active, a role, a permission from a profile they have, the authority the team
-   was given. A department, a seat or a member is named as the operations find it, by its name or by its
+   was given. A federal vote a capital's codex files is checked against the capital's team when it is filed, and
+   its action against each quarter's own team when it runs there. A department, a seat or a member is named as the operations find it, by its name or by its
    internal id, each operation in its own class (`user_set_status` finds a member, `user_remove` and
    `role_revoke` a user). A department that is the team cannot be deleted until another is designated. A
    realm still in setup when it was upgraded to the release that has `it_team_set` has a founder profile

@@ -1,6 +1,6 @@
 import json
 
-from core import auth, chain
+from core import auth, chain, it_team
 from api import propagation, proposals, quarters
 from core.db import PAGE_MAX, Conflict, Fail, Forbidden, Unavailable, each, find, next_id, page, view
 from ggg import FederalVote, FederalVoteLeg, FederationMessage, Proposal, Quarter
@@ -373,8 +373,22 @@ def on_result(c, body):
     if v.status == "passed" and quarters.changes_synced(v.action):
         return {"status": v.status, "result": {"ok": True, "skipped": "the capital's settings push carries it"}}
     if v.status == "passed":
-        return {"status": v.status, "result": (yield from execute(v))}
+        return {"status": v.status, "result": (yield from run_here(v, own))}
     return {"status": v.status}
+
+
+def run_here(v, own):
+    """On a quarter, the passed action of ``v`` run here (``execute``), ``own`` being this quarter's leg. A vote its
+    capital's codex filed names the capital itself as its proposer (core.sandbox), and the capital screened its action
+    against the capital's own IT admin team only (core.it_team): here it is screened against this quarter's, which no
+    call a codex files may change (§10.3). Refused, it runs nothing, and the result says why."""
+    ballot = Proposal["id", own.proposal_id] if own is not None else None
+    if ballot is not None and ballot.proposer == quarters.capital():
+        try:
+            it_team.refuse_change(v.action["op"], v.action.get("args") or {})
+        except Forbidden as e:
+            return {"ok": False, "error": str(e), "kind": e.kind}
+    return (yield from execute(v))
 
 
 def on_cancel(c, body):
