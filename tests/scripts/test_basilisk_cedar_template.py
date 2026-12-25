@@ -74,6 +74,7 @@ def _stub_basilisk(monkeypatch):
 
     def fake_run(cmd, cwd=None, env=None, check=False):
         captured["cmd"] = cmd
+        captured["cwd"] = cwd
         captured["env"] = env
         raise _BasiliskRan
 
@@ -88,7 +89,9 @@ def test_the_pack_runs_basilisk_with_the_checked_cedar_template(tmp_path, monkey
     captured = _stub_basilisk(monkeypatch)
     with pytest.raises(_BasiliskRan):
         pack.pack(version="test")
-    assert captured["cmd"][-2:] == ["realm_backend", str(pack.SRC / "main.py")]
+    # Relative to the checkout: basilisk reads types under the first "src" on the entry's path.
+    assert captured["cmd"][-2:] == ["realm_backend", "src/realm_backend/main.py"] and captured["cwd"] == pack.ROOT
+    assert pack.ROOT / pack.ENTRY == pack.SRC / "main.py"
     assert captured["env"]["BASILISK_TEMPLATE_WASM"] == str(dest)
     assert captured["env"]["CANISTER_CANDID_PATH"].endswith("src/realm_backend/realm_backend.did")
 

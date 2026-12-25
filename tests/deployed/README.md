@@ -14,6 +14,12 @@ The upgrade tests start from an earlier wasm, and skip without it:
   realms run, in `.github/workflows/ci-pr.yml`. A case that needs what a5135eb6 lacks (a layered codex, the journal, a
   grant on events, ic-python-db 0.13) is skipped from it when `REALM_PREVIOUS_COMMIT` names it, with the reason. Set
   `REALM_PREVIOUS_BUILD_WASM` to another build's wasm, such as 1297f512's, to run those cases from it.
+- **`REALM_RELEASE_WASMS`**, the wasms of the releases of this backend whose realms are in the field, separated by
+  `os.pathsep`: `test_upgrade_from_releases.py` seeds a realm of each through its own API (members, an invoice, a
+  payroll, a codex reverted to, a scheduled task) and upgrades it to this build, twice. CI downloads the
+  `realm-backend-<tag>.wasm.gz` of each tag in `REALM_RELEASES` (`.github/workflows/ci-pr.yml`), checked against the
+  release's checksums file, and unpacks it. A draft candidate's assets cannot be downloaded there: run it locally from a
+  copy you can read.
 - **`REALM_PREVIOUS_WASM`**, a release's own wasm: only `test_upgrade_chain.py`, which checks that the upgrade of a
   release's realm is refused. CI sets it to the `realm-backend-<tag>.wasm.gz` asset of `REALM_PREVIOUS_RELEASE`,
   unpacked.
