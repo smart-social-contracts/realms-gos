@@ -1,6 +1,7 @@
 """An extension and a single-file codex installed by the url and checksum of a package's list (core.packages,
 api.installs), as a layered codex is by its change list (test_installs.py): the bytes, the seal, who decides."""
 
+import base64
 import hashlib
 import json
 
@@ -8,6 +9,7 @@ import pytest
 
 import fake_chain
 import world
+from api import extensions
 from api.proposals import root
 from core import packages
 from core.db import Fail
@@ -71,12 +73,17 @@ def registry(realm):
     """The realm requires the seal of ``market``, asked of the file registry: ``(files by place, approvals)``."""
     held, approvals = {}, {}
 
-    def size(arg):
+    def of(arg):
         asked = json.loads(arg)
-        found = held.get((asked["namespace"], asked["path"]))
-        return {"sha256": found} if found else {"error": "not found"}
+        return held.get((asked["namespace"], asked["path"]))
 
-    fake_chain.peer("registry", get_file_size=size,
+    def files(arg):
+        namespace = json.loads(arg)["namespace"]
+        return [{"path": path, "sha256": sha(body)} for (at, path), body in held.items() if at == namespace]
+
+    fake_chain.peer("registry", list_files=files,
+                    get_file_size=lambda arg: {"sha256": sha(of(arg))} if of(arg) else {"error": "not found"},
+                    get_file=lambda arg: {"content_b64": base64.b64encode(of(arg)).decode()} if of(arg) else {"error": "not found"},
                     get_namespace_approval_icc=lambda ns: approvals.get(ns, {"approved": False, "status": "unapproved"}))
     r = Realm["1"]
     r.file_registry_canister_id, r.marketplace_canister_id = "registry", "market"
@@ -85,8 +92,11 @@ def registry(realm):
 
 
 def seal(registry, args, namespace="ext/voting/2.1.0", approver="market"):
+    """The file registry holds the package of ``args`` in ``namespace``, as it is served, and ``approver`` approved it."""
     held, approvals = registry
-    held[(namespace, LIST)] = args["checksum"][7:]
+    at = args["url"].rpartition("/")[0] + "/"
+    held.update({(namespace, url.removeprefix(at)): body for url, (_, body) in fake_chain.state["web"].items()
+                 if url.startswith(at)})
     approvals[namespace] = {"approved": True, "approver": approver}
 
 
@@ -218,9 +228,9 @@ def test_a_file_that_fails_once_is_asked_for_again(realm, monkeypatch):
 
 
 @pytest.mark.parametrize("op, make, namespace", [
-    ("extension_install", voting, "ext/voting/2.1.0"), ("codex_install", codex_package, "ext/voting/2.1.0")])
+    ("extension_install", voting, "ext/voting/2.1.0"), ("codex_install", codex_package, "ext/test/1.0.0")])
 def test_a_realm_that_requires_the_seal_installs_only_what_the_marketplace_vouches_for(registry, op, make, namespace):
-    args = make(SEALED)
+    args = make(f"https://registry-id.icp0.io/{namespace}/")
     unsealed = ok("package_seal", "alice", **args)
     assert not unsealed["sealed"] and unsealed["required"] and "nobody vouches" in unsealed["reason"]
     failing(op, "nobody vouches for", **args)
@@ -265,9 +275,100 @@ def test_a_realm_that_requires_no_seal_still_shows_its_voters_whether_there_is_o
 def test_a_layered_codexs_change_list_can_carry_the_seal(registry):
     args = change_list(own_layer(), url="https://registry-id.icp0.io/changes/arcadia/first/list.json")
     held, approvals = registry
-    held[("changes/arcadia/first", "list.json")] = args["checksum"][7:]
+    held[("changes/arcadia/first", "list.json")] = fake_chain.state["web"][args["url"]][1]
     approvals["changes/arcadia/first"] = {"approved": True, "approver": "market"}
     assert ok("package_seal", "alice", **args)["sealed"]
+
+
+def test_a_sealed_list_vouches_only_for_the_files_of_its_own_namespace(registry):
+    """The marketplace approves the files it finds in a namespace, and a list among them can name any others."""
+    held, _ = registry
+    args = voting("https://evil.example/ext/voting/2.1.0/", source=VOTING + "\n# nobody looked at this")
+    seal(registry, args)
+    held[("ext/voting/2.1.0", "backend/entry.py")] = VOTING.encode()  # what the marketplace looked at
+    assert "backend/entry.py is not the one" in ok("package_seal", "alice", **args)["reason"]
+    failing("extension_install", "backend/entry.py is not the one ext/voting/2.1.0 holds", **args)
+    del held[("ext/voting/2.1.0", "backend/entry.py")]
+    failing("extension_install", "nobody vouches for it", **args)
+    assert Extension["voting"] is None
+
+
+@pytest.mark.parametrize("op, make", [("extension_install", voting), ("codex_install", codex_package)])
+def test_a_seal_on_one_package_does_not_vouch_for_another(registry, op, make):
+    args = make("https://registry-id.icp0.io/ext/harmless/1.0.0/")
+    seal(registry, args, "ext/harmless/1.0.0")
+    assert "ext/harmless/1.0.0 holds the package of" in ok("package_seal", "alice", **args)["reason"]
+    failing(op, "nobody vouches for it", **args)
+
+
+# ---- the frontend keeps an extension's files by its name and version
+
+
+@pytest.fixture
+def frontend(realm):
+    """The files the realm's frontend holds, by key; a key in ``refused`` is not stored."""
+    stored, refused = {}, set()
+
+    def store(candid):
+        key = candid.split('key = "')[1].split('"')[0]
+        if key in refused:
+            raise Exception("out of cycles")
+        stored[key] = candid
+        return "()"
+
+    fake_chain.peer("frontend", store=store)
+    Realm["1"].frontend_canister_id = "frontend"
+    return stored, refused
+
+
+def pages(letter):
+    return {f"frontend/dist/{name}.js": f"{name}{letter}".encode() for name in "ab"}
+
+
+def test_another_package_of_an_installed_name_and_version_touches_none_of_its_files(realm, frontend):
+    stored, _ = frontend
+    first = voting(more=pages("1"))
+    ok("extension_install", "ctl", **first)
+    run_job()
+    before = dict(stored)
+    assert len(before) == 2
+    second = voting("https://other.example/x/", more=pages("2"))
+    failing("extension_install", "voting 2.1.0 is installed from other files", **second)
+    assert stored == before and Extension["voting"].package == first
+    ok("extension_install", "ctl", **first)  # the same package again is the same files
+    run_job()
+    assert job("J-3")["status"] == "done" and stored == before
+    ok("extension_uninstall", "ctl", extension="voting")
+    ok("extension_install", "ctl", **second)
+    run_job()
+    assert Extension["voting"].package == second and stored != before
+
+
+def test_two_packages_of_one_name_and_version_are_not_installed_at_once(realm, frontend):
+    stored, _ = frontend
+    ok("extension_install", "ctl", **voting(more=pages("1")))
+    ok("extension_install", "ctl", **voting("https://other.example/x/", more=pages("2")))
+    run_job(60)
+    assert [job(j)["status"] for j in ("J-1", "J-2")] == ["done", "failed"]
+    assert "J-1 is installing voting 2.1.0 from other files" in job("J-2")["error"]
+    assert Extension["voting"].package["url"].startswith(SITE)
+
+
+def test_the_registrys_package_does_not_overwrite_one_from_an_address(realm, frontend, monkeypatch):
+    ok("extension_install", "ctl", **voting(more=pages("1")))
+    run_job()
+    before = dict(frontend[0])
+    text = json.dumps({**MANIFEST, "backend": False})
+    fake_chain.peer("registry", get_file=lambda arg: {"content_b64": base64.b64encode(text.encode()).decode()})
+    Realm["1"].file_registry_canister_id = "registry"
+    assert "is installed from other files" in denied("extension_install", "ctl", extension="voting", version="2.1.0")
+    assert frontend[0] == before
+
+
+def test_a_page_too_large_is_refused_before_any_is_stored(realm, frontend):
+    big = {**pages("1"), "frontend/dist/z.js": b"x" * (extensions.FRONTEND_FILE_MAX + 1)}
+    failing("extension_install", "frontend/dist/z.js is larger than", **voting(more=big))
+    assert frontend[0] == {}
 
 
 # ---- who decides
@@ -293,13 +394,32 @@ def test_a_department_that_handles_installs_decides_when_it_is_named(realm):
     assert "does not handle extension.install" in denied(
         "extension_install", "ctl", **voting(), department=infra.id)
     world.grant(infra, "extension.install")
-    ok("extension_install", "ctl", **voting(), department=infra.id)  # one approval of one: it decides at once
+    ok("extension_install", "carla", **voting(), department=infra.id)  # her seat's one approval of one: it decides at once
     run_job()
     assert Extension["voting"].version == "2.1.0"
     world.policy(infra, 1, 2, quorum=1)
     out = ok("extension_install", "ctl", **voting(), department=infra.id)
     assert out["requires_vote"] and Proposal[out["proposal"]].department.id == infra.id
     denied("extension_install", "alice", **voting(), department=infra.id)  # she holds no extension.install
+
+
+@pytest.mark.parametrize("who", ("bob", "adm"))
+def test_who_holds_no_seat_in_the_department_only_proposes_there(realm, who):
+    """Neither a seat elsewhere nor the admin's permission lets one say the department's one word."""
+    world.policy(root(), 2, 3)
+    finance, infra = realm["Finance"], realm["Infrastructure"]
+    for department in (finance, infra):
+        world.grant(department, "extension.install")
+    world.policy(finance, 3, 5)
+    world.seat("finance.clerk", "bob", finance)
+    world.person("adm", "admin")
+    out = ok("extension_install", who, **voting(), department=infra.id)
+    assert out["requires_vote"] and Proposal[out["proposal"]].department.id == infra.id and InstallJob.count() == 0
+
+
+def test_a_proposal_to_install_from_no_address_is_refused_when_it_is_filed(realm):
+    action = {"op": "extension_install", "args": {**voting(), "url": "http://plain.test/x"}}
+    assert "over https" in denied("proposal_create", "alice", title="Voting", action=action)
 
 
 def test_a_codex_package_with_a_time_waits_for_it(realm):

@@ -61,11 +61,15 @@ and prints the checksum. A call may also name the `extension` or `codex` and its
 fails when the package is another one.
 
 The realm fetches one file per message in a background job. The call returns `{job}`, and `install_job {job}` tells how it
-went. Other bytes than the checksum's are refused, and nothing changes.
+went. Other bytes than the checksum's are refused, and the extension or codex in use stays as it is. The realm's frontend
+keeps an extension's files by its name and version, so a package with the name and version of an installed one, but other
+files, is refused: give it another version, or uninstall the extension first.
 
 **The marketplace is the same route with a seal.** The address is the file registry's
 (`https://<file_registry>.icp0.io/ext/<id>/<version>/realms-package.json`), and `package_seal {url, checksum}` asks the
-registry whether it holds a list with that checksum there, in a namespace whose approver the realm trusts. The Package
+registry whether it holds a list with that checksum there, in a namespace whose approver the realm trusts. The namespace
+must also hold every file the list names, with the same checksum, and be the package's own (`ext/<id>/<version>`):
+otherwise a list could lend the approval of the files beside it to other files. The Package
 Manager and the voting page show the seal. A realm that requires approval installs no package without it (below).
 
 A version published before packages had a list installs by name: `extension_install {extension, version}` or
@@ -93,7 +97,8 @@ sha256(json.dumps(manifest, sort_keys=True) + "\n" + source)
 and accepts it when either:
 
 1. `sha256:<checksum>` is pinned in `trusted_approvers`, or
-2. the registry says the namespace is approved, and the approver is one the realm trusts.
+2. the registry says the namespace is approved, the approver is one the realm trusts, and, for a package, the files its
+   list names are the namespace's own.
 
 Otherwise the install fails with a message such as
 `ext/hello/1.0.0 is not approved by the marketplace (unapproved)`.
@@ -112,7 +117,8 @@ Pins are how a realm runs code the marketplace never saw: a codex installed with
 Trust is necessary, not sufficient. `extension_install` and `codex_install` are **governed**
 operations: the click installs at once where the deciding department lets one person decide, and otherwise files a
 proposal. The whole realm decides, or, for an extension, the `department` the call names when it handles
-`extension.install` (see [Governance](governance-and-delegation.md)). After that, `extension_set_access` decides which
+`extension.install` (see [Governance](governance-and-delegation.md)). Where that department lets one person decide, that
+is somebody who holds `extension.install` through a seat in it; anybody else who holds it only proposes there. After that, `extension_set_access` decides which
 profiles and departments see an extension.
 
 ## Locally

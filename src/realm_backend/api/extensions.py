@@ -6,7 +6,7 @@ from core import packages
 from core import sandbox
 from core import surrogates
 from core.frontend import store
-from core.db import JSON_MAX, Fail, Forbidden, Unavailable, find, page, view
+from core.db import JSON_MAX, Conflict, Fail, Forbidden, Unavailable, find, page, view
 from ggg import Department, Extension, Realm, User, UserProfile
 from core.op import dispatch, on_behalf, op, run
 from api.proposals import appointed, realm_wide
@@ -76,18 +76,19 @@ def pinned(digest):
     return not realm.require_marketplace_approval or f"sha256:{digest}" in (realm.trusted_approvers or [])
 
 
-def trust(digest, namespace=None, path=None):
+def trust(digest, namespace=None, path=None, files=None):
     """I-EXT-3, I-ADM-3: code is accepted when ``sha256:<digest>`` is pinned in the realm's ``trusted_approvers``,
     or when the file registry reports ``namespace`` approved by a trusted approver (the other entries, by default
     the marketplace). With ``path``, that file of ``namespace`` must hash to ``digest``: the registry's approval
-    holds only while the namespace's files are the ones approved, but it does not say which hash that is.
+    holds only while the namespace's files are the ones approved, but it does not say which hash that is. ``files`` are
+    those that a package's list at ``path`` names: they must be the namespace's own (``holds_package``).
     A generator; returns the pin or the approver ("" when the realm requires no approval)."""
     if not Realm["1"].require_marketplace_approval:
         return ""
-    return (yield from vouched(digest, namespace, path))
+    return (yield from vouched(digest, namespace, path, files))
 
 
-def vouched(digest, namespace=None, path=None):
+def vouched(digest, namespace=None, path=None, files=None):
     """Who vouches for the code of ``digest``, whether or not the realm requires it (``trust``), or a Fail that says why
     nobody does. A generator."""
     realm = Realm["1"]
@@ -104,6 +105,8 @@ def vouched(digest, namespace=None, path=None):
                             f"sha256:{digest}")
         if found != digest:
             raise Fail(f"{namespace}/{path} is sha256:{found}, not sha256:{digest}")
+        if files:  # before the approval, which ends when the namespace changes: what is compared here is what it covers
+            yield from holds_package(namespace, files)
     approval = registry_record((yield from registry_call("get_namespace_approval_icc", namespace, namespace)),
                                f"get_namespace_approval_icc {namespace}")
     if not approval.get("approved"):
@@ -114,9 +117,26 @@ def vouched(digest, namespace=None, path=None):
     return approval["approver"]
 
 
+def holds_package(namespace, files):
+    """Refuse a package whose ``files``, as its list names them, are not those ``namespace`` holds in the file registry, or
+    whose manifest names another package than the namespace. The marketplace approves the files it finds there, and a list
+    among them can name any others. A generator."""
+    reply = registry_record((yield from registry_call("list_files", json.dumps({"namespace": namespace}), namespace)),
+                            f"list_files {namespace}", list)
+    held = {e.get("path"): e.get("sha256") for e in reply if isinstance(e, dict)}
+    for path, entry in files.items():
+        if held.get(path) != entry["sha256"]:
+            raise Forbidden(f"the package's {path} is not the one {namespace} holds: nobody vouches for it")
+    manifest = yield from extension_manifest(namespace)
+    named = f"ext/{manifest.get('id') or manifest.get('name')}/{manifest.get('version')}"
+    if named != namespace:
+        raise Forbidden(f"{namespace} holds the package of {named}: nobody vouches for it")
+
+
 def place(url):
     """The namespace and path at which the file registry holds what it serves at ``url``. The host does not matter: the
-    registry is asked itself which bytes it holds there, so an address elsewhere can borrow no approval."""
+    registry is asked itself which bytes it holds there, of the list and of every file the list names, so an address
+    elsewhere can borrow no approval."""
     namespace, _, path = url.removeprefix("https://").partition("/")[2].partition("?")[0].rpartition("/")
     return namespace, path
 
@@ -129,8 +149,13 @@ def package_seal(c, args):
     ``required`` it of an extension or a single-file codex."""
     packages.check_named(args)
     required = bool(Realm["1"].require_marketplace_approval)
+    namespace, path = place(args["url"])
     try:
-        by = yield from vouched(args["checksum"].removeprefix("sha256:"), *place(args["url"]))
+        by = yield from vouched(args["checksum"].removeprefix("sha256:"), namespace, path)
+        if by != args["checksum"]:  # an approval, not a pin: it covers the files of the namespace and no others
+            listed = yield from fetch(namespace, path)
+            if packages.is_package(listed):
+                yield from holds_package(namespace, packages.parse(listed, args["url"]))
     except Fail as e:
         return {"sealed": False, "by": "", "reason": str(e), "required": required}
     return {"sealed": True, "by": by, "reason": "", "required": required}
@@ -280,6 +305,11 @@ def deciding(args):
     return in_charge("extension.install")(args)
 
 
+def filed_install(args, proposal):
+    """An install that could only fail is refused when it is filed, not when the vote has passed."""
+    check_install_args(args)
+
+
 def check_install_args(args):
     """An install names a package by its ``url`` and ``checksum``, or one of the file registry by its name and version."""
     if "checksum" in args or "url" in args:
@@ -287,6 +317,22 @@ def check_install_args(args):
     for key in ("extension", "version"):
         if key in args and not isinstance(args[key], str):
             raise Fail(f"{key} is text")
+
+
+def refuse_overwrite(name, version, checksum=None, job=""):
+    """Refuse to put the files of ``name`` ``version`` where those of another package of that name and version are in use, or
+    are being put by an install task: the frontend keeps them by name and version, so a member's page would mix the two.
+    ``checksum`` is that of the package's list, None for one of the file registry by its name; ``job`` its own task."""
+    from api import installs  # it imports the codex module, which imports this one
+
+    ext = Extension[name]
+    if ext is not None and ext.status == "installed" and ext.version == version and (ext.package or {}).get(
+            "checksum") != checksum:
+        raise Conflict(f"{name} {version} is installed from other files: give the package another version, or uninstall "
+                       f"{name} first")
+    other = installs.publishing(name, version, checksum, job)
+    if other:
+        raise Conflict(f"{other} is installing {name} {version} from other files")
 
 
 def adopt(name, version, manifest, source, package=None):
@@ -299,10 +345,10 @@ def adopt(name, version, manifest, source, package=None):
     return ext
 
 
-@op("extension.install", governed=deciding, check=check_install_args)
+@op("extension.install", governed=deciding, by_seat=True, fixes=filed_install, check=check_install_args)
 def extension_install(c, args):
     """Install or upgrade an extension. The whole realm decides, or the ``department`` named, which must handle
-    ``extension.install``.
+    ``extension.install``: whoever holds it through no seat in that department only proposes there.
     A package's ``url`` and ``checksum`` (``sha256:<hex>`` of its list, core.packages) install it from any https address:
     the install task (api.installs) fetches and checks every file, and the call returns its ``job``. ``extension`` and
     ``version`` may be given beside them, for those who read the proposal; the package must then be that one. If the
@@ -322,6 +368,7 @@ def extension_install(c, args):
         fits_a_row(namespace, "access", new_access(manifest))
     source = (yield from fetch(namespace, "backend/entry.py")) if manifest.get("backend") else ""
     approver = yield from trust(checksum(manifest, source), namespace)
+    refuse_overwrite(args["extension"], args["version"])
     yield from publish_frontend(namespace, f"/{namespace}/")
     ext = adopt(args["extension"], args["version"], manifest, source)
     return {"extension": ext.id, "version": ext.version, "approved_by": approver}

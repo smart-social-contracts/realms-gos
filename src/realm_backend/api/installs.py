@@ -748,10 +748,19 @@ def manifest_of(job, files):
     return manifest, name, version
 
 
-def sealed(job):
-    """Who vouches for the package, or a Fail when the realm requires it and nobody does (api.extensions.trust)."""
+def sealed(job, files):
+    """Who vouches for the package and its ``files``, or a Fail when the realm requires it and nobody does
+    (api.extensions.trust)."""
     named = job.change_list
-    return (yield from extensions.trust(named["checksum"].removeprefix("sha256:"), *extensions.place(named["url"])))
+    return (yield from extensions.trust(named["checksum"].removeprefix("sha256:"), *extensions.place(named["url"]), files))
+
+
+def publishing(name, version, checksum, but=""):
+    """The running job, other than ``but``, that puts the files of another package of ``name`` and ``version`` (one with
+    another ``checksum``) on the realm's frontend, or None."""
+    return next((job.id for job in each(InstallJob, "status", "running")
+                 if job.id != but and job.staged.get("publishing") == f"{name}@{version}"
+                 and job.change_list["checksum"] != checksum), None)
 
 
 def fetch_package(job):
@@ -760,15 +769,19 @@ def fetch_package(job):
     files = package_of(job)
     if text_of(files, packages.MANIFEST) is None:
         return (yield from fetch_text(job, files, packages.MANIFEST))
-    manifest, _, _ = manifest_of(job, files)
+    manifest, name, version = manifest_of(job, files)
     code = code_path(job, manifest)
     if code is not None and text_of(files, code) is None:
         return (yield from fetch_text(job, files, code))
     if not store.of_extension(job):
         return WAIT if activates_at_of(job) > chain.now() else "switch"
-    approver = yield from sealed(job)
+    for path in files:
+        if path.startswith("frontend/") and files[path]["size"] > extensions.FRONTEND_FILE_MAX:
+            raise Fail(f"{path} is larger than the {extensions.FRONTEND_FILE_MAX} bytes the realm copies to its frontend")
+    approver = yield from sealed(job, files)
     job = InstallJob[job.id]
-    job.staged = {**job.staged, "approved_by": approver}
+    extensions.refuse_overwrite(name, version, job.change_list["checksum"], job.id)
+    job.staged = {**job.staged, "approved_by": approver, "publishing": f"{name}@{version}"}
     return "publish_package"
 
 
@@ -817,7 +830,7 @@ def finish_package(job):
         extensions.adopt(name, version, manifest, source, named)
         done = {"approved_by": job.staged.get("approved_by", ""), "installed": f"{name}@{version}"}
     else:
-        approver = yield from sealed(job)
+        approver = yield from sealed(job, files)
         if InstallJob[job.id].status != "running":
             return
         out = yield from codex.adopt(manifest, source, codex.digest_of(manifest, source), job.proposal,
