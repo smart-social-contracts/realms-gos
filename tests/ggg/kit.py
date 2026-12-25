@@ -58,6 +58,17 @@ def fire_timers():
             op.run(out)
 
 
+def fire_schedules():
+    """fire_timers, then the runs its schedules start: each repeated run has a message of its own (api/tasks.fire)."""
+    fire_timers()
+    at_once = [t for t in fake_chain.state["timers"] if not t[0]]
+    fake_chain.state["timers"] = [t for t in fake_chain.state["timers"] if t[0]]
+    for _, cb in at_once:
+        out = cb()
+        if out is not None:
+            op.run(out)
+
+
 def rows(cls):
     """Every row of ``cls``: for checking results in tests, never in canister code."""
     return cls.load_some(1, max(cls.max_id(), 1))

@@ -5,6 +5,7 @@ import json
 import pytest
 
 import fake_chain
+import ggg_methods
 import world
 from api import assets, listing, quarters, setup
 from ggg import Case, Department, Member, Proposal, Quarter, Realm, Registry
@@ -265,6 +266,81 @@ def test_a_realm_registered_in_a_registry_keeps_its_listing_there_too():
     ok("realm_register", "ctl", registry=REGISTRY)
     publish_now()
     assert len(sent(taken)) == 1
+
+
+# ---- the stage, which the registry's directory and globe and the portal show
+
+# The stages a registry takes (gos-as-a-service, realm_registry_backend/api/listings.py STAGES). It refuses a whole
+# listing whose stage is another one, so a stage it did not know would hold up every figure of the listing.
+REGISTRY_STAGES = ("alpha", "beta", "production", "deprecation", "terminated")
+# The tags of GGG's RealmStatus that the portal declares, to read a realm's stage from its ggg_realm_info
+# (gos-as-a-service, realm_registry_frontend/src/lib/realm-gos-client.js STAGES).
+PORTAL_STAGES = ("Setup", "Alpha", "Beta", "Production", "Deprecation", "Terminated")
+STAGE_CODEX = '''
+from ggg_sdk import hook, realm
+
+
+@hook
+def init(args):
+    realm.effect("realm_stage_set", stage="beta")
+    return {}
+'''
+
+
+def stages_sent(registry):
+    return [row["stage"] for row in sent(registry)]
+
+
+def voted_into(stage):
+    """The realm enters ``stage`` by a vote of its members: no department was given realm.set_stage."""
+    filed = ok("realm_stage_set", "ctl", stage=stage)
+    assert filed["requires_vote"]
+    for voter in world.PEOPLE:
+        if Proposal[filed["proposal"]].status != "voting":
+            break
+        ok("proposal_vote", voter, proposal=filed["proposal"], choice="yes")
+    assert Realm["1"].status == stage
+
+
+def test_a_realm_voted_into_beta_and_then_production_tells_its_registry_each_at_once(registry):
+    host_says()
+    ok("governance_update", "ctl", voting_window=0)  # a proposal closes when its outcome is certain
+    world.policy(Department["Administration"], 2, 3)
+    voted_into("beta")
+    publish_now()  # the stage's own publish, not the next daily look
+    assert stages_sent(registry) == ["alpha", "beta"]
+    assert listing.kept()[REGISTRY]["sent"]["stage"] == "beta"
+    next_look()
+    assert len(sent(registry)) == 2
+    voted_into("production")
+    publish_now()
+    assert stages_sent(registry) == ["alpha", "beta", "production"]
+
+
+def test_a_stage_the_codex_sets_reaches_the_registry_at_once_too(registry):
+    host_says()
+    Realm["1"].require_marketplace_approval = False  # the codex below is no marketplace's
+    manifest = {"id": "stages", "version": "1.0.0", "codex_api_version": 2, "hooks": ["init"],
+                "capabilities": ["realm_stage_set"]}
+    effects = ok("codex_install", "ctl", manifest=manifest, source=STAGE_CODEX)["init"]["effects"]
+    assert [(e["op"], e["ok"]) for e in effects] == [("realm_stage_set", True)]
+    publish_now()
+    assert stages_sent(registry) == ["alpha", "beta"]
+
+
+def test_every_stage_a_launched_realm_can_be_in_is_one_the_registry_takes():
+    """A realm in setup publishes nothing (above), so the registry is told a stage of the lifecycle that follows."""
+    assert {"alpha", *setup.NEXT_STAGE, *setup.NEXT_STAGE.values()} <= set(REGISTRY_STAGES)
+    assert set(quarters.STAGES) - {"setup"} == set(REGISTRY_STAGES)
+
+
+def test_the_portal_reads_each_stage_as_its_own_tag_of_ggg_s_realm_status():
+    """A text that is no tag of RealmStatus would reach a GGG caller as its first tag, Setup."""
+    world.build()
+    for stage in quarters.STAGES:
+        Realm["1"].status = stage
+        (tag,) = ggg_methods.ggg_realm_info()["status"]
+        assert tag == stage.capitalize() and tag in PORTAL_STAGES, stage
 
 
 # ---- the zones, which put the realm on the registry's globe
