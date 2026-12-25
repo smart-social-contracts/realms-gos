@@ -357,38 +357,49 @@ def test_j_what_each_step_costs(net, site, people, costs):
     assert active_id(lab) == expected_id(layer) and status(lab)["job"]["status"] == "done"
 
 
-# The hook notes that it ran, then asks for the realm's vetKD key: PocketIC has no such key, the management canister
-# rejects the call after the await, and the effect traps. The effects run in a message of their own: the note, written
-# before the await, stays, the switch stands, and the failure is the chapter's, on the codex (§9.3).
+# The hook notes that it ran, then checks an invoice on the ledger, which makes a call and waits for it, then makes an
+# effect whose arguments are malformed, which fails by an exception and traps (as test_m's). No codex asks for a key, a
+# person's own act since 3741400f (core.legislation.refused_effect), so the call it makes is the invoice's. The effects
+# run in a message of their own: the note, written before the call's await, stays, the switch stands, and the failure is
+# the chapter's, on the codex (§9.3).
 TRAPPING_REALM_CHAPTER = '''
 from realms.legislation import above
 
 class Realm(above("realm")):
     def on_codex_activate(self, event):
         self.ggg.notification_send(recipient="User:%(founder)s", topic="codex", title="about to call", body="")
-        self.ggg.crypto_public_key()
+        self.ggg.invoice_refresh(invoice="%(invoice)s")
+        self.ggg.notification_send(recipient=123, topic="codex", title="malformed", body="")
 '''
+PENDING = ("from ggg import Realm, Token\nfrom api import treasury\n"
+           "Token['id', 'TOWN'] or Token(id='TOWN', ledger=%(ledger)r, fee=0)\n"
+           "print(treasury.new_invoice('User:alice', [{'concept': 'dues', 'amount': 5}], 'TOWN', 0, 'dues:1', None).id)")
 
 
 def test_k_the_switch_stands_when_the_realm_hook_traps_after_a_call_it_made(net, town, site, people):
     current = active_id(town)
-    layer = {**own_layer(people["founder"]), "arcadia/realm": (TRAPPING_REALM_CHAPTER % {"founder": people["founder"]}).encode()}
+    from pic import CONTROLLER
+    from scripted_ledger import ScriptedLedger
+
+    ledger = ScriptedLedger(net.pic, CONTROLLER, 0)  # it answers, with a balance of 0: the invoice stays unpaid
+    invoice = town.shell(PENDING % {"ledger": ledger.id}).strip().splitlines()[-1]
+    chapter = TRAPPING_REALM_CHAPTER % {"founder": people["founder"], "invoice": invoice}
+    layer = {**own_layer(people["founder"]), "arcadia/realm": chapter.encode()}
     before = len(town.ok("notification_list", "founder", query=True)["notifications"])
     town.govern("codex_install", site.change_list(layer, replaces=current, remove=["arcadia/water"]))
     job = settled(net, town)
     assert (job["status"], job["step"]) == ("done", "switch"), job
     seen = status(town)
     assert seen["codex"]["id"] == expected_id(layer) and seen["codex"]["previous"] == current and seen["pending"] is None
-    net.wait(5)  # the hook's message: the note is written, the call made, the reply a rejection, the message trapped
+    net.wait(5)  # the hook's message: the note is written, the call made and answered, then the message trapped
     titles = [n["title"] for n in town.ok("notification_list", "founder", query=True)["notifications"][before:]]
-    assert titles == ["about to call"]  # written before the await, so the call was made
+    assert titles == ["about to call"]  # written before the await, so the call was made, and kept through the trap
     seen = status(town)
     assert seen["codex"]["id"] == expected_id(layer) and not seen["healthy"]
     failed = seen["failures"]["arcadia/realm.py"]["on_codex_activate"]
-    assert failed["count"] == 1 and failed["error"].startswith("the effects were rejected: ") and "vetkd_public_key" in failed["error"]
-    with pytest.raises(Exception, match="vetkd_public_key") as rejected:  # what the hook's call met: the same, directly
-        town.call("crypto_public_key", {}, sender=people["founder"])
-    assert "trap" in str(rejected.value).lower()
+    assert failed["count"] == 1 and failed["error"].startswith("the effects were rejected: "), failed
+    shown = town.shell(f"from ggg import Invoice\nprint(Invoice['id', {invoice!r}].status)").strip().splitlines()[-1]
+    assert shown == "pending"  # the ledger showed nothing paid
 
 
 # An effect whose arguments are malformed: a number where the notification's recipient is text. The operation fails by
