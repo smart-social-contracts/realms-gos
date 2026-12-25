@@ -426,11 +426,33 @@ def action(a):
 
 def call_record(op, args):
     """An operation's call as GGG's ``Call``: its ggg_ method with its arguments in Candid. An operation GGG lacks keeps
-    its name, with its JSON arguments."""
+    its name, with its JSON arguments, and so does a call whose arguments do not have the types of its method: one
+    stored before a filing refused such a call (``call_refusal``)."""
     if op not in METHODS:
         return {"method": op, "arg": json.dumps(args, sort_keys=True).encode()}
+    try:
+        return candid_call(op, args)
+    except Exception:
+        return {"method": op, "arg": json.dumps(args, sort_keys=True).encode()}
+
+
+def candid_call(op, args):
+    """The call of operation ``op`` (one GGG has) with ``args`` as GGG's ``Call``; raises when ``args`` do not have the
+    types of its method."""
     arg_t = METHODS[op][0]
     return {"method": f"ggg_{op}", "arg": to_binary(ggg_args(op, args) if arg_t else None, arg_t)}
+
+
+def call_refusal(op, args):
+    """Why a call of ``op`` with ``args`` cannot be kept to run later (a proposal's action, a pending action), or None:
+    its arguments do not have the types of the operation's GGG method, so no GGG reader could show it."""
+    if op not in METHODS or not isinstance(args, dict):
+        return None
+    try:
+        candid_call(op, args)
+    except Exception as e:
+        return f"the arguments of {op} do not have the types its GGG method takes: {str(e)[:200]}"
+    return None
 
 
 def scope(row, key):

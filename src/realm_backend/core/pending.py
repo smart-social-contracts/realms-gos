@@ -108,7 +108,7 @@ def prepare(grant, user, by, name, spec, args, note="", origin="user", declared=
     running it. The grant must cover it and the member, acting for themselves, be allowed it now (an extension's call
     only if it declared the operation, ``origin`` and ``declared``). Returns the action's id, the path of the page where
     the member decides, and when it lapses."""
-    from core.op import audit, ops
+    from core.op import audit, ops, refuse_untyped
     from ggg import PendingAction
 
     needed = spec["perm_for"](args) if spec["perm_for"] else spec["perm"]
@@ -134,12 +134,22 @@ def prepare(grant, user, by, name, spec, args, note="", origin="user", declared=
     lines = summary_of(user, name, spec, args, grant)
     if len(json.dumps(lines)) > JSON_MAX - 1000:
         raise Fail("the call is too long to show the member")
+    refuse_untyped((name, args))  # the call the action keeps, and the one it carries, as GGG's readers show them
+    refuse_untyped(carried_call(name, args))
     PendingAction(id=aid, grantor=user, delegate=by, grant=grant.id, method=name, args=args,
                   hash=seal(aid, name, args, user, by, grant.id, now + TTL), summary=lines, risk=risk_of(name),
                   note=note, filed_at=now, expires_at=now + TTL, open_link=pair)
     audit(name, user, by, origin, args, {"pending": aid}, grant.id)
     tell(grant, aid, name)
     return {"pending": aid, "approve_link": LINK + aid, "expires_at": now + TTL}
+
+
+def carried_call(name, args):
+    """``(op, args)`` of the action a call of ``name`` carries (a proposal's, a federal vote's), or None."""
+    carried = args.get("action") if name in CARRIES else None
+    if isinstance(carried, dict) and isinstance(carried.get("args") or {}, dict) and carried.get("op"):
+        return carried["op"], carried.get("args") or {}
+    return None
 
 
 def tell(grant, aid, name):

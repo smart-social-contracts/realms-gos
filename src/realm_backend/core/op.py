@@ -194,6 +194,7 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         texts.check(name, args)  # a text longer than a filing takes, before anything is written or filed
         if spec["check"]:
             spec["check"](args)
+        refuse_untyped(pending.carried_call(name, args))  # an action a vote or a member runs later
         governing = spec["governed"](args) if spec["governed"] and origin not in ("replay", "codex") else None
         from core import legislation
 
@@ -214,6 +215,7 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
                 raise Forbidden(spec["unfiled"](args, governing))
             from api import proposals
 
+            refuse_untyped((name, args))  # the proposal's action
             pargs = filing(name, args, governing)
             auth.refuse_forbidden(user, "proposal_create", OPS["proposal_create"],
                                   {**pargs, "on_behalf_of": acting} if acting else pargs, "")
@@ -235,6 +237,16 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         return json.dumps({"ok": False, "error": f"missing {e}", "kind": Fail.kind})
     except Exception as e:
         chain.trap(f"{name}: {e}")
+
+
+def refuse_untyped(call):
+    """Refuse a call that is kept to run later, ``(op, args)`` or None, whose arguments do not have the types of its GGG
+    method: a proposal's action, a federal vote's, a pending action. Every GGG reader of it shows it."""
+    import ggg_api
+
+    refused = ggg_api.call_refusal(*call) if call else None
+    if refused:
+        raise Fail(refused)
 
 
 def refuse_lone_surrogates(args):
