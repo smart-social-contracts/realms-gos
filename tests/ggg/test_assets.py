@@ -80,12 +80,24 @@ def test_a_mint_the_ledger_cannot_take_changes_nothing_and_can_be_made_again():
     agora()
     land = register("mallory")
     before = (Land[land].status, Land[land].owner, Land[land].token_id, NFTToken["LAND"].total_supply)
-    fake_chain.state["replies"][("land-ledger", "mint")] = fake_chain.traps("Deserialize error: trailing value")
-    assert not call("land_mint_nft", "ctl", land=land)["ok"]
-    assert (Land[land].status, Land[land].owner, Land[land].token_id, NFTToken["LAND"].total_supply) == before
-    fake_chain.state["replies"][("land-ledger", "mint")] = OK
+    fake_chain.peer("land-ledger", mint=fake_chain.traps("Deserialize error: trailing value"))  # the call is rejected
+    for _ in range(2):
+        refused = call("land_mint_nft", "ctl", land=land)
+        assert not refused["ok"] and "LAND ledger refused mint" in refused["error"], refused  # an error, not a trap
+        assert (Land[land].status, Land[land].owner, Land[land].token_id, NFTToken["LAND"].total_supply) == before
+    del fake_chain.state["peers"]["land-ledger"]
     assert ok("land_mint_nft", "ctl", land=land)["token_id"] == 4412
     assert Land[land].token_id == "4412" and NFTToken["LAND"].total_supply == before[3] + 1
+
+
+def test_a_credential_the_ledger_cannot_take_is_an_error_and_counts_nothing():
+    agora()
+    license_clinic()
+    fake_chain.peer("cred-ledger", mint=fake_chain.traps("Deserialize error: trailing value"))  # the call is rejected
+    for _ in range(2):
+        out = prescribe()
+        assert not out["ok"] and "CRED ledger refused mint" in out["error"], out  # an error, not a trap
+        assert NFTToken["CRED"].total_supply == 0
 
 
 def test_a_mint_argument_keeps_each_metadata_value_as_its_own_kind():

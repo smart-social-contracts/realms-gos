@@ -80,9 +80,14 @@ def token_meta(reply):
 
 
 def ledger(collection, method, arg):
-    """``method`` on the ledger of ``collection`` with ``arg``, Candid text or binary Candid (mint_arg)."""
+    """``method`` on the ledger of ``collection`` with ``arg``, Candid text or binary Candid (mint_arg). A ledger that
+    rejects the call or traps on it fails the operation with its reason, as one that answers Err does: every caller
+    writes only once the ledger has answered, so the operation's reply is an error, not a trap of its own."""
     call = chain.call_encoded if isinstance(arg, bytes) else chain.call
-    reply = yield from call(collection.canister, method, arg)
+    try:
+        reply = yield from call(collection.canister, method, arg)
+    except Exception as e:  # noqa: BLE001  rejected, trapped or not there: its message is the reason
+        raise Fail(f"the {collection.id} ledger refused {method}: {str(e)[:300]}")
     found = candid.number(reply, "Ok") if "Ok" in reply else None
     if found is None:
         raise Fail(f"the {collection.id} ledger refused {method}: {reply}")
