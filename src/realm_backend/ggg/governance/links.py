@@ -87,7 +87,8 @@ class Release(Row):
 
 class FoundRelease(Row):
     """A release that a check of the sync sources found in a record for the first time, and when: what the official
-    journal reports (§9.6, §11.1). Kept once per release, whichever sync source listed it first, and never changed."""
+    journal reports (§9.6, §11.1). Kept once per release, as the sync source that listed it first gave it; one that a
+    relaying record listed first takes, once, the times and notes of the record of its own layer (api.sync_checks)."""
 
     __alias__ = "id"
     id = String()  # <source>@<version>
@@ -96,5 +97,5 @@ class FoundRelease(Row):
     published = Integer(default=0)
     effective_from = Integer(default=0)
     notes = Json({})  # {language: text}
-    found_in = String(default="")  # the sync source whose record listed it: its capital, or its url
+    found_in = String(default="")  # the sync source whose record it is kept from: its capital, or its url
     found_at = Integer(default=0)

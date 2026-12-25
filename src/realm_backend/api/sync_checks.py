@@ -17,7 +17,7 @@ chapter hooks, guards or forbids them.
 from api import codex, installs, links, quarters
 from core import chain, change_list, compliance, journal, records
 from core import layered_codex as store
-from core.db import Fail, each, first, page, view
+from core.db import Fail, each, first, page, put, view
 from core.op import op
 from ggg import FoundRelease, Realm, SourceRecord, SyncSource
 
@@ -203,14 +203,29 @@ def judge(link, record):
 
 def keep_found(record):
     """Log the releases of ``record`` that no check has found before, with the time it was read, and report each in the
-    official journal (§9.6)."""
+    official journal (§9.6). A release that a record relaying its layer listed first takes, once, the times and notes
+    that the record of its own layer gives (``placed_by_own_layer``): a relay does not set them for the layer's
+    publisher. The journal keeps the first find."""
     for release in record["releases"]:
         key = f"{release['source']}@{release['version']}"
-        if FoundRelease["id", key] is None:
+        found = FoundRelease["id", key]
+        if found is None:
             found = FoundRelease(id=key, source=release["source"], version=release["version"],
                                  published=release["published"], effective_from=release["effective_from"],
                                  notes=release["notes"], found_in=record["key"], found_at=record["checked_at"])
             journal.release_found(found)
+        elif release["source"] == record["source"] and not placed_by_own_layer(found, record):
+            put(found, published=release["published"], effective_from=release["effective_from"],
+                notes=release["notes"], found_in=record["key"])
+
+
+def placed_by_own_layer(found, record):
+    """Whether the ``FoundRelease`` ``found`` has its figures from a record of its own layer: ``record``, or the record
+    of the sync source it was found in, as that source's last check named its layer (``SyncSource.layer``)."""
+    if found.found_in == record["key"]:
+        return True
+    link = SyncSource["id", found.found_in]
+    return link is not None and link.layer == found.source
 
 
 def population():
@@ -260,7 +275,8 @@ def found():
 def codex_releases_found(c, args):
     """The releases the checks of the sync sources have found, in the order found, ``count`` at a time (default 100, at
     most 500) from row ``from`` (default 1): each with its ``source``, ``version``, ``published`` and ``effective_from``
-    times and ``notes``, as the record listed it, the sync source whose record listed it first (``found_in``) and when
-    (``found_at``). What the official journal reports (§9.6). Returns ``releases`` and ``next``."""
+    times and ``notes``, as the record listed it, the sync source of that record (``found_in``: the first to list it, or
+    the record of its own layer once that lists it) and when it was first found (``found_at``). What the official
+    journal reports (§9.6). Returns ``releases`` and ``next``."""
     rows, nxt = page(FoundRelease, args)
     return {"releases": [view(row, *FOUND) for row in rows], "next": nxt}

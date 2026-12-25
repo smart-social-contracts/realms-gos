@@ -800,3 +800,25 @@ def test_a_scheduled_propose_install_stages_at_acceptance_and_switches_at_its_ti
     fire_timers()
     assert Proposal[p.id].status == "executed" and running() == {"1.0.0"}
 
+
+
+def test_a_release_is_placed_by_the_record_of_its_own_layer_over_the_record_that_relayed_it_first():
+    from ggg import JournalEntry
+
+    source(entry("2.0.0", 100, published=1), publisher="harbor", cid="relay")  # harbor relays arcadia's 2.0.0
+    ok("sync_source_add", "ctl", source={"Realm": "relay"}, name="Harbor")
+    check_now()
+    assert (FoundRelease["arcadia@2.0.0"].published, FoundRelease["arcadia@2.0.0"].found_in) == (1, "relay")
+    found_at, entries = FoundRelease["arcadia@2.0.0"].found_at, JournalEntry.count()
+    assert [e.kind for e in JournalEntry.load_some(1, entries)] == ["release_found"]
+    source(entry("2.0.0", 100, published=5))  # arcadia's own record
+    link()
+    later(HOUR)
+    check_now()
+    found = FoundRelease["arcadia@2.0.0"]
+    assert (found.published, found.found_in, found.found_at) == (5, SRC, found_at)
+    source(entry("2.0.0", 100, published=9), publisher="harbor", cid="relay")
+    source(entry("2.0.0", 100, published=7), cid="other")  # another record of a layer named arcadia
+    ok("sync_source_add", "ctl", source={"Realm": "other"}, name="Other")
+    check_now()
+    assert FoundRelease["arcadia@2.0.0"].published == 5 and JournalEntry.count() == entries

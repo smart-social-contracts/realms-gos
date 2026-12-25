@@ -1918,7 +1918,9 @@ Kept deliberately simple: no automatic proposals. Realms exchange only what the 
      [`api/sync_checks.py`](../../src/realm_backend/api/sync_checks.py).
    - **What the check found is a public read,** `codex_releases_found` (paged): every release a check
      found in a record for the first time, once, with the sync source whose record listed it and when.
-     It is what the official journal reports (§9.6).
+     It is what the official journal reports (§9.6). A release that a record relaying its layer listed
+     first takes, once, the times and notes of the record of its own layer when that lists it: a relay
+     does not set them for the layer's publisher.
 3. **The codex page shows the result,** for example: "Spain published 2.4.0, effective 1 Jan 2027.
    Last checked 3 Nov 2026 14:00. [Propose install]".
 4. **Proposing the install:** anyone with `proposal.create` can press the button. The realm builds
