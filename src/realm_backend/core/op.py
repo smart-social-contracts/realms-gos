@@ -164,6 +164,7 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
             raise Fail(f"the arguments of {name} are a record, not {type(args).__name__}")
         if not isinstance(arg, str) or surrogates.may_hold(arg):  # a text that says no escape has none to look for
             refuse_lone_surrogates(args)
+        refuse_non_finite(args)
         args = ranges.dated(name, args)  # a GGG Date, YYYY-MM-DD, as the seconds the operation keeps it in
         args = ranges.in_units(name, args)  # GGG Money, a string of digits, as the integer the operation keeps
         by = signer or chain.caller()
@@ -238,6 +239,16 @@ def refuse_lone_surrogates(args):
     name = surrogates.culprit(args)
     if name is not None:
         raise Fail(f"argument {name!r} holds a lone surrogate (U+D800 to U+DFFF), which is not text")
+
+
+def refuse_non_finite(args):
+    """Refuse a call whose arguments hold a number that is not finite (NaN or an infinity, which JSON reads from NaN,
+    Infinity or 1e400), at any depth, whichever the operation and wherever the call comes from: an outside caller, a
+    GGG method, a task, a replayed proposal or a codex's effect. No record keeps one."""
+    where = ranges.non_finite(args)
+    if where is not None:
+        raise Fail(f"argument {where} is a number that is not finite (NaN or an infinity): the realm takes finite "
+                   "numbers only")
 
 
 def filing(name, args, department):

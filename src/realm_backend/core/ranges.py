@@ -143,3 +143,38 @@ def numeral(value):
         except ValueError:
             return None
     return None
+
+
+INFINITY = float("inf")
+
+
+def _not_finite(v):
+    return isinstance(v, float) and (v != v or v in (INFINITY, -INFINITY))  # NaN is not equal to itself
+
+
+def non_finite(value):
+    """Where plain data ``value`` holds, at any depth, a number that is not finite (NaN or an infinity): its path, such
+    as ``action.args.amount``, or None. JSON reads NaN, Infinity and a number too large for a float, such as 1e400, as
+    one, and no record keeps one: what reads a row expects numbers. The data is walked once; the path is worked out only
+    for one that is there."""
+    stack, found = [value], False
+    while stack and not found:
+        v = stack.pop()
+        if isinstance(v, dict):
+            stack.extend(v.values())
+        elif isinstance(v, (list, tuple)):
+            stack.extend(v)
+        else:
+            found = _not_finite(v)
+    if not found:
+        return None
+    paths = [("", value)]
+    while paths:
+        where, v = paths.pop()
+        if _not_finite(v):
+            return where or "the value"
+        if isinstance(v, dict):
+            paths.extend((f"{where}.{k}" if where else str(k), x) for k, x in v.items())
+        elif isinstance(v, (list, tuple)):
+            paths.extend((f"{where}[{i}]", x) for i, x in enumerate(v))
+    return "the value"

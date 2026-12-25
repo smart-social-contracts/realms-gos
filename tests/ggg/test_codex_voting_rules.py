@@ -7,7 +7,8 @@ realm with no quorum realm_monitor notes it, as a choice and not a fault."""
 import pytest
 
 import world
-from api import proposals
+from api import codex, orgs, proposals
+from core.db import Fail
 from core.ratio import PERCENT
 from ggg import Calendar, Codex, Proposal, Realm
 from kit import call, later, ok
@@ -300,7 +301,17 @@ def test_codex_status_reads_a_codex_installed_with_a_rule_no_realm_holds_and_say
 
 @pytest.mark.parametrize("m", [float("inf"), float("nan")], ids=["infinite", "NaN"])
 def test_a_root_policy_that_is_no_number_is_refused_in_setup(m):
+    """Given in the call, the number is refused with its arguments (core.op.refuse_non_finite); in a manifest the
+    install reads from the registry, by the policy's own check."""
     set_up()
     seed = {"departments": [{"name": "Administration", "policy": {"m": m, "n": 2}}]}
     out = call("codex_install", "frank", **package("agora", seed=seed))
-    assert not out["ok"] and out["kind"] != "trap" and "no policy" in out["error"], out
+    assert not out["ok"] and out["kind"] != "trap" and "policy.m" in out["error"], out
+    with pytest.raises(Fail, match="no policy"):
+        orgs.declared_policies({"seed": seed})
+
+
+@pytest.mark.parametrize("days", [float("inf"), float("-inf"), float("nan")], ids=["infinite", "minus infinite", "NaN"])
+def test_a_manifest_read_from_the_registry_with_a_rule_that_is_no_finite_number_is_refused(days):
+    with pytest.raises(Fail, match="not a finite number"):
+        codex.declared_voting_rules({"governance": governance(voting_window_days=days)})

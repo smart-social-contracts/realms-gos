@@ -3,6 +3,7 @@ import json
 import sys
 
 from core import chain
+from core import ranges
 from core import sdk
 from core.db import Fail
 from core.op import dispatch, ops, run
@@ -137,7 +138,14 @@ def sha256_of_bytes(data):
 
 
 def plain(value):
-    return json.loads(json.dumps(value))
+    """``value`` as plain data, as everything crosses the sandbox either way: a hook's or an extension's arguments and
+    result, and an effect's arguments and the reply it gets. A number that is not finite (NaN or an infinity) does
+    not cross: no record keeps one (core.ranges.non_finite)."""
+    out = json.loads(json.dumps(value))
+    where = ranges.non_finite(out)
+    if where is not None:
+        raise Fail(f"{where} is a number that is not finite (NaN or an infinity): what crosses the sandbox is finite")
+    return out
 
 
 # What a legacy codex's effect, which acts as the realm, never does: link the realm to another or publish its record
