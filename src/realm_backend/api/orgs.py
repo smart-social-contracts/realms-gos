@@ -516,7 +516,7 @@ def appoint_as(args, kind):
     from api import codex  # it imports api.extensions, which imports this module
 
     seatable(args)  # again when a vote runs it: they may have left meanwhile
-    member = Member[args["user"]]
+    member = Member["id", args["user"]]
     if member is not None and not args.get("agent"):
         said = yield from codex.hook("check_appointment", {"user": member.id, "position": dept_seat(args).id,
                                                            "status": member.status, "reason": member.status_reason})

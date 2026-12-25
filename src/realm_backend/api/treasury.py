@@ -983,7 +983,7 @@ def invoice_due_list(c, args):
             return False
         if args.get("surcharged") is not None and bool(i.facts.get("surcharge")) != args["surcharged"]:
             return False
-        member = Member[i.payer.removeprefix("User:")] if args.get("payer_status") else None
+        member = Member["id", i.payer.removeprefix("User:")] if args.get("payer_status") else None
         return not args.get("payer_status") or (member is not None and member.status == args["payer_status"])
 
     return {"invoices": [view(i, "id", "payer", "amount", "symbol", "due_at", "status", "reason") for i in rows

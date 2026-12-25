@@ -508,7 +508,7 @@ def change_status(m, status, reason=None):
 @op("user.view", read=True)
 def member_standing(c, args):
     """The membership ``status`` of ``user`` and the ``reason`` it was set for, each "" when there is none."""
-    m = Member[args["user"]]
+    m = Member["id", args["user"]]
     return {"status": m.status if m else "", "reason": m.status_reason if m else ""}
 
 
