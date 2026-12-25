@@ -1,8 +1,8 @@
 import json
 
-from core import auth, chain, it_team
+from core import auth, chain, it_team, legislation
 from api import propagation, proposals, quarters
-from core.db import PAGE_MAX, Conflict, Fail, Forbidden, Unavailable, each, find, next_id, page, view
+from core.db import PAGE_MAX, Conflict, Fail, Forbidden, Unavailable, bounded, each, find, next_id, page, view
 from ggg import FederalVote, FederalVoteLeg, FederationMessage, Proposal, Quarter
 from core.op import GENERATOR, dispatch, op
 from core.ratio import ONE
@@ -225,7 +225,24 @@ def federal_vote_list(c, args):
     """One page of the federal votes this realm holds, by id (``from``, ``count``); with ``status`` (open, passed,
     failed or cancelled) only those. Returns ``votes`` and ``next``."""
     rows, more = page(FederalVote, args, lambda v: not args.get("status") or v.status == args["status"])
-    return {"votes": [view(v) for v in rows], "next": more}
+    return {"votes": [shown(v) for v in rows], "next": more}
+
+
+def shown(v):
+    """The federal vote ``v`` as anyone who reads it sees it: its carried action, and the result of running it on the
+    capital, without what the action's operation keeps secret (``secret=``), as a proposal (core.legislation
+    .proposal_shown). A vote that an earlier release decided may still hold them in its result."""
+    data = view(v)
+    tally = data.get("tally") or {}
+    if "result" in tally:
+        tally = {**tally, "result": kept(v, tally["result"])}
+    return {**data, "action": legislation.carried(data["action"]), "tally": tally}
+
+
+def kept(v, result):
+    """The ``result`` of running the action of ``v`` as a record or a reply keeps it: without what its operation keeps
+    secret (core.legislation.kept), as a proposal's result is kept."""
+    return legislation.kept(v.action.get("op"), result)
 
 
 @op("federal_vote.manage", governed=proposals.realm_wide)
@@ -271,7 +288,7 @@ def federal_vote_finalize(c, args):
     if status == "passed":
         result = yield from execute(v)
         v = find(FederalVote, v.id)  # read again: the action may have called other canisters
-        v.tally = {**tally, "result": result}
+        v.tally = {**tally, "result": bounded(kept(v, result))}
     return {"vote": v.id, "status": status, **tally}
 
 
@@ -373,7 +390,7 @@ def on_result(c, body):
     if v.status == "passed" and quarters.changes_synced(v.action):
         return {"status": v.status, "result": {"ok": True, "skipped": "the capital's settings push carries it"}}
     if v.status == "passed":
-        return {"status": v.status, "result": (yield from run_here(v, own))}
+        return {"status": v.status, "result": kept(v, (yield from run_here(v, own)))}
     return {"status": v.status}
 
 
@@ -432,6 +449,9 @@ TOPICS = {"user.arrive": quarters.on_arrive, "quarter.secede": quarters.on_seced
           "federal_vote.cancel": on_cancel}
 
 
+CARRYING = ("federal_vote.propose", "federal_vote.open")  # the topics whose body carries a federal vote's action
+
+
 class UnknownTopic(Fail):
     """A federation message whose topic this release does not handle. The refusal names it (``unknown_topic``), so that
     a sender of a later release tells its people that this canister is behind (quarters.settings_reply)."""
@@ -442,8 +462,11 @@ class UnknownTopic(Fail):
 
 
 def recorded(topic, body):
-    """``body`` as the record of its message keeps it: a member's move keeps their picture by its reference only."""
-    return quarters.arrival_record(body) if topic == "user.arrive" else body
+    """``body`` as the record of its message keeps it: a member's move keeps their picture by its reference only, and the
+    action a federal vote carries, which its quarters run as it is, keeps none of what its operation keeps secret."""
+    if topic == "user.arrive":
+        return quarters.arrival_record(body)
+    return legislation.carried(body) if topic in CARRYING else body
 
 
 @op("quarter.sync", secret=("census",))

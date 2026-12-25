@@ -562,3 +562,40 @@ def test_a_federal_vote_the_capitals_codex_filed_does_not_change_a_quarters_it_t
             assert Realm["1"].it_team == "Administration"
     assert "changes the IT admin team" in ended["FV-3"]["error"] and not ended["FV-3"]["ok"]
     assert ended["FV-4"]["ok"] and Realm["1"].it_team == ""
+
+
+# ---- What a federal vote shows of the call it carries
+
+CODE = "FEDERAL0INVITE0CODE0X"
+INVITE = {"op": "invite_create", "args": {"code": CODE, "profile": "member"}}
+
+
+def test_a_federal_vote_shows_nobody_the_secret_fields_of_its_action_nor_of_their_result():
+    v = open_fv(*QUARTERS)
+    FederalVote[v].action = {**INVITE, "title": "Invite the delegates"}
+    local_vote(v, "yes", "alice", "bob", "dana", "carla")
+    later(8 * 86400)
+    for q in QUARTERS:
+        leg(q, v, "passed", 10, 1)
+    ok("federal_vote_finalize", ANON, vote=v)
+    assert FederalVote[v].tally["result"]["ok"] and CODE not in json.dumps(FederalVote[v].tally)
+    listed = ok("federal_vote_list", "alice")
+    assert CODE not in json.dumps(listed)
+    assert [vote["id"] for vote in listed["votes"]] == [v]
+    assert FederalVote[v].action["args"]["code"] == CODE  # what the quarters run
+
+
+def test_a_quarter_keeps_no_secret_field_of_a_federal_vote_in_its_records_nor_in_its_answer(monkeypatch):
+    from api.members import digest
+    from ggg import Invite
+
+    quarter(monkeypatch, "north")
+    body = opened("FV-3", INVITE)
+    ok("federation_message", CAPITAL, topic="federal_vote.open", body=body)
+    later(8 * 86400 + 1)
+    out = ok("federation_message", CAPITAL, topic="federal_vote.result",
+             body={"vote": "FV-3", "status": "passed", "hash": body["hash"]})
+    assert out["result"]["ok"] and Invite["id", digest(CODE)] is not None
+    assert CODE not in json.dumps(out)
+    kept = json.dumps([[m.body, m.response] for m in FederationMessage.load_some(1, 10)])
+    assert FederationMessage.count() == 2 and CODE not in kept

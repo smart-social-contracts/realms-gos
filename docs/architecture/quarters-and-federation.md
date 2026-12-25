@@ -442,7 +442,10 @@ and runs the action if it passed. The capital decides once every quarter has rep
 deadline and the grace have passed. Absent quarters then count as the rule says, and under `wait`
 only once the wait has ended. So whoever calls, and when, the outcome is the same. A quarter takes the
 result only once it has reported its own leg or the time to report has ended.
-`federal_vote_cancel` withdraws an open vote everywhere.
+`federal_vote_cancel` withdraws an open vote everywhere. `federal_vote_list` shows a vote's action and
+the result of running it without what the action's operation keeps secret (`secret=`), as a proposal is
+shown, and neither the capital's result nor a quarter's record of the messages that carry the vote keeps
+it: the quarters run the action from the vote itself.
 
 The capital tells each quarter how a vote ended, its result or its cancellation, in a message of its
 own, so a quarter that is down, upgrading, refuses it or answers what is no reply holds up no other.
