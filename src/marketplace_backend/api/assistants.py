@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 from _cdk import ic
 from api.config import (anonymous_refusal, caller_is_admin, canister_refusal, https_refusal, purchase_refusal,
                         version_refusal)
+from api.approval import id_refusal
 from api.developers import developer_name
 from api.licenses import publishing_refusal
 from core.models import (
@@ -145,6 +146,10 @@ def create_assistant(
     # "a/b" and "a__b" are one listing's alias: a new id holds no "__", so it can never take another's
     if existing is None and "__" in assistant_id:
         return {"success": False, "error": "assistant_id must not contain '__': 'a/b' is stored as 'a__b'"}
+    if existing is None:  # a new id makes a namespace of its own (approval.id_refusal)
+        err = id_refusal("assistant", assistant_id)
+        if err:
+            return {"success": False, "error": err}
     if existing is None and is_retired("assistant", alias):
         return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:

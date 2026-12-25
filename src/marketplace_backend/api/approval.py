@@ -108,12 +108,18 @@ def namespace_refusal(item_kind: str, item_id: str, version: str):
 
 
 def id_refusal(item_kind: str, item_id: str):
-    """Why ``item_id`` is no id a registry namespace takes for a listing of ``item_kind`` (``namespace_refusal``)."""
+    """Why ``item_id`` is no id a registry namespace takes for a listing of ``item_kind`` (``namespace_refusal``). A
+    codex's or an assistant's id does not end in a semver version either: "x/2.0.0" would have its package at
+    ext/x/2.0.0/<version>, inside the namespace of version 2.0.0 of the extension "x", and the registry keeps files in
+    only one of two namespaces where one holds the other."""
     segments = str(item_id or "").split("/")
     most = 1 if item_kind == "ext" else 2
     if len(segments) > most or not all(is_id_segment(segment) for segment in segments):
         return (f"{item_kind}:{item_id} is no id a registry namespace takes: letters, digits, '_', '-' and '.', "
                 f"starting with a letter or digit" + ("" if item_kind == "ext" else ", with at most one '/'"))
+    if item_kind != "ext" and is_semver(segments[-1]):
+        return (f"{item_kind}:{item_id} ends in {segments[-1]!r}, which reads as a version: a {item_kind}'s id names "
+                f"its package, and one that ends in a version would put the package inside another listing's version")
     return None
 
 
