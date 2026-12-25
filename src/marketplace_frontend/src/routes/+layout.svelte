@@ -10,8 +10,8 @@ import { invalidateActor, marketplace } from "$lib/canisters";
 import { shortPrincipal } from "$lib/format";
 import { resolveCasalsUrlLive } from "$lib/config";
 import { CONTACT_EMAIL, CONTACT_MAILTO } from "$lib/contact";
-import { environmentNotice, legalLinks, marketplaceEnvironment, type Notice } from "$lib/demo-notice";
-import DemoNotice from "$lib/components/DemoNotice.svelte";
+import { environmentBar, legalLinks, marketplaceEnvironment, type Bar } from "$lib/environment-bar";
+import EnvironmentBar from "$lib/components/EnvironmentBar.svelte";
 
 let casalsUrl = "";
 $: isHome = $page.url.pathname === "/";
@@ -22,7 +22,7 @@ let searchTerm = "";
 let i18nReady = false;
 let showLanguageMenu = false;
 let heroScrolled = false;
-let notice: Notice = null;
+let bar: Bar | null = null;
 let legal: { privacy: string; terms: string } | null = null;
 function submitSearch() {
   const q = searchTerm.trim();
@@ -35,7 +35,7 @@ function onWindowScroll() {
 onMount(async () => {
   if (!browser) return;
   const environment = marketplaceEnvironment(window.location.hostname);
-  notice = environmentNotice(environment);
+  bar = environmentBar(environment);
   legal = legalLinks(environment);
   await initI18n();
   i18nReady = true;
@@ -81,6 +81,9 @@ $: routeIsActive = (path) => {
 </svelte:head>
 
 {#if browser && i18nReady}
+{#if bar}
+  <EnvironmentBar {bar} />
+{/if}
 {#if isHome}
   <div class="hero-chrome" class:hidden={heroScrolled}>
     <a class="hero-chrome-btn hero-chrome-about" href="/about">
@@ -254,9 +257,9 @@ $: routeIsActive = (path) => {
     </div>
     {#if legal}
       <div class="legal">
-        <a href={legal.privacy} target="_blank" rel="noreferrer">{$_('demo_notice.privacy')}</a>
+        <a href={legal.privacy} target="_blank" rel="noreferrer">{$_('environment_bar.privacy')}</a>
         <span aria-hidden="true">·</span>
-        <a href={legal.terms} target="_blank" rel="noreferrer">{$_('demo_notice.terms')}</a>
+        <a href={legal.terms} target="_blank" rel="noreferrer">{$_('environment_bar.terms')}</a>
       </div>
     {/if}
     <div class="build-line">{$_('footer.open_source')}</div>
@@ -267,9 +270,6 @@ $: routeIsActive = (path) => {
     </a>
   </div>
 </footer>
-{#if notice}
-  <DemoNotice kind={notice} />
-{/if}
 {:else}
 <div class="loading-screen"><div class="spinner"></div></div>
 {/if}
@@ -277,7 +277,7 @@ $: routeIsActive = (path) => {
 <style>
   .topbar {
     position: sticky;
-    top: 0;
+    top: var(--environment-bar-height, 0px);
     z-index: 30;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
@@ -286,7 +286,7 @@ $: routeIsActive = (path) => {
     position: fixed;
     left: 0;
     right: 0;
-    top: 0;
+    top: var(--environment-bar-height, 0px);
     overflow: hidden;
     transition: transform 0.25s ease, opacity 0.2s ease, visibility 0.2s;
   }
@@ -306,7 +306,7 @@ $: routeIsActive = (path) => {
     position: fixed;
     z-index: 40;
     box-sizing: border-box;
-    top: max(0.5rem, env(safe-area-inset-top, 0px));
+    top: calc(var(--environment-bar-height, 0px) + max(0.5rem, env(safe-area-inset-top, 0px)));
     left: 0;
     width: 100%;
     max-width: 100vw;

@@ -1,7 +1,13 @@
 {
-  "environment_notice": {
-    "staging": "Staging: Testumgebung",
-    "unknown": "Unbekannte Umgebung: Diese Website ist nicht richtig eingerichtet"
+  "environment_bar": {
+    "staging": {
+      "label": "Staging",
+      "message": "Testumgebung"
+    },
+    "unknown": {
+      "label": "Unbekannte Umgebung",
+      "message": "Diese Website ist nicht richtig eingerichtet"
+    }
   },
   "lang": {
     "select": "Sprache"

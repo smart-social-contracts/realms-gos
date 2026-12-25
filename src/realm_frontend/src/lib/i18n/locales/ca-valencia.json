@@ -225,12 +225,15 @@
     "description": "Esta aplicació s'executa en mode de prova. Algunes funcions poden comportar-se de manera diferent a la de producció.",
     "dismiss_label": "Descarta l'avís del mode de prova"
   },
-  "staging_notice": {
-    "text": "Staging: entorn de proves"
-  },
-  "demo_data_banner": {
-    "title": "Demo with simulated data.",
-    "body": "{name} here is simulated, not a service of any real city or public body. Amounts in EUR and all tokens are play money with no value. Please don't enter real personal data.",
+  "environment_bar": {
+    "demo": {
+      "label": "Demo",
+      "message": "Simulated data, play money. {name} here is not a service of any real city or public body. Please don't enter real personal data."
+    },
+    "staging": {
+      "label": "Staging",
+      "message": "Entorn de proves"
+    },
     "this_realm": "This realm",
     "privacy": "Privacy",
     "terms": "Terms",

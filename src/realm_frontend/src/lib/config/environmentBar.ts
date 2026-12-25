@@ -1,6 +1,5 @@
 /**
- * Which bar a realm's pages show: "Staging: test environment" on staging, "Demo with simulated data" on the demo, none
- * anywhere else.
+ * Which bar a realm's pages show: staging's on staging, the demo's on the demo, none anywhere else.
  *
  * The environment is `gos_environment` of `/canister_ids.js`, which the platform's sheet writes for the portal and for
  * every realm. A realm set up before that marker has only its own network to go by; a staging realm's says `ic`, as

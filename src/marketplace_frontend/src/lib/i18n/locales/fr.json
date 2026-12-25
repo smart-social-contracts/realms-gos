@@ -1,7 +1,13 @@
 {
-  "environment_notice": {
-    "staging": "Staging : environnement de test",
-    "unknown": "Environnement inconnu : ce site n'est pas configuré correctement"
+  "environment_bar": {
+    "staging": {
+      "label": "Staging",
+      "message": "Environnement de test"
+    },
+    "unknown": {
+      "label": "Environnement inconnu",
+      "message": "Ce site n'est pas configuré correctement"
+    }
   },
   "lang": {
     "select": "Langue"

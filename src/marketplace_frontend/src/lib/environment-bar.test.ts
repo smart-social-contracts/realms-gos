@@ -5,12 +5,12 @@ import {
 	PRIVACY_URL,
 	REPORT_URL,
 	TERMS_URL,
-	environmentNotice,
+	environmentBar,
 	hideForSession,
 	legalLinks,
 	marketplaceEnvironment,
 	readHiddenForSession,
-} from './demo-notice.ts';
+} from './environment-bar.ts';
 
 function memoryStorage(): Storage {
 	const items = new Map<string, string>();
@@ -26,8 +26,8 @@ function memoryStorage(): Storage {
 	};
 }
 
-describe('the notice of an environment', () => {
-	const shown = (host: string, ids?: unknown) => environmentNotice(marketplaceEnvironment(host, ids));
+describe('the bar of an environment', () => {
+	const shown = (host: string, ids?: unknown) => environmentBar(marketplaceEnvironment(host, ids));
 
 	it('is its own and no other, by the marker the sheet writes', () => {
 		for (const [env, notice] of [['production', null], ['staging', 'staging'], ['demo', 'demo'], ['test', null], ['local', null]]) {
@@ -61,7 +61,7 @@ describe('the notice of an environment', () => {
 			const text = JSON.stringify(sheet);
 			assert.match(text, /marketplace_backend[^}]*gos_environment[^}]*\$env\.gos_environment/, `${file}: the marketplace's /canister_ids.js`);
 			for (const [env, values] of Object.entries<Record<string, string>>(sheet.environments)) {
-				assert.equal(environmentNotice(values.gos_environment), expected[env], `${file} ${env}`);
+				assert.equal(environmentBar(values.gos_environment), expected[env], `${file} ${env}`);
 				if (values.marketplace_host) {
 					assert.equal(marketplaceEnvironment(values.marketplace_host, {}), values.gos_environment, `${file}: address and marker agree`);
 				}
@@ -109,55 +109,32 @@ describe('demo notice hidden for the visit', () => {
 		assert.doesNotThrow(() => hideForSession(blocked));
 	});
 
-	it('is kept in sessionStorage only, never in localStorage', () => {
-		const component = readFileSync(new URL('./components/DemoNotice.svelte', import.meta.url), 'utf8');
+	it('is kept in sessionStorage only, and one button hides the whole bar', () => {
+		const component = readFileSync(new URL('./components/EnvironmentBar.svelte', import.meta.url), 'utf8');
 		assert.match(component, /readHiddenForSession\(\(\) => sessionStorage\)/);
 		assert.match(component, /hideForSession\(\(\) => sessionStorage\)/);
-		assert.doesNotMatch(component, /HiddenForSession\(\(\) => localStorage\)|hideForSession\(\(\) => localStorage\)/);
-	});
-
-	it('has one button, and it hides the whole notice: nothing folds it to a line any more', () => {
-		const component = readFileSync(new URL('./components/DemoNotice.svelte', import.meta.url), 'utf8');
+		assert.doesNotMatch(component, /localStorage/);
 		assert.equal(component.match(/<button\b/g)?.length, 1);
-		assert.match(component, /<button[^>]*on:click=\{hide\}/);
-		assert.doesNotMatch(component, /collapse|localStorage/);
 	});
 });
 
-describe('demo notice copy', () => {
-	const locale = (name: string) =>
-		JSON.parse(readFileSync(new URL(`./i18n/locales/${name}.json`, import.meta.url), 'utf8')).demo_notice;
+describe('the texts of the bar', () => {
+	const bar = (name: string) =>
+		JSON.parse(readFileSync(new URL(`./i18n/locales/${name}.json`, import.meta.url), 'utf8')).environment_bar;
 
-	// The marketplace belongs to no city, so its notice names none (user, 19 Dec 2026), and it quotes no currency.
-	it('is in English, naming no city and no currency', () => {
-		const en = locale('en');
-		assert.equal(en.title, 'Demo with simulated data.');
-		assert.equal(
-			en.body,
-			'Nothing here is a real public service, and all prices and tokens are play money with no value. Anything ' +
-				"you enter is public and is deleted at the next reset. Please don't enter real personal data."
-		);
-		assert.deepEqual([en.privacy, en.terms, en.report], ['Privacy', 'Terms', 'Report content']);
-		assert.deepEqual([en.hide, en.hide_hint], ['Hide', 'Hide this notice until you close the tab']);
+	it('are a word and a message for each bar', () => {
+		const en = bar('en');
+		assert.deepEqual(en.staging, { label: 'Staging', message: 'Test environment' });
+		assert.equal(en.demo.label, 'Demo');
+		assert.match(en.demo.message, /^Simulated data, play money\..*Please don't enter real personal data\.$/);
+		assert.match(bar('es').demo.message, /^Datos simulados, dinero de juego\..*no introduzcas datos personales reales\.$/);
+		assert.deepEqual([en.privacy, en.terms, en.report, en.hide], ['Privacy', 'Terms', 'Report content', 'Hide']);
 	});
 
-	it('is in Spanish, naming no city and no currency', () => {
-		const es = locale('es');
-		assert.equal(es.title, 'Demo con datos simulados.');
-		assert.equal(
-			es.body,
-			'Nada de lo que hay aquí es un servicio público real, y todos los precios y tokens son dinero de juego sin ' +
-				'valor. Todo lo que introduzcas es público y se borra en el próximo reinicio. Por favor, no introduzcas ' +
-				'datos personales reales.'
-		);
-		assert.deepEqual([es.privacy, es.terms, es.report], ['Privacidad', 'Condiciones', 'Denunciar contenido']);
-		assert.deepEqual([es.hide, es.hide_hint], ['Ocultar', 'Ocultar este aviso hasta cerrar la pestaña']);
-	});
-
-	it('never says València, city, ciudad, Ayuntamiento, EUR or € in any locale', () => {
+	// The marketplace belongs to no city, so its bar names none (user, 19 Dec 2026), and it quotes no currency.
+	it('never say València, city, ciudad, Ayuntamiento, EUR or € in any locale', () => {
 		for (const name of ['en', 'es', 'de', 'fr', 'it', 'zh-CN']) {
-			const notice = JSON.stringify(locale(name) ?? {});
-			assert.doesNotMatch(notice, /Val[eè]ncia|\bcity\b|ciudad|Ayuntamiento|\bEUR\b|€/i, name);
+			assert.doesNotMatch(JSON.stringify(bar(name)), /Val[eè]ncia|\bcity\b|ciudad|Ayuntamiento|\bEUR\b|€/i, name);
 		}
 	});
 });

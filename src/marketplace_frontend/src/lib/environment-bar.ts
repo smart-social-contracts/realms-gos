@@ -33,13 +33,13 @@ export function marketplaceEnvironment(
 	return ENVIRONMENT_BY_HOST[host] ?? '';
 }
 
-export type Notice = 'demo' | 'staging' | 'unknown' | null;
+export type Bar = 'demo' | 'staging' | 'unknown';
 
 /**
- * The notice of an environment: the demo's on the demo, staging's on staging, none on production, local and test. An
- * environment nobody can tell gets a notice that says so, so a staging or demo site never passes for production.
+ * The bar of an environment: the demo's on the demo, staging's on staging, none on production, local and test. An
+ * environment nobody can tell gets a bar that says so, so a staging or demo site never passes for production.
  */
-export function environmentNotice(environment: string): Notice {
+export function environmentBar(environment: string): Bar | null {
 	if (environment === 'demo' || environment === 'staging') return environment;
 	return ['production', 'local', 'test'].includes(environment) ? null : 'unknown';
 }
@@ -51,9 +51,9 @@ export function legalLinks(environment: string): { privacy: string; terms: strin
 		: { privacy: PRIVACY_URL, terms: TERMS_URL };
 }
 
-// Hidden is kept only until the tab is closed (sessionStorage): the notice is back on the next visit, so it never
+// Hidden is kept only until the tab is closed (sessionStorage): the bar is back on the next visit, so it never
 // disappears for good.
-const HIDDEN_KEY = 'marketplaceDemoNoticeHidden';
+const HIDDEN_KEY = 'environment_bar_hidden';
 
 /**
  * Give it `sessionStorage`, never `localStorage`: hiding lasts for the visit only. `storage` is a getter because
