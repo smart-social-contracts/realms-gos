@@ -593,15 +593,40 @@ def transfer_revert(c, args):
     cannot show it (a ledger without ICRC-3, an archived or unreadable part, no answer), a person who checked the ledger
     states what they saw: ``block``, the block it arrived in (checked against the log where the log shows that block),
     or ``not_there``; without either it stays unconfirmed. A ``pending`` one, which a release before left when its call
-    was rejected, is reverted as it was then. A transfer still ``sending`` (its ledger call in flight) cannot be
-    reverted. A generator."""
+    was rejected, is reverted as it was then. A transfer ``sending`` whose ledger call may still be in flight cannot be
+    reverted (Conflict). One left ``sending`` by a message that ended before its result was kept is taken out of it once
+    IN_FLIGHT has passed since its call went out, or since it was booked if it never went out (``out_of_sending``): sent,
+    it is unconfirmed and settled as above; never sent, it is reversed. A payroll's waits for its whole batch to have
+    stopped (``recover_stopped``). A generator."""
     t = find(Transfer, args["transfer"])
+    if t.status == "sending":
+        stale_sending(t)
+        t = find(Transfer, t.id)
+        if t.status == "failed":
+            return {"transfer": t.id, "status": t.status}
     if t.status == "unconfirmed":
         return (yield from settle_unconfirmed(t, args))
     if t.status not in ("pending", "scheduled"):
         raise Conflict(f"{t.id} is {t.status}; only a pending, an unconfirmed or a scheduled transfer can be reverted")
     reverse(t, args.get("reason", "reverted"), "cancelled" if t.status == "scheduled" else "failed")
     return {"transfer": t.id, "status": t.status}
+
+
+def stale_sending(t):
+    """Take ``t``, ``sending``, out of it once nothing running can still send it or take its answer, or refuse: a
+    payroll's transfer once its batch has stopped (``recover_stopped``), any other once IN_FLIGHT has passed since its
+    call went out, or since it was booked if it never went out."""
+    if t.payroll:
+        recover_stopped(t.payroll)
+        if find(Transfer, t.id).status == "sending":
+            raise Conflict(f"{t.id} is sending, and its payroll {t.payroll} may still be running: nothing is settled "
+                           f"before IN_FLIGHT has passed with nothing of it moving")
+        return
+    since = t.sent_at or t.at
+    if chain.now() < since + IN_FLIGHT:
+        raise Conflict(f"{t.id} is sending: its ledger call may still be answered until {since + IN_FLIGHT}, and "
+                       "nothing is settled before then")
+    out_of_sending(t, "the message that sent it ended")
 
 
 def settle_unconfirmed(t, args):
@@ -1894,12 +1919,18 @@ def recover_stopped(note):
     if chain.now() < max(max(t.at or 0, t.sent_at or 0) for t in rows) + IN_FLIGHT:
         return
     for t in rows:
-        if t.status != "sending":
-            continue
-        if t.sent_at:
-            t.status, t.reply = "unconfirmed", "its batch stopped before the ledger's answer was kept"
-        else:
-            reverse(t, "its batch stopped before it was sent")
+        if t.status == "sending":
+            out_of_sending(t, "its batch stopped")
+
+
+def out_of_sending(t, why):
+    """Take ``t``, left ``sending`` by a message that ended before its result was kept, out of it: ``unconfirmed`` when
+    its call went out (``sent_at``), to be settled by the ledger's log as any; reversed when it never went out. Its
+    caller has made sure that nothing still running will send it or take its answer (IN_FLIGHT)."""
+    if t.sent_at:
+        t.status, t.reply = "unconfirmed", f"{why} before the ledger's answer was kept"
+    else:
+        reverse(t, f"{why} before it was sent")
 
 
 def pay_batch(c, dept, fund, symbol, note, args):
