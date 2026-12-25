@@ -683,6 +683,26 @@
   },
   "version": 1
  },
+ "CodexMemory": {
+  "alias": "id",
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "memory": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "{}",
+    "kind": "property",
+    "type": "Json"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Contract": {
   "alias": "id",
   "fields": {
@@ -3264,6 +3284,11 @@
     "default": "active",
     "kind": "property",
     "type": "String"
+   },
+   "status_reason": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
    }
   },
   "relationships": {},
@@ -5523,6 +5548,16 @@
     "kind": "property",
     "type": "String"
    },
+   "salary": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "seat": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "sender": {
     "default": "",
     "kind": "property",
@@ -5593,6 +5628,14 @@
     "default": "1",
     "kind": "property",
     "type": "String"
+   },
+   "payrolls_done": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
    },
    "uncollected": {
     "default": 0,

@@ -21,6 +21,10 @@ class Transfer(Row):
     reply = String(default="")
     at = Integer(default=0)
     payroll = String(indexed=True)  # "payroll 2026-11 Infrastructure" on the transfers of a payroll run
+    # what a payroll run pays with it: the seat, "<position>:<user>", and that seat's whole salary for the period, of
+    # which this may be a part (api.treasury.payroll_run)
+    seat = String(default="")
+    salary = Integer(default=0)
     ledger_entries = OneToMany("LedgerEntry", "transfer")
     contract = String(default="", indexed=True)  # the contract it pays: the payments on a contract never exceed its value
     due_at = Integer(default=0)  # when a scheduled transfer falls due; 0 for one paid at once
