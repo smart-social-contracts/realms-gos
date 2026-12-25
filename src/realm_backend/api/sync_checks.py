@@ -24,6 +24,9 @@ from ggg import FoundRelease, Realm, SourceRecord, SyncSource
 HOUR = 3600
 DEFAULT_INTERVAL, LEAST, MOST = 24, 1, 7 * 24  # hours between two checks
 FOUND = ("source", "version", "published", "effective_from", "notes", "found_in", "found_at")
+# The releases a check logs from one record, at most, and the most it logs ever from the records of one sync source (two
+# whole records): each is a FoundRelease and an entry of the official journal, which are never removed.
+FOUND_AT_ONCE, FOUND_PER_SOURCE = 100, 2 * records.MOST_RELEASES
 
 
 # ---- When the realm checks
@@ -203,18 +206,22 @@ def judge(link, record):
 
 def keep_found(record):
     """Log the releases of ``record`` that no check has found before, with the time it was read, and report each in the
-    official journal (§9.6). A release that a record relaying its layer listed first takes, once, the times and notes
-    that the record of its own layer gives (``placed_by_own_layer``): a relay does not set them for the layer's
-    publisher. The journal keeps the first find."""
+    official journal (§9.6): in the order the record lists them, FOUND_AT_ONCE at most, the others at later checks, and
+    none once the records of its sync source have given FOUND_PER_SOURCE, so that neither the rows nor the journal grow
+    without end, whatever a source lists. A release that a record relaying its layer listed first takes, once, the
+    times and notes that the record of its own layer gives (``placed_by_own_layer``): a relay does not set them for the
+    layer's publisher. The journal keeps the first find."""
+    room = min(FOUND_AT_ONCE, FOUND_PER_SOURCE - FoundRelease.count_by("found_in", record["key"]))
     for release in record["releases"]:
         key = f"{release['source']}@{release['version']}"
         found = FoundRelease["id", key]
-        if found is None:
+        if found is None and room > 0:
+            room -= 1
             found = FoundRelease(id=key, source=release["source"], version=release["version"],
                                  published=release["published"], effective_from=release["effective_from"],
                                  notes=release["notes"], found_in=record["key"], found_at=record["checked_at"])
             journal.release_found(found)
-        elif release["source"] == record["source"] and not placed_by_own_layer(found, record):
+        elif found is not None and release["source"] == record["source"] and not placed_by_own_layer(found, record):
             put(found, published=release["published"], effective_from=release["effective_from"],
                 notes=release["notes"], found_in=record["key"])
 

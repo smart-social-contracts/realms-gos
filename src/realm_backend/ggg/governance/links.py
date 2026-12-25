@@ -97,5 +97,5 @@ class FoundRelease(Row):
     published = Integer(default=0)
     effective_from = Integer(default=0)
     notes = Json({})  # {language: text}
-    found_in = String(default="")  # the sync source whose record it is kept from: its capital, or its url
+    found_in = String(default="", indexed=True)  # the sync source whose record it is kept from: its capital, or its url
     found_at = Integer(default=0)

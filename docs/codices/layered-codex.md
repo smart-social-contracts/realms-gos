@@ -1920,7 +1920,9 @@ Kept deliberately simple: no automatic proposals. Realms exchange only what the 
      found in a record for the first time, once, with the sync source whose record listed it and when.
      It is what the official journal reports (§9.6). A release that a record relaying its layer listed
      first takes, once, the times and notes of the record of its own layer when that lists it: a relay
-     does not set them for the layer's publisher.
+     does not set them for the layer's publisher. A check logs at most 100 releases of a record, in the
+     order it lists them, the rest at later checks, and at most 2000 in all from the records of one sync
+     source: each is kept for good, with its entry in the journal, and neither may grow without end.
 3. **The codex page shows the result,** for example: "Spain published 2.4.0, effective 1 Jan 2027.
    Last checked 3 Nov 2026 14:00. [Propose install]".
 4. **Proposing the install:** anyone with `proposal.create` can press the button. The realm builds
