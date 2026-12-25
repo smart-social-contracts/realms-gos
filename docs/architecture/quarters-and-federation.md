@@ -39,7 +39,9 @@ realms realm call north quarter_join_federation '{"capital": "<capital canister 
 realms realm call capital quarter_configure '{"quarter": "<canister id>", "status": "active"}'
 ```
 
-`quarter_deregister` removes a quarter; `quarter_secede` lets a quarter leave and run on its own.
+`quarter_deregister` removes a quarter; `quarter_secede` lets a quarter leave and run on its own. A
+quarter that leaves ends the federal votes it holds open, and withdraws its local vote on each: they are
+its capital's to decide, so none of their actions runs there.
 
 ## Joining and moving
 

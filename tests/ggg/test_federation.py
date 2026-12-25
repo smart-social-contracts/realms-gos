@@ -492,3 +492,27 @@ def test_the_legs_of_a_vote_open_when_the_realm_is_upgraded_load_and_the_quarter
     ok("federal_vote_finalize", ANON, vote=v)
     fire_timers()
     assert told("federal_vote.result") == sorted(QUARTERS) and owed(v) == ["north"]
+
+
+def left_the_federation(r):
+    """``r``, the realm's row, as a quarter's that has seceded (quarters.quarter_secede)."""
+    r.is_quarter, r.is_capital, r.federation_realm_id = False, True, ""
+
+
+def test_a_quarter_that_leaves_its_federation_ends_the_votes_it_holds_open_and_runs_none_of_them(monkeypatch):
+    RAN.clear()
+    quarter(monkeypatch, "north")
+    body = opened("FV-3", {"op": "t_ran", "args": {}})
+    ballot = ok("federation_message", CAPITAL, topic="federal_vote.open", body=body)["proposal"]
+    local_vote("FV-3", "yes", "alice", "bob")
+    body = opened("FV-4", ACTION)
+    ok("federation_message", CAPITAL, topic="federal_vote.open", body=body)
+    later(8 * 86400 + 1)
+    ok("federation_message", CAPITAL, topic="federal_vote.result", body={"vote": "FV-4", "status": "failed",
+                                                                       "hash": body["hash"]})
+    federation.end_copies()
+    left_the_federation(Realm["1"])
+    assert (FederalVote["FV-3"].status, Proposal[ballot].status) == ("cancelled", "withdrawn")
+    assert FederalVote["FV-4"].status == "failed"
+    assert "already cancelled" in call("federal_vote_finalize", ANON, vote="FV-3")["error"]
+    assert RAN == []

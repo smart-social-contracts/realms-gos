@@ -382,9 +382,27 @@ def on_cancel(c, body):
     nothing."""
     v = mirrored(c, body)
     if v.status == "open":
-        v.status = "cancelled"
-        withdraw(find(FederalVoteLeg, leg_id(v.id, chain.self_id())))
+        end_copy(v)
     return {"status": v.status}
+
+
+def end_copy(v):
+    """End this quarter's copy of the capital's open vote ``v``: cancelled, and the local vote on it withdrawn."""
+    v.status = "cancelled"
+    own = FederalVoteLeg["id", leg_id(v.id, chain.self_id())]
+    if own is not None:
+        withdraw(own)
+
+
+def end_copies():
+    """On a quarter that leaves its federation (quarters.quarter_secede): end every federal vote it holds open. Each is
+    its capital's, whose result it will no longer hear, and a quarter decides none: none of them runs here."""
+    start = 1
+    while start is not None:
+        rows, start = page(FederalVote, {"from": start, "count": PAGE_MAX})
+        for v in rows:
+            if v.status == "open":
+                end_copy(v)
 
 
 # Every message between the canisters of a realm, by its topic, and the operation that sends it: a move
