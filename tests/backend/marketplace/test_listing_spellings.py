@@ -5,8 +5,10 @@ its likes. An extension "a__b" is another listing, with another namespace (ext/a
 import pytest
 
 from marketplace_backend.api import developers as dev_api
+from marketplace_backend.api import likes as likes_api
 from marketplace_backend.api import transfers as transfers_api
 from marketplace_backend.api import uploads as uploads_api
+from marketplace_backend.core.models import LikeEntity
 
 from .conftest import grant_license
 from .test_codices import _create as create_codex
@@ -87,3 +89,31 @@ def test_a_real_twin_still_goes_along(as_caller):
     as_caller(RECIPIENT)
     taken = transfers_api.accept_listing_transfer(RECIPIENT, "codex", "dominion")
     assert taken["with"] == "ext:dominion" and owner_of("ext", "dominion") == RECIPIENT
+
+
+MEMBER = "member-1"
+
+
+def likes_of_codex():
+    return int(dev_api._listing("codex", "a/b").likes or 0)
+
+
+def test_a_member_likes_a_codex_once_whatever_the_spelling(as_caller, codex_a_b):
+    as_caller(MEMBER)
+    assert likes_api.like_item(MEMBER, "codex", "a/b")["action"] == "created"
+    assert likes_api.like_item(MEMBER, "codex", "a__b")["action"] == "exists"
+    assert likes_of_codex() == 1
+    assert likes_api.has_liked(MEMBER, "codex", "a/b") and likes_api.has_liked(MEMBER, "codex", "a__b")
+    assert [like["item_id"] for like in likes_api.my_likes(MEMBER)] == ["a/b"]  # kept under the listing's own id
+    assert likes_api.unlike_item(MEMBER, "codex", "a__b")["action"] == "deleted"
+    assert likes_of_codex() == 0 and not likes_api.has_liked(MEMBER, "codex", "a/b")
+
+
+def test_a_like_kept_under_the_alias_before_counts_as_the_members_one_like(as_caller, codex_a_b):
+    as_caller(MEMBER)
+    LikeEntity(like_id=f"{MEMBER}|codex|a__b", principal=MEMBER, item_kind="codex", item_id="a__b", created_at=1.0)
+    dev_api._listing("codex", "a/b").likes = 1
+    assert likes_api.like_item(MEMBER, "codex", "a/b")["action"] == "exists"
+    assert likes_of_codex() == 1 and likes_api.has_liked(MEMBER, "codex", "a/b")
+    assert likes_api.unlike_item(MEMBER, "codex", "a/b")["action"] == "deleted"
+    assert likes_of_codex() == 0
