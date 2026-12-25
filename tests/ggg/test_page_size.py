@@ -211,6 +211,7 @@ def three_of_each():
         ok("entitlement_apply", "alice", kind=f"permit-{i}", subject="s" * 256)
         ok("attribute_submit", "alice", kind=f"note-{i}", value="v" * 3_000, ref="r" * 256)
         ok("zone_set", world.PEOPLE[i], zone=f"871f1d48{i}ffffff", name="n" * 256, kind="residential")
+        ok("zone_define", "ctl", zone=f"district-{i}", name="d" * 256, kind="district")  # land_map lists no one's cell
     return r
 
 

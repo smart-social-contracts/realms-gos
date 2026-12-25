@@ -1,11 +1,11 @@
 
 from core import candid
-from core import chain, sync_log
+from core import chain, poa, sync_log
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, put, sized, view
-from ggg import Appointment, Dispute, Land, License, NFTToken, Organization, Realm, User, Verdict, Zone
+from ggg import Appointment, Delegation, Dispute, Land, License, NFTToken, Organization, Realm, User, Verdict, Zone
 from api import codex
 from api.entitlements import active, principals
-from core.op import op
+from core.op import op, ops
 from core.pending import quoted, readable, you_sign
 from api.proposals import day_of, launched, realm_wide, whole
 
@@ -236,16 +236,32 @@ def land_list(c, args):
     return {"lands": [view(p, *PARCEL) for p in rows], "next": more}
 
 
+def whose_cell(c):
+    """The member whose home cell ``c`` reads among the realm's zones: the caller's own, or for a delegate the member's
+    when the grant reaches the member's personal data, as it must to read their attributes (attribute_list); "" for the
+    anonymous caller, a controller, or a grant that does not."""
+    if c.user == chain.ANONYMOUS or chain.is_controller(c.user):
+        return ""
+    if c.delegated:
+        grant = Delegation["id", c.grant] if c.grant else None
+        spec = ops()["attribute_list"]
+        if grant is None or not poa.covered(grant, "attribute_list", spec, spec["perm"], {}):
+            return ""
+    return c.user
+
+
 @op("realm.data_view", read=True)
 def land_map(c, args):
     """The ``parcels`` overlapping the viewport of ``w`` × ``h`` cells (default and at most 32) from ``x``, ``y``
-    (default 0), and one page (``from``, ``count``) of the ``zones`` not tied to a parcel, each with whether the realm
-    ``defined`` it (zone_define) or it is a member's home cell; ``next`` continues the zones. A page can hold fewer zones
-    than ``count``: follow ``next``. A page also ends by size (core.db.sized)."""
+    (default 0), and one page (``from``, ``count``) of the ``zones`` not tied to a parcel: the realm's (zone_define),
+    and the caller's own home cell, which is personal data (``whose_cell``), each with whether the realm ``defined``
+    it; ``next`` continues the zones. Another member's cell is never listed. A page can hold fewer zones than
+    ``count``: follow ``next``. A page also ends by size (core.db.sized)."""
     x, y, w, h = (int(args.get(k, d)) for k, d in (("x", 0), ("y", 0), ("w", VIEW), ("h", VIEW)))
     if not (1 <= w <= VIEW and 1 <= h <= VIEW):
         raise Fail(f"a map viewport is 1 to {VIEW} cells wide and high")
-    zones, more = page(Zone, args, lambda z: z.land is None)
+    own = whose_cell(c)
+    zones, more = page(Zone, args, lambda z: z.land is None and (z.defined or bool(own) and z.user == own))
     shown, more = sized(zones, lambda z: view(z, "id", "name", "kind", "population", "defined"), more)
     return {"parcels": [view(p, *PARCEL) for p in parcels_in(x, y, w, h)], "zones": shown, "next": more}
 
@@ -335,15 +351,16 @@ def land_unfreeze(c, args):
 
 @op("self.data_manage", returns="zone", secret=("zone",))
 def zone_set(c, args):
-    """Make ``zone`` (an h3 cell) your home, with optional ``name`` and ``kind``; it replaces your previous home. The
-    cell is personal data: it reaches neither the legislation nor the audit log (``secret``)."""
+    """Make ``zone`` (an h3 cell) your home, with optional ``name`` and ``kind``; it replaces your previous home, which
+    is deleted. The cell is personal data: it reaches neither the legislation nor the audit log (``secret``), and
+    nobody else lists it (land_map)."""
     zone = Zone["id", args["zone"]]
     if zone and zone.defined:
         raise Fail(f"zone {zone.id} is a zone of the realm, not a cell to make your home")
     if zone and zone.user not in ("", c.user):
         raise Forbidden(f"zone {zone.id} is someone else's home")
     for old in [z for z in each(Zone, "user", c.user) if z.id != args["zone"]]:
-        old.user = ""
+        left(old)
     zone = zone or Zone(id=args["zone"])
     zone.user, zone.name, zone.kind = c.user, args.get("name", zone.name), args.get("kind", zone.kind)
     return {"zone": zone.id}
@@ -358,15 +375,60 @@ def zone_define(c, args):
 
 def define_zone(zone_id, name, kind):
     """The zone of the realm ``zone_id``, created or redefined in place (its population stays). A member's home cell
-    is no zone of the realm."""
+    under that id becomes the realm's zone, clean: nothing its member wrote stays on it, nobody has it as their home
+    zone yet (only a zone of the realm is one, move_home), and the member is told (``taken_over``)."""
     zone = Zone["id", zone_id]
+    created, member = zone is None, ""
     if zone and not zone.defined:
-        raise Conflict(f"zone {zone.id} is a member's home cell")
-    created = zone is None
+        member, created = zone.user, True
+        zone.defined, zone.user, zone.metadata, zone.population, zone.name, zone.kind = True, "", {}, 0, "", ""
     zone = zone or Zone(id=zone_id, defined=True)
     if put(zone, name=name, kind=kind) or created:
         sync_log.note("zone", zone_id)  # the capital's quarters take it at their next sync
+    if member:
+        taken_over(member, zone)
     return zone
+
+
+def taken_over(member, zone):
+    """Tell ``member`` that the realm made their home cell ``zone`` one of its zones. A notice that cannot be written
+    holds up neither the define nor a quarter's sync."""
+    from api import notifications
+
+    try:
+        notifications.notify(f"User:{member}", "Your home cell is now a zone of the realm",
+                             f"The realm made the cell {zone.id}, your home, one of its zones ({zone.name}). You can "
+                             "name it as your home zone.", topic="zone")
+    except Exception:  # noqa: BLE001  the notice is the member's to read, not a condition of the zone
+        pass
+
+
+def left(zone):
+    """A home cell its member left: deleted, so that nothing of it stays and no scan of the realm's zones reads it. A
+    cell tied to a parcel (Zone.land, which no operation sets today) keeps its row, with no member."""
+    if zone.defined:
+        return
+    if zone.land is not None:
+        zone.user = ""
+    else:
+        zone.delete()
+
+
+# The rows of Zone one message reads after an upgrade, deleting the cells their members left under a release that kept
+# them (``drop_left_cells``).
+CELLS_A_MESSAGE = 500
+
+
+def drop_left_cells(start=None):
+    """After an upgrade, delete the home cells their members left under a release that kept them (no member, not a zone
+    of the realm, no parcel), a page of rows per message, so that no scan of the realm's zones reads them again. A
+    release rolled back to may leave some again: each upgrade looks."""
+    rows, nxt = page(Zone, {"from": start or 1, "count": CELLS_A_MESSAGE})
+    for z in rows:
+        if not z.defined and not z.user and z.land is None:
+            z.delete()
+    if nxt:
+        chain.set_timer(0, lambda n=nxt: drop_left_cells(n))
 
 
 def defined_zones():
@@ -419,14 +481,17 @@ def leave_home(user):
         user.home_zone = ""
 
 
-@op("self.data_manage", returns="zone", secret=("zone",))
+@op("self.data_manage", returns="zone", secret=("zone", "cleared"))
 def zone_clear(c, args):
-    """Stop having ``zone`` (your home cell) as your home."""
+    """Stop having ``zone`` (your home cell) as your home: it is deleted. Returns ``zone`` and the cell as it was
+    ``cleared``, with no member."""
     zone = find(Zone, args["zone"])
     if zone.user != c.user:
         raise Forbidden(f"zone {zone.id} is not your home")
-    zone.user = ""
-    return {"zone": zone.id}
+    cleared = {**view(zone, "id", "name", "kind", "metadata", "population"), "user": "",
+               "land": zone.land.id if zone.land else None}
+    left(zone)
+    return {"zone": args["zone"], "cleared": cleared}
 
 
 # --- credentials: NFTs whose schemas the active codex declares ---

@@ -154,7 +154,7 @@ def start(installer=""):
     legislation.warm()  # the active layered codex's sandbox is gone after an upgrade, and a query could not keep one
     installs.pause_after_upgrade()
     tasks.rearm()
-    from api import links, listing, proposals, quarters, sync_checks, treasury
+    from api import assets, links, listing, proposals, quarters, sync_checks, treasury
     from core import frontend_branding
 
     frontend_branding.after_start()
@@ -162,6 +162,7 @@ def start(installer=""):
     listing.resume()
     proposals.resume()
     proposals.relist_tags()
+    assets.drop_left_cells()
     quarters.resume()
     sync_checks.resume()
     treasury.resume()

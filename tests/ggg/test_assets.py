@@ -187,11 +187,13 @@ def test_zones_are_chosen_by_their_user():
     Delegation(id="d1", grantor="alice", delegate="claude-conn", status="active",
                scope={"operations": ["self.data_manage"]}, expires_at=fake_chain.now() + 3600)
     ok("zone_set", "claude-conn", zone="871f1d48bffffff", on_behalf_of="alice")
-    assert Zone["871f1d489ffffff"].user == "" and Zone["871f1d48bffffff"].user == "alice"
+    assert Zone["871f1d489ffffff"] is None and Zone["871f1d48bffffff"].user == "alice"  # the cell she left is gone
     assert "sign in" in denied("zone_set", fake_chain.ANONYMOUS, zone="x")
     assert "sign in" in denied("zone_clear", fake_chain.ANONYMOUS, zone="x")
+    assert ok("land_map", "bob")["zones"] == []  # another member's cell is never listed
+    assert [z["id"] for z in ok("land_map", "alice")["zones"]] == ["871f1d48bffffff"]
     ok("zone_clear", "alice", zone="871f1d48bffffff")
-    assert [z["id"] for z in ok("land_map", "bob")["zones"]] == ["871f1d489ffffff", "871f1d48bffffff"]
+    assert Zone["871f1d48bffffff"] is None and ok("land_map", "alice")["zones"] == []
 
 
 def test_the_realm_defines_zones_that_members_can_name_as_home():
@@ -203,17 +205,18 @@ def test_the_realm_defines_zones_that_members_can_name_as_home():
     shown = (zone.name, zone.kind, zone.defined, zone.population, zone.user)
     assert shown == ("Riverside North", "district", True, 0, "")
     ok("zone_set", "alice", zone="871f1d489ffffff")
-    assert "home cell" in call("zone_define", "ctl", zone="871f1d489ffffff", name="x", kind="y")["error"]
     assert "zone of the realm" in call("zone_set", "bob", zone="riverside")["error"]
-    assert [z["id"] for z in ok("land_map", "bob")["zones"]] == ["riverside", "871f1d489ffffff"]
+    assert [z["id"] for z in ok("land_map", "bob")["zones"]] == ["riverside"]
+    assert [z["id"] for z in ok("land_map", "alice")["zones"]] == ["riverside", "871f1d489ffffff"]
 
 
-def test_land_map_says_which_zones_the_realm_defines_and_which_are_home_cells():
+def test_land_map_says_which_zones_the_realm_defines_and_which_is_the_callers_home_cell():
     agora()
     ok("zone_define", "ctl", zone="riverside", name="Riverside", kind="district")
     ok("zone_set", "alice", zone="871f1d489ffffff")
+    ok("zone_set", "bob", zone="871f1d48bffffff")
     zones = ok("land_map", "bob")["zones"]
-    assert {z["id"]: z["defined"] for z in zones} == {"riverside": True, "871f1d489ffffff": False}
+    assert {z["id"]: z["defined"] for z in zones} == {"riverside": True, "871f1d48bffffff": False}
 
 
 def test_defining_a_zone_is_governed_once_the_realm_has_launched():
@@ -341,7 +344,7 @@ def test_parcels_are_found_through_their_cells():
 def test_land_map_pages_zones():
     agora()
     for n in range(3):
-        ok("zone_set", world.PEOPLE[n], zone=f"cell-{n}")
+        ok("zone_define", "ctl", zone=f"cell-{n}", name=f"Cell {n}", kind="district")
     first = ok("land_map", "bob", count=2)
     second = ok("land_map", "bob", count=2, **{"from": first["next"]})
     assert [z["id"] for z in first["zones"] + second["zones"]] == ["cell-0", "cell-1", "cell-2"]
@@ -425,3 +428,86 @@ def test_assessing_a_parcel_needs_the_permission_and_cannot_be_delegated_or_left
     world.seat("finance.assessment_bot", "records-bot", depts["Finance"], "land.assess", agent=True, supervisor="hector")
     assert "human" in denied("land_assess", "records-bot", land=land, value=1)
     assert Land[land].assessed_value is None
+
+
+def test_defining_a_zone_takes_over_a_members_home_cell_clean_and_tells_the_member():
+    from ggg import Notification
+
+    agora()
+    ok("zone_set", "alice", zone="871f1d489ffffff", name="Flat 4", kind="residential")
+    Zone["871f1d489ffffff"].metadata = {"door": "blue"}
+    ok("zone_define", "ctl", zone="871f1d489ffffff", name="North", kind="district")
+    zone = Zone["871f1d489ffffff"]
+    assert (zone.defined, zone.user, zone.name, zone.kind, zone.metadata, zone.population) == (
+        True, "", "North", "district", {}, 0)
+    (told,) = [n for n in rows(Notification) if n.recipient == "User:alice"]
+    assert told.topic == "zone" and "871f1d489ffffff" in told.body
+    ok("user_edit", "ctl", user="alice", home_zone="871f1d489ffffff")
+    assert Zone["871f1d489ffffff"].population == 1
+    assert "zone of the realm" in call("zone_set", "alice", zone="871f1d489ffffff")["error"]
+
+
+def test_a_notice_that_cannot_be_written_holds_up_neither_the_define_nor_a_quarters_zones(monkeypatch):
+    from api import notifications, quarters
+
+    agora()
+    ok("zone_set", "alice", zone="871f1d489ffffff")
+    ok("zone_set", "bob", zone="871f1d48bffffff")
+
+    def full(*a, **k):
+        raise ValueError("the notification is too long")
+    monkeypatch.setattr(notifications, "notify", full)
+    ok("zone_define", "ctl", zone="871f1d489ffffff", name="North", kind="district")
+    quarters.apply_zones([{"zone": "871f1d48bffffff", "name": "South", "kind": "district"}])
+    assert Zone["871f1d489ffffff"].defined and Zone["871f1d48bffffff"].defined and Zone["871f1d48bffffff"].user == ""
+
+
+def test_a_member_moving_from_cell_to_cell_leaves_no_row_behind():
+    agora()
+    for n in range(20):
+        ok("zone_set", "alice", zone=f"871f1d4{n:02d}ffffff")
+    assert [z.id for z in rows(Zone)] == ["871f1d419ffffff"]
+
+
+def test_cells_left_under_a_release_that_kept_them_are_deleted_after_the_upgrade_a_page_at_a_time(monkeypatch):
+    from api import assets
+    from kit import fire_timers
+
+    agora()
+    ok("zone_define", "ctl", zone="riverside", name="Riverside", kind="district")
+    ok("zone_set", "alice", zone="871f1d489ffffff")
+    for n in range(7):
+        Zone(id=f"left-{n}")  # left by its member: no user, not defined
+    parcel = Zone(id="parcel-cell")
+    parcel.land = Land(id="L-77", owner="User:bob", x=0, y=0, width=1, height=1)
+    monkeypatch.setattr(assets, "CELLS_A_MESSAGE", 3)
+    assets.drop_left_cells()
+    for _ in range(5):  # a page a message: each sets the timer of the next
+        fire_timers()
+    assert sorted(z.id for z in rows(Zone)) == ["871f1d489ffffff", "parcel-cell", "riverside"]
+
+
+def test_a_delegate_reads_the_members_own_cell_and_no_one_elses(monkeypatch):
+    agora()
+    ok("zone_define", "ctl", zone="riverside", name="Riverside", kind="district")
+    ok("zone_set", "alice", zone="871f1d489ffffff")
+    ok("zone_set", "bob", zone="871f1d48bffffff")
+    ok("delegation_grant", "alice", delegate="claude-conn", groups=["see"], expires_in=30 * 86400)
+    shown = ok("land_map", "claude-conn", on_behalf_of="alice")["zones"]
+    assert [z["id"] for z in shown] == ["riverside", "871f1d489ffffff"]
+    assert [z["id"] for z in ok("land_map", "ctl")["zones"]] == ["riverside"]  # a controller is no member here
+
+
+def test_land_map_pages_past_the_cells_it_does_not_show():
+    agora()
+    for n, who in enumerate(("bob", "carla", "dana")):
+        ok("zone_set", who, zone=f"871f1d48{n}ffffff")
+    ok("zone_define", "ctl", zone="riverside", name="Riverside", kind="district")
+    ok("zone_set", "alice", zone="871f1d489ffffff")
+    seen, cursor, pages = [], 1, 0
+    while cursor:
+        out = ok("land_map", "alice", count=2, **{"from": cursor})
+        seen += [z["id"] for z in out["zones"]]
+        cursor, pages = out["next"], pages + 1
+        assert cursor is None or isinstance(cursor, int)  # a row number, never a cell's id
+    assert seen == ["riverside", "871f1d489ffffff"] and pages >= 2

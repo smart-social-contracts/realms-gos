@@ -458,13 +458,10 @@ def apply_directory(reply, state):
 
 def apply_zones(definitions):
     """Define the capital's zones here, by id: the realm's codex defines its districts on the capital alone, and a zone
-    this quarter has already is redefined in place. A zone the quarter defined itself stays; a member's home cell is
-    left as it is."""
+    this quarter has already is redefined in place. A zone the quarter defined itself stays; a member's home cell under
+    the id becomes the realm's zone, and its member is told (assets.define_zone)."""
     for d in definitions:
-        try:
-            assets.define_zone(d["zone"], d["name"], d["kind"])
-        except Conflict:  # a member's home cell
-            pass
+        assets.define_zone(d["zone"], d["name"], d["kind"])
 
 
 def remember(**values):

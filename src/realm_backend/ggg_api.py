@@ -1152,6 +1152,7 @@ BUILD = {
     "call_for": called,
     "read_for": lambda o, a: encoded(a["method"], a["args"], o),
     "action_approve": lambda o, a: Shown(o["action"]),
+    "zone_clear": lambda o, a: Shown(o["cleared"]),  # the cell as it was cleared: its row is deleted (api.assets.left)
     "action_collect": lambda o, a: encoded(o["method"], o["args"], {k: v for k, v in o["result"].items() if k != "ok"}),
     "invite_create": lambda o, a: {"invite": o["invite"]["id"], "code": o["invite"]["code"]},
     "me": me,
