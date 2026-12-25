@@ -171,13 +171,16 @@ def renewed(e):
 # The applications one holder (a member, an organization, a dependant) may have waiting at once, applied for or offered:
 # each is a row the realm keeps. A decided one frees its place.
 OPEN_MAX = 20
+ORGANIZATION_OPEN_MAX = 100  # an organization, which holds many permits under one id
 
 
 def refuse_more_open(holder):
-    """Refuse a new application for ``holder`` while OPEN_MAX of theirs wait for a decision or an acceptance."""
+    """Refuse a new application for ``holder`` while OPEN_MAX of theirs wait for a decision or an acceptance,
+    ORGANIZATION_OPEN_MAX for an organization."""
+    most = ORGANIZATION_OPEN_MAX if holder.startswith("Organization:") else OPEN_MAX
     waiting = sum(1 for e in each(License, "holder", holder) if e.status in ("applied", "offered"))
-    if waiting >= OPEN_MAX:
-        raise Conflict(f"{waiting} applications of {holder} wait already: at most {OPEN_MAX} wait at once")
+    if waiting >= most:
+        raise Conflict(f"{waiting} applications of {holder} wait already: at most {most} wait at once")
 
 
 def application(c, kind, subject, holder, department, evidence_ref, conditions, land):
@@ -200,7 +203,8 @@ def entitlement_apply(c, args):
     reads it), for ``holder`` (default you; ``Organization:id`` of one you administer, or ``Human:id`` of a person you
     are the verified guardian of), to ``department`` (default the one its kind's Procedure names; with neither it waits
     to be routed), with optional ``evidence_ref``, ``conditions`` and the parcel ``land`` it is for, which must exist.
-    At most OPEN_MAX of a holder's applications wait at once. Returns ``entitlement``."""
+    At most OPEN_MAX of a holder's applications wait at once, ORGANIZATION_OPEN_MAX of an organization's. Returns
+    ``entitlement``."""
     return application(c, args["kind"], args.get("subject", ""), args.get("holder") or f"User:{c.user}",
                        args.get("department"), args.get("evidence_ref", ""), given(args.get("conditions", {})),
                        args.get("land", ""))

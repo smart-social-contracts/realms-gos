@@ -190,3 +190,14 @@ def test_an_export_gives_a_requests_body_and_reply_only_to_who_reads_it_whole():
         return {x["id"]: (x["body"], x["reply"]) for x in ok("realm_export", who, entity="Request")["rows"]}
     assert exported("ctl")[r] == (BODY, "DOC-14")  # a holder of all decides it
     assert exported("archie")[r] == (None, "")
+
+
+def test_an_organization_has_at_most_a_hundred_requests_waiting_and_its_admin_their_own_twenty():
+    registry()
+    for _ in range(100):
+        file_request("dr-ana", organization="clinic-b")
+    refused = call("request_file", "dr-ana", kind="access_to_information", body=BODY, organization="clinic-b")
+    assert refused["kind"] == "conflict" and "at most 100 wait at once" in refused["error"]
+    for _ in range(20):
+        file_request("dr-ana")  # their own, counted apart
+    assert "at most 20 wait at once" in call("request_file", "dr-ana", kind="petition", body=BODY)["error"]

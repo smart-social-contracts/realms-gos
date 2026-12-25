@@ -318,3 +318,14 @@ def test_a_holder_has_at_most_twenty_applications_waiting_at_once():
     assert ok("entitlement_apply", "bob", kind="permit-0")["entitlement"]
     ok("entitlement_decide", "hector", entitlement=first, approve=False)
     assert ok("entitlement_apply", "alice", kind="permit-20")["entitlement"]
+
+
+def test_an_organization_has_at_most_a_hundred_applications_waiting_and_its_admin_their_own_twenty():
+    agora()
+    for n in range(100):
+        ok("entitlement_apply", "dr-ana", kind=f"permit-{n}", holder="Organization:clinic-b")
+    refused = call("entitlement_apply", "dr-ana", kind="permit-100", holder="Organization:clinic-b")
+    assert refused["kind"] == "conflict" and "at most 100 wait at once" in refused["error"]
+    for n in range(20):
+        ok("entitlement_apply", "dr-ana", kind=f"own-{n}")
+    assert "at most 20 wait at once" in call("entitlement_apply", "dr-ana", kind="own-20")["error"]

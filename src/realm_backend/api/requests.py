@@ -15,13 +15,16 @@ from core.op import holds_for, op
 # the realm keeps, with a body of up to a Json field. A decided request frees its place. One filed before the realm
 # counted them (Request.by unindexed then) is not counted.
 OPEN_MAX = 20
+ORGANIZATION_OPEN_MAX = 100  # an organization, which files for many under one id
 
 
 def refuse_more_open(by):
-    """Refuse a new request of ``by`` while OPEN_MAX of theirs wait for a decision."""
+    """Refuse a new request of ``by`` while OPEN_MAX of theirs wait for a decision, ORGANIZATION_OPEN_MAX for an
+    organization."""
+    most = ORGANIZATION_OPEN_MAX if by.startswith("Organization:") else OPEN_MAX
     waiting = sum(1 for r in each(Request, "by", by) if r.status == "filed")
-    if waiting >= OPEN_MAX:
-        raise Conflict(f"{waiting} requests of {by} wait for a decision already: at most {OPEN_MAX} wait at once")
+    if waiting >= most:
+        raise Conflict(f"{waiting} requests of {by} wait for a decision already: at most {most} wait at once")
 
 
 def filer(user, organization):
@@ -55,7 +58,8 @@ def request_file(c, args):
     data: whoever routes filings reads it) with a ``body``, for you or for an ``organization`` you administer, to
     ``department`` (default the one its kind's Procedure names; with neither it waits to be routed). A body that holds
     personal data is the id of an encrypted Document, never the data; the audit log keeps neither. At most OPEN_MAX of
-    a filer's requests wait for a decision at once. Returns ``request``, filed."""
+    a filer's requests wait for a decision at once, ORGANIZATION_OPEN_MAX of an organization's. Returns ``request``,
+    filed."""
     department = routed_to(args["kind"], args.get("department"))
     by = filer(c.user, args.get("organization"))
     refuse_more_open(by)
