@@ -151,15 +151,17 @@ def test_a_motion_with_an_effective_at_stays_accepted():
     assert Proposal[p].status == "accepted" and Task.count() == 0
 
 
-def test_a_task_that_already_has_the_name_stops_the_proposal_from_being_accepted():
+def test_an_action_that_cannot_be_scheduled_is_recorded_failed_and_the_deciding_vote_counts():
     world.build()
     ok("governance_update", "ctl", voting_window=0)
     p = ok("proposal_create", "alice", title="Road works", action=ROAD_WORKS,
            effective_at=fake_chain.now() + HOUR)["proposal"]
     Task(name=f"proposal {p}", metadata='{"creator": "somebody"}', status="pending")  # as no operation can make it
     vote_yes(p, FOUR[:3])
-    assert call("proposal_vote", "carla", proposal=p, choice="yes")["kind"] == "conflict"
-    assert Proposal[p].status == "voting" and TaskSchedule.count() == 0
+    assert ok("proposal_vote", "carla", proposal=p, choice="yes")["ok"]  # the deciding vote is counted, and said so
+    assert Proposal[p].status == "failed" and TaskSchedule.count() == 0
+    assert "the action cannot be scheduled" in Proposal[p].result["error"]
+    assert "carla" in [v.voter for v in Proposal[p].votes]
     assert "no accepted action" in call("proposal_execute", "ctl", proposal=p)["error"]
     assert Mandate.count() == 0
 

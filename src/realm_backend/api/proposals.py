@@ -392,7 +392,7 @@ def relist_tags(start=None):
 def close(p, result):
     tally, size, _ = count(p)
     if result == "accepted" and p.effective_at:
-        result = status_at_effective_time(p)  # before any write: a refusal leaves the proposal open
+        result = status_at_effective_time(p)  # an action it cannot schedule ends it failed, as a failed action does
     end(p, result)
     p.tally = {**(p.tally or {}), **tally, "eligible": size}
     if p.status == "execution_scheduled":
@@ -417,20 +417,25 @@ def status_at_effective_time(p):
         return "expired"
     if not p.action or chain.now() >= p.effective_at:
         return "accepted"
-    schedule(p)
+    refused = schedule(p)
+    if refused:  # the vote stands, counted; the action is recorded as one that did not run
+        p.result = bounded({"ok": False, "error": refused, "kind": Conflict.kind})
+        return "failed"
     return "execution_scheduled"
 
 
 def schedule(p):
     """Run the action at ``effective_at`` as a one-step task of the realm's task scheduler, which arms its timer again
-    after an upgrade (tasks.rearm). The step runs as the realm itself: the vote is the authority, not the proposer."""
+    after an upgrade (tasks.rearm). The step runs as the realm itself: the vote is the authority, not the proposer.
+    Returns why it cannot, when a task of that name exists, and None once it is scheduled."""
     if Task["name", scheduled_task_name(p)]:
-        raise Conflict(f"task '{scheduled_task_name(p)}' exists")
+        return f"task '{scheduled_task_name(p)}' exists: the action cannot be scheduled"
     task = Task(name=scheduled_task_name(p), metadata=json.dumps({"creator": chain.self_id()}), status="pending")
     tasks.define(task, [("proposal_run_scheduled", {"proposal": p.id}, 0)])
     s = TaskSchedule(name=f"{task.name}@1", task=task, last_run_at=0, run_at=p.effective_at, repeat_every=0)
     tasks.enable(s, True)
     tasks.arm(s)
+    return None
 
 
 def scheduled_task_name(p):
