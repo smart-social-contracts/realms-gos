@@ -119,11 +119,25 @@ def test_rows_saved_before_these_fields_read_with_their_defaults(realm, people):
 
 
 def test_an_old_home_cell_is_a_cell_and_not_a_zone_of_the_realm(realm, people):
-    ctl, alice = people["ctl"], people["alice"]
-    assert "home cell" in realm.call("zone_define", {"zone": CELL, "name": "x", "kind": "district"}, sender=ctl)["error"]
+    """alice's home cell, saved by a release before zones were defined, is hers: no zone of the realm, listed to her
+    alone and counted nowhere. A realm that defines a zone under its id takes it over clean, as it has since f4f065fa
+    (api.assets.define_zone): nothing alice wrote on it stays, nobody has it as their home, and she is told."""
+    ctl, founder, alice = people["ctl"], people["founder"], people["alice"]
     assert realm.call("user_edit", {"user": alice, "home_zone": CELL}, sender=ctl)["kind"] == "invalid_argument"
     cells = {z["id"]: z for z in ok(realm, "land_map", alice, query=True)["zones"]}
-    assert cells[CELL]["population"] == 0
+    assert (cells[CELL]["defined"], cells[CELL]["population"]) == (False, 0)  # hers, and no zone of the realm
+    for who in (founder, ctl, None):  # another member, a controller, the anonymous caller
+        seen = realm.call("land_map", {}, sender=who, query=True)
+        assert CELL not in [z["id"] for z in seen.get("zones", [])], seen  # another member's cell is never listed
+    told = len(ok(realm, "notification_list", alice, query=True)["notifications"])
+    ok(realm, "zone_define", ctl, zone=CELL, name="Old town", kind="district")
+    row = stored(realm, "Zone", CELL)
+    assert (row["defined"], row["user"], row["metadata"], row["population"], row["name"], row["kind"]) == \
+        (True, "", {}, 0, "Old town", "district")  # the realm's zone, clean: nobody's home, nothing of alice's
+    shown = {z["id"]: z for z in ok(realm, "land_map", founder, query=True)["zones"]}
+    assert (shown[CELL]["defined"], shown[CELL]["population"]) == (True, 0)
+    titles = [n["title"] for n in ok(realm, "notification_list", alice, query=True)["notifications"][told:]]
+    assert titles == ["Your home cell is now a zone of the realm"]
 
 
 def test_home_zone_is_set_at_join_and_by_user_edit_and_the_population_follows(realm, people):
