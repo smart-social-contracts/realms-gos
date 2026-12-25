@@ -606,8 +606,9 @@ PENDING_ATTRIBUTES_MAX = 10
 
 
 def refuse_more_attributes(claimant):
-    """Refuse a new attribute of ``claimant`` (a Human) while PENDING_ATTRIBUTES_MAX of theirs wait for review."""
-    waiting = sum(1 for a in each(Attribute, "human", claimant.id) if a.status == "pending")
+    """Refuse a new attribute of ``claimant`` (a Human, or None before their first) while PENDING_ATTRIBUTES_MAX of
+    theirs wait for review."""
+    waiting = sum(1 for a in each(Attribute, "human", claimant.id) if a.status == "pending") if claimant else 0
     if waiting >= PENDING_ATTRIBUTES_MAX:
         raise Conflict(f"{waiting} of your attributes wait for review already: at most {PENDING_ATTRIBUTES_MAX} wait "
                        "at once")
@@ -621,13 +622,16 @@ def attribute_submit(c, args):
     attribute.review and the codex read them, and the audit log does not keep them. A claim to be a person's guardian
     (``guardian_of``, its value the person's id) waits for review one at a time: a second one while it waits is a
     Conflict. At most ten of a person's attributes, the dependants they register among them, wait at once."""
-    claimant = person(c.user)
-    refuse_more_attributes(claimant)
-    if args["kind"] == "guardian_of" and any(b.kind == "guardian_of" and b.value == args["value"] and b.status == "pending"
-                                             for b in each(Attribute, "human", claimant.id)):
-        raise Conflict(f"your claim to be the guardian of {args['value']} waits for review already")
-    a = Attribute(id=next_id(Attribute, "ATTR"), human=claimant.id, kind=args["kind"], value=args["value"],
-                  issuer=args.get("issuer", ""), ref=args["ref"], expires_at=int(args.get("expires_at") or 0))
+    kind, value, ref = args["kind"], args["value"], args["ref"]  # read before anything is written
+    expires_at = int(args.get("expires_at") or 0)
+    known = next(each(Human, "user", c.user), None)
+    refuse_more_attributes(known)
+    if kind == "guardian_of" and known and any(b.kind == "guardian_of" and b.value == value and b.status == "pending"
+                                               for b in each(Attribute, "human", known.id)):
+        raise Conflict(f"your claim to be the guardian of {value} waits for review already")
+    claimant = known or person(c.user)
+    a = Attribute(id=next_id(Attribute, "ATTR"), human=claimant.id, kind=kind, value=value,
+                  issuer=args.get("issuer", ""), ref=ref, expires_at=expires_at)
     names_guardian(a)  # a second guardian of a dependant, say
     return {"attribute": a.id}
 
@@ -658,8 +662,8 @@ def dependant_register(c, args):
     ``ref`` where the proof is kept (a birth certificate, a court order, stored encrypted or off-chain). Once it is
     verified you act for them: you apply for an entitlement in their name and accept it, and write on its filing.
     Returns the ``attribute``. It waits for review among the attributes of yours that do (attribute_submit)."""
+    refuse_more_attributes(next(each(Human, "user", c.user), None))  # before anything is written
     claimant = person(c.user)
-    refuse_more_attributes(claimant)
     dependant = Human(id=next_id(Human, "H"), user="", date_of_birth=args.get("date_of_birth") or "")
     a = Attribute(id=next_id(Attribute, "ATTR"), human=claimant.id, kind="guardian_of", value=dependant.id,
                   issuer="", ref=args["ref"])

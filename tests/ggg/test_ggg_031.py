@@ -498,3 +498,22 @@ def test_a_person_has_at_most_ten_attributes_waiting_for_review_dependants_inclu
     ok("attribute_review", "hector", attribute=first, status="verified")
     ok("attribute_submit", "alice", kind="large_family", value="general", ref="file:x")
     assert Human.count() == humans and ok("attribute_submit", "bob", kind="note", value="v", ref="file:b")["ok"]
+
+
+@pytest.mark.parametrize("missing", ["kind", "value", "ref"])
+def test_an_attribute_refused_for_a_missing_argument_writes_nothing(missing):
+    world.build()
+    args = {k: v for k, v in {"kind": "large_family", "value": "general", "ref": "file:x"}.items() if k != missing}
+    humans, attributes = Human.count(), Attribute.count()
+    assert not call("attribute_submit", "mallory", **args)["ok"]  # a member with no Human yet
+    assert (Human.count(), Attribute.count()) == (humans, attributes)
+
+
+def test_an_attribute_refused_for_too_many_waiting_writes_nothing():
+    reviewer()
+    for n in range(10):
+        ok("attribute_submit", "alice", kind=f"note-{n}", value="v", ref=f"file:{n}")
+    humans, attributes = Human.count(), Attribute.count()
+    assert not call("dependant_register", "alice", ref="file:child")["ok"]
+    assert not call("attribute_submit", "alice", kind="large_family", value="general", ref="file:x")["ok"]
+    assert (Human.count(), Attribute.count()) == (humans, attributes)
