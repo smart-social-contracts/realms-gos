@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LISTING_PAGES_MAX, getFileRegistryCanisterIds, listAllPages } from './file-registry-client';
+import {
+	LISTING_PAGES_MAX,
+	compareCodePoints,
+	getFileRegistryCanisterIds,
+	listAllPages
+} from './file-registry-client';
 
 // The module imports the extension loader only to build URLs; this unit does not use it.
 vi.mock('$lib/extension-loader', () => ({ fileRegistryBaseUrlFor: vi.fn() }));
@@ -86,6 +91,25 @@ describe('listAllPages', () => {
 			new RegExp(`runs past ${LISTING_PAGES_MAX} pages`)
 		);
 		expect(fetch).toHaveBeenCalledTimes(LISTING_PAGES_MAX);
+	});
+
+	it('orders ids by code point, as the registry sorts them: U+FF5E before U+1F600, which UTF-16 orders the other way', async () => {
+		const tilde = '\uff5e';
+		const smile = '\u{1f600}';
+		expect(smile < tilde).toBe(true); // UTF-16 units: the surrogate pair 0xD83D 0xDE00 comes first
+		expect(compareCodePoints(tilde, smile)).toBeLessThan(0);
+		expect(compareCodePoints('ab', 'a')).toBeGreaterThan(0);
+		expect(compareCodePoints(smile, smile)).toBe(0);
+		const pages = {
+			'': { items: [{ ext_id: 'a' }], next: 'a' },
+			a: { items: [{ ext_id: tilde }], next: tilde },
+			[tilde]: { items: [{ ext_id: smile }] }
+		};
+		served(pages);
+		expect(ids(await listAllPages('https://reg', '/api/extensions'))).toEqual(['a', tilde, smile]);
+		const asked = served(pages);
+		expect(ids(await listAllPages('https://reg', '/api/extensions', smile))).toEqual(['a', tilde, smile]);
+		expect(asked).toEqual(['', 'a', tilde]); // until U+1F600 stops no earlier than its page
 	});
 
 	it('with until, reads no page past the one that passes that id', async () => {
