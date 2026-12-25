@@ -161,12 +161,15 @@ def with_the_roots_power(c):
 
 @op("org.create", governed=parent_of, returns="department")
 def department_create(c, args):
-    """Create ``department`` (a new name) under ``parent`` (default the root), with an optional ``description`` and
+    """Create ``department`` (a new name, with no ``:``, which ends the department's name in the key scopes of its
+    documents, ``dept:<department>:doc:<id>``) under ``parent`` (default the root), with an optional ``description`` and
     ``kind`` (what the body is, such as plenary). Returns ``department``. The name of a deleted department is retired:
     what was filed with it, its documents and the grants to it name it by that name. Only the root department's power
     (a holder of ``all``, a decision of the root or of the whole realm, or a codex's own code) makes it again, and the
     new department then takes over all that still names the old one: the reply says so (``took_over``)."""
     name = args["department"]
+    if not (isinstance(name, str) and name) or ":" in name:
+        raise Fail(f"{quoted(str(name)[:80])} cannot be a department's name: a name is a text with no ':'")
     if Department["id", name]:
         raise Conflict(f"department {name} exists")
     took_over = retired(name)

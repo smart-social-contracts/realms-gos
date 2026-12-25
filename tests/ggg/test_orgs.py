@@ -405,3 +405,29 @@ def test_a_delegate_of_a_root_holder_does_not_make_a_retired_name_again():
                 on_behalf_of="ctl").get("denied") and Department["Parks"] is None
     assert orgs.with_the_roots_power(Call("ctl", "ctl", "user"))
     assert not orgs.with_the_roots_power(Call("ctl", "claude-conn", "user"))
+
+
+@pytest.mark.parametrize("name", ["Parks:North", ":", "Parks:", 7])
+def test_a_new_department_takes_no_colon_in_its_name_however_it_is_made(name):
+    from test_revert import as_codex
+
+    world.build()
+    refused = call("department_create", "ctl", department=name, parent="Infrastructure")
+    assert refused["kind"] == "invalid_argument" and "cannot be a department's name" in refused["error"], refused
+    by_codex = as_codex("department_create", {"department": name, "parent": "Infrastructure"})
+    assert not by_codex["ok"] and "cannot be a department's name" in by_codex["error"]
+    assert Department["id", name] is None if isinstance(name, str) else True
+    assert ok("department_create", "ctl", department="Parks North", parent="Infrastructure")["department"]
+
+
+def test_a_department_stored_with_a_colon_in_its_name_keeps_its_key_scopes_as_before():
+    """Made before names were checked: its key scopes, ``dept:<name>``, are read up to the first ':', so the staff of
+    the department its name begins with manage them, as they did."""
+    from api import crypto
+
+    depts = world.build()
+    Department(id="Parks", parent=depts["Infrastructure"])
+    Department(id="Parks:North", parent=depts["Infrastructure"])
+    world.seat("parks.keeper", "carla", Department["Parks"], "document.manage")
+    assert "carla" in crypto.managers("dept:Parks:North:doc:DOC-1")
+    assert "carla" in crypto.managers("dept:Parks")
