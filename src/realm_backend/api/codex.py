@@ -61,7 +61,43 @@ def config(codex):
 
 
 def configured(manifest):
-    return merge(manifest, (Realm["1"].manifest_data or {}).get("config_overrides", {}))
+    """``manifest`` with the realm's setting choices it takes (``overrides_for``)."""
+    return merge(manifest, overrides_for(manifest))
+
+
+def overrides_for(manifest):
+    """The realm's setting choices (``codex_setting_set``) that ``manifest`` takes: each at a path its ``parameters``
+    name for a department to change, of the type and within the bounds that entry gives now. A choice made under
+    another version that this one does not name, or names with other bounds, is kept and not applied: a later version
+    that names it within its bounds takes it again. So a setting is what the running codex names it, nothing else."""
+    kept = (Realm["1"].manifest_data or {}).get("config_overrides", {})
+    entries = manifest.get("parameters") if isinstance(manifest.get("parameters"), list) else []
+    taken = {}
+    for entry in entries:
+        path = entry.get("path") if isinstance(entry, dict) and entry.get("decided_by") else None
+        value, found = kept, isinstance(path, str) and bool(path)
+        for part in path.split(".") if found else ():
+            found = isinstance(value, dict) and part in value
+            value = value[part] if found else None
+        if found and setting_refusal(entry, value) is None:
+            override = value
+            for part in reversed(path.split(".")):
+                override = {part: override}
+            taken = merge(taken, override)
+    return taken
+
+
+def setting_refusal(entry, value):
+    """Why ``value`` may not be the setting a ``parameters`` entry describes, or None: a finite number, a whole one if
+    the entry says integer, within its min and max."""
+    whole = entry.get("type") == "integer"
+    if isinstance(value, bool) or not isinstance(value, int if whole else (int, float)):
+        return f"{entry.get('path')} is a {'whole ' if whole else ''}number"
+    if isinstance(value, float) and value - value != 0:  # infinity, or not a number
+        return f"{entry.get('path')} is a finite number"
+    if not entry.get("min", value) <= value <= entry.get("max", value):  # false for NaN too
+        return f"{entry.get('path')} is from {entry.get('min', 'any')} to {entry.get('max', 'any')}"
+    return None
 
 
 # The voting values a codex manifest declares under ``governance``: governance_update's name, the manifest's, and what
@@ -389,12 +425,9 @@ def parameter(args):
 
 
 def checked_setting(args):
-    entry, value = parameter(args), args["value"]
-    whole = entry.get("type") == "integer"
-    if isinstance(value, bool) or not isinstance(value, int if whole else (int, float)):
-        raise Fail(f"{args['path']} is a {'whole ' if whole else ''}number")
-    if not entry.get("min", value) <= value <= entry.get("max", value):  # false for NaN too
-        raise Fail(f"{args['path']} is from {entry.get('min', 'any')} to {entry.get('max', 'any')}")
+    refused = setting_refusal(parameter(args), args["value"])
+    if refused:
+        raise Fail(refused)
 
 
 @op("codex.configure", governed=lambda a: find(Department, parameter(a)["decided_by"]), check=checked_setting)
