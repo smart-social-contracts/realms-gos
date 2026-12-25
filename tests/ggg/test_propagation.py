@@ -600,20 +600,25 @@ def test_a_quarter_that_took_it_up_is_told_again_a_day_later_or_once_the_codex_i
     assert [body["codex"] for body in staged(federation[1])] == [expected_id(second)]
 
 
-@pytest.mark.parametrize("answer, again", [
-    ({"ok": False, "error": "a codex to stage is {codex, checksum: sha256:<64 hex digits>, at: seconds}"}, True),
-    ({"ok": True, "staged": "refused", "why": propagation.NOT_WHOLE}, False),
-], ids=["on the previous release: at its next report", "it voted to run none: a day later"])
-def test_a_quarter_that_could_not_read_it_is_told_again_at_its_next_report(federation, answer, again):
+@pytest.mark.parametrize("answer", [
+    {"ok": False, "error": "a codex to stage is {codex, checksum: sha256:<64 hex digits>, at: seconds}"},
+    rejects("south is stopped"),
+    {"ok": True, "staged": "refused", "why": propagation.NOT_WHOLE},
+], ids=["on the previous release", "it does not answer", "it voted to run none"])
+def test_a_quarter_that_did_not_take_it_is_told_again_a_day_later_however_often_it_reports(federation, answer):
     install(change_list(own_layer()))
     south = peer("south", federation_message=answer)
+    for _ in range(3):
+        report("south", "")
+        fire_due()
+    assert len(staged(south)) == 1
+    [told] = [m for m in FederationMessage.load_some(1, 50) if m and m.topic == "codex.stage" and "own" in m.body]
+    kept = told.response["south"]  # the capital's record of the codex sent whole keeps the answer
+    assert kept == answer if isinstance(answer, dict) else "south is stopped" in kept["error"]
+    later(propagation.BRING_AGAIN)
     report("south", "")
     fire_due()
-    report("south", "")
-    fire_due()
-    assert len(staged(south)) == (2 if again else 1)
-    told = [m for m in FederationMessage.load_some(1, 50) if m and m.topic == "codex.stage"]
-    assert told[-1].response == {"south": answer}  # the capital's record keeps the answer
+    assert len(staged(south)) == 2
 
 
 def test_a_quarter_that_runs_no_codex_builds_the_codex_sent_whole_and_switches_at_once(monkeypatch):

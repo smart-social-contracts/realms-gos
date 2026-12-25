@@ -49,6 +49,11 @@ HOOK_ONLY = ("link_notify", "email_done")
 # The federation_message topics that carry a codex across a realm's quarters (api.propagation): like the reserved
 # operations, no chapter, hook or forbid runs on a message that carries one, or a codex could refuse its own revert.
 PROPAGATION = ("codex.stage", "codex.unstage", "codex.revert")
+# The federation_message topics about a federal vote: those that open one carry its action, those that end one name
+# the vote, whose action is the one stored. Any other topic is about no vote, whatever its body holds.
+VOTE_OPENS = ("federal_vote.propose", "federal_vote.open")
+VOTE_ENDS = ("federal_vote.result", "federal_vote.cancel")
+CARRIED_DEPTH = 16  # how deep is_reserved follows a call carried to a vote that carries another one
 ACTIONS = ("ggg_read", "local_day")  # what a chapter may ask the realm, through the sandbox's rpc
 # The operation that switches codices: after it the runtime runs the new codex, so the hooks the dispatcher would
 # run for it are the new codex's, which the switch runs once in a message of its own (``activate``), never the old one's.
@@ -299,14 +304,17 @@ def _ensure():
     return _state["codex"] is not None
 
 
-def is_reserved(op, args):
+def is_reserved(op, args, depth=0):
     """Whether ``op`` is a reserved operation, or about one (§10.4): a proposal or a federal vote whose action is
-    reserved, their votes, legs, messages and stops, and the messages that carry a codex across the quarters. No
-    chapter runs for them."""
+    reserved, or files one that is, however deep, their votes, legs, messages and stops, and the messages that carry a
+    codex across the quarters. No chapter runs for them."""
     if op in RESERVED or (op == "federation_message" and args.get("topic") in PROPAGATION):
         return True
     action = _action_about(op, args)
-    return isinstance(action, dict) and action.get("op") in RESERVED
+    if not isinstance(action, dict) or not isinstance(action.get("op"), str):
+        return False
+    inner = action.get("args") if isinstance(action.get("args"), dict) else {}
+    return action["op"] in RESERVED or (depth < CARRIED_DEPTH and is_reserved(action["op"], inner, depth + 1))
 
 
 def proposes_release(op, args):
@@ -328,7 +336,9 @@ def _action_about(op, args):
         return args.get("action")
     if op == "federation_message":
         body = args.get("body") if isinstance(args.get("body"), dict) else {}
-        return body["action"] if "action" in body else _vote_action(body.get("vote"))
+        if args.get("topic") in VOTE_OPENS:  # a vote proposed or opened carries its action
+            return body.get("action")
+        return _vote_action(body.get("vote")) if args.get("topic") in VOTE_ENDS else None
     if op == "quarter_report":
         leg = args.get("leg") if isinstance(args.get("leg"), dict) else {}
         return _vote_action(leg.get("vote"))
@@ -481,17 +491,20 @@ def _entity_refs(value):
 
 def _effect(name, args):
     """One effect, as a reply ``{ok, ...}``: a governed operation becomes a proposal the realm files, whatever its
-    department's policy, never a direct call; a reserved operation, an operation about a proposal or a vote on one,
-    and an effect that would set a time zone (§4.5) are refused; whatever else fails is the chapter's failure,
-    never the caller's."""
+    department's policy, never a direct call; a reserved operation, one that is no effect of a codex's
+    (``refused_effect``: a read, one about a proposal or a vote on one, the realm's own beyond GGG's) and an effect
+    that would set a time zone (§4.5) are refused; whatever else fails is the chapter's failure, never the caller's."""
     args = _entity_refs(args)
     if name in RESERVED or is_reserved(name, args):
         return {"ok": False, "error": f"{name} is about a reserved operation: no chapter may call it"}
-    if "timezone" in args:
-        return {"ok": False, "error": "a chapter never sets a time zone"}
     spec = ops().get(name)
     if spec is None:
         return {"ok": False, "error": f"unknown operation '{name}'"}
+    refused = refused_effect(name, args)
+    if refused:
+        return {"ok": False, "error": refused}
+    if sets_timezone(name, args):
+        return {"ok": False, "error": "a chapter never sets a time zone"}
     try:
         department = spec["governed"](args) if spec["governed"] else None
         if department is not None:
@@ -499,6 +512,155 @@ def _effect(name, args):
         return (yield from sandbox.apply(name, args, (name,)))
     except Exception as e:  # noqa: BLE001  a trap is not an Exception and still undoes the message
         return {"ok": False, "error": str(e) if isinstance(e, Fail) else f"{type(e).__name__}: {e}"}
+
+
+# A codex's effects that are about a proposal or a vote on one: it files a proposal (proposal_create,
+# federal_vote_propose), and never votes, withdraws, opens, stops, finalizes or runs one.
+ABOUT_VOTES = ("proposal_", "federal_vote_")
+FILES_VOTES = ("proposal_create", "federal_vote_propose")
+# The steps of the realm's setup and its launch, which its founder and its host take (GGG I-ADM-2): a codex installed
+# in setup configures the realm (realm_configure), and takes no step of the setup nor launches it.
+SETUP = ("setup_step", "setup_launch", "host_install", "host_infrastructure")
+_CODEX = {}  # what codex_reads and effect_ops computed once, from GGG's interface
+# GGG's records that are an entity of VIEWS with another one beside it: a UserEntry is a User and its Member, the
+# membership that says whether the user is active.
+ENTRIES = {"UserEntry": ("User", "Member")}
+
+
+def effect_ops():
+    """The operations a codex may make as effects: those GGG defines (ggg.did) that change the realm."""
+    if "effects" not in _CODEX:
+        import ggg_did
+
+        _CODEX["effects"] = {name for name in ggg_did.METHODS if name in ops() and not ops()[name]["read"]
+                             and not ops()[name]["only_reads"]}
+    return _CODEX["effects"]
+
+
+def refused_effect(name, args=None):
+    """Why no codex makes ``name`` with ``args`` as an effect, or None: a codex's effects are writes from a list
+    (``effect_ops``), never a read, which a codex makes through its reads and sees through VIEWS (``shown_reply``,
+    ``_read``); never an operation of the realm's own beyond GGG's; never one about a proposal or a vote on one but the
+    filing of one. A codex acts as the realm, which is no member of itself and no person: it never joins it, names the
+    realm as the user it seats, gives a profile or enrols, nor makes a person's own act (a ``self.*`` permission: a
+    grant, a key, a home, a profile), in the call or in any call it carries to a vote. It answers for any ``name`` and
+    ``args``, a text or None, and never raises."""
+    spec = ops().get(name) if isinstance(name, str) else None
+    if spec is None:
+        return f"unknown operation '{name}'"
+    try:
+        calls = carried_calls(name, args)
+    except Fail as e:
+        return str(e)
+    for called, called_args in calls:
+        if called == "realm_join" or called_args.get("user") == chain.self_id():
+            return f"{called} would make the realm its own member: a codex acts as the realm, and no member of it"
+        spec_of = ops().get(called)
+        try:
+            perms = (spec_of["perm"], auth.permission_needed(spec_of, called_args)) if spec_of else ()
+        except Exception:  # noqa: BLE001  a permission read from the arguments, which do not hold it
+            return f"the arguments of {called} do not say which permission it takes"
+        perm = next((p for p in perms if isinstance(p, str) and p.startswith("self.")), None)
+        if perm:  # the operation's own permission, or the one this call needs
+            return f"{called} is a person's own act ({perm}): a codex acts as the realm, which is no person"
+    if spec["read"] or spec["only_reads"]:
+        return f"{name} reads: a codex reads through its reads, never as an effect"
+    if name in SETUP:
+        return f"{name} is a step of the realm's setup, which its founder and its host make: no codex makes it"
+    if name.startswith(ABOUT_VOTES) and name not in FILES_VOTES:
+        return f"{name} is about a proposal or a vote: a codex files proposals and takes no other part in them"
+    if name not in effect_ops() and realms_own(name):
+        return f"{name} is not an operation of GGG's: no codex makes it"
+    return None
+
+
+def carried_calls(name, args):
+    """The call ``name`` with ``args``, and every call it carries to a vote (a proposal's or a federal vote's action),
+    in order. A call carried through more than CARRIED_DEPTH votes is no valid argument: Fail, for every caller
+    (core.op.dispatch asks it before anything reads the call)."""
+    calls = [(name, args if isinstance(args, dict) else {})]
+    while calls[-1][0] in it_team.CARRIERS:
+        action = calls[-1][1].get("action")
+        if not isinstance(action, dict) or not isinstance(action.get("op"), str):
+            break  # no call, or one that names no operation: the filing refuses it
+        if len(calls) > CARRIED_DEPTH:
+            raise Fail(f"{name} carries calls through more than {CARRIED_DEPTH} votes, one inside the other")
+        calls.append((action.get("op"), action.get("args") if isinstance(action.get("args"), dict) else {}))
+    return calls
+
+
+def sets_timezone(name, args):
+    """Whether the call ``name``, or a call it carries to a vote however deep, sets a time zone: no codex does (§4.5,
+    GGG I-ADM-4)."""
+    return any("timezone" in called_args for _, called_args in carried_calls(name, args))
+
+
+def realms_own(name):
+    """Whether operation ``name`` is one of the realm's own (its api and core), not one a test or a fixture adds."""
+    return ops()[name]["fn"].__module__.split(".")[0] in ("api", "core")
+
+
+def _ggg_entity(reply_t):
+    """The entity of VIEWS whose rows GGG's reply type ``reply_t`` gives: a page's items, or the one record."""
+    import ggg_api
+    import ggg_did
+
+    kind, detail = ggg_did.SCHEMA.get(reply_t, (None, None))
+    if kind == "variant":
+        return _ggg_entity(str(detail.get("Ok", "")).removeprefix("opt "))
+    if kind != "record":
+        return None
+    items = str(detail.get("items", ""))
+    name = items.removeprefix("vec ") if items.startswith("vec ") else reply_t
+    return ggg_api.ENTITIES.get(name, name)
+
+
+def codex_read(op):
+    """The entity whose rows the read ``op`` answers under its ``returns`` key, when VIEWS shows that entity: the
+    reads a codex makes through the realm's operations are those GGG defines, each row as VIEWS shows it
+    (``shown_reply``). None for any other operation, which no codex reads."""
+    if "reads" not in _CODEX:
+        import ggg_did
+
+        found = {}
+        for name, (_, reply_t) in ggg_did.METHODS.items():
+            spec = ops().get(name)
+            entity = _ggg_entity(reply_t) if spec and spec["read"] and spec["returns"] else None
+            if entity in VIEWS or entity in ENTRIES:
+                found[name] = entity
+        _CODEX["reads"] = found
+    return _CODEX["reads"].get(op)
+
+
+def shown_reply(op, reply):
+    """The reply of the read ``op`` as a codex reads it: each row under its ``returns`` key as VIEWS shows it, as a
+    chapter's own read of it shows it (``_shown``), and the page's ``next``. A row a codex does not see drops out."""
+    import ggg
+
+    if not reply.get("ok"):
+        return reply
+    key = ops()[op]["returns"]
+    entity, *beside = ENTRIES.get(codex_read(op), (codex_read(op),))
+
+    def shown(name, rid):
+        row = named(getattr(ggg, name), str(rid)) if rid not in (None, "") else None
+        return _shown(name, row, VIEWS[name]) if _seen(name, row) else None
+
+    def one(item):
+        rid = item.get("id") if isinstance(item, dict) else item
+        main = shown(entity, rid)
+        if main is None:
+            return None
+        for name in beside:
+            main.update({k: v for k, v in (shown(name, rid) or {}).items() if k != "id"})
+        return main
+
+    value = reply.get(key)
+    out = {"ok": True, key: [r for r in map(one, value) if r is not None] if isinstance(value, list)
+           else (one(value) if value is not None else None)}
+    if "next" in reply:
+        out["next"] = reply["next"]
+    return out
 
 
 def _call(fn, **kwargs):

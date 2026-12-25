@@ -195,7 +195,7 @@ def test_I_EXT_2_codex_applies_only_declared_effects():
     first, chained, undeclared, impersonating = out["effects"]
     assert first["ok"] and (first["user"], first["origin"]) == (fake_chain.SELF, "codex")
     assert chained["note"] == "N-N-a"
-    assert not undeclared["ok"] and "not declared" in undeclared["error"]
+    assert not undeclared["ok"] and "about a proposal" in undeclared["error"]  # no effect of a codex's
     assert not impersonating["ok"] and "power of attorney" in impersonating["error"]
     assert [e.op for e in rows(Event) if e.origin == "codex"] == ["t_note", "t_note"]
 
@@ -397,7 +397,8 @@ def test_a_legacy_codex_never_sets_a_time_zone():
     ok("codex_install", "ctl", manifest=m, source=ZONING)
     effects = hook("zone")["effects"]
     assert [(e["op"], e["ok"], e["error"]) for e in effects] == [
-        ("realm_configure", False, "a codex never sets a time zone"), ("setup_step", False, "a codex never sets a time zone")]
+        ("realm_configure", False, "a codex never sets a time zone"),
+        ("setup_step", False, "setup_step is a step of the realm's setup, which its founder and its host make: no codex makes it")]
     assert Realm["1"].timezone == "UTC"
 
 

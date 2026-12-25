@@ -544,7 +544,7 @@ forms: Spain's `local_regime` declares `uses = ["procedure"]` and calls
 
 | Call | Does |
 |---|---|
-| `self.ggg.<op>(**args)` | queues GGG operation `<op>` as an effect, as codex effects work today |
+| `self.ggg.<op>(**args)` | queues GGG operation `<op>`, one that changes the realm, as an effect, as codex effects work today |
 | `self.deny(reason)` | a guard's refusal |
 | `from ggg import ...` | read-only access to the fields of GGG's entities that legislation may read: `get(id)`, `each()` and `find(field, value)` on an indexed field. A list reads as a tuple and a mapping as `row["code"]`; values are as the realm stores them (an attribute's status is `verified`, a parcel's owner `User:<id>`) |
 | `Ref(kind, id)` | GGG's `Ref`, e.g. `Ref("external", "INE")` |
@@ -1538,7 +1538,11 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   whatever one fails with is the chapter's failure, never the caller's; the operation's own audit event precedes
   theirs. Refused before they run and counted against the chapter: an effect that names a reserved operation
   (§10.4), one about a proposal or a federal vote whose action is reserved (a stop, a withdrawal, a vote, a
-  quarter's report of its leg), and one that carries a `timezone` (§4.5). The security review of #512 and #544
+  quarter's report of its leg), and one that carries a `timezone` (§4.5). An effect is a write from a list, the
+  operations GGG defines that change the realm: a read, an operation of the realm's own beyond GGG's, one about a
+  proposal or a vote but the filing of one, a person's own act (a `self.*` permission: the realm is no person, nor
+  its own member) and a step of the setup are refused, in the call and in any call it carries to a vote. An effect's reply reaches a later effect
+  (`$eff:<n>:<key>`) as a plain value only (text, a number, a flag), never a record or a list. The security review of #512 and #544
   decides whether chapters get capabilities of their own, and reviews the allowlist of what they read.
 - **Facts:** the facts of a forbid are the operation's args, as GGG supplies them. The settings it
   reads with `S.` were folded in at build.
@@ -1738,8 +1742,8 @@ codex checksum, so a receiver can tell which legislation the sender ran.
   quarter reports when it is adopted, after every upgrade and at each catch-up, so a new quarter is governed from its
   adoption and one already left without a codex is repaired at its next report. This restores what the realm adopted,
   the capital's codex in force, and creates nothing else. The capital tells a quarter again after a day, or once the
-  codex in force has changed, when the quarter took it up or refused it, and at the quarter's next report when it did
-  not answer. **The repair respects a quarter's own decision:** a quarter that runs a codex, or voted to run none
+  codex in force has changed, whatever the quarter answered, or if it did not answer: however often it reports, the
+  whole codex is not built, sent and recorded again sooner. **The repair respects a quarter's own decision:** a quarter that runs a codex, or voted to run none
   (`codex_uninstall`), answers that it refuses the codex sent whole, and says why; its audit log (the
   `federation_message` event) and both records of the message keep that answer. The quarter reads non-compliant until it runs the codex, and the
   capital's `FederationMessage` of each attempt keeps its answer.
@@ -1860,9 +1864,11 @@ proposal's `effective_at` (§5.2).
    it is nested, may change the team's department (its policy, its positions, who holds them, an invite to a
    seat of it, an expulsion, its place in the realm or its deletion) or take something from a member who holds a
    seat in it: a status other than active, a role, a permission from a profile they have, the authority the team
-   was given. A department, a seat or a member is named as the operations find it, by its name or by its
+   was given. A federal vote a capital's codex files is checked against the capital's team when it is filed, and
+   its action against each quarter's own team when it runs there. A department, a seat or a member is named as the operations find it, by its name or by its
    internal id, each operation in its own class (`user_set_status` finds a member, `user_remove` and
-   `role_revoke` a user). A department that is the team cannot be deleted until another is designated. A
+   `role_revoke` a user, `penalty_execute` the user a suspension names as its target, `invite_revoke` the seat of the
+   invite it names). A department that is the team cannot be deleted until another is designated. A
    realm still in setup when it was upgraded to the release that has `it_team_set` has a founder profile
    without `it_team.set` (existing profiles are not rewritten): its admins designate the team.
 4. **Reserved operations:** `codex.revert`, `codex.revert_fast`, `codex_uninstall` (no codex can keep the root from
@@ -1917,7 +1923,11 @@ Kept deliberately simple: no automatic proposals. Realms exchange only what the 
      [`api/sync_checks.py`](../../src/realm_backend/api/sync_checks.py).
    - **What the check found is a public read,** `codex_releases_found` (paged): every release a check
      found in a record for the first time, once, with the sync source whose record listed it and when.
-     It is what the official journal reports (§9.6).
+     It is what the official journal reports (§9.6). A release that a record relaying its layer listed
+     first takes, once, the times and notes of the record of its own layer when that lists it: a relay
+     does not set them for the layer's publisher. A check logs at most 100 releases of a record, in the
+     order it lists them, the rest at later checks, and at most 2000 in all from the records of one sync
+     source: each is kept for good, with its entry in the journal, and neither may grow without end.
 3. **The codex page shows the result,** for example: "Spain published 2.4.0, effective 1 Jan 2027.
    Last checked 3 Nov 2026 14:00. [Propose install]".
 4. **Proposing the install:** anyone with `proposal.create` can press the button. The realm builds

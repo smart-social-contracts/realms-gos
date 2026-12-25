@@ -39,10 +39,11 @@ STAGE, UNSTAGE, REVERT = OWN = legislation.PROPAGATION
 # within moments, and a flag raised in between would be a flag withdrawn at once.
 JUDGE_AFTER = 60
 # Seconds before the capital tells a quarter that still runs no codex to stage its codex whole again (``bring``): one that
-# could not take it, or refused it, is not told at every report it makes, which is every hour.
+# could not take it, refused it or did not answer is not told at every report it makes, which is every hour or more
+# often: each time is the whole codex, built, sent and recorded.
 BRING_AGAIN = 24 * 3600
-# On a capital, the codex it last told each quarter to stage whole, and when, by quarter id (``taken_up``). Not stored,
-# so that it is gone with an upgrade: the upgrade that brings a fix for what failed tells them again at their next report.
+# On a capital, the codex it last told each quarter to stage whole, and when, by quarter id. Not stored, so that it is
+# gone with an upgrade: the upgrade that brings a fix for what failed tells them again at their next report.
 _brought = {}
 NOT_WHOLE = ("a codex is sent whole to a quarter that has never run one: this one runs a codex, or voted to run none "
              "(codex_uninstall), which its capital's codex does not overrule")  # an answer, recorded on both sides
@@ -108,8 +109,8 @@ def bring(quarter):
     whole, its own layer (``own``) and the layers from above, at once (``at`` 0). A quarter added after the capital's
     install has no codex that a change list replaces, so no install would reach it (realms-gos#745): this reaches it at
     its first report, which adoption makes, and repairs one already left without a codex at its next. It is told again
-    after ``BRING_AGAIN``, or once the codex in force changed (``taken_up``); one that voted to run none refuses it
-    (``on_stage``): the repair respects a quarter's own decision. Nothing is said when the message would be above ``JSON_MAX`` (``announce``). Until it runs the
+    after ``BRING_AGAIN``, whatever it answered, or once the codex in force changed; one that voted to run none refuses
+    it (``on_stage``): the repair respects a quarter's own decision. Nothing is said when the message would be above ``JSON_MAX`` (``announce``). Until it runs the
     codex it reads non-compliant, and the capital's ``FederationMessage`` of each try keeps its answer."""
     target = required()
     if target is None or quarter.status != "active":
@@ -133,16 +134,7 @@ def send_whole(cid, codex_id):
             "layers": change_list.layers_for(installs.installed_layers(target, realm), [], None),
             "own": {"source": realm, **installs.own_layer(target, realm)}}
     if len(json.dumps(body)) <= JSON_MAX:
-        yield from tell(cid, STAGE, body, recorded=lambda reply: taken_up(cid, reply))
-
-
-def taken_up(cid, reply):
-    """The answer of quarter ``cid`` to the codex sent whole (``bring``), as the record keeps it. One that answered,
-    taking it up or refusing it because it runs a codex or voted to run none, is told again after ``BRING_AGAIN``; one
-    that did not answer, or could not read it (it is on the previous release), at its next report."""
-    if not reply.get("ok"):
-        _brought.pop(cid, None)
-    return reply
+        yield from tell(cid, STAGE, body)
 
 
 def withdraw(codex_id):

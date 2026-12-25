@@ -352,13 +352,13 @@ Flags:
 |---|---|---|---|
 | `crypto_envelope` | `self.data_manage` | read, delegable | The envelope's holder reads it with `self.join` alone. |
 | `crypto_scopes` | `self.data_manage` | read, delegable |  |
-| `crypto_access` | `self.data_manage` | read, delegable |  |
+| `crypto_access` | `self.data_manage` | read, delegable | at a document's key scope (`dept:<department>:doc:<id>`) it takes `document.manage`, as the document's own operations do |
 | `document_list` | `document.manage` | read, delegable |  |
 | `document_get` | — (public); `self.data_view` for more | read, delegable |  |
 | `crypto_public_key` | `self.data_manage` | delegable |  |
-| `crypto_derive_key` | `self.data_manage` | confirm | at most 30 a day for each member, and none while the realm holds less than 1 T cycles: each is a vetKD derivation the realm pays for |
-| `crypto_grant` | `self.data_manage` | confirm |  |
-| `crypto_revoke` | `self.data_manage` | confirm |  |
+| `crypto_derive_key` | `self.data_manage` | confirm | at most 30 a day for each member and 1,000 a day for all of them together; once they had 500 of them, a member who had 3 that day waits until the next (the reply says so, "try again tomorrow"), and none while the realm holds less than 1 T cycles: each is a vetKD derivation the realm pays for |
+| `crypto_grant` | `self.data_manage` | confirm | at a document's key scope (`dept:<department>:doc:<id>`) it takes `document.manage`, as the document's own operations do |
+| `crypto_revoke` | `self.data_manage` | confirm | at a document's key scope (`dept:<department>:doc:<id>`) it takes `document.manage`, as the document's own operations do |
 | `document_store` | `document.manage` | delegable |  |
 | `document_share` | `document.manage` | confirm |  |
 | `document_publish` | `document.manage` | confirm |  |

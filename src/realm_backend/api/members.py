@@ -4,13 +4,14 @@ from core import auth
 from core import build_variant
 from core import chain
 from core import it_team
+from core.invites import handle, invite_named
 from api import delegation
 from api import assets, orgs
 from core import language
 from core import letters
 from core import picture
 from core import randomness
-from core.db import Conflict, Fail, Forbidden, NotFound, each, find, next_id, page, page_by, sized, view
+from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, sized, view
 from ggg import (Appointment, Attribute, CensusRecord, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
                  UserPicture, UserProfile)
 from api import codex
@@ -174,27 +175,6 @@ def carried_picture(user, value):
 
 def digest(code):
     return hashlib.sha256(code.strip().upper().encode()).hexdigest()
-
-
-HANDLE = "IN-"
-
-
-def handle(invite):
-    """What an invite is shown and revoked by: the number of its row, which says nothing of its code. Its id, the
-    code's digest, is the key a code is looked up by, and no reply gives it: a code a person chose could be tried
-    against it."""
-    return f"{HANDLE}{invite._id}"
-
-
-def invite_named(key):
-    """The invite ``key`` names: its handle, or its id (the code's digest), which a caller kept from before handles.
-    Raises NotFound for none."""
-    key = str(key or "")
-    number = key[len(HANDLE):] if key.startswith(HANDLE) else ""
-    invite = Invite.load(number) if number.isdigit() else Invite["id", key]
-    if invite is None:
-        raise NotFound(f"unknown Invite '{key[:80]}'")
-    return invite
 
 
 def capitals_code(code):

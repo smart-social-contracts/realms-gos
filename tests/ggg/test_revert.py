@@ -13,8 +13,8 @@ from core import auth, op
 from core import it_team as it_team_module
 from core.db import Fail, Forbidden, view
 from core.ratio import PERCENT
-from ggg import (Appointment, Authority, Codex, Department, Event, Invite, LayeredCodex, Member, Position, Proposal,
-                 Realm, User, UserProfile)
+from ggg import (Appointment, Authority, Case, Codex, Department, Event, Invite, LayeredCodex, Member, Penalty, Position,
+                 Proposal, Realm, User, UserProfile, Verdict)
 from kit import call, denied, later, ok, rows
 from test_codex import SOURCE, build, manifest, vote_through
 from test_legislation_runtime import (BROKEN_GUARD, DENY_ALL, TOWN, activate, failures, fresh_realm, layered,  # noqa: F401
@@ -409,6 +409,16 @@ def test_a_codex_cannot_change_the_team_nor_carry_a_change_to_a_vote(name, args)
     assert Proposal.max_id() == 0 and Department["IT"] is not None and Invite.max_id() == 0
 
 
+@pytest.mark.parametrize("origin", ["shell", "extension"])
+def test_a_call_that_comes_from_a_codex_cannot_change_the_team_whatever_runs_it(origin):
+    """A codex's call that another operation runs (the shell, an extension) still comes from the codex: its root."""
+    build()
+    it_team(("bob",))
+    out = json.loads(op.run(op.dispatch("appointment_end", json.dumps({"appointment": "it.bob:bob"}), origin=origin,
+                                        root="codex", signer=fake_chain.self_id(), declared=("appointment_end",))))
+    assert (out["ok"], out["kind"]) == (False, "forbidden") and "no codex may" in out["error"]
+
+
 def the_team():
     """What the team is made of, for a test that nothing of it changed."""
     held = [rows(Department), rows(Position), rows(Appointment), rows(Member), rows(User), rows(UserProfile),
@@ -451,11 +461,52 @@ def test_a_member_named_by_the_internal_id_of_their_row_is_not_found(naming):
     assert Member["bob"].status == "active" and User["bob"] is not None
 
 
+def suspension_of(user, n):
+    """A pending suspension of ``user`` on a final verdict, which penalty_execute carries out."""
+    case = Case(id=f"CASE-{n}", plaintiff="User:alice", defendant=f"User:{user}")
+    return Penalty(id=f"PEN-{n}", verdict=Verdict(id=f"V-{n}", case=case, status="final"), kind="suspension",
+                   target=f"User:{user}").id
+
+
+def invite_to(position):
+    """An outstanding invite to seat ``position``, named by its handle, as invite_list shows it."""
+    from api.members import handle
+
+    seat = Position[position]
+    return handle(Invite(id=f"digest:{position}", department=seat.department.id, position=position))
+
+
+def refused_however_carried(name, args):
+    """The codex's call, and a proposal of the codex that carries it, are refused: they would change the team."""
+    for out in (as_codex(name, args), as_codex("proposal_create", {"title": "x", "action": {"op": name, "args": args}})):
+        assert (out["ok"], out["kind"]) == (False, "forbidden") and "no codex may" in out["error"], out
+    assert Proposal.max_id() == 0
+
+
+def test_a_codex_cannot_suspend_a_seat_holder_by_carrying_out_a_penalty_and_still_does_outside_the_team():
+    build()
+    it_team(("bob",))
+    refused_however_carried("penalty_execute", {"penalty": suspension_of("bob", 1)})
+    assert Member["bob"].status == "active" and Penalty["PEN-1"].status == "pending"
+    assert as_codex("penalty_execute", {"penalty": suspension_of("dana", 2)})["ok"]
+    assert Member["dana"].status == "suspended"
+
+
+def test_a_codex_cannot_revoke_an_invite_to_a_seat_of_the_team_and_still_does_outside_it():
+    build()
+    it_team(("bob",))
+    refused_however_carried("invite_revoke", {"invite": invite_to("it.bob")})
+    assert not Invite["digest:it.bob"].revoked
+    assert as_codex("invite_revoke", {"invite": invite_to("civil-registry.clerk")})["ok"]
+    assert Invite["digest:civil-registry.clerk"].revoked
+
+
 MALFORMED = [("appointment_end", {"appointment": 3.5}), ("position_edit", {"position": {"id": "it.bob"}}),
              ("authority_revoke", {}), ("role_revoke", {"user": None, "profile": "member"}),
              ("user_set_status", {"user": ["bob"], "status": "banned"}), ("department_edit", {"department": None}),
              ("invite_create", {"position": [], "department": 7.5}), ("proposal_create", {"title": "x", "action": 5}),
-             ("proposal_create", {"title": "x", "action": {"op": None, "args": None}})]
+             ("proposal_create", {"title": "x", "action": {"op": None, "args": None}}),
+             ("penalty_execute", {"penalty": ["PEN-1"]}), ("invite_revoke", {"invite": {"id": 1}})]
 
 
 @pytest.mark.parametrize("name,args", MALFORMED, ids=[f"{name}-{n}" for n, (name, args) in enumerate(MALFORMED)])

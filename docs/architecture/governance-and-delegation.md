@@ -101,6 +101,10 @@ stateDiagram-v2
 | Close | `proposal_finalize` | Closes a vote that has ended and records it accepted or rejected; an accepted action runs at once, unless its `effective_at` is ahead. |
 | Act | `proposal_execute` | Replays the action of an accepted proposal that has not run, once, with origin `replay`, as the proposer (the grantor, for a call made under power of attorney). A department's proposal may only carry actions that department, or one under it, governs; a realm-wide proposal may carry any. A proposal made from a delegate's governed call runs unless its grant was revoked or replaced, and only if the grant could still make that call (see [Delegation](#delegation-power-of-attorney)). |
 
+**A call carried through more than 16 votes is no valid argument.** A proposal's action may file another proposal
+(or a federal vote), and that one another: past 16 of them, one inside the other, the call is refused as an invalid
+argument, whoever makes it (`legislation.carried_calls`).
+
 **A proposal shows no secret.** Anyone reads a proposal, its action and its result. So neither shows what the action's
 operation keeps secret (`secret=`), such as an invite's code and its id, the code's digest: not `proposal_get`, the
 audit log, an export or a task's runs, also for a proposal or an event an earlier release stored; and the result the

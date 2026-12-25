@@ -1808,6 +1808,11 @@
     "kind": "property",
     "type": "String"
    },
+   "owed_to": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "proposal_id": {
     "default": "",
     "kind": "property",

@@ -72,7 +72,7 @@ def window():
 def check_action(action):
     """An action must name a known operation and no ``on_behalf_of``: it runs once accepted as its proposer (see
     run_action), not as a member picked by whoever filed it."""
-    if action.get("op") not in ops():
+    if not isinstance(action.get("op"), str) or action["op"] not in ops():
         raise Fail(f"unknown operation '{action.get('op')}'")
     args = action.get("args")
     if args is not None and not isinstance(args, dict):
@@ -274,11 +274,24 @@ def stricter_rule(department, stated, recorded=None):
     return rule
 
 
-def fix_records(action, pid):
-    """Tie to proposal ``pid`` the records its ``action`` will act on, if the operation fixes any (``fixes``)."""
+def fix_records(action, pid, proposer):
+    """Tie to proposal ``pid`` the records its ``action`` will act on, if the operation fixes any (``fixes``), when its
+    ``proposer`` may make the call: they hold the permission it needs. Anyone else's proposal is refused as any is, and
+    holds nothing: what ``fixes`` tied is freed at once (``releases``), so that it never keeps the records from a
+    proposal of someone who may make the call."""
     spec = ops().get(action["op"]) if action else None
-    if spec and spec["fixes"]:
-        spec["fixes"](action.get("args") or {}, pid)
+    if not (spec and spec["fixes"]):
+        return
+    args = action.get("args") or {}
+    spec["fixes"](args, pid)
+    if spec["releases"] and not holds_permission(proposer, spec, args):
+        spec["releases"](args, pid)
+
+
+def holds_permission(user, spec, args):
+    """Whether ``user`` holds the permission that a call of the operation ``spec`` with ``args`` needs."""
+    needed, held = auth.permission_needed(spec, args), auth.permissions(user)
+    return needed is None or needed in held or "all" in held
 
 
 def release_records(p):
@@ -306,7 +319,7 @@ def new_proposal(title, user, by, department, action=None, description="", effec
     rule = stricter_rule(department, stated, recorded)
     seconds = recorded["window"] if recorded else window()  # a codex cannot lengthen or shorten it to stall the revert
     pid = next_id(Proposal, "P")
-    fix_records(action, pid)  # the last refusal: a refused proposal leaves no trace
+    fix_records(action, pid, user)  # the last refusal: a refused proposal leaves no trace
     p = Proposal(id=pid, title=title, description=description, proposer=user,
                  on_behalf_of=user if by != user else "", filed_under=grant, prepared_by=prepared_by,
                  department=department, action=action,
@@ -379,7 +392,7 @@ def relist_tags(start=None):
 def close(p, result):
     tally, size, _ = count(p)
     if result == "accepted" and p.effective_at:
-        result = status_at_effective_time(p)  # before any write: a refusal leaves the proposal open
+        result = status_at_effective_time(p)  # an action it cannot schedule ends it failed, as a failed action does
     end(p, result)
     p.tally = {**(p.tally or {}), **tally, "eligible": size}
     if p.status == "execution_scheduled":
@@ -404,20 +417,25 @@ def status_at_effective_time(p):
         return "expired"
     if not p.action or chain.now() >= p.effective_at:
         return "accepted"
-    schedule(p)
+    refused = schedule(p)
+    if refused:  # the vote stands, counted; the action is recorded as one that did not run
+        p.result = bounded({"ok": False, "error": refused, "kind": Conflict.kind})
+        return "failed"
     return "execution_scheduled"
 
 
 def schedule(p):
     """Run the action at ``effective_at`` as a one-step task of the realm's task scheduler, which arms its timer again
-    after an upgrade (tasks.rearm). The step runs as the realm itself: the vote is the authority, not the proposer."""
+    after an upgrade (tasks.rearm). The step runs as the realm itself: the vote is the authority, not the proposer.
+    Returns why it cannot, when a task of that name exists, and None once it is scheduled."""
     if Task["name", scheduled_task_name(p)]:
-        raise Conflict(f"task '{scheduled_task_name(p)}' exists")
+        return f"task '{scheduled_task_name(p)}' exists: the action cannot be scheduled"
     task = Task(name=scheduled_task_name(p), metadata=json.dumps({"creator": chain.self_id()}), status="pending")
     tasks.define(task, [("proposal_run_scheduled", {"proposal": p.id}, 0)])
     s = TaskSchedule(name=f"{task.name}@1", task=task, last_run_at=0, run_at=p.effective_at, repeat_every=0)
     tasks.enable(s, True)
     tasks.arm(s)
+    return None
 
 
 def scheduled_task_name(p):
@@ -745,7 +763,10 @@ def proposal_create(c, args):
     (default the whole realm) and ``action``
     (``{op, args}``, run once accepted; a department's proposal may only carry actions that department or one under it
     governs; an extension's function that has to wait for another canister cannot be one: the vote that would accept it
-    traps and the proposal stays open, which its proposer's ``proposal_withdraw``, or a vote against it, ends). Voting opens at once. Optional ``kind`` and ``matter``: what it is and what it decides, in the realm's words.
+    traps and the proposal stays open, which its proposer's ``proposal_withdraw``, or a vote against it, ends). An
+    action that ties the records it acts on to its proposal when filed (``budget_propose`` its draft lines) ties them
+    only for a proposer who holds the permission the action needs: anyone else's proposal holds none, and so adopts
+    none. Voting opens at once. Optional ``kind`` and ``matter``: what it is and what it decides, in the realm's words.
     Optional ``threshold``, ``quorum`` (hundred-millionths) and ``threshold_of`` (``cast`` or ``eligible``): a rule
     stricter than the scope's own, which decides it, fixed like the action. A realm-wide proposal's default is the
     realm's threshold and quorum over the votes cast, a department's m of the n seats of its policy; a weaker rule
@@ -799,6 +820,8 @@ def proposal_set_tags(c, args):
     p = find(Proposal, args["proposal"])
     if p.proposer != c.user:
         raise Forbidden(f"{p.id} is not your proposal")
+    if c.grant and p.filed_under != c.grant:  # as proposal_withdraw: a delegate acts on what its own grant filed
+        raise Forbidden(f"{p.id} was not filed under this power of attorney")
     if p.status != "draft":
         raise Conflict(f"{p.id} is {p.status}; only a draft's tags are replaced")
     p.set_tags(checked_tags(args["tags"]))
@@ -1154,10 +1177,18 @@ def check_mandate(user, m, args):
     within_mandate(m, args)
 
 
-def within_mandate(m, terms):
+def within_mandate(m, terms, symbol=""):
     """Refuse the ``value`` and ``ends_at`` of a contract's ``terms`` unless they are within mandate ``m``'s
-    ``max_value`` and term (ggg I-GOV-4)."""
-    limit, value = int((m.scope or {}).get("max_value", 0)), int(terms.get("value", 0))
+    ``max_value`` and term (ggg I-GOV-4). The cap is an amount in the mandate's token (its scope's ``symbol``, else the
+    realm's currency), so it holds a contract in that token only: one in another token (``terms``' ``symbol``, else
+    ``symbol``, the contract's own, else the realm's currency) is refused while the mandate has a cap."""
+    scope = m.scope or {}
+    limit, value = int(scope.get("max_value", 0)), int(terms.get("value", 0))
+    currency = Realm["1"].accounting_currency if Realm["1"] else ""
+    cap_in, token = scope.get("symbol") or currency, terms.get("symbol") or symbol or currency
+    if limit and token != cap_in:
+        raise Fail(f"mandate {m.id} caps its contracts in {cap_in or 'the realm currency'}: a contract in {token} is "
+                   "not within it")
     if limit and value > limit:
         raise Fail(f"{value} exceeds mandate {m.id}'s limit of {limit}")
     if m.expires_at and int(terms.get("ends_at", 0)) > m.expires_at:
@@ -1258,7 +1289,7 @@ def amended_terms(args):
         raise Fail("the amendment changes no term")
     checked_terms(after)
     if k.mandate is not None:
-        within_mandate(k.mandate, after)
+        within_mandate(k.mandate, after, k.symbol)
     paid = Transfer.paid_on(k.id)
     if after["value"] < paid:
         raise Conflict(f"a value of {after['value']} is below the {paid} paid on {k.id}")

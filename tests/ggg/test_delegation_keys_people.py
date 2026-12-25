@@ -270,7 +270,8 @@ def test_a_key_for_others_is_not_described_as_the_assistants_own():
 def test_a_key_the_member_does_not_manage_or_that_is_no_mapping_is_not_prepared():
     lent("crypto_grant")
     on = dict(on_behalf_of="alice", keys={"x": "y"})
-    assert "do not manage" in denied("crypto_grant", "claude-conn", scope="dept:Health:doc:DOC-1", **on)
+    assert "do not manage" in denied("crypto_grant", "claude-conn", scope="dept:Health:roster", **on)
+    assert "document.manage" in denied("crypto_grant", "claude-conn", scope="dept:Health:doc:DOC-1", **on)
     assert "keys are principals" in denied("crypto_grant", "claude-conn", on_behalf_of="alice", scope=SCOPE, keys="x")
     assert PendingAction.count() == 0
 
