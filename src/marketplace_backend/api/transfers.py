@@ -8,7 +8,8 @@ still its offerer's) and its offerer is not suspended. An admin's transfer needs
 from typing import Dict
 
 from api.config import caller_is_admin
-from api.developers import TRANSFER_KINDS, _hand_over, _listing, _now, _offer_key, is_suspended
+from api.developers import (TRANSFER_KINDS, _hand_over, _listing, _now, _offer_key, is_suspended, listing_id,
+                            namespace_twin)
 from api.licenses import has_active_license
 from core.models import TransferOfferEntity, by_alias
 
@@ -17,18 +18,26 @@ def going_along(item_kind: str, item_id: str, owner: str) -> str:
     """The listing of the other kind that changes hands with ``item_kind``:``item_id`` ("codex:<id>", "ext:<id>"),
     because it has the same owner and the two share one registry namespace; "" when none does."""
     other = {"ext": "codex", "codex": "ext"}.get(item_kind)
-    twin = _listing(other, item_id) if other else None
-    return f"{other}:{item_id}" if twin is not None and str(twin.developer or "") == owner else ""
+    twin = namespace_twin(item_kind, item_id)
+    if twin is None or str(twin.developer or "") != owner:
+        return ""
+    return f"{other}:{listing_id(other, twin)}"
+
+
+def _own(item_kind: str, item_id: str):
+    """The listing ``item_id`` names, and its own id (the id as named when there is no such listing)."""
+    listing = _listing(item_kind, item_id) if item_kind in TRANSFER_KINDS else None
+    return listing, (listing_id(item_kind, listing) if listing is not None else (item_id or ""))
 
 
 def accept_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
     """``caller`` takes over a listing offered to it: while the offer holds, with an active developer licence of its
-    own, and not suspended."""
+    own, and not suspended. The listing's own id decides the offer and what goes along, whatever spelling names it."""
+    listing, item_id = _own(item_kind, item_id)
     offer = by_alias(TransferOfferEntity, _offer_key(item_kind, item_id)) if item_kind in TRANSFER_KINDS else None
     if offer is None or str(offer.offered_to or "") != caller:
         return {"success": False,
                 "error": f"Only the principal a listing is offered to accepts it: {item_kind}:{item_id} is not offered to you"}
-    listing = _listing(item_kind, item_id)
     if float(offer.expires_at or 0) < _now() or listing is None or str(listing.developer or "") != offer.offered_by:
         offer.delete()
         return {"success": False, "error": f"The offer of {item_kind}:{item_id} no longer holds: it expired, or the "
@@ -41,11 +50,12 @@ def accept_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
                                            "hands until the suspension is lifted"}
     if not has_active_license(caller):
         return {"success": False, "error": "An active developer license is required to take over a listing"}
-    return _hand_over(listing, item_kind, item_id, str(offer.offered_by), caller)
+    return _hand_over(listing, item_kind, str(offer.offered_by), caller)
 
 
 def cancel_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
     """Withdraw an offer (its owner, or an admin) or decline it (whoever it is offered to)."""
+    _, item_id = _own(item_kind, item_id)
     offer = by_alias(TransferOfferEntity, _offer_key(item_kind, item_id)) if item_kind in TRANSFER_KINDS else None
     if offer is None:
         return {"success": False, "error": f"{item_kind}:{item_id} is not on offer"}

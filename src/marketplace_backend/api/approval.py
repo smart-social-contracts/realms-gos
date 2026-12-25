@@ -16,7 +16,8 @@ import json
 
 from _cdk import Async, CallResult, Principal, Service, ic, service_update, text
 from api.config import get_file_registry_canister_id, is_id_segment, is_reviewer, is_semver
-from api.verification import VALID_KINDS, _get_listing, listing_id, twin_listing
+from api.developers import listing_id
+from api.verification import VALID_KINDS, _get_listing, twin_listing
 from ic_python_logging import get_logger
 
 logger = get_logger("api.approval")

@@ -156,6 +156,26 @@ def _listing(item_kind: str, item_id: str):
     return by_alias(AssistantListingEntity, alias)
 
 
+def listing_id(item_kind: str, listing) -> str:
+    """The id a listing of ``item_kind`` holds itself (``extension_id``, ``codex_id``, ``assistant_id``): a codex or an
+    assistant "a/b" is found by its alias "a__b" too, and its package is under "a/b"."""
+    field = {"ext": "extension_id", "codex": "codex_id", "assistant": "assistant_id"}[item_kind]
+    return str(getattr(listing, field) or "")
+
+
+def namespace_twin(item_kind: str, item_id: str):
+    """The listing of the other kind whose package shares this one's registry namespace: an extension and a codex with
+    the same own id (``ext/<id>/<version>``). A codex "a/b" is found by "a__b" too, but an extension "a__b" is not its
+    twin: its namespace is ext/a__b. None for an assistant, or when there is none."""
+    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    if not other:
+        return None
+    mine = _listing(item_kind, item_id)
+    own = listing_id(item_kind, mine) if mine is not None else (item_id or "")
+    twin = _listing(other, own)
+    return twin if twin is not None and listing_id(other, twin) == own else None
+
+
 # An offer of a listing holds this long, unless it is accepted, withdrawn or declined
 OFFER_SECONDS = 30 * 24 * 3600
 
@@ -164,18 +184,19 @@ def _offer_key(item_kind: str, item_id: str) -> str:
     return f"{item_kind}:{(item_id or '').replace('/', '__')}"
 
 
-def _hand_over(listing, item_kind: str, item_id: str, previous: str, new_developer: str) -> Dict:
-    """Make ``new_developer`` the owner of ``listing``, and of the listing of the other kind with the same id when it
-    has the same owner (the reply's ``with``): the two share one registry namespace. One that belongs to somebody else
-    stays as it is. A pending offer of either is void."""
+def _hand_over(listing, item_kind: str, previous: str, new_developer: str) -> Dict:
+    """Make ``new_developer`` the owner of ``listing``, and of its namespace twin (``namespace_twin``) when that has the
+    same owner (the reply's ``with``). One that belongs to somebody else stays as it is. A pending offer of either is
+    void. Everything is worked out from the listing's own id, not from how a call spelled it."""
+    item_id = listing_id(item_kind, listing)
     listing.developer = new_developer
     reply = {"success": True, "action": "transferred", "developer": new_developer, "previous": previous}
     other = {"ext": "codex", "codex": "ext"}.get(item_kind)
-    twin = _listing(other, item_id) if other else None
+    twin = namespace_twin(item_kind, item_id)
     if twin is not None and str(twin.developer or "") == previous:
         twin.developer = new_developer
         reply["with"] = f"{other}:{item_id}"
-    for kind in (item_kind, other):
+    for kind in (item_kind, other if twin is not None else None):
         offer = by_alias(TransferOfferEntity, _offer_key(kind, item_id)) if kind else None
         if offer is not None:
             offer.delete()
@@ -203,11 +224,12 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
     listing = _listing(item_kind, item_id)
     if listing is None:
         return {"success": False, "error": f"{item_kind}:{item_id} not found"}
+    item_id = listing_id(item_kind, listing)  # its own id, whatever spelling named it
     previous = str(listing.developer or "")
     if previous == new_developer:
         return {"success": True, "action": "unchanged", "developer": new_developer}
     if caller_is_admin():
-        return _hand_over(listing, item_kind, item_id, previous, new_developer)
+        return _hand_over(listing, item_kind, previous, new_developer)
     if previous != caller:
         return {"success": False, "error": "Not the owner"}
     if is_suspended(caller):
@@ -222,7 +244,7 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
                         offered_to=new_developer, offered_at=now, expires_at=expires_at)
     logger.info(f"{caller} offered {item_kind}:{item_id} to {new_developer}")
     other = {"ext": "codex", "codex": "ext"}.get(item_kind)
-    twin = _listing(other, item_id) if other else None
+    twin = namespace_twin(item_kind, item_id)
     along = f"{other}:{item_id}" if twin is not None and str(twin.developer or "") == previous else ""
     return {"success": True, "action": "offered", "developer": previous, "offered_to": new_developer,
             "expires_at": expires_at, "along": along}

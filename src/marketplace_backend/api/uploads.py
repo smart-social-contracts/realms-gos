@@ -14,9 +14,9 @@ from typing import Dict
 from _cdk import Async, CallResult, Principal, Service, ic, service_update, text
 from api.approval import _unwrap_call_result, package_namespace
 from api.config import ANONYMOUS, get_file_registry_canister_id, is_id_segment, is_semver
-from api.developers import is_suspended
+from api.developers import is_suspended, listing_id
 from api.licenses import has_active_license
-from api.verification import VALID_KINDS, _get_listing, listing_id, twin_refusal
+from api.verification import VALID_KINDS, _get_listing, twin_refusal
 from ic_python_logging import get_logger
 
 logger = get_logger("api.uploads")

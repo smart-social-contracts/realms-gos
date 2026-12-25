@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 
 from _cdk import ic
 from api.config import is_reviewer
-from api.developers import is_suspended
+from api.developers import is_suspended, namespace_twin
 from api.licenses import has_active_license
 from core.models import (
     AssistantListingEntity,
@@ -70,26 +70,21 @@ def _get_listing(item_kind: str, item_id: str):
     return None
 
 
-def listing_id(item_kind: str, listing) -> str:
-    """The id a listing of ``item_kind`` holds itself (``extension_id``, ``codex_id``, ``assistant_id``): a codex or an
-    assistant "a/b" is found by its alias "a__b" too, and its package is under "a/b"."""
-    field = {"ext": "extension_id", "codex": "codex_id", "assistant": "assistant_id"}[item_kind]
-    return str(getattr(listing, field) or "")
-
-
 def twin_listing(item_kind: str, item_id: str):
     """The listing of the other kind whose package lives where this one's does: a realm installs an extension and a
     codex of one id from the same registry namespace, ``ext/<id>/<version>``, so the two would share it. None for an
     assistant, or when there is none."""
-    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
-    return _get_listing(other, item_id) if other else None
+    return namespace_twin(item_kind, item_id)
 
 
 def twin_refusal(item_kind: str, item_id: str, owner: str):
     """Why a listing of ``item_kind``:``item_id`` owned by ``owner`` (the developer of the listing, or who would make
     it) may not be: the listing of the other kind with that id belongs to another developer, and the two would share
     one registry namespace. None when there is no such listing, or it is the same developer's."""
-    twin = twin_listing(item_kind, item_id)
+    # Stricter than the namespace twin: an id that reads like the other kind's (codex "a/b" stored as "a__b", and an
+    # extension "a__b") is refused too, so that no two developers hold ids that name each other's listing
+    other_kind = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    twin = twin_listing(item_kind, item_id) or (_get_listing(other_kind, item_id) if other_kind else None)
     if twin is None or str(twin.developer or "") == owner:
         return None
     other = "an extension" if item_kind == "codex" else "a codex"
