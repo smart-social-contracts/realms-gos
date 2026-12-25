@@ -137,7 +137,9 @@ def deriving(user, args, grant):
 def count_key(user):
     """Count one more key derived for ``user`` today, or refuse it (Unavailable): once they had KEYS_A_DAY today, once
     the members had KEYS_A_DAY_IN_ALL today together, once the members had half of that and ``user`` had
-    KEYS_A_DAY_PAST_HALF today, and while the realm holds less than KEY_FLOOR cycles."""
+    KEYS_A_DAY_PAST_HALF today, and while the realm holds less than KEY_FLOOR cycles. The day's limit is the realm's,
+    for all its member accounts together, and bounds the cycles it spends. Who may derive keys, and after how long as
+    a member, is the codex's to say."""
     if chain.cycles() < KEY_FLOOR:
         raise Unavailable("the realm is short of cycles and derives no key until it is topped up: try again later")
     today = chain.now() // DAY
