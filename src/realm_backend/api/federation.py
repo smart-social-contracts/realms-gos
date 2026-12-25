@@ -79,15 +79,24 @@ def open_vote(action, proposer, by, origin, prepared_by=""):
     legs, named = {}, {}
     # What the capital knows of each quarter's people before the round of calls: their legs are bounded by it.
     before = {q.id: quarters.counted_before(q.id) for q in each(Quarter, "status", "active")}
+    asking = ""
     try:
         for cid in before:
+            asking = cid
             reply = yield from quarters.ask(cid, "federation_message", {"topic": "federal_vote.open", "body": body})
             if not reply.get("ok"):
                 raise Fail(f"{cid} refused {vid}: {reply.get('error')}")
             legs[cid], named[cid] = reply["proposal"], reply.get("voters")
-    except Exception:
+    except Exception as e:  # noqa: BLE001  a refusal, or a quarter that cannot be reached
         find(FederalVote, vid).status = "cancelled"  # it never opened: its id stays taken
-        raise
+        # The quarters that opened their copy are told it is cancelled, each in a message of its own (``tell``), and
+        # so is one whose answer did not come, which may have opened it. The call ends with a Fail, not a trap, so
+        # that the cancellation and those messages stay.
+        for cid in [*legs, *([asking] if not isinstance(e, Fail) else [])]:
+            chain.set_timer(0, lambda vote=vid, q=cid: tell(vote, q))
+        if isinstance(e, Fail):
+            raise
+        raise Fail(f"{asking} cannot be reached for {vid}: {str(e)[:200]}")
     v = find(FederalVote, vid)
     legs[chain.self_id()] = ballot(vid, action, deadline, proposer, by, prepared_by).id
     for cid, pid in legs.items():

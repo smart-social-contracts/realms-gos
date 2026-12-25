@@ -660,3 +660,31 @@ def test_an_export_shows_no_secret_field_of_a_federal_vote_nor_of_a_federation_m
         rows = ok("realm_export", "ctl", entity=entity)["rows"]
         assert rows and CODE not in json.dumps(rows), entity
     assert FederalVote[v].action["args"]["code"] == CODE  # what the quarters run stays as it is
+
+
+def cancels_sent(cid):
+    return [json.loads(a)["body"] for c, m, a in fake_chain.state["calls"]
+            if c == cid and m == "federation_message" and json.loads(a)["topic"] == "federal_vote.cancel"]
+
+
+def test_the_quarters_that_opened_a_vote_another_refused_are_told_it_is_cancelled():
+    capital("north", "south")
+    reply("north", "federation_message", proposal="P-7")
+    fake_chain.peer("south", federation_message={"ok": False, "error": "not now"})
+    assert "south refused FV-1" in denied("federal_vote_propose", "alice", title="x", action=ACTION)
+    assert FederalVote["FV-1"].status == "cancelled" and cancels_sent("north") == []
+    fire_timers()
+    assert [b["vote"] for b in cancels_sent("north")] == ["FV-1"] and cancels_sent("south") == []
+
+
+def test_a_quarter_that_cannot_be_reached_ends_the_vote_with_a_refusal_and_is_told_too():
+    capital("north", "south")
+    reply("north", "federation_message", proposal="P-7")
+    fake_chain.peer("south", federation_message=fake_chain.rejects("south is stopped"))
+    out = call("federal_vote_propose", "alice", title="x", action=ACTION)
+    assert not out["ok"] and out["kind"] != "trap" and "south cannot be reached for FV-1" in out["error"], out
+    assert FederalVote["FV-1"].status == "cancelled"
+    fake_chain.peer("north", federation_message={"ok": False, "kind": "invalid_argument",
+                                                 "error": "'federal_vote.cancel' is no federation message this realm handles"})
+    fire_timers()  # north, of an older release, does not know the message: nothing else happens
+    assert [b["vote"] for b in cancels_sent("north")] == ["FV-1"] and [b["vote"] for b in cancels_sent("south")] == ["FV-1"]
