@@ -122,7 +122,7 @@ def decision(proposal_id, directly=""):
     """Who decided, for the functions: by the proposal ``proposal_id``, or with no vote (``""``), the department that decided
     ``directly``, as one of a single seat does, or the realm's root when its policy asks for no vote. Fail when it was none
     of them: an install that nobody decided, or one of a department that no longer exists, is never the whole realm's."""
-    from api import proposals  # it imports the install task, which imports this module
+    from api import federation, proposals  # they import the install task, which imports this module
 
     p = Proposal[proposal_id] if proposal_id else None
     if proposal_id or directly:
@@ -136,8 +136,7 @@ def decision(proposal_id, directly=""):
     tally = dict(p.tally or {}) if p is not None else {}
     leg = first(FederalVoteLeg, "proposal_id", proposal_id) if proposal_id else None
     if leg is not None:  # the vote was held in every quarter: the votes of all of them
-        legs = list(leg.vote.legs)
-        tally = {k: sum(int(getattr(each, k)) for each in legs) for k in ("yes", "no", "abstain", "eligible")}
+        tally = federation.votes_in(leg.vote)
     if p is None:
         tally = {"yes": 1, "eligible": 1}  # whoever may act without a vote is all there is to ask
     voters = tally.get("voters", "members")  # the member realms' vote is not one of the realm's own members

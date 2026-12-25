@@ -114,6 +114,13 @@ def count(v):
     return status, {"yes": yes, "no": no, "absent": absent, "quarters": len(legs)}
 
 
+def votes_in(v):
+    """The votes of the members of every quarter in ``v``: those of its legs, on the capital. A quarter holds its own leg
+    alone, so there they are what the capital sent with the result (``on_result``)."""
+    return (v.tally or {}).get("votes") or {k: sum(int(getattr(leg, k)) for leg in v.legs)
+                                            for k in ("yes", "no", "abstain", "eligible")}
+
+
 def withdraw(leg):
     p = Proposal[leg.proposal_id]
     if p is not None and p.status in proposals.OPEN:
@@ -250,7 +257,8 @@ def finalize(v):
         v.tally = {**tally, "result": result}
     for cid in [leg.quarter for leg in v.legs if leg.quarter != here]:
         yield from quarters.ask(cid, "federation_message",
-                                {"topic": "federal_vote.result", "body": {"vote": v.id, "status": status, "hash": v.hash}})
+                                {"topic": "federal_vote.result", "body": {"vote": v.id, "status": status, "hash": v.hash,
+                                                                          "votes": votes_in(v)}})
     return {"vote": v.id, "status": status, **tally}
 
 
@@ -287,6 +295,8 @@ def on_result(c, body):
     capital ran it, and its push brings the change here (a quarter would refuse it)."""
     v = mirrored(c, body)
     v.status = body["status"]
+    if body.get("votes"):  # what a codex's update rules count, here as on the capital; an older capital sends none
+        v.tally = {"votes": body["votes"]}
     if v.status == "passed" and quarters.changes_synced(v.action):
         return {"status": v.status, "result": {"ok": True, "skipped": "the capital's settings push carries it"}}
     if v.status == "passed":

@@ -438,9 +438,7 @@ def result(mine):
         vote = FederalVote[mine.federal_vote]
         if vote is None or vote.status not in ("passed", "failed"):
             return None
-        legs = list(vote.legs)
-        counts = {k: sum(int(getattr(leg, k)) for leg in legs) for k in ("yes", "no", "abstain", "eligible")}
-        return {"outcome": vote.status, **counts}
+        return {"outcome": vote.status, **federation.votes_in(vote)}
     p = Proposal[mine.proposal_id] if mine.proposal_id else None
     if p is None or p.status == "voting":
         return None

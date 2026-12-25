@@ -1,12 +1,13 @@
 import json
 
 import fake_chain
+import pytest
 from ic_python_db import Database
 from api import federation
 import world
 from core import op
 from core.ratio import PERCENT
-from ggg import Delegation, Department, FederalVote, FederalVoteLeg, FederationMessage, Proposal, Realm, User, UserProfile
+from ggg import Codex, Delegation, Department, FederalVote, FederalVoteLeg, FederationMessage, Proposal, Realm, User, UserProfile
 from kit import call, denied, later, ok
 from test_quarters import CAPITAL, capital, quarter, reply
 
@@ -130,6 +131,37 @@ def test_quarter_settles_and_reports_its_leg(monkeypatch):
     ok("federation_message", CAPITAL, topic="federal_vote.result",
        body={"vote": "FV-3", "status": "passed", "hash": body["hash"]})
     assert FederalVote["FV-3"].status == "passed" and Realm["1"].manifest_data["governance"]["voting_threshold"] == 60 * PERCENT
+
+
+def test_the_capital_tells_the_quarters_how_everybody_voted():
+    v = open_fv("north", rule={"absent": "no"})
+    local_vote(v, "yes", "alice", "bob")
+    leg("north", v, "passed", 9, 1)
+    later(8 * 86400)
+    assert ok("federal_vote_finalize", ANON, vote=v)["status"] == "passed"
+    sent = json.loads(next(a for cid, m, a in fake_chain.state["calls"] if a and "federal_vote.result" in a))
+    assert sent["body"]["votes"] == {"yes": 11, "no": 1, "abstain": 0, "eligible": 17}
+
+
+@pytest.mark.parametrize("yes, installed", [(6, True), (4, False)])
+def test_a_quarter_judges_an_install_by_the_votes_of_every_quarter(monkeypatch, yes, installed):
+    """The update rules count the votes, and a quarter holds its own leg alone: one yes here, more elsewhere. Judged by that
+    one, the capital would change its codex and the quarter would not."""
+    from test_update_rules import solo
+
+    quarter(monkeypatch, "north")
+    Realm["1"].require_marketplace_approval = False
+    Codex(id="solo@1.0.0", version="1.0.0", status="active", **solo("1.0.0"))
+    action = {"op": "codex_install", "args": solo("1.1.0", solo("1.1.0")["source"] + "\n"), "title": "A new codex"}
+    rule, deadline = dict(federation.quarters.RULE), fake_chain.now() + 7 * 86400
+    body = {"vote": "FV-3", "action": action, "rule": rule, "deadline": deadline, "proposer": "bob", "origin": CAPITAL,
+            "hash": federation.freeze(action, rule, deadline)}
+    ok("federation_message", CAPITAL, topic="federal_vote.open", body=body)
+    local_vote("FV-3", "yes", "alice")
+    out = ok("federation_message", CAPITAL, topic="federal_vote.result", body={
+        "vote": "FV-3", "status": "passed", "hash": body["hash"], "votes": {"yes": yes, "no": 0, "abstain": 0, "eligible": 9}})
+    assert out["result"]["ok"] == installed and ("five must agree" in json.dumps(out)) != installed
+    assert (Codex["solo@1.1.0"] is not None) == installed
 
 
 def test_propose_from_a_quarter_goes_to_the_capital(monkeypatch):
