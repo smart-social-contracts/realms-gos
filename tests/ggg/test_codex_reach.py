@@ -287,3 +287,29 @@ def test_a_proposal_whose_action_names_no_operation_is_refused_and_ends_nothing_
     for odd in (7, [1], {"a": 1}, None):
         out = call("proposal_create", "alice", title="x", action={"op": odd, "args": {}})
         assert out["ok"] is False and out["kind"] in ("invalid_argument", "not_found", "forbidden"), out
+
+
+ASKED = '''
+from ggg_sdk import hook, realm
+
+
+@hook
+def assign_quarter(args):
+    realm.effect("notification_send", recipient="User:alice", title="asked", body="where to join")
+    return {"quarter": "south"}
+'''
+
+
+def test_asking_a_legacy_codex_where_one_could_join_changes_nothing():
+    import world
+    from api import codex
+    from ggg import Notification, Realm
+
+    world.build()
+    Realm["1"].require_marketplace_approval = False
+    manifest = {"id": "asked", "version": "1.0.0", "codex_api_version": 2, "capabilities": ["notification_send"],
+                "hooks": ["assign_quarter"]}
+    ok("codex_install", "ctl", manifest=manifest, source=ASKED)
+    out = op.run(codex.hook("assign_quarter", {"user": "bob", "quarters": [{"id": "south", "population": 1}]}))
+    assert out["result"] == {"quarter": "south"} and not out["effects"][0]["ok"]
+    assert [n for n in Notification.load_some(1, 50) if n.title == "asked"] == []

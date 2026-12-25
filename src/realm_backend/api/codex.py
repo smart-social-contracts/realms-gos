@@ -242,6 +242,11 @@ def cut_error(text):
     return text if len(text) <= ERROR_MAX else f"{text[:ERROR_MAX]}… [cut, {len(text)} characters in all]"
 
 
+# The hooks that answer the realm a question (where a member could join: quarters.join_targets). Asking changes
+# nothing, so their effects are never applied.
+ASKING = ("assign_quarter",)
+
+
 def hook(name, context=None):
     """Run hook ``name`` of the active codex with ``context`` and apply its effects.
 
@@ -256,7 +261,8 @@ def hook(name, context=None):
         return None
     facts = {"codex": codex.id, "config": config(codex), "now": chain.now(), "realm": view(Realm["1"], *REALM_FIELDS)}
     try:
-        out = yield from sandbox.call(codex.source, name, context or {}, facts, codex.capabilities or [])
+        out = yield from sandbox.call(codex.source, name, context or {}, facts, codex.capabilities or [],
+                                      apply_effects=name not in ASKING)
     except Exception as e:  # noqa: BLE001  the hook's own failure, whatever it is, is the codex's: never the caller's
         out = {"ok": False, "error": f"{type(e).__name__}: {e}"}
     failed = [e for e in out.get("effects", []) if not e.get("ok")]
