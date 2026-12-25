@@ -1742,8 +1742,8 @@ codex checksum, so a receiver can tell which legislation the sender ran.
   quarter reports when it is adopted, after every upgrade and at each catch-up, so a new quarter is governed from its
   adoption and one already left without a codex is repaired at its next report. This restores what the realm adopted,
   the capital's codex in force, and creates nothing else. The capital tells a quarter again after a day, or once the
-  codex in force has changed, when the quarter took it up or refused it, and at the quarter's next report when it did
-  not answer. **The repair respects a quarter's own decision:** a quarter that runs a codex, or voted to run none
+  codex in force has changed, whatever the quarter answered, or if it did not answer: however often it reports, the
+  whole codex is not built, sent and recorded again sooner. **The repair respects a quarter's own decision:** a quarter that runs a codex, or voted to run none
   (`codex_uninstall`), answers that it refuses the codex sent whole, and says why; its audit log (the
   `federation_message` event) and both records of the message keep that answer. The quarter reads non-compliant until it runs the codex, and the
   capital's `FederationMessage` of each attempt keeps its answer.
@@ -1864,7 +1864,8 @@ proposal's `effective_at` (§5.2).
    it is nested, may change the team's department (its policy, its positions, who holds them, an invite to a
    seat of it, an expulsion, its place in the realm or its deletion) or take something from a member who holds a
    seat in it: a status other than active, a role, a permission from a profile they have, the authority the team
-   was given. A department, a seat or a member is named as the operations find it, by its name or by its
+   was given. A federal vote a capital's codex files is checked against the capital's team when it is filed, and
+   its action against each quarter's own team when it runs there. A department, a seat or a member is named as the operations find it, by its name or by its
    internal id, each operation in its own class (`user_set_status` finds a member, `user_remove` and
    `role_revoke` a user, `penalty_execute` the user a suspension names as its target, `invite_revoke` the seat of the
    invite it names). A department that is the team cannot be deleted until another is designated. A
@@ -1922,7 +1923,11 @@ Kept deliberately simple: no automatic proposals. Realms exchange only what the 
      [`api/sync_checks.py`](../../src/realm_backend/api/sync_checks.py).
    - **What the check found is a public read,** `codex_releases_found` (paged): every release a check
      found in a record for the first time, once, with the sync source whose record listed it and when.
-     It is what the official journal reports (§9.6).
+     It is what the official journal reports (§9.6). A release that a record relaying its layer listed
+     first takes, once, the times and notes of the record of its own layer when that lists it: a relay
+     does not set them for the layer's publisher. A check logs at most 100 releases of a record, in the
+     order it lists them, the rest at later checks, and at most 2000 in all from the records of one sync
+     source: each is kept for good, with its entry in the journal, and neither may grow without end.
 3. **The codex page shows the result,** for example: "Spain published 2.4.0, effective 1 Jan 2027.
    Last checked 3 Nov 2026 14:00. [Propose install]".
 4. **Proposing the install:** anyone with `proposal.create` can press the button. The realm builds

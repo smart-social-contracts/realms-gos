@@ -13,7 +13,7 @@ class FederalVote(Row):
     rule = Json({"kind": "majority_of_quarters"})
     hash = String(default="")
     deadline = Integer(default=0)
-    status = String(default="open")  # open | passed | failed | cancelled
+    status = String(default="open", indexed=True)  # open | passed | failed | cancelled
     tally = Json({})
     legs = OneToMany("FederalVoteLeg", "vote")
 
@@ -46,3 +46,6 @@ class FederalVoteLeg(Row):
     # leg it reports may not exceed (api.federation.record_leg); -1 for a leg from before, which is held to what the
     # capital knows when it reports.
     bound = Integer(default=-1)
+    # The realm's own too: on the capital, the quarter of this leg while it has not taken how the vote ended, which the
+    # capital tells it again at its reports (api.federation.tell_owed); "" for nothing owed, and for a leg from before.
+    owed_to = String(default="", indexed=True)

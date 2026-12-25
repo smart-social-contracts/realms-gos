@@ -39,7 +39,9 @@ realms realm call north quarter_join_federation '{"capital": "<capital canister 
 realms realm call capital quarter_configure '{"quarter": "<canister id>", "status": "active"}'
 ```
 
-`quarter_deregister` removes a quarter; `quarter_secede` lets a quarter leave and run on its own.
+`quarter_deregister` removes a quarter; `quarter_secede` lets a quarter leave and run on its own. A
+quarter that leaves ends the federal votes it holds open, and withdraws its local vote on each: they are
+its capital's to decide, so none of their actions runs there.
 
 ## Joining and moving
 
@@ -435,12 +437,24 @@ its rule, with a day's grace: under `wait` it waits as long as it takes, as it d
 rule's shape open (`rule : Value`), so the realm sets these with `quarter_configure`: the founder
 in setup, a realm-wide vote after the launch, or the codex.
 
-`federal_vote_finalize` settles a quarter's leg and reports it; on the capital, it decides the vote
-and runs the action if it passed. The capital decides once every quarter has reported, or once the
+`federal_vote_finalize` settles a quarter's leg and reports it, until the capital has taken it, and at
+most once a minute while it has not; on the capital, it decides the vote and runs the action if it passed. The capital decides once every quarter has reported, or once the
 deadline and the grace have passed. Absent quarters then count as the rule says, and under `wait`
 only once the wait has ended. So whoever calls, and when, the outcome is the same. A quarter takes the
 result only once it has reported its own leg or the time to report has ended.
-`federal_vote_cancel` withdraws an open vote everywhere.
+`federal_vote_cancel` withdraws an open vote everywhere. A capital holds at most 100 federal votes
+open at once, since each opens a vote in every quarter: another is refused until one ends. `federal_vote_list` shows a vote's action and
+the result of running it without what the action's operation keeps secret (`secret=`), as a proposal is
+shown, and neither the capital's result nor a quarter's record of the messages that carry the vote keeps
+it: the quarters run the action from the vote itself.
+
+The capital tells each quarter how a vote ended, its result or its cancellation, in a message of its
+own, so a quarter that is down, upgrading, refuses it or answers what is no reply holds up no other.
+Until a quarter has taken it, the capital's leg of that quarter says so (`FederalVoteLeg.owed_to`), and
+the quarter's reports bring it again: the first 20 such votes at a report, at most once an hour. A
+quarter told again changes nothing. A refusal that would be the same however often it is told (the
+quarter does not hold the vote, or does not take the message from this capital) ends it; one that says
+the quarter is not ready for it yet (a conflict, or unavailable) does not.
 
 ### What the capital checks of what a quarter reports
 
@@ -451,7 +465,7 @@ vote's published rule. Everything else is the quarter's word.
 | A quarter reports | The capital checks | It takes on the quarter's word |
 |---|---|---|
 | a leg of a federal vote | the leg names the vote's published action, rule and deadline (`hash`); its numbers are whole and add up (yes, no and abstain at most `eligible`); `eligible` is at most the people the capital knew there while the quarters opened their legs (`FederalVoteLeg.bound`: once the quarter has listed its members, the homes and the memberships noted besides in its directory before it asked, and everyone it took in there until the last quarter answered, so that someone who leaves meanwhile is still counted; before that, the voters the quarter named when it opened its leg, at most what one quarter takes, and that much for a quarter of the release before, which names none); one report, by the deadline and the rule's `grace`. The same report again changes nothing, and another is refused. | how its people voted within those numbers, and its outcome under `majority_of_quarters`: a leg carries counts, never names (GGG) |
-| a federal vote one of its members proposes | the proposer is a member of that quarter, as far as the directory knows; the delegate it names, who keeps out of the vote, is no member of another quarter | that this member asked for it |
+| a federal vote one of its members proposes | the proposer is a member of that quarter, as far as the directory knows; the delegate it names, who keeps out of the vote, is no member of another quarter; the capital's own forbids, of `federal_vote_propose` and of the call the vote carries, allow it, as for a vote proposed on the capital | that this member asked for it |
 | a member's move | the directory has them moving from that quarter to the one they enter; the census record the move carries is the one the person joined the realm with (`CensusRecord`, kept on the capital), else they arrive without it | their nickname and picture |
 | a sweep of its funds to the capital (`quarter_sweep_report`) | the ledger shows it: the block the quarter names is, by ICRC-3 (`icrc3_get_blocks`), its transfer of that amount to the capital's own account with the sweep's id as memo; on a ledger without ICRC-3, the capital's account holds the amount beyond what its books hold. Until then the sweep is recorded as `sent`, not booked, and the quarter reports it again at each sweep; `sweep_confirm` looks again. | nothing: what the ledger does not show is not booked |
 | its population and zones | nothing it can count: a quarter that has listed its members is held to the directory where it matters, in a vote | the figures, used to place newcomers and to see when the realm needs another quarter |
