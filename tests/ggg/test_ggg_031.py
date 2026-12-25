@@ -484,3 +484,17 @@ def test_a_persons_list_stored_with_many_claims_keeps_one_waiting_claim_per_clai
     from api.entitlements import guardians
 
     assert guardians(child) == {"alice"}
+
+
+def test_a_person_has_at_most_ten_attributes_waiting_for_review_dependants_included():
+    reviewer()
+    first = ok("dependant_register", "alice", ref="file:birth-certificate")["attribute"]
+    for n in range(9):
+        ok("attribute_submit", "alice", kind=f"note-{n}", value="v", ref=f"file:{n}")
+    for refused in (call("attribute_submit", "alice", kind="large_family", value="general", ref="file:x"),
+                    call("dependant_register", "alice", ref="file:another-child")):
+        assert refused["kind"] == "conflict" and "at most 10 wait at once" in refused["error"], refused
+    humans = Human.count()
+    ok("attribute_review", "hector", attribute=first, status="verified")
+    ok("attribute_submit", "alice", kind="large_family", value="general", ref="file:x")
+    assert Human.count() == humans and ok("attribute_submit", "bob", kind="note", value="v", ref="file:b")["ok"]

@@ -600,6 +600,19 @@ def identity_review(c, args):
     return {"identity": i.id, "status": i.status}
 
 
+# The attributes one person may have waiting for review at once, their own and the dependants they register: each is
+# a row the realm keeps, and a reviewer reads them all in one queue (attribute_pending_list).
+PENDING_ATTRIBUTES_MAX = 10
+
+
+def refuse_more_attributes(claimant):
+    """Refuse a new attribute of ``claimant`` (a Human) while PENDING_ATTRIBUTES_MAX of theirs wait for review."""
+    waiting = sum(1 for a in each(Attribute, "human", claimant.id) if a.status == "pending")
+    if waiting >= PENDING_ATTRIBUTES_MAX:
+        raise Conflict(f"{waiting} of your attributes wait for review already: at most {PENDING_ATTRIBUTES_MAX} wait "
+                       "at once")
+
+
 @op("attribute.submit", private=("kind", "value"), returns="attribute")
 def attribute_submit(c, args):
     """Submit a certified attribute of your own person for review: ``kind`` (such as large_family), ``value`` (such
@@ -607,8 +620,9 @@ def attribute_submit(c, args):
     pending until reviewed. Its kind and value are personal data (I-PRV-1): only you, whoever holds
     attribute.review and the codex read them, and the audit log does not keep them. A claim to be a person's guardian
     (``guardian_of``, its value the person's id) waits for review one at a time: a second one while it waits is a
-    Conflict."""
+    Conflict. At most ten of a person's attributes, the dependants they register among them, wait at once."""
     claimant = person(c.user)
+    refuse_more_attributes(claimant)
     if args["kind"] == "guardian_of" and any(b.kind == "guardian_of" and b.value == args["value"] and b.status == "pending"
                                              for b in each(Attribute, "human", claimant.id)):
         raise Conflict(f"your claim to be the guardian of {args['value']} waits for review already")
@@ -643,9 +657,11 @@ def dependant_register(c, args):
     optional ``date_of_birth`` (YYYY-MM-DD), and your ``guardian_of`` attribute naming them, pending review, with
     ``ref`` where the proof is kept (a birth certificate, a court order, stored encrypted or off-chain). Once it is
     verified you act for them: you apply for an entitlement in their name and accept it, and write on its filing.
-    Returns the ``attribute``."""
+    Returns the ``attribute``. It waits for review among the attributes of yours that do (attribute_submit)."""
+    claimant = person(c.user)
+    refuse_more_attributes(claimant)
     dependant = Human(id=next_id(Human, "H"), user="", date_of_birth=args.get("date_of_birth") or "")
-    a = Attribute(id=next_id(Attribute, "ATTR"), human=person(c.user).id, kind="guardian_of", value=dependant.id,
+    a = Attribute(id=next_id(Attribute, "ATTR"), human=claimant.id, kind="guardian_of", value=dependant.id,
                   issuer="", ref=args["ref"])
     dependant.guardian_attributes = [a.id]
     return {"attribute": a.id}
