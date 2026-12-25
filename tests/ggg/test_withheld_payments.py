@@ -3,6 +3,7 @@ realm's to its own account of that invoice: whatever happens to its ledger call,
 what it was sent as, and paid or owed once."""
 
 import fake_chain
+import pytest
 from api import treasury
 from core import ledger_log
 from ggg import Invoice, Transfer
@@ -179,3 +180,36 @@ def test_a_batch_that_withholds_pays_at_most_fifty_and_leaves_the_rest_for_the_n
     first = pay(limit=500, withhold=30_000_000, kinds=["tax"])
     assert first == (treasury.WITHHOLD_MOST, 60 - treasury.WITHHOLD_MOST)
     assert pay(limit=500, withhold=30_000_000, kinds=["tax"]) == (60 - treasury.WITHHOLD_MOST, 0)
+
+
+@pytest.mark.parametrize("answer", [OK_REPLY, "(variant { Err = variant { TemporarilyUnavailable } })"],
+                         ids=["the transfer went through", "the ledger refused it"])
+def test_an_answer_that_comes_after_a_later_call_recovered_the_batch_pays_each_seat_once(monkeypatch, answer):
+    from test_codex_tasks import PAY
+    from test_treasury import start, suspended
+
+    fill(crew(3), 1_000_000)
+    roads, real, held = funds()["ROADS"], fake_chain.call, []
+
+    def first_waits(cid, method, candid="()", cycles=0):  # the batch's first transfer is answered only when the test says
+        if method == "icrc1_transfer" and not held:
+            held.append(candid)
+            return (yield from suspended(cid, method, candid, cycles))
+        return (yield from real(cid, method, candid, cycles))
+
+    monkeypatch.setattr(fake_chain, "call", first_waits)
+    waiting = start("payroll_run", "bob", **PAY, limit=3)  # books three and sends the first, which waits
+    later(treasury.IN_FLIGHT)
+    assert pay(limit=3) == (2, 0)  # taken for stopped: the two never sent are given back and paid again
+    with pytest.raises(StopIteration):
+        waiting.send(answer)  # the answer comes; the loop goes on to the two it had booked, and sends neither
+    if answer != OK_REPLY:  # refused: given back, and the next call pays the seat
+        assert statuses() == ["failed", "failed", "failed", "completed", "completed"]
+        assert pay(limit=3) == (1, 0)
+    assert statuses()[1:5] == ["failed", "failed", "completed", "completed"]
+    assert statuses()[0] == ("completed" if answer == OK_REPLY else "failed")  # the late answer is taken
+    sent = [c for c in fake_chain.state["calls"] if c[:2] == (LEDGER, "icrc1_transfer")]
+    assert len(sent) == (3 if answer == OK_REPLY else 4)  # what the ledger took: one transfer for each seat
+    assert sorted(t.to for t in rows(Transfer) if t.status == "completed") == ["carla", "worker-1", "worker-2"]
+    assert funds()["ROADS"] == roads - 3 * 4_010  # the fund's books are what left it on the ledger
+    assert "sending" not in statuses()

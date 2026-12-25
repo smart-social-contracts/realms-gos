@@ -417,7 +417,13 @@ def send(t):
     """Send the ledger transfer of ``t``, which is ``sending``: once, with its id as memo and the second it goes out as
     its created_at_time, so that a ledger that knows it already answers Duplicate. The answer decides it; with none,
     it is ``unconfirmed``: the money may have left, and only the ledger's log can show where it went
-    (``transfer_revert``). A generator."""
+    (``transfer_revert``). A transfer no longer ``sending``, or sent already, is not sent: a payroll's loop that waited
+    for an answer may come back to one that was reversed and paid again meanwhile (``recover_stopped``), and the reply
+    says its status. A definite answer that comes for one taken meanwhile for ``unconfirmed`` decides it, while it still
+    is. A generator."""
+    t = find(Transfer, t.id)  # as it is now: a recovery may have changed it while an earlier call of a batch waited
+    if t.status != "sending" or t.sent_at:
+        return {"transfer": t.id, "status": t.status, "error": f"not sent: it is {t.status}"}
     token = find(Token, t.symbol)
     t.sent_at = chain.now()
     try:
@@ -435,7 +441,7 @@ def send(t):
     else:
         status, tx = outcome(reply)
     t = find(Transfer, t.id)  # read again: the instance read before the call cannot see a reversal made meanwhile
-    if t.status == "sending":
+    if t.status == "sending" or (t.status == "unconfirmed" and status != "unconfirmed"):
         if status == "failed":
             reverse(t, reply[:200])
         else:
@@ -1948,7 +1954,8 @@ def pay_batch(c, dept, fund, symbol, note, args):
         sent = [(yield from send(find(Transfer, pay)))]
         for cut in cuts:
             if sent[0]["status"] == "failed":  # not paid, so nothing is withheld: the next call pays the whole salary
-                reverse(find(Transfer, cut), "the salary was not paid", status="cancelled")
+                if find(Transfer, cut).status == "sending":  # a recovery may have reversed it already
+                    reverse(find(Transfer, cut), "the salary was not paid", status="cancelled")
                 continue
             sent.append((yield from send(find(Transfer, cut))))
             touched.append(find(Transfer, cut).invoice.id)
