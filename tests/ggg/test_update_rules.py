@@ -10,7 +10,7 @@ import world
 from core import op, sandbox
 from core.db import Fail
 from ggg import Event, Fund, InstallJob, Invoice, LayeredCodex, Proposal, Realm, Task, TaskSchedule, User, UserProfile
-from kit import denied, fire_timers, later, ok, rows
+from kit import denied, fire_schedules, fire_timers, later, ok, rows
 from test_installs import FOUR, active_id, change_list, install, job, realm, run_job  # noqa: F401  realm: a fixture
 
 CONSTITUTION = '''
@@ -474,17 +474,17 @@ def test_a_chapter_of_the_own_layer_does_what_its_acts_list(realm):  # noqa: F81
     assert Task["proposal codex function worker.too_often"] is None
     assert Fund["CHEST"] is not None and ticks() == {"runs": 1}
     later(3600)
-    fire_timers()
+    fire_schedules()
     assert ticks() == {"runs": 2}
     first = active_id()
     install(change_list({"arcadia/finances": text(FINANCES % 5)}, replaces=first, remove=["arcadia/worker"]))
     later(3600)
-    fire_timers()
+    fire_schedules()
     assert TaskSchedule["proposal codex function worker.tick@1"].disabled and ticks() == {"runs": 2}
     ok("codex_revert", "ctl", codex=first)  # back to the chapter, which goes on as before
-    for _ in range(2):  # the message after the revert schedules it, and an hour later it runs
-        later(3600)
-        fire_timers()
+    fire_timers()  # the message after the revert schedules it, and an hour later it runs
+    later(3600)
+    fire_schedules()
     assert not TaskSchedule["proposal codex function worker.tick@1"].disabled and ticks() == {"runs": 3}
 
 
@@ -494,7 +494,7 @@ def test_a_scheduled_function_runs_its_own_chapter_and_clears_no_other_failure(r
     fine = WORKER.replace("Worker", "Zeal").replace("worker", "zeal") % ACTS
     install(change_list({"arcadia/broken": text(broken), "arcadia/zeal": text(fine)}))
     later(3600)
-    fire_timers()
+    fire_schedules()
     failures = ok("codex_status", "alice")["failures"]
     assert "ZeroDivisionError" in failures["arcadia/broken.py"]["on_codex_task_run"]["error"] and "arcadia/zeal.py" not in failures
 
