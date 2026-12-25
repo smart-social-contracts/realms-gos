@@ -271,3 +271,36 @@ def test_a_codex_whose_root_quorum_is_the_realm_wide_one_gets_no_note():
     set_up()
     out = ok("codex_install", "frank", **package("agora", seed=seeding_root(20 * PERCENT)))
     assert out["governance"]["notes"] == []
+
+
+UNREADABLE = [float("inf"), float("-inf"), float("nan"), 10**400, 1e300]
+
+
+@pytest.mark.parametrize("days", UNREADABLE, ids=["infinite", "minus infinite", "NaN", "a huge integer", "1e300"])
+def test_a_voting_window_that_is_no_number_a_rule_holds_is_refused_in_setup_and_changes_nothing(days):
+    set_up()
+    out = call("codex_install", "frank", **package("agora", governance=governance(voting_window_days=days)))
+    assert not out["ok"] and out["kind"] != "trap" and "voting_window" in out["error"], out
+    assert Codex.count() == 0  # nothing installed, so no rule brought
+
+
+@pytest.mark.parametrize("value", UNREADABLE, ids=["infinite", "minus infinite", "NaN", "a huge integer", "1e300"])
+def test_codex_status_reads_a_codex_installed_with_a_rule_no_realm_holds_and_says_it_keeps_its_own(value):
+    """A codex installed already is read, never refused: codex_status leaves the value out, and the note says so."""
+    set_up("agora")
+    ok("setup_launch", "frank", empty_root=True)
+    installed = package("agora")["manifest"]
+    row = Codex[f"{installed['id']}@{installed['version']}"]
+    row.manifest = {**row.manifest, "governance": governance(voting_window_days=value, quorum_percent=value)}
+    status = ok("codex_status", "frank", query=True)
+    notes = {entry["key"]: entry.get("note", "") for entry in status["governance"]["applied"]}
+    assert "which is no voting_window the realm takes" in notes["voting_window_days"], notes
+    assert "which is no voting_quorum the realm takes" in notes["quorum_percent"], notes
+
+
+@pytest.mark.parametrize("m", [float("inf"), float("nan")], ids=["infinite", "NaN"])
+def test_a_root_policy_that_is_no_number_is_refused_in_setup(m):
+    set_up()
+    seed = {"departments": [{"name": "Administration", "policy": {"m": m, "n": 2}}]}
+    out = call("codex_install", "frank", **package("agora", seed=seed))
+    assert not out["ok"] and out["kind"] != "trap" and "no policy" in out["error"], out

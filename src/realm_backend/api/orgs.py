@@ -264,7 +264,7 @@ def declared_policies(manifest):
         if d is not None and isinstance(entry.get("policy"), dict):
             try:
                 found[d.id] = checked_policy(d, entry["policy"])
-            except (KeyError, TypeError, ValueError) as e:
+            except (KeyError, TypeError, ValueError, ArithmeticError) as e:  # int() of an infinite number overflows
                 raise Fail(f"the codex's policy for {d.id} is no policy: {e}")
     return found
 

@@ -70,9 +70,21 @@ DECLARED_VOTING = (("voting_window", "voting_window_days", 86400), ("voting_thre
                    ("voting_quorum", "quorum_percent", PERCENT))
 
 
+def converted(value, unit):
+    """A number a codex declares (days, a share, a percentage) in its rule's ``unit``, as governance_update takes it;
+    None for one that is not a finite number, or whose rule is no number a realm holds: a manifest's JSON reads 1e400 as
+    infinity, and ``round`` of that raises."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:  # NaN is not equal to itself
+        return None
+    try:
+        return round(value * unit)
+    except (OverflowError, ValueError):
+        return None
+
+
 def declared_voting_rules(manifest):
     """The voting rules ``manifest`` declares, as governance_update takes them; only those it declares, and a Fail for
-    one that is not a number."""
+    one that is not a finite number."""
     declared = manifest.get("governance")
     rules = {}
     for name, key, unit in DECLARED_VOTING if isinstance(declared, dict) else ():
@@ -81,8 +93,17 @@ def declared_voting_rules(manifest):
             continue
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise Fail(f"the codex's governance.{key} is a number, not {str(value)[:40]!r}")
-        rules[name] = round(value * unit)
+        rule = converted(value, unit)
+        if rule is None:
+            raise Fail(f"the codex's governance.{key} is {str(value)[:40]}, not a finite number")
+        rules[name] = rule
     return rules
+
+
+def readable(name, rule):
+    """Whether ``rule``, a value of voting rule ``name``, lies in governance_update's range: one a notice can write."""
+    low, high = ranges.RANGES["governance_update"][name]
+    return rule is not None and low <= rule <= high
 
 
 def setup_voting_rules(manifest):
@@ -160,8 +181,15 @@ def governance_notice(manifest):
         entry = {"key": key, "rule": name, "declares": value, "in_force": rule["value"],
                  "chosen_by": rule["chosen_by"]}
         number = isinstance(value, (int, float)) and not isinstance(value, bool)
-        if number and round(value * unit) != rule["value"]:
-            entry["note"] = kept_note(name, round(value * unit), rule)
+        declared = converted(value, unit) if number else None
+        if number and not readable(name, declared):
+            # A codex installed already is read, never refused: the value is left out, and the note says so.
+            entry["declares"] = str(value)[:40]
+            low, high = ranges.RANGES["governance_update"][name]
+            entry["note"] = (f"the codex declares {key} as {str(value)[:40]}, which is no {name} the realm takes "
+                             f"(governance_update takes {low} to {high}): the realm keeps its own")
+        elif number and declared != rule["value"]:
+            entry["note"] = kept_note(name, declared, rule)
         applied.append(entry)
     return {"applied": applied, "unused": sorted(set(block) - set(read)), "rules": rules,
             "notes": root_quorum_notes(manifest, rules)}
