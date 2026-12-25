@@ -386,8 +386,13 @@ def entitlement_list(c, args):
 
 
 def verified(c, key, args):
+    """Whether the entitlement asked about is valid, and its record, for ``c.user``. Of a kind whose Procedure keeps
+    who filed private, only who reads it (``reads``) learns either: to anyone else it reads as one that is not valid,
+    as one that does not exist does."""
     e = find(License, key) if key else active(args["holder"], args["kind"])
-    return bool(e and valid(e)), shown(e) if e and reads(e, c.user) else None
+    if e is None or not reads(e, c.user):
+        return False, None
+    return valid(e), shown(e)
 
 
 @op(None, read=True, public=True)

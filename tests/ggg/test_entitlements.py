@@ -288,3 +288,21 @@ def test_granting_a_stored_application_ends_only_the_same_holders_entitlement_of
                      applied_at=fake_chain.now(), conditions={"renews": lic}, issued_by=License[lic].issued_by)
     ok("entitlement_decide", "hector", entitlement=stored.id, approve=True)
     assert License[stored.id].status == "active" and License[lic].status == "active"
+
+
+def test_whether_someone_holds_an_entitlement_of_a_private_kind_is_told_only_to_who_reads_it():
+    agora()
+    Procedure(id="health_benefit", department="Health", private_filer=True)
+    lic = ok("entitlement_apply", "alice", kind="health_benefit")["entitlement"]
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+    asked = {"holder": "User:alice", "kind": "health_benefit"}
+    nobody = {"holder": "User:bob", "kind": "health_benefit"}
+    for who in (fake_chain.ANONYMOUS, "bob"):
+        assert ok("entitlement_verify", who, **asked) == ok("entitlement_verify", who, **nobody)
+        assert ok("entitlement_verify", who, **asked) == {"ok": True, "valid": False, "entitlement": None}
+        assert ok("entitlement_verify", who, entitlement=lic) == {"ok": True, "valid": False, "entitlement": None}
+        assert ok("license_verify", who, license=lic) == {"ok": True, "valid": False, "license": None}
+    for who in ("alice", "hector"):
+        out = ok("entitlement_verify", who, **asked)
+        assert out["valid"] and out["entitlement"]["id"] == lic
+        assert ok("license_verify", who, license=lic)["valid"]
