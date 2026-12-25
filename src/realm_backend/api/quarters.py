@@ -307,11 +307,10 @@ def record(c, args):
     if federated():
         raise Conflict("quarters report to their capital")
     q = registered(c.by)
-    if args.get("leg"):
-        from api import federation
+    from api import federation, propagation  # they import this module, propagation through the install task
 
+    if args.get("leg"):
         federation.record_leg(q, args["leg"])
-    from api import propagation  # it imports the install task, which imports this module
 
     now, shown = chain.now(), shown_population(q)  # what its row shows the quarters until this report
     changed = put(q, population=int(args.get("population", q.population)),
@@ -323,6 +322,7 @@ def record(c, args):
         known = q.zones  # a zone the realm defined stays defined: only the others need a look
         changed += put(q, zones={zone: int(n) for zone, n in args["zones"].items() if zone in known or held_zone(zone)})
     propagation.correct(q, args.get("codex_id"))
+    federation.tell_owed(q)  # how the federal votes it has not taken ended
     notable = bool(set(changed) & set(NOTABLE)) or drifted(q, shown)
     if notable:
         announce(q)
@@ -854,6 +854,9 @@ def quarter_secede(c, args):
         raise Forbidden("only a quarter of a federation can secede")
     old = capital()
     yield from ask(old, "federation_message", {"topic": "quarter.secede", "body": {}})
+    from api import federation  # it imports this module
+
+    federation.end_copies()  # its capital's votes, which it no longer hears the end of
     r = realm()
     r.is_quarter, r.is_capital, r.federation_realm_id, r.sync_state = False, True, "", {}
     for q in list(known()):
