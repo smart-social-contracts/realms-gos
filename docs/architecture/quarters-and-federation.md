@@ -94,6 +94,10 @@ returns): the quarter each member of its quarters lives in. Its own members need
   sync names the row it keeps of the quarter (`registered_row`).
 - A realm without quarters makes no call and writes no row. A quarter whose capital is of the release
   before (no `quarter_home`) works as before, without a directory.
+- The capital trusts its registered quarters about who their members are: a join, a listing or a move a
+  quarter reports is taken on that quarter's word, and nothing the person does confirms it to the capital.
+  An arrival its directory does not have is taken only from another registered quarter that has not listed
+  its members yet.
 
 ## A member on the move
 
