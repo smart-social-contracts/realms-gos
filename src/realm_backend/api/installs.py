@@ -44,7 +44,7 @@ the job checks the change list that sets it, fetches every chapter of the codex 
 
 import json
 
-from api import codex, extensions, links, quarters
+from api import codex, extensions, links, quarters, update_rules
 from core import chain
 from core import change_list
 from core import layered_codex as store
@@ -106,9 +106,10 @@ def release_of(args):
 def named_change(args):
     """What the job of ``codex_install``'s ``args`` installs, as the job keeps it: ``{release}``, or ``{url, checksum}``
     of a change list or a package, with the ``name`` and ``version`` the package must have when they are given."""
+    by = {"department": args["department"]} if args.get("department") else {}  # who decides, for the update rules
     if change_list.names_release(args):
-        return {"release": {"source": args["source"], "version": args.get("version")}}
-    return {"url": args.get("url", ""), "checksum": args["checksum"], **must_be(args, "codex")}
+        return {"release": {"source": args["source"], "version": args.get("version")}, **by}
+    return {"url": args.get("url", ""), "checksum": args["checksum"], **must_be(args, "codex"), **by}
 
 
 def must_be(args, kind):
@@ -578,7 +579,8 @@ def check_sources(job):
 def build(job):
     """Step 5: every chapter of the new codex loaded and checked in a fresh sandbox, top to bottom, then its row,
     ``pending`` with the time it switches at. The row's id is the legislation's checksum: a codex that is the active
-    one again is refused, and one the realm ran before takes its old row."""
+    one again is refused, and one the realm ran before takes its old row. So is a change that the update rules of the
+    codex in force do not allow, and a codex with update rules that could not be asked (api.update_rules). A generator."""
     planned, vouched_by, listed = vouched(job)
     sources = {item["sha256"]: ChapterSource[item["sha256"]].source for _, item in change_list.named(planned)}
     out = legislation.build(planned, sources)
@@ -591,6 +593,19 @@ def build(job):
     current = codex.active()
     if current is not None and current.id == codex_id:
         raise Conflict(f"{codex_id} is already the active codex")
+    if not announced(job):  # a quarter runs what its capital decided
+        own = planned.layers[-1]
+        update_rules.refuse_unusable(out["views"], own)
+        yield from update_rules.check(current, update_rules.chapters(entries, own), job.proposal,
+                                      job.change_list.get("department", ""), out["views"], own)
+        job = InstallJob[job.id]
+        if job.status != "running":
+            return None
+        update_rules.attribute(current, entries, own, job.proposal, job.change_list.get("department", ""))
+    else:
+        for chapter, word in job.staged["announced"].get("decided_by", {}).items():
+            if chapter in entries:
+                entries[chapter].update(decided_by=word["department"], held=word["held"])
     if len(json.dumps(entries)) > JSON_MAX:
         raise Fail(f"a codex of {len(entries)} chapters with these URLs is more than the realm stores per codex")
     when = activates_at_of(job)
@@ -805,7 +820,8 @@ def finish_package(job):
         approver = yield from sealed(job)
         if InstallJob[job.id].status != "running":
             return
-        out = yield from codex.adopt(manifest, source, codex.digest_of(manifest, source))
+        out = yield from codex.adopt(manifest, source, codex.digest_of(manifest, source), job.proposal,
+                                     job.change_list.get("department", ""))
         done = {"approved_by": approver, "codex": out["codex"]}
     job = InstallJob[job.id]
     job.staged, job.step, job.status, job.finished_at = done, "switch", "done", chain.now()

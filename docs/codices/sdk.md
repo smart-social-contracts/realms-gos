@@ -53,12 +53,15 @@ sequenceDiagram
 |---|---|
 | `realm.config` | The codex manifest merged with the realm's `config_overrides` |
 | `realm.setting(path, default=None)` | One value of `config` by dotted path: `realm.setting("fees.registration", 0)` |
-| `realm.info` | Facts about the realm: `name`, `status`, `accounting_currency`, `accounting_currency_decimals`, `is_capital`, `is_quarter`, `open_registration` |
+| `realm.info` | Facts about the realm: `name`, `status`, `accounting_currency`, `accounting_currency_decimals`, `is_capital`, `is_quarter`, `open_registration`, `stages` (the date it first entered each stage: `{"beta": "2026-12-25"}`) |
 | `realm.stage` | `realm.info["status"]`: `setup`, `alpha`, `beta`, … |
 | `realm.now` | The chain time, in seconds |
+| `realm.today` | The date in the realm's time zone: `"2026-11-09"` |
+| `realm.voting` | The realm's voting rules: `voting_window` in seconds, and `voting_threshold` and `voting_quorum` (hundred-millionths) once somebody has set them |
+| `realm.memory` | What `realm.remember` last kept, also in an earlier version of the codex; `{}` at first |
 | `realm.currency` | `config.currency.symbol`, or else the realm's accounting currency |
 | `realm.units(amount)` | Whole tokens to the smallest unit: `units(1.5)` is `150000000` with 8 decimals |
-| `realm.context` | Everything above, raw: `{codex, config, now, realm}` |
+| `realm.context` | Everything above, raw: `{codex, config, now, today, voting, memory, realm}` |
 | `realm.call(op, **args)` | Runs a read operation and returns its reply. Raises `RuntimeError("op: error")` if it fails. |
 | `realm.every(op, key, **args)` | Yields every row of a paged read: `realm.every("department_list", "departments")` |
 | `realm.members()` | Active members, from `user_list` (needs `user_list` in `capabilities`) |
@@ -72,6 +75,8 @@ sequenceDiagram
 | `realm.notify(user, title, body, topic="", href="")` | `notification_send` to `User:<user>` |
 | `realm.configure(**fields)` | `realm_configure` |
 | `realm.bill_members(amount, reason, title, body)` | An invoice and a notice to each active member who is not an admin; returns the count |
+| `realm.remember(memory)` | `codex_remember`: keeps a record for later runs and versions, in place of the one before |
+| `realm.schedule(fn, every=3600)` | `codex_task_schedule`: the realm runs the codex's function `fn` now and every `every` seconds (an hour at least); asked again, `every` seconds after its last run. `fn` is a `@hook` that the manifest lists in `hooks` |
 | `realm.run_payroll(period)` | `payroll_run` for each seeded department with a `fund` and a salaried position |
 | `realm.seed()` | Creates the manifest's `seed`: departments (with policy, fund, profiles and positions) and the justice department's courts. Departments that already exist are skipped, so it is safe in `init`. |
 | `realm.seed_department(d)`, `realm.seed_courts(courts, operator)` | The two halves of `seed`, for one department or a list of courts |

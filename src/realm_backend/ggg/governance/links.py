@@ -36,6 +36,60 @@ class SyncSource(Row):
     layer = String(default="")  # the source id of the record's own layer, which "vouched for" in a codex names
 
 
+class Membership(Row):
+    """A realm this realm is a member of, and what the last look at it found (api.member_realms)."""
+
+    __alias__ = "id"
+    id = String()  # its capital
+    name = String(default="")
+    status = String(default="requested", indexed=True)  # requested | active | ended
+    ended_by = String(default="")
+    ended_at = Integer(default=0)
+    unsent = Boolean(default=False, indexed=True)
+    checking = Boolean(default=False)
+    told = Integer(default=0)  # the population this realm last reported there, and when
+    reported_at = Integer(default=0)
+    invoices = Json([])  # those it has billed this realm that are not paid, with the account to pay each into
+    error = String(default="")  # why the last look failed, "" when it did not
+
+
+class MemberRealm(Row):
+    """A realm that is a member of this one, and the population it last reported (its own count)."""
+
+    __alias__ = "id"
+    id = String()  # its capital
+    name = String(default="")
+    status = String(default="requested", indexed=True)  # requested | active | ended
+    ended_by = String(default="")
+    ended_at = Integer(default=0)
+    unsent = Boolean(default=False, indexed=True)
+    checking = Boolean(default=False)
+    population = Integer(default=0)
+    reported_at = Integer(default=0)
+
+
+class MembershipVote(Row):
+    """A vote of the member realms of ``realm``, as this realm, one of them, casts its own: decided here by the proposal
+    ``proposal_id``, or in a realm with quarters by its own federal vote ``federal_vote``."""
+
+    __alias__ = "id"
+    id = String()  # <capital of the realm>:<its vote>
+    realm = String(default="")
+    vote = String(default="")
+    title = String(default="")
+    action = Json({})
+    hash = String(default="")
+    deadline = Integer(default=0)
+    proposal_id = String(default="", indexed=True)
+    federal_vote = String(default="")
+    status = String(default="open", indexed=True)  # open | reported | closed (it ended there, or this realm left)
+    outcome = String(default="")
+    yes = Integer(default=0)
+    no = Integer(default=0)
+    abstain = Integer(default=0)
+    eligible = Integer(default=0)
+
+
 RECORD_MAX = 1 << 19  # characters of a sync source's record as JSON
 
 

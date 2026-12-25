@@ -290,7 +290,7 @@ def realm_fix(r):
     members = quarters.population() + (0 if quarters.federated() else sum(q.population for q in quarters.known()))
     return {"member_count": members, "voting_threshold": int(rules.get("voting_threshold", ONE // 2)),
             "voting_quorum": int(rules.get("voting_quorum", 0)), "casting_vote": rules.get("casting_vote"),
-            "sync_sources": list(links.sources()),
+            "sync_sources": list(links.sources()), "memberships": list(links.links_of(links.Membership)),
             "installed_version": get(r, "installed_version") or VERSION,
             "accounting_currency_decimals": get(r, "accounting_currency_decimals") if get(r, "accounting_currency") else None,
             "accounting_currency_rounding": rounding(get(r, "accounting_currency_rounding"),
@@ -403,12 +403,19 @@ def named(row):
     return [GROUP + g for g in groups] if groups else scope(row, "operations") or []
 
 
+def status_of_link(m):
+    """The status of a membership link, from its row or from a list that already has it as GGG does."""
+    return links.link_status(m) if hasattr(m, "ended_by") else get(m, "status")
+
+
 FIX = {
     "Realm": realm_fix,
     "Token": lambda t: {"rounding": rounding(get(t, "rounding"), get(t, "decimals"))},
     "SyncSource": lambda s: {"source": links.source_ref(s), "status": links.link_status(s)},
     "Follower": lambda f: {"capital": get(f, "id"), "status": links.link_status(f),
                            "compliance": compliance.of(get(f, "compliance"))},
+    "Membership": lambda m: {"realm": get(m, "id") or get(m, "realm"), "status": status_of_link(m)},
+    "MemberRealm": lambda m: {"capital": get(m, "id"), "status": status_of_link(m)},
     # A quarter left splitting or merging by a release before 0.8.3 is active to GGG 0.3.1, which has neither.
     "Quarter": lambda q: {"compliance": compliance.of(get(q, "compliance")),
                           "status": "active" if get(q, "status") in ("splitting", "merging") else get(q, "status")},
@@ -418,7 +425,7 @@ FIX = {
     "Mandate": lambda m: {"max_value": get(m, "max_value") or scope(m, "max_value"),
                           "symbol": get(m, "symbol") or scope(m, "symbol")},
     "FederalVote": lambda v: {"title": get(v, "title") or (get(v, "action") or {}).get("title", ""),
-                              "voters": "quarters"},  # member realms are not in this release
+                              "voters": get(v, "voters") or "quarters"},
     "Event": lambda e: {"agent": bool(get(e, "agent"))},
     # The ciphertext of a document stays with its staff and key holders (I-PRV-4), as in crypto.document_get.
     "Document": lambda d: {} if reads_document(d) else crypto.CONCEALED,

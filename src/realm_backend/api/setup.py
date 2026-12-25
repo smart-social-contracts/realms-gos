@@ -12,6 +12,7 @@ from ic_python_db import Database, Entity
 from api import codex, installs
 from core.op import call, op, ops
 from core.pending import quoted, without_secrets
+from api.members import in_charge
 from api.proposals import root
 
 VERSION = "VERSION_PLACEHOLDER"
@@ -142,10 +143,11 @@ def start(installer=""):
     legislation.warm()  # the active layered codex's sandbox is gone after an upgrade, and a query could not keep one
     installs.pause_after_upgrade()
     tasks.rearm()
-    from api import links, listing, proposals, quarters, sync_checks, treasury
+    from api import links, listing, member_realms, proposals, quarters, sync_checks, treasury
 
     links.resume()
     listing.resume()
+    member_realms.resume()
     proposals.resume()
     proposals.relist_tags()
     quarters.resume()
@@ -174,9 +176,9 @@ def realm_info(c, args):
     its decimals, whether registration is open and whether it is a capital, whether it is ``unlisted`` (off its
     registries' directory and globe), its network, time zone and languages, and its test mode and test flags, and its
     ``sync_sources``: the realms it takes legislation from, each with the status
-    of its link. ``official_timezone`` is the zone of the realm's official time: its own, or on a quarter its
+    of its link, and its ``memberships``, the realms it is a member of. ``official_timezone`` is the zone of the realm's official time: its own, or on a quarter its
     capital's as of the last sync (``timezone`` is the quarter's own)."""
-    from api import links, quarters
+    from api import links, member_realms, quarters
 
     realm = Realm["1"]
     return {"realm": {**view(realm, "name", "manifesto", "terms", "welcome_message", "status", "logo_url",
@@ -184,7 +186,8 @@ def realm_info(c, args):
                              "accounting_currency_decimals", "open_registration", "is_capital", "network", "timezone",
                              "languages", "journal_signing", "test_mode", "test_flags", "unlisted"),
                       "official_timezone": quarters.official_timezone()} if realm else {},
-            "sync_sources": [links.source_view(s) for s in links.sources()]}
+            "sync_sources": [links.source_view(s) for s in links.sources()],
+            "memberships": [member_realms.membership_view(m) for m in links.links_of(links.Membership)]}
 
 
 @op(None, read=True, public=True)
@@ -465,8 +468,6 @@ def host_infrastructure(c, args):
 def setup_launch(c, args):
     """Open the realm (status ``alpha``; a quarter takes its capital's stage). The founder's setup rights end;
     configuration is governed from now on. Returns ``realm`` and its ``status``."""
-    from api import listing, quarters  # they import this module
-
     realm, d = Realm["1"], draft()
     if realm.status != "setup":
         raise Conflict("the realm has already launched")
@@ -476,12 +477,52 @@ def setup_launch(c, args):
     if d.get("founder"):
         founder = User[d["founder"]]
         founder.profiles = [p for p in founder.profiles if p.id != "founder"]
-    realm.status = stage
     remember("setup", {**d, "launched_at": chain.now()})
+    yield from enter(stage)
+    return {"realm": realm.id, "status": stage}
+
+
+def enter(stage):
+    """Put the realm in ``stage``, tell its quarters and the registries that list it, and run the codex's
+    ``on_stage_change``. A generator."""
+    from api import listing, quarters  # they import this module
+
+    Realm["1"].status = stage
+    note_stage(stage)
     quarters.push_settings()
     listing.publish_soon()
     yield from codex.hook("on_stage_change", {"stage": stage})
-    return {"realm": realm.id, "status": realm.status}
+
+
+def note_stage(stage):
+    """Keep the day, in the realm's time zone, on which it first entered ``stage``: a codex reads them (codex.hook)."""
+    stages = Realm["1"].manifest_data.get("stages", {})
+    if stage not in stages:
+        remember("stages", {**stages, stage: localtime.today()})
+
+
+NEXT_STAGE = {"alpha": "beta", "beta": "production"}  # GGG's lifecycle; nothing enters deprecation or terminated yet
+
+
+def next_stage(args):
+    """Refuse a stage that does not follow the realm's, before anyone votes on it, and again when the vote runs it."""
+    from api import quarters
+
+    quarters.refuse_synced({"status": args["stage"]})
+    now = Realm["1"].status
+    if args["stage"] != NEXT_STAGE.get(now):
+        raise Conflict(f"a realm in {now} cannot enter {args['stage']}"
+                       + (f": {NEXT_STAGE[now]} comes next" if now in NEXT_STAGE else ""))
+
+
+@op("realm.set_stage", governed=in_charge("realm.set_stage"), check=next_stage)
+def realm_stage_set(c, args):
+    """Move the realm to the next ``stage`` of its lifecycle: ``beta`` from alpha, ``production`` from beta. It never goes
+    back. ``department`` decides, if the realm gave it ``realm.set_stage``; without one, the whole realm votes. The
+    quarters follow their capital. Returns the ``status``."""
+    next_stage(args)
+    yield from enter(args["stage"])
+    return {"status": args["stage"]}
 
 
 def launch_stage():

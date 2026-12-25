@@ -17,8 +17,6 @@ GGG_TABLE, ADDED_TABLE = ROOT / "docs" / "ggg" / "operations.md", ROOT / "docs" 
 FLAGS = ("read", "delegable", "confirm", "governed", "signing")
 # GGG 0.3.1 renamed the licence operations; a release before it called these, and extensions still do (spec.md, §5).
 DEPRECATED = {"license_list": "entitlement_list", "license_verify": "entitlement_verify"}
-# GGG 0.3.1's member realms: registered as GGG specifies them, and not implemented in this release (spec.md, §8).
-NOT_YET = ("membership_add", "membership_remove", "member_realm_accept", "member_realm_remove", "member_realm_report")
 
 
 def methods():
@@ -121,14 +119,3 @@ def test_the_deprecated_licence_operations_answer_as_the_entitlement_ones():
     assert set(DEPRECATED) <= set(added)
     rows = [line for line in ADDED_TABLE.read_text().splitlines() if line.startswith("| `license_")]
     assert len(rows) == len(DEPRECATED) and all("deprecated" in row.split("|")[1] for row in rows), rows
-
-
-@pytest.mark.parametrize("name", NOT_YET)
-def test_the_member_realm_operations_answer_unavailable(name):
-    import world
-    from kit import call
-
-    world.build()
-    args = {"realm": "aaaaa-aa"} if name.startswith("membership") else {"member": "aaaaa-aa", "population": 3}
-    out = call(name, "ctl", **args)
-    assert out["kind"] == "unavailable" and "member realms" in out["error"], out

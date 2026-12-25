@@ -218,7 +218,20 @@ def fired(action, facts):
 
 
 def context(now, approvals):
-    return STATE["codex"].context(now, approvals, local_day=lambda at: rpc("local_day", at=at))  # noqa: F821
+    ctx = STATE["codex"].context(
+        now, approvals, local_day=lambda at: rpc("local_day", at=at),  # noqa: F821
+        read=lambda op, args: rpc("realm_read", op=op, args=args, by=acts_by(ctx.running)))  # noqa: F821
+    return ctx
+
+
+def acts_by(subject_matters):
+    """The operations that the setting ``acts`` of each of the ``subject_matters`` lists (none when it is no list of names)."""
+    def acts(subject_matter):
+        member = STATE["codex"].resolved(subject_matter).__members__.get("acts")
+        value = member.value if member is not None and member.kind == "setting" else ()
+        return [n for n in value if type(n) is str] if type(value) in (list, tuple) else []
+
+    return {name: acts(name) for name in subject_matters}
 
 
 def subject_matters_with(name):
@@ -294,14 +307,16 @@ def guard(op, args, now, approvals):
 
 
 def hook_subject_matters(op):
-    """The subject matters whose chapter defines ``on_<op>``, by name, each with its chapter files top to bottom."""
-    return [{"subject_matter": subject_matter, "files": files_of(subject_matter)}
-            for subject_matter in subject_matters_with(f"on_{op}")]
+    """The subject matters whose chapter defines ``on_<op>``, by name, each with its chapter files top to bottom and its
+    ``acts``."""
+    return [{"subject_matter": name, "files": files_of(name), "acts": acts}
+            for name, acts in acts_by(subject_matters_with(f"on_{op}")).items()]
 
 
 def hook(op, subject_matter, event, now, approvals):
     """One subject matter's ``on_<op>`` with GGG's event and an effects queue of its own, as one sandbox call. Returns
-    ``{"effects": [[op, args], ...]}``, or ``error`` and ``chapter``."""
+    ``{"effects": [[op, args], ...], "by": [...]}``, with the ``acts`` of the subject matters that were running when each
+    effect was queued, or ``error`` and ``chapter``."""
     from realms.legislation.context import Event
 
     codex, name, ctx = STATE["codex"], f"on_{op}", context(now, approvals)
@@ -312,7 +327,29 @@ def hook(op, subject_matter, event, now, approvals):
             raise problem(f"{name} queued an effect whose arguments are not plain data")
     except Exception as e:
         return failure(e)
-    return {"effects": ctx.effects.queued}
+    return {"effects": ctx.effects.queued, "by": [acts_by(names) for names in ctx.effects.by]}
+
+
+def ask(subject_matter, method, change):
+    """What ``method``, a public method of ``subject_matter``, says of ``change`` (a record, read as ``Args``): the update
+    rules of the realm's own layer (§7.1). ``{"answer"}`` is True, False or the reason of a ``self.deny``."""
+    from realms.legislation.context import Args, Denial
+
+    codex, ctx = STATE["codex"], context(change["now"], [])
+    try:
+        member = codex.resolved(subject_matter).__members__.get(method)
+        if member is None or member.kind != "helper" or method.startswith("_"):
+            raise problem(f"{subject_matter} has no method {method} to ask")
+        answer = getattr(codex.instance(subject_matter, ctx), method)(Args(change))
+        if ctx.effects.queued:
+            raise problem(f"{method} queued an effect: it only answers")
+        if isinstance(answer, Denial):
+            answer = answer.reason
+        if type(answer) not in (bool, str):
+            raise problem(f"{method} returned {type(answer).__name__}: it answers True, False or self.deny(reason)")
+    except Exception as e:
+        return failure(e)
+    return {"answer": answer}
 
 
 def compute(op, kwargs, now, approvals, decimals=None, rounding=2):

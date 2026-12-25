@@ -2,7 +2,7 @@ from core import chain
 from core import it_team
 from api import members
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, ref, view
-from ggg import Appointment, Authority, Department, Organization, Position, Proposal, Realm, User, UserProfile
+from ggg import Appointment, Authority, Department, Member, Organization, Position, Proposal, Realm, User, UserProfile
 from ggg.identity.organization import KINDS
 from core.op import direct, op
 from core.pending import held, principal, principals, quoted
@@ -217,17 +217,35 @@ def department_chart(c, args):
     return {"chart": chart(dept(args) if args.get("department") else root())}
 
 
+def seats_of(department):
+    """The seats ``department`` has, filled or not."""
+    return sum(p.headcount for p in department.positions if p.status != "closed")
+
+
+def seats_changed(c, department, before):
+    """Tell the codex that ``department`` has another number of seats, for it to say how many decide now
+    (``on_seats_change``). Not of a change the codex made itself. A generator."""
+    from api import codex  # it imports api.extensions, which imports this module
+
+    seats = seats_of(department)
+    if seats != before and c.origin != "codex":
+        yield from codex.hook("on_seats_change", {"department": department.id, "before": before, "seats": seats,
+                                                  "policy": department.policy or {}})
+
+
 @op("org.manage_members", governed=dept, returns="position")
 def position_create(c, args):
     """Open seat ``position`` (a new key) in ``department``: ``headcount`` (default 1), optional ``title``, ``salary``,
     ``salary_period`` and ``profile`` its holders get (one whose permissions you hold). Returns ``position``."""
     d = dept(args)
+    before = seats_of(d)
     if Position[args["position"]]:
         raise Conflict(f"position {args['position']} exists")
     if int(args.get("headcount", 1)) < 1:
         raise Fail("headcount must be at least 1")
     pos = Position(id=args["position"], department=d, profile=profile_of(c, args),
                    headcount=int(args.get("headcount", 1)), **{k: args[k] for k in SEAT_FIELDS if k in args})
+    yield from seats_changed(c, d, before)
     return {"position": pos.id}
 
 
@@ -243,10 +261,12 @@ def position_edit(c, args):
         raise Conflict(f"{pos.id} has {len(seated(pos))} holders; headcount cannot go below that")
     if args.get("profile"):
         pos.profile = profile_of(c, args)
+    before = seats_of(pos.department)
     pos.status, pos.headcount = status, count
     for k in SEAT_FIELDS:
         if k in args:
             setattr(pos, k, args[k])
+    yield from seats_changed(c, pos.department, before)
 
 
 @op("org.manage_members", governed=lambda a: dept_seat(a).department)
@@ -255,7 +275,9 @@ def position_close(c, args):
     pos = dept_seat(args)
     if pos.status == "closed" or seated(pos):
         raise Conflict(f"{pos.id} is closed already or still has holders")
+    before = seats_of(pos.department)
     pos.status = "closed"
+    yield from seats_changed(c, pos.department, before)
 
 
 def seats_to_decide(department):
@@ -280,8 +302,19 @@ def appointing(args):
 
 
 def appoint_as(args, kind):
+    """Seat the user, unless the codex refuses them (``check_appointment``). A hook that fails refuses nobody, so that a
+    broken codex cannot keep the realm's seats empty. A generator."""
+    from api import codex  # it imports api.extensions, which imports this module
+
     if not args.get("agent") and not User[args["user"]]:
         raise NotFound(f"{args['user']} is not a user of this realm")
+    member = Member[args["user"]]
+    if member is not None and not args.get("agent"):
+        said = yield from codex.hook("check_appointment", {"user": member.id, "position": dept_seat(args).id,
+                                                           "status": member.status, "reason": member.status_reason})
+        refusal = said["result"].get("refuse") if said and isinstance(said.get("result"), dict) else None
+        if refusal:
+            raise Conflict(str(refusal)[:500])
     return fill(dept_seat(args), args["user"], kind, args.get("agent", False), args.get("supervisor", ""))
 
 
@@ -290,14 +323,14 @@ def appoint(c, args):
     """Seat ``user`` (a user of the realm, unless an agent) in department seat ``position``; ``agent`` true (default
     false) needs a ``supervisor`` holding a non-agent seat in the same department. The department decides, or the one
     above it while it has too few seat holders to pass its own vote (see appointing). Returns ``appointment``."""
-    return appoint_as(args, "substantive")
+    return (yield from appoint_as(args, "substantive"))
 
 
 @op("org.appoint", governed=appointing, returns="appointment")
 def appoint_acting(c, args):
     """Like appoint, but as an acting holder: ``user`` in ``position``, with ``agent`` and ``supervisor`` as there.
     Returns ``appointment``."""
-    return appoint_as(args, "acting")
+    return (yield from appoint_as(args, "acting"))
 
 
 @op("org.appoint", governed=lambda a: dept_appointment(a).position.department)

@@ -15,7 +15,7 @@ from ggg import (Appointment, Attribute, CensusRecord, Department, Human, Identi
                  UserPicture, UserProfile)
 from api import codex
 from core import verifiers
-from core.op import op
+from core.op import op, ops
 from core.pending import moment, quoted, you_sign
 from api.proposals import day_of, root
 
@@ -50,6 +50,41 @@ def powers(department):
     for pos in department.positions:
         perms |= set(pos.profile.allowed_to or []) if pos.profile else set()
     return perms
+
+
+def decides_alone(principal, department, perm):
+    """Whether the word of ``principal`` is the word of ``department``, whose policy asks for no vote (core.op.direct): they
+    hold ``perm`` through a seat in it. A permission from anywhere else, a profile or a seat in another department, lets
+    them propose there and not decide. The root is no office of anyone's: its policy alone says who decides."""
+    return bool(department.is_root or auth.permissions_via(principal, department.id) & {perm, "all"})
+
+
+# The operations no vote governs that hand out permissions: they ask ``within``, which asks nothing of a codex.
+HANDS_OUT = ("invite_create", "representative_add")
+
+
+def beyond(name, department, held=None):
+    """Why the department named ``department``, which holds the permissions ``held`` (by default, those of this realm's
+    department), cannot let a codex do the operation ``name`` by itself, or "" when it can. A codex does it as the realm, with no vote and no check of who holds what, so the
+    department may allow only what it may do itself whatever the arguments: it holds the permission, nobody votes on the
+    operation, and the operation hands out no permission. One that asks for no permission goes by who calls, and the
+    realm is not the department: only what such a one shows is allowed."""
+    spec = ops().get(name)
+    if spec is None:
+        return "it is no operation of this realm"
+    if spec["governed"]:
+        return "a department votes on it, and nobody votes on what a chapter does by itself"
+    if name in HANDS_OUT:
+        return "it hands out permissions"
+    if spec["perm_for"]:
+        return "the permission it needs depends on its arguments"
+    if not spec["perm"]:
+        return "" if spec["read"] else "it goes by who calls, not by what they hold"
+    if held is None:
+        if Department[department] is None:
+            return "that department no longer exists"
+        held = powers(Department[department])
+    return "" if {spec["perm"], "all"} & set(held) else f"{department} does not hold {spec['perm']}"
 
 
 def in_charge(perm):
@@ -406,13 +441,24 @@ def user_edit(c, args):
 @op("user.update_status", governed=in_charge("user.update_status"), parties=subject)
 def user_set_status(c, args):
     """Set ``user``'s membership ``status``: active, inactive, suspended or banned (final; inactive and suspended
-    return only to active). Returns ``status``. An optional ``department`` decides as in user_add.
+    return only to active), with an optional ``reason`` of at most 200 characters. Returns ``status``. An optional
+    ``department`` decides as in user_add.
     Example: ``{"user": "mallory", "status": "suspended"}`` → proposal ``P-9``."""
     m = find(Member, args["user"])
     if args["status"] not in MOVES[m.status]:
         raise Conflict(f"a {m.status} member cannot become {args['status']}")
-    m.status = args["status"]
+    reason = args.get("reason") or ""
+    if not isinstance(reason, str) or len(reason) > 200:
+        raise Fail("reason is a text of at most 200 characters")
+    m.status, m.status_reason = args["status"], reason
     return {"status": m.status}
+
+
+@op("user.view", read=True)
+def member_standing(c, args):
+    """The membership ``status`` of ``user`` and the ``reason`` it was set for, each "" when there is none."""
+    m = Member[args["user"]]
+    return {"status": m.status if m else "", "reason": m.status_reason if m else ""}
 
 
 @op("user.delete", governed=in_charge("user.delete"), parties=subject)
@@ -707,6 +753,13 @@ def profile_create(c, args):
     it_team.refuse_grant(args.get("allowed_to"))
     UserProfile(id=args["profile"], description=args.get("description", ""), allowed_to=args.get("allowed_to", []))
     return {"profile": args["profile"]}
+
+
+@op("user.view", read=True)
+def profile_get(c, args):
+    """The ``description`` of ``profile`` and ``allowed_to``, the permissions it gives."""
+    p = find(UserProfile, args["profile"])
+    return {"profile": p.id, "description": p.description, "allowed_to": list(p.allowed_to or [])}
 
 
 @op("permission.grant", governed=in_charge("permission.grant"))

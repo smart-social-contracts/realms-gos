@@ -81,7 +81,7 @@ SYNCED_IMAGES = ("logo_url", "background_image_url")
 SETTINGS_TOPIC = "realm.settings"
 # The operations that set a synced field, as the action of a federal vote: only the capital replays such an action.
 SETTING_OPS = ("realm_configure", "realm_configure_branding", "realm_configure_tokens", "realm_configure_trust_policy",
-               "setup_step", "setup_launch")
+               "setup_step", "setup_launch", "realm_stage_set")
 # manifest_data key on the capital: the sha256 of each image as it is now, so that a sync does not hash ~1 MB each time.
 DIGESTS = "image_digests"
 
@@ -682,6 +682,11 @@ def federal_rule(args):
     rule = args.get("rule")
     if not rule:
         return
+    if isinstance(rule, dict) and rule.get("voters") == "member_realms":
+        from api import member_realms  # it imports this module
+
+        member_realms.valid_rule(rule)
+        return
     threshold = int(rule.get("threshold", RULE["threshold"]))
     if 0 < threshold < 100:
         raise Fail(f"the threshold is in hundred-millionths: 60 % is {60 * PERCENT}")
@@ -727,11 +732,18 @@ def quarter_configure(c, args):
     """Set ``quarter``'s ``name`` (its label) or ``status`` (setup→active, active⇄suspended) and its own ``timezone`` and ``welcome_message``, which the quarter applies, and realm-wide
     ``capacity``, ``auto_scale_enabled``, ``quarter_join_mode``, ``federation_codex``, ``sync_every`` (the seconds
     between a quarter's catch-up syncs, an hour to a week) and the federal vote ``rule``: kind majority_of_quarters or
-    majority_of_members, absent wait, no or ignore, threshold below 100 % (100000000), in hundred-millionths. A quarter
+    majority_of_members, absent wait, no or ignore, threshold below 100 % (100000000), in hundred-millionths. A ``rule`` with
+    ``voters`` ``member_realms`` is the one of the votes of member realms (api.member_realms.valid_rule), none of which
+    opens before the realm has voted it: it states the ``window`` in seconds, what an ``absent`` realm counts as, and,
+    unless the codex decides which votes pass, the shares they must reach. A quarter
     that refuses its own settings, does not apply them (an older release) or cannot be reached fails the call, and
     nothing changes."""
     q = find(Quarter, args["quarter"]) if args.get("quarter") else None
-    status, rule = args.get("status"), args.get("rule")
+    status, rule, of_members = args.get("status"), args.get("rule"), None
+    if isinstance(rule, dict) and rule.get("voters") == "member_realms":
+        from api import member_realms  # it imports this module
+
+        rule, of_members = None, member_realms.valid_rule(rule)
     if status and (q is None or status not in MOVES.get(q.status, ())):
         raise Conflict(f"a {q.status if q else 'missing'} quarter cannot become {status}")
     local = local_settings(args)
@@ -750,10 +762,12 @@ def quarter_configure(c, args):
     _scale["check"] = _scale["check"] or "capacity" in args or "auto_scale_enabled" in args
     if rule:
         data["federation"] = {**data.get("federation", {}), "rule": {**RULE, **rule}}
+    if of_members:
+        data["federation"] = {**data.get("federation", {}), "member_rule": of_members}
     if "sync_every" in args:
         data["federation"] = {**data.get("federation", {}), "sync_every": int(args["sync_every"])}
     r.manifest_data = data
-    return {"quarter": view(q, *FIELDS) if q else None, "rule": published_rule()}
+    return {"quarter": view(q, *FIELDS) if q else None, "rule": of_members or published_rule()}
 
 
 @op("quarter.configure", governed=proposals.realm_wide, returns="result")
@@ -1134,7 +1148,7 @@ def changes_synced(action):
     """Whether a federal vote's ``action`` changes a synced field: a quarter skips its replay, since the capital replays
     it and pushes the change."""
     op, args = action.get("op"), action.get("args") or {}
-    return op in SETTING_OPS and (op == "setup_launch" or bool(set(args) & set(SYNCED)))
+    return op in SETTING_OPS and (op in ("setup_launch", "realm_stage_set") or bool(set(args) & set(SYNCED)))
 
 
 def on_settings(c, body):
@@ -1157,7 +1171,10 @@ def apply_settings(values):
         configured.append("status")
         remember(stage=stage)
         if r.status not in ("setup", stage):
+            from api import setup  # it imports this module's own importers
+
             r.status = stage
+            setup.note_stage(stage)
             yield from runtime.hook("on_stage_change", {"stage": stage})
     failed = {}
     if "images" in values:

@@ -3,9 +3,9 @@
 from ggg.finance import (AllocationRule, Bid, BidScore, Budget, FinancialReport, FiscalPeriod, Fund, Invoice,
                          LedgerEntry, Loan, NFTToken, PaymentAccount, Sweep, TaxDeclaration, TaxPolicy, Tender, Token,
                          Trade, Transfer, Treasury)
-from ggg.governance import (Calendar, ChapterSource, Codex, Contract, ContractAmendment, FederalVote, FederalVoteLeg,
-                            FederationMessage, FilingMessage, Follower, Forward, FoundRelease, GuestUser, InstallJob,
-                            JournalEntry, LayeredCodex, License, Mandate, Procedure, Proposal, ProposalEdge, Quarter,
+from ggg.governance import (Calendar, ChapterSource, Codex, CodexMemory, Contract, ContractAmendment, FederalVote,
+                            FederalVoteLeg, FederationMessage, FilingMessage, Follower, Forward, FoundRelease, GuestUser, InstallJob,
+                            JournalEntry, LayeredCodex, License, Mandate, Membership, MembershipVote, MemberRealm, Procedure, Proposal, ProposalEdge, Quarter,
                             Realm, Registry, Release, Request, SignedDocument, SourceRecord, SyncChange, SyncSource,
                             Vote)
 from ggg.identity import (Attribute, CensusRecord, Delegation, DelegationRequest, Human, Identity, Member,

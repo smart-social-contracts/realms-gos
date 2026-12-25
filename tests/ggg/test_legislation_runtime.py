@@ -436,7 +436,7 @@ def test_hook_effects_applies_for_the_realm_alone(who):
     is applied; the realm itself runs the same effects."""
     town()
     LOG.clear()
-    effects = json.dumps([["t_log", {"text": "smuggled"}]])
+    effects = json.dumps([["t_log", {"text": "smuggled"}, False, ""]])
     fake_chain.state["caller"] = who
     with pytest.raises(fake_chain.Trap, match="only the realm applies the effects of its hooks"):
         awaiting(legislation.hook_effects(effects))
