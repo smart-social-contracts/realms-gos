@@ -29,6 +29,14 @@ def t_ledger_call(c, args):
     fake_chain.trap("the ledger's answer could not be booked")
 
 
+@op.op(None)
+def t_ledger_answers(c, args):
+    for _ in range(3):
+        yield "a call to the ledger"  # its answer comes in a message of its own
+    touch()
+    return {"paid": True}
+
+
 RUNS = []
 
 
@@ -163,6 +171,29 @@ def test_a_run_kept_before_its_steps_were_noted_counts_from_its_start():
     task = codex_function("running")
     later(tasks.STUCK + 1)
     assert tasks.stuck(task)
+
+
+def test_a_codex_function_waiting_for_many_answers_in_one_step_lives_while_they_come():
+    world.build()
+    task = Task(name=f"{tasks.OWN}codex function pay", status="pending",
+                metadata=json.dumps({"creator": "ctl"}))  # who runs the step here: the realm's own call needs its op
+    tasks.define(task, [("t_ledger_answers", {}, 0)])
+    run = tasks.execute(task)
+    assert next(run) == "a call to the ledger"
+    for _ in range(2):
+        later(tasks.STUCK - 60)
+        assert not tasks.stuck(Task["name", task.name])  # its last answer came within STUCK
+        assert run.send("answered") == "a call to the ledger"
+    later(tasks.STUCK - 60)
+    assert not tasks.stuck(Task["name", task.name])  # though it started long before
+    try:
+        run.send("answered")
+    except StopIteration:
+        pass
+    assert Task["name", task.name].status == "completed"
+    later(tasks.STUCK + 1)
+    assert not tasks.stuck(Task["name", task.name])
+
 
 def test_a_repeated_run_set_before_its_schedule_stopped_does_not_run():
     world.build()

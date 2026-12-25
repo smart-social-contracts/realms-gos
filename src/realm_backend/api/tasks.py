@@ -159,7 +159,7 @@ def execute(task, start=0, ex=None):
     for i in range(start, len(steps)):
         call = upgrade_call(json.loads(steps[i].action))  # a step stored by the previous release has its arguments
         before = Event.max_id()
-        out, name = json.loads((yield from step_reply(task, call))), call["op"]
+        out, name = json.loads((yield from answered(task.name, step_reply(task, call)))), call["op"]
         steps[i].status = "completed" if out["ok"] else "failed"
         if not out["ok"]:
             return finish(task, ex, "failed", out, name)
@@ -172,6 +172,29 @@ def execute(task, start=0, ex=None):
             chain.set_timer(steps[i].run_next_after, lambda name=task.name, n=i + 1, e=ex.name: resume(name, n, e))
             return ex
     return finish(task, ex, "completed", out, name)
+
+
+def answered(name, step):
+    """Run ``step``, a step's call, as ``yield from`` does, and note the task ``name``, a codex's function, alive each
+    time another canister answers it (``alive``): one step may wait for many answers, as a payroll batch does for the
+    ledger's, longer than STUCK in all. The task is read again after each answer, which comes in a message of its own."""
+    noted, reply, error = name.startswith(f"{OWN}codex function "), None, None
+    while True:
+        try:
+            request = step.throw(error) if error is not None else step.send(reply)
+        except StopIteration as done:
+            return done.value
+        reply, error = None, None
+        try:
+            reply = yield request
+        except GeneratorExit:
+            step.close()
+            raise
+        except Exception as e:  # noqa: BLE001  as yield from would, the step's own code meets the failed call
+            error = e
+        task = Task["name", name] if noted else None
+        if task is not None and task.status == "running":
+            alive(task)
 
 
 def alive(task, resume_at=None):
@@ -291,9 +314,10 @@ STUCK = 6 * 3600  # seconds after which a codex's function that has not ended is
 
 def stuck(task):
     """Whether ``task``, a codex's function, has a run that is no longer alive: a run that trapped after calling another
-    canister never ends, and nobody but the realm can start the task again. A run is alive while it took a step within
-    STUCK (``alive_at``), or waits for a resume due less than STUCK ago (``resume_at``): a run that waits between its
-    steps for longer than STUCK is not taken for dead. A run kept before these were noted counts from its start."""
+    canister never ends, and nobody but the realm can start the task again. A run is alive while it took a step or had
+    an answer from another canister within STUCK (``alive_at``, ``answered``), or waits for a resume due less than STUCK
+    ago (``resume_at``): a run that waits between its steps, or for many answers in one step, for longer than STUCK is
+    not taken for dead. A run kept before these were noted counts from its start."""
     if not (task.name.startswith(f"{OWN}codex function ") and task.status in BUSY):
         return False
     info = meta(task)
