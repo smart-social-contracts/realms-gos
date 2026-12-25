@@ -45,8 +45,9 @@ sequenceDiagram
   (the fields of `VIEWS` in `core/legislation.py`, a user with its membership's status), as a layered chapter reads
   it. A read of the realm's own beyond GGG's is refused.
 - **Writes** (`realm.effect` and the helpers built on it) are operations GGG defines that change the realm: never a
-  read, one of the realm's own beyond GGG's, or one about a proposal or a vote but the filing of one, nor a change
-  the realm votes on. An effect's reply reaches a later one (`$eff:<n>:<key>`) as a plain value only: text, a
+  read, one of the realm's own beyond GGG's, one about a proposal or a vote but the filing of one, a person's
+  own act (a `self.*` permission), a step of the setup, nor a change the realm votes on, in the call or in any call it
+  carries to a vote. An effect's reply reaches a later one (`$eff:<n>:<key>`) as a plain value only: text, a
   number, a flag. They only record `[op, args]`. They run after
   the hook returns, one by one, each as its own operation. One that fails is reported in
   `codex_status` and does not stop the next.

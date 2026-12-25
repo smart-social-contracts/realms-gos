@@ -164,6 +164,9 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
             raise Fail(f"the arguments of {name} are a record, not {type(args).__name__}")
         if not isinstance(arg, str) or surrogates.may_hold(arg):  # a text that says no escape has none to look for
             refuse_lone_surrogates(args)
+        from core import legislation
+
+        legislation.carried_calls(name, args)  # a call carried through too many votes is no valid argument
         refuse_non_finite(args)
         args = ranges.dated(name, args)  # a GGG Date, YYYY-MM-DD, as the seconds the operation keeps it in
         args = ranges.in_units(name, args)  # GGG Money, a string of digits, as the integer the operation keeps

@@ -185,3 +185,72 @@ def test_a_codex_never_makes_the_realm_its_own_member():
                        ("role_assign", {"user": fake_chain.SELF, "profile": "admin"})):
         out = op.run(sandbox.apply(name, args, (name,), legacy=True))
         assert not out["ok"] and "its own member" in out["error"], name
+
+
+def test_a_reference_is_a_few_ascii_digits_and_anything_else_stays_as_written():
+    results = [{"ok": True, "x": "made"}]
+    assert sandbox.resolve("$eff:0:x", results) == "made"
+    for text in ("$eff:²:x", "$eff:" + "1" * 5000 + ":x", "$eff:00007:x", "$eff:0:xé"):
+        assert sandbox.resolve(text, results) in (text, "madeé")
+
+
+def nested(depth, inner):
+    for level in range(depth):
+        inner = {"op": "proposal_create", "args": {"title": f"level {level}", "action": inner}}
+    return inner
+
+
+def test_a_call_carried_through_more_than_sixteen_votes_is_no_valid_argument_for_anyone():
+    from kit import call
+
+    import world
+
+    world.build()
+    deep = nested(17, {"op": "profile_create", "args": {"profile": "p"}})
+    for caller in ("alice", "ctl"):
+        out = call("proposal_create", caller, title="deep", action=deep["args"]["action"])
+        assert (out["ok"], out["kind"]) == (False, "invalid_argument") and "more than 16 votes" in out["error"]
+    assert not legislation.sets_timezone("proposal_create", nested(3, {"op": "profile_create", "args": {}})["args"])
+
+
+def test_what_makes_the_realm_a_member_or_a_person_is_refused_in_a_carried_call_too():
+    import fake_chain
+
+    for carried in ({"op": "realm_join", "args": {}}, {"op": "role_assign", "args": {"user": fake_chain.SELF, "profile": "x"}}):
+        out = op.run(sandbox.apply("proposal_create", {"title": "x", "action": carried}, ("proposal_create",)))
+        assert not out["ok"] and "its own member" in out["error"]
+    grant = {"op": "delegation_grant", "args": {"delegate": "mallory", "groups": ["see"], "expires_in": 86400}}
+    for name, args in (("delegation_grant", grant["args"]), ("proposal_create", {"title": "x", "action": grant}),
+                       ("private_data_update", {"private_data": "x"}), ("zone_set", {"cell": "8928308280fffff"})):
+        out = op.run(sandbox.apply(name, args, (name,), legacy=True))
+        assert not out["ok"] and "a person's own act" in out["error"], name
+
+
+def test_a_legacy_codex_links_no_quarter_to_the_realm_itself():
+    for name in ("quarter_register", "quarter_deregister"):
+        out = op.run(sandbox.apply(name, {"quarter": "north"}, (name,), legacy=True))
+        assert not out["ok"] and "takes the realm's vote" in out["error"], name
+
+
+LAUNCHING = '''
+from ggg_sdk import hook, realm
+
+
+@hook
+def init(args):
+    realm.effect("setup_launch")
+    return {}
+'''
+
+
+def test_a_legacy_codex_installed_in_setup_does_not_launch_the_realm():
+    import world
+    from ggg import Realm
+
+    world.build()
+    Realm["1"].require_marketplace_approval = False
+    manifest = {"id": "launching", "version": "1.0.0", "codex_api_version": 2, "capabilities": ["setup_launch"],
+                "hooks": ["init"]}
+    [effect] = ok("codex_install", "ctl", manifest=manifest, source=LAUNCHING)["init"]["effects"]
+    assert not effect["ok"] and "which its founder and its host make" in effect["error"]
+    assert Realm["1"].status == "setup"

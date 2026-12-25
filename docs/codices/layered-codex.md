@@ -1539,8 +1539,9 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   theirs. Refused before they run and counted against the chapter: an effect that names a reserved operation
   (§10.4), one about a proposal or a federal vote whose action is reserved (a stop, a withdrawal, a vote, a
   quarter's report of its leg), and one that carries a `timezone` (§4.5). An effect is a write from a list, the
-  operations GGG defines that change the realm: a read, an operation of the realm's own beyond GGG's, and one about
-  a proposal or a vote but the filing of one are refused. An effect's reply reaches a later effect
+  operations GGG defines that change the realm: a read, an operation of the realm's own beyond GGG's, one about a
+  proposal or a vote but the filing of one, a person's own act (a `self.*` permission: the realm is no person, nor
+  its own member) and a step of the setup are refused, in the call and in any call it carries to a vote. An effect's reply reaches a later effect
   (`$eff:<n>:<key>`) as a plain value only (text, a number, a flag), never a record or a list. The security review of #512 and #544
   decides whether chapters get capabilities of their own, and reviews the allowlist of what they read.
 - **Facts:** the facts of a forbid are the operation's args, as GGG supplies them. The settings it

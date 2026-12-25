@@ -151,7 +151,7 @@ def plain(value):
 # What a legacy codex's effect, which acts as the realm, never does: link the realm to another or publish its record
 # (api.links), which only the realm's own vote may do.
 VOTED = ("sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish",
-         "quarter_join_federation", "quarter_secede")
+         "quarter_join_federation", "quarter_secede", "quarter_register", "quarter_deregister")
 
 
 def execute(source, fn, kwargs, rpc, allowed=()):
@@ -275,15 +275,19 @@ def resolve(value, results):
     return value
 
 
+REF_DIGITS = 4  # an effect's number in a reference: at most this many ASCII digits (a hook queues far fewer effects)
+
+
 def reference(text, at):
     """The ``(n, key)`` of the reference ``$eff:<n>:<key>`` whose ``<n>`` starts at ``at`` in ``text``, and where it
-    ends: ``key`` whole, letters, digits and ``_``. None and the end of ``$eff:`` for what is no reference."""
+    ends: ``n`` of at most REF_DIGITS ASCII digits, ``key`` whole, ASCII letters, digits and ``_``. None and the end
+    of ``$eff:`` for anything else, which stays as it is written."""
     end = at
-    while end < len(text) and text[end].isdigit():
+    while end < len(text) and "0" <= text[end] <= "9":
         end += 1
-    if end == at or end >= len(text) or text[end] != ":":
+    if end == at or end - at > REF_DIGITS or end >= len(text) or text[end] != ":":
         return None, at
     key_at = end = end + 1
-    while end < len(text) and (text[end].isalnum() or text[end] == "_"):
+    while end < len(text) and (text[end].isascii() and text[end].isalnum() or text[end] == "_"):
         end += 1
     return ((int(text[at:key_at - 1]), text[key_at:end]), end) if end > key_at else (None, at)

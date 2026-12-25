@@ -497,14 +497,14 @@ def _effect(name, args):
     args = _entity_refs(args)
     if name in RESERVED or is_reserved(name, args):
         return {"ok": False, "error": f"{name} is about a reserved operation: no chapter may call it"}
-    if sets_timezone(name, args):
-        return {"ok": False, "error": "a chapter never sets a time zone"}
     spec = ops().get(name)
     if spec is None:
         return {"ok": False, "error": f"unknown operation '{name}'"}
     refused = refused_effect(name, args)
     if refused:
         return {"ok": False, "error": refused}
+    if sets_timezone(name, args):
+        return {"ok": False, "error": "a chapter never sets a time zone"}
     try:
         department = spec["governed"](args) if spec["governed"] else None
         if department is not None:
@@ -518,6 +518,9 @@ def _effect(name, args):
 # federal_vote_propose), and never votes, withdraws, opens, stops, finalizes or runs one.
 ABOUT_VOTES = ("proposal_", "federal_vote_")
 FILES_VOTES = ("proposal_create", "federal_vote_propose")
+# The steps of the realm's setup and its launch, which its founder and its host take (GGG I-ADM-2): a codex installed
+# in setup configures the realm (realm_configure), and takes no step of the setup nor launches it.
+SETUP = ("setup_step", "setup_launch", "host_install", "host_infrastructure")
 _CODEX = {}  # what codex_reads and effect_ops computed once, from GGG's interface
 # GGG's records that are an entity of VIEWS with another one beside it: a UserEntry is a User and its Member, the
 # membership that says whether the user is active.
@@ -538,15 +541,26 @@ def refused_effect(name, args=None):
     """Why no codex makes ``name`` with ``args`` as an effect, or None: a codex's effects are writes from a list
     (``effect_ops``), never a read, which a codex makes through its reads and sees through VIEWS (``shown_reply``,
     ``_read``); never an operation of the realm's own beyond GGG's; never one about a proposal or a vote on one but the
-    filing of one. A codex acts as the realm, which is no member of itself: it never joins it, nor names the realm as
-    the user it seats, gives a profile or enrols."""
+    filing of one. A codex acts as the realm, which is no member of itself and no person: it never joins it, names the
+    realm as the user it seats, gives a profile or enrols, nor makes a person's own act (a ``self.*`` permission: a
+    grant, a key, a home, a profile), in the call or in any call it carries to a vote."""
     spec = ops().get(name)
     if spec is None:
         return f"unknown operation '{name}'"
-    if name == "realm_join" or (isinstance(args, dict) and args.get("user") == chain.self_id()):
-        return f"{name} would make the realm its own member: a codex acts as the realm, and no member of it"
+    try:
+        calls = carried_calls(name, args)
+    except Fail as e:
+        return str(e)
+    for called, called_args in calls:
+        if called == "realm_join" or called_args.get("user") == chain.self_id():
+            return f"{called} would make the realm its own member: a codex acts as the realm, and no member of it"
+        perm = auth.permission_needed(ops()[called], called_args) if called in ops() else None
+        if isinstance(perm, str) and perm.startswith("self."):
+            return f"{called} is a person's own act ({perm}): a codex acts as the realm, which is no person"
     if spec["read"] or spec["only_reads"]:
         return f"{name} reads: a codex reads through its reads, never as an effect"
+    if name in SETUP:
+        return f"{name} is a step of the realm's setup, which its founder and its host make: no codex makes it"
     if name.startswith(ABOUT_VOTES) and name not in FILES_VOTES:
         return f"{name} is about a proposal or a vote: a codex files proposals and takes no other part in them"
     if name not in effect_ops() and realms_own(name):
@@ -554,11 +568,25 @@ def refused_effect(name, args=None):
     return None
 
 
+def carried_calls(name, args):
+    """The call ``name`` with ``args``, and every call it carries to a vote (a proposal's or a federal vote's action),
+    in order. A call carried through more than CARRIED_DEPTH votes is no valid argument: Fail, for every caller
+    (core.op.dispatch asks it before anything reads the call)."""
+    calls = [(name, args if isinstance(args, dict) else {})]
+    while calls[-1][0] in it_team.CARRIERS:
+        action = calls[-1][1].get("action")
+        if not isinstance(action, dict):
+            break
+        if len(calls) > CARRIED_DEPTH:
+            raise Fail(f"{name} carries calls through more than {CARRIED_DEPTH} votes, one inside the other")
+        calls.append((action.get("op"), action.get("args") if isinstance(action.get("args"), dict) else {}))
+    return calls
+
+
 def sets_timezone(name, args):
     """Whether the call ``name``, or a call it carries to a vote however deep, sets a time zone: no codex does (§4.5,
     GGG I-ADM-4)."""
-    return any(isinstance(called_args, dict) and "timezone" in called_args
-               for _, called_args in it_team._calls(name, args))
+    return any("timezone" in called_args for _, called_args in carried_calls(name, args))
 
 
 def realms_own(name):
