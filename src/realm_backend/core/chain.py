@@ -39,8 +39,17 @@ def self_id():
     return ic.id().to_str()
 
 
+_pinned = {"at": None}  # the time ``now`` reads while one is pinned (``pin``)
+
+
 def now():
-    return ic.time() // 1_000_000_000
+    return ic.time() // 1_000_000_000 if _pinned["at"] is None else _pinned["at"]
+
+
+def pin(seconds):
+    """Make ``now`` read ``seconds``, or the clock again with None: to work out once more, as of the time it was first
+    worked out, what was read from the clock then."""
+    _pinned["at"] = seconds
 
 
 def instructions():

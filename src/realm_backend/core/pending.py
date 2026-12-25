@@ -419,7 +419,7 @@ def approve(c, aid, sent):
     """Run the call of the action ``aid`` as its grantor, on the grantor's own approval that sends its hash. A generator.
     Returns the action and the reply of the call; the call's own refusal fails the action, it does not undo the approval."""
     from core.op import dispatch, ops
-    from ggg import Delegation, PendingAction
+    from ggg import PendingAction
 
     a = decision(c, aid)
     if a.status != "pending":
@@ -429,9 +429,18 @@ def approve(c, aid, sent):
     if seal(a.id, a.method, a.args, a.grantor, a.delegate, a.grant, a.expires_at) != a.hash:
         raise Conflict(f"{a.id} no longer matches its own hash: the record was changed")
     spec = ops()[a.method]
-    # A signing act is described from the records it acts on, which the hash does not seal (a draft verdict can be
-    # edited, a ledger grows): the official signs what they were shown, or nothing.
-    if spec["signing"] and summary_of(a.grantor, a.method, spec, a.args, Delegation["id", a.grant]) != a.summary:
+    # An act is described from records the hash does not seal (the member's payout accounts, a draft verdict, a ledger):
+    # the member approves what they were shown, or nothing. What the description reads from that refuses the call now
+    # fails the action, as the call's own refusal would, and nothing runs.
+    try:
+        lines = as_filed(a, spec)
+    except Exception as e:
+        out = {"ok": False, "error": f"missing {e}" if isinstance(e, KeyError) else str(e),
+               "kind": getattr(e, "kind", Fail.kind)}
+        a.decided_at, a.result = chain.now(), bounded(blank(a.method, out))
+        close(a, "failed")
+        return a, out
+    if lines != a.summary:
         raise Conflict(f"what {a.id} shows has changed since it was prepared: decline it and ask for it again")
     a.decided_at = chain.now()
     if spec["read"]:  # a read is approved once, and its delegate collects it
@@ -443,6 +452,18 @@ def approve(c, aid, sent):
     a = find(PendingAction, a.id)  # read again: the call may have ended the message
     a.result, a.status = bounded(blank(a.method, out)), "done" if out["ok"] else "failed"
     return a, out
+
+
+def as_filed(a, spec):
+    """The summary of the action ``a`` as its records read now, with the clock where it was when ``a`` was filed: a line
+    the clock gives (an end so many days on) reads as it did, a line a record gives reads as that record is now."""
+    from ggg import Delegation
+
+    chain.pin(a.filed_at)
+    try:
+        return summary_of(a.grantor, a.method, spec, a.args, Delegation["id", a.grant])
+    finally:
+        chain.pin(None)
 
 
 def decline(c, aid):

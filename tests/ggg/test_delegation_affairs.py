@@ -11,7 +11,7 @@ from core import op, poa
 from core.pending import quoted
 from ggg import (Appointment, Authority, Contract, Delegation, Event, Notification, Organization, PendingAction,
                  Proposal, User)
-from kit import call, denied, ok, rows
+from kit import call, denied, later, ok, rows
 from test_delegation_groups import DAY, reached, without_argument_checks
 from test_orgs import org_admin
 from test_pending_actions import approved, card
@@ -457,6 +457,18 @@ def test_a_contract_needs_no_mandate_and_its_card_shows_its_parties_amount_and_t
     b = ok("contract_create", "claude-conn", on_behalf_of="carla", title="Free work")["pending"]
     lines = {line["label"]: line["value"] for line in card(b, "carla")["summary"]}
     assert lines["Contract parties"] == "none named" and lines["Contract term"].endswith("with no end")
+
+
+def test_a_contract_prepared_one_day_is_approved_the_next():
+    """Its card says the term starts on the day it is prepared, which the clock gives: approved after midnight, the card
+    reads as it did."""
+    mandate_for_carla()
+    lend("carla", "money")
+    a = ok("contract_create", "claude-conn", on_behalf_of="carla", title="Chairs", value=1200, symbol="REALM")["pending"]
+    shown = {line["label"]: line["value"] for line in card(a, "carla")["summary"]}["Contract term"]
+    later(DAY - fake_chain.now() % DAY + 60)
+    assert shown == f"from {day(fake_chain.now() - 120)} with no end"
+    assert approved(a, "carla")["status"] == "done" and Contract.count() == 1
 
 
 def test_a_contract_prepared_within_the_cap_is_refused_at_approval_if_the_mandate_no_longer_allows_it():

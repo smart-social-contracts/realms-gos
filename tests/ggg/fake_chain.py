@@ -62,7 +62,12 @@ def self_id():
 
 
 def now():
-    return state["now"]
+    return state["now"] if state.get("pinned") is None else state["pinned"]
+
+
+def pin(seconds):
+    """As core.chain.pin: ``now`` reads ``seconds``, or the clock again with None."""
+    state["pinned"] = seconds
 
 
 def instructions():
