@@ -1,14 +1,14 @@
 import json
 
-from core import auth, chain, journal
+from core import auth, chain, civil, journal, localtime
 from core import change_list
 from core import it_team
 from core import layered_codex as store
 from core import legislation
 from core import sandbox
 from core import signing
-from core.db import Conflict, Fail, NotFound, find, first, latest, view, window
-from ggg import Codex, InstallJob, LayeredCodex, Realm
+from core.db import Conflict, Fail, Forbidden, NotFound, find, first, latest, view, window
+from ggg import Codex, InstallJob, LayeredCodex, Realm, Task, TaskExecution, TaskSchedule
 from core.op import op
 from api import extensions
 from api.extensions import checksum, trust
@@ -97,7 +97,9 @@ def hook(name, context=None):
     codex = active_legacy()
     if codex is None or name not in (codex.manifest or {}).get("hooks", []):
         return None
-    facts = {"codex": codex.id, "config": config(codex), "now": chain.now(), "realm": view(Realm["1"], *REALM_FIELDS)}
+    today = "%04d-%02d-%02d" % civil.civil_from_days(localtime.local_day(chain.now() * localtime.NS)[0])
+    facts = {"codex": codex.id, "config": config(codex), "now": chain.now(), "today": today,
+             "realm": view(Realm["1"], *REALM_FIELDS)}
     try:
         out = yield from sandbox.call(codex.source, name, context or {}, facts, codex.capabilities or [])
     except Exception as e:  # noqa: BLE001  the hook's own failure, whatever it is, is the codex's: never the caller's
@@ -115,6 +117,67 @@ def hook(name, context=None):
     if realm.codex_install_state != problem:
         realm.codex_install_state = problem
     return out
+
+
+FIRED = ("init", "on_user_register", "on_stage_change", "assign_quarter")  # the hooks the realm fires itself
+TASK_EVERY = 3600  # seconds: the shortest time between two runs of a codex's function
+RUNS_KEPT = 100  # of each function a codex schedules
+
+
+def task_name(fn):
+    """The realm's own task that runs the function ``fn`` of the active codex. No member can take the name (tasks.OWN)."""
+    from api import tasks
+
+    return f"{tasks.OWN}codex function {fn}"
+
+
+@op(None, public=True, returns="task")
+def codex_task_schedule(c, args):
+    """Run ``hook``, a function the active codex's manifest lists in ``hooks``, now and then every ``every`` seconds (an
+    hour at least). Only that codex may ask, as the effect of a hook: the realm accepted its code and its manifest when
+    it installed it, and the function can do no more than the manifest's ``capabilities``. Asking again sets the time
+    again, so ``init`` can ask at every install. The task is the realm's own: no member changes it. It ends when the
+    active codex no longer lists the function. Returns ``task``."""
+    from api import tasks
+
+    if not (c.origin == "codex" and c.legacy):
+        raise Forbidden("only the active codex schedules its functions")
+    fn, every = args["hook"], args["every"]
+    if fn in FIRED or fn not in (active_legacy().manifest or {}).get("hooks", []):
+        raise Fail(f"{fn} is not a function the codex's manifest lists in hooks for the codex to schedule")
+    if type(every) is not int or every < TASK_EVERY:
+        raise Fail(f"every is a whole number of seconds, {TASK_EVERY} at least")
+    name = task_name(fn)
+    task = Task[name]
+    if task is None:
+        task = Task(name=name, metadata=json.dumps({"creator": chain.self_id()}), status="pending")
+        tasks.define(task, [("codex_task_run", {"hook": fn}, 0)])
+        when = TaskSchedule(name=f"{name}@1", task=task, last_run_at=0, run_at=chain.now(), repeat_every=every)
+    else:
+        task.status, when = "pending", TaskSchedule[f"{name}@1"]
+        when.run_at, when.repeat_every = chain.now(), every
+    tasks.enable(when, True)
+    tasks.arm(when)
+    return {"task": name}
+
+
+@op(None, public=True)
+def codex_task_run(c, args):
+    """Run ``hook``, a function the codex scheduled (codex_task_schedule). Only the realm's scheduler calls it. When the
+    active codex does not list the function any more, its task ends. The audit log has the operations the function
+    asked for, not this call. Returns ``ran`` and, when the function or one of its effects failed, the ``error``."""
+    from api import tasks
+
+    if c.origin != "task" or c.user != chain.self_id():
+        raise Forbidden("only the realm's scheduler runs a codex's scheduled function")
+    c.quiet, task = True, find(Task, task_name(args["hook"]))
+    for run in tasks.children(task, "executions")[:-RUNS_KEPT]:
+        TaskExecution.load(str(run)).delete()
+    out = yield from hook(args["hook"])
+    if out is None:
+        tasks.unschedule(find(Task, task_name(args["hook"])))
+        return {"ran": False}
+    return {"ran": True, "error": Realm["1"].codex_install_state.get("error", "")}
 
 
 def compute(name, context, decimals=None, rounding=2):

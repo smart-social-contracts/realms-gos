@@ -84,6 +84,9 @@ OWN = {
     "version": ("none", None, None, None),
     "proposal_run_scheduled": ("none", None, None, None),
     "codex_switch_staged": ("none", None, None, None),
+    # A codex schedules a function of its own, and the realm's scheduler runs it (api.codex): no member's act.
+    "codex_task_schedule": ("none", None, None, None),
+    "codex_task_run": ("none", None, None, None),
     "db_convert_indexes": ("none", None, None, None),
     # The installer's step that pins the realm's own folders on its frontend (api.setup): no member's act.
     "frontend_pin": ("none", None, None, None),

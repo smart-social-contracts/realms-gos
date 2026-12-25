@@ -55,6 +55,12 @@ All are optional. The manifest's `hooks` lists the ones the codex implements.
 | `on_stage_change` | a change of the realm's stage | `{"stage"}` | anything |
 | `assign_quarter` | `join_targets`, in a federation | `{"user", "quarters": [{"id", "name", "population", …}]}` | `{"quarter": "<id>"}`, one of the offered ids; anything else keeps the default |
 
+A codex may list more functions in `hooks` and have the realm run them on a schedule: `realm.schedule(pay_salaries)`
+in a hook runs the codex's `pay_salaries` (also a `@hook`) at once and then every hour, with `args` `{}`. It needs
+`codex_task_schedule` in `capabilities`. The function runs as any hook does, with the same capabilities. The task belongs
+to the realm: it shows in the task list, no member can change it, and it ends when the active codex no longer lists the
+function. Schedule again in `init`, so that an upgrade of the codex keeps its schedule.
+
 Today only `setup_launch` changes the stage (to `alpha`). The later stages of the lifecycle
 (`beta`, `production`, …, GGG §10) have no operation yet, so a hook written for them, like
 agora's billing at `beta`, does not fire.

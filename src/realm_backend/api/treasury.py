@@ -1464,19 +1464,52 @@ def budget_view(c, args):
 
 # --- payroll and reports --------------------------------------------------------------------------
 
+PAYROLL_MOST = 500  # seats a payroll_run with a limit pays
+
+
+def payable(note, seats, limit, funds, fee):
+    """Of ``seats``, the ``(user, salary)`` to pay now: at most ``limit`` not yet paid under the payroll ``note``, in
+    order, passing over a salary that ``funds`` cannot cover; and how many are left ``unpaid`` after them. A transfer
+    that failed gave its money back, so its seat is paid again; one whose outcome is not known is not."""
+    paid = {}  # a user may hold several seats of the department
+    for t in each(Transfer, "payroll", note):
+        if t.status not in ("failed", "cancelled"):
+            paid[t.to] = paid.get(t.to, 0) + 1
+    chosen, left = [], 0
+    for user, salary in seats:
+        if paid.get(user):
+            paid[user] -= 1
+        elif len(chosen) < limit and salary + fee <= funds:
+            chosen.append((user, salary))
+            funds -= salary + fee
+        else:
+            left += 1
+    return chosen, {"unpaid": left}
+
+
 @op("org.manage_budget", governed=lambda a: find(Department, a["department"]))
 def payroll_run(c, args):
     """Pay each active, non-agent appointee of ``department`` their position's salary in ``symbol`` (default the realm
-    currency) from its fund, once per ``period`` label (e.g. 2026-11). Returns ``transfers``, ``seats``, ``total``."""
-    dept, label = find(Department, args["department"]), args["period"]
+    currency) from its fund, once per ``period`` label (e.g. 2026-11): all of them, or nobody when the fund cannot. With
+    a ``limit`` (1 to 500), pay at most that many of those not yet paid for the period, whom the fund can pay, and leave
+    the others for the next call: ``unpaid`` counts them. Returns ``transfers``, ``seats``, ``total``."""
+    dept, label, limit = find(Department, args["department"]), args["period"], args.get("limit")
+    if limit is not None and (type(limit) is not int or not 1 <= limit <= PAYROLL_MOST):
+        raise Fail(f"limit is a whole number from 1 to {PAYROLL_MOST}")
     fund, symbol = dept.fund, args.get("symbol") or currency()
     if fund is None:
         raise Conflict(f"{dept.id} has no fund")
     note = f"payroll {label} {dept.id}"
-    if first(Transfer, "payroll", note):
+    if limit is None and first(Transfer, "payroll", note):
         raise Conflict(f"{dept.id} payroll for {label} already ran")
     seats = [(a.user, pos.salary) for pos in dept.positions if pos.salary > 0
              for a in pos.appointments if a.status == "active" and not a.agent]
+    unpaid = {}
+    if limit is not None:
+        seats, unpaid = payable(note, seats, limit, balance(fund, symbol), find(Token, symbol).fee)
+        if not seats:
+            c.quiet = True  # nothing changed: the audit log keeps the passes that paid someone
+            return {"transfers": [], "seats": 0, "total": 0, **unpaid}
     total = sum(s for _, s in seats)
     fees = len(seats) * find(Token, symbol).fee
     need = total + fees
@@ -1489,7 +1522,7 @@ def payroll_run(c, args):
     results = []
     for t in batch:
         results.append((yield from send(t)))
-    return {"transfers": results, "seats": len(batch), "total": total}
+    return {"transfers": results, "seats": len(batch), "total": total, **unpaid}
 
 
 def statements_of(period, args):

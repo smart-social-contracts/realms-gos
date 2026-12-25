@@ -67,6 +67,11 @@ class Realm:
         return self.context.get("now", 0)
 
     @property
+    def today(self):
+        """The date in the realm's time zone, YYYY-MM-DD."""
+        return self.context.get("today", "")
+
+    @property
     def stage(self):
         return self.info.get("status", "")
 
@@ -115,6 +120,10 @@ class Realm:
 
     def configure(self, **fields):
         return self.effect("realm_configure", **fields)
+
+    def schedule(self, fn, every=3600):
+        """Run the codex's own function ``fn``, a @hook the manifest lists in `hooks`, now and every ``every`` seconds."""
+        return self.effect("codex_task_schedule", hook=fn.__name__, every=every)
 
     def bill_members(self, amount, reason, title, body):
         """An invoice and a notice to every active member who is not an admin; returns how many."""
