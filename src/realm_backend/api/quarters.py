@@ -315,8 +315,7 @@ def record(c, args):
             raise Fail(f"{key} is a text of at most {CODEX_NAME_MAX} characters")
     from api import federation, propagation  # they import this module, propagation through the install task
 
-    if args.get("leg"):
-        federation.record_leg(q, args["leg"])
+    leg_recorded = bool(args.get("leg")) and federation.record_leg(q, args["leg"])
 
     now, shown = chain.now(), shown_population(q)  # what its row shows the quarters until this report
     changed = put(q, population=int(args.get("population", q.population)),
@@ -335,7 +334,7 @@ def record(c, args):
     full = scale_at(capacity())
     if _scale["check"] or q.population >= full or population() >= full:  # a quarter, or the capital, is full
         want_quarter()
-    return q, notable or bool(args.get("leg"))
+    return q, notable or leg_recorded
 
 
 def drifted(q, shown):

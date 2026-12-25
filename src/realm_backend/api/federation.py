@@ -135,7 +135,8 @@ def record_leg(q, data):
     published action and rule, its numbers are whole and add up, it counts no more voters than the people the capital
     knew in ``q`` when the vote opened (quarters.leg_bound), and it comes once, by the vote's deadline and grace
     (reporting_ends). The same report again changes nothing; one with other figures is refused. How the people of ``q``
-    voted, within those numbers, is the quarter's word: a leg carries counts, never names."""
+    voted, within those numbers, is the quarter's word: a leg carries counts, never names. Returns whether it recorded
+    the leg."""
     leg = find(FederalVoteLeg, leg_id(data["vote"], q.id))
     v = leg.vote
     if v.status != "open":
@@ -153,13 +154,14 @@ def record_leg(q, data):
     if leg.status == "reported":
         if [leg.outcome] + [getattr(leg, k) for k in COUNTS] != [data["outcome"]] + list(counts.values()):
             raise Conflict(f"{q.id} has reported its leg of {v.id} already, with other figures")
-        return
+        return False
     if chain.now() > reporting_ends(v):
         raise Conflict(f"the legs of {v.id} were taken until {reporting_ends(v)}")
     leg.outcome, leg.status = data["outcome"], "reported"
     leg.yes, leg.no, leg.abstain, leg.eligible = (counts[k] for k in COUNTS)
     leg.codex = data.get("codex", "")
     leg.compliance = propagation.judge(q, data.get("codex"), propagation.required())
+    return True
 
 
 def rule_of(v):

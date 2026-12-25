@@ -632,3 +632,17 @@ def test_a_capital_holds_a_bounded_number_of_federal_votes_open_at_once(monkeypa
     assert ok("federal_vote_propose", "alice", title="Third", action=ACTION)["vote"] == "FV-3"
     assert "2 federal votes open" in call("federation_message", "north", topic="federal_vote.propose",
                                           body={"action": ACTION, "proposer": "zoe"})["error"]
+
+
+def test_a_leg_reported_again_leaves_no_second_audit_event():
+    from ggg import Event
+
+    vote = open_fv(*QUARTERS)
+
+    def reports():
+        return len([e for e in Event.load_some(1, Event.max_id()) if e.op == "quarter_report" and e.by == "north"])
+    assert leg("north", vote, "passed", yes=2)["ok"]
+    first = reports()
+    for _ in range(3):
+        assert leg("north", vote, "passed", yes=2)["ok"]  # the same leg again: nothing new
+    assert reports() == first
