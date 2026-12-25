@@ -4,8 +4,10 @@ without a log did not answer is never sent again and a person settles it with it
 each side.
 
 The ledger of DOM is scripted (scripted_ledger): each test sets what it answers a transfer with, and the balance the
-capital's account shows once the sweeps sent to it have arrived, since the capital books a sweep only when its account
-holds it. The realm keeps a token on one ledger while it holds it, so the answers change, not the ledger. One that is
+capital's account shows once the sweeps sent to it have arrived. It keeps no log, so it shows the capital no sweep: a
+person who found each one on the ledger confirms it there (sweep_confirm with seen, by a vote), and the quarter's next
+sweep learns it is booked. The realm keeps a token on one ledger while it holds it, so the answers change, not the
+ledger. One that is
 stopped stands for a ledger that does not answer. Each test starts a treasury epoch of its own: the end-of-epoch timer of
 the quarter does the sweeping in it.
 """
@@ -91,6 +93,18 @@ def sweeps(realm, **filters):
     return {s["id"]: s for s in realm.ok("sweep_list", "ctl", query=True, **filters)["sweeps"]}
 
 
+def confirmed_at_the_capital(capital, north, *ids):
+    """The sweeps ``ids`` of North wait at the capital, whose ledger keeps no log to show them in, until a person who
+    found them on the ledger confirms them, by a vote; North's next sweep reports them again and learns they are
+    booked."""
+    for i in ids:
+        swept = sweeps(capital, quarter=north.cid)[f"{north.cid}/{i}"]
+        assert swept["status"] == "sent" and "booked once a person" in swept["reason"], swept
+        capital.govern("sweep_confirm", {"sweep": f"{north.cid}/{i}", "seen": True})
+        assert sweeps(capital, quarter=north.cid)[f"{north.cid}/{i}"]["status"] == "booked"
+    north.ok("quarter_sweep", "ctl")
+
+
 def into_the_next_epoch(net, realm):
     """Let the clock reach the start of the next treasury epoch, where the timer of the quarter sweeps, and the calls it
     makes finish."""
@@ -108,8 +122,11 @@ def test_two_calls_at_once_make_one_sweep_that_the_quarter_and_the_capital_book_
 
     (sweep,) = sweeps(north).values()
     assert (sweep["id"], sweep["status"], sweep["block"], sweep["amount"], sweep["fee"]) == (
-        "SW-1", "booked", "1", str(FIRST), str(FEE))  # Money: GGG's JSON writes digits
+        "SW-1", "sent", "1", str(FIRST), str(FEE))  # Money: GGG's JSON writes digits
     assert held(north, "ROOT") == KEEP  # the amount and the fee left once
+    assert held(capital, "GENERAL") == 0  # nothing booked on the balance alone
+    confirmed_at_the_capital(capital, north, "SW-1")
+    assert sweeps(north)["SW-1"]["status"] == "booked"
     booked = sweeps(capital, quarter=north.cid)
     assert list(booked) == [f"{north.cid}/SW-1"] and booked[f"{north.cid}/SW-1"]["status"] == "booked"
     assert held(capital, "GENERAL") == FIRST  # booked once
@@ -119,6 +136,7 @@ def test_the_quarter_sweeps_when_its_treasury_epoch_ends(net, capital, north, le
     fund(north, people)
     ledger.shows(capital.cid, FIRST + AGAIN)
     into_the_next_epoch(net, north)
+    confirmed_at_the_capital(capital, north, "SW-2")
 
     assert sweeps(north)["SW-2"]["status"] == "booked" and held(north, "ROOT") == KEEP
     assert held(capital, "GENERAL") == FIRST + AGAIN
@@ -146,6 +164,7 @@ def test_a_transfer_a_ledger_did_not_answer_is_never_sent_again_and_a_person_set
     assert sweeps(north)["SW-3"]["status"] == "sent" and held(north, "ROOT") == KEEP
     ledger.shows(capital.cid, FIRST + 2 * AGAIN)  # where it arrived
     north.ok("quarter_sweep", "ctl")  # reported at the next sweep
+    confirmed_at_the_capital(capital, north, "SW-3")
     sweep = sweeps(north)["SW-3"]
     assert (sweep["status"], sweep["block"]) == ("booked", "77")
     assert held(north, "ROOT") == KEEP and held(capital, "GENERAL") == FIRST + 2 * AGAIN  # once on each side
@@ -170,6 +189,7 @@ def test_a_sweep_still_unknown_after_23_hours_needs_a_check_and_a_person_settles
     assert sweeps(north)["SW-4"]["status"] == "sent" and held(north, "ROOT") == KEEP
     ledger.shows(capital.cid, FIRST + 3 * AGAIN)  # where it arrived
     north.ok("quarter_sweep", "ctl")  # reported at the next sweep
+    confirmed_at_the_capital(capital, north, "SW-4")
     assert (sweeps(north)["SW-4"]["status"], sweeps(north)["SW-4"]["block"]) == ("booked", "9")
     assert held(capital, "GENERAL") == FIRST + 3 * AGAIN
 
@@ -193,6 +213,7 @@ def test_a_ledger_that_answers_a_transfer_with_duplicate_applied_it_in_that_bloc
     ledger.shows(capital.cid, FIRST + 4 * AGAIN)
     asked = ledger.transfers()
     into_the_next_epoch(net, north)
+    confirmed_at_the_capital(capital, north, "SW-6")
     sweep = sweeps(north)["SW-6"]
     assert (sweep["status"], sweep["block"], sweep["amount"]) == ("booked", "88", str(AGAIN)), sweep
     assert ledger.transfers() == asked + 1

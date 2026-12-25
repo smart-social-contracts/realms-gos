@@ -4,9 +4,9 @@ every account, and the balance of one account apart (the capital's, which books 
 It is a hand-assembled WebAssembly module, as mock_ledger is, of four methods: ``icrc1_balance_of``, ``icrc1_transfer``,
 ``mock_set``, which takes raw bytes (no Candid): a slot number, then what the slot holds, and ``mock_transfers``, the
 number of transfers it was asked for, as four raw bytes. ``icrc1_balance_of`` answers the caller named in slot 2 with
-slot 3 and anyone else with slot 1; ``icrc1_transfer`` answers with slot 0. It has no ICRC-3 log, so a capital books what
-its account holds beyond its books (api.sweeps.held_beyond_books), and a quarter never sends again a transfer that had
-no answer (api.sweeps.attempt).
+slot 3 and anyone else with slot 1; ``icrc1_transfer`` answers with slot 0. It has no ICRC-3 log, so it shows a capital
+no sweep, which a person confirms there (api.sweeps.confirm), and a quarter never sends again a transfer that had no
+answer (api.sweeps.attempt).
 """
 from ic.principal import Principal
 

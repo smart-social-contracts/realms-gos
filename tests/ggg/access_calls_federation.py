@@ -85,8 +85,10 @@ def needing_check():
 
 
 def reported_sweep():
-    """This realm the capital of QUARTER, which reported its sweep SW-1 before the ledger showed it."""
+    """This realm the capital of QUARTER, whose rule sweeps the quarter's ROADS into its own, and which QUARTER reported
+    its sweep SW-1 to before the ledger showed it."""
     on_capital()
+    ok("treasury_configure", "ctl", config={"sweep": [{"fund": "ROADS", "symbol": "REALM", "into": "ROADS", "keep": 0}]})
     ok("quarter_sweep_report", QUARTER, **SWEPT)
 
 

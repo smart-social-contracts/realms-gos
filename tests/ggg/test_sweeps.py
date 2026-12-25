@@ -4,6 +4,7 @@ sweeps, their ledger transfers, and the capital's books."""
 import pytest
 
 import fake_chain
+import world
 from api import quarters, sweeps, treasury
 from core import candid, principal
 from ggg import FiscalPeriod, LedgerEntry, Quarter, Realm, Sweep
@@ -107,12 +108,13 @@ def blocks_reply(index=77, amount=890, memo="SW-1", sender=REAL_NORTH, to=REAL_C
 
 @pytest.fixture
 def real_capital(monkeypatch):
-    """The capital, by a real canister id, with North registered by one, and a ledger that shows North's sweep SW-1
-    of 890 to the capital as its block 77."""
+    """The capital, by a real canister id, with North registered by one, its rule that North's ROOT in REALM sweeps
+    into ROADS, and a ledger that shows North's sweep SW-1 of 890 to the capital as its block 77."""
     monkeypatch.setattr(fake_chain, "SELF", REAL_CAPITAL)
     setup_finance()
     ok("quarter_register", "ctl", quarter=REAL_NORTH, name="North")
     ok("quarter_report", REAL_NORTH, population=0)
+    ok("treasury_configure", "bob", config={"sweep": [RULE]})
     fake_chain.state["replies"][BLOCKS] = blocks_reply()
 
 
@@ -223,19 +225,29 @@ def test_the_capital_reads_a_block_whose_labels_are_numbers_as_the_ic_decodes_it
     assert ok("quarter_sweep_report", REAL_NORTH, **shown_report())["status"] == "booked"
 
 
-@pytest.mark.parametrize("answer,booked", [
-    (Exception("icrc3_get_blocks on realm-ledger failed: Canister has no update method 'icrc3_get_blocks'"), None),
+NO_ICRC3 = Exception("icrc3_get_blocks on realm-ledger failed: Canister has no update method 'icrc3_get_blocks'")
+
+
+@pytest.mark.parametrize("answer,seen_books", [
+    (NO_ICRC3, True),
     (Exception("icrc3_get_blocks on realm-ledger failed: the ledger is stopping"), False),
     ("(record { nonsense = 1 : nat })", False),
 ])
-def test_without_icrc3_the_capital_books_what_its_account_holds_beyond_its_books_and_otherwise_waits(real_capital,
-                                                                                                    answer, booked):
+def test_without_icrc3_a_reported_sweep_waits_for_a_person_who_found_it_on_the_ledger(real_capital, answer, seen_books):
+    """A ledger that keeps no log shows no transfer, and what the capital's account holds says nothing of who paid it
+    in: the sweep waits, whatever the balance, until a person who found the transfer confirms it. A ledger that keeps a
+    log books only what its log shows, whoever says what."""
     fake_chain.state["replies"][BLOCKS] = answer
+    before = roads()
     held = sum(treasury.balance(f, "REALM") for f in treasury.Fund.load_some(1, treasury.Fund.max_id()))
-    for on_ledger, expected in ((held + 889, "sent"), (held + 890, "booked")):
-        fake_chain.state["replies"][(LEDGER, "icrc1_balance_of")] = f"({on_ledger} : nat)"
-        status = ok("quarter_sweep_report", REAL_NORTH, **shown_report())["status"]
-        assert status == (expected if booked is None else "sent")
+    fake_chain.state["replies"][(LEDGER, "icrc1_balance_of")] = f"({held + 10 ** 9} : nat)"
+    out = ok("quarter_sweep_report", REAL_NORTH, **shown_report())
+    assert out["status"] == "sent" and ok("quarter_sweep_report", REAL_NORTH, **shown_report())["status"] == "sent"
+    assert ok("sweep_confirm", "bob", sweep=out["sweep"])["status"] == "sent" and roads() == before
+    if answer is NO_ICRC3:
+        assert Sweep[out["sweep"]].reason == sweeps.NO_LOG
+    status = ok("sweep_confirm", "bob", sweep=out["sweep"], seen=True)["status"]
+    assert (status, roads()) == (("booked", before + 890) if seen_books else ("sent", before))
 
 
 def test_a_sweep_is_reported_to_the_capital_whose_account_it_reached(real_capital):
@@ -560,3 +572,29 @@ def test_what_the_quarter_sent_reaches_the_gge_methods_as_a_sweep(monkeypatch):
     (s,) = sweep_now()
     listed = ok("sweep_list", "bob", quarter="north")["sweeps"]
     assert [(x["id"], x["status"], x["block"], x["to"]) for x in listed] == [(s.id, "booked", "18234", TO)]
+
+
+def test_a_reported_sweep_enters_the_fund_the_capitals_own_rule_names(real_capital):
+    before, general = roads(), treasury.balance(treasury.Fund["ROOT"], "REALM")
+    out = ok("quarter_sweep_report", REAL_NORTH, **shown_report(into="ROOT"))
+    assert out["status"] == "booked" and Sweep[out["sweep"]].into == "ROADS"
+    assert roads() == before + 890 and treasury.balance(treasury.Fund["ROOT"], "REALM") == general
+    assert ok("quarter_sweep_report", REAL_NORTH, **shown_report(into="ROOT"))["status"] == "booked"
+    assert roads() == before + 890
+
+
+def test_a_sweep_the_capital_has_no_rule_for_or_sent_to_a_subaccount_is_not_taken(real_capital):
+    no_rule = call("quarter_sweep_report", REAL_NORTH, **shown_report(fund="ROADS"))
+    assert no_rule["kind"] == "not_found" and "no sweep rule for ROADS in REALM" in no_rule["error"]
+    elsewhere = call("quarter_sweep_report", REAL_NORTH,
+                     **shown_report(to={"owner": REAL_CAPITAL, "subaccount": "01" * 32}))
+    assert elsewhere["kind"] == "invalid_argument" and "no subaccount" in elsewhere["error"]
+    assert Sweep.count() == 0
+
+
+def test_a_sweep_confirmed_on_a_persons_word_is_decided_by_the_department_that_owns_the_fund_it_enters(real_capital):
+    fake_chain.state["replies"][BLOCKS] = NO_ICRC3
+    swept = ok("quarter_sweep_report", REAL_NORTH, **shown_report())["sweep"]
+    world.policy(treasury.Fund["ROADS"].department, 2, 3)
+    out = ok("sweep_confirm", "bob", sweep=swept, seen=True)
+    assert out.get("proposal") and Sweep[swept].status == "sent"

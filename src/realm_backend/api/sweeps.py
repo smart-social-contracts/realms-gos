@@ -3,7 +3,9 @@
 The capital sets the sweep rules by vote (``treasury_configure``) and sends them to its quarters with ``quarter_sync``. A
 quarter pushes: when its treasury epoch ends, and whenever ``quarter_sweep`` asks, it records one sweep per rule and epoch,
 sends its ICRC-1 transfer, books it when the ledger gives a block and reports it to the capital. The capital books it
-once, when the ledger shows it (``confirm``); until then the sweep is ``sent`` there, as the quarter announced it. The
+once, into the fund its own rule names, when the ledger shows it (``confirm``); on a ledger that keeps no log to show it
+in, once a person who found it there confirms it (``sweep_confirm``). Until then the sweep is ``sent`` there, as the
+quarter announced it. The
 transfer is fixed when the sweep is recorded (its memo and ``created_at_time`` included), so a ledger that has applied it
 answers ``Duplicate`` with the block. The quarter does not count on that, since not every ledger does: it never sends a
 sweep twice at once, and one whose answer was lost is sent again only once the ledger's ICRC-3 log shows it did not
@@ -12,7 +14,7 @@ arrive (``attempt``). The money moves once."""
 from api import quarters, treasury
 from core import candid, chain, ranges
 from core.ledger_log import NoBlocks, is_transfer, ledger_block, log_length, named, plain
-from core.db import Conflict, Fail, Unavailable, each, find, next_id, page, view
+from core.db import Conflict, Fail, NotFound, Unavailable, each, find, next_id, page, view
 from core.op import op
 from ggg import Fund, Sweep, Token, Treasury
 
@@ -27,6 +29,8 @@ CATEGORY = "sweep"  # the category of a sweep in the books: money moved between 
 RULE = ("fund", "symbol", "into", "keep")
 SWEEP = ("id", "quarter", "fund", "symbol", "into", "to", "epoch", "amount", "fee", "created_at", "block", "status", "reason",
          "reported_at")
+# Why a sweep a quarter reported waits on the capital, on a ledger that keeps no log to show its transfer in.
+NO_LOG = "the ledger keeps no log that shows the transfer: it is booked once a person who found it there confirms it"
 # Whether this heap has armed the end-of-epoch timer: one chain of them, armed again after an upgrade (resume).
 _timer = {"armed": False}
 
@@ -55,6 +59,15 @@ def refuse_bad_rules(rules):
 
 def rule_key(rule):
     return f"{rule['fund']}:{rule['symbol']}"
+
+
+def capital_rule(fund, symbol):
+    """The capital's own sweep rule, as it adopted it (treasury_configure), for a quarter's ``fund`` in ``symbol``: the
+    capital fund a sweep of them enters. NotFound when it has none."""
+    for rule in rules_for_quarters()["rules"]:
+        if rule.get("fund") == fund and rule.get("symbol") == symbol:
+            return rule
+    raise NotFound(f"the capital has no sweep rule for {fund} in {symbol}")
 
 
 def rules_for_quarters():
@@ -297,60 +310,83 @@ def report(s):
 
 @op("quarter.sync", returns="sweep")
 def quarter_sweep_report(c, args):
-    """On the capital, from a registered quarter: book its sweep into the capital fund ``into``, once, when the ledger
-    shows it (``confirm``). The sweep is as the quarter keeps it: ``id``, ``fund`` and ``symbol`` it left, ``to`` the
-    capital's account, ``epoch``, ``amount``, ``fee``, ``created_at`` and, since it is ``sent``, the ``block`` the ledger
-    gave (the ``status`` says so). Until the ledger shows it, it is ``sent`` here too: recorded, not booked, and looked
-    for again when the quarter reports it again or sweep_confirm asks. A second report returns the capital's record;
-    one that differs from it is a Conflict."""
+    """On the capital, from a registered quarter: book its sweep, once, when the ledger shows it (``confirm``), into the
+    capital fund that the capital's own rule for its ``fund`` and ``symbol`` names, whatever ``into`` the report says.
+    The sweep is as the quarter keeps it: ``id``, ``fund`` and ``symbol`` it left, ``to`` the capital's main account,
+    which the rules name, ``epoch``, ``amount``, ``fee``, ``created_at`` and, since it is ``sent``, the ``block`` the
+    ledger gave (the ``status`` says so). Until the ledger shows it, it is ``sent`` here too: recorded, not booked, and
+    looked for again when the quarter reports it again or sweep_confirm asks. A second report returns the capital's
+    record; one that differs from it is a Conflict. NotFound for a fund and symbol the capital has no rule for."""
     quarter = quarters.registered(c.by)
     if args.get("status") != "sent" or args.get("block") is None:
         raise Fail("only a sent sweep, with its block, is reported")
     key = f"{quarter.id}/{args['id']}"
-    moved = {"fund": args["fund"], "symbol": args["symbol"], "into": args["into"], "to": account_of(args["to"]),
-             "epoch": args["epoch"], "amount": args["amount"], "fee": args["fee"], "created_at": args["created_at"],
-             "block": str(args["block"])}
+    moved = {"fund": args["fund"], "symbol": args["symbol"], "to": account_of(args["to"]), "epoch": args["epoch"],
+             "amount": args["amount"], "fee": args["fee"], "created_at": args["created_at"], "block": str(args["block"])}
     if moved["to"]["owner"] != chain.self_id():
         raise Fail("a sweep is reported to the capital whose account it reached")
+    if moved["to"]["subaccount"]:
+        raise Fail("a sweep reaches the capital's main account, as its rules name it: no subaccount")
     earlier = Sweep["id", key]
-    if earlier is not None:
+    if earlier is not None:  # its fund is the one the rule named when it was first reported
         if {k: getattr(earlier, k) for k in moved} != moved:
             raise Conflict(f"the sweep {key} was reported with other figures")
         earlier = yield from confirm(earlier)
         return {"sweep": earlier.id, "status": earlier.status}
-    find(Fund, args["into"])
+    into = find(Fund, capital_rule(args["fund"], args["symbol"])["into"]).id
     Sweep(id=key, quarter=quarter.id, rule=f"{args['fund']}:{args['symbol']}", status="sent", reported_at=chain.now(),
-          **moved)
+          into=into, **moved)
     s = yield from confirm(Sweep["id", key])
     return {"sweep": s.id, "status": s.status}
 
 
-@op("treasury.manage", returns="sweep")
-def sweep_confirm(c, args):
-    """On the capital: look on the ledger again for ``sweep``, which a quarter reported and the ledger did not show
-    yet, and book it once it does. It books nothing the ledger does not show, so it needs no vote. Returns ``sweep`` and
-    its ``status``."""
+def reported_unbooked(args):
+    """The ``sweep`` of the call: one a quarter reported to this capital, which it has not booked yet. Conflict
+    otherwise."""
     s = find(Sweep, args["sweep"])
     if quarters.federated() or s.quarter == chain.self_id() or s.status != "sent":
         raise Conflict(f"{s.id} is {s.status}: only a sweep a quarter reported to this capital, not booked yet, is looked for")
-    s = yield from confirm(s)
+    return s
+
+
+def confirming(args):
+    """Who decides a sweep_confirm: one that looks on the ledger books only what the ledger shows, and needs no vote; one
+    that books on a person's word (``seen``) is the department's that owns the fund the sweep enters."""
+    if not args.get("seen"):
+        return None
+    return treasury.owner_of(find(Fund, reported_unbooked(args).into))
+
+
+@op("treasury.manage", governed=confirming, check=reported_unbooked, returns="sweep")
+def sweep_confirm(c, args):
+    """On the capital: look on the ledger again for ``sweep``, which a quarter reported and the ledger did not show
+    yet, and book it once it does. That books nothing the ledger does not show, so it needs no vote. On a ledger that
+    keeps no log to show the transfer in, ``seen`` true books it: the word of a person who found it on the ledger,
+    governed by the department that owns the fund it enters. Returns ``sweep`` and its ``status``."""
+    s = yield from confirm(reported_unbooked(args), seen=bool(args.get("seen")))
     return {"sweep": s.id, "status": s.status}
 
 
 # --- what the ledger shows ------------------------------------------------------------------------
 
-def confirm(s):
-    """On the capital: book ``s``, a sweep a quarter reported, once the ledger shows it (``shown``). A ledger that does
-    not answer leaves it as it is. A generator; returns the sweep."""
+def confirm(s, seen=False):
+    """On the capital: book ``s``, a sweep a quarter reported, once the ledger shows it (``shown``). On a ledger that
+    keeps no log to show it in, only ``seen``, the word of a person who found the transfer there (sweep_confirm), books
+    it; until then it waits, saying so. A ledger that does not answer leaves it as it is. A generator; returns the
+    sweep."""
     token = Token["id", s.symbol]
     if token is None or s.status != "sent" or s.quarter == chain.self_id():
         return s
     try:
-        seen = yield from shown(s, token)
+        found = yield from shown(s, token)
     except Unavailable:
         return Sweep["id", s.id]
     s = Sweep["id", s.id]  # read again: another report of it may have booked it while the ledger answered
-    if seen and s.status == "sent":
+    if found is None:
+        found = seen
+        if not seen and s.status == "sent":
+            s.reason = NO_LOG
+    if found and s.status == "sent":
         into = find(Fund, s.into)
         lines = [("asset", "cash", s.amount, 0, into), ("equity", CATEGORY, 0, s.amount, into)]
         treasury.post(treasury.booking_period(), lines, s.symbol, f"sweep {s.id} (block {s.block})", sweep=s)
@@ -360,14 +396,12 @@ def confirm(s):
 
 def shown(s, token):
     """Whether the ledger shows the transfer of sweep ``s``: its block, by ICRC-3, is a transfer from the quarter's
-    account of ``amount`` to the account ``to`` with the sweep's id as its memo. A ledger that keeps no ICRC-3 log shows
-    it when the capital's own account holds the amount beyond what its books hold. A generator."""
+    account of ``amount`` to the account ``to`` with the sweep's id as its memo. None for a ledger that keeps no ICRC-3
+    log, which shows nothing: what its account holds says nothing of who paid it in. A generator."""
     try:
         block = yield from ledger_block(token.ledger, int(s.block))
     except NoBlocks:
-        if s.to.get("subaccount"):
-            return False
-        return (yield from held_beyond_books(s, token))
+        return None
     return block is not None and transfer_shown(block, s)
 
 
@@ -414,20 +448,6 @@ def sent_before(s, token):
         if start >= length:
             return False
     return None
-
-
-def held_beyond_books(s, token):
-    """Whether the capital's own account holds the amount of sweep ``s`` beyond what its funds' books hold in its token,
-    for a ledger without ICRC-3. A generator."""
-    try:
-        on_ledger = yield from treasury.balance_of(token.ledger, None)
-    except Exception as e:  # noqa: BLE001  a reject
-        raise Unavailable(f"the ledger did not answer ({str(e)[:120]})")
-    booked, start = 0, 1
-    while start is not None:
-        rows, start = page(Fund, {"from": start, "count": 100})
-        booked += sum(treasury.balance(f, s.symbol) for f in rows)
-    return on_ledger >= booked + s.amount
 
 
 def account_of(account):
