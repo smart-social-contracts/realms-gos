@@ -234,9 +234,43 @@ def test_a_stage_hook_an_upgrade_cleared_the_timer_of_runs_after_it_once():
     fake_chain.state["timers"] = []  # an upgrade loses the timers
     setup.start()
     setup.start()  # twice, as two upgrades before it ran: the hook still runs once
-    fire_timers()
-    assert titles() == ["stage beta"] and Realm["1"].status == "production"
-    fire_timers()
-    fire_timers()
-    assert titles() == ["stage beta", "stage production"]
-    assert not Realm["1"].manifest_data.get(setup.STAGE_HOOK_DUE)
+    for _ in range(3):
+        fire_timers()
+    assert titles() == ["stage beta", "stage production"] and Realm["1"].status == "production"  # each once, in order
+    assert setup.stages_due() == []
+
+
+TWO_STAGES = '''
+from ggg_sdk import hook, realm
+
+
+@hook
+def init(args):
+    realm.effect("realm_stage_set", stage="beta")
+    realm.effect("realm_stage_set", stage="production")
+    return {}
+
+
+@hook
+def on_stage_change(args):
+    realm.effect("notification_send", recipient="User:alice", title="stage " + args["stage"])
+    return {}
+'''
+
+
+@pytest.mark.parametrize("upgrade", [False, True], ids=["no upgrade", "an upgrade before they run"])
+def test_two_stages_a_codex_sets_in_one_reply_each_fire_their_hook_once_in_order(upgrade):
+    from api import setup
+
+    build()
+    Realm["1"].status = "alpha"
+    effects = install(TWO_STAGES, ["realm_stage_set", "notification_send"], hooks=["init", "on_stage_change"])["effects"]
+    assert [(e["op"], e["ok"]) for e in effects] == [("realm_stage_set", True)] * 2
+    assert Realm["1"].status == "production" and setup.stages_due() == ["beta", "production"] and titles() == []
+    if upgrade:
+        fake_chain.state["timers"] = []
+        setup.start()
+        setup.start()
+    for _ in range(3):
+        fire_timers()
+    assert titles() == ["stage beta", "stage production"] and setup.stages_due() == []
