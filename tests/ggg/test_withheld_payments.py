@@ -107,3 +107,47 @@ def test_two_checks_at_once_of_a_paid_invoice_book_it_and_tell_the_codex_once(mo
     assert Invoice[inv].status == "paid" and titles() == [f"paid {inv}"]
     entries = [e for e in Invoice[inv].ledger_entries if "payment" in (e.description or "")]
     assert len({e.transaction for e in entries}) == 1
+
+
+# --- a batch that stops half way
+
+OK_REPLY = "(variant { Ok = 1 : nat })"
+
+
+def statuses():
+    return [t.status for t in rows(Transfer)]
+
+
+def test_a_batch_that_stopped_half_way_leaves_nothing_sending_once_its_time_is_past(monkeypatch):
+    from test_codex_tasks import PAY
+    from test_treasury import start, suspended
+
+    fill(crew(3), 1_000_000)
+    roads = funds()["ROADS"]
+    monkeypatch.setattr(fake_chain, "call", suspended)
+    start("payroll_run", "bob", **PAY, limit=3)  # books three, sends the first, and is never answered: it stopped
+    assert statuses() == ["sending"] * 3
+    later(treasury.IN_FLIGHT)
+    monkeypatch.undo()
+    assert pay(limit=3) == (2, 0)  # the two never sent are given back and paid now; the one sent waits on the log
+    assert statuses() == ["unconfirmed", "failed", "failed", "completed", "completed"]
+    assert sorted(t.to for t in rows(Transfer) if t.status in ("unconfirmed", "completed")) == \
+        ["carla", "worker-1", "worker-2"]  # each seat once
+    assert funds()["ROADS"] == roads - 3 * 4_010
+
+
+def test_a_batch_still_running_keeps_what_it_booked(monkeypatch):
+    from test_codex_tasks import PAY
+    from test_treasury import start, suspended
+
+    fill(crew(3), 1_000_000)
+    monkeypatch.setattr(fake_chain, "call", suspended)
+    running = start("payroll_run", "bob", **PAY, limit=3)
+    assert pay(limit=3) == (0, 0)  # within IN_FLIGHT: what the running batch booked is left to it
+    assert statuses() == ["sending"] * 3
+    for _ in range(3):  # it goes on, and pays the three
+        try:
+            running.send(OK_REPLY)
+        except StopIteration:
+            break
+    assert statuses() == ["completed"] * 3

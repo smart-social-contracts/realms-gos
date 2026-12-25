@@ -1868,11 +1868,34 @@ def finished(note, add=False):
     return note in done
 
 
+def recover_stopped(note):
+    """Take out of ``sending`` the transfers of the payroll ``note`` that a batch booked and stopped sending: a trap after
+    one of its ledger answers, or an upgrade, ends its loop, and nothing else sends the rest. A batch is taken for
+    stopped once nothing of it has moved, no transfer booked nor sent, for IN_FLIGHT, the time an answer may still
+    come: until then it may be running, and a transfer it will still send is not touched. One whose call went out is
+    ``unconfirmed``, settled by the ledger's log as any (transfer_revert); one never sent is reversed, and its seat is
+    owed again."""
+    rows = list(each(Transfer, "payroll", note))
+    if not any(t.status == "sending" for t in rows):
+        return
+    if chain.now() < max(max(t.at or 0, t.sent_at or 0) for t in rows) + IN_FLIGHT:
+        return
+    for t in rows:
+        if t.status != "sending":
+            continue
+        if t.sent_at:
+            t.status, t.reply = "unconfirmed", "its batch stopped before the ledger's answer was kept"
+        else:
+            reverse(t, "its batch stopped before it was sent")
+
+
 def pay_batch(c, dept, fund, symbol, note, args):
-    """payroll_run with a ``limit``. A generator."""
+    """payroll_run with a ``limit``. First what an earlier batch of ``note`` left sending, when it stopped
+    (``recover_stopped``). A generator."""
     limit, share, kinds, span = batch_terms(args)
     nothing = {"transfers": [], "seats": 0, "total": 0, "unpaid": 0}
     c.quiet = True  # until it pays someone: the audit log keeps the passes that did
+    recover_stopped(note)
     if finished(note):
         return nothing
     fee = find(Token, symbol).fee
