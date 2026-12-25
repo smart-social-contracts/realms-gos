@@ -676,7 +676,7 @@ class TransferOffer(Record):
     offered_by: text
     offered_to: text
     expires_at: float64
-    along: text  # the listing of the other kind that changes hands with it ("codex:<id>"), or ""
+    along: text  # the listings that change hands with it, as the offer named them ("codex:<id>, ext:<id>"), or ""
 
 
 class TransferOffers(Record):
@@ -1982,9 +1982,12 @@ def transfer_listing(item_kind: text, item_id: text, new_developer: text) -> Asy
     An admin's call does it at once ("transferred"). The owner's call offers it
     ("offered"): it changes hands when the principal accepts it
     (accept_listing_transfer) with a developer licence of its own. A suspended
-    owner offers nothing. Version and review state are kept. The listing of
-    the other kind with the same id goes along when it has the same owner: the
-    answer then says "transferred with <kind>:<id>"."""
+    owner offers nothing. Version and review state are kept. The owner's
+    other listings in the same registry folder (the listing of the other kind
+    with the same id, and every one whose id starts with the same part) go
+    along: the answer names them ("transferred with <kind>:<id>", "offered with
+    <kind>:<id>, ..."), an offer keeps them, and its acceptance is refused if
+    they are not the same by then."""
     try:
         r = yield from transfer_listing_impl(str(ic.caller()), item_kind, item_id, new_developer)
         if not r["success"]:

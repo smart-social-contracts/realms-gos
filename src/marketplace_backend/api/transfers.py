@@ -5,13 +5,14 @@ it, with an active developer licence of its own and not suspended, while the off
 still its offerer's) and its offerer is not suspended. An admin's transfer needs no acceptance.
 """
 
+import json
 from typing import Dict
 
 from _cdk import Async
 
 from api.config import caller_is_admin
-from api.developers import (TRANSFER_KINDS, _listing, _now, _offer_key, handed_over, is_suspended, listing_id,
-                            namespace_twin)
+from api.developers import (TRANSFER_KINDS, _listing, _now, _offer_key, going_with, handed_over, is_suspended,
+                            listing_id, namespace_twin)
 from api.licenses import has_active_license
 from core.models import TransferOfferEntity, by_alias
 
@@ -24,6 +25,15 @@ def going_along(item_kind: str, item_id: str, owner: str) -> str:
     if twin is None or str(twin.developer or "") != owner:
         return ""
     return f"{other}:{listing_id(other, twin)}"
+
+
+def offered_along(offer) -> list:
+    """The listings an offer named as changing hands with its listing. An offer made before offers named them goes
+    with the namespace twin alone (``going_along``), as it said then."""
+    if offer.along:
+        return json.loads(str(offer.along))
+    twin = going_along(str(offer.item_kind), str(offer.item_id), str(offer.offered_by))
+    return [twin] if twin else []
 
 
 def _own(item_kind: str, item_id: str):
@@ -52,6 +62,12 @@ def accept_listing_transfer(caller: str, item_kind: str, item_id: str) -> Async[
                                            "hands until the suspension is lifted"}
     if not has_active_license(caller):
         return {"success": False, "error": "An active developer license is required to take over a listing"}
+    named, now_along = offered_along(offer), going_with(item_kind, item_id, str(offer.offered_by))
+    if now_along != named:  # the owner's listings in its folder changed since the offer: they go along too
+        offer.delete()
+        return {"success": False, "error": f"The offer of {item_kind}:{item_id} named "
+                                           f"{', '.join(named) or 'no other listing'} to go along, and "
+                                           f"{', '.join(now_along) or 'none'} would now: its owner makes a new offer"}
     return (yield from handed_over(listing, item_kind, str(offer.offered_by), caller))
 
 
@@ -81,7 +97,7 @@ def transfer_offers(caller: str) -> Dict:
     def row(offer):
         return {"item_kind": str(offer.item_kind), "item_id": str(offer.item_id), "offered_by": str(offer.offered_by),
                 "offered_to": str(offer.offered_to), "expires_at": float(offer.expires_at or 0),
-                "along": going_along(str(offer.item_kind), str(offer.item_id), str(offer.offered_by))}
+                "along": ", ".join(offered_along(offer))}
 
     return {"to_me": [row(o) for o in offers("offered_to") if float(o.expires_at or 0) >= now],
             "by_me": [row(o) for o in offers("offered_by") if float(o.expires_at or 0) >= now]}

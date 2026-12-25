@@ -10,7 +10,8 @@ import pytest
 from marketplace_backend.api import config as config_api
 from marketplace_backend.api import developers as dev_api
 from marketplace_backend.api import transfers as transfers_api
-from marketplace_backend.core.models import AssistantListingEntity, CodexListingEntity, ExtensionListingEntity
+from marketplace_backend.core.models import (AssistantListingEntity, CodexListingEntity, ExtensionListingEntity,
+                                             TransferOfferEntity)
 
 from .conftest import grant_license, settle
 from .test_assistants import _create as create_assistant
@@ -95,3 +96,50 @@ def test_an_assistants_folder_is_its_own(as_caller, registry):
     r = settle(dev_api.transfer_listing(ADMIN, "assistant", "org/helper", B))
     assert r["also"] == ["assistant:org/other"] and registry.asked[0]["root"] == "assistant/org"
     assert owner(AssistantListingEntity, "org__other") == B and owner(ExtensionListingEntity, "org") == A
+
+
+def vault_of_three(as_caller):
+    vault_of_a(as_caller)
+    assert create_codex(developer=A, codex_id="vault/admin")["success"]
+
+
+def test_an_offer_names_every_listing_that_goes_along_and_both_sides_read_it(as_caller, registry):
+    vault_of_three(as_caller)
+    as_caller(A)
+    offered = settle(dev_api.transfer_listing(A, "codex", "vault/tools", B))
+    assert offered["action"] == "offered" and offered["along"] == "codex:vault/admin, ext:vault"
+    assert transfers_api.transfer_offers(A)["by_me"][0]["along"] == "codex:vault/admin, ext:vault"
+    assert transfers_api.transfer_offers(B)["to_me"][0]["along"] == "codex:vault/admin, ext:vault"
+    grant_license(B)
+    as_caller(B)
+    r = settle(transfers_api.accept_listing_transfer(B, "codex", "vault/tools"))
+    assert r["action"] == "transferred" and r["also"] == ["codex:vault/admin", "ext:vault"], r
+    assert {owner(CodexListingEntity, "vault__admin"), owner(ExtensionListingEntity, "vault")} == {B}
+
+
+def test_an_offer_whose_listings_going_along_changed_is_refused_and_moves_nothing(as_caller, registry):
+    vault_of_a(as_caller)
+    as_caller(A)
+    assert settle(dev_api.transfer_listing(A, "codex", "vault/tools", B))["along"] == "ext:vault"
+    assert create_codex(developer=A, codex_id="vault/later")["success"]
+    grant_license(B)
+    as_caller(B)
+    r = settle(transfers_api.accept_listing_transfer(B, "codex", "vault/tools"))
+    assert r["success"] is False and "named ext:vault to go along, and codex:vault/later, ext:vault would now" in r["error"]
+    assert "makes a new offer" in r["error"] and registry.asked == []
+    assert owner(CodexListingEntity, "vault__tools") == A and transfers_api.transfer_offers(B)["to_me"] == []
+
+
+def test_an_offer_made_before_offers_named_their_listings_goes_with_the_twin_alone(as_caller, registry):
+    vault_of_a(as_caller)
+    as_caller(A)
+    assert settle(dev_api.transfer_listing(A, "ext", "other", B))["action"] == "offered"
+    TransferOfferEntity["offer_id", "ext:other"].along = None  # as an offer stored before was
+    assert transfers_api.transfer_offers(B)["to_me"][0]["along"] == ""
+    grant_license(B)
+    as_caller(B)
+    assert settle(transfers_api.accept_listing_transfer(B, "ext", "other"))["action"] == "transferred"
+    assert settle(dev_api.transfer_listing(A, "codex", "vault/tools", B))["action"] == "offered"
+    TransferOfferEntity["offer_id", "codex:vault__tools"].along = None
+    r = settle(transfers_api.accept_listing_transfer(B, "codex", "vault/tools"))
+    assert r["success"] is False and "named no other listing to go along" in r["error"]

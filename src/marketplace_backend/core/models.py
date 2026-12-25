@@ -262,6 +262,9 @@ class TransferOfferEntity(Entity):
     offered_to = String(max_length=128, indexed=True)
     offered_at = Float()
     expires_at = Float()
+    # The listings that change hands with it, as the offer named them: JSON, a list of "<kind>:<id>". An offer made
+    # before the offer named them has none (api.transfers.offered_along)
+    along      = String(max_length=16384)
 
 
 # ---------------------------------------------------------------------------

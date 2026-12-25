@@ -214,6 +214,21 @@ def under_root(item_kind: str, item_id: str):
                     yield kind, row
 
 
+def going_with(item_kind: str, item_id: str, owner: str) -> list:
+    """The listings that change hands with ``item_kind``:``item_id`` when ``owner`` hands it on (``_hand_over``): its
+    namespace twin and every other listing of ``owner`` in its registry folder, each "<kind>:<id>", sorted."""
+    out = set()
+    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    twin = namespace_twin(item_kind, item_id)
+    if twin is not None and str(twin.developer or "") == owner:
+        out.add(f"{other}:{item_id}")
+    for kind, row in under_root(item_kind, item_id):
+        their = listing_id(kind, row)
+        if str(row.developer or "") == owner and (kind, their) != (item_kind, item_id):
+            out.add(f"{kind}:{their}")
+    return sorted(out)
+
+
 class FileRegistryHandOverService(Service):
     @service_update
     def hand_over_package(self, args: text) -> text: ...
@@ -285,9 +300,9 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
     """Hand a listing to ``new_developer``. An admin's call does it at once. The owner's call offers it: the listing
     changes hands when ``new_developer`` accepts (accept_listing_transfer), with a licence of its own, within
     OFFER_SECONDS, while the listing is still the owner's. A suspended owner offers nothing. Version, files and review
-    state stay as they are: the bytes on offer have not changed, only who answers for them. The listing of the other
-    kind with the same id goes along when it has the same owner (the reply's ``with``): the two share one registry
-    namespace."""
+    state stay as they are: the bytes on offer have not changed, only who answers for them. The owner's other
+    listings in its registry folder go along (``going_with``): the reply names them (``with``, ``also`` for an admin's
+    call, ``along`` for an offer), and the offer keeps them for its acceptance."""
     if item_kind not in TRANSFER_KINDS:
         return {"success": False, "error": f"item_kind must be one of {TRANSFER_KINDS}"}
     new_developer = (new_developer or "").strip()
@@ -310,6 +325,11 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
         return {"success": False, "error": "Not the owner"}
     if is_suspended(caller):
         return {"success": False, "error": "This account is suspended: it hands on no listing"}
+    # What goes along is named in the offer, and is what the acceptance hands over (api.transfers)
+    along = going_with(item_kind, item_id, previous)
+    if len(json.dumps(along)) > 16384:
+        return {"success": False, "error": f"{len(along)} listings would change hands with {item_kind}:{item_id}, "
+                                           "more than an offer names: an admin hands them over"}
     key = _offer_key(item_kind, item_id)
     offer = by_alias(TransferOfferEntity, key)
     if offer is not None:
@@ -317,10 +337,7 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
     now = _now()
     expires_at = now + OFFER_SECONDS * 1_000_000_000
     TransferOfferEntity(offer_id=key, item_kind=item_kind, item_id=item_id, offered_by=caller,
-                        offered_to=new_developer, offered_at=now, expires_at=expires_at)
+                        offered_to=new_developer, offered_at=now, expires_at=expires_at, along=json.dumps(along))
     logger.info(f"{caller} offered {item_kind}:{item_id} to {new_developer}")
-    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
-    twin = namespace_twin(item_kind, item_id)
-    along = f"{other}:{item_id}" if twin is not None and str(twin.developer or "") == previous else ""
     return {"success": True, "action": "offered", "developer": previous, "offered_to": new_developer,
-            "expires_at": expires_at, "along": along}
+            "expires_at": expires_at, "along": ", ".join(along)}
