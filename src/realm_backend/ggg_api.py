@@ -21,7 +21,7 @@ import ggg_did
 from api import crypto, links, tasks
 from api.treasury import EPOCHS
 from api.setup import VERSION, public_facts
-from core import chain, change_list, compliance, db, localtime, pending
+from core import chain, change_list, compliance, db, legislation, localtime, pending
 from core.candid import Principal as ParsedPrincipal, Reader, idl_hash, quote
 from core.op import dispatch, ops, run as drive
 from ggg_did import METHODS, SCHEMA
@@ -294,7 +294,9 @@ def record(x, name, view=None):
     NOT_SHOWN), and one the view shows otherwise than the row holds it is as the view shows it (``same``). A field
     ``FIX`` works out from the row stays, unless the view shows the row's field otherwise."""
     shown_fix = view is not None and name in FIX_FIELDS and set(FIX_FIELDS[name]) <= set(view)
-    fixed = FIX[name](x) if name in FIX and not shown_fix else {}  # what the view shows already is not worked out again
+    source = view if view is not None and name in FIXED_FROM_VIEW else x
+    # what the view shows already is not worked out again
+    fixed = FIX[name](source) if name in FIX and not shown_fix else {}
     out = {}
     for w, ft in fields(name).items():
         field = RENAME.get((name, w), w)
@@ -347,6 +349,9 @@ def realm_fix(r):
 
 
 # The fields a costly FIX works out, which an operation's view may show already (realm_info shows a Realm's).
+# What FIX works out from the operation's view rather than the row, when the reply gives one: a pending action's call
+# and result as its card shows them to this caller (core.pending.card), which blanks the secrets for other readers.
+FIXED_FROM_VIEW = {"PendingAction"}
 FIX_FIELDS = {"Realm": ("member_count", "voting_threshold", "voting_quorum", "casting_vote", "installed_version",
                         "accounting_currency_rounding", "sync_sources", "accounting_currency_decimals")}
 
@@ -437,10 +442,16 @@ GROUP = "group:"
 
 
 def pending_action(a):
-    """A pending action's call, in Candid, and, once the call ran, its reply, Candid-encoded with the method's own type."""
+    """A pending action's call, in Candid, and, once the call ran, its reply, Candid-encoded with the method's own type:
+    as its card shows them to the caller, or from the row with their secrets blank and the summary without their lines
+    (core.pending.without_secrets), since only the grantor and the delegate, calling in person, read those."""
     method, args, result = get(a, "method"), get(a, "args"), get(a, "result")
+    out = {}
+    if hasattr(a, "_id"):
+        shown = pending.without_secrets(method, {"args": args or {}, "result": result, "summary": get(a, "summary") or []})
+        args, result, out["summary"] = shown["args"], shown["result"], shown["summary"]
     ran = get(a, "status") == "done" and result and result.get("ok")
-    return {"call": call_record(method, args),
+    return {**out, "call": call_record(method, args),
             "result": encoded(method, args, {k: v for k, v in result.items() if k != "ok"}) if ran else None}
 
 
@@ -478,7 +489,7 @@ FIX = {
                           "status": "active" if get(q, "status") in ("splitting", "merging") else get(q, "status")},
     "Member": lambda m: {"user": get(m, "user") or ident(m)},
     "User": lambda u: {"private_data": get(u, "private_data") if ident(u) == chain.caller() else None},
-    "ProposalAction": action,
+    "ProposalAction": lambda a: action(legislation.carried(a)),  # a federal vote's too: no secret its call carries
     "Mandate": lambda m: {"max_value": get(m, "max_value") or scope(m, "max_value"),
                           "symbol": get(m, "symbol") or scope(m, "symbol")},
     "FederalVote": lambda v: {"title": get(v, "title") or (get(v, "action") or {}).get("title", ""),
@@ -488,8 +499,7 @@ FIX = {
     "Document": lambda d: {} if reads_document(d) else crypto.CONCEALED,
     "Task": scheduled_task,
     "Dispatch": lambda d: {"status": dispatch_status(d)},
-    "Proposal": lambda p: {"action": action(get(p, "action")),  # a realm-wide proposal names no department
-                           "department": None if getattr(get(p, "department"), "is_root", False) else get(p, "department")},
+    "Proposal": lambda p: proposal_fix(p),
     # The replayed operation's JSON reply stands in for a Candid one.
     "ProposalResult": lambda r: r if "Reply" in r or "Error" in r else {"Error": r.get("error", "")}
     if not r.get("ok", True) else {"Reply": json.dumps(r, sort_keys=True).encode()},
@@ -509,6 +519,18 @@ FIX = {
     "SetupStep": lambda s: s if len(s) == 1 else {camel(s.get("step")): {k: v for k, v in s.items() if k != "step"}},
     "DepartmentEditArgsHead": lambda h: h if isinstance(h, dict) else {"Set": h} if h else {"Clear": None},
 }
+
+
+def proposal_fix(p):
+    """A proposal's carried call and its result as anyone who reads them sees them (legislation.proposal_shown): without
+    what the operation keeps secret (``secret=``), so that a record built from the row, where a reply gives only the
+    proposal's id, shows no more than proposal_get does. A realm-wide proposal names no department."""
+    stored = get(p, "action")
+    out = {"action": action(legislation.carried(stored)),
+           "department": None if getattr(get(p, "department"), "is_root", False) else get(p, "department")}
+    if isinstance(stored, dict) and get(p, "result") is not None:
+        out["result"] = legislation.kept(stored.get("op"), get(p, "result"))
+    return out
 
 
 def entry(user):
