@@ -4,8 +4,8 @@ import {
 	getExtensionManifest,
 	getFileRegistryCanisterIds,
 	getReleaseListText,
-	listRegistryCodices,
-	listRegistryExtensions
+	latestVersions,
+	listRegistryCodices
 } from '$lib/file-registry-client';
 import coreExtensions from '../../../../../core-extensions.json';
 import { lookupLedgerSymbol } from './ledgerSymbol';
@@ -228,21 +228,26 @@ export async function realmReleaseList(): Promise<{ list: ReleaseList; pins: str
 
 /**
  * The codices published in the realm's file registry (this build's when the caller cannot see the realm's); where the
- * registry holds the list of the realm's release, only those it lists, at the version it lists.
+ * registry holds the list of the realm's release, only those it lists, at the version it lists: each is asked for by
+ * its id and version, and one whose manifest the registry does not hold there is left out. Otherwise every page of
+ * the registry's listing of codices (``listRegistryCodices``).
  */
 export async function listAvailableCodices(): Promise<AvailableCodex[]> {
 	const registry = await setupRegistry();
 	if (!registry) return [];
 	// A caller who may not configure the realm browses this build's registry and can install nothing: no list applies.
 	const release = (await setupRun('setup_state')).ok ? await realmReleaseList() : null;
-	const listed = (id: string) => release?.list.packages.get(id);
-	const codices = (await listRegistryCodices(registry))
-		.filter((c) => !HIDDEN_CODICES.has(c.codex_id))
-		.filter((c) => !release || listed(c.codex_id)?.kind === 'codex')
-		.map((c) => (release ? { ...c, versions: [listed(c.codex_id)!.version], latest: listed(c.codex_id)!.version } : c));
-	return Promise.all(
-		codices.map(async (c) => {
+	const codices = release
+		? [...release.list.packages]
+				.filter(([id, entry]) => entry.kind === 'codex' && !HIDDEN_CODICES.has(id))
+				.map(([id, entry]) => ({ codex_id: id, versions: [entry.version], latest: entry.version, listed: true }))
+		: (await listRegistryCodices(registry))
+				.filter((c) => !HIDDEN_CODICES.has(c.codex_id))
+				.map((c) => ({ ...c, listed: false }));
+	const shown = await Promise.all(
+		codices.map(async (c): Promise<AvailableCodex | null> => {
 			const manifest = c.latest ? await getExtensionManifest(registry, c.codex_id, c.latest) : null;
+			if (c.listed && !manifest) return null; // the registry does not hold the version the release lists
 			return {
 				id: c.codex_id,
 				versions: c.versions,
@@ -252,6 +257,7 @@ export async function listAvailableCodices(): Promise<AvailableCodex[]> {
 			};
 		})
 	);
+	return shown.filter((c): c is AvailableCodex => c !== null);
 }
 
 /**
@@ -452,7 +458,9 @@ async function installRealmExtensions(codex: { package: string; version: string 
 		from = page.next ?? null;
 	}
 	const release = await realmReleaseList();
-	const latest = release ? new Map() : new Map((await listRegistryExtensions(registry)).map((e) => [e.ext_id, e.latest]));
+	const wanted = new Set([...CORE_EXTENSIONS, ...dependencies].filter((id) => !installed.has(id)));
+	// Only these ids: the registry's pages, which sort by id, up to the last of them (latestVersions).
+	const latest = release ? new Map<string, string>() : await latestVersions(registry, 'ext', wanted);
 	for (const id of new Set([...CORE_EXTENSIONS, ...dependencies])) {
 		if (installed.has(id)) continue;
 		let args: Record<string, string>;

@@ -16,9 +16,17 @@ const { ops, read, run, registry } = vi.hoisted(() => {
 			listRegistryCodices: vi.fn(),
 			getExtensionManifest: vi.fn(),
 			listRegistryExtensions: vi.fn(),
-			getReleaseListText: vi.fn()
+			getReleaseListText: vi.fn(),
+			// The latest versions of the ids asked for, from what the registry lists (file-registry-client.latestVersions).
+			latestVersions: vi.fn()
 		}
 	};
+});
+
+registry.latestVersions.mockImplementation(async (_registry: string, _category: string, ids: Iterable<string>) => {
+	const wanted = new Set(ids);
+	const listed = ((await registry.listRegistryExtensions()) ?? []) as { ext_id: string; latest: string }[];
+	return new Map(listed.filter((e) => wanted.has(e.ext_id)).map((e) => [e.ext_id, e.latest]));
 });
 
 let actorReadyResolve: () => void;
@@ -849,8 +857,9 @@ describe('the list of the packages of the realm\'s release', () => {
 		expect(release?.list.packages.get('voting')).toEqual({ kind: 'extension', version: '1.14.2', digest: D('3') });
 	});
 
-	it('offers only the codices it lists, at the listed version', async () => {
+	it('offers only the codices it lists, at the listed version, asking for them and reading no listing', async () => {
 		registry.getReleaseListText.mockResolvedValue(JSON.stringify(LIST));
+		registry.listRegistryCodices.mockClear();
 		registry.listRegistryCodices.mockResolvedValue([
 			{ codex_id: 'syntropia', versions: ['1.1.0', '1.2.0', '1.3.0'], latest: '1.3.0' },
 			{ codex_id: 'dominion', versions: ['1.0.1'], latest: '1.0.1' }
@@ -860,6 +869,14 @@ describe('the list of the packages of the realm\'s release', () => {
 		const offered = await listAvailableCodices();
 		expect(offered.map((c) => [c.id, c.versions])).toEqual([['syntropia', ['1.2.0']]]);
 		expect(registry.getExtensionManifest).toHaveBeenCalledWith('registry-id', 'syntropia', '1.2.0');
+		expect(registry.listRegistryCodices).not.toHaveBeenCalled();
+	});
+
+	it('leaves out a codex it lists that the registry does not hold at the listed version', async () => {
+		registry.getReleaseListText.mockResolvedValue(JSON.stringify(LIST));
+		registry.getExtensionManifest.mockResolvedValue(null);
+		const { listAvailableCodices } = await import('./api');
+		expect(await listAvailableCodices()).toEqual([]);
 	});
 
 	it('installs the listed versions, naming the listed digests the realm pins', async () => {

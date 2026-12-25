@@ -41,25 +41,93 @@ async function fetchJson<T>(url: string): Promise<T> {
   return (await resp.json()) as T;
 }
 
+/** At most this many pages of one listing: a registry whose listing never ends cannot hold up the page that reads it. */
+export const LISTING_PAGES_MAX = 200;
+
 /**
- * List every extension published in the given file_registry canister.
- * Returns the same shape as the candid `list_extensions` query.
+ * Every entry of the file registry's listing ``route`` (``/api/extensions`` or ``/api/codices``), sorted by ``key``. The
+ * registry answers a page at a time: a page that is not the last carries ``X-Next-After``, the percent-encoded id the
+ * next page starts after (``?after=``); the last carries none, nor does a registry that lists in one page. Reading
+ * only the first page would let the packages that sort first hide the others. With ``until``, it stops once the pages
+ * have passed that id: every entry up to it is read. An ``after`` that does not move past the one before, or more than
+ * LISTING_PAGES_MAX pages, ends it with an error that says so.
  */
-export async function listRegistryExtensions(
-  registryCanisterId: string,
-): Promise<RegistryExtension[]> {
-  const base = fileRegistryBaseUrlFor(registryCanisterId);
-  return fetchJson<RegistryExtension[]>(`${base}/api/extensions`);
+export async function listAllPages<T>(base: string, route: string, until?: string): Promise<T[]> {
+  const items: T[] = [];
+  let after = '';
+  for (let pages = 0; pages < LISTING_PAGES_MAX; pages++) {
+    const url = after ? `${base}${route}?after=${encodeURIComponent(after)}` : `${base}${route}`;
+    const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status} from ${url}: ${await resp.text().catch(() => '')}`);
+    }
+    const page = await resp.json();
+    if (!Array.isArray(page)) throw new Error(`${route}: the file registry's page is not a list`);
+    items.push(...(page as T[]));
+    const header = resp.headers.get('X-Next-After');
+    if (header === null) return items;
+    let next: string;
+    try {
+      next = decodeURIComponent(header);
+    } catch {
+      throw new Error(`${route}: the file registry's next page is named ${JSON.stringify(header)}, no percent-encoded id`);
+    }
+    if (next <= after) {
+      throw new Error(
+        `${route}: the file registry's next page starts after ${JSON.stringify(next)}, which does not move past ` +
+          `${JSON.stringify(after)}: its listing goes round, and reading stops`,
+      );
+    }
+    if (until !== undefined && next >= until) return items;
+    after = next;
+  }
+  throw new Error(
+    `${route}: the file registry's listing runs past ${LISTING_PAGES_MAX} pages, so reading stops: what it lists after ` +
+      `${JSON.stringify(after)} is not shown`,
+  );
 }
 
 /**
- * List every codex package published in the given file_registry canister.
+ * List every extension published in the given file_registry canister, every page of it, or with ``until`` those up to
+ * that id. Returns the same shape as the candid `list_extensions` query.
+ */
+export async function listRegistryExtensions(
+  registryCanisterId: string,
+  until?: string,
+): Promise<RegistryExtension[]> {
+  return listAllPages<RegistryExtension>(fileRegistryBaseUrlFor(registryCanisterId), '/api/extensions', until);
+}
+
+/**
+ * List every codex package published in the given file_registry canister, every page of it, or with ``until`` those up
+ * to that id.
  */
 export async function listRegistryCodices(
   registryCanisterId: string,
+  until?: string,
 ): Promise<RegistryCodex[]> {
-  const base = fileRegistryBaseUrlFor(registryCanisterId);
-  return fetchJson<RegistryCodex[]>(`${base}/api/codices`);
+  return listAllPages<RegistryCodex>(fileRegistryBaseUrlFor(registryCanisterId), '/api/codices', until);
+}
+
+/**
+ * The latest published version of each of ``ids``, extensions or codices, by id: the pages up to the last of them, which
+ * sort by id, and no further. An id the registry does not hold is left out.
+ */
+export async function latestVersions(
+  registryCanisterId: string,
+  category: 'ext' | 'codex',
+  ids: Iterable<string>,
+): Promise<Map<string, string>> {
+  const wanted = new Set(ids);
+  const latest = new Map<string, string>();
+  if (wanted.size === 0) return latest;
+  const last = [...wanted].sort().at(-1);
+  const listed =
+    category === 'ext'
+      ? (await listRegistryExtensions(registryCanisterId, last)).map((e) => [e.ext_id, e.latest] as const)
+      : (await listRegistryCodices(registryCanisterId, last)).map((c) => [c.codex_id, c.latest] as const);
+  for (const [id, version] of listed) if (wanted.has(id) && version) latest.set(id, version);
+  return latest;
 }
 
 /**
@@ -123,15 +191,11 @@ export async function getExtensionManifest(
  *
  * `category` must be either `'ext'` (extension) or `'codex'`.
  *
- * Implementation note: this delegates to the same HTTP listing
- * endpoints (`/api/extensions`, `/api/codices`) used by
- * `listRegistryExtensions` / `listRegistryCodices`, rather than
- * constructing a separate `@dfinity/agent` Actor for the registry
- * canister's candid `latest_version` query. The HTTP response already
- * carries `latest`; using it here keeps the file_registry client free
- * of a per-canister Actor (matching the rationale in this file's
- * top-level docstring) and avoids bundling a second IDL into
- * realm_frontend just to read a single field.
+ * Implementation note: this reads the same HTTP listing endpoints
+ * (`/api/extensions`, `/api/codices`), up to the page that holds `itemId`
+ * (``latestVersions``), rather than constructing a separate `@dfinity/agent`
+ * Actor for the registry canister's candid `latest_version` query: the HTTP
+ * reply carries `latest`, and the realm_frontend bundles no second IDL.
  *
  * Returns undefined if the item is not present in the registry.
  */
@@ -140,12 +204,7 @@ export async function latestVersion(
   category: 'ext' | 'codex',
   itemId: string,
 ): Promise<string | undefined> {
-  if (category === 'ext') {
-    const exts = await listRegistryExtensions(registryCanisterId);
-    return exts.find((e) => e.ext_id === itemId)?.latest;
-  }
-  const codices = await listRegistryCodices(registryCanisterId);
-  return codices.find((c) => c.codex_id === itemId)?.latest;
+  return (await latestVersions(registryCanisterId, category, [itemId])).get(itemId);
 }
 
 /**
