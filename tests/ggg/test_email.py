@@ -137,6 +137,20 @@ def test_a_member_asks_for_at_most_five_codes_a_day(agora):
     give("alice")
 
 
+def test_deleting_the_address_gives_no_more_codes_that_day(agora):
+    for _ in range(3):
+        give("alice")
+        ok("email_delete", "alice")
+    give("alice")
+    ok("email_delete", "alice")
+    give("alice")
+    ok("email_delete", "alice")
+    assert "at most 5 codes a day" in denied("email_set", "alice", for_senders="ab", own_copy="ab", epoch=1)
+    assert MemberEmail["alice"] is None and len([i for i in rows(EmailOut) if i.member == "alice"]) <= 1
+    later(DAY)
+    give("alice")
+
+
 def test_an_address_is_given_only_as_ciphertexts_for_the_current_epoch(agora):
     good = {"for_senders": "ab12", "own_copy": "cd34", "epoch": 1}
     for wrong in ({"for_senders": "alice@example.org"}, {"own_copy": "AB"}, {"own_copy": "abc"},

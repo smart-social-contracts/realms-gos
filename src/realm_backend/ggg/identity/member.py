@@ -16,3 +16,7 @@ class Member(Row):
     # the move votes nowhere and moves no further until the move ends (api.members.may_act_now).
     moving_to = String(default="", indexed=True)
     moving_since = Integer(default=0)
+    # The email verification codes the member asked for on ``email_codes_day`` (days since 1970, UTC): kept here, not
+    # with the address (MemberEmail), which the member may delete (api.email.email_set).
+    email_codes = Integer(default=0)
+    email_codes_day = Integer(default=0)

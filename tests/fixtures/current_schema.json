@@ -3310,6 +3310,16 @@
     "kind": "property",
     "type": "Integer"
    },
+   "email_codes": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "email_codes_day": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "id": {
     "has_default": false,
     "kind": "property",

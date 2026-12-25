@@ -165,18 +165,24 @@ def email_set(c, args):
     ``email-senders:<epoch>``, and ``own_copy``, encrypted for your own principal, both with this canister's
     ``crypto_public_key`` (vetKeys IBE, in hex); ``epoch`` is the realm's current one (email_status). The realm keeps
     only the two, unverified until you type the code a sender mails to the address (email_verify); at most CODES_A_DAY
-    codes a day. Each is at most ADDRESS_CIPHERTEXT_MAX hex characters, what an address of ADDRESS_MAX characters
+    codes a day, whether or not you deleted the address in between. Each is at most ADDRESS_CIPHERTEXT_MAX hex characters, what an address of ADDRESS_MAX characters
     encrypts to. Only a member kept on this canister has an address here. Returns ``email``, as email_status."""
-    if Member["id", c.user] is None:
+    member = Member["id", c.user]
+    if member is None:
         raise Forbidden("[email_not_member] only a member of this quarter keeps an address here")
     named_senders()
     epoch = current_epoch(args)
     for_senders = hex_text(args.get("for_senders"), "for_senders", ADDRESS_CIPHERTEXT_MAX)
     own_copy = hex_text(args.get("own_copy"), "own_copy", ADDRESS_CIPHERTEXT_MAX)
-    row = MemberEmail["id", c.user] or MemberEmail(id=c.user)
-    asked = row.asked if row.asked_day == today() else 0
+    row = MemberEmail["id", c.user]
+    # Counted on the member, whom deleting the address leaves as they are; what the address counted the day this
+    # release came counts too.
+    asked = max(member.email_codes if member.email_codes_day == today() else 0,
+                row.asked if row is not None and row.asked_day == today() else 0)
     if asked >= CODES_A_DAY:
         raise Fail(f"[email_too_many_codes] at most {CODES_A_DAY} codes a day: try again tomorrow")
+    row = row or MemberEmail(id=c.user)
+    member.email_codes, member.email_codes_day = asked + 1, today()
     drop_mail(c.user)
     item = EmailOut(id=next_id(EmailOut, "MAIL"), kind="code", member=c.user, at=chain.now())
     put(row, for_senders=for_senders, own_copy=own_copy, epoch=epoch, verified_at=0, bounced=False, code_item=item.id,
