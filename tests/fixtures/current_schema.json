@@ -683,6 +683,26 @@
   },
   "version": 1
  },
+ "CodexMemory": {
+  "alias": "id",
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "memory": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "{}",
+    "kind": "property",
+    "type": "Json"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Contract": {
   "alias": "id",
   "fields": {
@@ -5741,6 +5761,16 @@
     "type": "String"
    },
    "reply": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "salary": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "seat": {
     "default": "",
     "kind": "property",
     "type": "String"

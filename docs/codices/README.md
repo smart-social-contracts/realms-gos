@@ -55,7 +55,7 @@ All are optional. The manifest's `hooks` lists the ones the codex implements.
 | `on_stage_change` | a change of the realm's stage | `{"stage"}` | anything |
 | `on_seats_change` | `position_create`, `position_edit` and `position_close`, when a department has more or fewer seats than before; not when a codex made the change | `{"department", "before", "seats", "policy"}` | anything; the codex may set the department's policy anew |
 | `on_invoice_paid` | the check that finds an invoice paid | `{"invoice", "payer", "reason"}` | anything |
-| `check_appointment` | `appoint` and `appoint_acting`, for a member | `{"user", "position", "status", "reason"}`, the last two of the membership | `{"refuse": "<why>"}` refuses it; anything else lets it through |
+| `check_appointment` | `appoint` and `appoint_acting`, for a member | `{"user", "position", "status", "reason"}`, the last two of the membership | `{"refuse": "<why>"}` refuses it; anything else lets it through, and so does a hook that fails: the codex is then unhealthy |
 | `assign_quarter` | `join_targets`, in a federation | `{"user", "quarters": [{"id", "name", "population", …}]}` | `{"quarter": "<id>"}`, one of the offered ids; anything else keeps the default |
 | `federal_vote_outcome` | the end of a vote of this realm's member realms: every leg is in, or the deadline has passed | `{"vote", "action", "legs": [{"realm", "name", "population", "member", "status", "outcome", "yes", "no", "abstain", "eligible"}], "tally"}` | `True` passes the vote; anything else fails it, a text being the reason. It only answers: with an effect it fails |
 | `member_realm_vote` | the look at a realm this one is a member of, when it finds a new vote of its member realms | `{"realm", "vote", "action"}` | `{"department": "<id>"}`, who decides this realm's word; anything else leaves it to the whole realm |
@@ -64,7 +64,9 @@ A codex may list more functions in `hooks` and have the realm run them on a sche
 in a hook runs the codex's `pay_salaries` (also a `@hook`) at once and then every hour, with `args` `{}`. It needs
 `codex_task_schedule` in `capabilities`. The function runs as any hook does, with the same capabilities. The task belongs
 to the realm: it shows in the task list, no member can change it, and it ends when the active codex no longer lists the
-function. Schedule again in `init`, so that an upgrade of the codex keeps its schedule.
+function. Schedule again in `init`, so that an upgrade of the codex keeps its schedule: that keeps the rhythm, so the
+new version's function first runs when the old one's would have. A revert starts again what the restored codex had
+scheduled.
 
 `setup_launch` puts the realm in `alpha`, and `realm_stage_set` then in `beta` and `production`. The department to which
 the codex gives `realm.set_stage` decides, when the call names it, else the whole realm does. Nothing enters the later
@@ -77,8 +79,8 @@ keep what was set with `realm.remember` and compare; Agora does this for its vot
 An entry of the manifest's `parameters` with `decided_by`, a department, is a setting that department may change with
 `codex_setting_set`, within the entry's `min` and `max`.
 
-`init` should be **idempotent**: it runs again on every install of the codex, including upgrades
-and reverts.
+`init` should be **idempotent**: it runs again on every install of the codex, upgrades included. A revert
+does not run it.
 
 A failing hook never fails the operation that fired it. `codex_status` then reports the codex as
 unhealthy, with the error, until a hook succeeds again. However the hook fails counts: an error inside it,
@@ -125,7 +127,7 @@ and a voting member should read first.
 Every other block of the manifest (`fees`, `governance`, `membership`, `onboarding`, `seed`, …) is
 configuration the hooks read with `realm.setting("fees.registration")`. A realm's
 `manifest_data.config_overrides` are merged over it, so a realm can change values without changing
-the codex (no operation edits them yet).
+the codex (`codex_setting_set`, for the `parameters` the codex lets a department change).
 `parameters` describes the values a founder may tune in the setup wizard:
 
 ```json

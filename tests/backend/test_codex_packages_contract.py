@@ -60,6 +60,21 @@ def _hook_functions(codex_dir):
     }
 
 
+def _scheduled(source):
+    """The functions the code has the realm run itself: the first argument of its ``realm.schedule(...)`` calls."""
+    return {
+        node.args[0].id
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "realm.schedule"
+        and node.args and isinstance(node.args[0], ast.Name)
+    }
+
+
+def _never_run(hooks, source):
+    """The ``hooks`` of a manifest that nothing runs: neither the realm at an event of its own nor the codex's schedule."""
+    return sorted(set(hooks) - KNOWN_HOOKS - _scheduled(source))
+
+
 CODEX_DIRS = _codex_dirs()
 CODEX_IDS = [d.name for d in CODEX_DIRS]
 
@@ -130,11 +145,12 @@ class TestPackageLayout:
 
 class TestHookContract:
     def test_manifest_hooks_are_known(self, codex_dir):
-        hooks = _manifest(codex_dir).get("hooks", [])
-        unknown = set(hooks) - KNOWN_HOOKS
-        if "codex_task_schedule" in _manifest(codex_dir).get("capabilities", []):
-            return  # the others are the functions the codex schedules itself
-        assert not unknown, f"hooks the realm never fires: {sorted(unknown)}"
+        unknown = _never_run(_manifest(codex_dir).get("hooks", []), (codex_dir / "backend" / "hooks.py").read_text())
+        assert not unknown, f"hooks the realm never fires: {unknown}"
+
+    def test_a_misspelled_hook_shows_beside_a_scheduled_function(self):
+        source = "def init(args):\n    realm.schedule(pay, 3600)\n"
+        assert _never_run(["init", "pay", "on_user_registered"], source) == ["on_user_registered"]
 
     def test_manifest_hooks_are_the_hook_functions(self, codex_dir):
         """A hook missing from the manifest is never fired; a listed one that is not defined fails when fired."""

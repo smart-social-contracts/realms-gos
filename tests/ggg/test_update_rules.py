@@ -455,10 +455,16 @@ def test_a_chapter_of_the_own_layer_does_what_its_acts_list(realm):  # noqa: F81
     later(3600)
     fire_timers()
     assert ticks() == {"runs": 2}
-    install(change_list({"arcadia/finances": text(FINANCES % 5)}, replaces=active_id(), remove=["arcadia/worker"]))
+    first = active_id()
+    install(change_list({"arcadia/finances": text(FINANCES % 5)}, replaces=first, remove=["arcadia/worker"]))
     later(3600)
     fire_timers()
     assert TaskSchedule["proposal codex function worker.tick@1"].disabled and ticks() == {"runs": 2}
+    ok("codex_revert", "ctl", codex=first)  # back to the chapter, which goes on as before
+    for _ in range(2):  # the message after the revert schedules it, and an hour later it runs
+        later(3600)
+        fire_timers()
+    assert not TaskSchedule["proposal codex function worker.tick@1"].disabled and ticks() == {"runs": 3}
 
 
 def test_a_scheduled_function_runs_its_own_chapter_and_clears_no_other_failure(realm):  # noqa: F811

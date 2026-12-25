@@ -8,7 +8,7 @@ from core import legislation
 from core import sandbox
 from core import signing
 from core.db import Conflict, Fail, Forbidden, NotFound, find, first, latest, view, window
-from ggg import Codex, Department, InstallJob, LayeredCodex, Realm, Task, TaskExecution, TaskSchedule
+from ggg import Codex, CodexMemory, Department, InstallJob, LayeredCodex, Realm, Task, TaskExecution, TaskSchedule
 from core.op import op
 from api import extensions, update_rules
 from api.extensions import checksum, trust
@@ -100,7 +100,7 @@ def hook(name, context=None, question=False):
     if codex is None or name not in (codex.manifest or {}).get("hooks", []):
         return None
     facts = {"codex": codex.id, "config": config(codex), "now": chain.now(), "today": localtime.today(),
-             "voting": {**settings(), "voting_window": rule_to_record()["window"]}, "memory": memory().get(family(codex), {}),
+             "voting": {**settings(), "voting_window": rule_to_record()["window"]}, "memory": memory(),
              "realm": {**view(Realm["1"], *REALM_FIELDS), "stages": Realm["1"].manifest_data.get("stages", {})}}
     try:
         out = yield from sandbox.call(codex.source, name, context or {}, facts, codex.capabilities or [],
@@ -161,34 +161,35 @@ def task_name(fn):
 def codex_task_schedule(c, args):
     """Run ``hook``, a function the active codex's manifest lists in ``hooks``, now and then every ``every`` seconds (an
     hour at least). Only that codex may ask, as the effect of a hook: the realm accepted its code and its manifest when
-    it installed it, and the function can do no more than the manifest's ``capabilities``. Asking again sets the time
-    again, so ``init`` can ask at every install. The task is the realm's own: no member changes it. It ends when the
-    active codex no longer lists the function. Returns ``task``."""
+    it installed it, and the function can do no more than the manifest's ``capabilities``. Asking again, as ``init`` may at
+    every install, keeps the rhythm: the next run is ``every`` seconds after the last one. The task is the realm's own: no
+    member changes it. It ends when the active codex no longer lists the function. Returns ``task``."""
     if not (c.origin == "codex" and c.legacy):
         raise Forbidden("only the active codex schedules its functions")
-    fn, every = args["hook"], args["every"]
-    if active_legacy() is None:
+    fn, every, codex = args["hook"], args["every"], active_legacy()
+    if codex is None:
         raise Fail("a layered codex lists its functions in the schedules of a chapter")
-    if fn in FIRED or fn not in (active_legacy().manifest or {}).get("hooks", []):
+    if fn in FIRED or fn not in (codex.manifest or {}).get("hooks", []):
         raise Fail(f"{fn} is not a function the codex's manifest lists in hooks for the codex to schedule")
     if type(every) is not int or every < TASK_EVERY:
         raise Fail(f"every is a whole number of seconds, {TASK_EVERY} at least")
+    codex.schedules = {**codex.schedules, fn: every}
     return {"task": start_task(fn, every)}
 
 
 def start_task(fn, every):
-    """The realm's own task that runs the codex's function ``fn`` now and then every ``every`` seconds; its name."""
+    """Have the realm run ``fn``, a function of the active codex, every ``every`` seconds: next that long after its last
+    run, whoever asks and however often, or at once when that has passed or it never ran. Returns the task's name."""
     from api import tasks
 
     name = task_name(fn)
-    task = Task[name]
-    if task is None:
+    if Task[name] is None:
         task = Task(name=name, metadata=json.dumps({"creator": chain.self_id()}), status="pending")
         tasks.define(task, [("codex_task_run", {"hook": fn}, 0)])
-        when = TaskSchedule(name=f"{name}@1", task=task, last_run_at=0, run_at=chain.now(), repeat_every=every)
-    else:
-        task.status, when = "pending", TaskSchedule[f"{name}@1"]
-        when.run_at, when.repeat_every = chain.now(), every
+        TaskSchedule(name=f"{name}@1", task=task, last_run_at=0, run_at=0, repeat_every=every)
+    when = TaskSchedule[f"{name}@1"]
+    due = when.last_run_at + every if when.last_run_at else 0
+    when.run_at, when.repeat_every = max(chain.now(), due), every
     tasks.enable(when, True)
     tasks.arm(when)
     return name
@@ -230,7 +231,9 @@ def memory_key():
 
 
 def memory():
-    return (Realm["1"].manifest_data or {}).get("codex_memory", {})
+    """What the active codex keeps."""
+    kept = CodexMemory[memory_key()]
+    return kept.memory if kept else {}
 
 
 @op(None, public=True)
@@ -242,12 +245,11 @@ def codex_remember(c, args):
         raise Forbidden("only the active codex keeps its memory")
     kept = args["memory"]
     if args.get("part"):
-        kept = {**memory().get(memory_key(), {}), str(args["part"]): kept}
+        kept = {**memory(), str(args["part"]): kept}
     if not isinstance(kept, dict) or len(json.dumps(kept)) > MEMORY_MAX:
         raise Fail(f"a codex's memory is a record of at most {MEMORY_MAX} characters of JSON")
-    c.quiet = True
-    Realm["1"].manifest_data = {**(Realm["1"].manifest_data or {}),
-                                "codex_memory": {**memory(), memory_key(): kept}}
+    c.quiet, key = True, memory_key()
+    (CodexMemory[key] or CodexMemory(id=key)).memory = kept
 
 
 @op("realm.data_view", read=True)
@@ -255,8 +257,8 @@ def codex_facts(c, args):
     """What a chapter's hook needs of the realm besides its entities: the ``memory`` the codex keeps (codex_remember), the
     ``voting`` rules in force, as somebody set them, with the ``voting_window``, the date the realm first entered each
     of its ``stages``, and whether it is a ``capital``."""
-    codex, realm = active(), Realm["1"]
-    return {"memory": memory().get(memory_key(), {}) if codex else {},
+    realm = Realm["1"]
+    return {"memory": memory() if active() else {},
             "voting": {**settings(), "voting_window": rule_to_record()["window"]},
             "stages": realm.manifest_data.get("stages", {}), "capital": bool(realm.is_capital)}
 
@@ -556,7 +558,7 @@ def codex_install(c, args):
                                   capabilities=manifest.get("capabilities", []))
     row = Codex[key] or Codex(id=key)
     row.version, row.checksum, row.manifest, row.source = manifest["version"], digest, manifest, source
-    row.capabilities, row.installed_at = manifest.get("capabilities", []), chain.now()
+    row.capabilities, row.installed_at, row.schedules = manifest.get("capabilities", []), chain.now(), {}
     switch_to(row, current)
     if isinstance(current, LayeredCodex):
         legislation.load(None)
@@ -639,12 +641,18 @@ def only_previous(target):
 def restore(target, proposal=""):
     """The revert: ``target``, an earlier codex of either kind, is the active codex again and the one it replaces is
     reverted. No ``on_codex_activate`` hook runs (§10.5), and nothing else about the codex changes: it keeps the voting
-    rule and window it was recorded with. The ``proposal`` that carried the revert, if any, is named in the journal. A
-    capital's quarters restore it too (api.propagation). Returns ``codex``."""
+    rule and window it was recorded with, and the realm runs again the functions it had scheduled. The ``proposal`` that
+    carried the revert, if any, is named in the journal. A capital's quarters restore it too (api.propagation). Returns
+    ``codex``."""
     if isinstance(target, Codex):
         runnable(target.manifest or {})
     current = active()
     current.status, target.status = "reverted", "active"
+    if isinstance(target, Codex):
+        for fn, every in target.schedules.items():
+            start_task(fn, every)
+    else:
+        chain.set_timer(0, lambda: schedule_chapters(target.id))
     if isinstance(current, LayeredCodex) or isinstance(target, LayeredCodex):
         legislation.warm(target if isinstance(target, LayeredCodex) else None)
     store.remember_in_force(chain.now())
