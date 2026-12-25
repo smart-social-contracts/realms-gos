@@ -29,6 +29,7 @@ from core.models import (
     listings_newest_first,
     listings_of,
     purchases_of,
+    sized_page,
 )
 from ic_python_logging import get_logger
 
@@ -302,7 +303,8 @@ def list_assistants_page(cursor: int, count: int, verified_only: bool) -> Dict:
     items, next_cursor = listings_newest_first(
         AssistantListingEntity, cursor, count, verified_only, lambda a: _visible(a, verified_only)
     )
-    return {"listings": [_to_dict(a) for a in items], "next_cursor": next_cursor}
+    listings, next_cursor = sized_page(items, _to_dict, next_cursor)  # by size too: a reply carries 2 MiB
+    return {"listings": listings, "next_cursor": next_cursor}
 
 
 def search_assistants_page(query: str, cursor: int, count: int, verified_only: bool) -> Dict:
@@ -313,7 +315,8 @@ def search_assistants_page(query: str, cursor: int, count: int, verified_only: b
         AssistantListingEntity, cursor, count, verified_only,
         lambda a: _visible(a, verified_only) and _matches(a, q),
     )
-    return {"listings": [_to_dict(a) for a in items], "next_cursor": next_cursor}
+    listings, next_cursor = sized_page(items, _to_dict, next_cursor)  # by size too: a reply carries 2 MiB
+    return {"listings": listings, "next_cursor": next_cursor}
 
 
 def get_developer_assistants(developer: str) -> List[Dict]:

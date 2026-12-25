@@ -24,6 +24,7 @@ from core.models import (
     listings_newest_first,
     listings_of,
     purchases_of,
+    sized_page,
 )
 from ic_python_logging import get_logger
 
@@ -278,7 +279,8 @@ def list_extensions_page(cursor: int, count: int, verified_only: bool) -> Dict:
     items, next_cursor = listings_newest_first(
         ExtensionListingEntity, cursor, count, verified_only, lambda e: _visible(e, verified_only)
     )
-    return {"listings": [_to_dict(e) for e in items], "next_cursor": next_cursor}
+    listings, next_cursor = sized_page(items, _to_dict, next_cursor)  # by size too: a reply carries 2 MiB
+    return {"listings": listings, "next_cursor": next_cursor}
 
 
 def search_extensions_page(query: str, cursor: int, count: int, verified_only: bool) -> Dict:
@@ -289,7 +291,8 @@ def search_extensions_page(query: str, cursor: int, count: int, verified_only: b
         ExtensionListingEntity, cursor, count, verified_only,
         lambda e: _visible(e, verified_only) and _matches(e, q),
     )
-    return {"listings": [_to_dict(e) for e in items], "next_cursor": next_cursor}
+    listings, next_cursor = sized_page(items, _to_dict, next_cursor)  # by size too: a reply carries 2 MiB
+    return {"listings": listings, "next_cursor": next_cursor}
 
 
 def get_developer_extensions(developer: str) -> List[Dict]:

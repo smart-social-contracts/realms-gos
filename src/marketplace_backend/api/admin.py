@@ -24,10 +24,12 @@ from core.models import (
     DeveloperLicenseEntity,
     DeveloperProfileEntity,
     ExtensionListingEntity,
+    PAGE_BYTES,
     RetiredListingEntity,
     SCAN_BUDGET,
     by_alias,
     join_cursor,
+    json_bytes,
     newest_first,
     split_cursor,
 )
@@ -104,10 +106,17 @@ def list_listings_page(cursor: int, count: int) -> Dict[str, Any]:
     count = _page_count(count)
     part, position = split_cursor(cursor)
     out: List[Dict[str, Any]] = []
+    used = 0
     while part < len(_KIND_TABLES) and len(out) < count:
         kind, entity_cls, id_field = _KIND_TABLES[part]
         items, position = newest_first(entity_cls, position, count - len(out), lambda listing: True)
-        out.extend(_summary(kind, str(getattr(item, id_field) or ""), item) for item in items)
+        for item in items:
+            row = _summary(kind, str(getattr(item, id_field) or ""), item)
+            weight = json_bytes(row)
+            if out and used + weight > PAGE_BYTES:  # a page ends by size too: it goes on at this listing
+                return {"listings": out, "next_cursor": join_cursor(part, int(item._id))}
+            out.append(row)
+            used += weight
         if position:
             break  # this kind goes on in the next call
         part += 1

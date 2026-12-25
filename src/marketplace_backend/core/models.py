@@ -465,6 +465,33 @@ def split_cursor(cursor: int) -> Tuple[int, int]:
     cursor = int(cursor or 0)
     return cursor >> _PART_SHIFT, cursor & ((1 << _PART_SHIFT) - 1)
 
+# The most a page of rows comes to, in UTF-8 bytes of JSON: a reply to another canister carries 2 MiB, and the same rows
+# in Candid take about as much again
+PAGE_BYTES = 1_000_000
+
+
+def json_bytes(value) -> int:
+    """The UTF-8 bytes of ``value``'s JSON text with its non-ASCII characters as they are, as the canister writes it:
+    what a reply carries."""
+    return len(json.dumps(value, default=str, ensure_ascii=False).encode("utf-8", "surrogatepass"))
+
+
+def sized_page(rows, show: Callable, next_cursor: int, most: int = 0) -> Tuple[list, int]:
+    """``rows`` as ``show`` shows each, as many as come to at most ``most`` bytes (default PAGE_BYTES), and the
+    page's cursor: the id of the first row left out when the page ends by size, else ``next_cursor``. Always at least
+    one row, so that a reader goes on, whatever one row weighs."""
+    most = most or PAGE_BYTES
+    shown, used = [], 0
+    for row in rows:
+        item = show(row)
+        weight = json_bytes(item)
+        if shown and used + weight > most:
+            return shown, int(row._id)
+        shown.append(item)
+        used += weight
+    return shown, next_cursor
+
+
 def newest_first(entity_cls, cursor: int, count: int, keep: Callable) -> Tuple[list, int]:
     """Up to ``count`` entities ``keep`` accepts, newest (highest id) first.
 

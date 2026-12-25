@@ -18,10 +18,12 @@ from core.models import (
     AssistantListingEntity,
     CodexListingEntity,
     ExtensionListingEntity,
+    PAGE_BYTES,
     QUEUED_STATUSES,
     by_alias,
     index_newest_first,
     join_cursor,
+    json_bytes,
     listing_indexes_ready,
     newest_first,
     split_cursor,
@@ -214,13 +216,20 @@ def list_pending_audits_page(cursor: int, count: int) -> Dict[str, Any]:
     ready = listing_indexes_ready()
     part, position = split_cursor(cursor)
     out: List[Dict[str, Any]] = []
+    used = 0
     while part < len(_QUEUE_TABLES) and len(out) < count:
         kind, entity_cls, id_field = _QUEUE_TABLES[part]
         if ready:
             items, position = index_newest_first(entity_cls, "queued", position, count - len(out), _in_queue)
         else:
             items, position = newest_first(entity_cls, position, count - len(out), _in_queue)
-        out.extend(_queued(kind, str(getattr(item, id_field)), item) for item in items)
+        for item in items:
+            row = _queued(kind, str(getattr(item, id_field)), item)
+            weight = json_bytes(row)
+            if out and used + weight > PAGE_BYTES:  # a page ends by size too: it goes on at this listing
+                return {"listings": out, "next_cursor": join_cursor(part, int(item._id))}
+            out.append(row)
+            used += weight
         if position:
             break  # this kind goes on in the next call
         part += 1

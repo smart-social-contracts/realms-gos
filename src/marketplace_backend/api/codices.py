@@ -27,6 +27,7 @@ from core.models import (
     listings_newest_first,
     listings_of,
     purchases_of,
+    sized_page,
 )
 from ic_python_logging import get_logger
 
@@ -265,7 +266,8 @@ def list_codices_page(cursor: int, count: int, verified_only: bool) -> Dict:
     items, next_cursor = listings_newest_first(
         CodexListingEntity, cursor, count, verified_only, lambda c: _visible(c, verified_only)
     )
-    return {"listings": [_to_dict(c) for c in items], "next_cursor": next_cursor}
+    listings, next_cursor = sized_page(items, _to_dict, next_cursor)  # by size too: a reply carries 2 MiB
+    return {"listings": listings, "next_cursor": next_cursor}
 
 
 def search_codices_page(query: str, cursor: int, count: int, verified_only: bool) -> Dict:
@@ -276,7 +278,8 @@ def search_codices_page(query: str, cursor: int, count: int, verified_only: bool
         CodexListingEntity, cursor, count, verified_only,
         lambda c: _visible(c, verified_only) and _matches(c, q),
     )
-    return {"listings": [_to_dict(c) for c in items], "next_cursor": next_cursor}
+    listings, next_cursor = sized_page(items, _to_dict, next_cursor)  # by size too: a reply carries 2 MiB
+    return {"listings": listings, "next_cursor": next_cursor}
 
 
 def get_developer_codices(developer: str) -> List[Dict]:
