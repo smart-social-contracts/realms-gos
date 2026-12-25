@@ -651,15 +651,24 @@ def setup_launch(c, args):
     return {"realm": realm.id, "status": stage, **({"empty_root": True} if nobody else {})}
 
 
-def enter(stage):
+def enter(stage, hook_now=True):
     """Put the realm in ``stage``, tell its quarters and the registries that list it, and run the codex's
-    ``on_stage_change``. A generator."""
+    ``on_stage_change``: here, or with ``hook_now`` false in a message of its own, for a stage the codex set from one of
+    its hooks, so that no hook runs inside another. A generator."""
     from api import listing, quarters  # they import this module
 
     Realm["1"].status = stage
     note_stage(stage)
     quarters.push_settings()
     listing.publish_soon()
+    if hook_now:
+        yield from codex.hook("on_stage_change", {"stage": stage})
+    else:
+        chain.set_timer(0, lambda: stage_changed(stage))
+
+
+def stage_changed(stage):
+    """The codex's ``on_stage_change`` for ``stage``, which the realm entered in an earlier message. A generator."""
     yield from codex.hook("on_stage_change", {"stage": stage})
 
 
@@ -688,9 +697,10 @@ def next_stage(args):
 def realm_stage_set(c, args):
     """Move the realm to the next ``stage`` of its lifecycle: ``beta`` from alpha, ``production`` from beta. It never goes
     back. ``department`` decides, if the realm gave it ``realm.set_stage``; without one, the whole realm votes. The
-    quarters follow their capital. Returns the ``status``."""
+    quarters follow their capital. The codex may set it from a hook, as one of its own operations (CODEX_OWN), when its
+    manifest names it: its ``on_stage_change`` then runs in a message of its own. Returns the ``status``."""
     next_stage(args)
-    yield from enter(args["stage"])
+    yield from enter(args["stage"], hook_now=c.origin != "codex")
     return {"status": args["stage"]}
 
 
