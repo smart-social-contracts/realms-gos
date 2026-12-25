@@ -49,6 +49,10 @@ HOOK_ONLY = ("link_notify", "email_done")
 # The federation_message topics that carry a codex across a realm's quarters (api.propagation): like the reserved
 # operations, no chapter, hook or forbid runs on a message that carries one, or a codex could refuse its own revert.
 PROPAGATION = ("codex.stage", "codex.unstage", "codex.revert")
+# The federation_message topics about a federal vote: those that open one carry its action, those that end one name
+# the vote, whose action is the one stored. Any other topic is about no vote, whatever its body holds.
+VOTE_OPENS = ("federal_vote.propose", "federal_vote.open")
+VOTE_ENDS = ("federal_vote.result", "federal_vote.cancel")
 CARRIED_DEPTH = 16  # how deep is_reserved follows a call carried to a vote that carries another one
 ACTIONS = ("ggg_read", "local_day")  # what a chapter may ask the realm, through the sandbox's rpc
 # The operation that switches codices: after it the runtime runs the new codex, so the hooks the dispatcher would
@@ -332,7 +336,9 @@ def _action_about(op, args):
         return args.get("action")
     if op == "federation_message":
         body = args.get("body") if isinstance(args.get("body"), dict) else {}
-        return body["action"] if "action" in body else _vote_action(body.get("vote"))
+        if args.get("topic") in VOTE_OPENS:  # a vote proposed or opened carries its action
+            return body.get("action")
+        return _vote_action(body.get("vote")) if args.get("topic") in VOTE_ENDS else None
     if op == "quarter_report":
         leg = args.get("leg") if isinstance(args.get("leg"), dict) else {}
         return _vote_action(leg.get("vote"))

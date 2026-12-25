@@ -145,3 +145,10 @@ def test_a_legacy_codex_puts_no_time_zone_to_a_vote_either():
     carried = {"title": "Our time", "action": {"op": "realm_configure", "args": {"timezone": "Asia/Tokyo"}}}
     out = op.run(sandbox.apply("proposal_create", carried, ("proposal_create",), legacy=True))
     assert out == {"ok": False, "error": "a codex never sets a time zone"}
+
+
+def test_a_federation_message_is_about_a_vote_only_by_the_topics_of_federal_votes():
+    reserved = {"op": "codex_revert", "args": {}}
+    assert legislation.is_reserved("federation_message", {"topic": "federal_vote.open", "body": {"action": reserved}})
+    for topic in ("user.arrive", "quarter.secede", "federal_vote.result"):
+        assert not legislation.is_reserved("federation_message", {"topic": topic, "body": {"action": reserved}})
