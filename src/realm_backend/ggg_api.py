@@ -1210,8 +1210,9 @@ BUILD = {
     "department_chart": chart,
     "proposal_get": proposal_detail,
     "proposal_vote": voted,
-    "enforcement_record": lambda o, a: ggg.Event[str(ggg.Event.max_id())],
-    "external_report": lambda o, a: ggg.Event[str(ggg.Event.max_id())],
+    # The event the call wrote, as its reply names it (core.op.RECORDED_IN_LOG): the newest one may be another's
+    "enforcement_record": lambda o, a: ggg.Event[str(o["event"])],
+    "external_report": lambda o, a: ggg.Event[str(o["event"])],
     "notification_send": lambda o, a: {"Dispatch": o["dispatch"]} if "dispatch" in o else {"Notification": o["notification"]},
     "credential_verify": lambda o, a: {"valid": o.get("valid"), **(o.get("checks") or {})},
     "legislation_chapter": lambda o, a: o["text"].encode(),

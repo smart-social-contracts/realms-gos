@@ -15,7 +15,7 @@ import fake_chain
 from core import op
 import world
 from ggg import Codex, Department, Event, Invoice, LayeredCodex, Proposal, Realm, Token
-from kit import call, denied, fire_timers, ok, rows
+from kit import call, denied, fire_timers, ok, rows, touch
 from registry_digest import approved_for
 from test_spec import spec_ops
 
@@ -63,6 +63,7 @@ def t_codex_poke(c, args):
 
 @op.op("treasury.manage")
 def t_note(c, args):
+    touch()  # as a note is kept
     return {"note": "N-" + args["text"], "user": c.user, "origin": c.origin}
 
 

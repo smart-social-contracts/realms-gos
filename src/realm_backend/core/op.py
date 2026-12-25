@@ -17,8 +17,10 @@ MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entit
            "orgs", "procurement", "propagation", "proposals", "quarters", "requests", "setup", "signing", "sweeps",
            "sync_checks", "tasks", "taxes", "treasury")
 SECRET = {"code", "private_data", "payload", "ciphertext"}
+# Operations whose audit event is their record (api.external, api.justice): their reply names it, ``event``
+RECORDED_IN_LOG = ("external_report", "enforcement_record")
 # Operations audited at every call, whatever they changed (dispatch)
-ALWAYS_AUDITED = ("shell",)
+ALWAYS_AUDITED = ("shell",) + RECORDED_IN_LOG
 # Operations that run another operation, named by ``method``, for a member: a log hides that operation's secrets too.
 FORWARDING = ("call_for", "read_for")
 EVENTS_KEPT = 2000
@@ -44,6 +46,7 @@ class Call:
         self.legacy, self.prepared_by, self.root = legacy, prepared_by, root or origin
         self.quiet = False
         self.extension, self.declared = "", ()
+        self.event = None  # the id of the audit event the call wrote, once it wrote one
 
     @property
     def delegated(self):
@@ -216,7 +219,7 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
             # the log, which keeps EVENTS_KEPT of them. The shell's is always kept: the code it runs may read anything.
             changed = waited or writes() != mark or chain.outbound() != calls
             if not call.quiet and (changed or name in ALWAYS_AUDITED or redacted(name, out, args) != out):
-                acted(name, user, by, origin, args, out, grant, prepared)
+                call.event = acted(name, user, by, origin, args, out, grant, prepared)
 
         record = None if reading else audited
         # A delegate's governed call is always a proposal: where the department decides directly, the member's own
@@ -237,6 +240,8 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         else:
             out = yield from watched(legislation.run(name, call, args, governing, lambda: spec["fn"](call, args),
                                                      record, reading), waited)
+        if name in RECORDED_IN_LOG and call.event:
+            out = {**out, "event": call.event}
         if outward:
             import ggg_api
 
@@ -405,11 +410,13 @@ def redacted(name, value, args=None):
 
 def acted(name, user, by, origin, args, out, grant, prepared=None):
     """Record an update, and tell the member if a delegate did it. The approval of a pending action (``prepared``) is the
-    member's own act: the log names the delegate that prepared it and the grant, and the member is told nothing."""
-    audit(name, user, by, origin, args, out, grant or (prepared.grant if prepared else ""),
-          prepared.delegate if prepared else "")
+    member's own act: the log names the delegate that prepared it and the grant, and the member is told nothing.
+    Returns the id of the audit event."""
+    event = audit(name, user, by, origin, args, out, grant or (prepared.grant if prepared else ""),
+                  prepared.delegate if prepared else "")
     if grant:
         poa.notice(grant, name, args, out)
+    return event
 
 
 def audit(name, user, by, origin, args, out, grant="", prepared_by=""):
@@ -423,6 +430,7 @@ def audit(name, user, by, origin, args, out, grant="", prepared_by=""):
     Event(id=str(newest), op=name, user=user, by=by, origin=origin, args=kept, result=bounded(shown),
           at=chain.now(), grant=grant or None, prepared_by=prepared_by)
     Event.forget(str(newest - EVENTS_KEPT))
+    return str(newest)
 
 
 def oldest_event():

@@ -166,10 +166,11 @@ def own_event(before, name):
     """The id of the audit event a step's call of ``name`` wrote, the first one after the event ``before`` with origin
     task: the hooks of the call, or other calls while it waited, may have written later ones. None when it wrote none,
     as a call that changed nothing does."""
+    db, kind = Event.db(), Event.get_full_type_name()
     for i in range(before + 1, Event.max_id() + 1):
-        e = Event[str(i)]
-        if e is not None and e.op == name and e.origin == "task":
-            return e.id
+        row = db.load(kind, str(i))  # the stored row: no Event is built for an event that is not the one
+        if row is not None and row.get("op") == name and row.get("origin") == "task":
+            return str(row.get("id") or i)
     return None
 
 
