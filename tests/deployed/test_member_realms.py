@@ -6,7 +6,8 @@ import pytest
 from network import Network
 
 HOUR, DAY = 3600, 86400
-QUALIFIED = {"voters": "member_realms", "at_least": {"realms": 55_000_000, "population": 65_000_000}, "window": 7 * DAY}
+QUALIFIED = {"voters": "member_realms", "at_least": {"realms": 55_000_000, "population": 65_000_000}, "absent": "no",
+             "window": 7 * DAY}
 
 
 @pytest.fixture(scope="module")

@@ -17,7 +17,6 @@ GGG_TABLE, ADDED_TABLE = ROOT / "docs" / "ggg" / "operations.md", ROOT / "docs" 
 FLAGS = ("read", "delegable", "confirm", "governed", "signing")
 # GGG 0.3.1 renamed the licence operations; a release before it called these, and extensions still do (spec.md, §5).
 DEPRECATED = {"license_list": "entitlement_list", "license_verify": "entitlement_verify"}
-# GGG 0.3.1's member realms: registered as GGG specifies them, and not implemented in this release (spec.md, §8).
 
 
 def methods():

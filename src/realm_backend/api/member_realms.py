@@ -6,9 +6,10 @@ two are separate: Norway takes the EU's legislation without being a member of it
 
 **A vote of member realms** (``federal_vote_propose`` with ``voters`` ``member_realms``) opens one leg per active member
 realm. Each finds it with ``federal_vote_list``, decides it by its own rules, and reports it with ``member_realm_report``:
-counts, never names. How the legs count is the realm's choice and no part of the core: ``quarter_configure`` sets it by
-vote (``valid_rule``), and until then no such vote opens, for its action runs as the realm itself. Who decides a member
-realm's leg is its codex's choice too (``deciding``): the whole realm unless the codex names a department.
+counts, never names. How the legs count is the realm's choice and no part of the core: its codex decides it, when it has a
+function for it (``judged``), and else the rule that ``quarter_configure`` sets by vote does (``valid_rule``). Until the
+realm has voted that rule no such vote opens, for its action runs as the realm itself. Who decides a member realm's leg is
+its codex's choice too (``deciding``): the whole realm unless the codex names a department.
 
 Both sides look once an hour (``tick``), only on a capital: a quarter calls no other realm.
 """
@@ -16,14 +17,15 @@ Both sides look once an hour (``tick``), only on a capital: a quarter calls no o
 import json
 
 from api import codex, federation, links, proposals, quarters
-from core import chain, records
+from core import chain, legislation, records
 from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, view
 from core.op import op
 from core.ratio import ONE
 from ggg import Department, FederalVote, FederalVoteLeg, Membership, MembershipVote, MemberRealm, Proposal, Quarter
 
 HOUR, DAY = 3600, 86400
-VOTES_MAX = 50  # open votes of one realm that a member realm looks at
+VOTES_MAX, PAGES_MAX = 50, 20  # open votes of one realm that a member realm looks at, and the pages it reads for them
+OUTCOME = "federal_vote_outcome"  # the function of a single-file codex that decides which votes of member realms pass
 ACTION_MAX = 20_000  # characters of the action of another realm's vote, as JSON
 INVOICES_MAX = 50  # of another realm's invoices, the newest page kept to be shown
 MEASURES = ("realms", "population", "votes", "weight")
@@ -143,17 +145,20 @@ def changed(link):
 
 
 def valid_rule(rule):
-    """The rule of the votes of member realms, as ``quarter_configure`` takes it with ``voters`` ``member_realms``. Each of
-    its conditions must hold:
+    """The rule of the votes of member realms, as ``quarter_configure`` takes it with ``voters`` ``member_realms``. It always
+    states two things, which the realm decides and the core never supplies:
+
+    - ``window``: the seconds a vote is open, an hour at least;
+    - ``absent``: a leg that is not in at the deadline counts as ``no``, is left out (``ignore``), or the vote waits for
+      it (``wait``).
+
+    And what the member realms must reach, unless the codex decides it (``decided_by_codex``). Each condition must hold:
 
     - ``at_least`` and ``more_than``: the share, in hundred-millionths, that the legs that passed must reach or exceed, by
       measure: ``realms`` (one per realm), ``population``, ``weight`` (the votes ``weights`` gives each realm), or ``votes``
       (the members' own yes votes, of their yes and no votes);
     - ``weights``: ``[[population, votes], ...]``, ascending: a realm has the votes of the last entry its population
-      exceeds;
-    - ``absent``: a leg that is not in at the deadline counts as ``no`` (the default), is left out (``ignore``), or the
-      vote waits for it (``wait``);
-    - ``window``: the seconds a vote is open, an hour at least; the realm's voting window by default.
+      exceeds.
 
     The EU's qualified majority is ``at_least`` 55 % of ``realms`` and 65 % of ``population`` (TEU Art. 16(4)); the
     Bundesrat's is ``more_than`` 50 % of ``weight``, with 3 votes, 4 above 2 million, 5 above 6 and 6 above 7
@@ -168,7 +173,7 @@ def valid_rule(rule):
                                                for m, s in shares.items()):
             raise Fail(f"{kind} gives {', '.join(MEASURES)} a share between {least} and {most}")
         asked += list(shares)
-    if not asked:
+    if not asked and not decided_by_codex():
         raise Fail("the rule says what the member realms must reach: at_least or more_than, by measure")
     weights = rule.get("weights") or []
     if not (isinstance(weights, list) and len(weights) <= 50 and all(
@@ -177,20 +182,36 @@ def valid_rule(rule):
         raise Fail("weights are [[population, votes], ...] in ascending order of population")
     if "weight" in asked and not weights:
         raise Fail("a share of weight needs the weights")
-    if rule.get("absent", "no") not in ABSENT:
-        raise Fail(f"absent is one of {', '.join(ABSENT)}")
+    if rule.get("absent") not in ABSENT:
+        raise Fail(f"absent is one of {', '.join(ABSENT)}: what a realm that has not voted by the deadline counts as")
     window = rule.get("window")
-    if window is not None and (type(window) is not int or not HOUR <= window <= 366 * DAY):
-        raise Fail("window is in seconds, from an hour to a year")
-    return {"absent": "no", **rule}
+    if type(window) is not int or not HOUR <= window <= 366 * DAY:
+        raise Fail("window, how long a vote is open, is in seconds, from an hour to a year")
+    return rule
 
 
-def rule_in_force():
-    """The rule the realm voted, with the window a vote opened now has."""
+def decided_by_codex():
+    """Whether the active codex has a function that says which votes of member realms pass: ``federal_vote_outcome`` in the
+    ``hooks`` of a single-file one, ``compute_federal_vote_finalize`` in a chapter of a layered one."""
+    running = codex.active_legacy()
+    if running is not None:
+        return OUTCOME in (running.manifest or {}).get("hooks", [])
+    return any(m["name"] == "compute_federal_vote_finalize" for v in legislation.views().values() for m in v["members"])
+
+
+def rule_in_force(action):
+    """The rule of a vote opened now on ``action``: the one the realm voted, and ``decided_by`` ``codex`` when its codex has the
+    function, so that the member realms read how their votes will count, and it stays so. No codex decides on a reserved
+    operation, such as going back to an earlier codex (core.legislation.is_reserved): the shares of the rule do."""
     rule = (quarters.realm().manifest_data or {}).get("federation", {}).get("member_rule")
     if not rule:
         raise Conflict("this realm has not voted how the votes of its member realms count: quarter_configure sets the rule")
-    return {"window": proposals.window() or 7 * DAY, **rule}
+    if decided_by_codex() and not legislation.is_reserved("federal_vote_propose", {"action": action}):
+        return {**rule, "decided_by": "codex"}
+    if not (rule.get("at_least") or rule.get("more_than")):
+        raise Conflict("the rule of the votes of member realms leaves it to the codex, which does not decide this one: "
+                       "quarter_configure sets what they must reach")
+    return rule
 
 
 def weight(rule, population):
@@ -220,6 +241,31 @@ def count(vote):
     return "passed" if met and all(met) else "failed", tally
 
 
+def judged(vote, tally):
+    """``(status, reason)``: what the active codex says of ``vote``, which its rule leaves to it. The function gets the ``vote``,
+    its ``action``, its ``legs`` (each with its ``realm``, ``name``, ``population`` on the day the vote opened, ``member``, whether it
+    still is one, ``status``, open, reported or cancelled, ``outcome`` and the counts of its own vote) and the ``tally``. Only
+    True passes the vote: a text is the reason it fails, and a function that fails, or is gone, passes nothing. A
+    generator."""
+    members = {m.id: m for m in each(MemberRealm, "status", "active")}
+    legs = [{**view(leg, "population", "status", "outcome", "yes", "no", "abstain", "eligible"), "realm": leg.quarter,
+             "member": leg.quarter in members, "name": members[leg.quarter].name if leg.quarter in members else ""}
+            for leg in vote.legs]
+    asked = {"vote": vote.id, "action": legislation.carried(vote.action), "legs": legs, "tally": tally}
+    try:
+        out = yield from codex.hook(OUTCOME, asked, question=True)
+        if out is not None:
+            answer = out.get("result") if out.get("ok") else str(out.get("error"))
+        else:
+            answer = yield from codex.compute("federal_vote_finalize", asked)
+            answer = "the codex has no function for it any more" if answer is None else answer
+    except Exception as e:  # noqa: BLE001  whatever it failed with, the codex has not passed the vote
+        answer = str(e)
+    if answer is True:
+        return "passed", ""
+    return "failed", answer[:500] if isinstance(answer, str) and answer else "the codex did not pass it"
+
+
 # ---- The realm of realms: its votes
 
 
@@ -232,7 +278,7 @@ def open_vote(action, origin):
     members = list(each(MemberRealm, "status", "active"))
     if not members:
         raise Conflict("no realm is an active member of this one")
-    rule = rule_in_force()
+    rule = rule_in_force(action)
     if len(json.dumps(action)) > ACTION_MAX:
         raise Fail(f"the action of a vote of member realms is at most {ACTION_MAX} characters")
     deadline = chain.now() + rule["window"]
@@ -291,6 +337,8 @@ def cast(member, data):
         raise Fail(f"{member.id} has no leg of {data['vote']}")
     if leg.vote.status != "open" or leg.status != "open":
         raise Conflict(f"the leg of {data['vote']} is already {leg.status if leg.vote.status == 'open' else 'closed'}")
+    if chain.now() > leg.vote.deadline and leg.vote.rule["absent"] != "wait":
+        raise Conflict(f"{leg.vote.id} takes no leg after its deadline")
     if data.get("hash") != leg.vote.hash:
         raise Fail(f"the leg does not match {leg.vote.id}'s published action and rule")
     leg.outcome, leg.status = data["outcome"], "reported"
@@ -321,6 +369,9 @@ def finalize(vote):
     if missing and (chain.now() <= vote.deadline or vote.rule["absent"] == "wait"):
         raise Conflict(f"{vote.id} is waiting for legs from {', '.join(missing)}")
     status, tally = count(vote)
+    if vote.rule.get("decided_by") == "codex":
+        status, reason = yield from judged(vote, tally)
+        tally = {**tally, "reason": reason} if reason else tally
     vote.status, vote.open_to, vote.tally = status, "", tally
     if status == "passed":
         result = yield from execute(vote, tally)

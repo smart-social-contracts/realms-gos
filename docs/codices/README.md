@@ -57,6 +57,7 @@ All are optional. The manifest's `hooks` lists the ones the codex implements.
 | `on_invoice_paid` | the check that finds an invoice paid | `{"invoice", "payer", "reason"}` | anything |
 | `check_appointment` | `appoint` and `appoint_acting`, for a member | `{"user", "position", "status", "reason"}`, the last two of the membership | `{"refuse": "<why>"}` refuses it; anything else lets it through |
 | `assign_quarter` | `join_targets`, in a federation | `{"user", "quarters": [{"id", "name", "population", …}]}` | `{"quarter": "<id>"}`, one of the offered ids; anything else keeps the default |
+| `federal_vote_outcome` | the end of a vote of this realm's member realms: every leg is in, or the deadline has passed | `{"vote", "action", "legs": [{"realm", "name", "population", "member", "status", "outcome", "yes", "no", "abstain", "eligible"}], "tally"}` | `True` passes the vote; anything else fails it, a text being the reason. It only answers: with an effect it fails |
 | `member_realm_vote` | the look at a realm this one is a member of, when it finds a new vote of its member realms | `{"realm", "vote", "action"}` | `{"department": "<id>"}`, who decides this realm's word; anything else leaves it to the whole realm |
 
 A codex may list more functions in `hooks` and have the realm run them on a schedule: `realm.schedule(pay_salaries)`

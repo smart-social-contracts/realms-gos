@@ -6,7 +6,7 @@ operations, lifecycles, invariants and permissions. The model lives in the
 submodule, and is the same for every GOS.
 
 Realms GOS implements GGG 0.3.1, ggg main at
-[`96da211`](https://github.com/smart-social-contracts/ggg/commit/96da211). It does not yet implement member realms.
+[`96da211`](https://github.com/smart-social-contracts/ggg/commit/96da211).
 
 This page holds only what Realms GOS adds to the model and how it binds it. Look up an entity, an
 operation or a rule in the model first. GGG leaves the permissions to each GOS:
@@ -322,12 +322,19 @@ Release 0.8.3 implements GGG 0.3.1. What changed for a realm, and how Realms GOS
   when one tells it (`ggg_link_notify`):
   - *How the votes count* is no part of the core. The realm votes the rule with `quarter_configure` (`rule` with
     `voters: "member_realms"`), and until it has, `federal_vote_propose` with `MemberRealms` is a `Conflict`, since the
-    action of such a vote runs as the realm itself. Each condition must hold: `at_least` or `more_than` a share, in
-    hundred-millionths, of the `realms`, of their `population`, of the `weight` that `weights` gives each by population,
-    or of the members' `votes`. A leg that is not in counts as `no`, or the rule leaves it out (`ignore`) or waits for it
-    (`wait`). The EU's (TEU Art. 16(4)) is `{"voters": "member_realms", "at_least": {"realms": 55000000,
-    "population": 65000000}}`; the Bundesrat's (Grundgesetz Art. 51(2), 52(3)) is `{"voters": "member_realms",
-    "more_than": {"weight": 50000000}, "weights": [[0, 3], [2000000, 4], [6000000, 5], [7000000, 6]]}`.
+    action of such a vote runs as the realm itself. The rule always states how long a vote is open (`window`, in seconds,
+    an hour at least) and what a leg that is not in at the deadline counts as (`absent`): `no`, left out (`ignore`), or
+    the vote waits for it (`wait`). Neither has a default. A leg reported after the deadline is refused, unless the rule
+    waits.
+  - *Which votes pass* is decided by the realm's codex, when it has a function for it: the hook `federal_vote_outcome` of
+    a single-file codex or `compute_federal_vote_finalize` of a layered one. It gets the action, every leg with its
+    counts and population, and the tally, and only `True` passes the vote. A function that fails passes nothing. The
+    vote's published rule then says `decided_by: "codex"`, and no codex decides on a reserved operation such as a
+    revert. For a realm whose codex has no such function the rule it voted decides: each condition must hold, `at_least`
+    or `more_than` a share, in hundred-millionths, of the `realms`, of their `population`, of the `weight` that `weights`
+    gives each by population, or of the members' `votes`. The EU's (TEU Art. 16(4)) is `{"at_least": {"realms": 55000000,
+    "population": 65000000}}`; the Bundesrat's (Grundgesetz Art. 51(2), 52(3)) is `{"more_than": {"weight": 50000000},
+    "weights": [[0, 3], [2000000, 4], [6000000, 5], [7000000, 6]]}`, each with `voters`, `window` and `absent`.
   - *Who decides a member realm's leg* is its codex's choice: the hook `member_realm_vote` of a single-file codex, which
     returns `{"department": <id>}`, or `compute_member_realm_report` of a layered one, which returns the id. Without one
     the whole realm votes, in every quarter if it has them. The vote ends two hours before the other realm's, or a

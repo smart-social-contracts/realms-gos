@@ -372,6 +372,11 @@ The `realm` subject matter's two entry points are methods of these kinds, so the
 - `compute_member_realm_report(self, realm, vote, action)`: asked in any one subject matter when a realm this one is a
   member of opens a vote of its member realms: the id of the department that decides this realm's word. Without it the
   whole realm votes.
+- `compute_federal_vote_finalize(self, vote, action, legs, tally)`: asked in any one subject matter when a vote of this
+  realm's member realms ends: `True` passes it, and anything else fails it, a text being the reason. `legs` has one record
+  per member realm: `realm`, `name`, `population` on the day the vote opened, `member` (whether it still is one), `status`
+  (`open` when it did not vote in time), `outcome` and its counts. Without it the rule the realm voted with
+  `quarter_configure` decides ([spec.md](../ggg/spec.md)).
 - `compute_realm_join(self, user, home_zone, quarters)`: GGG asks it, when a new member is placed
   (`join_targets`, which takes the optional `home_zone` the joiner states, else that of a member the realm
   already knows), which quarter they go to. `quarters` are the quarters below capacity, each with its

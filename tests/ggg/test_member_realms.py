@@ -5,11 +5,11 @@ import fake_chain
 import ggg_methods as g
 import pytest
 import world
-from api import federation, member_realms
+from api import federation, member_realms, proposals
 from core import op
 from core.ratio import PERCENT
 from fake_chain import peer
-from ggg import (Department, FederalVote, FederalVoteLeg, Follower, Membership, MembershipVote, MemberRealm, Proposal,
+from ggg import (Department, FederalVote, FederalVoteLeg, Follower, Fund, Membership, MembershipVote, MemberRealm, Proposal,
                  Realm, SyncSource)
 from kit import call, denied, later, ok
 
@@ -17,8 +17,9 @@ ME, EU, ES, FR, MT = fake_chain.SELF, "eu", "es", "fr", "mt"
 VOTED = {"ok": True, "status": "active"}
 SILENT = {"ok": False, "kind": "forbidden", "error": "the other realm has not voted"}
 ACTION = {"op": "governance_update", "args": {"voting_threshold": 60 * PERCENT}}
-QUALIFIED = {"voters": "member_realms", "at_least": {"realms": 55 * PERCENT, "population": 65 * PERCENT}}
 DAY = 86400
+TERMS = {"voters": "member_realms", "absent": "no", "window": 7 * DAY}
+QUALIFIED = {**TERMS, "at_least": {"realms": 55 * PERCENT, "population": 65 * PERCENT}}
 
 
 @pytest.fixture(autouse=True)
@@ -135,9 +136,13 @@ def test_no_vote_of_member_realms_opens_before_the_realm_votes_how_it_counts():
     ({"more_than": {"realms": 0.5}}, "a share between"), ({"more_than": {"weight": 5}}, "needs the weights"),
     ({"more_than": {"weight": 5}, "weights": [[5, 1], [0, 2]]}, "ascending"),
     ({"more_than": {"votes": 5}, "absent": "maybe"}, "absent is one of"),
-    ({"more_than": {"votes": 5}, "window": 60}, "from an hour"), ({"more_than": {"votes": 5}, "veto": 1}, "has no veto")])
+    ({"more_than": {"votes": 5}, "absent": None}, "absent is one of"), ({"more_than": {"votes": 5}, "window": None}, "from an hour"),
+    ({"more_than": {"votes": 5}, "window": 60}, "from an hour"), ({"more_than": {"votes": 5}, "veto": 1}, "has no veto"),
+    ({"more_than": {"votes": 5}, "decided_by": "codex"}, "has no decided_by")])
 def test_a_rule_that_says_nothing_or_nonsense_is_refused(rule, reason):
-    assert reason in denied("quarter_configure", "ctl", rule={"voters": "member_realms", **rule})
+    """``absent`` and ``window`` among it: how long a vote is open and what an absent realm counts as is the realm's to say."""
+    stated = {k: v for k, v in {**TERMS, **rule}.items() if v is not None}
+    assert reason in denied("quarter_configure", "ctl", rule=stated)
 
 
 def test_the_eus_qualified_majority_needs_the_realms_and_the_people():
@@ -183,7 +188,7 @@ def test_a_population_reported_while_a_vote_is_open_does_not_count_in_it():
 
 @pytest.mark.parametrize("absent, status", [("no", "failed"), ("ignore", "passed")])
 def test_a_realm_that_does_not_answer_counts_as_the_rule_says(absent, status):
-    union({"voters": "member_realms", "more_than": {"realms": 50 * PERCENT}, "absent": absent}, es=48, fr=68)
+    union({**TERMS, "more_than": {"realms": 50 * PERCENT}, "absent": absent}, es=48, fr=68)
     vote = propose()
     leg(ES, vote, "passed")
     later(8 * DAY)
@@ -191,8 +196,110 @@ def test_a_realm_that_does_not_answer_counts_as_the_rule_says(absent, status):
     assert FederalVote[vote].status == status
 
 
+@pytest.mark.parametrize("absent, status", [("no", "failed"), ("ignore", "passed"), ("wait", "passed")])
+def test_a_leg_after_the_deadline_counts_only_when_the_rule_waits(absent, status):
+    """The vote stays open until the hourly look ends it, and France's word, ten minutes late, comes before."""
+    union({**TERMS, "more_than": {"realms": 50 * PERCENT}, "absent": absent}, es=48, fr=68)
+    vote = propose()
+    assert leg(ES, vote, "passed")["ok"]
+    later(7 * DAY + 600)
+    late = leg(FR, vote, "failed" if absent == "ignore" else "passed")
+    assert late["ok"] if absent == "wait" else "after its deadline" in late["error"]
+    drive(member_realms.look())
+    due()
+    assert FederalVote[vote].status == status
+
+
+# ---- A codex that decides which votes pass
+
+SPAIN_AND_ONE_MORE = '''
+from ggg_sdk import hook
+
+@hook
+def federal_vote_outcome(asked):
+    legs, yes = asked["legs"], [each["realm"] for each in asked["legs"] if each["outcome"] == "passed"]
+    assert asked["action"]["op"] == "governance_update" and asked["tally"]["realms"] == len(legs)
+    assert [(each["realm"], each["name"], each["population"], each["member"], each["yes"]) for each in legs] == [
+        ("es", "es", 48, True, 1), ("fr", "fr", 68, True, 1), ("mt", "mt", 1, True, 1)]
+    return "es" in yes and len(yes) > 1 or "it takes Spain and one more"
+'''
+
+
+def governed_by(source=None, chapter=None):
+    """The realm of realms runs a codex of one kind or the other, which says which votes of its members pass."""
+    from test_installs import change_list, install
+
+    if source:
+        Realm["1"].require_marketplace_approval = False
+        ok("codex_install", "ctl", manifest={"id": "union", "version": "1.0.0", "codex_api_version": 2, "capabilities": ["fund_create"],
+                                             "hooks": ["federal_vote_outcome"]}, source=source)
+    else:
+        install(change_list({"arcadia/foreign": chapter.encode()}))
+
+
+CHAPTER = '''
+from realms.legislation import above
+
+class Foreign(above("foreign")):
+    def compute_federal_vote_finalize(self, vote, action, legs, tally):
+        yes = [each.realm for each in legs if each.outcome == "passed"]
+        return "es" in yes and len(yes) > 1 or "it takes Spain and one more"
+'''
+
+
+@pytest.mark.parametrize("codex", [{"source": SPAIN_AND_ONE_MORE}, {"chapter": CHAPTER}], ids=["one file", "layered"])
+def test_the_codex_decides_which_votes_pass(codex):
+    governed_by(**codex)
+    union(TERMS, es=48, fr=68, mt=1)
+    for words, status in (((ES, MT), "passed"), ((FR, MT), "failed")):
+        vote = propose()
+        assert FederalVote[vote].rule["decided_by"] == "codex"  # published with the vote, and part of its hash
+        for key in (ES, FR, MT):
+            assert leg(key, vote, "passed" if key in words else "failed")["ok"]
+        due()
+        assert FederalVote[vote].status == status
+        assert FederalVote[vote].tally.get("reason") == (None if status == "passed" else "it takes Spain and one more")
+    assert threshold() == 60 * PERCENT
+
+
+@pytest.mark.parametrize("body, reason", [
+    ("    1 // 0", "ZeroDivisionError"), ("    return {'passed': True}", "did not pass it"), ("    return 1", "did not pass it"),
+    ("    realm.effect('fund_create', fund='CHEST', name='Chest')\n    return True", "it only answers")])
+def test_a_codex_that_fails_to_decide_passes_nothing(body, reason):
+    governed_by("from ggg_sdk import hook, realm\n\n@hook\ndef federal_vote_outcome(asked):\n" + body + "\n")
+    union(QUALIFIED, es=48)
+    vote = propose()
+    leg(ES, vote, "passed")
+    due()
+    assert (FederalVote[vote].status, threshold(), Fund["CHEST"]) == ("failed", None, None)
+    assert reason in FederalVote[vote].tally["reason"]
+
+
+def test_a_vote_opened_for_the_codex_to_decide_is_never_decided_by_another():
+    """The realm published who decides. A codex that no longer has the function passes nothing, and the next vote is the
+    rule's, or none when the rule has no shares."""
+    governed_by(SPAIN_AND_ONE_MORE)
+    union(QUALIFIED, es=48)
+    vote = propose()
+    ok("codex_uninstall", "ctl")
+    leg(ES, vote, "passed")
+    due()
+    assert FederalVote[vote].status == "failed" and "no function" in FederalVote[vote].tally["reason"]
+    assert "decided_by" not in FederalVote[propose()].rule
+    data = Realm["1"].manifest_data
+    Realm["1"].manifest_data = {**data, "federation": {**data["federation"], "member_rule": TERMS}}
+    assert "leaves it to the codex" in denied("federal_vote_propose", "alice", title="x", action=ACTION, voters="member_realms")
+
+
+def test_no_codex_decides_on_going_back_to_an_earlier_one():
+    governed_by(SPAIN_AND_ONE_MORE)
+    union(QUALIFIED, es=48)
+    vote = ok("federal_vote_propose", "alice", title="Back", action={"op": "codex_revert", "args": {}}, voters="member_realms")["vote"]
+    assert "decided_by" not in FederalVote[vote].rule
+
+
 def test_the_bundesrats_votes_go_by_population():
-    rule = {"voters": "member_realms", "more_than": {"weight": 50 * PERCENT},
+    rule = {**TERMS, "more_than": {"weight": 50 * PERCENT},
             "weights": [[0, 3], [2_000_000, 4], [6_000_000, 5], [7_000_000, 6]]}
     assert [member_realms.weight(rule, n) for n in (0, 700_000, 2_000_000, 2_000_001, 6_500_000, 18_000_000)] == [
         3, 3, 3, 4, 5, 6]
@@ -204,7 +311,7 @@ def test_the_bundesrats_votes_go_by_population():
 
 
 def test_a_realm_that_leaves_withdraws_its_open_leg_and_keeps_the_cast_one():
-    union({"voters": "member_realms", "more_than": {"realms": 50 * PERCENT}}, es=48, fr=68, mt=1)
+    union({**TERMS, "more_than": {"realms": 50 * PERCENT}}, es=48, fr=68, mt=1)
     vote = propose()
     leg(ES, vote, "passed"), leg(MT, vote, "passed")
     ended = {"Ended": {"by": FR, "at": fake_chain.now()}}
@@ -227,7 +334,7 @@ def test_a_cancelled_vote_is_no_longer_listed():
 def their_vote(vid="FV-7", window=7 * DAY, **changed):
     action = {**ACTION, "title": "The EU's budget"}
     deadline = fake_chain.now() + window
-    rule = {**QUALIFIED, "absent": "no", "window": window}
+    rule = {**QUALIFIED, "window": window}
     return {"id": vid, "action": action, "rule": rule, "deadline": deadline, "status": "open",
             "hash": federation.freeze(action, rule, deadline), **changed}
 
@@ -264,7 +371,7 @@ def test_a_member_realm_puts_the_vote_to_its_members_and_reports_counts():
 
 
 def test_the_codex_names_the_department_that_decides(monkeypatch):
-    def hook(name, context=None):
+    def hook(name, context=None, question=False):
         assert (name, context["realm"], context["vote"]) == ("member_realm_vote", EU, "FV-7")
         return {"ok": True, "result": {"department": chosen[0]}}
         yield

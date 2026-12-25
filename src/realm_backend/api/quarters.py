@@ -733,7 +733,8 @@ def quarter_configure(c, args):
     between a quarter's catch-up syncs, an hour to a week) and the federal vote ``rule``: kind majority_of_quarters or
     majority_of_members, absent wait, no or ignore, threshold below 100 % (100000000), in hundred-millionths. A ``rule`` with
     ``voters`` ``member_realms`` is the one of the votes of member realms (api.member_realms.valid_rule), none of which
-    opens before the realm has voted it. A quarter
+    opens before the realm has voted it: it states the ``window`` in seconds, what an ``absent`` realm counts as, and,
+    unless the codex decides which votes pass, the shares they must reach. A quarter
     that refuses its own settings, does not apply them (an older release) or cannot be reached fails the call, and
     nothing changes."""
     q = find(Quarter, args["quarter"]) if args.get("quarter") else None
