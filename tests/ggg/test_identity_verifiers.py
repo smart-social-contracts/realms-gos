@@ -265,3 +265,36 @@ def test_a_realm_stored_before_identity_verifiers_reads_them_as_a_list_not_as_te
     Realm.migrate gives each such field its default as data."""
     row = Realm._hydrate("earlier-build", {"name": "Earlier", "__version__": 0})
     assert (row.identity_verifiers, row.languages) == ([], [])
+
+
+def forged(who, ref):
+    """A pending identity ``who`` writes through the path a person reviews: the verifier's issuer, a kind it does not
+    verify, and the link of a request the realm made for someone else."""
+    return ok("identity_submit", who, kind="passport-copy", issuer="ic-passport-proof", ref=ref)["identity"]
+
+
+def test_an_answer_counts_only_for_the_identity_the_realm_made_the_request_for():
+    trusting()
+    registry(**{"7": result(7)})
+    i, ref = start("alice")
+    forged("mallory", ref)
+    refused = call("identity_submit", "mallory", kind="passport", issuer="ic-passport-proof", ref=ref)
+    assert "no pending" in refused["error"]
+    assert ok("identity_submit", "alice", kind="passport", issuer="ic-passport-proof", ref=ref)["status"] == "verified"
+    assert Identity[i].subject == ALICE_PASSPORT
+    assert [x.id for x in verifiers.verified_by("ic-passport-proof")] == [i]
+
+
+def test_a_capital_s_member_never_takes_the_answer_to_a_request_made_for_a_quarter():
+    capital_site, north, _ = federation()
+    registry(**{"7": result(7)})
+    with north.here():
+        _, ref = start("alice")
+    with capital_site.here():
+        world.person("mallory")
+        forged("mallory", ref)
+        assert "no pending" in call("identity_submit", "mallory", kind="passport", issuer="ic-passport-proof",
+                                    ref=ref)["error"]
+        assert not list(verifiers.verified_by("ic-passport-proof"))
+    with north.here():
+        assert ok("identity_submit", "alice", kind="passport", issuer="ic-passport-proof", ref=ref)["status"] == "verified"

@@ -94,14 +94,15 @@ def ask(c, args, v, person):
     reply = yield from (relay("quarter_identity_request", v, args["kind"]) if in_quarter() else create(v))
     ok = made(v, reply)
     i = Identity(id=next_id(Identity, "ID"), human=person(c.user), kind=args["kind"], issuer=v["issuer"],
-                 ref=LINK.format(canister=v["canister"], request=ok))
+                 ref=LINK.format(canister=v["canister"], request=ok), request=f"{v['canister']}:{ok}")
     return {"identity": i.id, "status": i.status, "ref": i.ref}
 
 
 def check(c, ref, v, person):
-    """Read the verifier's answer to the request behind ``ref``, the caller's own pending identity of it."""
+    """Read the verifier's answer to the request behind ``ref``, the caller's own pending identity of it: one the realm
+    made that request for (ask), never one whose ``ref`` a member wrote."""
     request = request_of(ref, v)
-    mine = held(c.user, v, ref)
+    mine = held(c.user, v, ref, request)
     if mine is None:
         raise Fail(f"you have no pending {v['issuer']} identity for {ref}: start again with an empty ref")
     if in_quarter():
@@ -250,11 +251,13 @@ def accepted(v):
     return [e for e in wanted if e != "test" or test_ok]
 
 
-def held(user, v, ref):
-    """The id of ``user``'s pending identity from ``v`` with ``ref``, or None."""
+def held(user, v, ref, request):
+    """The id of ``user``'s pending identity from ``v`` with ``ref``, for which the realm made ``request`` at ``v``
+    (ask), or None."""
     human = next(each(Human, "user", user), None)
+    made_for = f"{v['canister']}:{request}"
     for i in (human.identities if human else []):
-        if i.issuer == v["issuer"] and i.ref == ref and i.status == "pending":
+        if i.issuer == v["issuer"] and i.ref == ref and i.request == made_for and i.status == "pending":
             return i.id
     return None
 
