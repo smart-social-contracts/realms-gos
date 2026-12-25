@@ -48,7 +48,7 @@ def own(task):
     return creator(task) == chain.self_id()
 
 
-def owned(c, args):
+def owned(c, args, stopping=False):
     """``task``, if you created it or are a controller: its steps run as its creator, and acting as a member takes the
     member's own call or a power of attorney, which ``all`` is not. Any task the realm created is locked, even to an
     admin. An extension's backend reaches only a task of the member who called it whose every step it could make itself
@@ -56,7 +56,9 @@ def owned(c, args):
     task = find(Task, args["task"])
     if own(task):
         raise Forbidden(f"task '{task.name}' is the realm's own: only the vote that scheduled it governs it")
-    if c.user != creator(task) and not chain.is_controller(c.user):
+    # Stopping a task runs nothing in its creator's name: a holder of all may stop it too (task_cancel)
+    stops_it = stopping and "all" in auth.permissions(c.user)
+    if c.user != creator(task) and not chain.is_controller(c.user) and not stops_it:
         raise Forbidden(f"task '{task.name}' is not yours")
     if c.delegated and tie(task) != c.grant:  # else it could run what the member wrote, with the member's own authority
         raise Forbidden(f"task '{task.name}' was not made under this power of attorney")
@@ -384,10 +386,10 @@ def task_reschedule(c, args):
 
 @op("task.schedule", returns="task")
 def task_cancel(c, args):
-    """Cancel your ``task`` (any task if you are a controller) for good: disable its schedules and stop a waiting run
-    before its next step. A task made by task_schedule that has already run or failed is a conflict: it stays as it
+    """Cancel your ``task`` (any task if you are a controller or hold all: it runs nothing in its creator's name) for
+    good: disable its schedules and stop a waiting run before its next step. A task made by task_schedule that has already run or failed is a conflict: it stays as it
     ended."""
-    task = owned(c, args)
+    task = owned(c, args, stopping=True)
     if scheduled(task) and task.status in ("completed", "failed"):
         raise Conflict(f"task '{task.name}' already ended: {STATUS[task.status]}")
     stop(task)

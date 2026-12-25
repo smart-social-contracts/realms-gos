@@ -1,5 +1,6 @@
-"""A task's steps run as its creator, so only its creator, or a controller, runs, schedules, edits, cancels or deletes it
-(docs/ggg/spec.md): holding ``all`` does not let anyone act as another member. A task task_schedule made runs once."""
+"""A task's steps run as its creator, so only its creator, or a controller, runs, schedules, edits or deletes it
+(docs/ggg/spec.md): holding ``all`` does not let anyone act as another member, though it lets them stop a task
+(task_cancel). A task task_schedule made runs once."""
 import pytest
 
 import fake_chain
@@ -19,8 +20,7 @@ def two_admins():
 
 
 @pytest.mark.parametrize("name,args", [
-    ("task_run", {}), ("task_add_schedule", {"run_at": 1}), ("task_edit", {"steps": STEPS}),
-    ("task_cancel", {}), ("task_delete", {}),
+    ("task_run", {}), ("task_add_schedule", {"run_at": 1}), ("task_edit", {"steps": STEPS}), ("task_delete", {}),
 ])
 def test_an_admin_does_not_act_on_another_members_task(name, args):
     two_admins()
@@ -50,3 +50,11 @@ def test_a_scheduled_task_that_ran_is_not_run_again():
     assert Task["name", task].status == "completed"
     out = call("task_run", "ana", task=task)
     assert not out["ok"] and out["kind"] == "conflict" and "already ended" in out["error"]
+
+
+def test_a_holder_of_all_stops_another_members_task():
+    """Stopping runs nothing in the creator's name: the realm's administrators may stop any task."""
+    two_admins()
+    assert ok("task_cancel", "tina", task="mine")
+    assert Task["name", "mine"].status == "cancelled"
+    assert not call("task_cancel", "bob", task="mine")["ok"]  # who holds neither all nor the task
