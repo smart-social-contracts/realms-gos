@@ -13,8 +13,8 @@ from ggg import Codex, CodexMemory, Department, InstallJob, LayeredCodex, Realm,
 from core.op import op
 from api import extensions
 from api.extensions import checksum, trust
-from api.proposals import (chosen_by, forget_voting_rules, realm_wide, rule_to_record, set_voting_rules, settings,
-                           voting_rules, window as voting_window)
+from api.proposals import (SET_BY_CODE, chosen_by, forget_voting_rules, realm_wide, rule_to_record, set_voting_rules,
+                           settings, voting_rules, window as voting_window)
 
 API = 2  # the hook contract codices declare as `codex_api_version`
 SHOWN = ("id", "version", "status", "checksum", "capabilities", "installed_at", "previous")
@@ -61,7 +61,43 @@ def config(codex):
 
 
 def configured(manifest):
-    return merge(manifest, (Realm["1"].manifest_data or {}).get("config_overrides", {}))
+    """``manifest`` with the realm's setting choices it takes (``overrides_for``)."""
+    return merge(manifest, overrides_for(manifest))
+
+
+def overrides_for(manifest):
+    """The realm's setting choices (``codex_setting_set``) that ``manifest`` takes: each at a path its ``parameters``
+    name for a department to change, of the type and within the bounds that entry gives now. A choice made under
+    another version that this one does not name, or names with other bounds, is kept and not applied: a later version
+    that names it within its bounds takes it again. So a setting is what the running codex names it, nothing else."""
+    kept = (Realm["1"].manifest_data or {}).get("config_overrides", {})
+    entries = manifest.get("parameters") if isinstance(manifest.get("parameters"), list) else []
+    taken = {}
+    for entry in entries:
+        path = entry.get("path") if isinstance(entry, dict) and entry.get("decided_by") else None
+        value, found = kept, isinstance(path, str) and bool(path)
+        for part in path.split(".") if found else ():
+            found = isinstance(value, dict) and part in value
+            value = value[part] if found else None
+        if found and setting_refusal(entry, value) is None:
+            override = value
+            for part in reversed(path.split(".")):
+                override = {part: override}
+            taken = merge(taken, override)
+    return taken
+
+
+def setting_refusal(entry, value):
+    """Why ``value`` may not be the setting a ``parameters`` entry describes, or None: a finite number, a whole one if
+    the entry says integer, within its min and max."""
+    whole = entry.get("type") == "integer"
+    if isinstance(value, bool) or not isinstance(value, int if whole else (int, float)):
+        return f"{entry.get('path')} is a {'whole ' if whole else ''}number"
+    if isinstance(value, float) and value - value != 0:  # infinity, or not a number
+        return f"{entry.get('path')} is a finite number"
+    if not entry.get("min", value) <= value <= entry.get("max", value):  # false for NaN too
+        return f"{entry.get('path')} is from {entry.get('min', 'any')} to {entry.get('max', 'any')}"
+    return None
 
 
 # The voting values a codex manifest declares under ``governance``: governance_update's name, the manifest's, and what
@@ -118,12 +154,13 @@ def setup_voting_rules(manifest):
     return rules
 
 
-def bring_voting_rules(rules):
+def bring_voting_rules(rules, keep=()):
     """In setup, the codex that becomes active brings the voting ``rules`` it declares: each becomes the realm's unless
     governance chose it, the founder's choice standing until the founder changes it. A rule an earlier codex brought
-    that this one does not declare is unset again. Returns the rules it set."""
+    that this one does not declare is unset again, unless ``keep`` names it (codex_install unsets those after the
+    codex's init). Returns the rules it set."""
     chosen = chosen_by()
-    forget_voting_rules([name for name, by in chosen.items() if by == "codex" and name not in rules])
+    forget_voting_rules([name for name, by in chosen.items() if by == "codex" and name not in rules and name not in keep])
     brought = {name: value for name, value in rules.items() if chosen.get(name) != "governance"}
     if brought:
         set_voting_rules(brought, by="codex")
@@ -242,9 +279,9 @@ def cut_error(text):
     return text if len(text) <= ERROR_MAX else f"{text[:ERROR_MAX]}… [cut, {len(text)} characters in all]"
 
 
-# The hooks that answer the realm a question (where a member could join: quarters.join_targets). Asking changes
-# nothing, so their effects are never applied.
-ASKING = ("assign_quarter",)
+# The hooks that answer the realm a question (where a member could join: quarters.join_targets; whether a member may take
+# a seat: orgs.appoint_as). Asking changes nothing, so their effects are never applied.
+ASKING = ("assign_quarter", "check_appointment")
 
 
 def hook(name, context=None):
@@ -389,12 +426,9 @@ def parameter(args):
 
 
 def checked_setting(args):
-    entry, value = parameter(args), args["value"]
-    whole = entry.get("type") == "integer"
-    if isinstance(value, bool) or not isinstance(value, int if whole else (int, float)):
-        raise Fail(f"{args['path']} is a {'whole ' if whole else ''}number")
-    if not entry.get("min", value) <= value <= entry.get("max", value):  # false for NaN too
-        raise Fail(f"{args['path']} is from {entry.get('min', 'any')} to {entry.get('max', 'any')}")
+    refused = setting_refusal(parameter(args), args["value"])
+    if refused:
+        raise Fail(refused)
 
 
 @op("codex.configure", governed=lambda a: find(Department, parameter(a)["decided_by"]), check=checked_setting)
@@ -702,14 +736,22 @@ def codex_install(c, args):
     row.digest = package.digest() if package else ""
     row.capabilities, row.installed_at, row.schedules = manifest.get("capabilities", []), chain.now(), {}
     switch_to(row, current)
+    left = []  # the rules an earlier codex brought that this one does not declare: its init still sees them
     if rules is not None:
-        bring_voting_rules(rules)
+        left = [name for name, by in chosen_by().items() if by == "codex" and name not in rules]
+        bring_voting_rules(rules, keep=left)
         row.voting_rule = rule_to_record()  # the rule in force with it is the one it brought
     kept = orgs.bring_policies(policies)
     if isinstance(current, LayeredCodex):
         legislation.load(None)
+    SET_BY_CODE.clear()
     init = yield from hook("init")
-    # A codex sets its voting rules in ``init``: they are the ones it became active with, for a vote to revert to it.
+    # In setup a codex may set voting rules in ``init`` too, as the rules it declares are brought (governance_update from a
+    # codex); one an earlier codex brought that it neither declares nor sets goes then. With them it became active, for
+    # a vote to revert to it. After the launch its init changes none of them.
+    gone = [name for name in left if name not in SET_BY_CODE and chosen_by().get(name) == "codex"]
+    if gone:
+        forget_voting_rules(gone)
     Codex["id", key].voting_rule = rule_to_record()
     return {"codex": key, "init": init, "governance": governance_notice(manifest), "policies": kept}
 
