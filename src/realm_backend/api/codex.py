@@ -742,7 +742,8 @@ def codex_install(c, args):
     if isinstance(current, LayeredCodex):
         legislation.load(None)
     init = yield from hook("init")
-    # A codex sets its voting rules in ``init``: they are the ones it became active with, for a vote to revert to it.
+    # In setup a codex may set voting rules in ``init`` too, as the rules it declares are brought (governance_update from a
+    # codex): with them it became active, for a vote to revert to it. After the launch its init changes none of them.
     Codex[key].voting_rule = rule_to_record()
     return {"codex": key, "init": init, "governance": governance_notice(manifest), "policies": kept}
 

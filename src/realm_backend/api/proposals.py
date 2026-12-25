@@ -1467,8 +1467,21 @@ def governance_update(c, args):
     the yes and no votes the yes votes of a realm-wide proposal must exceed), ``voting_quorum`` (the share of the
     members who must vote on it), both in hundred-millionths: 50 % is 50000000, and ``casting_vote``: an active member
     whose yes decides a tie at the threshold of a realm-wide proposal, or "" for nobody. A proposal copies the casting
-    vote when it is filed; if the member leaves, ties reject until another is set."""
-    set_voting_rules(args)
+    vote when it is filed; if the member leaves, ties reject until another is set.
+
+    A codex's own code (an effect of its ``init`` or another hook) sets them as the rules it declares are brought
+    (api.codex.bring_voting_rules): in setup, chosen by the codex and only where governance did not choose them; after
+    the launch never, as then only governance_update decided by the realm changes them."""
+    if c.origin != "codex":
+        set_voting_rules(args)
+        return
+    if Realm["1"].status != "setup":
+        raise Forbidden("after the launch the voting rules change by governance_update as the realm decides it, not by "
+                        "a codex's code")
+    chosen = chosen_by()
+    brought = {k: v for k, v in args.items() if not (k in VOTING_RULES and chosen.get(k) == "governance")}
+    if brought:
+        set_voting_rules(brought, by="codex")
 
 
 def holders(department):
