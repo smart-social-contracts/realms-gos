@@ -1752,13 +1752,14 @@ def payroll_run(c, args):
 
 def batch_terms(args):
     """``limit``, ``withhold``, ``kinds`` and the seconds between which a seat is paid, or None for the seats held now."""
-    limit, share, kinds = args["limit"], args.get("withhold") or 0, kinds_of(args)
+    limit, share = args["limit"], args.get("withhold") or 0
     if type(limit) is not int or not 1 <= limit <= PAYROLL_MOST:
         raise Fail(f"limit is a whole number from 1 to {PAYROLL_MOST}")
     if type(share) is not int or not 0 <= share < ONE:
         raise Fail(f"withhold is a whole number from 0 to {ONE - 1}")
-    if share and not kinds:
+    if share and not (isinstance(args.get("kinds"), list) and args["kinds"]):
         raise Fail("withhold needs kinds, the kinds of invoice a salary may pay")
+    kinds = kinds_of(args)
     if not args.get("since") and not args.get("until"):
         return limit, share, kinds, None
     try:

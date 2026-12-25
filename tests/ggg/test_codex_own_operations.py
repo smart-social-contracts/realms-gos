@@ -200,7 +200,8 @@ def test_a_surcharge_due_on_a_day_is_due_at_its_end():
 
 
 @pytest.mark.parametrize("args", [{"limit": 2**40}, {"limit": 5, "withhold": 2 * 10**8, "kinds": ["tax"]},
-                                  {"limit": 5, "withhold": 10, "kinds": "tax"}])
+                                  {"limit": 5, "withhold": 10, "kinds": "tax"},
+                                  {"limit": 5, "withhold": 10, "kinds": [f"k{i}" for i in range(33)]}])
 def test_a_payroll_in_batches_takes_bounded_numbers_and_a_list_of_kinds(args):
     build()
     assert kind(call("payroll_run", "ctl", department="Infrastructure", period="2026-11", **args)) == "invalid_argument"
@@ -212,3 +213,12 @@ def test_a_codex_schedules_a_function_no_further_off_than_a_time_can_be():
                       ["codex_task_schedule"])["effects"]
     assert [(e["op"], e["ok"]) for e in effects] == [("codex_task_schedule", False)]
     assert Task["name", codex.task_name("tick")] is None
+
+
+def test_a_payroll_batch_is_bounded_by_the_operation_alone():
+    from core import ranges
+
+    assert "payroll_run" not in ranges.OWN  # batch_terms takes limit and withhold within its own bounds
+    build()
+    assert "limit is a whole number from 1 to 500" in call("payroll_run", "ctl", department="Infrastructure",
+                                                            period="2026-11", limit=2**40)["error"]
