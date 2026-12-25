@@ -429,7 +429,8 @@ with these exceptions, the realm's own that a codex needs from a hook to follow 
 `realm_stage_set`, and reads `invoice_due_list`, `member_standing` and `profile_get`, of which it sees the fields the
 list names. Each only when the codex's manifest names it in `capabilities` (`all` names none), with every other limit of
 an effect. A codex that sets the realm's stage hears of it in its own `on_stage_change`, in a message of its own. Every
-other operation of this section is refused to a codex.
+other operation of this section is refused to a codex. Of GGG's own reads, a codex reads `department_get`, which no view
+of an entity gives whole, as the department and its seats with the number of them taken, without who holds them.
 
 | Operation | Permission | Flags | Example |
 |---|---|---|---|
