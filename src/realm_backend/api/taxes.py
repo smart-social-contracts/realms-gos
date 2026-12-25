@@ -302,7 +302,7 @@ def declarant_of(c, args, acting=True):
     org = find(Organization, args["organization"])
     if acting:
         auth.refuse_unless_acting_admin(org, c.user)
-    elif c.user not in (org.admins or []):
+    elif c.user not in auth.admins_of(org):
         raise Forbidden(f"you do not administer {org.id}")
     return f"Organization:{org.id}"
 

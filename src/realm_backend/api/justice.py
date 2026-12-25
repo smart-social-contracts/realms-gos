@@ -32,7 +32,7 @@ def people(ref):
         return acting_holders(d) | ({d.head} - {""} if auth.acts_in_office(d.head) else set())
     if kind == "Organization" and Organization["id", key]:
         o = Organization["id", key]
-        return set(o.admins or []) | {a.user for p in o.positions for a in p.appointments if a.status == "active"}
+        return set(auth.admins_of(o)) | {a.user for p in o.positions for a in p.appointments if a.status == "active"}
     return set()
 
 

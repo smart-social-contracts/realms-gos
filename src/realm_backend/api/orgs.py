@@ -540,11 +540,25 @@ def organization_register(c, args):
 def changing_admins(user, args, grant):
     """The admins of the organisation before and after: whoever is listed acts for it."""
     org = administered(user, args)
-    return [{"label": "Admins now", "value": ", ".join(held(a) for a in org.admins or [])},
-            {"label": "Admins after", "value": principals(args.get("admins", org.admins or []), "admins")},
+    return [{"label": "Admins now", "value": ", ".join(held(a) for a in auth.admins_of(org))},
+            {"label": "Admins after", "value": principals(args.get("admins", auth.admins_of(org)), "admins")},
             {"label": "What changes",
              "value": f"Whoever is listed after this can edit {quoted(org.id)} and seat people to act for it; "
                       "those left out lose that power"}]
+
+
+def admin_list(admins):
+    """``admins`` as an organization keeps them: a list of at least one principal, each listed once."""
+    if not admins:
+        raise Conflict("an organization keeps at least one admin")
+    if not isinstance(admins, list):
+        raise Fail("admins is a list of principals")
+    for a in admins:
+        if not isinstance(a, str) or not chain.is_principal(a) or a == chain.ANONYMOUS:
+            raise Fail(f"admins lists principals: {quoted(str(a)[:80])} is not one")
+    if len(set(admins)) != len(admins):
+        raise Fail("admins lists each principal once")
+    return admins
 
 
 @op("organization.edit", returns="organization", summary=changing_admins, title="Change an organisation's admins")
@@ -552,10 +566,9 @@ def organization_edit(c, args):
     """As an admin of active ``organization``, change its ``description``, its ``kind`` or replace its ``admins`` (at
     least one); a field you leave out stays."""
     org = admin_of(c, args)
-    if "admins" in args and not args["admins"]:
-        raise Conflict("an organization keeps at least one admin")
+    admins = admin_list(args["admins"]) if "admins" in args else org.admins
     org.kind = kind_of(args, org.kind)
-    org.description, org.admins = args.get("description", org.description), args.get("admins", org.admins)
+    org.description, org.admins = args.get("description", org.description), admins
     return {"organization": org.id}
 
 
@@ -614,12 +627,15 @@ def change_status(org, status):
     org.status = status
 
 
+def organization_view(org):
+    return {**view(org, "id", "description", "status", "kind"), "admins": auth.admins_of(org)}
+
+
 @op("realm.data_view", read=True)
 def organization_get(c, args):
     """``organization`` with its status and admins, and its ``positions`` with their holders."""
     org = find(Organization, args["organization"])
-    return {"organization": view(org, "id", "description", "status", "admins", "kind"),
-            "positions": [seat_view(p) for p in org.positions]}
+    return {"organization": organization_view(org), "positions": [seat_view(p) for p in org.positions]}
 
 
 @op("realm.data_view", read=True, returns="organizations")
@@ -629,5 +645,5 @@ def organization_list(c, args):
     ``next``. A page also ends by size (core.db.sized)."""
     wanted = {f: args[f] for f in ("status", "kind") if args.get(f)}
     rows, nxt = page(Organization, args, lambda o: all(getattr(o, f) == v for f, v in wanted.items()))
-    shown, nxt = sized(rows, lambda o: view(o, "id", "description", "status", "admins", "kind"), nxt)
-    return {"organizations": shown, "next": nxt}
+    orgs, nxt = sized(rows, organization_view, nxt)
+    return {"organizations": orgs, "next": nxt}

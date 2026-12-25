@@ -150,17 +150,29 @@ def acts_in_office(principal):
     return status_of(principal) not in ("suspended", "banned")
 
 
+def admins_of(org):
+    """The principals ``org`` lists as its admins. organization_register and organization_edit store a list of
+    principals; a value stored otherwise counts for what it plainly names: a text as that one principal, and of a list
+    only its texts."""
+    listed = org.admins if org else None
+    if isinstance(listed, str):
+        return [listed] if listed else []
+    if isinstance(listed, (list, tuple)):
+        return [a for a in listed if isinstance(a, str) and a]
+    return []
+
+
 def acting_admin(org, user):
     """Whether ``user`` is an admin of the organization ``org`` who acts for it now: not while suspended, as a suspended
     member keeps only what concerns themselves; its other admins act. Who answers for it as a party is another question
     (api.entitlements.principals)."""
-    return bool(org) and user in (org.admins or []) and status_of(user) != "suspended"
+    return bool(org) and user in admins_of(org) and status_of(user) != "suspended"
 
 
 def refuse_unless_acting_admin(org, user):
     """Refuse ``user`` acting for the organization ``org`` unless they are an admin who acts for it now
     (``acting_admin``), saying which they are not."""
-    if user not in (org.admins or []):
+    if user not in admins_of(org):
         raise Forbidden(f"you do not administer {org.id}")
     if not acting_admin(org, user):
         raise Forbidden(f"you administer {org.id}, and act for it again once reinstated")

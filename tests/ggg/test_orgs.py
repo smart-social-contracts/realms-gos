@@ -1,3 +1,5 @@
+import pytest
+
 from core import auth
 from core.ratio import PERCENT
 import fake_chain
@@ -277,3 +279,32 @@ def test_an_organization_has_a_kind_that_tells_a_party_from_a_company():
     assert ok("organization_get", "bob", organization="harbour-party")["organization"]["kind"] == "association"
     listed = ok("organization_list", "bob", kind="union")["organizations"]
     assert [(o["id"], o["kind"]) for o in listed] == [("harbour-union", "union")]
+
+
+@pytest.mark.parametrize("admins", ["dr-ana", ["dr-ana", []], ["dr-ana", "dr-ana"], ["dr-ana", "Not A Principal"],
+                                    ["dr-ana", fake_chain.ANONYMOUS], {"dr-ana": 1}])
+def test_an_organization_lists_its_admins_as_distinct_principals(admins):
+    world.build()
+    org_admin("dr-ana")
+    out = call("organization_edit", "dr-ana", organization="clinic-b", admins=admins)
+    assert not out["ok"] and "admins" in out["error"], out
+    assert Organization["clinic-b"].admins == ["dr-ana"]
+    ok("organization_edit", "dr-ana", organization="clinic-b", admins=["dr-ana", "carla"])
+    assert Organization["clinic-b"].admins == ["dr-ana", "carla"]
+
+
+@pytest.mark.parametrize("stored", ["dr-ana", ["dr-ana", []], ["dr-ana", None]])
+def test_admins_stored_otherwise_count_for_the_principals_they_name(stored):
+    """Stored before organization_edit checked them: an admin listed as a bare text, or among values that are no
+    principal, administers the organization and answers for it as a party; nobody else does."""
+    depts = world.build()
+    world.person("hector")
+    world.seat("health.officer", "hector", depts["Health"], "license.issue")
+    world.seat("health.officer", "dr-ana", depts["Health"], "license.issue")
+    lic = ok("entitlement_apply", "dr-ana", kind="health", holder="Organization:clinic-b", department="Health")[
+        "entitlement"]
+    Organization["clinic-b"].admins = stored
+    assert auth.acting_admin(Organization["clinic-b"], "dr-ana") and not auth.acting_admin(Organization["clinic-b"], "d")
+    assert "party" in denied("entitlement_decide", "dr-ana", entitlement=lic, approve=True)
+    assert ok("organization_get", "alice", organization="clinic-b")["organization"]["admins"] == ["dr-ana"]
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)

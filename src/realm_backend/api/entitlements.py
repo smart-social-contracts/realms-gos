@@ -66,7 +66,7 @@ def answers_for(user, ref):
     kind, _, key = ref.partition(":")
     if kind == "Organization":  # a banned member reads only their own records, not an organization's
         org = find(Organization, key)
-        return (user in (org.admins or []) or user in representatives(org)) and not auth.is_banned(user)
+        return (user in auth.admins_of(org) or user in representatives(org)) and not auth.is_banned(user)
     if kind == "Human":
         return find(Human, key).user == user or guardian(user, key)
     return key == user
@@ -89,7 +89,7 @@ def principals(ref):
     kind, _, key = ref.partition(":")
     if kind == "Organization":
         org = find(Organization, key)
-        return set(org.admins or []) | representatives(org)
+        return set(auth.admins_of(org)) | representatives(org)
     if kind == "Human":
         person = find(Human, key)
         return ({person.user} if person.user else set()) | guardians(person.id)
