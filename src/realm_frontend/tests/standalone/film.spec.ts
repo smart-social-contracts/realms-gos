@@ -261,6 +261,7 @@ test('scene 3: a citizen joins', async ({ context }) => {
 		const code = frame.locator('#invite-code');
 		await expect(code).toBeVisible({ timeout: 60_000 });
 		await code.pressSequentially(CODE, { delay: 90 });
+		await frame.getByRole('button', { name: 'Validate' }).click();
 		await frame.locator('#display-name').pressSequentially('Carl', { delay: 90 });
 		await still(page, 'code');
 		await frame.getByRole('button', { name: 'Join Realm' }).click();
