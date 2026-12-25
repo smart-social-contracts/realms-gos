@@ -135,7 +135,8 @@ class Realm:
         return self.effect("codex_remember", memory=memory)
 
     def schedule(self, fn, every=3600):
-        """Run the codex's own function ``fn``, a @hook the manifest lists in `hooks`, now and every ``every`` seconds."""
+        """Run the codex's own function ``fn``, a @hook the manifest lists in `hooks`, now and every ``every`` seconds;
+        asked again, ``every`` seconds after its last run."""
         return self.effect("codex_task_schedule", hook=fn.__name__, every=every)
 
     def bill_members(self, amount, reason, title, body):

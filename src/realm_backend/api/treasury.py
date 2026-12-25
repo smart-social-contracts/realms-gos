@@ -1599,8 +1599,21 @@ def paid_seats(dept, span):
             return a.status == "active"
         return (a.started_at or 0) < span[1] and (a.status == "active" or (a.ended_at or 0) > span[0])
 
-    return [(seat_of(pos, user), user, pos.salary) for pos in dept.positions if pos.salary > 0
+    return [(seat_of(pos, user), user, pos.salary) for pos in dept.positions
             for user in dict.fromkeys(a.user for a in pos.appointments if not a.agent and held(a))]
+
+
+def paid_before(seats, unnamed):
+    """The seats paid whole by the transfers of a release that did not record the seat: ``unnamed`` has their amounts by
+    user. Each paid the seat of that salary, or, when the salary has changed since, one of the user's others."""
+    found = set()
+    for exact in (True, False):
+        for seat, user, salary in seats:
+            amounts = unnamed.get(user, [])
+            if amounts and salary and seat not in found and (salary in amounts or not exact):
+                amounts.remove(salary if exact else amounts[0])
+                found.add(seat)
+    return found
 
 
 def payable(note, seats, limit, funds, fee, share, debts):
@@ -1615,17 +1628,15 @@ def payable(note, seats, limit, funds, fee, share, debts):
             continue
         if t.seat:
             paid[t.seat], salaries[t.seat] = paid.get(t.seat, 0) + t.amount, t.salary
-        else:  # by a release that did not record the seat: one of the user's, whole
-            unnamed[t.to] = unnamed.get(t.to, 0) + 1
+        else:
+            unnamed.setdefault(t.to, []).append(t.amount)
+    done = paid_before(seats, unnamed)
     owed = {user: [list(d) for d in rows] for user, rows in debts.items()}
     chosen, left, moves = [], 0, PAYROLL_MOST
     for seat, user, salary in seats:
-        if unnamed.get(user):
-            unnamed[user] -= 1
-            continue
         salary = salaries.get(seat, salary)  # the one it began to be paid at
         rest = salary - paid.get(seat, 0)
-        if rest <= 0:
+        if seat in done or rest <= 0:
             continue
         cuts, room = [], 0 if seat in paid else salary * share // ONE
         for debt in owed.get(user, []):

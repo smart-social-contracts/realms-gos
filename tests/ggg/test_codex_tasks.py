@@ -253,11 +253,19 @@ def test_a_salary_raised_later_leaves_a_paid_period_as_it_was():
     assert pay(limit=1) == (0, 0) and received() == [4_000]
 
 
-def test_what_an_earlier_release_paid_without_naming_the_seat_is_not_paid_again():
-    fill(crew(2), 100_000)
-    pay(limit=1)
-    rows(Transfer)[0].seat = ""
-    assert [pay(limit=5) for _ in range(2)] == [(1, 0), (0, 0)]
+@pytest.mark.parametrize("failed, later_salary, again", [(4_000, 4_000, 4_000), (1_000, 4_000, 1_000), (1_000, 5_000, 1_000)])
+def test_what_an_earlier_release_paid_without_naming_the_seat_is_not_paid_again(failed, later_salary, again):
+    fund = crew(1)
+    for name, salary in (("clerk", 1_000), ("volunteer", 0)):
+        world.seat(f"infrastructure.{name}", "carla", fund.department)
+        Position[f"infrastructure.{name}"].salary = salary
+    fill(fund, 100_000)
+    ok("payroll_run", "bob", **PAY)
+    for t in rows(Transfer):
+        t.seat, t.salary = "", 0
+        t.status = "failed" if t.amount == failed else "completed"
+    Position["infrastructure.planning_officer"].salary = later_salary
+    assert [pay(limit=5) for _ in range(2)] == [(1, 0), (0, 0)] and rows(Transfer)[-1].amount == again
 
 
 @pytest.mark.parametrize("limit", [0, -1, 501, "5", True, 1.5])
@@ -363,7 +371,7 @@ def test_a_part_that_does_not_reach_its_invoice_is_paid_to_the_employee(answer, 
         assert pay(**WITHHOLD) == (0, 0)
         ok("transfer_revert", "bob", transfer=rows(Transfer)[1].id)
     assert pay(**WITHHOLD)[0] == 1 and received() == [2_800]  # refused again: still owed
-    answer = None
+    answer, Position["infrastructure.planning_officer"].salary = None, 0  # what is owed stays owed
     if status == "pending":
         ok("transfer_revert", "bob", transfer=rows(Transfer)[-1].id)
     assert pay(**WITHHOLD) == (1, 0) and received() == [2_800, 1_200]
