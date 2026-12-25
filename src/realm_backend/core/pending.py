@@ -15,6 +15,7 @@ from core.db import Conflict, Fail, Forbidden, JSON_MAX, NotFound, Unavailable, 
 TTL = 86400  # a pending action lasts a day
 APPROVING_TTL = 600  # an approval still running after this long ended in a trap
 OPEN_MAX = 10  # actions waiting between one member and one delegate
+FILED_MAX = 3 * OPEN_MAX  # actions one delegate files for one member in a day, those it took back included
 # The operations that carry a call of their own, ``action``, and what approving them starts.
 OPENS = {"proposal_create": "Files a proposal in your name", "federal_vote_propose": "Opens a federal vote"}
 CARRIES = tuple(OPENS)
@@ -111,6 +112,9 @@ def prepare(grant, user, by, name, spec, args, note="", origin="user", declared=
     from core.op import audit, ops, refuse_untyped
     from ggg import PendingAction
 
+    standing = auth.status_of(by)
+    if standing in ("banned", "suspended"):  # they act for nobody, so they prepare nothing either (holds)
+        raise auth.Denied(f"{by} is {standing}: they act for nobody")
     needed = spec["perm_for"](args) if spec["perm_for"] else spec["perm"]
     if not poa.covered(grant, name, spec, needed, args):
         raise auth.Denied(f"{name} cannot be done under this power of attorney: this grant does not cover it")
@@ -128,8 +132,14 @@ def prepare(grant, user, by, name, spec, args, note="", origin="user", declared=
     if len(note) > NOTE_MAX:
         raise Fail(f"a note is at most {NOTE_MAX} characters")
     pair = f"{user}|{by}"
-    if len([a for a in list(each(PendingAction, "open_link", pair)) if settled(a).open_link]) >= OPEN_MAX:
+    held = [a for a in (settled(a) for a in list(each(PendingAction, "open_link", pair))) if a.open_link]
+    if sum(a.status != "withdrawn" for a in held) >= OPEN_MAX:
         raise Conflict(f"{by} has {OPEN_MAX} actions waiting for {user}: wait for answers first")
+    # One the delegate took back counts until its day is over (withdraw): what a delegate files for a member in a day,
+    # and the notices it leaves them, is bounded, however often it takes actions back.
+    if len(held) >= FILED_MAX:
+        raise Conflict(f"{by} has filed {FILED_MAX} actions for {user} in a day, those it took back included: wait "
+                       "until the first of them is a day old")
     aid, now = next_id(PendingAction, "AC"), chain.now()
     lines = summary_of(user, name, spec, args, grant)
     if len(json.dumps(lines)) > JSON_MAX - 1000:
@@ -367,11 +377,15 @@ def close(a, state):
 def settled(a):
     """``a`` with what the clock and its grant have brought about worked out: a waiting action past its time is expired, one
     whose grant ended or no longer covers it, or whose delegate is banned, is void, and an approval that has run for
-    longer than a call can ended in a trap: it failed, and is never retried."""
+    longer than a call can ended in a trap: it failed, and is never retried. A withdrawn one no longer counts among the
+    actions its delegate filed in a day (FILED_MAX) once its day is over."""
     now = chain.now()
     if a.status == "approving":
         if now - a.decided_at >= APPROVING_TTL:
             a.status = "failed"
+    elif a.status == "withdrawn":
+        if a.open_link and now >= a.expires_at:  # its day is over
+            a.open_link = None
     elif a.status in WAITING:
         if now >= a.expires_at:
             close(a, "expired")
@@ -484,7 +498,8 @@ def decline(c, aid):
 
 
 def withdraw(c, aid):
-    """The delegate takes back its own action while it waits."""
+    """The delegate takes back its own action while it waits. It no longer waits, but it counts among the actions the
+    delegate filed for the member in a day (FILED_MAX) until its day is over (``settled``)."""
     from ggg import PendingAction
 
     a = settled(find(PendingAction, aid))
@@ -492,7 +507,7 @@ def withdraw(c, aid):
         raise Forbidden(f"{a.id} was not prepared by you")
     if a.status not in WAITING:
         raise Conflict(f"{a.id} is {a.status}")
-    close(a, "withdrawn")
+    a.status = "withdrawn"
     return a
 
 
