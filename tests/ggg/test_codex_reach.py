@@ -152,3 +152,27 @@ def test_a_federation_message_is_about_a_vote_only_by_the_topics_of_federal_vote
     assert legislation.is_reserved("federation_message", {"topic": "federal_vote.open", "body": {"action": reserved}})
     for topic in ("user.arrive", "quarter.secede", "federal_vote.result"):
         assert not legislation.is_reserved("federation_message", {"topic": topic, "body": {"action": reserved}})
+
+
+INVITING = '''
+from ggg_sdk import hook, realm
+
+
+@hook
+def init(args):
+    realm.effect("invite_create", profile="member")
+    return {"invite": "$eff:0:invite"}
+'''
+
+
+def test_a_legacy_codexs_effects_are_reported_without_their_secrets():
+    import world
+    from ggg import Invite, Realm
+
+    world.build()
+    Realm["1"].require_marketplace_approval = False
+    manifest = {"id": "inviting", "version": "1.0.0", "codex_api_version": 2, "capabilities": ["invite_create"],
+                "hooks": ["init"]}
+    init = ok("codex_install", "ctl", manifest=manifest, source=INVITING)["init"]
+    [effect] = init["effects"]
+    assert effect["ok"] and Invite.count() == 1 and "code" not in json.dumps(init) and "id" not in effect["invite"]

@@ -204,9 +204,13 @@ def call(source, fn, args, context, declared):
                        lambda action, kw: read(action, kw, declared), reads)
     if not envelope["ok"]:
         return envelope
+    from core import legislation
+
     results = []
     for name, kwargs in envelope["effects"]:
-        results.append((yield from apply(name, resolve(kwargs, results), declared, legacy=True)))
+        # Each reply as a record keeps it, without its operation's secrets, in what the hook returns, in the
+        # effects it reports and in a later effect's arguments alike.
+        results.append(legislation.kept(name, (yield from apply(name, resolve(kwargs, results), declared, legacy=True))))
     return {"ok": True, "result": resolve(envelope["result"], results),
             "effects": [{"op": e[0], **r} for e, r in zip(envelope["effects"], results)]}
 
