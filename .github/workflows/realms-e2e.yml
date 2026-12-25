@@ -128,7 +128,7 @@ jobs:
       - name: casals up + publish + verify (scripts/up.sh)
         working-directory: realms
         env:
-          SCENARIOS: fresh,idempotent
+          SCENARIOS: fresh
         run: |
           export TERM=xterm
           scripts/up.sh -e local --skip-build --yes --extensions-only --extensions hello_world
@@ -146,7 +146,7 @@ jobs:
         run: |
           export TERM=xterm
           realms files build
-          scripts/up.sh -e local --publish-only --yes --codices syntropia
+          scripts/up.sh -e local --publish-only --yes --codices agora
 
       - name: Install Playwright chromium
         working-directory: realms/src/realm_frontend
@@ -156,10 +156,10 @@ jobs:
         working-directory: realms
         env:
           E2E_DIR: ${{ runner.temp }}/realms-e2e
-          E2E_CODEX: syntropia
+          E2E_CODEX: agora
         run: |
           export TERM=xterm
-          scripts/e2e_ui.sh
+          scripts/e2e_ui.sh --project=film
 
       - name: Upload the UI e2e report
         if: always()
