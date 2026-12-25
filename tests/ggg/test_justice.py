@@ -332,3 +332,19 @@ def test_I_JUS_5_private_court_needs_a_court_licence():
     d = ok("dispute_file", "bob", respondent="mallory", title="Unpaid invoice")["dispute"]
     lic.status = "revoked"
     assert "no active court licence" in denied("dispute_accept", "elena", dispute=d, court=court)
+
+
+def test_the_verdict_an_appeal_issued_is_changed_by_a_judge_of_the_appeals_court_only():
+    a = agora()
+    UserProfile["justice.appeals_judge"].allowed_to = UserProfile["justice.appeals_judge"].allowed_to + [
+        "resolution.modify_terms"]
+    case, v = trial(a, "bob", "mallory", "Unpaid works", penalties=[{"target": "mallory", "amount": 500,
+                                                                       "symbol": "REALM"}])
+    ap = ok("appeal_file", "mallory", verdict=v)["appeal"]
+    new = ok("appeal_decide", "ruth", appeal=ap, granted=True, decision="No fine")["verdict"]
+    out = call("verdict_modify_terms", "elena", verdict=new, decision="Fine restored",
+               penalties=[{"target": "mallory", "amount": 500, "symbol": "REALM"}])
+    assert not out["ok"] and "no judge of that court" in out["error"], out
+    assert Verdict[new].decision == "No fine" and list(Verdict[new].penalties) == []
+    ok("verdict_modify_terms", "ruth", verdict=new, reasoning_ref="file:appeal-reasons")
+    assert Verdict[new].reasoning_ref == "file:appeal-reasons"

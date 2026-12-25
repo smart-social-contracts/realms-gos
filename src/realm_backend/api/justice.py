@@ -78,6 +78,18 @@ def sitting(case, user):
     raise Forbidden(f"you are not a judge assigned to {case.id}")
 
 
+def on_its_bench(v, user):
+    """The judge ``user`` as one who may change the verdict ``v``: one sitting on its case, for a draft or a verdict
+    the case's own court issued; for a verdict another court issued (an appeal's), an active judge of that court."""
+    court = v.issued_by.court if v.issued_by else None
+    if court is None or v.case.court is not None and court.id == v.case.court.id:
+        return sitting(v.case, user)
+    for j in each(Judge, "user", user):
+        if j.status == "active" and j.court and j.court.id == court.id:
+            return j
+    raise Forbidden(f"{v.id} was issued by {court.id}: you are no judge of that court")
+
+
 def pending(case):
     return any(a.status in PENDING for a in case.appeals)
 
@@ -389,13 +401,14 @@ def modifying_verdict(user, args, grant):
 @op("resolution.modify_terms", signing=True, parties=of_verdict, returns="verdict", summary=modifying_verdict,
     title="Change the terms of a verdict")
 def verdict_modify_terms(c, args):
-    """As a judge sitting on the case, change a draft or issued ``verdict``'s ``decision``, ``reasoning_ref`` or
-    ``penalties`` (a new list replaces them all, as in verdict_draft). Changing an issued verdict restarts its
-    14-day appeal window."""
+    """As a judge of the bench that gave it, change a draft or issued ``verdict``'s ``decision``, ``reasoning_ref`` or
+    ``penalties`` (a new list replaces them all, as in verdict_draft): a judge sitting on the case for a verdict of the
+    case's court, a judge of the appeal's court for the verdict an appeal issued. Changing an issued verdict restarts
+    its 14-day appeal window."""
     v = find(Verdict, args["verdict"])
     if v.status not in ("draft", "issued"):
         raise Conflict(f"{v.id} is {v.status} and cannot change")
-    sitting(v.case, c.user)
+    on_its_bench(v, c.user)
     terms = [penalty_terms(t) for t in args["penalties"]] if "penalties" in args else None
     v.decision = args.get("decision", v.decision)
     v.reasoning_ref = args.get("reasoning_ref", v.reasoning_ref)
