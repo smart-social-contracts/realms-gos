@@ -198,3 +198,66 @@ def test_a_second_upgrade_keeps_it_all(upgraded, wasm_of, people):
     assert json.loads(realm.shell(JSON_AS_TEXT)) == []
     realm.wait(HOUR + 60)
     assert int(realm.shell(EXECUTIONS)) > runs
+
+
+# A batch of the payroll of January, as an upgrade in the middle of it leaves it: the engineers' two seats booked by
+# reserve, as pay_batch books them, Alice's sent (its ledger call went out, and its answer is lost with the upgrade),
+# Bob's not yet. Prints their ids.
+STOPPED_BATCH = """import json
+from api import treasury
+from core import chain
+from ggg import Fund
+note, fund, p = "payroll 2027-01 Works", Fund["ROADS"], treasury.period()
+booked = []
+for user, sent in ((%r, True), (%r, False)):
+    part = {"payroll": note, "seat": f"works.engineer:{user}", "salary": 4_000, "user": user}
+    t = treasury.reserve(p, fund, user, "DOM", 4_000, "payroll", f"{note}: {user}", **part)
+    if sent:
+        t.sent_at = chain.now()
+    booked.append(t.id)
+print(json.dumps(booked))"""
+BOOKS = """import json
+from ggg import Fund, Transfer
+print(json.dumps({"balance": Fund["ROADS"].balances.get("DOM", 0),
+                  "transfers": [[t.id, t.status, t.seat, t.amount] for t in Transfer.load_some(1, Transfer.max_id())
+                                if t.payroll == "payroll 2027-01 Works"]}))"""
+JANUARY = {"department": "Works", "period": "2027-01"}
+IN_FLIGHT = 600  # api.treasury.IN_FLIGHT
+FEE = 10  # what token_register set for DOM
+
+
+def test_a_batch_an_upgrade_stopped_is_taken_up_once_and_pays_no_seat_twice(upgraded, wasm_of, people):
+    realm, _ = upgraded
+    alice, bob, ctl = people["alice"], people["bob"], people["ctl"]
+    realm.wait(RATE_LIMIT)  # first: the upgrade below comes right after the booking, as it would have
+    start = json.loads(realm.shell(BOOKS))["balance"]
+    sent, unsent = json.loads(realm.shell(STOPPED_BATCH % (alice, bob)))
+    realm.upgrade(wasm_of("production"))
+    while not ok(realm, "db_convert_indexes", CONTROLLER)["done"]:
+        pass
+
+    def books():
+        state = json.loads(realm.shell(BOOKS))
+        return state["balance"], {t: (status, seat, amount) for t, status, seat, amount in state["transfers"]}
+
+    # Before IN_FLIGHT, an answer may still come: the batch may be running, and neither seat is paid again.
+    early = ok(realm, "payroll_run", ctl, **JANUARY, limit=100)
+    _, rows = books()
+    assert (rows[sent][0], rows[unsent][0]) == ("sending", "sending"), rows
+    paid_early = {seat for status, seat, _ in rows.values() if status != "sending"}
+    assert early["seats"] == len(paid_early) and not {f"works.engineer:{alice}", f"works.engineer:{bob}"} & paid_early
+
+    # After it, the batch is taken for stopped: the sent one is unconfirmed, as the ledger may have it, and is not paid
+    # again; the unsent one is given back, and its seat is paid once.
+    realm.wait(IN_FLIGHT + 60)
+    late = ok(realm, "payroll_run", ctl, **JANUARY, limit=100)
+    again = ok(realm, "payroll_run", ctl, **JANUARY, limit=100)
+    balance, rows = books()
+    assert (rows[sent][0], rows[unsent][0]) == ("unconfirmed", "failed"), rows
+    assert (late["seats"], late["unpaid"], again["seats"], again["unpaid"]) == (1, 0, 0, 0), (late, again)
+    assert "sending" not in {status for status, _, _ in rows.values()}, rows
+    held = [seat for status, seat, _ in rows.values() if status not in ("failed", "cancelled")]
+    assert sorted(held) == sorted(set(held)), rows  # each seat once
+    assert held.count(f"works.engineer:{bob}") == 1 and held.count(f"works.engineer:{alice}") == 1
+    # The fund's books: what it holds is what it held, less each transfer that stands and its fee.
+    assert balance == start - sum(amount + FEE for status, _, amount in rows.values() if status not in ("failed", "cancelled"))
