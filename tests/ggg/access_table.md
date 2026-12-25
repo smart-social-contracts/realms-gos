@@ -44,6 +44,7 @@ call and checks every cell.
 | user_import | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `user.add`; governed: codex or founder decides (a vote where the policy asks one) |
 | user_edit | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `user.edit` |
 | user_set_status | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `user.update_status`; governed: codex or founder decides (a vote where the policy asks one) |
+| member_standing | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `user.view`; a membership's status and the reason it was set for |
 | user_remove | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `user.delete`; governed: codex or founder decides (a vote where the policy asks one) |
 | identity_submit | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `identity.submit` |
 | identity_review | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `identity.review` |
@@ -54,6 +55,7 @@ call and checks every cell.
 | invite_revoke | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `invite.manage` |
 | profile_create | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `permission.grant`; governed: codex or founder decides (a vote where the policy asks one) |
 | profile_edit | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `permission.grant`; governed: codex or founder decides (a vote where the policy asks one) |
+| profile_get | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `user.view` |
 | role_assign | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `role.assign`; governed: codex or founder decides (a vote where the policy asks one) |
 | role_revoke | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `role.revoke`; governed: codex or founder decides (a vote where the policy asks one) |
 | delegation_grant | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.delegate` |
@@ -123,6 +125,8 @@ call and checks every cell.
 | transfer_pay | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `transfer.create` |
 | transfer_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
 | invoice_create | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.manage` |
+| invoice_due_list | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.view` |
+| invoice_surcharge | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `treasury.manage`; once per overdue invoice, as an invoice of its own |
 | invoice_check | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.invoice_refresh` |
 | my_invoices | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_view` |
 | invoice_refresh | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `invoice.refresh` |
@@ -270,6 +274,10 @@ call and checks every cell.
 | codex_install | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `codex.install`; governed: codex or founder decides (a vote where the policy asks one) |
 | codex_uninstall | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `codex.uninstall`; governed: codex or founder decides (a vote where the policy asks one) |
 | codex_revert | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `codex.revert`; governed: codex or founder decides (a vote where the policy asks one) |
+| codex_task_schedule | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | public; only the active codex asks, from one of its hooks (core.legislation.CODEX_OWN) |
+| codex_task_run | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | public; only the realm's scheduler runs it |
+| codex_remember | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | public; only the active codex asks, from one of its hooks (core.legislation.CODEX_OWN) |
+| codex_setting_set | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `codex.configure`; governed: the department the codex's parameter names decides (a vote where its policy asks one) |
 | codex_activate | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `codex.install`; governed: codex or founder decides (a vote where the policy asks one) |
 | legislation_release_publish | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `legislation.publish`; governed: codex or founder decides (a vote where the policy asks one) |
 | notification_read | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
@@ -285,6 +293,7 @@ call and checks every cell.
 | setup_state | refused | refused | refused | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.configure` |
 | setup_step | refused | refused | refused | refused | invalid | invalid | invalid | allowed | refused | invalid | `realm.configure`; in setup only; a launched realm answers invalid |
 | setup_launch | refused | refused | refused | refused | invalid | invalid | invalid | allowed | refused | invalid | `realm.configure`; in setup only; a launched realm answers invalid |
+| realm_stage_set | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `realm.set_stage`; governed: the department named decides (a vote where its policy asks one), else the whole realm votes |
 | host_install | refused | refused | refused | refused | refused | refused | refused | refused | refused | invalid | `realm.host`; only the realm's host, once |
 | host_infrastructure | refused | refused | refused | refused | refused | refused | refused | refused | refused | invalid | `realm.host`; only the realm's host |
 | realm_configure | refused | refused | refused | refused | allowed | vote | allowed | allowed | refused | allowed (open) | `realm.configure`; governed: codex or founder decides (a vote where the policy asks one) |
