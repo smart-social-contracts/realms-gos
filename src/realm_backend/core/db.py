@@ -21,10 +21,16 @@ CONVERT_COST_PER_ID, CONVERT_BUDGET = 250_000, 35_000_000_000
 
 class Counted:
     """The database's storage, with a count of the writes made through it (``writes``). Everything else is the
-    storage's own."""
+    storage's own: its reads (READS) are its own methods, bound once, so that a read costs what it did."""
+
+    READS = ("get", "keys", "items", "range")
 
     def __init__(self, store):
         self.store, self.count = store, 0
+        for name in self.READS:
+            method = getattr(store, name, None)
+            if method is not None:
+                setattr(self, name, method)
 
     def insert(self, key, value):
         self.count += 1

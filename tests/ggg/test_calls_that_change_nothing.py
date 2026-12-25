@@ -81,3 +81,18 @@ def test_a_call_that_only_sets_a_timer_is_audited(monkeypatch):
     events = Event.max_id()
     ok("profile_update", "alice", nickname="Ali")
     assert Event.max_id() == events + 1 and Event[str(events + 1)].op == "profile_update"
+
+
+def test_the_counted_storage_reads_through_the_storages_own_methods():
+    """Counting writes costs a read nothing: the storage's read methods are its own, bound once, not looked up again at
+    every read."""
+    from ic_python_db.storage import MemoryStorage
+
+    from core.db import Counted
+
+    store = MemoryStorage()
+    counted = Counted(store)
+    for name in Counted.READS:
+        assert name in vars(counted) and getattr(counted, name) == getattr(store, name), name
+    counted.insert("k", "v")
+    assert (counted.get("k"), counted.count) == ("v", 1)
