@@ -2176,12 +2176,8 @@ def normalize_deploy_mode(value: Optional[str]) -> str:
     return mode
 
 
-def standalone_artifact_urls(
-    version: str,
-    *,
-    repo: str = REALMS_RELEASE_REPO,
-) -> Tuple[str, str]:
-    """GitHub URLs for the release's realm backend wasm and frontend bundle."""
+def standalone_release_tag(version: str, *, repo: str = REALMS_RELEASE_REPO) -> str:
+    """The release tag ``--version`` names: ``latest`` (or ``main``) resolved now, a tag as it is."""
     ref = (version or "latest").strip()
     if ref in ("build",):
         raise StageError(
@@ -2191,11 +2187,19 @@ def standalone_artifact_urls(
         )
     if ref in ("main", "latest", ""):
         try:
-            tag = release_assets.latest_tag(repo=repo)
+            return release_assets.latest_tag(repo=repo)
         except Exception as exc:
             raise StageError("deploy", f"Could not resolve the latest {repo} release: {exc}") from exc
-    else:
-        tag = release_assets.normalize_tag(ref)
+    return release_assets.normalize_tag(ref)
+
+
+def standalone_artifact_urls(
+    version: str,
+    *,
+    repo: str = REALMS_RELEASE_REPO,
+) -> Tuple[str, str]:
+    """GitHub URLs for the release's realm backend wasm and frontend bundle."""
+    tag = standalone_release_tag(version, repo=repo)
     return (
         release_assets.asset_url("realm_backend.wasm.gz", tag, repo=repo),
         release_assets.asset_url("realm_frontend.tar.gz", tag, repo=repo),
@@ -2213,6 +2217,34 @@ def _download_release_file(url: str, dest: Path) -> Path:
         size = dest.stat().st_size if dest.is_file() else 0
         raise StageError("deploy", f"Download too small ({size} B): {url}")
     return dest
+
+
+def _release_checksums(tag: str, work: Path, *, repo: str = REALMS_RELEASE_REPO) -> Dict[str, str]:
+    """{asset name: sha256} from the release's ``checksums-<tag>.txt``; a list that cannot be read stops the deploy."""
+    url = release_assets.asset_url("checksums.txt", tag, repo=repo)
+    console.print(f"  download {url}")
+    try:
+        with urllib.request.urlopen(url, timeout=60) as resp:
+            text = resp.read(1 << 20).decode("utf-8")
+    except Exception as exc:
+        raise StageError("deploy", f"Could not read the release's checksums {url}: {exc}; nothing was installed") from exc
+    sums = release_assets.parse_checksums(text)
+    if not sums:
+        raise StageError("deploy", f"{url} lists no files; nothing was installed")
+    (work / f"checksums-{tag}.txt").write_text(text, encoding="utf-8")
+    return sums
+
+
+def _check_release_file(path: Path, asset: str, sums: Dict[str, str], tag: str) -> None:
+    """``path`` is the file the release lists as ``asset``, or the deploy stops before anything is installed."""
+    expected = sums.get(asset)
+    if not expected:
+        raise StageError("deploy", f"{asset} is not listed in checksums-{tag}.txt; nothing was installed")
+    actual = release_assets.sha256_of(path)
+    if actual != expected:
+        path.unlink(missing_ok=True)
+        raise StageError("deploy", f"{asset} has sha256 {actual}, checksums-{tag}.txt lists {expected}; "
+                                   "nothing was installed")
 
 
 def _extract_frontend_archive(archive: Path, dest: Path) -> Path:
@@ -2329,12 +2361,17 @@ def deploy_standalone_realm(
     identity: str,
     slug: str,
 ) -> Tuple[str, str]:
-    """Mint realm_backend + realm_frontend from a GitHub release. Returns IDs."""
-    backend_url, frontend_url = standalone_artifact_urls(version)
+    """Mint realm_backend + realm_frontend from a GitHub release. Returns IDs. Both files must be the ones the
+    release's checksums list, or nothing is installed."""
+    tag = standalone_release_tag(version)
+    backend_url, frontend_url = standalone_artifact_urls(tag)
     work = Path(tempfile.mkdtemp(prefix=f"realms-standalone-{slug}-"))
-    console.print(f"  standalone work {work}")
+    console.print(f"  standalone work {work} (release {tag})")
+    sums = _release_checksums(tag, work)
     wasm = _download_release_file(backend_url, work / "realm_backend.wasm.gz")
+    _check_release_file(wasm, release_assets.asset_name("realm_backend.wasm.gz", tag), sums, tag)
     archive = _download_release_file(frontend_url, work / "realm_frontend.tar.gz")
+    _check_release_file(archive, release_assets.asset_name("realm_frontend.tar.gz", tag), sums, tag)
     dist = _extract_frontend_archive(archive, work / "frontend")
 
     return _install_standalone(work, wasm, dist, network=network, identity=identity)
@@ -2563,13 +2600,16 @@ def new_command(
             )
 
         if mode == "standalone":
+            # The release is fixed before asking: "latest" is resolved once, shown, and is what gets installed.
+            release_tag = standalone_release_tag(merged["version"]) if "deploy" in run_ids else ""
             if "confirm" in run_ids and not yes:
                 console.print(
                     f"Create standalone realm?\n"
                     f"  name:     {merged['name']}\n"
                     f"  slug:     {merged['slug']}\n"
                     f"  network:  {network}\n"
-                    f"  version:  {merged['version']}\n"
+                    f"  version:  {merged['version']}"
+                    f"{f' (release {release_tag})' if release_tag else ''}\n"
                     f"  codex:    {merged['codex']['package']}\n"
                     f"  founder:  {founder}"
                 )
@@ -2582,7 +2622,7 @@ def new_command(
             if "deploy" in run_ids:
                 stage = "deploy"
                 backend_id, frontend_id = deploy_standalone_realm(
-                    version=merged["version"],
+                    version=release_tag,
                     network=network,
                     identity=identity,
                     slug=merged["slug"],
