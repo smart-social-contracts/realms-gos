@@ -410,3 +410,14 @@ def test_the_tasks_of_the_scheduler_are_armed_again_after_an_upgrade():
 def test_task_names_that_task_schedule_gives_are_not_for_task_create():
     world.build()
     assert "named by task_schedule" in denied("task_create", "ctl", name="TASK-7", steps=[])
+
+
+def test_an_export_shows_a_steps_arguments_as_the_task_list_does():
+    world.build()
+    step = {"op": "invite_create", "args": {"code": "SECRET-CODE-1234567890", "profile": "member"}}
+    ok("task_create", "ctl", name="invite-later", steps=[step])
+    (row,) = [r for r in ok("realm_export", "ctl", entity="TaskStep")["rows"] if r.get("action")]
+    exported = json.loads(row["action"])
+    listed = next(t for t in ok("task_list", "ctl")["tasks"] if t["name"] == "invite-later")["steps"][0]
+    assert exported["op"] == "invite_create" and exported["args"] == listed["args"]
+    assert "SECRET-CODE-1234567890" not in row["action"]

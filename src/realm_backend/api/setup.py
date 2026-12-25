@@ -843,8 +843,10 @@ def realm_export(c, args):
     large returns fewer rows than ``count`` asks for: follow ``next``, never compute ``from``. Exporting ``Attribute``
     takes attribute.review as well, since its rows hold personal data in clear. ``RealmSecret`` and ``MemberEmail``
     are never exported: one holds the realm's own keys, the other the hashes of codes that prove an address. A pending
-    action, a proposal or an event is exported without the secrets of the call it carries, and a sealed bid without its
-    encrypted reference until its tender closes, as tender_get shows it."""
+    action, a proposal or an event is exported without the secrets of the call it carries, a task's step with its
+    arguments as the task list shows them, a request without its body and reply to whoever does not read it whole
+    (requests.exported), and a sealed bid without its encrypted reference until its tender closes, as tender_get
+    shows it."""
     cls = getattr(ggg, args["entity"], None)
     if not (isinstance(cls, type) and issubclass(cls, Entity)) or cls in (ggg.RealmSecret, ggg.MemberEmail):
         raise Fail(f"unknown entity '{args['entity']}'")
@@ -859,6 +861,15 @@ def realm_export(c, args):
         out = [legislation.proposal_shown(r) for r in out]
     if args["entity"] == "Event":
         out = [legislation.carried(r) for r in out]
+    if args["entity"] == "TaskStep":
+        from api import tasks
+
+        out = [{**shown, "action": json.dumps({k: v for k, v in tasks.shown(step).items() if k not in ("wait", "status")})}
+               if getattr(step, "action", None) else shown for step, shown in zip(rows, out)]
+    if args["entity"] == "Request":
+        from api import requests
+
+        out = [requests.exported(c, r, shown) for r, shown in zip(rows, out)]
     if args["entity"] == "Bid":
         out = [{**shown, "payload_ref": ""} if bid.sealed and bid.tender and chain.now() < bid.tender.closes_at
                else shown for bid, shown in zip(rows, out)]

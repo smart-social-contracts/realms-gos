@@ -81,6 +81,27 @@ def orphaned(r):
     return bool(r.department) and Department["id", r.department] is None
 
 
+def decides(c, r, held=None):
+    """Whether ``c`` is among those who decide ``r`` and read it whole (request_list): a holder of request.decide for
+    the department it is with, anyone who holds it while it waits to be routed, and whoever routes filings for one
+    whose department was deleted. ``held`` keeps the answer per department for a page."""
+    if not r.department or c.origin in ("replay", "codex"):
+        return True
+    held = {} if held is None else held
+    if r.department not in held:
+        d = Department["id", r.department]
+        held[r.department] = holds(c.user, "filing.route") if d is None else holds_for(d, c.user, "request.decide")
+    return held[r.department]
+
+
+def exported(c, r, shown):
+    """``shown``, request ``r`` as an export gives it: whole to its filer and to whoever decides it (``decides``, with
+    request.decide), as their own reads give it; to anyone else without its ``body`` and ``reply``."""
+    if c.user in principals(r.by) or holds(c.user, "request.decide") and decides(c, r):
+        return shown
+    return {**shown, "body": None, "reply": ""}
+
+
 def listed(r, args):
     if any(args.get(k) and getattr(r, k) != args[k] for k in ("kind", "status", "department", "assignee")):
         return False
@@ -99,16 +120,7 @@ def request_list(c, args):
         on_its_department(c, find(Department, args["department"]), "request.decide",
                           f"the list of {args['department']}'s requests")
     held = {}
-
-    def theirs(r):
-        if not r.department or c.origin in ("replay", "codex"):
-            return True
-        if r.department not in held:
-            d = Department["id", r.department]
-            held[r.department] = holds(c.user, "filing.route") if d is None else holds_for(d, c.user, "request.decide")
-        return held[r.department]
-
-    rows, more = page(Request, args, lambda r: listed(r, args) and theirs(r))
+    rows, more = page(Request, args, lambda r: listed(r, args) and decides(c, r, held))
     shown, more = sized(rows, view, more)
     return {"requests": shown, "next": more}
 

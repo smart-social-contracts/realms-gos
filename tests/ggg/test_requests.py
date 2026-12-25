@@ -177,3 +177,16 @@ def test_a_filer_has_at_most_twenty_requests_waiting_for_a_decision_at_once():
     assert file_request("alice")  # another filer's are their own
     ok("request_decide", "clerk", request=filed[0], decision="granted")
     assert file_request()  # a decided request frees its place
+
+
+def test_an_export_gives_a_requests_body_and_reply_only_to_who_reads_it_whole():
+    registry()
+    world.profile("archivist", "db.export")
+    world.person("archie", "archivist")
+    r = file_request(department="Civil Registry")
+    ok("request_decide", "clerk", request=r, decision="granted", reply="DOC-14")
+
+    def exported(who):
+        return {x["id"]: (x["body"], x["reply"]) for x in ok("realm_export", who, entity="Request")["rows"]}
+    assert exported("ctl")[r] == (BODY, "DOC-14")  # a holder of all decides it
+    assert exported("archie")[r] == (None, "")
