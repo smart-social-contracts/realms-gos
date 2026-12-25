@@ -132,6 +132,48 @@ def test_a_new_version_published_while_the_registry_answers_keeps_its_review_pen
     assert ExtensionListingEntity["voting"].version == "1.1.0"
 
 
+def resubmit(**change):
+    """DEV submits the listing at 1.0.0 again, as publish_extension made it, with ``change``."""
+    base = dict(developer=DEV, extension_id="voting", name="Voting", description="", version="1.0.0", price_e8s=0,
+                icon="", categories="", screenshots="", file_registry_canister_id=REGISTRY,
+                file_registry_namespace="ext/voting/1.0.0", download_url="")
+    return ext_api.create_extension(**{**base, **change})
+
+
+@pytest.mark.parametrize("change", [{"description": "Something else"}, {"name": "Voting 2"},
+                                    {"download_url": "https://example.org/other.zip"}, {"screenshots": "shots/b.png"}])
+def test_an_owners_change_of_the_version_under_review_while_the_registry_answers_keeps_it_pending(
+        as_caller, monkeypatch, change):
+    def owner_changes_the_listing():
+        as_caller(DEV)
+        assert resubmit(**change)["success"]
+        as_caller(REVIEWER)
+
+    r = review(monkeypatch, FakeRegistry(), during=owner_changes_the_listing)
+    assert r["success"] is False and "changed by its owner while the decision was recorded" in r["error"]
+    assert status() == ("pending_review", True)
+
+
+def test_an_owners_resubmission_of_the_same_listing_while_the_registry_answers_is_reviewed(as_caller, monkeypatch):
+    def owner_resubmits():
+        as_caller(DEV)
+        assert resubmit()["success"]
+        as_caller(REVIEWER)
+
+    r = review(monkeypatch, FakeRegistry(), during=owner_resubmits)
+    assert r["success"] is True and status() == ("verified", True)
+
+
+def test_a_like_while_the_registry_answers_leaves_the_review_as_it_is(as_caller, monkeypatch):
+    from marketplace_backend.api import likes as likes_api
+
+    def someone_likes_it():
+        assert likes_api.like_item("member-1", "ext", "voting")["success"]
+
+    r = review(monkeypatch, FakeRegistry(), during=someone_likes_it)
+    assert r["success"] is True and status() == ("verified", True)
+
+
 def test_an_admins_takedown_while_the_registry_answers_stays(as_caller, monkeypatch):
     def admin_takes_it_down():
         as_caller("controller", controller=True)
