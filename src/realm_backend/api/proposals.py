@@ -274,11 +274,24 @@ def stricter_rule(department, stated, recorded=None):
     return rule
 
 
-def fix_records(action, pid):
-    """Tie to proposal ``pid`` the records its ``action`` will act on, if the operation fixes any (``fixes``)."""
+def fix_records(action, pid, proposer):
+    """Tie to proposal ``pid`` the records its ``action`` will act on, if the operation fixes any (``fixes``), when its
+    ``proposer`` may make the call: they hold the permission it needs. Anyone else's proposal is refused as any is, and
+    holds nothing: what ``fixes`` tied is freed at once (``releases``), so that it never keeps the records from a
+    proposal of someone who may make the call."""
     spec = ops().get(action["op"]) if action else None
-    if spec and spec["fixes"]:
-        spec["fixes"](action.get("args") or {}, pid)
+    if not (spec and spec["fixes"]):
+        return
+    args = action.get("args") or {}
+    spec["fixes"](args, pid)
+    if spec["releases"] and not holds_permission(proposer, spec, args):
+        spec["releases"](args, pid)
+
+
+def holds_permission(user, spec, args):
+    """Whether ``user`` holds the permission that a call of the operation ``spec`` with ``args`` needs."""
+    needed, held = auth.permission_needed(spec, args), auth.permissions(user)
+    return needed is None or needed in held or "all" in held
 
 
 def release_records(p):
@@ -306,7 +319,7 @@ def new_proposal(title, user, by, department, action=None, description="", effec
     rule = stricter_rule(department, stated, recorded)
     seconds = recorded["window"] if recorded else window()  # a codex cannot lengthen or shorten it to stall the revert
     pid = next_id(Proposal, "P")
-    fix_records(action, pid)  # the last refusal: a refused proposal leaves no trace
+    fix_records(action, pid, user)  # the last refusal: a refused proposal leaves no trace
     p = Proposal(id=pid, title=title, description=description, proposer=user,
                  on_behalf_of=user if by != user else "", filed_under=grant, prepared_by=prepared_by,
                  department=department, action=action,
@@ -745,7 +758,10 @@ def proposal_create(c, args):
     (default the whole realm) and ``action``
     (``{op, args}``, run once accepted; a department's proposal may only carry actions that department or one under it
     governs; an extension's function that has to wait for another canister cannot be one: the vote that would accept it
-    traps and the proposal stays open, which its proposer's ``proposal_withdraw``, or a vote against it, ends). Voting opens at once. Optional ``kind`` and ``matter``: what it is and what it decides, in the realm's words.
+    traps and the proposal stays open, which its proposer's ``proposal_withdraw``, or a vote against it, ends). An
+    action that ties the records it acts on to its proposal when filed (``budget_propose`` its draft lines) ties them
+    only for a proposer who holds the permission the action needs: anyone else's proposal holds none, and so adopts
+    none. Voting opens at once. Optional ``kind`` and ``matter``: what it is and what it decides, in the realm's words.
     Optional ``threshold``, ``quorum`` (hundred-millionths) and ``threshold_of`` (``cast`` or ``eligible``): a rule
     stricter than the scope's own, which decides it, fixed like the action. A realm-wide proposal's default is the
     realm's threshold and quorum over the votes cast, a department's m of the n seats of its policy; a weaker rule

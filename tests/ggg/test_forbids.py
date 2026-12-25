@@ -398,8 +398,8 @@ def test_a_proposal_that_carries_a_call_the_forbids_refuse_is_refused_at_filing_
     assert "budget_propose is forbidden by the legislation: its arguments: refused by x/town/treasury/expense_cap" in message
     assert Proposal.count() == 0 and [(Budget[b].status, Budget[b].proposal) for b in lines] == [("draft", ""), ("draft", "")]
     cheaper = draft("ROOT", "salaries", 500)  # another fund's lines, within the cap, are filed
-    filed = ok("proposal_create", "carla", title="Salaries", action={"op": "budget_propose",
-                                                                       "args": {"fund": "ROOT", "period": "FY2026"}})
+    filed = ok("proposal_create", "bob", title="Salaries", action={"op": "budget_propose",
+                                                                     "args": {"fund": "ROOT", "period": "FY2026"}})
     assert Budget[cheaper].status == "proposed" and Budget[cheaper].proposal == filed["proposal"]
 
 
