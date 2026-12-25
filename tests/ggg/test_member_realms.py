@@ -328,6 +328,23 @@ def test_a_cancelled_vote_is_no_longer_listed():
     assert ok("federal_vote_list", ES, caster=ES)["votes"] == [] and "closed" in leg(ES, vote, "passed")["error"]
 
 
+def test_the_votes_a_member_realm_waits_for_come_in_pages_of_a_size_a_reply_can_carry(monkeypatch):
+    union(es=48, fr=68)
+    votes = [propose() for _ in range(5)]
+    leg(ES, votes[1], "passed")
+    first = ok("federal_vote_list", ES, caster=ES, count=3)
+    assert [v["id"] for v in first["votes"]] == [votes[0], votes[2]]  # three were looked at, and one is cast
+    rest = ok("federal_vote_list", ES, caster=ES, **{"from": first["next"]})
+    assert ([v["id"] for v in rest["votes"]], rest["next"]) == (votes[3:], None)
+    monkeypatch.setattr(federation, "REPLY_MAX", 10)  # no two votes fit, and one always comes
+    found, start = [], 1
+    while start:
+        page = ok("federal_vote_list", ES, caster=ES, **{"from": start})
+        assert len(page["votes"]) <= 1
+        found, start = found + [v["id"] for v in page["votes"]], page["next"]
+    assert found == [votes[0], *votes[2:]]
+
+
 # ---- The votes in the member realm
 
 
@@ -386,6 +403,38 @@ def test_the_codex_names_the_department_that_decides(monkeypatch):
 def test_a_vote_whose_hash_is_not_its_own_is_never_put_to_the_members():
     member_of_the_eu(their_vote(hash="sha256:other"), {"id": 5}, "nonsense", their_vote("FV-8", action={"op": 3}))
     assert MembershipVote.count() == 0 and Membership[EU].error == ""
+
+
+def test_every_page_of_the_votes_is_read_and_a_vote_not_reached_is_not_withdrawn(monkeypatch):
+    pages = [[their_vote("FV-7")], [], [their_vote("FV-8")]]
+
+    def listed(args):
+        at = args["from"] - 1
+        return {"ok": True, "votes": pages[at], "next": at + 2 if at + 1 < len(pages) else None}
+
+    eu = member_of_the_eu()
+    eu.answer("federal_vote_list", listed)
+    drive(member_realms.look())
+    assert {m.vote for m in MembershipVote.instances()} == {"FV-7", "FV-8"}
+    assert [r["from"] for r in eu.sent("federal_vote_list")][-3:] == [1, 2, 3]
+    monkeypatch.setattr(member_realms, "PAGES_MAX", 1)
+    drive(member_realms.look())
+    assert MembershipVote[f"{EU}:FV-8"].status == "open"
+
+
+def test_a_leg_that_is_refused_is_noted_and_the_others_are_reported():
+    eu = member_of_the_eu(their_vote("FV-7"), their_vote("FV-8"))
+    for vid in ("FV-7", "FV-8"):
+        proposals.end(Proposal[MembershipVote[f"{EU}:{vid}"].proposal_id], "rejected")
+
+    def report(args):
+        late = (args.get("leg") or {}).get("vote") == "FV-7"
+        return {"ok": False, "error": "FV-7 takes no leg after its deadline"} if late else {"ok": True, "member": ME}
+
+    eu.answer("member_realm_report", report)
+    drive(member_realms.look())
+    assert [MembershipVote[f"{EU}:{v}"].status for v in ("FV-7", "FV-8")] == ["open", "reported"]
+    assert "after its deadline" in Membership[EU].error
 
 
 def test_a_vote_that_ended_there_is_withdrawn_here_and_leaving_withdraws_the_rest():

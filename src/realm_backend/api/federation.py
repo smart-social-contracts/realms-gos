@@ -2,12 +2,13 @@ import json
 
 from core import auth, chain
 from api import propagation, proposals, quarters
-from core.db import PAGE_MAX, Conflict, Fail, Forbidden, each, find, next_id, page, view
+from core.db import PAGE_MAX, Conflict, Fail, Forbidden, each, find, next_id, page, page_by, view
 from ggg import FederalVote, FederalVoteLeg, FederationMessage, Proposal, Quarter
 from core.op import GENERATOR, dispatch, op
 from core.ratio import ONE
 
 PASSED = ("accepted", "executed")
+REPLY_MAX = 200_000  # characters of the votes in one page for a member realm, which checks the hash of each it reads
 
 
 def leg_id(vote, quarter):
@@ -181,14 +182,30 @@ def federal_vote_propose(c, args):
     return {"vote": reply["vote"]}
 
 
+def waiting_for(caster, args):
+    """One page of the open votes of member realms that wait for the leg of ``caster``: ``count`` votes are looked at from
+    row ``from``, and fewer when those found reach ``REPLY_MAX``, one at least."""
+    rows, following = page_by(FederalVote, "open_to", "member_realms", args)
+    votes, size = [], 0
+    for v in rows:
+        leg = FederalVoteLeg[leg_id(v.id, caster)]
+        if leg is not None and leg.status == "open":
+            shown = view(v)
+            size += len(json.dumps(shown))
+            if votes and size > REPLY_MAX:
+                return {"votes": votes, "next": int(v._id)}
+            votes.append(shown)
+    return {"votes": votes, "next": following}
+
+
 @op("realm.data_view", read=True, returns="votes")
 def federal_vote_list(c, args):
     """One page of the federal votes this realm holds, by id (``from``, ``count``); with ``status`` (open, passed,
     failed or cancelled) only those, with ``voters`` (quarters or member_realms) only theirs, and with ``caster`` the open
-    votes of member realms that wait for the leg of this one. Returns ``votes`` and ``next``."""
+    votes of member realms that wait for the leg of this one, of which a page also ends where the reply would get too
+    long. Returns ``votes`` and ``next``."""
     if args.get("caster"):
-        waits = [FederalVoteLeg[leg_id(v.id, args["caster"])] for v in each(FederalVote, "open_to", "member_realms")]
-        return {"votes": [view(leg.vote) for leg in waits if leg is not None and leg.status == "open"], "next": None}
+        return waiting_for(args["caster"], args)
     rows, more = page(FederalVote, args, lambda v: (not args.get("status") or v.status == args["status"])
                       and (not args.get("voters") or v.voters == args["voters"]))
     return {"votes": [view(v) for v in rows], "next": more}

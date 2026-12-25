@@ -532,15 +532,27 @@ def cancel(vid):
         yield from federation.cancel(vote)
 
 
+def votes_of(key):
+    """``(votes, whole)``: the open votes of realm ``key`` that wait for this one's leg, by id, read a page at a time and
+    ``VOTES_MAX`` or a few more of them, and whether they are all. A generator."""
+    found, start = {}, 1
+    for _ in range(PAGES_MAX):
+        reply = yield from records.ask_realm(key, "federal_vote_list", {
+            "status": "open", "voters": "member_realms", "caster": chain.self_id(), "from": start})
+        listed, start = reply.get("votes"), reply.get("next")
+        found.update({v["id"]: v for v in (listed if isinstance(listed, list) else [])[:VOTES_MAX] if readable(v)})
+        if type(start) is not int or len(found) >= VOTES_MAX:
+            break
+    return found, start is None
+
+
 def visit(key):
     """Look at one realm this one is a member of: put its new votes to this realm, withdraw those that ended there, report
     the ones decided here, and read its invoices. A generator."""
-    link = Membership[key]
-    listed = (yield from records.ask_realm(key, "federal_vote_list", {
-        "status": "open", "voters": "member_realms", "caster": chain.self_id()})).get("votes")
-    theirs = {v["id"]: v for v in (listed if isinstance(listed, list) else [])[:VOTES_MAX] if readable(v)}
+    link, refused = Membership[key], ""
+    theirs, whole = yield from votes_of(key)
     for mine in open_here(key):
-        if mine.vote not in theirs:
+        if whole and mine.vote not in theirs:
             withdraw(mine)
     for vid, v in theirs.items():
         if MembershipVote[f"{key}:{vid}"] is None:
@@ -552,8 +564,12 @@ def visit(key):
             mine = MembershipVote[mine.id]
         leg = result(mine)
         if leg is not None and mine.status == "open":
-            yield from records.ask_realm(key, "member_realm_report", {
-                "population": population(), "leg": {"vote": mine.vote, "hash": mine.hash, **leg}})
+            try:
+                yield from records.ask_realm(key, "member_realm_report", {
+                    "population": population(), "leg": {"vote": mine.vote, "hash": mine.hash, **leg}})
+            except Fail as e:  # the vote closed meanwhile, for one: the other legs are reported all the same
+                refused = refused or str(e)
+                continue
             mine, reported = MembershipVote[mine.id], True
             mine.status, mine.outcome = "reported", leg["outcome"]
             mine.yes, mine.no, mine.abstain, mine.eligible = (leg[k] for k in ("yes", "no", "abstain", "eligible"))
@@ -572,6 +588,8 @@ def visit(key):
     billed = (yield from records.ask_realm(key, "my_invoices", {"count": INVOICES_MAX})).get("invoices")
     if isinstance(billed, list) and len(json.dumps(billed)) <= 50_000:
         Membership[key].invoices = [i for i in billed if isinstance(i, dict) and isinstance(i.get("id"), str) and i.get("status") in ("pending", "overdue")]
+    if refused:
+        raise Fail(refused)  # noted by the look
 
 
 def population():
