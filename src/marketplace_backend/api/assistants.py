@@ -25,7 +25,9 @@ from core.models import (
     PurchaseEntity,
     by_alias,
     is_retired,
+    LISTINGS_MAX,
     listings_newest_first,
+    listings_of,
     purchases_of,
 )
 from ic_python_logging import get_logger
@@ -151,6 +153,9 @@ def create_assistant(
         err = id_refusal("assistant", assistant_id) or root_refusal("assistant", assistant_id, developer)
         if err:
             return {"success": False, "error": err}
+    held = listings_of(AssistantListingEntity, developer) if existing is None and not _is_controller() else []
+    if len(held) >= LISTINGS_MAX:  # what a developer holds bounds what reading their listings costs
+        return {"success": False, "error": f"a developer holds at most {LISTINGS_MAX} assistant listings"}
     if existing is None and is_retired("assistant", alias):
         return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:
@@ -312,10 +317,7 @@ def search_assistants_page(query: str, cursor: int, count: int, verified_only: b
 
 
 def get_developer_assistants(developer: str) -> List[Dict]:
-    return [
-        _to_dict(a) for a in AssistantListingEntity.instances()
-        if str(a.developer) == developer
-    ]
+    return [_to_dict(a) for a in listings_of(AssistantListingEntity, developer)]
 
 
 # ---------------------------------------------------------------------------

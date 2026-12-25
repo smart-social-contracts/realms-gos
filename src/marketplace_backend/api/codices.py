@@ -23,7 +23,9 @@ from core.models import (
     PurchaseEntity,
     by_alias,
     is_retired,
+    LISTINGS_MAX,
     listings_newest_first,
+    listings_of,
     purchases_of,
 )
 from ic_python_logging import get_logger
@@ -130,6 +132,9 @@ def create_codex(
             or (root_refusal("codex", codex_id, developer) if existing is None else None))
     if twin:
         return {"success": False, "error": twin}
+    held = listings_of(CodexListingEntity, developer) if existing is None and not _is_controller() else []
+    if len(held) >= LISTINGS_MAX:  # what a developer holds bounds what reading their listings costs
+        return {"success": False, "error": f"a developer holds at most {LISTINGS_MAX} codex listings"}
     if existing is None and is_retired("codex", alias):
         return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:
@@ -275,10 +280,7 @@ def search_codices_page(query: str, cursor: int, count: int, verified_only: bool
 
 
 def get_developer_codices(developer: str) -> List[Dict]:
-    return [
-        _to_dict(c) for c in CodexListingEntity.instances()
-        if str(c.developer) == developer
-    ]
+    return [_to_dict(c) for c in listings_of(CodexListingEntity, developer)]
 
 
 # ---------------------------------------------------------------------------

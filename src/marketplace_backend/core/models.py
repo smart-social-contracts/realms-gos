@@ -98,7 +98,7 @@ class ExtensionListingEntity(Entity, TimestampedMixin):
         return obj
 
     extension_id              = String(max_length=128)
-    developer                 = String(max_length=128)   # principal text
+    developer                 = String(max_length=128, indexed=True)   # principal text
     name                      = String(max_length=256)
     description               = String(max_length=2048)
     version                   = String(max_length=32)
@@ -150,7 +150,7 @@ class AssistantListingEntity(Entity, TimestampedMixin):
 
     assistant_alias               = String(max_length=128)
     assistant_id                  = String(max_length=128)
-    developer                     = String(max_length=128)
+    developer                     = String(max_length=128, indexed=True)
     name                          = String(max_length=256)
     description                   = String(max_length=2048)
     version                       = String(max_length=32)
@@ -204,7 +204,7 @@ class CodexListingEntity(Entity, TimestampedMixin):
     codex_alias               = String(max_length=128)
     codex_id                  = String(max_length=128)
     realm_type                = String(max_length=64)
-    developer                 = String(max_length=128)
+    developer                 = String(max_length=128, indexed=True)
     name                      = String(max_length=256)
     description               = String(max_length=2048)
     version                   = String(max_length=32)
@@ -424,6 +424,17 @@ def likes_of(principal: str) -> List[LikeEntity]:
     return _all_by(LikeEntity, "principal", principal)
 
 
+def listings_of(entity_cls, developer: str) -> list:
+    """Every listing of ``entity_cls`` whose developer is ``developer``: from its developer index, a page at a time,
+    once the reindex an upgrade starts has indexed the table (``PRINCIPAL_INDEXES``); until then every listing is
+    read, as before the index."""
+    state = _reindex_state()
+    phase = len(LISTING_TABLES) + PRINCIPAL_INDEXES.index((entity_cls, "developer"))
+    if state is not None and state["phase"] <= phase:
+        return [row for row in entity_cls.instances() if str(row.developer or "") == developer]
+    return _all_by(entity_cls, "developer", developer)
+
+
 def _all_by(entity_cls, field: str, value: str) -> list:
     out, cursor = [], 1
     while cursor is not None:
@@ -577,7 +588,13 @@ _REINDEX_KEY = "marketplace_reindex"
 _REINDEX_LAST_KEY = "marketplace_reindex_last"
 
 # The phases after the listing tables: the principal indexes
-PRINCIPAL_INDEXES = ((PurchaseEntity, "realm_principal"), (LikeEntity, "principal"))
+PRINCIPAL_INDEXES = ((PurchaseEntity, "realm_principal"), (LikeEntity, "principal"),
+                     (ExtensionListingEntity, "developer"), (CodexListingEntity, "developer"),
+                     (AssistantListingEntity, "developer"))
+
+# Listings one developer holds of each kind, at most: reading a developer's listings from their index, with each
+# listing's card (about 2M instructions), stays well inside the 5 billion a query may run
+LISTINGS_MAX = 1000
 
 # Rows per step: each costs about 1M instructions to load, far below a timer's budget
 REINDEX_BATCH = 100
