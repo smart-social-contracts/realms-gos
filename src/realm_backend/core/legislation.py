@@ -373,6 +373,13 @@ def acts_of(entry):
     return tuple(entry["acts"]) if codex is not None and own_only(codex, entry["subject_matter"]) else ()
 
 
+def lacking(op, by):
+    """Which of the subject matters ``by``, those whose methods were running, each with its ``acts``, do not list ``op``: a
+    hook does it by itself when none is missing. A chapter that another uses may be another body's word, or from above,
+    so neither acts through the other."""
+    return [name for name, acts in by.items() if op not in acts_of({"subject_matter": name, "acts": acts})]
+
+
 def update_rules(codex):
     """``(subject matter, rules)`` of the running ``codex``: the ``update_rules`` of the one chapter of its own layer
     that has them, or None. Two that have them are refused: each would undo the other."""
@@ -445,7 +452,7 @@ def _hooks(op, args, result, call, department):
     running = _state["codex"]
     for entry in subject_matters:
         files = entry["files"]
-        acts = _state["acts"] = acts_of(entry)
+        _state["acts"] = acts_of(entry)
         try:
             outcome = _call("hook", op=op, subject_matter=entry["subject_matter"], event=event, now=chain.now(),
                             approvals=approvals)
@@ -457,7 +464,8 @@ def _hooks(op, args, result, call, department):
         if "error" in outcome:
             _record(outcome["chapter"] or files[-1], method, outcome["error"])
             continue
-        errors = yield from _in_own_message(outcome["effects"], acts)
+        errors = yield from _in_own_message(
+            [[name, given, not lacking(name, by)] for (name, given), by in zip(outcome["effects"], outcome["by"])])
         if _state["codex"] != running:
             # Another message switched the codex while these effects waited. The subject matters left, and the
             # failure of this one, belong to the codex it replaced: the sandbox and the record of failures are now the
@@ -469,8 +477,8 @@ def _hooks(op, args, result, call, department):
             _clear(files, method)
 
 
-def _in_own_message(effects, acts=()):
-    """Apply a subject matter's effects in a message of their own, by calling the realm's own ``hook_effects``. An
+def _in_own_message(effects):
+    """Apply a subject matter's effects (``[name, args, whether it is an act]`` each) in a message of their own, by calling the realm's own ``hook_effects``. An
     operation that raises what it does not expect traps, and a trap undoes the whole message and no handler here sees
     it: here it undoes only that message, and comes back as a rejected call, which is the chapter's failure, while the
     operation that ran the hook, and a scheduled codex switch it belongs to, stand (§9.3). A call and not a timer: a
@@ -481,10 +489,9 @@ def _in_own_message(effects, acts=()):
     if not effects:
         return []
     if not awaitable():
-        return (yield from _effects(effects, acts))
+        return (yield from _effects(effects))
     try:
-        reply = yield from chain.call_text(chain.self_id(), "hook_effects",
-                                           json.dumps({"effects": effects, "acts": list(acts)}))
+        reply = yield from chain.call_text(chain.self_id(), "hook_effects", json.dumps(effects))
     except Exception as e:  # noqa: BLE001  the call was rejected: the message of the effects trapped
         return [f"the effects were rejected: {e}"]
     return json.loads(reply)
@@ -492,20 +499,19 @@ def _in_own_message(effects, acts=()):
 
 def hook_effects(effects):
     """The message in which a hook subject matter's effects run (main.hook_effects): ``effects``
-    as JSON, ``[name, args]`` each, with the ``acts`` of their subject matter, applied by ``_effects``; returns its errors as JSON. Only the realm calls it, from
-    ``_in_own_message``. A generator."""
+    as JSON, applied by ``_effects``; returns its errors as JSON. Only the realm calls it, from ``_in_own_message``. A
+    generator."""
     if chain.caller() != chain.self_id():
         chain.trap("only the realm applies the effects of its hooks")
-    sent = json.loads(effects)
-    return json.dumps((yield from _effects(sent["effects"], sent["acts"])))
+    return json.dumps((yield from _effects(json.loads(effects))))
 
 
-def _effects(effects, acts=()):
+def _effects(effects):
     """Apply a hook's queued effects in order, as the codex, stopping at the first that fails: GGG operations, with
     ``$eff`` references to earlier results resolved as a legacy codex's are, from replies without their secrets.
     Returns the errors (one at most). A generator."""
     results = []
-    for name, args in effects:
+    for name, args, acts in effects:
         reply = yield from _effect(name, sandbox.resolve(args, results), acts)
         results.append(_public(reply, _secret(name)))
         if not reply.get("ok"):
@@ -525,12 +531,12 @@ def _entity_refs(value):
     return value
 
 
-def _effect(name, args, acts=()):
+def _effect(name, args, acts=False):
     """One effect, as a reply ``{ok, ...}``: a governed operation becomes a proposal the realm files, whatever its
     department's policy, never a direct call; a reserved operation, an operation about a proposal or a vote on one,
     and an effect that would set a time zone (§4.5) are refused; whatever else fails is the chapter's failure,
-    never the caller's. One that the realm's own layer declares in ``acts`` runs as the realm's, as a legacy codex's
-    capability does: the vote that installed the chapter allowed it."""
+    never the caller's. One that the realm's own layer declares in its ``acts`` (``acts`` true, see ``lacking``) runs as the
+    realm's, as a legacy codex's capability does: the vote that installed the chapter allowed it."""
     args = _entity_refs(args)
     if name in RESERVED or is_reserved(name, args):
         return {"ok": False, "error": f"{name} is about a reserved operation: no chapter may call it"}
@@ -540,7 +546,7 @@ def _effect(name, args, acts=()):
     if spec is None:
         return {"ok": False, "error": f"unknown operation '{name}'"}
     try:
-        if name in acts:
+        if acts:
             return (yield from sandbox.apply(name, args, (name,), legacy=True))
         department = spec["governed"](args) if spec["governed"] else None
         if department is not None:
@@ -766,8 +772,9 @@ def _answer(action, kw):
     if action == "ggg_read":
         return _read(kw)
     if action == "realm_read":
-        if kw["op"] not in _state["acts"]:
-            raise Fail(f"{kw['op']} is not in the acts of this chapter")
+        missing = lacking(kw["op"], kw["by"])
+        if missing or not _state["acts"]:
+            raise Fail(f"{kw['op']} is not in the acts of {' and '.join(missing) or 'a hook that runs now'}")
         reply = sandbox.read(kw["op"], kw["args"], (kw["op"],))
         if not reply.get("ok"):
             raise Fail(f"{kw['op']}: {reply.get('error')}")

@@ -250,3 +250,46 @@ def test_a_layer_from_above_never_acts(realm):  # noqa: F811
     for path in (["eu"], ["eu", "arcadia"]):
         codex.layer_paths = {"worker": path}
         assert legislation.acts_of(entry) == ()
+
+
+HELPER = '''
+from realms.legislation import above
+
+class Helper(above("helper")):
+    %s
+
+    def pay(self):
+        self.ggg.fund_create(fund="HELPED", name="Helped")
+
+    def peek(self):
+        return self.realm_read("codex_facts").capital
+'''
+CALLER = '''
+from realms.legislation import above
+
+class Caller(above("caller")):
+    uses = ["helper"]
+    acts = ["fund_create", "codex_facts"]
+
+    def on_codex_activate(self, event):
+        self.ggg.fund_create(fund="CHEST", name="Chest")
+        self.legislation.helper.%s()
+'''
+
+
+@pytest.mark.parametrize("acts, created", [("pass", False), ('acts = ["fund_create"]', True)])
+def test_a_chapter_does_not_act_through_one_that_may(realm, acts, created):  # noqa: F811
+    """What a chapter asks for while another's hook runs it is an act only when both list it: Caller's acts are the realm's
+    word on Caller's text, and another body may have changed Helper's."""
+    install(change_list({"arcadia/caller": text(CALLER % "pay"), "arcadia/helper": text(HELPER % acts)}))
+    fire_timers()
+    assert ok("codex_status", "alice")["failures"] == {}
+    assert Fund["CHEST"] is not None and (Fund["HELPED"] is not None) == created
+    assert [p.action["args"]["fund"] for p in rows(Proposal) if p.action["op"] == "fund_create"] == ([] if created else ["HELPED"])
+
+
+@pytest.mark.parametrize("acts, reads", [("pass", False), ('acts = ["codex_facts"]', True)])
+def test_a_chapter_does_not_read_through_one_that_may(realm, acts, reads):  # noqa: F811
+    install(change_list({"arcadia/caller": text(CALLER % "peek"), "arcadia/helper": text(HELPER % acts)}))
+    fire_timers()
+    assert ("codex_facts is not in the acts of helper" in json.dumps(ok("codex_status", "alice")["failures"])) != reads

@@ -1502,8 +1502,11 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   decides becomes a proposal. A chapter may list in the setting `acts` the operations its hooks run directly instead, as
   the realm, and the reads they may make with `self.realm_read`: `acts = ["invoice_create", "payroll_run"]`. The vote that
   installed the chapter approved the list, as it approves a single-file codex's capabilities. It counts only where the
-  realm's own layer alone writes on the subject matter: legislation from above never acts for a realm. What always takes a
-  vote (`VOTED` in `core/sandbox.py`: a transfer, a mint, another codex) still does.
+  realm's own layer alone writes on the subject matter: legislation from above never acts for a realm. A chapter that
+  another one uses does not lend it its acts, nor borrow them: an operation is run directly, or a read answered, when
+  every chapter that is running lists it. No codex, layered or of a single file, does what `VOTED` in `core/sandbox.py`
+  names: link the realm to another, publish its record, take or leave a membership, and install, activate, restore or
+  remove a codex. Those take a vote, whatever `acts` lists.
 - **Schedules:** a chapter of the realm's own layer lists in `schedules` what the realm runs now and then every so many
   seconds, an hour at least: `schedules = {"pay": 3600}` in `payroll` runs the hooks `on_codex_task_run` with
   `event.args["hook"] == "payroll.pay"`, those of `payroll` alone. It starts at the switch, in the capital and in each quarter, and ends when the
