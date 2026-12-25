@@ -121,7 +121,7 @@ def hook(name, context=None):
 
 
 FIRED = ("init", "on_user_register", "on_stage_change", "assign_quarter", "on_seats_change", "on_invoice_paid",
-         "check_appointment")  # the hooks the realm fires itself
+         "check_appointment", "member_realm_vote")  # the hooks the realm fires itself
 TASK_EVERY = 3600  # seconds: the shortest time between two runs of a codex's function
 RUNS_KEPT = 100  # of each function a codex schedules
 

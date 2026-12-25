@@ -317,9 +317,27 @@ Release 0.8.3 implements GGG 0.3.1. What changed for a realm, and how Realms GOS
   - `Human.date_of_birth` stays text.
   
   The `ggg.did` methods convert at the boundary. A text that is not a real date is `InvalidArgument`.
-- **Member realms are not implemented yet.** `membership_add`, `membership_remove`, `member_realm_accept`,
-  `member_realm_remove` and `member_realm_report` answer `Unavailable`. `member_realm_list` is always empty, every
-  federal vote's `voters` is `Quarters`, and `federal_vote_propose` with other voters answers `Unavailable`.
+- **Member realms.** A membership is a link both sides vote on, separate from a legislation link, and a cycle of
+  memberships is refused like one of legislation. A realm looks once an hour at the realms it is a member of, and at once
+  when one tells it (`ggg_link_notify`):
+  - *How the votes count* is no part of the core. The realm votes the rule with `quarter_configure` (`rule` with
+    `voters: "member_realms"`), and until it has, `federal_vote_propose` with `MemberRealms` is a `Conflict`, since the
+    action of such a vote runs as the realm itself. Each condition must hold: `at_least` or `more_than` a share, in
+    hundred-millionths, of the `realms`, of their `population`, of the `weight` that `weights` gives each by population,
+    or of the members' `votes`. A leg that is not in counts as `no`, or the rule leaves it out (`ignore`) or waits for it
+    (`wait`). The EU's (TEU Art. 16(4)) is `{"voters": "member_realms", "at_least": {"realms": 55000000,
+    "population": 65000000}}`; the Bundesrat's (Grundgesetz Art. 51(2), 52(3)) is `{"voters": "member_realms",
+    "more_than": {"weight": 50000000}, "weights": [[0, 3], [2000000, 4], [6000000, 5], [7000000, 6]]}`.
+  - *Who decides a member realm's leg* is its codex's choice: the hook `member_realm_vote` of a single-file codex, which
+    returns `{"department": <id>}`, or `compute_member_realm_report` of a layered one, which returns the id. Without one
+    the whole realm votes, in every quarter if it has them. The vote ends two hours before the other realm's, or a
+    quarter of the time left if that is less.
+  - A population is the member realm's own claim; the one of the day a vote opens counts in it.
+  - Only a passed vote's action runs, and only in the realm that opened it. A codex's `update_rules` see
+    `voters: "member_realms"` and `whole_realm: false` for it, so rules that ask for the whole realm refuse it unless they
+    say otherwise.
+  - The capital of an active member realm reads what a member reads, and its own invoices (payer `MemberRealm:<capital>`),
+    which `membership_vote_list` shows on the other side. It pays them by a transfer, decided by its own rules.
 - **Quarters.** GGG 0.3.1 has no `splitting` or `merging` status. No quarter enters either. One that an earlier
   release left in one is still listed, reads `Active` through `ggg.did`, and can be set back to `active`.
 - **Grants made before groups.** A grant whose `scope` names permissions covers only these operations, with the rules
@@ -464,6 +482,8 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `codex_revert_fast` (go back to the codex the active one replaced, decided by the IT admin team's department under its own policy; refused when no team is designated; reserved) | `codex.revert_fast` | governed, delegable | `check_proposal_create` of the new legislation refuses every proposal: two of the three `IT` seats approve the revert |
 | `codex_check_config` (check the sync sources every `interval` hours, 1 to 168, 24 until set; reserved), `codex_check_now` (check them at once, in the next message; reserved) | `realm.configure` | delegable | The admins check hourly while a release is due, and force a check the day the source publishes |
 | `codex_views` (the flattened view of every subject matter of the active layered codex: its layer path and a row for each public member of its resolved chapter, with the layers that define it and the legislation each cites; empty when no layered codex is active) | — (public) | read | The codex page shows how `tax` applies in València: Spain's forbid on the IBI cap, València's own bonus |
+| `membership_vote_list` (the votes of the realms this one is a member of, as this realm casts them, with the proposal that decides each here; and its memberships, with the invoices each has billed it) | `realm.data_view` | read, delegable | Spain's members open the EU's vote they are deciding |
+| `membership_vote_cast` (the word of a realm with quarters on such a vote, which each quarter votes on; it changes nothing by itself) | `sync_source.manage` | governed | Spain asks its quarters about the EU's budget |
 | `codex_releases_found` (the releases the checks of the sync sources found, once each, with the sync source whose record listed it and when: what the official journal reports) | — (public) | read | The journal lists arcadia 2.0.0, found on 3 Nov |
 | `db_convert_indexes` | `db.convert` | | After an upgrade from a release before ic-python-db 0.13: converts the index lists saved as one array each, a batch per call, until `done` (a list too long for one call is skipped and named in `refused`); a new realm, or one already converted, does nothing |
 | `invoice_collect` (move the payment of a paid invoice from the invoice's own account into the realm's main account, for an invoice paid before the realm did so itself, which the fund it was booked into pays the ledger's fee for; refused unless the invoice's account still holds what it was paid with, so a payment that is not on the token's ledger is never marked moved) | `treasury.manage` | governed, delegable | Finance moves `INV-7`, paid in October, into the realm's account: the fund pays 0.0001 DOM, and `INV-7` can be paid out |

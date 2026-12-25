@@ -133,7 +133,8 @@ def plain(value):
 
 # What a legacy codex's effect, which acts as the realm, never does: link the realm to another or publish its record
 # (api.links), which only the realm's own vote may do.
-VOTED = ("sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish")
+VOTED = ("sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish",
+         "membership_add", "membership_remove", "member_realm_accept", "member_realm_remove")
 
 
 def execute(source, fn, kwargs, rpc, allowed=()):

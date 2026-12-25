@@ -9,6 +9,8 @@ class FederalVote(Row):
     __version__ = 2  # 2: the action's arguments and the rule's threshold in hundred-millionths
     id = String()
     origin_quarter = String(default="")
+    voters = String(default="quarters")  # quarters | member_realms (api.member_realms)
+    open_to = String(default="", indexed=True)  # member_realms while a vote of theirs is open, "" for any other
     action = Json({})
     rule = Json({"kind": "majority_of_quarters"})
     hash = String(default="")
@@ -31,7 +33,8 @@ class FederalVoteLeg(Row):
     __alias__ = "id"
     id = String()
     vote = ManyToOne("FederalVote", "legs")
-    quarter = String(default="")
+    quarter = String(default="")  # who casts it: the quarter, or the member realm
+    population = Integer(default=0)  # of the member realm, when the vote opened
     proposal_id = String(default="", indexed=True)  # the local proposal that is this leg
     outcome = String(default="")
     yes = Integer(default=0)

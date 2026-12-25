@@ -120,7 +120,7 @@ def permissions(principal):
         return {"all"}
     if principal == chain.ANONYMOUS:
         return set()
-    from ggg import Follower, GuestUser, Quarter, Realm, SyncSource, User
+    from ggg import Follower, GuestUser, Membership, MemberRealm, Quarter, Realm, SyncSource, User
 
     realm = Realm["1"]
     if realm and realm.installer_canister_id and realm.installer_canister_id == principal:
@@ -137,7 +137,11 @@ def permissions(principal):
     if guest:
         held |= set(guest.permissions or [])
     held |= {"quarter.sync"} if Quarter[principal] else set()
-    held |= {"link.sync"} if Follower[principal] or SyncSource[principal] else set()  # the capitals of its links
+    linked = any(cls[principal] for cls in (Follower, SyncSource, Membership, MemberRealm))  # the capitals of its links
+    held |= {"link.sync"} if linked else set()
+    member = MemberRealm[principal]
+    if member and member.status == "active":  # a member realm reads as a member does: its votes, and its own invoices
+        held |= {"realm.data_view", "self.data_view", "self.invoice_refresh"}
     for a in seats(principal):
         held |= seat_permissions(a)
     held.discard(email_senders.PERMISSION)  # whatever grants it: only the senders list does

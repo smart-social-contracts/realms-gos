@@ -259,7 +259,7 @@ def test_a_registered_currency_takes_the_realms_rounding():
 
 # Federal votes and quarters.
 
-def test_federal_votes_are_listed_and_held_by_quarters_only():
+def test_federal_votes_are_listed_and_held_by_quarters_unless_they_say():
     v = open_fv("north", "south")
     out = ok("federal_vote_list", "alice")
     assert [x["id"] for x in out["votes"]] == [v] and out["next"] is None
@@ -267,7 +267,7 @@ def test_federal_votes_are_listed_and_held_by_quarters_only():
     assert ok("federal_vote_list", "alice", status="cancelled")["votes"] == []
     action = {"op": "governance_update", "args": {"voting_threshold": 60 * 1_000_000}}
     out = call("federal_vote_propose", "alice", title="x", action=action, voters="members")
-    assert out["kind"] == "unavailable", out
+    assert out["kind"] == "invalid_argument" and "voters is" in out["error"], out
     assert FederalVote.count() == 1
 
 

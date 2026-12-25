@@ -369,6 +369,9 @@ The `realm` subject matter's two entry points are methods of these kinds, so the
 - `on_codex_activate(self, event)`: the hook on GGG's `codex_activate`. It runs once per realm when a
   codex becomes active, not once per quarter, and not on a revert. It replaces today's `init` hook. A
   zone set-up in it needs no check against creating a zone twice: zones are keyed by their primary ids.
+- `compute_member_realm_report(self, realm, vote, action)`: asked in any one subject matter when a realm this one is a
+  member of opens a vote of its member realms: the id of the department that decides this realm's word. Without it the
+  whole realm votes.
 - `compute_realm_join(self, user, home_zone, quarters)`: GGG asks it, when a new member is placed
   (`join_targets`, which takes the optional `home_zone` the joiner states, else that of a member the realm
   already knows), which quarter they go to. `quarters` are the quarters below capacity, each with its
@@ -1910,7 +1913,7 @@ proposal's `effective_at` (§5.2).
    realm still in setup when it was upgraded to the release that has `it_team_set` has a founder profile
    without `it_team.set` (existing profiles are not rewritten): its admins designate the team.
 4. **Reserved operations:** `codex.revert`, `codex.revert_fast`, `it_team.set`,
-   `sync_source_remove` (no chapter can forbid a follower's leaving), and `codex_check_config` and
+   `sync_source_remove` and `membership_remove` (no chapter can forbid leaving a realm), and `codex_check_config` and
    `codex_check_now`, when the realm checks its sync sources (§11.2).
    - No chapter may forbid them, guard them or hook them. The checker refuses it, and the runtime
      never calls chapters for them.

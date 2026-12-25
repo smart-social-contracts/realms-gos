@@ -108,7 +108,9 @@ def decision(proposal_id, directly=""):
     department = p.department if p is not None else Department[directly] if directly else None
     if p is None:
         tally = {"yes": 1, "eligible": 1}  # whoever may act without a vote is all there is to ask
-    return {"department": department.id if department else "", "whole_realm": department is None or bool(department.is_root),
+    voters = tally.get("voters", "members")  # the member realms' vote is not one of the realm's own members
+    whole = voters == "members" and (department is None or bool(department.is_root))
+    return {"department": department.id if department else "", "whole_realm": whole, "voters": voters,
             "votes": {k: int(tally.get(k, 0)) for k in ("yes", "no", "abstain", "eligible")}}
 
 
