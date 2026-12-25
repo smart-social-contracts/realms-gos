@@ -251,7 +251,7 @@ def to_ggg(x, t):
         return ref(x)
     if k == "record":
         if STORED and STORED[-1] and isinstance(x, str):
-            x = {"id": x}  # a kept reply's id: the view shows the id alone (encoded)
+            x = Partial(id=x)  # a kept reply's id: the view shows the id alone (encoded)
         # An operation's view of a row, or its id. From a view, the record holds what the view shows and nothing else: a
         # GGG reply never gives a caller more than the operation's own reply does. Its values come from the row, for
         # their types (a relation is a Ref, a time a Timestamp), unless the view shows one otherwise.
@@ -290,6 +290,16 @@ def same(raw, seen):
     return plain(raw) == plain(seen) or (raw in (None, "") and seen in (None, ""))
 
 
+def left_out(ft):
+    """The empty value of GGG type ``ft``, for a field a Partial view leaves out on purpose: no value is missing."""
+    global STRICT
+    strict, STRICT = STRICT, None
+    try:
+        return None if kind(ft)[0] == "opt" or unwrap(ft) == "Date" else to_ggg(None, ft)
+    finally:
+        STRICT = strict
+
+
 def record(x, name, view=None):
     """GGG record ``name`` of ``x``, a row or a dict. With ``view``, the operation's reply for the row ``x``: a field
     the view does not show is not shown (null, an empty list, or for a field GGG requires the empty value of its type,
@@ -302,6 +312,9 @@ def record(x, name, view=None):
     out = {}
     for w, ft in fields(name).items():
         field = RENAME.get((name, w), w)
+        if isinstance(view, Partial) and field not in view and w not in fixed:
+            out[w] = left_out(ft)
+            continue
         if view is not None and field in view and not same(get(x, field), view[field]):
             raw = view[field]  # the operation shows it otherwise: masked, translated, worked out for this caller
         elif w in fixed:
@@ -316,7 +329,7 @@ def record(x, name, view=None):
             k, v = MAPS[name, w]
             raw = [(key, val) if k == 0 else {k: key, v: val} for key, val in raw.items()]
         if STRICT is not None and raw is None and kind(ft)[0] not in ("opt", "vec") and not (
-                view is not None and (name, w) in NOT_SHOWN):
+                view is not None and ((name, w) in NOT_SHOWN or isinstance(view, Partial))):
             STRICT.append(f"{name}.{w}")
         if unwrap(ft) == "Date":
             out[w] = None if ft != "Date" and unset(raw, "Date") else date_out(raw, w, name)
@@ -450,10 +463,14 @@ def call_refusal(op, args):
     its arguments do not have the types of the operation's GGG method, so no GGG reader could show it."""
     if op not in METHODS or not isinstance(args, dict):
         return None
+    global STRICT
+    strict, STRICT = STRICT, None  # arguments are converted here, not a reply: one left out takes its default
     try:
         candid_call(op, args)
     except Exception as e:
         return f"the arguments of {op} do not have the types its GGG method takes: {str(e)[:200]}"
+    finally:
+        STRICT = strict
     return None
 
 
@@ -480,6 +497,11 @@ def pending_action(a):
 
 
 STORED = []  # set while a stored reply is encoded (``encoded``): a record it names by its id shows the id alone
+
+
+class Partial(dict):
+    """A view that shows a record in part on purpose (a kept reply's id alone, a federal vote's outcome, an invoice's
+    status): what it leaves out is not shown, and no value is missing."""
 
 
 def encoded(op, args, out, stored=False):
@@ -1093,7 +1115,7 @@ def federal_vote_finalized(out, args):
     row = ggg.FederalVote[out.get("vote", "")]
     if row is None or auth.sees_members_view(chain.caller()):
         return row or {"id": out.get("vote")}
-    return {name: get(row, name) for name in FEDERAL_OUTCOME}
+    return Partial({name: get(row, name) for name in FEDERAL_OUTCOME})
 
 
 def page_of(key, item=None):
@@ -1214,7 +1236,7 @@ BUILD = {
     "contract_get": lambda o, a: {"contract": o["contract"], "amendments": o["amendments"], "next": nxt(o)},
     "tender_get": lambda o, a: {"tender": o["tender"], "bids": o["tender"].get("bids", []), "next": None},
     # The invoices as the operation's reply shows them, an id and a status each: not the rows, which hold the payer
-    "invoice_refresh": lambda o, a: {"items": [{"id": i, "status": status}
+    "invoice_refresh": lambda o, a: {"items": [Partial(id=i, status=status)
                                                for i, status in (o.get("invoices") or {}).items()], "next": nxt(o)},
     "quarter_directory": lambda o, a: directory(o),
     "quarter_sync": synced,
