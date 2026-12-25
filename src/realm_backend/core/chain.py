@@ -83,6 +83,14 @@ def set_timer(secs, cb):
     return ic.set_timer(Duration(secs), cb)
 
 
+_outbound = {"calls": 0}  # the calls to other canisters and HTTPS outcalls made since the canister started
+
+
+def outbound():
+    """How many calls to other canisters and HTTPS outcalls the canister has made, a count that only grows."""
+    return _outbound["calls"]
+
+
 def call(cid, method, candid="()", cycles=0):
     return (yield from call_encoded(cid, method, ic.candid_encode(candid), cycles))
 
@@ -90,6 +98,7 @@ def call(cid, method, candid="()", cycles=0):
 def call_encoded(cid, method, arg, cycles=0):
     """``call`` with ``arg`` encoded already, as binary Candid typed by its own types (ggg_api.to_binary): the IC's
     encoder types Candid text by its values, so that a list takes its first item's type. Returns the reply as text."""
+    _outbound["calls"] += 1
     res = yield ic.call_raw(Principal.from_str(cid), method, arg, cycles)
     if getattr(res, "Err", None) is not None:
         raise Exception(f"{method} on {cid} failed: {res.Err}")
@@ -122,6 +131,7 @@ def http_get(url, max_bytes):
     request = {"url": url, "max_response_bytes": max_bytes, "method": {"get": None},
                "headers": [{"name": "Accept-Encoding", "value": "identity"}], "body": None,
                "transform": {"function": (ic.id(), "http_transform"), "context": b""}}
+    _outbound["calls"] += 1
     reply = yield management_canister.http_request(request).with_cycles(http_cycles(len(url.encode()) + 100, max_bytes))
     if "Ok" not in reply:
         raise Exception(f"GET {url} failed: {reply}")

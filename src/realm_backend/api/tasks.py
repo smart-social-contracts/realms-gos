@@ -148,17 +148,29 @@ def execute(task, start=0, ex=None):
     task.status, steps, out, name = "running", ordered(task), {}, ""
     for i in range(start, len(steps)):
         call = upgrade_call(json.loads(steps[i].action))  # a step stored by the previous release has its arguments
+        before = Event.max_id()
         out, name = json.loads((yield from step_reply(task, call))), call["op"]
         steps[i].status = "completed" if out["ok"] else "failed"
         if not out["ok"]:
             return finish(task, ex, "failed", out, name)
         if not ops()[call["op"]]["read"]:
-            task.metadata = json.dumps({**meta(task), "event": str(Event.max_id())})  # the step's own audit event
+            task.metadata = json.dumps({**meta(task), "event": own_event(before, call["op"])})
         if steps[i].run_next_after and i + 1 < len(steps):
             task.status, task.step_to_execute = "waiting", i + 1
             chain.set_timer(steps[i].run_next_after, lambda name=task.name, n=i + 1, e=ex.name: resume(name, n, e))
             return ex
     return finish(task, ex, "completed", out, name)
+
+
+def own_event(before, name):
+    """The id of the audit event a step's call of ``name`` wrote, the first one after the event ``before`` with origin
+    task: the hooks of the call, or other calls while it waited, may have written later ones. None when it wrote none,
+    as a call that changed nothing does."""
+    for i in range(before + 1, Event.max_id() + 1):
+        e = Event[str(i)]
+        if e is not None and e.op == name and e.origin == "task":
+            return e.id
+    return None
 
 
 def finish(task, ex, status, out, name):

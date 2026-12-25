@@ -9,7 +9,7 @@ from core import poa
 from core import ranges
 from core import surrogates
 from core import texts
-from core.db import Fail, Forbidden, bounded, each
+from core.db import Fail, Forbidden, bounded, each, writes
 
 OPS = {}
 MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entitlements", "extensions", "external",
@@ -17,6 +17,8 @@ MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entit
            "orgs", "procurement", "propagation", "proposals", "quarters", "requests", "setup", "signing", "sweeps",
            "sync_checks", "tasks", "taxes", "treasury")
 SECRET = {"code", "private_data", "payload", "ciphertext"}
+# Operations audited at every call, whatever they changed (dispatch)
+ALWAYS_AUDITED = ("shell",)
 # Operations that run another operation, named by ``method``, for a member: a log hides that operation's secrets too.
 FORWARDING = ("call_for", "read_for")
 EVENTS_KEPT = 2000
@@ -201,9 +203,14 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         call = Call(user, by, origin, proposal, grant, legacy, prepared.delegate if prepared else "", root)
         call.extension, call.declared = extension, tuple(declared)
         reading = spec["read"] or spec["only_reads"]
+        mark, calls, waited = writes(), chain.outbound(), []
 
         def audited(out):
-            if not call.quiet:
+            # A call that wrote nothing, called no other canister and handed out nothing the log keeps secret changed
+            # nothing: it leaves no audit event, whoever made it, so that repeating it cannot push real events out of
+            # the log, which keeps EVENTS_KEPT of them. The shell's is always kept: the code it runs may read anything.
+            changed = waited or writes() != mark or chain.outbound() != calls
+            if not call.quiet and (changed or name in ALWAYS_AUDITED or redacted(name, out, args) != out):
                 acted(name, user, by, origin, args, out, grant, prepared)
 
         record = None if reading else audited
@@ -219,11 +226,12 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
             pargs = filing(name, args, governing)
             auth.refuse_forbidden(user, "proposal_create", OPS["proposal_create"],
                                   {**pargs, "on_behalf_of": acting} if acting else pargs, "")
-            out = yield from legislation.run("proposal_create", call, pargs, None,
-                                             lambda: proposals.file_replay(pargs, user, by, grant, call.prepared_by), record)
+            out = yield from watched(legislation.run(
+                "proposal_create", call, pargs, None,
+                lambda: proposals.file_replay(pargs, user, by, grant, call.prepared_by), record), waited)
         else:
-            out = yield from legislation.run(name, call, args, governing, lambda: spec["fn"](call, args), record,
-                                             reading)
+            out = yield from watched(legislation.run(name, call, args, governing, lambda: spec["fn"](call, args),
+                                                     record, reading), waited)
         if outward:
             import ggg_api
 
@@ -237,6 +245,31 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         return json.dumps({"ok": False, "error": f"missing {e}", "kind": Fail.kind})
     except Exception as e:
         chain.trap(f"{name}: {e}")
+
+
+def watched(gen, waited):
+    """What ``yield from gen`` gives, noting in ``waited`` each time ``gen`` waits for another canister."""
+    try:
+        item = gen.send(None)
+    except StopIteration as stop:
+        return stop.value
+    while True:
+        waited.append(item)
+        try:
+            sent = yield item
+        except GeneratorExit:
+            gen.close()
+            raise
+        except BaseException as e:
+            try:
+                item = gen.throw(e)
+            except StopIteration as stop:
+                return stop.value
+            continue
+        try:
+            item = gen.send(sent)
+        except StopIteration as stop:
+            return stop.value
 
 
 def refuse_untyped(call):

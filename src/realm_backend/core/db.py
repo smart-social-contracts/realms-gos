@@ -19,6 +19,36 @@ CONVERT_IDS, CONVERT_ROWS, CONVERT_PAGE = 10_000, 20_000, 500
 CONVERT_COST_PER_ID, CONVERT_BUDGET = 250_000, 35_000_000_000
 
 
+class Counted:
+    """The database's storage, with a count of the writes made through it (``writes``). Everything else is the
+    storage's own."""
+
+    def __init__(self, store):
+        self.store, self.count = store, 0
+
+    def insert(self, key, value):
+        self.count += 1
+        return self.store.insert(key, value)
+
+    def remove(self, key):
+        self.count += 1
+        return self.store.remove(key)
+
+    def __getattr__(self, name):
+        if name == "store":
+            raise AttributeError(name)
+        return getattr(self.store, name)
+
+
+def writes():
+    """How many writes the database's storage has taken so far, a count that only grows: a call that leaves it as it
+    was wrote nothing. It is counted from the first time this is asked, whatever storage the database holds then."""
+    db = Database.get_instance()
+    if not isinstance(db._db_storage, Counted):
+        db._db_storage = Counted(db._db_storage)
+    return db._db_storage.count
+
+
 class Row(Entity):
     """An entity whose indexed fields are indexed from creation, defaults included."""
 
