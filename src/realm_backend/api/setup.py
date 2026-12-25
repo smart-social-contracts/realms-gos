@@ -471,11 +471,22 @@ def setup_state(c, args):
             "realm": view(realm, "network", "can_test_mode", *fields), "root_policy": root_policy()}
 
 
-@op("realm.configure")
+# The permission each setup step needs: the one of the operation that sets the same fields after the launch. The
+# install's facts are set once, by the installer that made the realm (apply_step).
+STEP_PERMISSIONS = {"install": "realm.configure", "realm": "realm.configure", "branding": "realm.configure.branding",
+                    "tokens": "realm.configure.tokens", "infrastructure": "realm.configure.infrastructure",
+                    "trust_policy": "realm.configure.trust_policy"}
+
+
+def step_permission(args):
+    return STEP_PERMISSIONS.get(args.get("step"), "realm.configure")
+
+
+@op("realm.configure", perm_for=step_permission)
 def setup_step(c, args):
     """One setup step: ``step`` (install, realm, branding, tokens, infrastructure, trust_policy) and its values.
-    The values are the fields of the matching realm_configure operation; install takes network, can_test_mode
-    and founder. Returns the setup progress, as setup_state. A tokens step that leaves the realm with a currency
+    The values are the fields of the matching realm_configure operation, and the step needs that operation's permission
+    (STEP_PERMISSIONS); install takes network, can_test_mode and founder, once. Returns the setup progress, as setup_state. A tokens step that leaves the realm with a currency
     and a ledger registers the currency as a token (``register_currency``). Only the realm's host names its installer
     (HOST_FIELDS)."""
     from core import frontend_branding

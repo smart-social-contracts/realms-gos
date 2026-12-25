@@ -554,3 +554,24 @@ def test_a_realm_in_setup_gets_the_founder_profile_that_decides_the_root_policy(
     UserProfile["founder"].allowed_to = list(stored)
     setup.start()
     assert list(UserProfile["founder"].allowed_to) == list(given)
+
+
+@pytest.mark.parametrize("step, values, needs", [
+    ("branding", {"primary_color": "#000000"}, "realm.configure.branding"),
+    ("tokens", {"accounting_currency": "FAKE"}, "realm.configure.tokens"),
+    ("infrastructure", {"marketplace_canister_id": "aaaaa-aa"}, "realm.configure.infrastructure"),
+    ("trust_policy", {"require_marketplace_approval": False}, "realm.configure.trust_policy"),
+])
+def test_a_setup_step_needs_the_permission_of_the_operation_that_sets_its_fields(step, values, needs):
+    """A holder of realm.configure alone, such as an officer who defines zones during setup, sets the realm's own
+    fields and none of the steps the founder's other permissions cover."""
+    world.build()
+    ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+    world.profile("zoning", "realm.configure")
+    world.person("zoe", "zoning")
+    before = {k: getattr(Realm["1"], k) for k in values}
+    refused = call("setup_step", "zoe", step=step, **values)
+    assert refused.get("denied") and needs in refused["error"], refused
+    assert {k: getattr(Realm["1"], k) for k in values} == before
+    ok("setup_step", "zoe", step="realm", name="Agora")
+    ok("setup_step", "frank", step=step, **values)
