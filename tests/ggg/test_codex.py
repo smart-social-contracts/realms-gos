@@ -194,7 +194,7 @@ def test_I_EXT_2_codex_applies_only_declared_effects():
     first, chained, undeclared, impersonating = out["effects"]
     assert first["ok"] and (first["user"], first["origin"]) == (fake_chain.SELF, "codex")
     assert chained["note"] == "N-N-a"
-    assert not undeclared["ok"] and "not declared" in undeclared["error"]
+    assert not undeclared["ok"] and "about a proposal" in undeclared["error"]  # no effect of a codex's
     assert not impersonating["ok"] and "power of attorney" in impersonating["error"]
     assert [e.op for e in rows(Event) if e.origin == "codex"] == ["t_note", "t_note"]
 

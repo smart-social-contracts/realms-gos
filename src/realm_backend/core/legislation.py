@@ -481,9 +481,9 @@ def _entity_refs(value):
 
 def _effect(name, args):
     """One effect, as a reply ``{ok, ...}``: a governed operation becomes a proposal the realm files, whatever its
-    department's policy, never a direct call; a reserved operation, an operation about a proposal or a vote on one,
-    and an effect that would set a time zone (§4.5) are refused; whatever else fails is the chapter's failure,
-    never the caller's."""
+    department's policy, never a direct call; a reserved operation, one that is no effect of a codex's
+    (``refused_effect``: a read, one about a proposal or a vote on one, the realm's own beyond GGG's) and an effect
+    that would set a time zone (§4.5) are refused; whatever else fails is the chapter's failure, never the caller's."""
     args = _entity_refs(args)
     if name in RESERVED or is_reserved(name, args):
         return {"ok": False, "error": f"{name} is about a reserved operation: no chapter may call it"}
@@ -492,6 +492,9 @@ def _effect(name, args):
     spec = ops().get(name)
     if spec is None:
         return {"ok": False, "error": f"unknown operation '{name}'"}
+    refused = refused_effect(name)
+    if refused:
+        return {"ok": False, "error": refused}
     try:
         department = spec["governed"](args) if spec["governed"] else None
         if department is not None:
@@ -499,6 +502,110 @@ def _effect(name, args):
         return (yield from sandbox.apply(name, args, (name,)))
     except Exception as e:  # noqa: BLE001  a trap is not an Exception and still undoes the message
         return {"ok": False, "error": str(e) if isinstance(e, Fail) else f"{type(e).__name__}: {e}"}
+
+
+# A codex's effects that are about a proposal or a vote on one: it files a proposal (proposal_create,
+# federal_vote_propose), and never votes, withdraws, opens, stops, finalizes or runs one.
+ABOUT_VOTES = ("proposal_", "federal_vote_")
+FILES_VOTES = ("proposal_create", "federal_vote_propose")
+_CODEX = {}  # what codex_reads and effect_ops computed once, from GGG's interface
+# GGG's records that are an entity of VIEWS with another one beside it: a UserEntry is a User and its Member, the
+# membership that says whether the user is active.
+ENTRIES = {"UserEntry": ("User", "Member")}
+
+
+def effect_ops():
+    """The operations a codex may make as effects: those GGG defines (ggg.did) that change the realm."""
+    if "effects" not in _CODEX:
+        import ggg_did
+
+        _CODEX["effects"] = {name for name in ggg_did.METHODS if name in ops() and not ops()[name]["read"]
+                             and not ops()[name]["only_reads"]}
+    return _CODEX["effects"]
+
+
+def refused_effect(name):
+    """Why no codex makes ``name`` as an effect, or None: a codex's effects are writes from a list (``effect_ops``),
+    never a read, which a codex makes through its reads and sees through VIEWS (``shown_reply``, ``_read``); never an
+    operation of the realm's own beyond GGG's; never one about a proposal or a vote on one but the filing of one."""
+    spec = ops().get(name)
+    if spec is None:
+        return f"unknown operation '{name}'"
+    if spec["read"] or spec["only_reads"]:
+        return f"{name} reads: a codex reads through its reads, never as an effect"
+    if name.startswith(ABOUT_VOTES) and name not in FILES_VOTES:
+        return f"{name} is about a proposal or a vote: a codex files proposals and takes no other part in them"
+    if name not in effect_ops() and realms_own(name):
+        return f"{name} is not an operation of GGG's: no codex makes it"
+    return None
+
+
+def realms_own(name):
+    """Whether operation ``name`` is one of the realm's own (its api and core), not one a test or a fixture adds."""
+    return ops()[name]["fn"].__module__.split(".")[0] in ("api", "core")
+
+
+def _ggg_entity(reply_t):
+    """The entity of VIEWS whose rows GGG's reply type ``reply_t`` gives: a page's items, or the one record."""
+    import ggg_api
+    import ggg_did
+
+    kind, detail = ggg_did.SCHEMA.get(reply_t, (None, None))
+    if kind == "variant":
+        return _ggg_entity(str(detail.get("Ok", "")).removeprefix("opt "))
+    if kind != "record":
+        return None
+    items = str(detail.get("items", ""))
+    name = items.removeprefix("vec ") if items.startswith("vec ") else reply_t
+    return ggg_api.ENTITIES.get(name, name)
+
+
+def codex_read(op):
+    """The entity whose rows the read ``op`` answers under its ``returns`` key, when VIEWS shows that entity: the
+    reads a codex makes through the realm's operations are those GGG defines, each row as VIEWS shows it
+    (``shown_reply``). None for any other operation, which no codex reads."""
+    if "reads" not in _CODEX:
+        import ggg_did
+
+        found = {}
+        for name, (_, reply_t) in ggg_did.METHODS.items():
+            spec = ops().get(name)
+            entity = _ggg_entity(reply_t) if spec and spec["read"] and spec["returns"] else None
+            if entity in VIEWS or entity in ENTRIES:
+                found[name] = entity
+        _CODEX["reads"] = found
+    return _CODEX["reads"].get(op)
+
+
+def shown_reply(op, reply):
+    """The reply of the read ``op`` as a codex reads it: each row under its ``returns`` key as VIEWS shows it, as a
+    chapter's own read of it shows it (``_shown``), and the page's ``next``. A row a codex does not see drops out."""
+    import ggg
+
+    if not reply.get("ok"):
+        return reply
+    key = ops()[op]["returns"]
+    entity, *beside = ENTRIES.get(codex_read(op), (codex_read(op),))
+
+    def shown(name, rid):
+        row = named(getattr(ggg, name), str(rid)) if rid not in (None, "") else None
+        return _shown(name, row, VIEWS[name]) if _seen(name, row) else None
+
+    def one(item):
+        rid = item.get("id") if isinstance(item, dict) else item
+        main = shown(entity, rid)
+        if main is None:
+            return None
+        for name in beside:
+            main.update({k: v for k, v in (shown(name, rid) or {}).items() if k != "id"})
+        return main
+
+    value = reply.get(key)
+    out = {"ok": True, key: [r for r in map(one, value) if r is not None] if isinstance(value, list)
+           else (one(value) if value is not None else None)}
+    if "next" in reply:
+        out["next"] = reply["next"]
+    return out
 
 
 def _call(fn, **kwargs):

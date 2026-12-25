@@ -150,7 +150,8 @@ def plain(value):
 
 # What a legacy codex's effect, which acts as the realm, never does: link the realm to another or publish its record
 # (api.links), which only the realm's own vote may do.
-VOTED = ("sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish")
+VOTED = ("sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish",
+         "quarter_join_federation", "quarter_secede")
 
 
 def execute(source, fn, kwargs, rpc, allowed=()):
@@ -216,18 +217,30 @@ def readable(declared):
 
 
 def read(action, args, declared):
+    """What a hook reads through ``action``, a read it declared: the operation's reply as VIEWS shows its rows
+    (legislation.shown_reply), as a layered chapter's reads show them. A read whose rows VIEWS does not show is
+    refused."""
+    from core import legislation
+
     if not ops().get(action, {}).get("read"):
         raise Fail(f"{action} is not a read operation: return it as an effect")
-    return json.loads(run(dispatch(action, json.dumps(args), origin="codex", signer=chain.self_id(),
-                                   declared=declared)))
+    viewed = legislation.codex_read(action) is not None
+    if not viewed and legislation.realms_own(action):
+        raise Fail(f"a codex does not read {action}: it reads GGG's entities as the realm's views show them")
+    reply = json.loads(run(dispatch(action, json.dumps(args), origin="codex", signer=chain.self_id(),
+                                    declared=declared)))
+    return legislation.shown_reply(action, reply) if viewed else reply
 
 
 def apply(name, args, declared, legacy=False):
     """Run ``name`` as the codex (origin ``codex``, the realm as signer); ``legacy`` marks a legacy codex's effect,
     which acts for the realm where a layered codex's holds nothing (core.op.Call), except in what takes the realm's
     vote (``VOTED``) and its time zone, which no codex sets (GGG I-ADM-4; the layered runtime refuses it too)."""
-    if name not in ops():
-        return {"ok": False, "error": f"unknown operation '{name}'"}
+    from core import legislation
+
+    refused = legislation.refused_effect(name)
+    if refused:
+        return {"ok": False, "error": refused}
     if legacy and name in VOTED:
         return {"ok": False, "error": f"{name} takes the realm's vote, which a legacy codex does not hold"}
     if legacy and "timezone" in args:
@@ -238,13 +251,35 @@ def apply(name, args, declared, legacy=False):
 
 
 def resolve(value, results):
-    """Replace ``$eff:<n>:<key>`` references with ``results[n][key]``."""
+    """Replace ``$eff:<n>:<key>`` references with ``results[n][key]``, when that is a plain value (text, a number, a
+    flag): the id an earlier effect made, its status. A list or a record stays out of later effects."""
     if isinstance(value, dict):
         return {k: resolve(v, results) for k, v in value.items()}
     if isinstance(value, list):
         return [resolve(v, results) for v in value]
     if isinstance(value, str) and "$eff:" in value:
-        for i, r in enumerate(results):
-            for k, v in r.items():
-                value = value.replace(f"$eff:{i}:{k}", str(v))
+        out, at = [], 0
+        while True:
+            start = value.find("$eff:", at)
+            if start < 0:
+                return "".join(out) + value[at:]
+            ref, end = reference(value, start + 5)
+            v = results[ref[0]].get(ref[1]) if ref and ref[0] < len(results) and isinstance(results[ref[0]], dict) \
+                else None
+            out.append(value[at:start] + (str(v) if isinstance(v, (str, int, float, bool)) else value[start:end]))
+            at = end
     return value
+
+
+def reference(text, at):
+    """The ``(n, key)`` of the reference ``$eff:<n>:<key>`` whose ``<n>`` starts at ``at`` in ``text``, and where it
+    ends: ``key`` whole, letters, digits and ``_``. None and the end of ``$eff:`` for what is no reference."""
+    end = at
+    while end < len(text) and text[end].isdigit():
+        end += 1
+    if end == at or end >= len(text) or text[end] != ":":
+        return None, at
+    key_at = end = end + 1
+    while end < len(text) and (text[end].isalnum() or text[end] == "_"):
+        end += 1
+    return ((int(text[at:key_at - 1]), text[key_at:end]), end) if end > key_at else (None, at)

@@ -374,7 +374,7 @@ def test_a_codex_holds_no_permission_and_an_effects_reply_crosses_without_its_se
     assert notices("inv") == [] and rows(Invite) == []
     ok("t_poke", what="plain invite")  # a profile with no permission: the invite is made, its code stays with the realm
     [body] = notices("plain")
-    assert body == "{}" and len(rows(Invite)) == 1  # nor its id, the code's digest
+    assert body == "$eff:0:invite" and len(rows(Invite)) == 1  # a record stays out of a later effect, its id too
     assert "all" not in auth.permissions("mallory")
 
 
@@ -398,9 +398,9 @@ def test_a_governed_effect_is_a_proposal_even_where_the_department_decides_direc
 
 NOARGS = register('''    def on_t_poke(self, event):
         if event.args.get("what") == "noargs":
-            self.ggg.proposal_stop()
+            self.ggg.department_edit()
         if event.args.get("what") == "after":
-            self.ggg.proposal_stop()
+            self.ggg.department_edit()
             self.ggg.notification_send(recipient="User:alice", title="after", body="")
 ''')
 
@@ -410,7 +410,7 @@ def test_an_effect_whose_governed_function_raises_is_the_chapters_failure_and_th
     before = Event.max_id()
     assert ok("t_poke", what="noargs")["done"] == "noargs"
     assert [Event[str(i)].op for i in range(before + 1, Event.max_id() + 1)] == ["t_poke"]  # audited once
-    assert failures()["x/town/register.py"]["on_t_poke"]["error"] == "proposal_stop: KeyError: 'proposal'"
+    assert failures()["x/town/register.py"]["on_t_poke"]["error"] == "department_edit: KeyError: 'department'"
     ok("t_poke", what="after")
     assert notices("after") == []  # the effects stopped at the one that failed
 

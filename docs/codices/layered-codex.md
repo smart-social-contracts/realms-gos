@@ -544,7 +544,7 @@ forms: Spain's `local_regime` declares `uses = ["procedure"]` and calls
 
 | Call | Does |
 |---|---|
-| `self.ggg.<op>(**args)` | queues GGG operation `<op>` as an effect, as codex effects work today |
+| `self.ggg.<op>(**args)` | queues GGG operation `<op>`, one that changes the realm, as an effect, as codex effects work today |
 | `self.deny(reason)` | a guard's refusal |
 | `from ggg import ...` | read-only access to the fields of GGG's entities that legislation may read: `get(id)`, `each()` and `find(field, value)` on an indexed field. A list reads as a tuple and a mapping as `row["code"]`; values are as the realm stores them (an attribute's status is `verified`, a parcel's owner `User:<id>`) |
 | `Ref(kind, id)` | GGG's `Ref`, e.g. `Ref("external", "INE")` |
@@ -1538,7 +1538,10 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   whatever one fails with is the chapter's failure, never the caller's; the operation's own audit event precedes
   theirs. Refused before they run and counted against the chapter: an effect that names a reserved operation
   (§10.4), one about a proposal or a federal vote whose action is reserved (a stop, a withdrawal, a vote, a
-  quarter's report of its leg), and one that carries a `timezone` (§4.5). The security review of #512 and #544
+  quarter's report of its leg), and one that carries a `timezone` (§4.5). An effect is a write from a list, the
+  operations GGG defines that change the realm: a read, an operation of the realm's own beyond GGG's, and one about
+  a proposal or a vote but the filing of one are refused. An effect's reply reaches a later effect
+  (`$eff:<n>:<key>`) as a plain value only (text, a number, a flag), never a record or a list. The security review of #512 and #544
   decides whether chapters get capabilities of their own, and reviews the allowlist of what they read.
 - **Facts:** the facts of a forbid are the operation's args, as GGG supplies them. The settings it
   reads with `S.` were folded in at build.

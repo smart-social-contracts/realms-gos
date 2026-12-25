@@ -41,8 +41,13 @@ sequenceDiagram
 ```
 
 - **Reads** (`realm.call`, `realm.every`) run while the hook runs, and only for read operations
-  listed in `capabilities`.
-- **Writes** (`realm.effect` and the helpers built on it) only record `[op, args]`. They run after
+  listed in `capabilities` that list GGG's entities. Each row comes as the realm's views show it to legislation
+  (the fields of `VIEWS` in `core/legislation.py`, a user with its membership's status), as a layered chapter reads
+  it. A read of the realm's own beyond GGG's is refused.
+- **Writes** (`realm.effect` and the helpers built on it) are operations GGG defines that change the realm: never a
+  read, one of the realm's own beyond GGG's, or one about a proposal or a vote but the filing of one, nor a change
+  the realm votes on. An effect's reply reaches a later one (`$eff:<n>:<key>`) as a plain value only: text, a
+  number, a flag. They only record `[op, args]`. They run after
   the hook returns, one by one, each as its own operation. One that fails is reported in
   `codex_status` and does not stop the next.
 - The hook has a budget of 10M instructions. At most 32 read operations may be declared.
@@ -59,7 +64,7 @@ sequenceDiagram
 | `realm.currency` | `config.currency.symbol`, or else the realm's accounting currency |
 | `realm.units(amount)` | Whole tokens to the smallest unit: `units(1.5)` is `150000000` with 8 decimals |
 | `realm.context` | Everything above, raw: `{codex, config, now, realm}` |
-| `realm.call(op, **args)` | Runs a read operation and returns its reply. Raises `RuntimeError("op: error")` if it fails. |
+| `realm.call(op, **args)` | Runs a read operation and returns its reply, its rows as the realm's views show them. Raises `RuntimeError("op: error")` if it fails. |
 | `realm.every(op, key, **args)` | Yields every row of a paged read: `realm.every("department_list", "departments")` |
 | `realm.members()` | Active members, from `user_list` (needs `user_list` in `capabilities`) |
 
