@@ -67,3 +67,43 @@ def test_an_unconfirmed_withheld_part_the_log_shows_is_not_there_goes_back_and_i
     ledger.answer("icrc1_transfer", "(variant { Ok = 2 : nat })")
     assert pay(**WITHHOLD) == (1, 0)  # owed again, and paid
     assert sum(t.amount for t in rows(Transfer) if t.status == "completed") == 4_000
+
+
+PAID_HOOK = '''
+from ggg_sdk import hook, realm
+
+
+@hook
+def on_invoice_paid(args):
+    realm.effect("notification_send", recipient="User:alice", title="paid " + args["invoice"])
+    return {}
+'''
+
+
+def test_two_checks_at_once_of_a_paid_invoice_book_it_and_tell_the_codex_once(monkeypatch):
+    from test_codex import build
+    from test_codex_tasks import titles
+    from test_treasury import ledger_ok, setup_finance, start, suspended
+
+    build()
+    setup_finance()
+    ledger_ok()
+    ok("codex_install", "ctl", manifest={"id": "paid", "version": "1.0.0", "codex_api_version": 2,
+                                         "hooks": ["on_invoice_paid"], "capabilities": ["notification_send"]},
+       source=PAID_HOOK)
+    inv = owing(5_000)
+    monkeypatch.setattr(fake_chain, "call", suspended)
+    first = start("invoice_refresh", "bob", invoice=inv)  # each asks what the invoice's account holds
+    second = start("invoice_refresh", "bob", invoice=inv)
+    first.send("(5_000 : nat)")  # paid: it is booked, and its money moves to the main account
+    try:
+        first.send("(variant { Ok = 3 : nat })")
+    except StopIteration:
+        pass
+    try:
+        second.send("(5_000 : nat)")  # it finds the invoice booked meanwhile
+    except StopIteration:
+        pass
+    assert Invoice[inv].status == "paid" and titles() == [f"paid {inv}"]
+    entries = [e for e in Invoice[inv].ledger_entries if "payment" in (e.description or "")]
+    assert len({e.transaction for e in entries}) == 1
