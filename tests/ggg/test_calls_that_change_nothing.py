@@ -67,3 +67,17 @@ def test_the_shell_is_audited_whatever_its_code_changed():
     events = Event.max_id()
     ok("shell", "ctl", expr="1 + 1")
     assert Event.max_id() == events + 1 and Event[str(events + 1)].op == "shell"
+
+
+def test_a_call_that_only_sets_a_timer_is_audited(monkeypatch):
+    from core import chain
+
+    world.build()
+
+    def sets_a_timer(c, args):
+        chain.set_timer(60, lambda: None)
+        return {"user": c.user}
+    monkeypatch.setitem(op.OPS["profile_update"], "fn", sets_a_timer)
+    events = Event.max_id()
+    ok("profile_update", "alice", nickname="Ali")
+    assert Event.max_id() == events + 1 and Event[str(events + 1)].op == "profile_update"

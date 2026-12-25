@@ -80,14 +80,16 @@ def trap(message):
 
 
 def set_timer(secs, cb):
+    _outbound["calls"] += 1
     return ic.set_timer(Duration(secs), cb)
 
 
-_outbound = {"calls": 0}  # the calls to other canisters and HTTPS outcalls made since the canister started
+_outbound = {"calls": 0}  # the calls to other canisters, HTTPS outcalls and timers made since the canister started
 
 
 def outbound():
-    """How many calls to other canisters and HTTPS outcalls the canister has made, a count that only grows."""
+    """How many calls to other canisters, HTTPS outcalls and timers the canister has made, a count that only grows:
+    what changes something outside the database."""
     return _outbound["calls"]
 
 

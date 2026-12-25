@@ -181,6 +181,7 @@ def trap(message):
 
 def set_timer(secs, cb):
     state["timers"].append((secs, cb))
+    state["outbound"] = outbound() + 1
 
 
 Failure = namedtuple("Failure", "kind message")
@@ -267,7 +268,7 @@ def send(cid, method, recorded, given, default):
 
 
 def outbound():
-    """As core.chain.outbound: the calls to other canisters and HTTPS outcalls made, a count that only grows."""
+    """As core.chain.outbound: the calls to other canisters, HTTPS outcalls and timers made; it only grows."""
     return state.get("outbound", 0)
 
 

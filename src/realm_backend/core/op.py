@@ -214,9 +214,10 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         mark, calls, waited = writes(), chain.outbound(), []
 
         def audited(out):
-            # A call that wrote nothing, called no other canister and handed out nothing the log keeps secret changed
-            # nothing: it leaves no audit event, whoever made it, so that repeating it cannot push real events out of
-            # the log, which keeps EVENTS_KEPT of them. The shell's is always kept: the code it runs may read anything.
+            # A call that wrote nothing, called no other canister, set no timer and handed out nothing the log keeps
+            # secret changed nothing: it leaves no audit event, whoever made it, so that repeating it cannot push real
+            # events out of the log, which keeps EVENTS_KEPT of them. The shell's is always kept: the code it runs may
+            # read anything.
             changed = waited or writes() != mark or chain.outbound() != calls
             if not call.quiet and (changed or name in ALWAYS_AUDITED or redacted(name, out, args) != out):
                 call.event = acted(name, user, by, origin, args, out, grant, prepared)
