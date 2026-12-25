@@ -1,6 +1,6 @@
 import json
 
-from core import auth, chain, legislation, ranges
+from core import auth, chain, legislation, ranges, texts
 from core.civil import civil_from_days
 from core.db import (Conflict, Fail, Forbidden, Unavailable, bounded, each, find, first, has_indexed, indexed_ids,
                      next_id, page, page_by, listed, sized, view, window as page_window)
@@ -80,6 +80,7 @@ def check_action(action):
     if "on_behalf_of" in (args or {}):
         raise Fail("an action cannot act on_behalf_of a member: it runs once accepted, as its proposer")
     ranges.check(action["op"], args or {})
+    texts.check(action["op"], args or {})  # a call the vote would accept and its run refuse is not put to it
 
 
 def check_scope(department, action):

@@ -72,8 +72,7 @@ def request_list(c, args):
     decided), ``department`` and ``assignee``, and with ``routed`` false those waiting to be routed; ``next`` continues
     it. A page can hold fewer matches than ``count``: follow ``next``. It lists the requests of the departments the caller
     holds request.decide for (op.holds_for), and those waiting to be routed; a ``department`` the caller does not hold
-    it for is refused. A page also ends before a row that would take it past about a million characters (core.db.sized): it then holds
-    fewer than ``count``, at least one, and ``next`` goes on."""
+    it for is refused. A page also ends by size (core.db.sized)."""
     if args.get("department"):
         on_its_department(c, find(Department, args["department"]), "request.decide",
                           f"the list of {args['department']}'s requests")

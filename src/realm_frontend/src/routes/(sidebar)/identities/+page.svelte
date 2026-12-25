@@ -417,7 +417,7 @@
 			<ProfilePicture user={userId || $principal} {avatar}>
 				<div class="flex-1">
 					<Label for="nickname" class="mb-2">{$_('identities.nickname')}</Label>
-					<Input id="nickname" bind:value={nickname} placeholder={$_('identities.nickname_placeholder')} />
+					<Input id="nickname" bind:value={nickname} placeholder={$_('identities.nickname_placeholder')} maxlength={40} />
 				</div>
 			</ProfilePicture>
 			{#if publicMessage}

@@ -13,6 +13,9 @@ from core.db import Fail
 
 SHORT, LONG, NICKNAME, NOTE = 256, 65_536, 40, 2_048
 
+# The fields that store JSON (a Json field of their row): a record or a list is measured as its JSON there. Any other
+# field takes text only, so that a record given for a text field is refused here and never reaches its row.
+JSON = {("request_file", "body")}
 # ``"users[].nickname"`` names the ``nickname`` of each element of the list ``users``.
 LIMITS = {
     "proposal_create": {"title": SHORT, "description": LONG, "kind": SHORT, "matter": SHORT},
@@ -40,12 +43,12 @@ LIMITS = {
 }
 
 
-def weight(value, most):
-    """How long ``value`` is, in code points: a text as it is, and where a body may be JSON (a request's ``body``, a
-    record), that JSON as it is written. None for a value a field of ``most`` cannot hold."""
+def weight(value, stores_json):
+    """How long ``value`` is, in code points: a text as it is, and in a field that stores JSON (``JSON``) a record or a
+    list as its JSON is written. None for a value the field cannot hold."""
     if isinstance(value, str):
         return len(value)
-    if most == LONG and isinstance(value, (dict, list)):
+    if stores_json and isinstance(value, (dict, list)):
         return len(json.dumps(value))
     return None
 
@@ -56,6 +59,6 @@ def check(name, args):
         field, _, inner = path.partition("[].")
         values = [x.get(inner) for x in args.get(field) or [] if isinstance(x, dict)] if inner else [args.get(field)]
         for value in values:
-            size = None if value is None else weight(value, most)
+            size = None if value is None else weight(value, (name, path) in JSON)
             if value is not None and (size is None or size > most):
                 raise Fail(f"a {inner or field} is a text of at most {most} characters")

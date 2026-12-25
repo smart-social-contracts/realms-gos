@@ -229,8 +229,7 @@ def land_map(c, args):
     """The ``parcels`` overlapping the viewport of ``w`` × ``h`` cells (default and at most 32) from ``x``, ``y``
     (default 0), and one page (``from``, ``count``) of the ``zones`` not tied to a parcel, each with whether the realm
     ``defined`` it (zone_define) or it is a member's home cell; ``next`` continues the zones. A page can hold fewer zones
-    than ``count``: follow ``next``. A page also ends before a row that would take it past about a million characters (core.db.sized): it then holds
-    fewer than ``count``, at least one, and ``next`` goes on."""
+    than ``count``: follow ``next``. A page also ends by size (core.db.sized)."""
     x, y, w, h = (int(args.get(k, d)) for k, d in (("x", 0), ("y", 0), ("w", VIEW), ("h", VIEW)))
     if not (1 <= w <= VIEW and 1 <= h <= VIEW):
         raise Fail(f"a map viewport is 1 to {VIEW} cells wide and high")

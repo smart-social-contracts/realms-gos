@@ -136,8 +136,7 @@ def filing_message(c, args):
 @op(None, read=True, public=True, returns="messages")
 def filing_messages(c, args):
     """One page of the messages on ``filing`` (``from``, ``count``), for its filer and the department it is with;
-    ``next`` continues it. A page also ends before a row that would take it past about a million characters (core.db.sized): it then holds
-    fewer than ``count``, at least one, and ``next`` goes on."""
+    ``next`` continues it. A page also ends by size (core.db.sized)."""
     row = filing_of(args["filing"])
     if side(row, c.user) is None:
         raise Forbidden("only the filer and the department the filing is with read its messages")

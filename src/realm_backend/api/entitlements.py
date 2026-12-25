@@ -362,8 +362,8 @@ def entitlement_list(c, args):
     """One page of entitlements (``from``, ``count``), optionally only those of ``holder``, ``kind``, ``status``,
     ``department``, ``assignee``, and with ``routed`` false those waiting to be routed; ``next`` continues it. A page can
     hold fewer matches than ``count``: follow ``next``. The kinds whose Procedure keeps who filed private are listed
-    only to the filer, the department and, while unrouted, whoever routes filings. A page also ends before a row that would take it past about a million characters (core.db.sized): it then holds
-    fewer than ``count``, at least one, and ``next`` goes on."""
+    only to the filer, the department and, while unrouted, whoever routes filings. A page also ends by size
+    (core.db.sized)."""
     rows, more = listing(c, args)
     return {"entitlements": rows, "next": more}
 

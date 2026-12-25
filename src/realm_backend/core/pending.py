@@ -9,7 +9,7 @@ action is read, listed or approved (``settled``); nothing sweeps.
 """
 import json
 
-from core import auth, chain, poa, ranges
+from core import auth, chain, poa, ranges, texts
 from core.db import Conflict, Fail, Forbidden, JSON_MAX, NotFound, Unavailable, bounded, each, find, next_id, view
 
 TTL = 86400  # a pending action lasts a day
@@ -120,6 +120,7 @@ def prepare(grant, user, by, name, spec, args, note="", origin="user", declared=
     if isinstance(carried, dict) and carried.get("op") in ops() and isinstance(carried.get("args") or {}, dict):
         auth.refuse_forbidden_action(user, carried)  # nor one that carries a forbidden call to the vote
     ranges.check(name, args)
+    texts.check(name, args)  # what the member's approval would run is refused now, not after the approval
     if spec["check"]:
         spec["check"](args)
     if len(canonical(args)) > ARGS_MAX:

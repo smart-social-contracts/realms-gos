@@ -184,8 +184,7 @@ def user_of(ref):
 def dispute_list_all(c, args):
     """List disputes, or only those whose ``status`` is filed, accepted, rejected or withdrawn, ``count`` rows at a time
     (default 100, at most 500) from row ``from`` (default 1). Returns ``disputes`` and ``next``, the ``from`` of the
-    next page (null at the end). A page also ends before a row that would take it past about a million characters (core.db.sized): it then holds
-    fewer than ``count``, at least one, and ``next`` goes on."""
+    next page (null at the end). A page also ends by size (core.db.sized)."""
     status = args.get("status")
     rows, nxt = page_by(Dispute, "status", status, args) if status else page(Dispute, args)
     shown, nxt = sized(rows, lambda d: view(d, "id", "claimant", "respondent", "title", "status", "case"), nxt)
