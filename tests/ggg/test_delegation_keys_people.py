@@ -73,7 +73,7 @@ def test_a_delegate_prepares_it_and_the_members_approval_runs_it(name):
 @pytest.mark.parametrize("name", NAMES)
 def test_under_a_grant_made_before_groups_each_is_refused_as_before(name):
     grantor, _, args, ran = build()[name]
-    Delegation(id="D-old", grantor=grantor, delegate="old-agent", status="active", expires_at=fake_chain.now() + DAY,
+    Delegation(id="D-old", grantor=grantor, delegate="old-agent", link=f"{grantor}|old-agent", status="active", expires_at=fake_chain.now() + DAY,
                scope={"operations": [op.OPS[name]["perm"]]})
     assert "does not cover" in denied(name, "old-agent", on_behalf_of=grantor, **args)
     assert PendingAction.count() == 0 and not ran()

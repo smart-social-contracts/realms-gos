@@ -184,7 +184,7 @@ def test_zones_are_chosen_by_their_user():
     assert Zone["871f1d489ffffff"].user == "alice"
     assert "someone else's" in call("zone_set", "bob", zone="871f1d489ffffff")["error"]
     assert "not your home" in call("zone_clear", "bob", zone="871f1d489ffffff")["error"]
-    Delegation(id="d1", grantor="alice", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active",
                scope={"operations": ["self.data_manage"]}, expires_at=fake_chain.now() + 3600)
     ok("zone_set", "claude-conn", zone="871f1d48bffffff", on_behalf_of="alice")
     assert Zone["871f1d489ffffff"].user == "" and Zone["871f1d48bffffff"].user == "alice"
@@ -279,7 +279,7 @@ def test_I_AST_1_credentials_need_licence_seat_and_codex():
     assert "no seat" in prescribe("bob")["error"]
     assert "human" in prescribe("records-bot")["error"]
     assert "credential.sign" in prescribe("alice")["error"]
-    Delegation(id="d1", grantor="dr-ana", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="dr-ana", delegate="claude-conn", link="dr-ana|claude-conn", status="active",
                scope={"operations": ["credential.sign"]}, expires_at=fake_chain.now() + 3600)
     assert not prescribe("claude-conn", on_behalf_of="dr-ana")["ok"]
     assert "codex" in prescribe(schema="edu.diploma/1")["error"]
@@ -419,7 +419,7 @@ def test_assessing_a_parcel_needs_the_permission_and_cannot_be_delegated_or_left
     assessor(depts)
     land = register()
     assert "land.assess" in denied("land_assess", "bob", land=land, value=1)
-    Delegation(id="d1", grantor="hector", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="hector", delegate="claude-conn", link="hector|claude-conn", status="active",
                scope={"operations": ["land.assess"]}, expires_at=fake_chain.now() + 3600)
     assert "power of attorney" in denied("land_assess", "claude-conn", land=land, value=1, on_behalf_of="hector")
     world.seat("finance.assessment_bot", "records-bot", depts["Finance"], "land.assess", agent=True, supervisor="hector")

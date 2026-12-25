@@ -146,7 +146,7 @@ def test_change_quarter_rules_and_delegation(monkeypatch):
     assert "needs self.change_quarter" in denied("self_change_quarter", "eve", quarter="south")
     assert "needs self.change_quarter" in denied("self_change_quarter", "claude-conn", quarter="south")
     from ggg import Delegation
-    Delegation(id="d1", grantor="alice", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active",
                scope={"operations": ["self.change_quarter"]}, expires_at=fake_chain.now() + 60)
     assert "power of attorney" in denied("self_change_quarter", "claude-conn", quarter="south", on_behalf_of="alice")
     assert Member["alice"] is not None

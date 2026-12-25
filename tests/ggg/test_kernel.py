@@ -54,7 +54,7 @@ def member(principal, *perms):
 
 
 def grant(grantor, delegate, *perms, expires_in=3600):
-    Delegation(id=f"{grantor}>{delegate}", grantor=grantor, delegate=delegate, status="active",
+    Delegation(id=f"{grantor}>{delegate}", grantor=grantor, delegate=delegate, link=f"{grantor}|{delegate}", status="active",
                scope={"operations": list(perms)}, starts_at=0, expires_at=fake_chain.now() + expires_in)
 
 

@@ -66,7 +66,7 @@ def test_apply_and_renew_authorization():
     assert "cannot apply" in call("entitlement_apply", "alice", kind="health", holder="Organization:clinic-b")["error"]
     mine = ok("entitlement_apply", "alice", kind="professional")["entitlement"]
     assert License[mine].holder == "User:alice"
-    Delegation(id="d1", grantor="alice", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active",
                scope={"operations": ["license.apply"]}, expires_at=fake_chain.now() + 3600)
     ok("entitlement_apply", "claude-conn", kind="education", on_behalf_of="alice")
     assert "is applied" in call("entitlement_renew", "alice", entitlement=mine)["error"]
@@ -79,7 +79,7 @@ def test_decide_suspend_revoke_need_their_permissions():
     agora()
     lic = apply_clinic()
     assert "license.issue" in denied("entitlement_decide", "alice", entitlement=lic, approve=True)
-    Delegation(id="d1", grantor="hector", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="hector", delegate="claude-conn", link="hector|claude-conn", status="active",
                scope={"operations": ["license.issue"]}, expires_at=fake_chain.now() + 3600)
     denied("entitlement_decide", "claude-conn", entitlement=lic, approve=True, on_behalf_of="hector")
     ok("entitlement_decide", "hector", entitlement=lic, approve=True)

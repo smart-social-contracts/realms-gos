@@ -191,7 +191,7 @@ def test_a_delegate_cannot_carry_a_federal_vote():
     assert "not a delegable" in denied("delegation_grant", "alice", delegate="claude-conn",
                                        operations=["federal_vote.propose"], expires_in=60)
     # A grant made while federal votes were delegable no longer covers them, with or without the right to vote.
-    Delegation(id="d1", grantor="alice", delegate="claude-conn", status="active", expires_at=fake_chain.now() + 60,
+    Delegation(id="d1", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active", expires_at=fake_chain.now() + 60,
                scope={"operations": ["federal_vote.propose", "proposal.vote"]})
     assert "power of attorney" in denied("federal_vote_propose", "claude-conn", title="x", action=ACTION,
                                          on_behalf_of="alice")

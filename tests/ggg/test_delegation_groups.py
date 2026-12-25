@@ -94,7 +94,7 @@ def test_an_old_grant_covers_exactly_the_legacy_operations(name, monkeypatch):
     world.build()
     world.person("ctl")  # a controller holds every permission
     spec = without_argument_checks(monkeypatch, name)
-    Delegation(id="D-old", grantor="ctl", delegate="claude-conn", status="active", expires_at=fake_chain.now() + DAY,
+    Delegation(id="D-old", grantor="ctl", delegate="claude-conn", link="ctl|claude-conn", status="active", expires_at=fake_chain.now() + DAY,
                scope={"operations": [spec["perm"] or ""]})
     assert reached(call(name, "claude-conn", on_behalf_of="ctl")) == (name in poa.LEGACY)
 
@@ -121,7 +121,7 @@ def test_an_old_grant_of_self_data_view_does_not_reach_attributes():
     """It was consented as profile, notifications and invoices; attributes are personal data."""
     world.build()
     assert "attribute_list" not in poa.LEGACY
-    Delegation(id="D-old", grantor="alice", delegate="claude-conn", status="active", expires_at=fake_chain.now() + DAY,
+    Delegation(id="D-old", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active", expires_at=fake_chain.now() + DAY,
                scope={"operations": ["self.data_view"]})
     assert "does not cover" in denied("attribute_list", "claude-conn", on_behalf_of="alice")
     ok("me", "claude-conn", on_behalf_of="alice")

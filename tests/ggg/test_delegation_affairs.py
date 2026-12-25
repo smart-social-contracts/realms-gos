@@ -492,7 +492,7 @@ def test_a_contract_is_refused_to_a_delegate_whose_member_is_not_in_the_mandates
 
 def test_an_old_grant_does_not_reach_a_contract():
     mandate_for_carla()
-    Delegation(id="D-old", grantor="carla", delegate="claude-conn", status="active", expires_at=fake_chain.now() + DAY,
+    Delegation(id="D-old", grantor="carla", delegate="claude-conn", link="carla|claude-conn", status="active", expires_at=fake_chain.now() + DAY,
                scope={"operations": ["contract.create_under_mandate"]})
     assert "does not cover" in denied("contract_create", "claude-conn", on_behalf_of="carla", title="C")
     assert PendingAction.count() == 0

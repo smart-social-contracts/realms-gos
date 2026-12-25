@@ -66,7 +66,7 @@ def test_who_voted_how_and_the_codex_s_members_view_are_not_shown():
 
 def test_a_banned_member_reads_for_nobody_under_a_grant_given_to_them():
     banned()
-    Delegation(id="D-1", grantor="alice", delegate="bob", status="active", scope={"operations": ["self.data_view"]},
+    Delegation(id="D-1", grantor="alice", delegate="bob", link="alice|bob", status="active", scope={"operations": ["self.data_view"]},
                expires_at=fake_chain.now() + DAY)  # a ban revokes no grant
     out = call("read_for", "bob", grantor="alice", method="me", args={})
     assert not out["ok"] and "reads for nobody" in out["error"], out

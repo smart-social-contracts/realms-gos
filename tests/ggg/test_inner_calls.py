@@ -304,7 +304,7 @@ def test_a_task_the_delegate_made_is_listed_with_its_grant():
 
 def test_an_old_grant_covers_none_of_the_operations_that_run_others():
     build()
-    Delegation(id="D-old", grantor="carla", delegate="claude-conn", status="active", expires_at=fake_chain.now() + DAY,
+    Delegation(id="D-old", grantor="carla", delegate="claude-conn", link="carla|claude-conn", status="active", expires_at=fake_chain.now() + DAY,
                scope={"operations": ["task.create", "task.run", "shell.execute", "extension.call"]})
     calls = (("task_create", dict(name="t", steps=[MOTION])), ("task_run", dict(task="t")), ("shell", dict(expr="1")),
              ("extension_call", dict(extension="assistant", function="vote", args={})))
