@@ -114,6 +114,18 @@ def version_refusal(version: str) -> Optional[str]:
     return f"version must be semver, such as 1.0.0 or 1.0.0-beta.1, not {str(version)[:40]!r}"
 
 
+def file_path_refusal(field: str, path: str) -> Optional[str]:
+    """Why ``path`` may not stand in ``field``, a file path in a package, or None: the realm's rule for the paths it
+    takes, so no control character (U+0000 to U+001F, U+007F to U+009F), no lone surrogate, and no empty, '.' or '..'
+    part, which also rules out an empty path and a leading or trailing slash."""
+    parts = path.split("/") if isinstance(path, str) else [""]
+    if any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F or 0xD800 <= ord(ch) <= 0xDFFF for ch in path or "\0") \
+            or "" in parts or "." in parts or ".." in parts:
+        return (f"{field} must be file paths within the package (no control characters, no empty, '.' or '..' part, "
+                f"no leading or trailing slash), not {str(path)[:80]!r}")
+    return None
+
+
 def principal_refusal(field: str, value: str) -> Optional[str]:
     """Why ``value`` may not stand in ``field``, a caller's principal: it is neither empty nor a principal that signs,
     which the anonymous principal and the management canister are not."""

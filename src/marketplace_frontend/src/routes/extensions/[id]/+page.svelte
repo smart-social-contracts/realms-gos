@@ -1,6 +1,7 @@
 <script lang="ts">import { page } from "$app/stores";
 import { onMount } from "svelte";
 import { _ } from "svelte-i18n";
+import { visiblePath } from "$lib/package-digest";
 import LikeButton from "$lib/components/LikeButton.svelte";
 import Spinner from "$lib/components/Spinner.svelte";
 import VerifiedBadge from "$lib/components/VerifiedBadge.svelte";
@@ -261,7 +262,7 @@ function isOwner() {
             <tbody>
               {#each files as f (f.path)}
                 <tr>
-                  <td><code>{f.path}</code></td>
+                  <td><code>{visiblePath(f.path)}</code></td>
                   <td>{formatBytes(f.size)}</td>
                   <td><code>{f.content_type}</code></td>
                   <td>

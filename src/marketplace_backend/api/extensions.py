@@ -10,8 +10,8 @@ frontend). Purchase increments ``installs`` (the new counter that
 from typing import Any, Dict, List, Optional
 
 from _cdk import ic
-from api.config import (anonymous_refusal, caller_is_admin, canister_refusal, https_refusal, purchase_refusal,
-                        version_refusal)
+from api.config import (anonymous_refusal, caller_is_admin, canister_refusal, file_path_refusal, https_refusal,
+                        purchase_refusal, version_refusal)
 from api.developers import developer_name
 from api.licenses import publishing_refusal
 from api.verification import twin_refusal
@@ -121,6 +121,11 @@ def create_extension(
            or https_refusal("download_url", download_url))
     if bad:
         return {"success": False, "error": bad}
+    # Paths in the listing's package, comma-separated, which the pages fetch: each one a path the realm takes
+    for shot in (screenshots or "").split(","):
+        bad = file_path_refusal("screenshots", shot.strip(" ")) if shot.strip(" ") else None
+        if bad:
+            return {"success": False, "error": bad}
 
     refusal = publishing_refusal(developer)
     if refusal:

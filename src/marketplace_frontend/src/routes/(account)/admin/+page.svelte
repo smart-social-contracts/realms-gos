@@ -1,5 +1,6 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n';
+  import { visiblePath } from '$lib/package-digest';
   import Spinner from '$lib/components/Spinner.svelte';
   import { isAuthenticated } from '$lib/auth';
   import { roles, refreshRoles } from '$lib/roles';
@@ -285,7 +286,7 @@
             <table class="review-files">
               <tbody>
                 {#each reviewing.pkg.files as f (f.path)}
-                  <tr><td><code>{f.path}</code></td><td>{f.size}</td><td><code>{f.sha256}</code></td></tr>
+                  <tr><td><code>{visiblePath(f.path)}</code></td><td>{f.size}</td><td><code>{f.sha256}</code></td></tr>
                 {/each}
               </tbody>
             </table>
