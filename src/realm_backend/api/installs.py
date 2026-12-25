@@ -537,7 +537,7 @@ def build(job):
     """Step 5: every chapter of the new codex loaded and checked in a fresh sandbox, top to bottom, then its row,
     ``pending`` with the time it switches at. The row's id is the legislation's checksum: a codex that is the active
     one again is refused, and one the realm ran before takes its old row. So is a change that the update rules of the
-    codex in force do not allow (api.update_rules). A generator."""
+    codex in force do not allow, and a codex with update rules that could not be asked (api.update_rules). A generator."""
     planned, vouched_by, listed = vouched(job)
     sources = {item["sha256"]: ChapterSource[item["sha256"]].source for _, item in change_list.named(planned)}
     out = legislation.build(planned, sources)
@@ -554,6 +554,7 @@ def build(job):
         raise Fail(f"a codex of {len(entries)} chapters with these URLs is more than the realm stores per codex")
     if not announced(job):  # a quarter runs what its capital decided
         own = planned.layers[-1]
+        update_rules.refuse_unusable(out["views"], own)
         yield from update_rules.check(current, update_rules.chapters(entries, own), job.proposal,
                                       job.change_list.get("department", ""), out["views"], own)
         job = InstallJob[job.id]

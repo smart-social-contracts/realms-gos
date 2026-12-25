@@ -1215,7 +1215,7 @@ class Amendment(above("amendment")):
 - The rules decide on **changes**. A realm-wide vote can always revert to a codex the realm ran, or uninstall the one in
   force (§10), and no rule is asked while the realm is in setup. A quarter installs what its capital decided.
 - A single-file codex has them in its manifest: `"update_rules": {"backend/hooks.py": "code", "*": "text"}`, whose
-  functions are hooks it lists.
+  functions are hooks it lists. They only answer: one that asks for an effect fails, and the install with it.
 
 **The town's own layer:** someone from the community edits the chapter in realms-codices (a PR, or
 any commit or fork, since the checksum pins the bytes). They make the change list, then submit the

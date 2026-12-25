@@ -55,6 +55,13 @@ def named(chapter, own):
     return subject_matter if source == own else chapter
 
 
+def parsed(rules):
+    try:
+        return Rules(rules)
+    except RulesError as e:
+        raise Fail(f"the update_rules of the codex: {e}")
+
+
 def rules_of(codex):
     """``(subject matter, Rules)`` of ``codex``, the active one (the subject matter is None for a single-file codex), or
     None when it has no rules."""
@@ -63,12 +70,24 @@ def rules_of(codex):
     else:
         rules = (codex.manifest or {}).get("update_rules") if codex is not None else None
         found = (None, rules) if rules is not None else None
-    if found is None:
-        return None
-    try:
-        return found[0], Rules(found[1])
-    except RulesError as e:
-        raise Fail(f"the update_rules of the codex: {e}")
+    return None if found is None else (found[0], parsed(found[1]))
+
+
+def refuse_unusable(views=None, own="", manifest=None):
+    """Fail when a codex about to be installed, layered (``views``, ``own``) or of a single file (``manifest``), has update
+    rules the realm could not ask: once it was in force, nothing but a revert would change it. The checks ``ask`` makes."""
+    if manifest is not None:
+        if manifest.get("update_rules") is not None:
+            for name in parsed(manifest["update_rules"]).functions():
+                if name not in manifest.get("hooks", []):
+                    raise Fail(f"update_rules names {name}, which hooks does not list")
+        return
+    found = legislation.stated_rules(views, own)
+    if found is not None:
+        methods = {m["name"] for m in views[found[0]]["members"] if m["kind"] == "helper" and not m["name"].startswith("_")}
+        for name in parsed(found[1]).functions():
+            if name not in methods:
+                raise Fail(f"update_rules of {found[0]}: it has no method {name} to ask")
 
 
 @op("realm.data_view", read=True)
@@ -178,7 +197,7 @@ def check(current, new, proposal_id, directly="", views=None, own="", capabiliti
         if subject_matter is not None:
             answers[function] = legislation.ask(subject_matter, function, change)
         else:
-            out = yield from codex.hook(function, change)
+            out = yield from codex.hook(function, change, question=True)
             answers[function] = "the codex lists no such hook" if out is None else out.get("error") or out.get("result")
     verdict = rules.judge(changed, lambda function, _: answers[function])
     if not verdict:

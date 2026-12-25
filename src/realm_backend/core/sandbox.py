@@ -178,8 +178,9 @@ def local(source, fn, kwargs, rpc):
     return space[fn](**kwargs)
 
 
-def call(source, fn, args, context, declared):
-    """Run a codex hook, then apply the effects it returned, as the realm with codex authority.
+def call(source, fn, args, context, declared, question=False):
+    """Run a codex hook, then apply the effects it returned, as the realm with codex authority. A ``question`` is only
+    answered: one whose function queues an effect fails, and none is applied.
 
     A generator: an effect may call other canisters. Returns ``{ok, result, effects}`` with one
     ``{op, ok, ...}`` per effect, or ``{ok: false, error}`` when the hook itself failed.
@@ -189,6 +190,8 @@ def call(source, fn, args, context, declared):
                        lambda action, kw: read(action, kw, declared), reads)
     if not envelope["ok"]:
         return envelope
+    if question and envelope["effects"]:
+        return {"ok": False, "error": f"{fn} asks for {envelope['effects'][0][0]}: it only answers"}
     results = []
     for name, kwargs in envelope["effects"]:
         results.append((yield from apply(name, resolve(kwargs, results), declared, legacy=True)))

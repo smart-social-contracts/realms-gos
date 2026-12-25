@@ -255,16 +255,67 @@ def test_only_a_seat_of_the_department_decides_for_it(ruled):
     assert Proposal[out["proposal"]].status == "executed" and active_id() != before
 
 
+# ---- rules the realm could not ask
+
+BAD = """
+from realms.legislation import above
+
+class Constitution(above("constitution")):
+    update_rules = %s
+
+    def _hidden(self, change):
+        return True
+
+    def breaks(self, change):
+        return 1 // 0
+
+    def nothing(self, change):
+        return None
+"""
+
+
 @pytest.mark.parametrize("rules, error", [
-    ('{"finances": "by_justice"}', "no rule for '*'"), ('{"*": "missing"}', "has no method missing"),
-    ('{"*": "_hidden"}', "has no method _hidden"), ('{"*": "breaks"}', "ZeroDivisionError"), ('{"*": "nothing"}', "returned NoneType")])
-def test_rules_that_cannot_be_asked_refuse(realm, rules, error):  # noqa: F811
-    bad = ('from realms.legislation import above\n\nclass Constitution(above("constitution")):\n    update_rules = %s\n\n'
-           '    def _hidden(self, change):\n        return True\n\n    def breaks(self, change):\n        return 1 // 0\n\n'
-           '    def nothing(self, change):\n        return None\n' % rules)
-    install(change_list({"arcadia/constitution": text(bad)}))
+    ('{"finances": "by_justice"}', "no rule for '*'"), ('{"*": "missing"}', "no method missing"),
+    ('{"*": "_hidden"}', "no method _hidden"), ('{"*": "breaks", "x": "update_rules"}', "no method update_rules")])
+def test_an_install_whose_rules_cannot_be_asked_is_refused(realm, rules, error):  # noqa: F811
+    assert error in failed_install({"arcadia/constitution": text(BAD % rules)})
+
+
+def test_an_install_with_two_chapters_of_rules_is_refused(realm):  # noqa: F811
+    second = CONSTITUTION.replace("Constitution", "Charter").replace("constitution", "charter")
+    assert "update_rules is in charter and constitution" in failed_install(
+        {"arcadia/constitution": text(CONSTITUTION), "arcadia/charter": text(second)})
+
+
+def failed_install(chapters):
+    out = ok("codex_install", "ctl", **change_list(chapters))
+    run_job()
+    assert active_id() is None
+    return job_error(out["job"])
+
+
+@pytest.mark.parametrize("rules, error", [('{"*": "breaks"}', "ZeroDivisionError"), ('{"*": "nothing"}', "returned NoneType")])
+def test_a_rule_that_fails_refuses(realm, rules, error):  # noqa: F811
+    install(change_list({"arcadia/constitution": text(BAD % rules)}))
     Realm["1"].status = "alpha"
     assert error in everyone({"arcadia/finances": text(FINANCES % 5)}, SEVEN)
+
+
+def test_a_layer_from_above_on_the_same_subject_matter_leaves_the_rules(ruled):
+    from api import update_rules
+    from core import legislation
+
+    eu = "from realms.legislation import above\n\nclass Constitution(above('constitution')):\n    %s\n"
+    sources = {"eu": eu % 'update_rules = overridable({"*": "nobody"}, legislation="EU 1")', "own": CONSTITUTION}
+    sources["eu"] = sources["eu"].replace("import above", "import above, overridable")
+    built = legislation.build({"realm": "arcadia", "layers": ["eu", "arcadia"], "calendars": [],
+                               "chapters": [{"source": "eu", "subject_matter": "constitution", "sha256": "eu"},
+                                            {"source": "arcadia", "subject_matter": "constitution", "sha256": "own"}]}, sources)
+    assert built["errors"] == []
+    subject_matter, rules = legislation.stated_rules(built["views"], "arcadia")
+    assert subject_matter == "constitution" and rules["finances"] == "by_justice"
+    assert legislation.stated_rules(built["views"], "other") is None
+    assert update_rules.rules_of(None) is None
 
 
 SINGLE = '''
@@ -306,6 +357,25 @@ def test_a_single_file_codex_has_rules_too(realm):  # noqa: F811
 def solo(version, source=SINGLE, rules=None, **more):
     return {"manifest": {"id": "solo", "version": version, "codex_api_version": 2, "hooks": ["code", "text"], "capabilities": [],
                          "update_rules": rules or {"backend/hooks.py": "code", "*": "text"}, **more}, "source": source}
+
+
+def test_a_single_file_codexs_rule_changes_nothing(realm):  # noqa: F811
+    """The function that answers for a change is asked, and an effect it queues is not carried out."""
+    acting = SINGLE.replace("from ggg_sdk import hook", "from ggg_sdk import hook, realm").replace(
+        "    return True", "    realm.effect('fund_create', fund='CHEST', name='Chest')\n    return True")
+    Realm["1"].require_marketplace_approval = False
+    ok("codex_install", "ctl", **solo("1.0.0", acting, capabilities=["fund_create"]))
+    Realm["1"].status = "alpha"
+    p = ok("proposal_create", "alice", title="Codex", action={"op": "codex_install", "args": solo("1.1.0", acting)})["proposal"]
+    for voter in FOUR:
+        ok("proposal_vote", voter, proposal=p, choice="yes")
+    assert "it only answers" in str(Proposal[p].result) and active_id() == "solo@1.0.0" and Fund["CHEST"] is None
+
+
+def test_a_single_file_codexs_rules_are_checked_when_it_is_installed(realm):  # noqa: F811
+    Realm["1"].require_marketplace_approval = False
+    assert "no rule for '*'" in denied("codex_install", "ctl", **solo("1.0.0", rules={"backend/hooks.py": "code"}))
+    assert "missing, which hooks does not list" in denied("codex_install", "ctl", **solo("1.0.0", rules={"*": "missing"}))
 
 
 def test_a_departments_single_file_codex_never_acts_beyond_the_department(realm):  # noqa: F811

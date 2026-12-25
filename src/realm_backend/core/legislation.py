@@ -381,10 +381,17 @@ def lacking(op, by):
 
 
 def update_rules(codex):
-    """``(subject matter, rules)`` of the running ``codex``: the ``update_rules`` of the one chapter of its own layer
-    that has them, or None. Two that have them are refused: each would undo the other."""
-    found = [(name, rules) for name, view in sorted(views().items()) if own_only(codex, name)
-             for rules in [setting(view, "update_rules")] if rules is not None]
+    """``stated_rules`` of the running ``codex``."""
+    return stated_rules(views(), codex.layers[-1])
+
+
+def stated_rules(views, own):
+    """``(subject matter, rules)``: the ``update_rules`` that the one chapter of the realm's layer ``own`` states, of a codex
+    with the flattened ``views``, or None. What a layer from above states on the same subject matter is not the realm's
+    word, and never takes the realm's away. Two chapters that have them are refused: each would undo the other."""
+    found = [(name, layer["value"]) for name, view in sorted(views.items()) for member in view["members"]
+             if member["name"] == "update_rules" and member["kind"] == "setting"
+             for layer in member["layers"] if layer["source"] == own]
     if len(found) > 1:
         raise Fail(f"update_rules is in {' and '.join(name for name, _ in found)}: one chapter holds the rules")
     return found[0] if found else None

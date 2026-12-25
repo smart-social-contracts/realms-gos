@@ -86,8 +86,9 @@ def cut_error(text):
     return text if len(text) <= ERROR_MAX else f"{text[:ERROR_MAX]}… [cut, {len(text)} characters in all]"
 
 
-def hook(name, context=None):
-    """Run hook ``name`` of the active codex with ``context`` and apply its effects.
+def hook(name, context=None, question=False):
+    """Run hook ``name`` of the active codex with ``context`` and apply its effects. A ``question`` is a function that the
+    realm asks for an answer: one that queues an effect fails, and no effect is applied (core.sandbox.call).
 
     A generator (``out = yield from codex.hook(...)``). Returns None when no codex is active or it has no such
     hook, else ``{ok, result, effects}`` or ``{ok: false, error}``. A failing hook never fails the caller; it
@@ -102,7 +103,8 @@ def hook(name, context=None):
              "voting": {**settings(), "voting_window": rule_to_record()["window"]}, "memory": memory().get(family(codex), {}),
              "realm": {**view(Realm["1"], *REALM_FIELDS), "stages": Realm["1"].manifest_data.get("stages", {})}}
     try:
-        out = yield from sandbox.call(codex.source, name, context or {}, facts, codex.capabilities or [])
+        out = yield from sandbox.call(codex.source, name, context or {}, facts, codex.capabilities or [],
+                                      question)
     except Exception as e:  # noqa: BLE001  the hook's own failure, whatever it is, is the codex's: never the caller's
         out = {"ok": False, "error": f"{type(e).__name__}: {e}"}
     failed = [e for e in out.get("effects", []) if not e.get("ok")]
@@ -549,6 +551,7 @@ def codex_install(c, args):
     key, current = f"{manifest['id']}@{manifest['version']}", active()
     if current and current.id == key:
         raise Conflict(f"{key} is already active")
+    update_rules.refuse_unusable(manifest=manifest)
     yield from update_rules.check(current, update_rules.single(manifest, source), c.proposal, args.get("department", ""),
                                   capabilities=manifest.get("capabilities", []))
     row = Codex[key] or Codex(id=key)
