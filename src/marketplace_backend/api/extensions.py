@@ -14,7 +14,7 @@ from api.config import (anonymous_refusal, caller_is_admin, canister_refusal, fi
                         purchase_refusal, version_refusal)
 from api.developers import developer_name
 from api.licenses import publishing_refusal
-from api.verification import twin_refusal
+from api.verification import root_refusal, twin_refusal
 from core.models import (
     ExtensionListingEntity,
     PurchaseEntity,
@@ -133,7 +133,9 @@ def create_extension(
 
     now = _now()
     existing = by_alias(ExtensionListingEntity, extension_id)
-    twin = twin_refusal("ext", extension_id, str(existing.developer) if existing is not None else developer)
+    twin = (twin_refusal("ext", extension_id, str(existing.developer) if existing is not None else developer,
+                         new=existing is None)
+            or (root_refusal("ext", extension_id, developer) if existing is None else None))
     if twin:
         return {"success": False, "error": twin}
     if existing is None and is_retired("ext", extension_id):

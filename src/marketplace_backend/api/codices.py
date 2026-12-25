@@ -17,7 +17,7 @@ from api.config import anonymous_refusal, caller_is_admin, canister_refusal, pur
 from api.approval import id_refusal
 from api.developers import developer_name
 from api.licenses import publishing_refusal
-from api.verification import twin_refusal
+from api.verification import root_refusal, twin_refusal
 from core.models import (
     CodexListingEntity,
     PurchaseEntity,
@@ -125,7 +125,9 @@ def create_codex(
         err = id_refusal("codex", codex_id)
         if err:
             return {"success": False, "error": err}
-    twin = twin_refusal("codex", codex_id, str(existing.developer) if existing is not None else developer)
+    twin = (twin_refusal("codex", codex_id, str(existing.developer) if existing is not None else developer,
+                         new=existing is None)
+            or (root_refusal("codex", codex_id, developer) if existing is None else None))
     if twin:
         return {"success": False, "error": twin}
     if existing is None and is_retired("codex", alias):

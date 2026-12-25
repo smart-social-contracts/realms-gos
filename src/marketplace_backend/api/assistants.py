@@ -18,6 +18,7 @@ from api.config import (anonymous_refusal, caller_is_admin, canister_refusal, ht
                         version_refusal)
 from api.approval import id_refusal
 from api.developers import developer_name
+from api.verification import root_refusal
 from api.licenses import publishing_refusal
 from core.models import (
     AssistantListingEntity,
@@ -146,8 +147,8 @@ def create_assistant(
     # "a/b" and "a__b" are one listing's alias: a new id holds no "__", so it can never take another's
     if existing is None and "__" in assistant_id:
         return {"success": False, "error": "assistant_id must not contain '__': 'a/b' is stored as 'a__b'"}
-    if existing is None:  # a new id makes a namespace of its own (approval.id_refusal)
-        err = id_refusal("assistant", assistant_id)
+    if existing is None:  # a new id makes a namespace of its own (approval.id_refusal), in a folder of its owner's
+        err = id_refusal("assistant", assistant_id) or root_refusal("assistant", assistant_id, developer)
         if err:
             return {"success": False, "error": err}
     if existing is None and is_retired("assistant", alias):

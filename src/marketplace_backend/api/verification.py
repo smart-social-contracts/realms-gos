@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 
 from _cdk import ic
 from api.config import is_reviewer
-from api.developers import is_suspended, namespace_twin
+from api.developers import is_suspended, listing_id, namespace_twin
 from api.licenses import has_active_license
 from core.models import (
     AssistantListingEntity,
@@ -77,19 +77,67 @@ def twin_listing(item_kind: str, item_id: str):
     return namespace_twin(item_kind, item_id)
 
 
-def twin_refusal(item_kind: str, item_id: str, owner: str):
+def twin_refusal(item_kind: str, item_id: str, owner: str, new: bool = False):
     """Why a listing of ``item_kind``:``item_id`` owned by ``owner`` (the developer of the listing, or who would make
     it) may not be: the listing of the other kind with that id belongs to another developer, and the two would share
-    one registry namespace. None when there is no such listing, or it is the same developer's."""
-    # Stricter than the namespace twin: an id that reads like the other kind's (codex "a/b" stored as "a__b", and an
-    # extension "a__b") is refused too, so that no two developers hold ids that name each other's listing
+    one registry namespace. A ``new`` listing is refused too when its id reads as the other kind's listing of another
+    developer: a codex "a/b" is stored as "a__b", and so is named by the extension id "a__b". None when there is no such
+    listing, or it is the same developer's."""
     other_kind = {"ext": "codex", "codex": "ext"}.get(item_kind)
-    twin = twin_listing(item_kind, item_id) or (_get_listing(other_kind, item_id) if other_kind else None)
+    twin = twin_listing(item_kind, item_id)
+    if twin is None and new and other_kind:
+        twin = _get_listing(other_kind, (item_id or "").replace("/", "__"))
+        if twin is not None and str(twin.developer or "") != owner:
+            return (f"'{item_id}' reads as {listing_id(other_kind, twin)!r}, {'an extension' if other_kind == 'ext' else 'a codex'} "
+                    f"of another developer: a codex 'a/b' is also named 'a__b'")
     if twin is None or str(twin.developer or "") == owner:
         return None
     other = "an extension" if item_kind == "codex" else "a codex"
     return (f"'{item_id}' belongs to another developer, as {other}: an extension and a codex of one id share the "
             f"registry's ext/{item_id}, so the id is theirs")
+
+
+def id_root(item_id: str) -> str:
+    """The first part of an id: "a" of the codex "a/b" and of the extension "a"."""
+    return str(item_id or "").split("/")[0]
+
+
+def root_holder(item_kind: str, item_id: str, owner: str):
+    """``(kind, id)`` of a listing of another developer than ``owner`` whose id starts with the same part as
+    ``item_id``, among the listings whose packages the registry keeps under the same folder: ``ext/<first part>/`` for
+    extensions and codices, ``assistant/<first part>/`` for assistants. The registry gives every namespace under one
+    such folder to one developer. None when there is none."""
+    root = id_root(item_id)
+    if item_kind in ("ext", "codex"):
+        ext = by_alias(ExtensionListingEntity, root)
+        if ext is not None and str(ext.developer or "") != owner:
+            return "ext", listing_id("ext", ext)
+        tables = (("codex", CodexListingEntity),)
+    else:
+        tables = (("assistant", AssistantListingEntity),)
+    for kind, entity_cls in tables:
+        from_id = 1
+        while from_id is not None:
+            rows, from_id = entity_cls.page(from_id, 100)
+            for row in rows:
+                their = listing_id(kind, row)
+                if id_root(their) == root and str(row.developer or "") != owner:
+                    return kind, their
+    return None
+
+
+def root_refusal(item_kind: str, item_id: str, owner: str):
+    """Why a new listing of ``item_kind``:``item_id`` that ``owner`` would make may not be: the first part of its id is
+    another developer's (``root_holder``), and the registry would not let ``owner`` upload its package. None when it is
+    not."""
+    held = root_holder(item_kind, item_id, owner)
+    if held is None:
+        return None
+    kind, their = held
+    folder = "assistant" if item_kind == "assistant" else "ext"
+    return (f"'{id_root(item_id)}' is the first part of {kind}:{their}, which belongs to another developer: the "
+            f"registry keeps the packages of every id that starts with it in {folder}/{id_root(item_id)}/, for one "
+            f"developer")
 
 
 def request_audit(*, caller: str, item_kind: str, item_id: str) -> Dict:
