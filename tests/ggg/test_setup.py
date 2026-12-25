@@ -278,6 +278,28 @@ def test_register_in_the_realm_registry():
     denied("realm_register", "alice", registry="reg")
 
 
+@pytest.mark.parametrize("reply", ['(variant { Ok = "registered" })', '(variant { 17_724 = "registered" })',
+                                   "(variant { Ok })"],
+                         ids=["case by name", "case by number, as the IC writes a reply it has no interface for",
+                              "case without a value"])
+def test_a_registry_that_answers_ok_lists_the_realm_whether_its_case_is_named_or_numbered(reply):
+    world.build()
+    ok("setup_step", "ctl", step="realm", name="Agora")
+    fake_chain.state["replies"][("reg", "register_realm")] = reply
+    assert ok("realm_register", "ctl", registry="reg")["registry"] == "reg" and Registry["id", "reg"].description == "Agora"
+
+
+@pytest.mark.parametrize("reply", ['(variant { Err = "unpaid" })', '(variant { 3_456_837 = "unpaid" })',
+                                   '(variant { 1_234 = "registered" })', '(record { Ok = "registered" })',
+                                   '("registered")', "(null)", "(vec {})", "()", "not candid"])
+def test_a_registry_that_answers_anything_but_ok_lists_nothing(reply):
+    world.build()
+    ok("setup_step", "ctl", step="realm", name="Agora")
+    fake_chain.state["replies"][("reg", "register_realm")] = reply
+    out = call("realm_register", "ctl", registry="reg")
+    assert not out["ok"] and "the registry refused" in out["error"] and Registry["id", "reg"] is None, out
+
+
 def test_orchestration_decide_answers_the_casals_baton():
     world.build()
     assert "no Casals baton" in call("orchestration_decide", "ctl", action_id=7, decision="approve")["error"]

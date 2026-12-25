@@ -95,18 +95,10 @@ def ledger(collection, method, arg):
 
 
 def answered(reply):
-    """The number a ledger's ``variant { Ok : nat; Err : … }`` answers with under ``Ok``, its label read by its name or
-    by its hash (the IC writes a reply it has no interface for with hashes, as the treasury reads them); None for an
-    ``Err`` or anything else."""
-    try:
-        (answer,) = candid.Reader(reply).args()
-    except Exception:  # noqa: BLE001  a reply that does not parse answers nothing
-        return None
-    if not isinstance(answer, dict):
-        return None
-    fields = {candid.idl_hash(k) if isinstance(k, str) else k: v for k, v in answer.items()}
-    ok = fields.get(candid.idl_hash("Ok"))
-    return ok if isinstance(ok, int) and not isinstance(ok, bool) and ok >= 0 else None
+    """The number a ledger's ``variant { Ok : nat; Err : … }`` answers with under ``Ok`` (core.candid.result, which
+    reads the case by its name or by its number); None for an ``Err`` or anything else."""
+    ok, value = candid.result(reply)
+    return value if ok and isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
 def mint(collection, owner, meta):

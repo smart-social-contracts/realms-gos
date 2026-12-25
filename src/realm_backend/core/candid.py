@@ -57,9 +57,14 @@ class Principal(str):
     """A principal in a parsed value, told apart from text."""
 
 
+class Variant(dict):
+    """A variant in a parsed value, told apart from a record: its one case, by name or number, and the case's value."""
+
+
 class Reader:
     """Parses candid text, as candid_decode writes it, into Python data: records and variants become dicts keyed
-    by field number (or name, or position), vec a list, opt its value or None, numbers int, blob bytes."""
+    by field number (or name, or position), a variant as a Variant, vec a list, opt its value or None, numbers int,
+    blob bytes."""
 
     def __init__(self, text):
         self.s, self.i = text, 0
@@ -137,7 +142,7 @@ class Reader:
 
     def fields(self, variant=False):
         self.take("{")
-        out, position = {}, 0
+        out, position = (Variant() if variant else {}), 0
         while self.peek() != "}":
             mark, label = self.i, self.word()
             if label and self.peek() == "=":
@@ -153,3 +158,22 @@ class Reader:
                 self.i += 1
         self.take("}")
         return out
+
+
+OK = idl_hash("Ok")
+
+
+def result(reply):
+    """How a canister answered with a ``variant { Ok : …; Err : … }``: ``(True, value)`` for ``Ok``, its value None when
+    the case carries none; ``(False, None)`` for ``Err`` and for every other reply, one that does not parse among them.
+    The case is read by its name or by its number: the IC writes a reply it has no interface for with numbers."""
+    try:
+        values = Reader(reply).args()
+    except Exception:  # noqa: BLE001  a reply that does not parse, overflows or recurses answers no Ok
+        return False, None
+    if len(values) != 1 or not isinstance(values[0], Variant) or len(values[0]) != 1:
+        return False, None
+    ((case, value),) = values[0].items()
+    if (idl_hash(case) if isinstance(case, str) else case) != OK:
+        return False, None
+    return True, value

@@ -1,6 +1,6 @@
 import json
 
-from core import auth, build_variant, chain, journal, language, legislation, localtime, zones
+from core import auth, build_variant, candid, chain, journal, language, legislation, localtime, zones
 import constants
 import ggg
 from core import sandbox
@@ -752,8 +752,8 @@ def realm_register(c, args):
     ids = "|".join((realm.frontend_canister_id, realm.token_canister_id, realm.nft_canister_id))
     fields = (realm.name, args.get("url", ""), "", args.get("backend_url", ""), ids)
     reply = yield from chain.call(args["registry"], "register_realm", "(" + ", ".join(map(text, fields)) + ")")
-    if "Err" in reply:
-        raise Fail(f"the registry refused: {reply}")
+    if not candid.result(reply)[0]:  # only an Ok, read by its name or its number, registers; anything else refuses
+        raise Fail(f"the registry refused: {reply[:300]}")
     Registry["id", args["registry"]] or Registry(id=args["registry"], principal_id=args["registry"], description=realm.name)
     listing.publish_soon()
     return {"registry": args["registry"]}
