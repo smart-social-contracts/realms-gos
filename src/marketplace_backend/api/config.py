@@ -126,6 +126,17 @@ def file_path_refusal(field: str, path: str) -> Optional[str]:
     return None
 
 
+def unwrap_call_result(result) -> str:
+    """Normalize a basilisk inter-canister call result to its text payload."""
+    if isinstance(result, str):
+        return result
+    if isinstance(result, dict):
+        return result.get("Ok", result.get("ok", str(result)))
+    if hasattr(result, "Ok"):
+        return result.Ok
+    return str(result)
+
+
 def principal_refusal(field: str, value: str) -> Optional[str]:
     """Why ``value`` may not stand in ``field``, a caller's principal: it is neither empty nor a principal that signs,
     which the anonymous principal and the management canister are not."""

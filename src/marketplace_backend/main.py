@@ -676,7 +676,7 @@ class TransferOffer(Record):
     offered_by: text
     offered_to: text
     expires_at: float64
-    along: text  # the listing of the other kind that changes hands with it ("codex:<id>"), or ""
+    along: text  # the listings that change hands with it, as the offer named them ("codex:<id>, ext:<id>"), or ""
 
 
 class TransferOffers(Record):
@@ -1279,8 +1279,10 @@ def admin_approve_namespace(namespace: text, digest: text, notes: text) -> Async
 
 @query
 def get_billing_service_principal_q() -> text:
+    """The billing relay's principal for an admin (controllers count as admins), as get_marketplace_config and status
+    give it; "" to anyone else."""
     try:
-        return get_billing_service_principal()
+        return get_billing_service_principal() if caller_is_admin_impl() else ""
     except Exception:
         return ""
 
@@ -1975,33 +1977,38 @@ def admin_set_developer_name(args: text) -> text:
 
 
 @update
-def transfer_listing(item_kind: text, item_id: text, new_developer: text) -> GenericResult:
+def transfer_listing(item_kind: text, item_id: text, new_developer: text) -> Async[GenericResult]:
     """Hand a listing (item_kind ext | codex | assistant) to another principal.
     An admin's call does it at once ("transferred"). The owner's call offers it
     ("offered"): it changes hands when the principal accepts it
     (accept_listing_transfer) with a developer licence of its own. A suspended
-    owner offers nothing. Version and review state are kept. The listing of
-    the other kind with the same id goes along when it has the same owner: the
-    answer then says "transferred with <kind>:<id>"."""
+    owner offers nothing. Version and review state are kept. The owner's
+    other listings in the same registry folder (the listing of the other kind
+    with the same id, and every one whose id starts with the same part) go
+    along: the answer names them ("transferred with <kind>:<id>", "offered with
+    <kind>:<id>, ..."), an offer keeps them, and its acceptance is refused if
+    they are not the same by then."""
     try:
-        r = transfer_listing_impl(str(ic.caller()), item_kind, item_id, new_developer)
+        r = yield from transfer_listing_impl(str(ic.caller()), item_kind, item_id, new_developer)
         if not r["success"]:
             return {"Err": r["error"]}
         return {"Ok": r["action"] + (f" with {r['with']}" if r.get("with") else "")
-                + (f" with {r['along']}" if r.get("along") else "")}
+                + (f" with {r['along']}" if r.get("along") else "")
+                + (f" and {', '.join(r['also'])}" if r.get("also") else "")}
     except Exception as e:
         return {"Err": str(e)}
 
 
 @update
-def accept_listing_transfer(item_kind: text, item_id: text) -> GenericResult:
+def accept_listing_transfer(item_kind: text, item_id: text) -> Async[GenericResult]:
     """Take over a listing offered to the caller: while the offer holds (30 days, and the listing still its offerer's),
     with an active developer licence, and not suspended."""
     try:
-        r = accept_listing_transfer_impl(str(ic.caller()), item_kind, item_id)
+        r = yield from accept_listing_transfer_impl(str(ic.caller()), item_kind, item_id)
         if not r["success"]:
             return {"Err": r["error"]}
-        return {"Ok": r["action"] + (f" with {r['with']}" if r.get("with") else "")}
+        return {"Ok": r["action"] + (f" with {r['with']}" if r.get("with") else "")
+                + (f" and {', '.join(r['also'])}" if r.get("also") else "")}
     except Exception as e:
         return {"Err": str(e)}
 

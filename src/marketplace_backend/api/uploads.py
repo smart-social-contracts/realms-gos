@@ -16,7 +16,7 @@ from api.approval import _unwrap_call_result, id_refusal, package_namespace
 from api.config import ANONYMOUS, get_file_registry_canister_id, is_id_segment, is_semver
 from api.developers import is_suspended, listing_id
 from api.licenses import has_active_license
-from api.verification import VALID_KINDS, _get_listing, twin_refusal
+from api.verification import VALID_KINDS, _get_listing, root_refusal, twin_refusal
 from ic_python_logging import get_logger
 
 logger = get_logger("api.uploads")
@@ -79,7 +79,9 @@ def check_upload(*, caller: str, item_kind: str, item_id: str, version: str) -> 
         return {"success": False, "error": bad_id}
     if listing is None and "__" in item_id:  # "a/b" is stored as "a__b": a new id holds no "__"
         return {"success": False, "error": "id must not contain '__': 'a/b' is stored as 'a__b'"}
-    twin = twin_refusal(item_kind, item_id, str(listing.developer) if listing is not None else caller)
+    twin = (twin_refusal(item_kind, item_id, str(listing.developer) if listing is not None else caller,
+                         new=listing is None)
+            or (root_refusal(item_kind, item_id, caller) if listing is None else None))
     if twin:
         return {"success": False, "error": twin}
 

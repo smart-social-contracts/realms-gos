@@ -98,7 +98,7 @@ class ExtensionListingEntity(Entity, TimestampedMixin):
         return obj
 
     extension_id              = String(max_length=128)
-    developer                 = String(max_length=128)   # principal text
+    developer                 = String(max_length=128, indexed=True)   # principal text
     name                      = String(max_length=256)
     description               = String(max_length=2048)
     version                   = String(max_length=32)
@@ -150,7 +150,7 @@ class AssistantListingEntity(Entity, TimestampedMixin):
 
     assistant_alias               = String(max_length=128)
     assistant_id                  = String(max_length=128)
-    developer                     = String(max_length=128)
+    developer                     = String(max_length=128, indexed=True)
     name                          = String(max_length=256)
     description                   = String(max_length=2048)
     version                       = String(max_length=32)
@@ -204,7 +204,7 @@ class CodexListingEntity(Entity, TimestampedMixin):
     codex_alias               = String(max_length=128)
     codex_id                  = String(max_length=128)
     realm_type                = String(max_length=64)
-    developer                 = String(max_length=128)
+    developer                 = String(max_length=128, indexed=True)
     name                      = String(max_length=256)
     description               = String(max_length=2048)
     version                   = String(max_length=32)
@@ -262,6 +262,9 @@ class TransferOfferEntity(Entity):
     offered_to = String(max_length=128, indexed=True)
     offered_at = Float()
     expires_at = Float()
+    # The listings that change hands with it, as the offer named them: JSON, a list of "<kind>:<id>". An offer made
+    # before the offer named them has none (api.transfers.offered_along)
+    along      = String(max_length=16384)
 
 
 # ---------------------------------------------------------------------------
@@ -424,6 +427,17 @@ def likes_of(principal: str) -> List[LikeEntity]:
     return _all_by(LikeEntity, "principal", principal)
 
 
+def listings_of(entity_cls, developer: str) -> list:
+    """Every listing of ``entity_cls`` whose developer is ``developer``: from its developer index, a page at a time,
+    once the reindex an upgrade starts has indexed the table (``PRINCIPAL_INDEXES``); until then every listing is
+    read, as before the index."""
+    state = _reindex_state()
+    phase = len(LISTING_TABLES) + PRINCIPAL_INDEXES.index((entity_cls, "developer"))
+    if state is not None and state["phase"] <= phase:
+        return [row for row in entity_cls.instances() if str(row.developer or "") == developer]
+    return _all_by(entity_cls, "developer", developer)
+
+
 def _all_by(entity_cls, field: str, value: str) -> list:
     out, cursor = [], 1
     while cursor is not None:
@@ -450,6 +464,33 @@ def split_cursor(cursor: int) -> Tuple[int, int]:
     """(part, position) of a cursor from join_cursor."""
     cursor = int(cursor or 0)
     return cursor >> _PART_SHIFT, cursor & ((1 << _PART_SHIFT) - 1)
+
+# The most a page of rows comes to, in UTF-8 bytes of JSON: a reply to another canister carries 2 MiB, and the same rows
+# in Candid take about as much again
+PAGE_BYTES = 1_000_000
+
+
+def json_bytes(value) -> int:
+    """The UTF-8 bytes of ``value``'s JSON text with its non-ASCII characters as they are, as the canister writes it:
+    what a reply carries."""
+    return len(json.dumps(value, default=str, ensure_ascii=False).encode("utf-8", "surrogatepass"))
+
+
+def sized_page(rows, show: Callable, next_cursor: int, most: int = 0) -> Tuple[list, int]:
+    """``rows`` as ``show`` shows each, as many as come to at most ``most`` bytes (default PAGE_BYTES), and the
+    page's cursor: the id of the first row left out when the page ends by size, else ``next_cursor``. Always at least
+    one row, so that a reader goes on, whatever one row weighs."""
+    most = most or PAGE_BYTES
+    shown, used = [], 0
+    for row in rows:
+        item = show(row)
+        weight = json_bytes(item)
+        if shown and used + weight > most:
+            return shown, int(row._id)
+        shown.append(item)
+        used += weight
+    return shown, next_cursor
+
 
 def newest_first(entity_cls, cursor: int, count: int, keep: Callable) -> Tuple[list, int]:
     """Up to ``count`` entities ``keep`` accepts, newest (highest id) first.
@@ -577,7 +618,13 @@ _REINDEX_KEY = "marketplace_reindex"
 _REINDEX_LAST_KEY = "marketplace_reindex_last"
 
 # The phases after the listing tables: the principal indexes
-PRINCIPAL_INDEXES = ((PurchaseEntity, "realm_principal"), (LikeEntity, "principal"))
+PRINCIPAL_INDEXES = ((PurchaseEntity, "realm_principal"), (LikeEntity, "principal"),
+                     (ExtensionListingEntity, "developer"), (CodexListingEntity, "developer"),
+                     (AssistantListingEntity, "developer"))
+
+# Listings one developer holds of each kind, at most: reading a developer's listings from their index, with each
+# listing's card (about 2M instructions), stays well inside the 5 billion a query may run
+LISTINGS_MAX = 1000
 
 # Rows per step: each costs about 1M instructions to load, far below a timer's budget
 REINDEX_BATCH = 100

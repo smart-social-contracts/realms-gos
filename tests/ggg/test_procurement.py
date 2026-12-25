@@ -92,7 +92,7 @@ def test_bids_from_representatives_only_and_by_delegation():
     assert "represent" in denied("bid_submit", "dr-ana", tender=t, vendor="buildco", payload_ref="r",
                                  payload_hash=seal(1, "n"))
     assert "sha256" in denied("bid_submit", "bob", tender=t, vendor="buildco", payload_ref="r", payload_hash="48000")
-    Delegation(id="d1", grantor="bob", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="bob", delegate="claude-conn", link="bob|claude-conn", status="active",
                scope={"operations": ["bid.submit"]}, expires_at=fake_chain.now() + DAY)
     b = bid(t, "claude-conn", "buildco", 48000, "n1", on_behalf_of="bob")
     assert "already bid" in denied("bid_submit", "bob", tender=t, vendor="buildco", payload_ref="r",

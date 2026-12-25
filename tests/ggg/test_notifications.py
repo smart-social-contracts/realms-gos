@@ -56,7 +56,7 @@ def test_inbox_pages_and_read_all_runs_in_batches():
 def test_notifications_are_delegable_and_sending_needs_the_permission():
     world.build()
     ok("notification_send", "ctl", recipient="User:alice", title="P-7 passed")
-    Delegation(id="d1", grantor="alice", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active",
                scope={"operations": ["self.data_view", "self.data_manage"]}, expires_at=fake_chain.now() + 3600)
     assert len(ok("notification_list", "claude-conn", on_behalf_of="alice", unread=True)["notifications"]) == 1
     ok("notification_read", "claude-conn", on_behalf_of="alice", all=True)
@@ -71,7 +71,7 @@ def test_a_delegate_reads_only_the_members_own_inbox():
     ok("notification_send", "ctl", recipient="User:bob", title="Your shift")
     office = ok("notification_send", "ctl", recipient="Department:Civil Registry",
                 title="Office closed")["notification"]
-    Delegation(id="d1", grantor="bob", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="bob", delegate="claude-conn", link="bob|claude-conn", status="active",
                scope={"operations": ["self.data_view", "self.data_manage"]}, expires_at=fake_chain.now() + 3600)
     acting = dict(on_behalf_of="bob")
     assert [n["title"] for n in ok("notification_list", "claude-conn", **acting)["notifications"]] == ["Your shift"]

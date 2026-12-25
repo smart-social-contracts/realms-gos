@@ -30,6 +30,14 @@ def denied(name, caller, /, **args):
     return out["error"]
 
 
+def touch():
+    """A write to the database, as the operation a test stands in for makes one: a call that writes nothing leaves no
+    audit event (core.op.dispatch)."""
+    from ic_python_db import Database
+
+    Database.get_instance().save("_test", "touched", {})
+
+
 def later(seconds):
     fake_chain.state["now"] += seconds
 

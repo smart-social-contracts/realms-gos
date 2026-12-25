@@ -18,14 +18,18 @@ from api.config import (anonymous_refusal, caller_is_admin, canister_refusal, ht
                         version_refusal)
 from api.approval import id_refusal
 from api.developers import developer_name
+from api.verification import root_refusal
 from api.licenses import publishing_refusal
 from core.models import (
     AssistantListingEntity,
     PurchaseEntity,
     by_alias,
     is_retired,
+    LISTINGS_MAX,
     listings_newest_first,
+    listings_of,
     purchases_of,
+    sized_page,
 )
 from ic_python_logging import get_logger
 
@@ -146,10 +150,13 @@ def create_assistant(
     # "a/b" and "a__b" are one listing's alias: a new id holds no "__", so it can never take another's
     if existing is None and "__" in assistant_id:
         return {"success": False, "error": "assistant_id must not contain '__': 'a/b' is stored as 'a__b'"}
-    if existing is None:  # a new id makes a namespace of its own (approval.id_refusal)
-        err = id_refusal("assistant", assistant_id)
+    if existing is None:  # a new id makes a namespace of its own (approval.id_refusal), in a folder of its owner's
+        err = id_refusal("assistant", assistant_id) or root_refusal("assistant", assistant_id, developer)
         if err:
             return {"success": False, "error": err}
+    held = listings_of(AssistantListingEntity, developer) if existing is None and not _is_controller() else []
+    if len(held) >= LISTINGS_MAX:  # what a developer holds bounds what reading their listings costs
+        return {"success": False, "error": f"a developer holds at most {LISTINGS_MAX} assistant listings"}
     if existing is None and is_retired("assistant", alias):
         return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:
@@ -296,7 +303,8 @@ def list_assistants_page(cursor: int, count: int, verified_only: bool) -> Dict:
     items, next_cursor = listings_newest_first(
         AssistantListingEntity, cursor, count, verified_only, lambda a: _visible(a, verified_only)
     )
-    return {"listings": [_to_dict(a) for a in items], "next_cursor": next_cursor}
+    listings, next_cursor = sized_page(items, _to_dict, next_cursor)  # by size too: a reply carries 2 MiB
+    return {"listings": listings, "next_cursor": next_cursor}
 
 
 def search_assistants_page(query: str, cursor: int, count: int, verified_only: bool) -> Dict:
@@ -307,14 +315,12 @@ def search_assistants_page(query: str, cursor: int, count: int, verified_only: b
         AssistantListingEntity, cursor, count, verified_only,
         lambda a: _visible(a, verified_only) and _matches(a, q),
     )
-    return {"listings": [_to_dict(a) for a in items], "next_cursor": next_cursor}
+    listings, next_cursor = sized_page(items, _to_dict, next_cursor)  # by size too: a reply carries 2 MiB
+    return {"listings": listings, "next_cursor": next_cursor}
 
 
 def get_developer_assistants(developer: str) -> List[Dict]:
-    return [
-        _to_dict(a) for a in AssistantListingEntity.instances()
-        if str(a.developer) == developer
-    ]
+    return [_to_dict(a) for a in listings_of(AssistantListingEntity, developer)]
 
 
 # ---------------------------------------------------------------------------
@@ -352,7 +358,8 @@ def buy_assistant(realm_principal: str, assistant_id: str) -> Dict:
             return {"success": True, "purchase_id": str(p.purchase_id), "action": "exists"}
 
     now = _now()
-    purchase_id = f"assistant_{realm_principal}_{alias}_{int(now)}"
+    # The row's number and the time: a principal and an id would not fit the field (PurchaseEntity.purchase_id)
+    purchase_id = f"assistant_{PurchaseEntity.max_id() + 1}_{int(now)}"
     PurchaseEntity(
         purchase_id=purchase_id,
         realm_principal=realm_principal,

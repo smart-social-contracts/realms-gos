@@ -15,6 +15,7 @@ from core.db import Conflict, Fail, Forbidden, JSON_MAX, NotFound, Unavailable, 
 TTL = 86400  # a pending action lasts a day
 APPROVING_TTL = 600  # an approval still running after this long ended in a trap
 OPEN_MAX = 10  # actions waiting between one member and one delegate
+FILED_MAX = 3 * OPEN_MAX  # actions one delegate files for one member in a day, those it took back included
 # The operations that carry a call of their own, ``action``, and what approving them starts.
 OPENS = {"proposal_create": "Files a proposal in your name", "federal_vote_propose": "Opens a federal vote"}
 CARRIES = tuple(OPENS)
@@ -108,9 +109,12 @@ def prepare(grant, user, by, name, spec, args, note="", origin="user", declared=
     running it. The grant must cover it and the member, acting for themselves, be allowed it now (an extension's call
     only if it declared the operation, ``origin`` and ``declared``). Returns the action's id, the path of the page where
     the member decides, and when it lapses."""
-    from core.op import audit, ops
+    from core.op import audit, ops, refuse_untyped
     from ggg import PendingAction
 
+    standing = auth.status_of(by)
+    if standing in ("banned", "suspended"):  # they act for nobody, so they prepare nothing either (holds)
+        raise auth.Denied(f"{by} is {standing}: they act for nobody")
     needed = spec["perm_for"](args) if spec["perm_for"] else spec["perm"]
     if not poa.covered(grant, name, spec, needed, args):
         raise auth.Denied(f"{name} cannot be done under this power of attorney: this grant does not cover it")
@@ -128,12 +132,20 @@ def prepare(grant, user, by, name, spec, args, note="", origin="user", declared=
     if len(note) > NOTE_MAX:
         raise Fail(f"a note is at most {NOTE_MAX} characters")
     pair = f"{user}|{by}"
-    if len([a for a in list(each(PendingAction, "open_link", pair)) if settled(a).open_link]) >= OPEN_MAX:
+    held = [a for a in (settled(a) for a in list(each(PendingAction, "open_link", pair))) if a.open_link]
+    if sum(a.status != "withdrawn" for a in held) >= OPEN_MAX:
         raise Conflict(f"{by} has {OPEN_MAX} actions waiting for {user}: wait for answers first")
+    # One the delegate took back counts until its day is over (withdraw): what a delegate files for a member in a day,
+    # and the notices it leaves them, is bounded, however often it takes actions back.
+    if len(held) >= FILED_MAX:
+        raise Conflict(f"{by} has filed {FILED_MAX} actions for {user} in a day, those it took back included: wait "
+                       "until the first of them is a day old")
     aid, now = next_id(PendingAction, "AC"), chain.now()
     lines = summary_of(user, name, spec, args, grant)
     if len(json.dumps(lines)) > JSON_MAX - 1000:
         raise Fail("the call is too long to show the member")
+    refuse_untyped((name, args))  # the call the action keeps, and the one it carries, as GGG's readers show them
+    refuse_untyped(carried_call(name, args))
     PendingAction(id=aid, grantor=user, delegate=by, grant=grant.id, method=name, args=args,
                   hash=seal(aid, name, args, user, by, grant.id, now + TTL), summary=lines, risk=risk_of(name),
                   note=note, filed_at=now, expires_at=now + TTL, open_link=pair)
@@ -142,11 +154,19 @@ def prepare(grant, user, by, name, spec, args, note="", origin="user", declared=
     return {"pending": aid, "approve_link": LINK + aid, "expires_at": now + TTL}
 
 
+def carried_call(name, args):
+    """``(op, args)`` of the action a call of ``name`` carries (a proposal's, a federal vote's), or None."""
+    carried = args.get("action") if name in CARRIES else None
+    if isinstance(carried, dict) and isinstance(carried.get("args") or {}, dict) and carried.get("op"):
+        return carried["op"], carried.get("args") or {}
+    return None
+
+
 def tell(grant, aid, name):
     """Leave the member a notice that the action waits for them. A delegate cannot mark it read (api.notifications)."""
     from ggg import Notification
 
-    who = grant.label or grant.delegate
+    who = named(grant)  # the label the requester chose, quoted
     Notification(id=next_id(Notification, "N"), recipient=f"User:{grant.grantor}", topic=TOPIC,
                  title=f"{who} asks you to approve {name}", body="It waits for you for a day.", href=LINK + aid,
                  sender=grant.delegate, at=chain.now())
@@ -357,11 +377,15 @@ def close(a, state):
 def settled(a):
     """``a`` with what the clock and its grant have brought about worked out: a waiting action past its time is expired, one
     whose grant ended or no longer covers it, or whose delegate is banned, is void, and an approval that has run for
-    longer than a call can ended in a trap: it failed, and is never retried."""
+    longer than a call can ended in a trap: it failed, and is never retried. A withdrawn one no longer counts among the
+    actions its delegate filed in a day (FILED_MAX) once its day is over."""
     now = chain.now()
     if a.status == "approving":
         if now - a.decided_at >= APPROVING_TTL:
             a.status = "failed"
+    elif a.status == "withdrawn":
+        if a.open_link and now >= a.expires_at:  # its day is over
+            a.open_link = None
     elif a.status in WAITING:
         if now >= a.expires_at:
             close(a, "expired")
@@ -419,7 +443,7 @@ def approve(c, aid, sent):
     """Run the call of the action ``aid`` as its grantor, on the grantor's own approval that sends its hash. A generator.
     Returns the action and the reply of the call; the call's own refusal fails the action, it does not undo the approval."""
     from core.op import dispatch, ops
-    from ggg import Delegation, PendingAction
+    from ggg import PendingAction
 
     a = decision(c, aid)
     if a.status != "pending":
@@ -429,9 +453,18 @@ def approve(c, aid, sent):
     if seal(a.id, a.method, a.args, a.grantor, a.delegate, a.grant, a.expires_at) != a.hash:
         raise Conflict(f"{a.id} no longer matches its own hash: the record was changed")
     spec = ops()[a.method]
-    # A signing act is described from the records it acts on, which the hash does not seal (a draft verdict can be
-    # edited, a ledger grows): the official signs what they were shown, or nothing.
-    if spec["signing"] and summary_of(a.grantor, a.method, spec, a.args, Delegation["id", a.grant]) != a.summary:
+    # An act is described from records the hash does not seal (the member's payout accounts, a draft verdict, a ledger):
+    # the member approves what they were shown, or nothing. What the description reads from that refuses the call now
+    # fails the action, as the call's own refusal would, and nothing runs.
+    try:
+        lines = as_filed(a, spec)
+    except Exception as e:
+        out = {"ok": False, "error": f"missing {e}" if isinstance(e, KeyError) else str(e),
+               "kind": getattr(e, "kind", Fail.kind)}
+        a.decided_at, a.result = chain.now(), bounded(blank(a.method, out))
+        close(a, "failed")
+        return a, out
+    if lines != a.summary:
         raise Conflict(f"what {a.id} shows has changed since it was prepared: decline it and ask for it again")
     a.decided_at = chain.now()
     if spec["read"]:  # a read is approved once, and its delegate collects it
@@ -445,6 +478,18 @@ def approve(c, aid, sent):
     return a, out
 
 
+def as_filed(a, spec):
+    """The summary of the action ``a`` as its records read now, with the clock where it was when ``a`` was filed: a line
+    the clock gives (an end so many days on) reads as it did, a line a record gives reads as that record is now."""
+    from ggg import Delegation
+
+    chain.pin(a.filed_at)
+    try:
+        return summary_of(a.grantor, a.method, spec, a.args, Delegation["id", a.grant])
+    finally:
+        chain.pin(None)
+
+
 def decline(c, aid):
     a = decision(c, aid)
     a.decided_at = chain.now()
@@ -453,7 +498,8 @@ def decline(c, aid):
 
 
 def withdraw(c, aid):
-    """The delegate takes back its own action while it waits."""
+    """The delegate takes back its own action while it waits. It no longer waits, but it counts among the actions the
+    delegate filed for the member in a day (FILED_MAX) until its day is over (``settled``)."""
     from ggg import PendingAction
 
     a = settled(find(PendingAction, aid))
@@ -461,7 +507,7 @@ def withdraw(c, aid):
         raise Forbidden(f"{a.id} was not prepared by you")
     if a.status not in WAITING:
         raise Conflict(f"{a.id} is {a.status}")
-    close(a, "withdrawn")
+    a.status = "withdrawn"
     return a
 
 

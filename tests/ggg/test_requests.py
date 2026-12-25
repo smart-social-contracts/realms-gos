@@ -63,7 +63,7 @@ def test_a_member_reads_only_their_own_requests():
 
 def test_a_delegate_files_and_reads_for_the_grantor():
     registry()
-    Delegation(id="d1", grantor="bob", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="bob", delegate="claude-conn", link="bob|claude-conn", status="active",
                scope={"operations": ["request.file", "self.data_view"]}, expires_at=fake_chain.now() + 3600)
     r = ok("request_file", "claude-conn", kind="petition", body=BODY, on_behalf_of="bob")["request"]
     assert Request[r].by == "User:bob"

@@ -1,4 +1,4 @@
-"""status, check_license, admin_status, get_marketplace_config and the role lists tell a stranger only what the public
+"""status, check_license, admin_status, get_marketplace_config, get_billing_service_principal_q and the role lists tell a stranger only what the public
 pages need: the version, whether the caller is a controller, the catalogue's size, whether a principal is licensed and
 until when. Who the billing relay, the admins and the reviewers are, what was bought and liked, and a licence's payment
 are an admin's to read (controllers count as admins)."""
@@ -61,3 +61,13 @@ def test_who_may_publish_review_and_administer_is_an_admins_to_read(as_caller):
         assert (status["admins"], status["reviewers"], status["licensed"]) == (["admin-1"], ["reviewer-1"], ["dev-1"])
         assert main.list_admins() == ["admin-1"] and main.list_reviewers() == ["reviewer-1"]
         assert main.get_marketplace_config()["Ok"]["billing_service_principal"] == BILLING
+
+
+def test_the_billing_relay_is_an_admins_to_read_from_its_own_query_too(as_caller):
+    _marketplace(as_caller)
+    for who in ("stranger", "dev-1", "reviewer-1", BILLING):
+        as_caller(who)
+        assert main.get_billing_service_principal_q() == "", who
+    for who, controller in (("admin-1", False), ("conductor", True)):
+        as_caller(who, controller=controller)
+        assert main.get_billing_service_principal_q() == BILLING, who

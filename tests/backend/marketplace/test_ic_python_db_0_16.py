@@ -125,9 +125,9 @@ def test_a_later_message_edits_a_listing_another_principal_published(as_caller):
 
     as_caller("reviewer-1", controller=True)
     reviewed = verification_api.set_verification_status(
-        item_kind="ext", item_id="demo", status="verified", notes="ok"
+        item_kind="ext", item_id="demo", status="rejected", notes="ok"
     )
 
     assert reviewed["success"], reviewed
     Database.get_instance().clear_registry()
-    assert models.ExtensionListingEntity["demo"].verification_status == "verified"
+    assert models.ExtensionListingEntity["demo"].verification_status == "rejected"

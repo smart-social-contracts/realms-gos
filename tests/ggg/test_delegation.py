@@ -230,7 +230,7 @@ def test_identity_submission_and_quarter_moves_are_not_delegable():
         assert "not a delegable" in denied("delegation_grant", "alice", delegate="claude-conn",
                                            operations=[permission], expires_in=DAY)
     # A grant made while they were delegable stops covering them.
-    Delegation(id="D-old", grantor="alice", delegate="claude-conn", status="active", expires_at=fake_chain.now() + DAY,
+    Delegation(id="D-old", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active", expires_at=fake_chain.now() + DAY,
                scope={"operations": ["identity.submit", "self.change_quarter"]})
     assert "power of attorney" in denied("identity_submit", "claude-conn", kind="passport", on_behalf_of="alice")
     assert "power of attorney" in denied("self_change_quarter", "claude-conn", quarter="south", on_behalf_of="alice")

@@ -9,7 +9,7 @@ from core import poa
 from core import ranges
 from core import surrogates
 from core import texts
-from core.db import Fail, Forbidden, bounded, each
+from core.db import Fail, Forbidden, bounded, each, writes
 
 OPS = {}
 MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entitlements", "extensions", "external",
@@ -17,6 +17,10 @@ MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entit
            "orgs", "procurement", "propagation", "proposals", "quarters", "requests", "setup", "signing", "sweeps",
            "sync_checks", "tasks", "taxes", "treasury")
 SECRET = {"code", "private_data", "payload", "ciphertext"}
+# Operations whose audit event is their record (api.external, api.justice): their reply names it, ``event``
+RECORDED_IN_LOG = ("external_report", "enforcement_record")
+# Operations audited at every call, whatever they changed (dispatch)
+ALWAYS_AUDITED = ("shell",) + RECORDED_IN_LOG
 # Operations that run another operation, named by ``method``, for a member: a log hides that operation's secrets too.
 FORWARDING = ("call_for", "read_for")
 EVENTS_KEPT = 2000
@@ -34,12 +38,15 @@ class Call:
     delegate that prepared the call, when the member approved it from a pending action: the call is the member's own.
     ``root`` is the origin of the outermost call: what a task's step runs through the shell or an extension is still a
     task's. ``quiet`` is set by an operation that found nothing to change, which leaves no audit event: the quarters' hourly
-    reports would otherwise fill the log, which keeps EVENTS_KEPT events, with reports that changed nothing."""
+    reports would otherwise fill the log, which keeps EVENTS_KEPT events, with reports that changed nothing. A call from
+    an extension's backend names the ``extension`` and the operations it ``declared``."""
 
     def __init__(self, user, by, origin, proposal="", grant="", legacy=False, prepared_by="", root=""):
         self.user, self.by, self.origin, self.proposal, self.grant = user, by, origin, proposal, grant
         self.legacy, self.prepared_by, self.root = legacy, prepared_by, root or origin
         self.quiet = False
+        self.extension, self.declared = "", ()
+        self.event = None  # the id of the audit event the call wrote, once it wrote one
 
     @property
     def delegated(self):
@@ -137,7 +144,7 @@ def renamed(name, arg):
 
 
 def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, proposal="", legacy=False, prepared=None,
-             note="", bound=None, root=None, outward=False):
+             note="", bound=None, root=None, outward=False, extension="", ingress=False):
     """Run an operation; ``query`` when called through the ``read`` endpoint, whose changes are discarded; ``legacy``
     marks a legacy codex's effect (``Call.legacy``). A delegate's call that asks the member each time is filed as a
     pending action with the delegate's ``note`` instead of run (core.pending), unless a task makes it; ``prepared`` is
@@ -146,7 +153,9 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
     ``root`` is the origin of the outermost call that led here (``origin`` when none did): a call made through the shell
     or an extension by a task is a task's, and asks nobody. ``outward`` marks the reply of the ``read`` and ``run``
     endpoints, which leave the canister: they write money and GGG Dates as GGG's JSON does (ggg_api.json_reply), where
-    a call from Python is given the numbers the operation computes with.
+    a call from Python is given the numbers the operation computes with. ``extension`` names the extension whose
+    backend makes the call (origin "extension"). ``ingress`` marks a call of the ``run`` endpoint: a public read sent
+    there by anyone but a canister is refused, as ``read`` answers it as a query, which the realm does not pay for.
 
     A refusal replies ``ok`` false with the ``error`` for people and its ``kind`` for programs: GGG's error in
     snake case (``not_found``, ``forbidden``, ``conflict``, ...), see core.db.Fail."""
@@ -156,6 +165,10 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         return json.dumps({"ok": False, "error": f"unknown operation '{name}'", "kind": Fail.kind})
     if query and not spec["read"]:
         return json.dumps({"ok": False, "error": f"{name} changes the realm: call it with run, not read",
+                           "kind": Fail.kind})
+    # Another realm calls through run (chain.call_op), and pays for it; a person or the anonymous principal reads by read
+    if ingress and spec["read"] and spec["public"] and not chain.is_canister(signer or chain.caller()):
+        return json.dumps({"ok": False, "error": f"{name} only reads: call it with read, not run",
                            "kind": Fail.kind})
     try:
         args = json.loads(arg or "{}") if isinstance(arg, str) else dict(arg)
@@ -191,15 +204,23 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         texts.check(name, args)  # a text longer than a filing takes, before anything is written or filed
         if spec["check"]:
             spec["check"](args)
+        refuse_untyped(pending.carried_call(name, args))  # an action a vote or a member runs later
         governing = spec["governed"](args) if spec["governed"] and origin not in ("replay", "codex") else None
         from core import legislation
 
         call = Call(user, by, origin, proposal, grant, legacy, prepared.delegate if prepared else "", root)
+        call.extension, call.declared = extension, tuple(declared)
         reading = spec["read"] or spec["only_reads"]
+        mark, calls, waited = writes(), chain.outbound(), []
 
         def audited(out):
-            if not call.quiet:
-                acted(name, user, by, origin, args, out, grant, prepared)
+            # A call that wrote nothing, called no other canister, set no timer and handed out nothing the log keeps
+            # secret changed nothing: it leaves no audit event, whoever made it, so that repeating it cannot push real
+            # events out of the log, which keeps EVENTS_KEPT of them. The shell's is always kept: the code it runs may
+            # read anything.
+            changed = waited or writes() != mark or chain.outbound() != calls
+            if not call.quiet and (changed or name in ALWAYS_AUDITED or redacted(name, out, args) != out):
+                call.event = acted(name, user, by, origin, args, out, grant, prepared)
 
         record = None if reading else audited
         # A delegate's governed call is always a proposal: where the department decides directly, the member's own
@@ -210,14 +231,18 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
                 raise Forbidden(spec["unfiled"](args, governing))
             from api import proposals
 
+            refuse_untyped((name, args))  # the proposal's action
             pargs = filing(name, args, governing)
             auth.refuse_forbidden(user, "proposal_create", OPS["proposal_create"],
                                   {**pargs, "on_behalf_of": acting} if acting else pargs, "")
-            out = yield from legislation.run("proposal_create", call, pargs, None,
-                                             lambda: proposals.file_replay(pargs, user, by, grant, call.prepared_by), record)
+            out = yield from watched(legislation.run(
+                "proposal_create", call, pargs, None,
+                lambda: proposals.file_replay(pargs, user, by, grant, call.prepared_by), record), waited)
         else:
-            out = yield from legislation.run(name, call, args, governing, lambda: spec["fn"](call, args), record,
-                                             reading)
+            out = yield from watched(legislation.run(name, call, args, governing, lambda: spec["fn"](call, args),
+                                                     record, reading), waited)
+        if name in RECORDED_IN_LOG and call.event:
+            out = {**out, "event": call.event}
         if outward:
             import ggg_api
 
@@ -231,6 +256,41 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         return json.dumps({"ok": False, "error": f"missing {e}", "kind": Fail.kind})
     except Exception as e:
         chain.trap(f"{name}: {e}")
+
+
+def watched(gen, waited):
+    """What ``yield from gen`` gives, noting in ``waited`` each time ``gen`` waits for another canister."""
+    try:
+        item = gen.send(None)
+    except StopIteration as stop:
+        return stop.value
+    while True:
+        waited.append(item)
+        try:
+            sent = yield item
+        except GeneratorExit:
+            gen.close()
+            raise
+        except BaseException as e:
+            try:
+                item = gen.throw(e)
+            except StopIteration as stop:
+                return stop.value
+            continue
+        try:
+            item = gen.send(sent)
+        except StopIteration as stop:
+            return stop.value
+
+
+def refuse_untyped(call):
+    """Refuse a call that is kept to run later, ``(op, args)`` or None, whose arguments do not have the types of its GGG
+    method: a proposal's action, a federal vote's, a pending action. Every GGG reader of it shows it."""
+    import ggg_api
+
+    refused = ggg_api.call_refusal(*call) if call else None
+    if refused:
+        raise Fail(refused)
 
 
 def refuse_lone_surrogates(args):
@@ -351,11 +411,13 @@ def redacted(name, value, args=None):
 
 def acted(name, user, by, origin, args, out, grant, prepared=None):
     """Record an update, and tell the member if a delegate did it. The approval of a pending action (``prepared``) is the
-    member's own act: the log names the delegate that prepared it and the grant, and the member is told nothing."""
-    audit(name, user, by, origin, args, out, grant or (prepared.grant if prepared else ""),
-          prepared.delegate if prepared else "")
+    member's own act: the log names the delegate that prepared it and the grant, and the member is told nothing.
+    Returns the id of the audit event."""
+    event = audit(name, user, by, origin, args, out, grant or (prepared.grant if prepared else ""),
+                  prepared.delegate if prepared else "")
     if grant:
         poa.notice(grant, name, args, out)
+    return event
 
 
 def audit(name, user, by, origin, args, out, grant="", prepared_by=""):
@@ -369,6 +431,7 @@ def audit(name, user, by, origin, args, out, grant="", prepared_by=""):
     Event(id=str(newest), op=name, user=user, by=by, origin=origin, args=kept, result=bounded(shown),
           at=chain.now(), grant=grant or None, prepared_by=prepared_by)
     Event.forget(str(newest - EVENTS_KEPT))
+    return str(newest)
 
 
 def oldest_event():

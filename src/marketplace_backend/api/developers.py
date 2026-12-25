@@ -10,8 +10,8 @@ its version or review state.
 import json
 from typing import Dict
 
-from _cdk import ic
-from api.config import ANONYMOUS, caller_is_admin, get_admins
+from _cdk import Async, CallResult, Principal, Service, ic, service_update, text
+from api.config import ANONYMOUS, caller_is_admin, get_admins, get_file_registry_canister_id, unwrap_call_result
 from core.models import (
     AssistantListingEntity,
     CodexListingEntity,
@@ -184,20 +184,111 @@ def _offer_key(item_kind: str, item_id: str) -> str:
     return f"{item_kind}:{(item_id or '').replace('/', '__')}"
 
 
+def id_root(item_id: str) -> str:
+    """The first part of an id: "a" of the codex "a/b" and of the extension "a"."""
+    return str(item_id or "").split("/")[0]
+
+
+def registry_root(item_kind: str, item_id: str) -> str:
+    """The folder of the file registry that holds the packages of every id that starts as ``item_id`` does, which the
+    registry gives one developer: ``ext/<first part>`` for extensions and codices, ``assistant/<first part>``."""
+    return f"{'assistant' if item_kind == 'assistant' else 'ext'}/{id_root(item_id)}"
+
+
+def under_root(item_kind: str, item_id: str):
+    """``(kind, listing)`` of every listing whose package is in the registry folder ``registry_root`` names."""
+    root = id_root(item_id)
+    if item_kind == "assistant":
+        tables = (("assistant", AssistantListingEntity),)
+    else:
+        ext = by_alias(ExtensionListingEntity, root)
+        if ext is not None:
+            yield "ext", ext
+        tables = (("codex", CodexListingEntity),)
+    for kind, entity_cls in tables:
+        from_id = 1
+        while from_id is not None:
+            rows, from_id = entity_cls.page(from_id, 100)
+            for row in rows:
+                if id_root(listing_id(kind, row)) == root:
+                    yield kind, row
+
+
+def going_with(item_kind: str, item_id: str, owner: str) -> list:
+    """The listings that change hands with ``item_kind``:``item_id`` when ``owner`` hands it on (``_hand_over``): its
+    namespace twin and every other listing of ``owner`` in its registry folder, each "<kind>:<id>", sorted."""
+    out = set()
+    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
+    twin = namespace_twin(item_kind, item_id)
+    if twin is not None and str(twin.developer or "") == owner:
+        out.add(f"{other}:{item_id}")
+    for kind, row in under_root(item_kind, item_id):
+        their = listing_id(kind, row)
+        if str(row.developer or "") == owner and (kind, their) != (item_kind, item_id):
+            out.add(f"{kind}:{their}")
+    return sorted(out)
+
+
+class FileRegistryHandOverService(Service):
+    @service_update
+    def hand_over_package(self, args: text) -> text: ...
+
+
+def handed_over(listing, item_kind: str, previous: str, new_developer: str) -> Async[Dict]:
+    """Hand ``listing`` to ``new_developer``: the file registry first, which gives ``new_developer`` every namespace
+    ``previous`` publishes in the listing's folder (``registry_root``) and takes them from ``previous``, then the
+    listings of that folder that are ``previous``'s (``_hand_over``). A registry that refuses, or does not answer,
+    leaves every listing with ``previous``, and its reason is the reply's. With no registry configured, there is
+    nothing there to hand over."""
+    item_id, root = listing_id(item_kind, listing), registry_root(item_kind, listing_id(item_kind, listing))
+    registry_id = get_file_registry_canister_id()
+    if registry_id:
+        registry = FileRegistryHandOverService(Principal.from_str(registry_id))
+        try:
+            raw: CallResult = yield registry.hand_over_package(
+                json.dumps({"root": root, "from": previous, "to": new_developer}))
+            response = json.loads(unwrap_call_result(raw))
+        except Exception as e:
+            logger.error(f"hand_over_package {root} from {previous} to {new_developer} failed: {e}")
+            return {"success": False, "error": f"The file registry did not hand over {root}: {e}"}
+        if not isinstance(response, dict) or response.get("error") or not response.get("ok"):
+            detail = response.get("error") if isinstance(response, dict) else "unexpected response"
+            return {"success": False, "error": f"The file registry did not hand over {root}: {detail}"}
+    # Other calls ran while the registry answered: read the listing as it is now
+    listing = _listing(item_kind, item_id)
+    if listing is None or str(listing.developer or "") != previous:
+        return {"success": False, "error": f"{item_kind}:{item_id} changed hands or was deleted while the file "
+                                           f"registry handed {root} to {new_developer}: an admin hands its listings "
+                                           f"over"}
+    return _hand_over(listing, item_kind, previous, new_developer)
+
+
 def _hand_over(listing, item_kind: str, previous: str, new_developer: str) -> Dict:
     """Make ``new_developer`` the owner of ``listing``, and of its namespace twin (``namespace_twin``) when that has the
-    same owner (the reply's ``with``). One that belongs to somebody else stays as it is. A pending offer of either is
-    void. Everything is worked out from the listing's own id, not from how a call spelled it."""
+    same owner (the reply's ``with``), and of every other listing of ``previous`` whose package is in the same registry
+    folder (``under_root``; the reply's ``also``), which the registry gives one developer. One that belongs to somebody
+    else stays as it is. A pending offer of any of them is void. Everything is worked out from the listing's own id,
+    not from how a call spelled it."""
     item_id = listing_id(item_kind, listing)
     listing.developer = new_developer
     reply = {"success": True, "action": "transferred", "developer": new_developer, "previous": previous}
     other = {"ext": "codex", "codex": "ext"}.get(item_kind)
     twin = namespace_twin(item_kind, item_id)
+    moved = [(item_kind, item_id)]
     if twin is not None and str(twin.developer or "") == previous:
         twin.developer = new_developer
         reply["with"] = f"{other}:{item_id}"
-    for kind in (item_kind, other if twin is not None else None):
-        offer = by_alias(TransferOfferEntity, _offer_key(kind, item_id)) if kind else None
+        moved.append((other, item_id))
+    also = []
+    for kind, row in under_root(item_kind, item_id):
+        if str(row.developer or "") == previous:
+            row.developer = new_developer
+            also.append(f"{kind}:{listing_id(kind, row)}")
+            moved.append((kind, listing_id(kind, row)))
+    if also:
+        reply["also"] = sorted(also)
+    for kind, moved_id in moved:
+        offer = by_alias(TransferOfferEntity, _offer_key(kind, moved_id))
         if offer is not None:
             offer.delete()
     logger.info(f"transferred {item_kind}:{item_id}{' and ' + reply['with'] if 'with' in reply else ''} "
@@ -205,13 +296,13 @@ def _hand_over(listing, item_kind: str, previous: str, new_developer: str) -> Di
     return reply
 
 
-def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: str) -> Dict:
+def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: str) -> Async[Dict]:
     """Hand a listing to ``new_developer``. An admin's call does it at once. The owner's call offers it: the listing
     changes hands when ``new_developer`` accepts (accept_listing_transfer), with a licence of its own, within
     OFFER_SECONDS, while the listing is still the owner's. A suspended owner offers nothing. Version, files and review
-    state stay as they are: the bytes on offer have not changed, only who answers for them. The listing of the other
-    kind with the same id goes along when it has the same owner (the reply's ``with``): the two share one registry
-    namespace."""
+    state stay as they are: the bytes on offer have not changed, only who answers for them. The owner's other
+    listings in its registry folder go along (``going_with``): the reply names them (``with``, ``also`` for an admin's
+    call, ``along`` for an offer), and the offer keeps them for its acceptance."""
     if item_kind not in TRANSFER_KINDS:
         return {"success": False, "error": f"item_kind must be one of {TRANSFER_KINDS}"}
     new_developer = (new_developer or "").strip()
@@ -229,11 +320,16 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
     if previous == new_developer:
         return {"success": True, "action": "unchanged", "developer": new_developer}
     if caller_is_admin():
-        return _hand_over(listing, item_kind, previous, new_developer)
+        return (yield from handed_over(listing, item_kind, previous, new_developer))
     if previous != caller:
         return {"success": False, "error": "Not the owner"}
     if is_suspended(caller):
         return {"success": False, "error": "This account is suspended: it hands on no listing"}
+    # What goes along is named in the offer, and is what the acceptance hands over (api.transfers)
+    along = going_with(item_kind, item_id, previous)
+    if len(json.dumps(along)) > 16384:
+        return {"success": False, "error": f"{len(along)} listings would change hands with {item_kind}:{item_id}, "
+                                           "more than an offer names: an admin hands them over"}
     key = _offer_key(item_kind, item_id)
     offer = by_alias(TransferOfferEntity, key)
     if offer is not None:
@@ -241,10 +337,7 @@ def transfer_listing(caller: str, item_kind: str, item_id: str, new_developer: s
     now = _now()
     expires_at = now + OFFER_SECONDS * 1_000_000_000
     TransferOfferEntity(offer_id=key, item_kind=item_kind, item_id=item_id, offered_by=caller,
-                        offered_to=new_developer, offered_at=now, expires_at=expires_at)
+                        offered_to=new_developer, offered_at=now, expires_at=expires_at, along=json.dumps(along))
     logger.info(f"{caller} offered {item_kind}:{item_id} to {new_developer}")
-    other = {"ext": "codex", "codex": "ext"}.get(item_kind)
-    twin = namespace_twin(item_kind, item_id)
-    along = f"{other}:{item_id}" if twin is not None and str(twin.developer or "") == previous else ""
     return {"success": True, "action": "offered", "developer": previous, "offered_to": new_developer,
-            "expires_at": expires_at, "along": along}
+            "expires_at": expires_at, "along": ", ".join(along)}

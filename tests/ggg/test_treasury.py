@@ -201,7 +201,7 @@ def test_transfer_create_is_delegable():
     allocate(ROADS=100)
     receive(1_000)
     world.grant(depts["Infrastructure"], "transfer.create")
-    Delegation(id="d1", grantor="carla", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="carla", delegate="claude-conn", link="carla|claude-conn", status="active",
                scope={"operations": ["transfer.create"]}, expires_at=fake_chain.now() + 3600)
     ledger_ok()
     out = ok("transfer_create", "claude-conn", fund="ROADS", to="buildco", amount=10, on_behalf_of="carla")

@@ -47,7 +47,7 @@ whatever it finds.
 | check_upload | refused | refused | refused | allowed | refused | refused | refused | allowed | may the caller upload these files: the owner, or a controller |
 | prepare_upload | refused | refused | refused | allowed | refused | refused | refused | allowed | the owner gets the registry grant for its own version |
 | admin_approve_namespace | refused | refused | refused | refused | refused | refused | refused | allowed | controller only: first-party packages with no listing |
-| get_billing_service_principal_q | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
+| get_billing_service_principal_q | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public; the billing relay for an admin only |
 | set_billing_service_principal | refused | refused | refused | refused | refused | refused | refused | allowed | controller only |
 | get_license_pricing_q | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
 | set_license_pricing | refused | refused | refused | refused | refused | refused | refused | allowed | controller only |

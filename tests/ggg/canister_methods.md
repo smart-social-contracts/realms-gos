@@ -13,7 +13,7 @@ a row, and checks the methods that decide for themselves.
 | method | anonymous | another principal | controller | the realm itself | notes |
 |---|---|---|---|---|---|
 | `read` | as its operation | as its operation | as its operation | as its operation | A query: runs an operation flagged `read`. Any other answers `invalid_argument` ("call it with run"). |
-| `run` | as its operation | as its operation | as its operation | as its operation | An update: runs any operation. |
+| `run` | as its operation | as its operation | as its operation | as its operation | An update: runs any operation. An operation flagged both `read` and public answers `invalid_argument` ("call it with read") to any caller that is not a canister: `read` answers it as a query. Another realm calls through `run`. |
 | `frontend_pin` | as its operation | as its operation | as its operation | as its operation | The operation `frontend_pin` as a method of one text, the call a multisig's CallCanister action makes. |
 | `ggg_<operation>` | as its operation | as its operation | as its operation | as its operation | One per operation of GGG's `ggg.did`: it converts GGG's Candid to the operation's arguments and the reply back. Two answer without running the operation. `ggg_user_get` answers any caller about themselves. `ggg_realm_info` gives the realm's public record. |
 | `icrc10_supported_standards` | allowed | allowed | allowed | allowed | The standards the realm supports: a constant. |

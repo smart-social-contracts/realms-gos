@@ -21,7 +21,7 @@ import ggg_did
 from api import crypto, links, tasks
 from api.treasury import EPOCHS
 from api.setup import VERSION, public_facts
-from core import chain, change_list, compliance, db, legislation, localtime, pending
+from core import auth, chain, change_list, compliance, db, legislation, localtime, pending
 from core.candid import Principal as ParsedPrincipal, Reader, idl_hash, quote
 from core.op import dispatch, ops, run as drive
 from ggg_did import METHODS, SCHEMA
@@ -250,6 +250,8 @@ def to_ggg(x, t):
     if t == "Ref":
         return ref(x)
     if k == "record":
+        if STORED and STORED[-1] and isinstance(x, str):
+            x = Partial(id=x)  # a kept reply's id: the view shows the id alone (encoded)
         # An operation's view of a row, or its id. From a view, the record holds what the view shows and nothing else: a
         # GGG reply never gives a caller more than the operation's own reply does. Its values come from the row, for
         # their types (a relation is a Ref, a time a Timestamp), unless the view shows one otherwise.
@@ -288,6 +290,16 @@ def same(raw, seen):
     return plain(raw) == plain(seen) or (raw in (None, "") and seen in (None, ""))
 
 
+def left_out(ft):
+    """The empty value of GGG type ``ft``, for a field a Partial view leaves out on purpose: no value is missing."""
+    global STRICT
+    strict, STRICT = STRICT, None
+    try:
+        return None if kind(ft)[0] == "opt" or unwrap(ft) == "Date" else to_ggg(None, ft)
+    finally:
+        STRICT = strict
+
+
 def record(x, name, view=None):
     """GGG record ``name`` of ``x``, a row or a dict. With ``view``, the operation's reply for the row ``x``: a field
     the view does not show is not shown (null, an empty list, or for a field GGG requires the empty value of its type,
@@ -300,6 +312,9 @@ def record(x, name, view=None):
     out = {}
     for w, ft in fields(name).items():
         field = RENAME.get((name, w), w)
+        if isinstance(view, Partial) and field not in view and w not in fixed:
+            out[w] = left_out(ft)
+            continue
         if view is not None and field in view and not same(get(x, field), view[field]):
             raw = view[field]  # the operation shows it otherwise: masked, translated, worked out for this caller
         elif w in fixed:
@@ -314,7 +329,7 @@ def record(x, name, view=None):
             k, v = MAPS[name, w]
             raw = [(key, val) if k == 0 else {k: key, v: val} for key, val in raw.items()]
         if STRICT is not None and raw is None and kind(ft)[0] not in ("opt", "vec") and not (
-                view is not None and (name, w) in NOT_SHOWN):
+                view is not None and ((name, w) in NOT_SHOWN or isinstance(view, Partial))):
             STRICT.append(f"{name}.{w}")
         if unwrap(ft) == "Date":
             out[w] = None if ft != "Date" and unset(raw, "Date") else date_out(raw, w, name)
@@ -426,11 +441,37 @@ def action(a):
 
 def call_record(op, args):
     """An operation's call as GGG's ``Call``: its ggg_ method with its arguments in Candid. An operation GGG lacks keeps
-    its name, with its JSON arguments."""
+    its name, with its JSON arguments, and so does a call whose arguments do not have the types of its method: one
+    stored before a filing refused such a call (``call_refusal``)."""
     if op not in METHODS:
         return {"method": op, "arg": json.dumps(args, sort_keys=True).encode()}
+    try:
+        return candid_call(op, args)
+    except Exception:
+        return {"method": op, "arg": json.dumps(args, sort_keys=True).encode()}
+
+
+def candid_call(op, args):
+    """The call of operation ``op`` (one GGG has) with ``args`` as GGG's ``Call``; raises when ``args`` do not have the
+    types of its method."""
     arg_t = METHODS[op][0]
     return {"method": f"ggg_{op}", "arg": to_binary(ggg_args(op, args) if arg_t else None, arg_t)}
+
+
+def call_refusal(op, args):
+    """Why a call of ``op`` with ``args`` cannot be kept to run later (a proposal's action, a pending action), or None:
+    its arguments do not have the types of the operation's GGG method, so no GGG reader could show it."""
+    if op not in METHODS or not isinstance(args, dict):
+        return None
+    global STRICT
+    strict, STRICT = STRICT, None  # arguments are converted here, not a reply: one left out takes its default
+    try:
+        candid_call(op, args)
+    except Exception as e:
+        return f"the arguments of {op} do not have the types its GGG method takes: {str(e)[:200]}"
+    finally:
+        STRICT = strict
+    return None
 
 
 def scope(row, key):
@@ -451,17 +492,31 @@ def pending_action(a):
         shown = pending.without_secrets(method, {"args": args or {}, "result": result, "summary": get(a, "summary") or []})
         args, result, out["summary"] = shown["args"], shown["result"], shown["summary"]
     ran = get(a, "status") == "done" and result and result.get("ok")
-    return {**out, "call": call_record(method, args),
-            "result": encoded(method, args, {k: v for k, v in result.items() if k != "ok"}) if ran else None}
+    kept = encoded(method, args, {k: v for k, v in result.items() if k != "ok"}, stored=True) if ran else None
+    return {**out, "call": call_record(method, args), "result": kept}
 
 
-def encoded(op, args, out):
+STORED = []  # set while a stored reply is encoded (``encoded``): a record it names by its id shows the id alone
+
+
+class Partial(dict):
+    """A view that shows a record in part on purpose (a kept reply's id alone, a federal vote's outcome, an invoice's
+    status): what it leaves out is not shown, and no value is missing."""
+
+
+def encoded(op, args, out, stored=False):
     """The reply ``out`` of operation ``op`` called with ``args`` as GGG's ``Ok`` value, Candid-encoded with the method's own
-    type. An operation GGG lacks replies in JSON, as its arguments are."""
+    type. An operation GGG lacks replies in JSON, as its arguments are. A ``stored`` reply, a pending action's kept
+    result, is shown as it was kept: a record it names by its id is the id alone, never the row as it is now, which may
+    hold what the reply did not."""
     if op not in METHODS:
         return json.dumps(out, sort_keys=True).encode()
     ok_t = fields(METHODS[op][1])["Ok"]
-    return to_binary(ok_value(op, args, out, ok_t), ok_t)
+    STORED.append(stored)
+    try:
+        return to_binary(ok_value(op, args, out, ok_t), ok_t)
+    finally:
+        STORED.pop()
 
 
 class Shown:
@@ -527,6 +582,17 @@ def invite_fix(invite):
     from api import members
 
     return {"id": members.handle(invite)} if hasattr(invite, "_id") else {}
+
+
+# What invite_list shows of an invite (api.members.invite_list): never who redeemed it, nor its code
+INVITE_SHOWN = ("profile", "department", "position", "max_uses", "uses", "expires_at", "revoked", "created_by")
+
+
+def invite_shown(name):
+    """The invite ``name`` (its handle) names, as invite_list shows it, for the replies that name an invite by it."""
+    from api import members
+
+    return {**db.view(members.invite_named(name), *INVITE_SHOWN), "id": name}
 
 
 def proposal_fix(p):
@@ -1048,6 +1114,21 @@ def federal_vote(out, args):
                    "hash": out.get("hash", ""), "rule": {}, "tally": {}}
 
 
+# What finalizing a federal vote answers a caller who does not read the realm's members' view (auth.sees_members_view),
+# anonymous included: the vote's outcome. Its action, rule and tally are what federal_vote_list shows, to that view.
+# The title GGG gives a vote is worked out from its action (FIX), so it is not among them either.
+FEDERAL_OUTCOME = ("id", "origin_quarter", "status", "deadline", "hash")
+
+
+def federal_vote_finalized(out, args):
+    """The vote ``federal_vote_finalize`` settled or reported, as its caller may read it: the whole record for one who
+    reads the members' view, its outcome (FEDERAL_OUTCOME) for anyone else."""
+    row = ggg.FederalVote[out.get("vote", "")]
+    if row is None or auth.sees_members_view(chain.caller()):
+        return row or {"id": out.get("vote")}
+    return Partial({name: get(row, name) for name in FEDERAL_OUTCOME})
+
+
 def page_of(key, item=None):
     def build(out, args):
         rows = out.get(key) or []
@@ -1154,7 +1235,8 @@ BUILD = {
     "action_approve": lambda o, a: Shown(o["action"]),
     "zone_clear": lambda o, a: Shown(o["cleared"]),  # the cell as it was cleared: its row is deleted (api.assets.left)
     "action_collect": lambda o, a: encoded(o["method"], o["args"], {k: v for k, v in o["result"].items() if k != "ok"}),
-    "invite_create": lambda o, a: {"invite": o["invite"]["id"], "code": o["invite"]["code"]},
+    "invite_create": lambda o, a: {"invite": invite_shown(o["invite"]["id"]), "code": o["invite"]["code"]},
+    "invite_revoke": lambda o, a: invite_shown(o["invite"]),
     "me": me,
     "delegation_list": delegations,
     "my_invoices": page_of("invoices", lambda i: {"invoice": i, "pay_to": i["pay_to"]}),
@@ -1166,15 +1248,19 @@ BUILD = {
     "organization_get": lambda o, a: detail("organization", o),
     "contract_get": lambda o, a: {"contract": o["contract"], "amendments": o["amendments"], "next": nxt(o)},
     "tender_get": lambda o, a: {"tender": o["tender"], "bids": o["tender"].get("bids", []), "next": None},
-    "invoice_refresh": lambda o, a: {"items": list(o.get("invoices") or {}), "next": nxt(o)},
+    # The invoices as the operation's reply shows them, an id and a status each: not the rows, which hold the payer
+    "invoice_refresh": lambda o, a: {"items": [Partial(id=i, status=status)
+                                               for i, status in (o.get("invoices") or {}).items()], "next": nxt(o)},
     "quarter_directory": lambda o, a: directory(o),
     "quarter_sync": synced,
     "federal_vote_propose": federal_vote,
+    "federal_vote_finalize": federal_vote_finalized,
     "department_chart": chart,
     "proposal_get": proposal_detail,
     "proposal_vote": voted,
-    "enforcement_record": lambda o, a: ggg.Event[str(ggg.Event.max_id())],
-    "external_report": lambda o, a: ggg.Event[str(ggg.Event.max_id())],
+    # The event the call wrote, as its reply names it (core.op.RECORDED_IN_LOG): the newest one may be another's
+    "enforcement_record": lambda o, a: ggg.Event[str(o["event"])],
+    "external_report": lambda o, a: ggg.Event[str(o["event"])],
     "notification_send": lambda o, a: {"Dispatch": o["dispatch"]} if "dispatch" in o else {"Notification": o["notification"]},
     "credential_verify": lambda o, a: {"valid": o.get("valid"), **(o.get("checks") or {})},
     "legislation_chapter": lambda o, a: o["text"].encode(),

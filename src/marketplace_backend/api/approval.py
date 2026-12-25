@@ -16,6 +16,7 @@ import json
 
 from _cdk import Async, CallResult, Principal, Service, ic, service_update, text
 from api.config import get_file_registry_canister_id, is_id_segment, is_reviewer, is_semver
+from api.config import unwrap_call_result as _unwrap_call_result
 from api.developers import listing_id
 from api.verification import VALID_KINDS, _get_listing, twin_listing
 from ic_python_logging import get_logger
@@ -26,17 +27,6 @@ logger = get_logger("api.approval")
 class FileRegistryService(Service):
     @service_update
     def set_namespace_approval(self, args: text) -> text: ...
-
-
-def _unwrap_call_result(result) -> str:
-    """Normalize a basilisk inter-canister call result to its text payload."""
-    if isinstance(result, str):
-        return result
-    if isinstance(result, dict):
-        return result.get("Ok", result.get("ok", str(result)))
-    if hasattr(result, "Ok"):
-        return result.Ok
-    return str(result)
 
 
 def _is_controller() -> bool:
@@ -149,6 +139,18 @@ def valid_digest(digest: str) -> bool:
             and all(ch in "0123456789abcdef" for ch in digest[7:]))
 
 
+# What a review is of: what a listing says. Not its counters, its review, whether it is listed (an admin's takedown or
+# the owner's delisting), when it changed, nor the bookkeeping of the database.
+NOT_REVIEWED = frozenset({"installs", "likes", "verification_status", "verification_notes", "shown", "queued",
+                          "is_active", "admin_delisted", "created_at", "updated_at", "timestamp_created",
+                          "timestamp_updated", "creator", "updater", "owner"})
+
+
+def reviewed(listing) -> dict:
+    """What the reviewer of ``listing`` decides on: everything its owner sets (``NOT_REVIEWED`` aside)."""
+    return {k: v for k, v in listing.serialize().items() if k not in NOT_REVIEWED}
+
+
 def review_package(
     *, caller: str, item_kind: str, item_id: str, version: str, digest: str, approve: bool, notes: str = ""
 ) -> Async[dict]:
@@ -205,6 +207,7 @@ def review_package(
     namespace = package_namespace(item_kind, item_id, version)
     status = "approved" if approve else "rejected"
     decision = {"namespace": namespace, "status": status, "notes": notes or ""}
+    seen = reviewed(listing)
     if digest:
         decision["digest"] = digest
 
@@ -228,6 +231,10 @@ def review_package(
         return {"success": False, "error": f"{item_kind}:{item_id} moved to version {listing.version} while the "
                                            f"decision was recorded; the registry holds it for {namespace}, and the "
                                            f"listing waits for a review of its new version"}
+    if reviewed(listing) != seen:
+        return {"success": False, "error": f"{item_kind}:{item_id} was changed by its owner while the decision was "
+                                           f"recorded; the registry holds it for {namespace}, and the listing waits "
+                                           f"for a review of what it holds now"}
     listing.verification_status = "verified" if approve else "rejected"
     listing.verification_notes = notes or ""
     logger.info(f"{item_kind}:{item_id} {version} {status} by {caller}; stamped on {registry_id}/{namespace}")

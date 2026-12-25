@@ -123,7 +123,8 @@ def set_up(monkeypatch):
     assert "Ok" in main.create_extension(listing("ext"))
     assert "Ok" in main.create_codex(listing("codex"))
     assert "Ok" in main.create_assistant(listing("assistant"))
-    assert "Ok" in main.transfer_listing("assistant", "item", PRINCIPALS["developer"])  # an offer, for the rows below
+    # an offer, for the rows below
+    assert "Ok" in drive(main.transfer_listing("assistant", "item", PRINCIPALS["developer"]))
     approval = sys.modules["marketplace_backend.api.approval"]
     uploads = sys.modules["marketplace_backend.api.uploads"]
     for module in (approval, uploads):
@@ -232,7 +233,7 @@ CALLS = {
     "admin_status": lambda: main.admin_status(),
     "revoke_license": lambda: main.revoke_license(PRINCIPALS["developer"]),
     "request_audit": lambda: main.request_audit("ext", "item"),
-    "set_verification_status": lambda: main.set_verification_status("ext", "item", "verified", ""),
+    "set_verification_status": lambda: main.set_verification_status("ext", "item", "pending_review", ""),
     "list_pending_audits": lambda: main.list_pending_audits(),
     "list_pending_audits_page": lambda: main.list_pending_audits_page(0, 50),
     "greet": lambda: main.greet("you"),

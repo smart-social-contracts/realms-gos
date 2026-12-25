@@ -183,7 +183,7 @@ def test_tax_declare_rules_and_delegation():
     assert "assessed by the realm" in call("tax_declare", "alice", period="2026", base="property", amount=1)["error"]
     assert "do not administer" in call("tax_declare", "alice", organization="clinic-b", period="2026",
                                        base="revenue", amount=1)["error"]
-    Delegation(id="d1", grantor="dr-ana", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="dr-ana", delegate="claude-conn", link="dr-ana|claude-conn", status="active",
                scope={"operations": ["tax.declare"]}, expires_at=fake_chain.now() + 3600)
     d = ok("tax_declare", "claude-conn", organization="clinic-b", period="2026-Q4", base="revenue", amount=50_000,
            on_behalf_of="dr-ana")

@@ -377,7 +377,7 @@ def test_every_signing_operation_has_a_title_and_a_summary():
 @each_act
 def test_a_delegated_signing_call_is_forbidden_whatever_the_grant(name):
     act = ACTS[name]()
-    legacy = Delegation(id="old", grantor=act.official, delegate="claude-conn", status="active",
+    legacy = Delegation(id="old", grantor=act.official, delegate="claude-conn", link=f"{act.official}|claude-conn", status="active",
                         scope={"operations": [op.ops()[name]["perm"]]}, expires_at=fake_chain.now() + DAY)
     assert "cannot be done under this power of attorney" in denied(name, "claude-conn", on_behalf_of=act.official,
                                                                   **act.args)

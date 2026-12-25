@@ -1,5 +1,7 @@
 """Unit tests for api/licenses.py, api/config.py, api/verification.py."""
 
+import pytest
+
 from marketplace_backend.api import config as cfg_api
 from marketplace_backend.api import extensions as ext_api
 from marketplace_backend.api import licenses as lic_api
@@ -195,10 +197,10 @@ def test_set_verification_status_reviewers_only(as_caller):
     as_caller("admin", controller=True)
     assert cfg_api.add_reviewer("reviewer-1")["success"] is True
     as_caller("reviewer-1", controller=False)
-    r2 = ver_api.set_verification_status(item_kind="ext", item_id="voting", status="verified", notes="ok")
+    r2 = ver_api.set_verification_status(item_kind="ext", item_id="voting", status="rejected", notes="ok")
     assert r2["success"] is True
     e = ext_api.get_extension_details("voting")["extension"]
-    assert e["verification_status"] == "verified"
+    assert e["verification_status"] == "rejected"
     assert e["verification_notes"] == "ok"
 
 
@@ -315,3 +317,23 @@ def test_status_omits_expired_licenses(as_caller):
     from .conftest import mock_ic
     mock_ic.time.return_value += 10 * 1_000_000_000
     assert lic_api.publishing_status()["licensed"] == ["new"]
+
+
+@pytest.mark.parametrize("kind,item_id", [("ext", "voting"), ("codex", "syntropia/membership"),
+                                          ("assistant", "smart-social-contracts/ashoka")])
+def test_verified_is_written_by_a_review_that_stamps_the_package_alone(as_caller, kind, item_id):
+    """set_verification_status puts a listing back to pending_review or rejects it, never verifies it: a listing is
+    verified when review_listing stamped its package on the file registry."""
+    from .test_assistants import _create as create_assistant
+    from .test_codices import _create as create_codex
+
+    as_caller("dev-1")
+    {"ext": _create_ext, "codex": create_codex, "assistant": create_assistant}[kind]()
+    as_caller("admin", controller=True)
+    assert cfg_api.add_reviewer("reviewer-1")["success"]
+    as_caller("reviewer-1", controller=False)
+    refused = ver_api.set_verification_status(item_kind=kind, item_id=item_id, status="verified", notes="")
+    assert refused["success"] is False and "use review_listing" in refused["error"]
+    assert ver_api._get_listing(kind, item_id).verification_status == "pending_review"
+    for status in ("rejected", "pending_review"):
+        assert ver_api.set_verification_status(item_kind=kind, item_id=item_id, status=status, notes="")["success"]

@@ -298,17 +298,21 @@ def in_force(grant, now):
 
 
 def active_grant(grantor, delegate):
-    """The power of attorney ``delegate`` acts under for ``grantor`` now; Denied when there is none."""
+    """The power of attorney ``delegate`` acts under for ``grantor`` now; Denied when there is none. Only the grants of
+    that pair not yet closed are read (their ``link``): the open one and any that lapsed since, never the closed grants
+    of the delegate's other grantors."""
     from ggg import Delegation
 
     now = chain.now()
-    for d in each(Delegation, "delegate", delegate):
-        if d.grantor == grantor and d.status == "active":
+    for d in each(Delegation, "link", f"{grantor}|{delegate}"):
+        if d.grantor == grantor and d.delegate == delegate and d.status == "active":
             if d.expires_at and now >= d.expires_at:
                 d.status = "expired"
             elif in_force(d, now):
                 return d
-    raise Denied(f"{delegate} holds no active power of attorney from {grantor}")
+    # A grant made before release 0.8.0 has no link, and is not read: the member grants it again
+    raise Denied(f"{delegate} holds no active power of attorney from {grantor}; one made before release 0.8.0 is no "
+                 f"longer read, and {grantor} grants it again")
 
 
 def permission_needed(spec, args):

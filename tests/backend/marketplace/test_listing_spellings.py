@@ -13,7 +13,7 @@ from marketplace_backend.api import transfers as transfers_api
 from marketplace_backend.api import uploads as uploads_api
 from marketplace_backend.core.models import LikeEntity
 
-from .conftest import grant_license
+from .conftest import grant_license, settle
 from .test_assistants import _create as create_assistant
 from .test_codices import _create as create_codex
 from .test_extensions import _create as create_extension
@@ -61,12 +61,12 @@ def owner_of(kind, item_id):
 def test_an_offer_of_a_codex_hands_over_that_codex_and_nothing_else_whatever_the_spelling(
         as_caller, codex_and_extension, offered_as, accepted_as):
     as_caller(OWNER)
-    offered = dev_api.transfer_listing(OWNER, "codex", offered_as, RECIPIENT)
+    offered = settle(dev_api.transfer_listing(OWNER, "codex", offered_as, RECIPIENT))
     assert offered["action"] == "offered" and offered["along"] == ""  # the extension a__b is no twin of codex a/b
     page = transfers_api.transfer_offers(RECIPIENT)["to_me"]
     assert [(o["item_kind"], o["item_id"], o["along"]) for o in page] == [("codex", "a/b", "")]
     as_caller(RECIPIENT)
-    taken = transfers_api.accept_listing_transfer(RECIPIENT, "codex", accepted_as)
+    taken = settle(transfers_api.accept_listing_transfer(RECIPIENT, "codex", accepted_as))
     assert taken["action"] == "transferred" and "with" not in taken, taken
     assert owner_of("codex", "a/b") == RECIPIENT
     assert owner_of("ext", "a__b") == OWNER  # never offered, so it stays
@@ -74,10 +74,10 @@ def test_an_offer_of_a_codex_hands_over_that_codex_and_nothing_else_whatever_the
 
 def test_handing_over_a_codex_leaves_the_offer_of_another_listing_alone(as_caller, codex_and_extension):
     as_caller(OWNER)
-    assert dev_api.transfer_listing(OWNER, "ext", "a__b", "dev-3")["action"] == "offered"
-    assert dev_api.transfer_listing(OWNER, "codex", "a/b", RECIPIENT)["action"] == "offered"
+    assert settle(dev_api.transfer_listing(OWNER, "ext", "a__b", "dev-3"))["action"] == "offered"
+    assert settle(dev_api.transfer_listing(OWNER, "codex", "a/b", RECIPIENT))["action"] == "offered"
     as_caller(RECIPIENT)
-    assert transfers_api.accept_listing_transfer(RECIPIENT, "codex", "a__b")["action"] == "transferred"
+    assert settle(transfers_api.accept_listing_transfer(RECIPIENT, "codex", "a__b"))["action"] == "transferred"
     assert [o["item_id"] for o in transfers_api.transfer_offers("dev-3")["to_me"]] == ["a__b"]
 
 
@@ -88,10 +88,10 @@ def test_a_real_twin_still_goes_along(as_caller):
     as_caller(OWNER)
     assert create_extension(developer=OWNER, extension_id="dominion", version="1.0.0")["success"]
     assert create_codex(developer=OWNER, codex_id="dominion", version="1.0.0")["success"]
-    offered = dev_api.transfer_listing(OWNER, "codex", "dominion", RECIPIENT)
+    offered = settle(dev_api.transfer_listing(OWNER, "codex", "dominion", RECIPIENT))
     assert offered["along"] == "ext:dominion"
     as_caller(RECIPIENT)
-    taken = transfers_api.accept_listing_transfer(RECIPIENT, "codex", "dominion")
+    taken = settle(transfers_api.accept_listing_transfer(RECIPIENT, "codex", "dominion"))
     assert taken["with"] == "ext:dominion" and owner_of("ext", "dominion") == RECIPIENT
 
 

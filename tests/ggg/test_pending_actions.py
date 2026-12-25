@@ -484,6 +484,41 @@ def test_a_new_payout_account_behind_an_existing_one_says_so():
     assert "keep going to" in effect and "comes after it" in effect
 
 
+def test_an_approval_is_refused_once_what_its_card_says_no_longer_holds():
+    """Two cards, each true when it was prepared: once one has run, the other no longer says what approving it does."""
+    world.build()
+    grant("payout")
+    mine = ok("payment_account_add", "alice", **{**ACCOUNT, "address": "one"})["account"]
+    add = file(**{**ACCOUNT, "address": "two"})
+    remove = ok("payment_account_remove", "claude-conn", account=mine, on_behalf_of="alice")["pending"]
+    approved(add)
+    out = approve(remove)
+    assert not out["ok"] and out["kind"] == "conflict" and "has changed since it was prepared" in out["error"]
+    assert card(remove)["status"] == "pending" and PaymentAccount[mine] is not None
+    assert ok("action_decline", "alice", action=remove)["action"]["status"] == "declined"
+
+
+def test_an_approval_is_refused_once_the_account_its_card_names_is_gone():
+    world.build()
+    grant("payout")
+    mine = ok("payment_account_add", "alice", **{**ACCOUNT, "address": "one"})["account"]
+    remove = ok("payment_account_remove", "claude-conn", account=mine, on_behalf_of="alice")["pending"]
+    add = file(**{**ACCOUNT, "address": "two"})
+    approved(remove)
+    out = approve(add)
+    assert not out["ok"] and out["kind"] == "conflict"
+    assert card(add)["status"] == "pending" and PaymentAccount.count() == 0
+
+
+def test_a_card_that_still_holds_is_approved_later_in_its_day():
+    world.build()
+    grant("payout")
+    ok("payment_account_add", "alice", **{**ACCOUNT, "address": "one"})
+    add = file(**{**ACCOUNT, "address": "two"})
+    later(DAY - 60)
+    assert approved(add)["status"] == "done" and PaymentAccount.count() == 2
+
+
 @pytest.mark.parametrize("name,args", (("payment_account_add", ACCOUNT), ("identity_submit", {"kind": "passport"}),
                                        ("self_change_quarter", {"quarter": "south"}),
                                        ("federal_vote_propose", {"title": "x", "action": ACTION}),

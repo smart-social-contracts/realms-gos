@@ -10,6 +10,7 @@ import fake_chain
 import ggg_api
 import ggg_delegation
 import world
+from core.pending import quoted
 from core import op, poa
 from ggg import Delegation, Event, FederalVote, Identity, Member, Notification, PaymentAccount, Proposal, Transfer
 from kit import call, denied, later, ok
@@ -94,7 +95,7 @@ def test_an_old_grant_covers_exactly_the_legacy_operations(name, monkeypatch):
     world.build()
     world.person("ctl")  # a controller holds every permission
     spec = without_argument_checks(monkeypatch, name)
-    Delegation(id="D-old", grantor="ctl", delegate="claude-conn", status="active", expires_at=fake_chain.now() + DAY,
+    Delegation(id="D-old", grantor="ctl", delegate="claude-conn", link="ctl|claude-conn", status="active", expires_at=fake_chain.now() + DAY,
                scope={"operations": [spec["perm"] or ""]})
     assert reached(call(name, "claude-conn", on_behalf_of="ctl")) == (name in poa.LEGACY)
 
@@ -121,7 +122,7 @@ def test_an_old_grant_of_self_data_view_does_not_reach_attributes():
     """It was consented as profile, notifications and invoices; attributes are personal data."""
     world.build()
     assert "attribute_list" not in poa.LEGACY
-    Delegation(id="D-old", grantor="alice", delegate="claude-conn", status="active", expires_at=fake_chain.now() + DAY,
+    Delegation(id="D-old", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active", expires_at=fake_chain.now() + DAY,
                scope={"operations": ["self.data_view"]})
     assert "does not cover" in denied("attribute_list", "claude-conn", on_behalf_of="alice")
     ok("me", "claude-conn", on_behalf_of="alice")
@@ -364,18 +365,20 @@ def test_a_delegates_acts_within_an_hour_share_one_notice():
 
     as_alice_ok("profile_update", nickname="Ali")
     [first] = notices()
-    assert (first["title"], first["href"], first["sender"]) == ("Claude did profile_update", "/delegations", "claude-conn")
+    claude = quoted("Claude")  # the label the requester chose, in the realm's words
+    assert (first["title"], first["href"], first["sender"]) == (f"{claude} did profile_update", "/delegations",
+                                                                "claude-conn")
     p = as_alice_ok("proposal_create", title="Bike lane")["proposal"]
     [shared] = notices()
-    assert shared["id"] == first["id"] and shared["title"] == "Claude did 2 things"
+    assert shared["id"] == first["id"] and shared["title"] == f"{claude} did 2 things"
     assert shared["body"].split("\n") == ["profile_update", f"proposal_create {p}"] and shared["href"] == "/delegations"
     ok("notification_read", "alice", notification=shared["id"])
     as_alice_ok("profile_update", nickname="Alie")
     [again] = notices()
-    assert again["id"] == first["id"] and again["title"] == "Claude did 3 things" and not again["read"]
+    assert again["id"] == first["id"] and again["title"] == f"{claude} did 3 things" and not again["read"]
     later(3601)
     as_alice_ok("profile_update", nickname="Ali")
-    assert [n["title"] for n in notices()] == ["Claude did 3 things", "Claude did profile_update"]
+    assert [n["title"] for n in notices()] == [f"{claude} did 3 things", f"{claude} did profile_update"]
 
 
 def test_a_notice_links_the_proposal_and_keeps_the_last_ten_acts():

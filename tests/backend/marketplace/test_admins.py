@@ -14,7 +14,7 @@ from marketplace_backend.api import extensions as ext_api
 from marketplace_backend.api import licenses as lic_api
 from marketplace_backend.api import verification as ver_api
 
-from .conftest import grant_license
+from .conftest import grant_license, settle, mark_verified
 from .test_assistants import _create as create_assistant
 from .test_codices import _create as create_codex
 from .test_extensions import _create as create_extension
@@ -115,7 +115,7 @@ def test_admin_can_use_the_owner_delist_and_transfer(as_caller):
     create_codex()
     make_admin(as_caller)
     assert cx_api.delist_codex(ADMIN, "syntropia/membership")["success"] is True
-    r = dev_api.transfer_listing(ADMIN, "codex", "syntropia/membership", "dev-2")
+    r = settle(dev_api.transfer_listing(ADMIN, "codex", "syntropia/membership", "dev-2"))
     assert r["action"] == "transferred"
 
 
@@ -295,7 +295,7 @@ def test_a_suspension_stops_publishing_and_leaves_what_is_up_for_an_admin_to_tak
     as_caller(DEV)
     create_extension()
     make_admin(as_caller)
-    assert ver_api.set_verification_status(item_kind="ext", item_id="voting", status="verified", notes="")["success"]
+    mark_verified("ext", "voting")
     assert dev_api.set_user_suspended(DEV, True, "spam")["success"]
     assert _listed("voting")  # still up, still verified
     as_caller(DEV)

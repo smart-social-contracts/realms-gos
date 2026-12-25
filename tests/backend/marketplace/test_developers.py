@@ -12,7 +12,7 @@ from marketplace_backend.core.models import ExtensionListingEntity
 from .test_assistants import _create as create_assistant
 from .test_codices import _create as create_codex
 from .test_extensions import _create as create_extension
-from .conftest import grant_license
+from .conftest import grant_license, settle
 
 
 # ── display names ────────────────────────────────────────────────────────────
@@ -73,12 +73,12 @@ def test_owner_transfers_and_review_state_is_kept(as_caller):
     create_extension()
     ExtensionListingEntity["voting"].verification_status = "verified"
     as_caller("dev-1")
-    r = dev_api.transfer_listing("dev-1", "ext", "voting", "dev-2")
+    r = settle(dev_api.transfer_listing("dev-1", "ext", "voting", "dev-2"))
     assert r["success"] is True and r["action"] == "offered" and r["offered_to"] == "dev-2"
     assert ExtensionListingEntity["voting"].developer == "dev-1"  # nothing changed hands yet
     grant_license("dev-2")
     as_caller("dev-2")
-    r = transfers_api.accept_listing_transfer("dev-2", "ext", "voting")
+    r = settle(transfers_api.accept_listing_transfer("dev-2", "ext", "voting"))
     assert r["success"] is True and r["action"] == "transferred" and r["previous"] == "dev-1"
     e = ext_api.get_extension_details("voting")["extension"]
     assert e["developer"] == "dev-2"
@@ -91,7 +91,7 @@ def test_owner_transfers_and_review_state_is_kept(as_caller):
 def test_controller_transfers_someone_elses_codex(as_caller):
     create_codex()
     as_caller("conductor", controller=True)
-    r = dev_api.transfer_listing("conductor", "codex", "syntropia/membership", "dev-2")
+    r = settle(dev_api.transfer_listing("conductor", "codex", "syntropia/membership", "dev-2"))
     assert r["success"] is True
     assert cx_api.get_codex_details("syntropia/membership")["codex"]["developer"] == "dev-2"
 
@@ -99,17 +99,17 @@ def test_controller_transfers_someone_elses_codex(as_caller):
 def test_assistant_can_be_transferred(as_caller):
     create_assistant()
     as_caller("dev-1")
-    assert dev_api.transfer_listing("dev-1", "assistant", "smart-social-contracts/ashoka", "dev-2")["success"] is True
+    assert settle(dev_api.transfer_listing("dev-1", "assistant", "smart-social-contracts/ashoka", "dev-2"))["success"] is True
     grant_license("dev-2")
     as_caller("dev-2")
-    assert transfers_api.accept_listing_transfer("dev-2", "assistant", "smart-social-contracts/ashoka")["success"] is True
+    assert settle(transfers_api.accept_listing_transfer("dev-2", "assistant", "smart-social-contracts/ashoka"))["success"] is True
     assert [a["assistant_id"] for a in dev_api_assistants("dev-2")] == ["smart-social-contracts/ashoka"]
 
 
 def test_stranger_cannot_transfer(as_caller):
     create_extension()
     as_caller("dev-3")
-    r = dev_api.transfer_listing("dev-3", "ext", "voting", "dev-3")
+    r = settle(dev_api.transfer_listing("dev-3", "ext", "voting", "dev-3"))
     assert r == {"success": False, "error": "Not the owner"}
     assert ext_api.get_extension_details("voting")["extension"]["developer"] == "dev-1"
 
@@ -117,7 +117,7 @@ def test_stranger_cannot_transfer(as_caller):
 def test_transfer_input_is_checked(as_caller):
     create_extension()
     as_caller("dev-1")
-    assert dev_api.transfer_listing("dev-1", "theme", "voting", "dev-2")["success"] is False
-    assert dev_api.transfer_listing("dev-1", "ext", "missing", "dev-2")["success"] is False
-    assert dev_api.transfer_listing("dev-1", "ext", "voting", " ")["success"] is False
-    assert dev_api.transfer_listing("dev-1", "ext", "voting", "dev-1")["action"] == "unchanged"
+    assert settle(dev_api.transfer_listing("dev-1", "theme", "voting", "dev-2"))["success"] is False
+    assert settle(dev_api.transfer_listing("dev-1", "ext", "missing", "dev-2"))["success"] is False
+    assert settle(dev_api.transfer_listing("dev-1", "ext", "voting", " "))["success"] is False
+    assert settle(dev_api.transfer_listing("dev-1", "ext", "voting", "dev-1"))["action"] == "unchanged"

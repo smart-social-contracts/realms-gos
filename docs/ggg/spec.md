@@ -208,7 +208,9 @@ Otherwise they predate the model's Internet Computer conventions (decision D6), 
   every task of the scheduler as a `Task` made of its first step and first schedule, with the step's arguments as the
   audit log keeps them (without the secrets and the operation's private arguments), and filters by `op` and by `status`
   (`scheduled`, `run`, `failed`, `cancelled`). `task_cancel` of a task `task_schedule` made that already ran or failed
-  is `Conflict`; any other task cancels. A task with several steps, or a repeat, is made with `task_create` and
+  is `Conflict`; any other task cancels. `task_cancel` is for the task's creator, a controller, or a holder of `all`:
+  it stops a task and runs nothing in its creator's name, whereas running, scheduling, rescheduling, editing or
+  deleting it is the creator's or a controller's alone. A task with several steps, or a repeat, is made with `task_create` and
   `task_add_schedule`;
 - a tender's `kind`, `procedure` and `estimated_value` are optional on `tender_create`; `tender_notice` appends a
   notice to the tender in the order recorded, and the derived fact `published_in` of `tender_award` is the journals of

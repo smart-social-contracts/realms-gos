@@ -5,7 +5,7 @@ from core import chain
 from core import legislation
 from core.db import PAGE, PAGE_MAX, Conflict, Fail, Forbidden, find, next_id, page, view
 from ggg import Delegation, Event, Task, TaskExecution, TaskSchedule, TaskStep
-from core.op import dispatch, on_behalf, op, ops, redacted
+from core.op import FORWARDING, SECRET, dispatch, on_behalf, op, ops, redacted
 from core.ratio import upgrade_call
 
 BUSY = ("running", "waiting")
@@ -48,16 +48,25 @@ def own(task):
     return creator(task) == chain.self_id()
 
 
-def owned(c, args):
-    """``task``, if you created it or hold ``all``: its steps run as its creator. Any task the realm created is locked,
-    even to an admin."""
+def owned(c, args, stopping=False):
+    """``task``, if you created it or are a controller: its steps run as its creator, and acting as a member takes the
+    member's own call or a power of attorney, which ``all`` is not. Any task the realm created is locked, even to an
+    admin. An extension's backend reaches only a task of the member who called it whose every step it could make itself
+    (``within``)."""
     task = find(Task, args["task"])
     if own(task):
         raise Forbidden(f"task '{task.name}' is the realm's own: only the vote that scheduled it governs it")
-    if c.user != creator(task) and "all" not in auth.permissions(c.user):
+    # Stopping a task runs nothing in its creator's name: a holder of all may stop it too (task_cancel)
+    stops_it = stopping and "all" in auth.permissions(c.user)
+    if c.user != creator(task) and not chain.is_controller(c.user) and not stops_it:
         raise Forbidden(f"task '{task.name}' is not yours")
     if c.delegated and tie(task) != c.grant:  # else it could run what the member wrote, with the member's own authority
         raise Forbidden(f"task '{task.name}' was not made under this power of attorney")
+    if c.origin == "extension":
+        if c.user != creator(task):
+            raise Forbidden(f"task '{task.name}' is not yours")
+        within(c, [(call["op"], call.get("args") or {}, 0)
+                   for call in (upgrade_call(json.loads(step.action)) for step in ordered(task))], task.name)
     return task
 
 
@@ -82,6 +91,20 @@ def checked(steps):
         if s.get("op") not in ops():
             raise Fail(f"unknown operation '{s.get('op')}'")
     return [(s["op"], s.get("args") or {}, int(s.get("wait", 0))) for s in steps]
+
+
+def within(c, steps, name=""):
+    """Refuse ``steps`` (``checked``) that an extension's backend writes or reaches, unless each is an operation the
+    extension declares, or a call of a function of the extension itself: a task's steps run later as the member, and so
+    do only what the extension could do when the member called it. A call of anyone else is not refused here."""
+    if c.origin != "extension":
+        return
+    for op_name, op_args, _ in steps:
+        itself = op_name == "extension_call" and isinstance(op_args, dict) and op_args.get("extension") == c.extension
+        if op_name not in c.declared and not itself:
+            where = f"task '{name}' runs" if name else "a task of it would run"
+            raise Forbidden(f"{where} {op_name}, which the extension {c.extension} does not declare: a task an "
+                            f"extension makes or runs does only what the extension does")
 
 
 def define(task, steps, reason=None):
@@ -128,12 +151,13 @@ def execute(task, start=0, ex=None):
     task.status, steps, out, name = "running", ordered(task), {}, ""
     for i in range(start, len(steps)):
         call = upgrade_call(json.loads(steps[i].action))  # a step stored by the previous release has its arguments
+        before = Event.max_id()
         out, name = json.loads((yield from step_reply(task, call))), call["op"]
         steps[i].status = "completed" if out["ok"] else "failed"
         if not out["ok"]:
             return finish(task, ex, "failed", out, name)
         if not ops()[call["op"]]["read"]:
-            task.metadata = json.dumps({**meta(task), "event": str(Event.max_id())})  # the step's own audit event
+            task.metadata = json.dumps({**meta(task), "event": own_event(before, call["op"])})
         if steps[i].run_next_after and i + 1 < len(steps):
             task.status, task.step_to_execute = "waiting", i + 1
             chain.set_timer(steps[i].run_next_after, lambda name=task.name, n=i + 1, e=ex.name: resume(name, n, e))
@@ -141,12 +165,57 @@ def execute(task, start=0, ex=None):
     return finish(task, ex, "completed", out, name)
 
 
+def own_event(before, name):
+    """The id of the audit event a step's call of ``name`` wrote, the first one after the event ``before`` with origin
+    task: the hooks of the call, or other calls while it waited, may have written later ones. None when it wrote none,
+    as a call that changed nothing does."""
+    db, kind = Event.db(), Event.get_full_type_name()
+    for i in range(before + 1, Event.max_id() + 1):
+        row = db.load(kind, str(i))  # the stored row: no Event is built for an event that is not the one
+        if row is not None and row.get("op") == name and row.get("origin") == "task":
+            return str(row.get("id") or i)
+    return None
+
+
 def finish(task, ex, status, out, name):
     """End the run ``ex`` of ``task`` with ``status``, keeping ``out``, the reply of its last step, a call to ``name``,
-    without what that operation keeps secret: whoever reads the task's runs is not who the reply was for."""
+    without what that operation keeps secret and without what no log shows of any step's call (``unlogged``): whoever
+    reads the task's runs is not who the reply was for."""
     task.status, task.step_to_execute = status, 0
-    ex.status, ex.completed_at, ex.result = status, chain.now(), json.dumps(legislation.kept(name, out))[:5000]
+    kept = scrubbed(legislation.kept(name, out), unlogged(task))
+    ex.status, ex.completed_at, ex.result = status, chain.now(), json.dumps(kept)[:5000]
     return ex
+
+
+def unlogged(task):
+    """The fields of a reply to any of ``task``'s steps that a log never shows, as the audit log keeps them out of a
+    call (core.op.redacted): the secrets of every call, and each step's operation's private and secret ones, and those
+    of the operation it forwards (call_for, read_for)."""
+    hidden = set(SECRET)
+    for step in ordered(task):
+        call = upgrade_call(json.loads(step.action))
+        args = call.get("args") or {}
+        for name in {call["op"]} | ({str(args.get("method"))} if call["op"] in FORWARDING else set()):
+            spec = ops().get(name)
+            if spec:
+                hidden |= set(spec["private"]) | set(spec["secret"])
+    return hidden
+
+
+def scrubbed(value, hidden):
+    """``value`` with every field named in ``hidden`` blank, at any depth."""
+    if isinstance(value, dict):
+        return {k: "" if k in hidden else scrubbed(v, hidden) for k, v in value.items()}
+    return [scrubbed(v, hidden) for v in value] if isinstance(value, list) else value
+
+
+def shown_result(text, hidden):
+    """A run's kept result as task_logs shows it: scrubbed again of ``hidden``, as a run kept before that was done
+    may hold them. One that was cut to its 5,000 characters is no JSON to scrub, and shows as ""."""
+    try:
+        return json.dumps(scrubbed(json.loads(text), hidden)) if text else text
+    except ValueError:
+        return ""
 
 
 def resume(name, start, execution):
@@ -201,6 +270,7 @@ def task_create(c, args):
     calls one) traps its run, so a schedule of the task stops without a record of why: ``task_cancel`` ends it. Returns
     ``task``."""
     steps = checked(args["steps"])
+    within(c, steps)
     if args["name"].startswith(OWN):
         raise Forbidden(f"task names starting with '{OWN}' are the realm's own")
     if args["name"].startswith(f"{SCHEDULED}-"):
@@ -214,9 +284,11 @@ def task_create(c, args):
 
 @op("task.edit")
 def task_edit(c, args):
-    """Replace the steps of your ``task`` (any task if you hold all) with ``steps`` (``[{op, args, wait}]``), unless
-    it is running or waiting. The task is yours from then on: its steps run as you, never as its earlier creator."""
+    """Replace the steps of your ``task`` (any task if you are a controller) with ``steps`` (``[{op, args, wait}]``),
+    unless it is running or waiting. The task is yours from then on: its steps run as you, never as its earlier
+    creator."""
     task, steps = owned(c, args), checked(args["steps"])
+    within(c, steps)
     if task.status in BUSY:
         raise Conflict(f"task '{task.name}' is {task.status}")
     for s in task.steps:
@@ -227,8 +299,9 @@ def task_edit(c, args):
 
 @op("task.delete")
 def task_delete(c, args):
-    """Cancel and delete your ``task`` (any task if you hold all) with its steps, schedules and run history, at most
-    100 runs per call. Returns ``remaining``, the runs still to delete: call again until it is 0 and the task is gone."""
+    """Cancel and delete your ``task`` (any task if you are a controller) with its steps, schedules and run history, at
+    most 100 runs per call. Returns ``remaining``, the runs still to delete: call again until it is 0 and the task is
+    gone."""
     task = owned(c, args)
     stop(task)
     runs = children(task, "executions")
@@ -244,18 +317,21 @@ def task_delete(c, args):
 
 @op("task.run")
 def task_run(c, args):
-    """Run your ``task`` (any task if you hold all) now, steps as its creator; a cancelled task does not run again.
-    Returns ``execution`` and ``status`` (completed, failed or waiting)."""
+    """Run your ``task`` (any task if you are a controller) now, steps as its creator; a cancelled task does not run
+    again, nor one task_schedule made that already ran or failed. Returns ``execution`` and ``status`` (completed,
+    failed or waiting)."""
     task = owned(c, args)
     if task.status in BUSY + ("cancelled",):
         raise Conflict(f"task '{task.name}' is {task.status}")
+    if scheduled(task) and task.status in ("completed", "failed"):  # task_schedule's task runs once
+        raise Conflict(f"task '{task.name}' already ended: {STATUS[task.status]}")
     ex = yield from execute(task)
     return {"execution": ex.name, "status": task.status}
 
 
 @op("task.schedule")
 def task_add_schedule(c, args):
-    """Run your ``task`` (any task if you hold all; not a cancelled one) at ``run_at`` (default now), then every
+    """Run your ``task`` (any task if you are a controller; not a cancelled one) at ``run_at`` (default now), then every
     ``repeat_every`` seconds if set. Returns ``schedule``."""
     task = owned(c, args)
     if task.status == "cancelled":
@@ -297,8 +373,8 @@ def task_schedule(c, args):
 
 @op("task.schedule", returns="task")
 def task_reschedule(c, args):
-    """Move the time of your scheduled ``task`` (any task if you hold all) to ``at`` (seconds). A task that has run,
-    failed or been cancelled stays as it is, and so does one without a single schedule to move."""
+    """Move the time of your scheduled ``task`` (any task if you are a controller) to ``at`` (seconds). A task that has
+    run, failed or been cancelled stays as it is, and so does one without a single schedule to move."""
     task = owned(c, args)
     schedules = list(task.schedules)
     if task.status != "pending" or len(schedules) != 1 or schedules[0].disabled:
@@ -310,9 +386,10 @@ def task_reschedule(c, args):
 
 @op("task.schedule", returns="task")
 def task_cancel(c, args):
-    """Cancel your ``task`` (any task if you hold all) for good: disable its schedules and stop a waiting run before
-    its next step. A task made by task_schedule that has already run or failed is a conflict: it stays as it ended."""
-    task = owned(c, args)
+    """Cancel your ``task`` (any task if you are a controller or hold all: it runs nothing in its creator's name) for
+    good: disable its schedules and stop a waiting run before its next step. A task made by task_schedule that has already run or failed is a conflict: it stays as it
+    ended."""
+    task = owned(c, args, stopping=True)
     if scheduled(task) and task.status in ("completed", "failed"):
         raise Conflict(f"task '{task.name}' already ended: {STATUS[task.status]}")
     stop(task)
@@ -354,8 +431,15 @@ def task_list(c, args):
 @op("task.view", read=True)
 def task_logs(c, args):
     """The runs of ``task``, newest first: ``count`` (default 10, at most 500) from run ``from`` (default the newest)
-    down. Returns ``runs`` and ``next``, the ``from`` of the older page (null at the end)."""
+    down. Returns ``runs`` and ``next``, the ``from`` of the older page (null at the end). A run's ``result``, the reply
+    of its last step, is the task's creator's and a controller's to read, without what no log shows of a step's call;
+    to anyone else it is ""."""
+    task = find(Task, args["task"])
     top, count = int(args.get("from") or 0), min(int(args.get("count") or 10), PAGE_MAX)
-    ids = [i for i in reversed(children(find(Task, args["task"]), "executions")) if not top or i <= top]
-    return {"runs": [view(TaskExecution.load(str(i)), "name", "status", "started_at", "completed_at", "result")
-                     for i in ids[:count]], "next": ids[count] if len(ids) > count else None}
+    ids = [i for i in reversed(children(task, "executions")) if not top or i <= top]
+    # A run's result is the reply to the task's creator, who ran its steps: theirs and a controller's to read
+    hidden = unlogged(task) if c.user == creator(task) or chain.is_controller(c.user) else None
+    runs = [view(TaskExecution.load(str(i)), "name", "status", "started_at", "completed_at", "result")
+            for i in ids[:count]]
+    return {"runs": [{**run, "result": shown_result(run["result"], hidden) if hidden is not None else ""}
+                     for run in runs], "next": ids[count] if len(ids) > count else None}
