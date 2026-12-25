@@ -575,3 +575,14 @@ def test_a_setup_step_needs_the_permission_of_the_operation_that_sets_its_fields
     assert {k: getattr(Realm["1"], k) for k in values} == before
     ok("setup_step", "zoe", step="realm", name="Agora")
     ok("setup_step", "frank", step=step, **values)
+
+
+def test_a_setup_step_after_the_launch_calls_no_canister():
+    world.build()
+    ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+    ok("setup_step", "frank", step="realm", name="Agora")
+    world.launch("frank")
+    before = len(fake_chain.state["calls"])
+    refused = call("setup_step", "ctl", step="tokens", accounting_currency="X", token_canister_id="their-ledger")
+    assert refused["kind"] == "conflict" and "governed" in refused["error"]
+    assert len(fake_chain.state["calls"]) == before

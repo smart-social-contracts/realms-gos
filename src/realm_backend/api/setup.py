@@ -492,6 +492,8 @@ def setup_step(c, args):
     (HOST_FIELDS)."""
     from core import frontend_branding
 
+    if Realm["1"].status != "setup":  # before any call to the ledger the step names
+        raise Conflict("the realm has launched: configuration is governed now")
     values = {k: v for k, v in args.items() if k != "step"}
     host_only = sorted(set(values) & set(HOST_FIELDS))
     if host_only and not is_host(c.by):
