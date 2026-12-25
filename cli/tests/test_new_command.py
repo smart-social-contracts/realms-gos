@@ -1158,7 +1158,7 @@ class TestFromStage:
         from realms.cli.commands.new import call_codex_install
 
         mock_call.return_value = {"ok": True, "codex": "agora@0.9.6", "init": None}
-        raw = call_codex_install("be", "agora", None, "test", "alice")
+        raw = call_codex_install("be", "agora", None, "test", "alice", install_unlisted=True)  # no release list here
         assert raw["codex"] == "agora@0.9.6"
         mock_latest.assert_called_once_with("agora", "test", "alice")
         mock_digest.assert_called_once_with("agora", "0.9.6", "test", "alice")
@@ -1204,17 +1204,42 @@ class TestFromStage:
         from realms.cli.commands.new import call_codex_install
 
         mock_call.return_value = {"ok": False, "error": "agora@1.0.0 is already active"}
-        call_codex_install("be", "agora", "1.0.0", "test", "alice")
+        call_codex_install("be", "agora", "1.0.0", "test", "alice", install_unlisted=True)
         mock_call.return_value = {"ok": False, "error": "this realm runs codex API 2, not 1"}
         with pytest.raises(StageError):
-            call_codex_install("be", "agora", "1.0.0", "test", "alice")
+            call_codex_install("be", "agora", "1.0.0", "test", "alice", install_unlisted=True)
+
+    @patch("realms.cli.commands.new._require_checksum_checks")
+    @patch("realms.cli.commands.new._release_list", return_value=None)
+    @patch("realms.cli.commands.new._registry_checksum", return_value="sha256:" + "c" * 64)
+    @patch("realms.cli.commands.new._latest_version", return_value="0.9.6")
+    @patch("realms.cli.commands.new.call_op")
+    def test_without_a_release_list_it_installs_nothing_unless_local_or_told(self, mock_call, _latest, digest, _list,
+                                                                             _checks):
+        """A digest taken from what the registry holds vouches for nothing: on a network that is not local, a create
+        whose release lists no packages stops before it hashes or installs anything, unless --install-unlisted."""
+        from realms.cli.commands import new
+
+        mock_call.return_value = {"ok": True, "codex": "agora@0.9.6", "init": None}
+        for network in ("ic", "staging", "https://icp-api.io"):
+            with pytest.raises(StageError, match="lists no packages"):
+                new.call_codex_install("be", "agora", None, network, "alice")
+        assert not digest.called and not mock_call.called
+        with patch("realms.cli.commands.new._local_manifest_dependencies", return_value=["voting"]), \
+                patch("realms.cli.commands.new._list_runtime_extension_ids", return_value=[]):
+            with pytest.raises(StageError, match="--install-unlisted"):
+                new.preinstall_codex_dependencies("be", "agora", "ic", "alice")
+        assert not digest.called and not mock_call.called
+        for network, told in (("local", False), ("http://127.0.0.1:8000", False), ("ic", True)):
+            new.call_codex_install("be", "agora", None, network, "alice", install_unlisted=told)
+        assert mock_call.call_count == 3 and digest.call_count == 3
 
 
 def test_new_help_lists_from_stage():
     result = runner.invoke(app, ["new", "--help"])
     assert result.exit_code == 0
     text = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
-    assert "from-stage" in text
+    assert "from-stage" in text and "install-unlisted" in text
 
 
 def _repo_root() -> Path:

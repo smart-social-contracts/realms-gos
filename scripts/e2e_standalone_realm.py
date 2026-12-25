@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "cli"))
 
 from realms.cli.commands.extension import _dfx_call, latest_version  # noqa: E402
-from realms.cli.package_digest import (FROM_REGISTRY, registry_caller, registry_lock,  # noqa: E402
+from realms.cli.package_digest import (FROM_REGISTRY, is_local_network, registry_caller, registry_lock,  # noqa: E402
                                       registry_package_digest)
 from realms.cli.realm_api import call_op  # noqa: E402
 from token_ledger import LEDGER_WASM, fetch_ledger_wasm  # noqa: E402
@@ -247,6 +247,9 @@ def main() -> None:
         # The list of the realm's release, where the registry holds one: its versions, and its digests to compare.
         status = call_op(ids["realm_backend"], "status", {}, network=url, identity=opts.identity, read=True)
         listed = registry_lock(registry_caller(registry, url, opts.identity), status.get("version") or "")
+        if listed is None and not is_local_network(url):
+            sys.exit(f"release {status.get('version')} lists no packages, and {url} is no local replica: a digest taken "
+                     "from what its registry holds would vouch for nothing")
         for ext in wanted:
             entry = (listed or {}).get(ext)
             if listed is not None and entry is None:

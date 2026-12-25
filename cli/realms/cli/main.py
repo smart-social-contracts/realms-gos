@@ -404,6 +404,12 @@ def new(
         help="Allow join without invite (overrides spec to true)",
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation"),
+    install_unlisted: bool = typer.Option(
+        False, "--install-unlisted",
+        help="Realm only: where the realm's release lists no packages, install them as the file registry holds them "
+             "now, whoever published them and whether or not anyone reviewed them. Without it such a create stops; "
+             "a local network needs no flag.",
+    ),
     resume: Optional[str] = typer.Option(
         None, "--resume", help="Continue from an existing installer job_id"
     ),
@@ -553,6 +559,7 @@ def new(
             members=members,
             open_registration=True if open_registration else None,
             yes=yes,
+            install_unlisted=install_unlisted,
             resume=resume,
             from_stage=from_stage,
             co_admin=co_admin,

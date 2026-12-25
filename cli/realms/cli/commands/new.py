@@ -1375,8 +1375,10 @@ def apply_bootstrap_canister_config(
             identity,
             timeout=180,
         )
-    # Marketplace approval stays on: the GOS file_registry has no approval API, so each install names the digest of
-    # the package as the registry holds it (_registry_checksum), which the realm's setup authority approves.
+    # Marketplace approval stays on. Each install names the digest the realm's release lists for the package, which
+    # the realm's setup authority approves. Where the release lists none, the digest of what the registry holds now
+    # (_registry_checksum) vouches for nothing: the create stops unless the network is local or --install-unlisted
+    # says so (_unlisted_allowed).
 
 
 def _require_checksum_checks(backend_id: str, network: str, identity: str) -> None:
@@ -1402,6 +1404,23 @@ def _release_list(backend_id: str, network: str, identity: str) -> Optional[Dict
         return registry_lock(registry_caller(registry_id, network, identity), status["version"])
     except ValueError as e:
         _fail("setup", f"the list of release {status['version']}: {e}")
+
+
+UNLISTED = (
+    "the realm's release lists no packages (release/<version>/packages.lock.json in the file registry), so a digest "
+    "would be taken from what the registry holds now, whoever published it and whether or not anyone reviewed it. "
+    "Create the realm from a release that lists its packages, or pass --install-unlisted to install them as the "
+    "registry holds them"
+)
+
+
+def _unlisted_allowed(listed: Optional[Dict[str, Any]], network: str, install_unlisted: bool) -> None:
+    """Stop, before anything is installed, where the release lists no packages: the digests would be taken from the
+    registry's own bytes. A local network, or the operator's explicit --install-unlisted, goes on."""
+    from ..package_digest import is_local_network
+
+    if listed is None and not (install_unlisted or is_local_network(network)):
+        _fail("setup", UNLISTED)
 
 
 def _listed(listed: Optional[Dict[str, Any]], package: str, version: str):
@@ -1604,6 +1623,7 @@ def preinstall_codex_dependencies(
     package: str,
     network: str,
     identity: str,
+    install_unlisted: bool = False,
 ) -> None:
     """Install extension deps one-by-one before codex_install."""
     deps = _local_manifest_dependencies(package)
@@ -1622,6 +1642,7 @@ def preinstall_codex_dependencies(
     console.print(f"  preinstall {len(pending)} remaining packages for {package}")
     _require_checksum_checks(backend_id, network, identity)
     listed = _release_list(backend_id, network, identity)
+    _unlisted_allowed(listed, network, install_unlisted)
     for ext_id in pending:
         version, expected = _listed(listed, ext_id, None if listed else _latest_version(ext_id, network, identity))
         console.print(f"  extension_install {ext_id} {version}")
@@ -1718,10 +1739,12 @@ def call_codex_install(
     version: Optional[str],
     network: str,
     identity: str,
+    install_unlisted: bool = False,
 ) -> Dict[str, Any]:
     """Install and activate the codex (``latest`` resolved in the file registry); already active is fine."""
     _require_checksum_checks(backend_id, network, identity)
     listed = _release_list(backend_id, network, identity)
+    _unlisted_allowed(listed, network, install_unlisted)
     if listed is not None:
         listed_version, expected = _listed(listed, package, version)
         if version and version != "latest" and version != listed_version:
@@ -1790,8 +1813,9 @@ def run_setup_stage(
 
     package = str(merged["codex"]["package"])
     version = merged["codex"].get("version")
-    preinstall_codex_dependencies(backend_id, package, network, identity)
-    call_codex_install(backend_id, package, version, network, identity)
+    unlisted = bool(merged.get("install_unlisted"))
+    preinstall_codex_dependencies(backend_id, package, network, identity, unlisted)
+    call_codex_install(backend_id, package, version, network, identity, unlisted)
 
     if token_draft and token_draft.get("token_canister_id"):
         console.print(f"  setup_step tokens {token_draft['token_canister_id']}")
@@ -2454,6 +2478,7 @@ def new_command(
     gaas_config: Optional[str] = None,
     deploy_mode: Optional[str] = None,
     from_stage: Optional[str] = None,
+    install_unlisted: bool = False,
 ) -> None:
     """Run the live wizard-path create pipeline. Never hits IC from unit tests."""
     stage = "validate"
@@ -2485,6 +2510,7 @@ def new_command(
         )
         network = (network or "").strip().lower()
         identity = (identity or "").strip()
+        merged["install_unlisted"] = bool(install_unlisted)
         mode = normalize_deploy_mode(deploy_mode)
         gaas: Optional[GaasConfig] = None
         if mode == "standalone":

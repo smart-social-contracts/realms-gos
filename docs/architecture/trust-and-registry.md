@@ -225,10 +225,15 @@ publishes), over the same files the realm will take, and handles them like this:
   `setup_step trust_policy`, and the realm then installs any code its registry holds.
 
 `realms new` and `scripts/e2e_standalone_realm.py` install packages they did not publish. They keep approval on too.
-Each install names the digest of the package as the registry holds it, read and hashed the way the realm will
-(`registry_package_digest` in `cli/realms/cli/package_digest.py`). They print it with "digest computed from what the
-registry holds, not compared with a release": it says nothing about where the package comes from. It does keep
-anything published later from getting in by itself. Once releases list their packages' digests, the same function
-takes the listed one as `expected` and stops on a difference.
+Each install names the digest the realm's release lists for the package (`release/<version>/packages.lock.json`),
+read and hashed the way the realm will (`registry_package_digest` in `cli/realms/cli/package_digest.py`), and stops
+on a difference.
+
+Where the release lists no packages, a digest could only be taken from what the registry holds now, and that says
+nothing about who published the package or whether anyone reviewed it: the founder's call would approve it all the
+same. So `realms new` stops there, unless the network is local, where the registry holds what its own operator
+published, or the operator passes `--install-unlisted`. The e2e script, which runs against a local replica, stops
+too on any other network. An install that goes on prints the digest with "digest computed from what the registry
+holds, not compared with a release".
 
 Production realms keep the default.

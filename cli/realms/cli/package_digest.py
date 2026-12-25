@@ -50,6 +50,13 @@ def digest_of_published(published: Mapping[str, str]) -> str:
 
 
 FROM_REGISTRY = "digest computed from what the registry holds, not compared with a release"
+
+
+def is_local_network(network: str) -> bool:
+    """Whether ``network`` (a name or a replica's URL) is a local replica, where the file registry holds what its own
+    operator published: the one place a digest taken from what the registry holds may stand in for a release's list."""
+    name = (network or "").strip().lower()
+    return name == "local" or name.startswith(("http://127.0.0.1", "http://localhost", "http://[::1]"))
 # What a tool says, and stops on, when the realm it installs on is of a release that ignores ``checksum``: it neither
 # turns approval off nor claims a check the realm does not make.
 UNCHECKED = "this realm's release does not check a package's checksum: use the CLI of that release to install on it"
