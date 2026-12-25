@@ -10,7 +10,7 @@ The parsed zone is lost on upgrade, and a query discards what it loads, so ``use
 time zone applies from the moment it is made: nothing stored is UTC-dependent, so nothing is rewritten.
 """
 
-from core import civil, tzif, zones
+from core import chain, civil, tzif, zones
 
 NS = 1_000_000_000
 DAY = 86400
@@ -39,6 +39,11 @@ def local_day(ns):
     seconds = ns // NS
     offset = _zone.offset(seconds)
     return (seconds + offset) // DAY, offset
+
+
+def today():
+    """The realm-local date, YYYY-MM-DD."""
+    return "%04d-%02d-%02d" % civil.civil_from_days(local_day(chain.now() * NS)[0])
 
 
 def day_bounds(day):

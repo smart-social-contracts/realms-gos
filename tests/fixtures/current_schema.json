@@ -3264,6 +3264,11 @@
     "default": "active",
     "kind": "property",
     "type": "String"
+   },
+   "status_reason": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
    }
   },
   "relationships": {},
@@ -5593,6 +5598,14 @@
     "default": "1",
     "kind": "property",
     "type": "String"
+   },
+   "payrolls_done": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
    },
    "uncollected": {
     "default": 0,

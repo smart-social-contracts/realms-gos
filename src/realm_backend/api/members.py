@@ -406,13 +406,24 @@ def user_edit(c, args):
 @op("user.update_status", governed=in_charge("user.update_status"), parties=subject)
 def user_set_status(c, args):
     """Set ``user``'s membership ``status``: active, inactive, suspended or banned (final; inactive and suspended
-    return only to active). Returns ``status``. An optional ``department`` decides as in user_add.
+    return only to active), with an optional ``reason`` of at most 200 characters. Returns ``status``. An optional
+    ``department`` decides as in user_add.
     Example: ``{"user": "mallory", "status": "suspended"}`` → proposal ``P-9``."""
     m = find(Member, args["user"])
     if args["status"] not in MOVES[m.status]:
         raise Conflict(f"a {m.status} member cannot become {args['status']}")
-    m.status = args["status"]
+    reason = args.get("reason") or ""
+    if not isinstance(reason, str) or len(reason) > 200:
+        raise Fail("reason is a text of at most 200 characters")
+    m.status, m.status_reason = args["status"], reason
     return {"status": m.status}
+
+
+@op("user.view", read=True)
+def member_standing(c, args):
+    """The membership ``status`` of ``user`` and the ``reason`` it was set for, each "" when there is none."""
+    m = Member[args["user"]]
+    return {"status": m.status if m else "", "reason": m.status_reason if m else ""}
 
 
 @op("user.delete", governed=in_charge("user.delete"), parties=subject)

@@ -53,6 +53,9 @@ All are optional. The manifest's `hooks` lists the ones the codex implements.
 | `init` | `codex_install`, after activating the codex | `{}` | anything |
 | `on_user_register` | `realm_join`, after someone joins | `{"user"}` | anything |
 | `on_stage_change` | a change of the realm's stage | `{"stage"}` | anything |
+| `on_seats_change` | `position_create`, `position_edit` and `position_close`, when a department has more or fewer seats than before; not when a codex made the change | `{"department", "before", "seats", "policy"}` | anything; the codex may set the department's policy anew |
+| `on_invoice_paid` | the check that finds an invoice paid | `{"invoice", "payer", "reason"}` | anything |
+| `check_appointment` | `appoint` and `appoint_acting`, for a member | `{"user", "position", "status", "reason"}`, the last two of the membership | `{"refuse": "<why>"}` refuses it; anything else lets it through |
 | `assign_quarter` | `join_targets`, in a federation | `{"user", "quarters": [{"id", "name", "population", …}]}` | `{"quarter": "<id>"}`, one of the offered ids; anything else keeps the default |
 
 A codex may list more functions in `hooks` and have the realm run them on a schedule: `realm.schedule(pay_salaries)`
@@ -61,9 +64,12 @@ in a hook runs the codex's `pay_salaries` (also a `@hook`) at once and then ever
 to the realm: it shows in the task list, no member can change it, and it ends when the active codex no longer lists the
 function. Schedule again in `init`, so that an upgrade of the codex keeps its schedule.
 
-Today only `setup_launch` changes the stage (to `alpha`). The later stages of the lifecycle
-(`beta`, `production`, …, GGG §10) have no operation yet, so a hook written for them, like
-agora's billing at `beta`, does not fire.
+`setup_launch` puts the realm in `alpha`, and `realm_stage_set` then in `beta` and `production`. The department to which
+the codex gives `realm.set_stage` decides, when the call names it, else the whole realm does. Nothing enters the later
+stages of the lifecycle (`deprecation`, `terminated`, GGG §10) yet.
+
+An entry of the manifest's `parameters` with `decided_by`, a department, is a setting that department may change with
+`codex_setting_set`, within the entry's `min` and `max`.
 
 `init` should be **idempotent**: it runs again on every install of the codex, including upgrades
 and reverts.

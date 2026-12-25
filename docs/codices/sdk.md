@@ -53,7 +53,7 @@ sequenceDiagram
 |---|---|
 | `realm.config` | The codex manifest merged with the realm's `config_overrides` |
 | `realm.setting(path, default=None)` | One value of `config` by dotted path: `realm.setting("fees.registration", 0)` |
-| `realm.info` | Facts about the realm: `name`, `status`, `accounting_currency`, `accounting_currency_decimals`, `is_capital`, `is_quarter`, `open_registration` |
+| `realm.info` | Facts about the realm: `name`, `status`, `accounting_currency`, `accounting_currency_decimals`, `is_capital`, `is_quarter`, `open_registration`, `stages` (the date it first entered each stage: `{"beta": "2026-12-25"}`) |
 | `realm.stage` | `realm.info["status"]`: `setup`, `alpha`, `beta`, … |
 | `realm.now` | The chain time, in seconds |
 | `realm.today` | The date in the realm's time zone: `"2026-11-09"` |

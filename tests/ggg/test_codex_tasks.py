@@ -4,10 +4,11 @@
 import fake_chain
 import pytest
 from api import codex, orgs
-from ggg import Event, Position, Realm, Task, TaskExecution, TaskSchedule, Transfer
+from api.proposals import root
+from ggg import Department, Event, Invoice, Member, Position, Realm, Task, TaskExecution, TaskSchedule, Transfer, Treasury
 from kit import denied, fire_timers, later, ok, rows
 from test_codex import build
-from test_treasury import funds, ledger_ok, payouts, setup_finance
+from test_treasury import balance_reply, funds, ledger_ok, payouts, setup_finance
 import world
 
 NAME = "proposal codex function tick"
@@ -212,3 +213,155 @@ def test_without_a_limit_it_is_everyone_or_nobody_as_before():
     fill(fund, 8_020)
     out = ok("payroll_run", "bob", **PAY)
     assert (out["seats"], out["total"]) == (2, 8_000) and "unpaid" not in out
+
+
+# --- arrears and debts
+
+def date(seconds):
+    from core import civil
+
+    return "%04d-%02d-%02d" % civil.civil_from_days(seconds // 86400)
+
+
+def test_who_held_a_seat_in_the_span_is_paid_though_they_left_and_who_came_later_is_not():
+    fund, day = crew(2), 86400
+    fill(fund, 100_000)
+    since, until = date(fake_chain.now() - day), date(fake_chain.now() + 5 * day)
+    later(day)
+    seat = Position["infrastructure.planning_officer"]
+    orgs.release([a for a in seat.appointments if a.user == "worker-1"])
+    later(10 * day)
+    world.person("late")
+    orgs.fill(seat, "late")
+    assert pay(limit=100, since=since, until=until) == (2, 0)
+    assert sorted(t.to for t in rows(Transfer)) == ["carla", "worker-1"]
+    assert pay(limit=100, since=since, until=until) == (0, 0)
+    assert "payroll 2026-11 Infrastructure" in Treasury["1"].payrolls_done  # not counted through again
+    for wrong in ({"since": since}, {"since": until, "until": since}, {"since": "2026-13-01", "until": until}):
+        assert denied("payroll_run", "bob", **PAY, limit=1, **wrong)
+
+
+def owing(amount, user="carla"):
+    invoice = ok("invoice_create", "bob", payer=user, amount=amount, items=[{"concept": "tax", "amount": amount}],
+                 due_at=fake_chain.now() + 10)["invoice"]
+    later(11)
+    return invoice
+
+
+def test_part_of_a_salary_pays_an_overdue_invoice():
+    fund = crew(1)
+    fill(fund, 100_000)
+    owing(5_000)
+    balance_reply(0)
+    assert pay(limit=1, withhold=30_000_000) == (1, 0)
+    assert [(t.to, t.amount, t.status) for t in rows(Transfer)] == [("carla", 2_800, "completed"),
+                                                                 ("Invoice:INV-1", 1_200, "completed")]
+    assert funds()["ROADS"] == 100_000 - 4_000 - 2 * 10
+    assert pay(limit=1, withhold=30_000_000) == (0, 0)  # the seat is paid
+
+
+def test_who_has_paid_is_withheld_nothing_though_nobody_checked():
+    fund = crew(1)
+    fill(fund, 100_000)
+    owing(500)
+    balance_reply(500)
+    assert pay(limit=1, withhold=30_000_000) == (1, 0)
+    assert [(t.to, t.amount) for t in rows(Transfer)] == [("carla", 4_000)] and Invoice["INV-1"].status == "paid"
+
+
+def test_a_salary_the_ledger_refuses_withholds_nothing():
+    fund = crew(1)
+    fill(fund, 100_000)
+    owing(500)
+    balance_reply(0)
+    fake_chain.state["replies"][("realm-ledger", "icrc1_transfer")] = "(variant { Err = variant { TemporarilyUnavailable } })"
+    pay(limit=1, withhold=30_000_000)
+    assert [t.status for t in rows(Transfer)] == ["failed", "cancelled"] and funds()["ROADS"] == 100_000
+
+
+def test_an_overdue_invoice_takes_one_surcharge_and_is_found_by_the_filters():
+    crew(1)
+    first_one = owing(1_000)
+    balance_reply(0)
+    due = lambda **kw: [i["id"] for i in ok("invoice_due_list", "bob", due_before=fake_chain.now(), **kw)["invoices"]]  # noqa: E731
+    assert due(status="pending") == [first_one] and "only an overdue" in denied("invoice_surcharge", "bob",
+                                                                          invoice=first_one, amount=50, due_at=0)
+    ok("invoice_refresh", "bob", invoice=first_one)
+    assert due(status="overdue", surcharged=False) == [first_one] == due(status="overdue", payer_status="active")
+    extra = ok("invoice_surcharge", "bob", invoice=first_one, amount=50, due_at=fake_chain.now() + 10)["surcharge"]
+    assert (Invoice[extra].amount, Invoice[extra].payer) == (50, "User:carla")
+    assert "already" in denied("invoice_surcharge", "bob", invoice=first_one, amount=50, due_at=0)
+    assert due(status="overdue", surcharged=False) == [] == due(status="overdue", kinds=["membership"])
+    Member["carla"].status = "suspended"
+    assert due(status="overdue", payer_status="active") == []
+
+
+# --- stages, settings and hooks of the realm's own events
+
+HOOKS = SOURCE + '''
+
+@hook
+def on_seats_change(args):
+    realm.effect("notification_send", recipient="User:alice", title="%s %s %s" % (
+        args["department"], args["before"], args["seats"]))
+
+
+@hook
+def check_appointment(args):
+    if args["reason"] == "debt":
+        return {"refuse": "pay first"}
+'''
+SETTING = {"path": "taxes.rate", "type": "integer", "min": 0, "max": 20, "decided_by": "Finance"}
+
+
+def test_a_realm_goes_through_its_stages_one_by_one_and_never_back():
+    build()
+    Realm["1"].status = "alpha"
+    root().policy = {"m": 2, "n": 3}
+    vote = ok("realm_stage_set", "ctl", stage="beta")
+    assert vote["requires_vote"]  # with no department named the whole realm decides
+    assert "beta comes next" in denied("realm_stage_set", "ctl", stage="production")
+    assert "does not handle" in denied("realm_stage_set", "ctl", stage="beta", department="Finance")
+    assert "realm.set_stage" in denied("realm_stage_set", "alice", stage="beta")
+    from test_codex import vote_through
+
+    vote_through(vote["proposal"])
+    assert Realm["1"].status == "beta" and "beta" in Realm["1"].manifest_data["stages"]
+    assert "production comes next" in denied("realm_stage_set", "ctl", stage="alpha")
+
+
+def test_a_codex_hears_of_seats_and_may_refuse_an_appointment():
+    build()
+    install(source=HOOKS, hooks=["init", "tick", "on_seats_change", "check_appointment"])
+    Department["Infrastructure"].policy = {"m": 1, "n": 1}
+    ok("position_create", "ctl", department="Infrastructure", position="infrastructure.clerk", headcount=2)
+    ok("position_edit", "ctl", position="infrastructure.clerk", title="Clerk")  # the same seats
+    ok("position_edit", "ctl", position="infrastructure.clerk", headcount=5)
+    heard = [t.split() for t in titles() if t.startswith("Infrastructure")]
+    assert sorted(int(b) - int(a) for _, a, b in heard) == [2, 3]
+    Member["alice"].status_reason = "debt"
+    assert "pay first" in denied("appoint", "ctl", user="alice", position="infrastructure.clerk")
+    ok("appoint", "ctl", user="dana" if Member["dana"] else "bob", position="infrastructure.clerk")
+
+
+def test_only_the_department_the_codex_names_changes_a_setting_within_its_bounds():
+    build()
+    install(parameters=[SETTING, {**SETTING, "path": "other", "decided_by": ""}], taxes={"rate": 5})
+    Department["Finance"].policy = {"m": 1, "n": 1}
+    for value in (21, -1, True, "5", 2.5):
+        assert denied("codex_setting_set", "ctl", path="taxes.rate", value=value)
+    assert "not a setting" in denied("codex_setting_set", "ctl", path="other", value=1)
+    assert "codex.configure" in denied("codex_setting_set", "alice", path="taxes.rate", value=1)
+    ok("codex_setting_set", "ctl", path="taxes.rate", value=7)
+    assert ok("codex_status", "ctl")["config"]["taxes"] == {"rate": 7}
+
+
+def test_a_function_that_never_ended_runs_again_after_some_hours():
+    build()
+    install()
+    fire_timers()
+    Task[NAME].status = "running"  # as a run that trapped leaves it
+    for _ in range(8):
+        later(3600)
+        fire_timers()
+    assert len(titles()) >= 2 and Task[NAME].status == "completed"

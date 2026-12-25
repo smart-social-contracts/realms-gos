@@ -25,7 +25,8 @@ CODICES_ROOT = REPO_ROOT / "codices" / "codices"
 # The same number as API in src/realm_backend/api/codex.py: a realm refuses any other.
 CODEX_API_VERSION = 2
 # The hooks the realm fires (docs/codices/README.md, "Hooks").
-KNOWN_HOOKS = {"init", "on_user_register", "on_stage_change", "assign_quarter"}
+KNOWN_HOOKS = {"init", "on_user_register", "on_stage_change", "assign_quarter", "on_seats_change", "on_invoice_paid",
+               "check_appointment"}
 
 # Shared files, not publishable codex packages.
 SKIP_DIRS = {"_common", "common"}

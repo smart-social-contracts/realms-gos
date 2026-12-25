@@ -3,11 +3,11 @@ import json
 
 from core import candid
 from core import chain
-from core import compliance, ranges, sync_log
+from core import compliance, localtime, ranges, sync_log
 from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, next_id, page, page_by,
                      view, window)
 from ggg import (AllocationRule, Budget, Contract, Department, External, FinancialReport, FiscalPeriod, Fund, Invoice,
-                 LedgerEntry, Loan, NFTToken, Organization, PaymentAccount, Realm, TaxDeclaration, Token,
+                 LedgerEntry, Loan, Member, NFTToken, Organization, PaymentAccount, Realm, TaxDeclaration, Token,
                  Transfer, Treasury)
 from ggg.finance.budget import KINDS
 from core.op import op
@@ -380,9 +380,15 @@ def reverse(t, why, status="failed"):
     t.status = status
 
 
+def withheld(t):
+    """Whether ``t`` is part of a salary that pays the employee's own overdue invoice instead (payroll_run)."""
+    return bool(t.payroll) and t.to.startswith("Invoice:")
+
+
 def send(t):
     token = find(Token, t.symbol)
-    arg = icrc1_arg(account(address(t.to, t.symbol)), t.amount, t.id.encode())
+    to = account(chain.self_id(), subaccount(t.invoice.id)) if withheld(t) else account(address(t.to, t.symbol))
+    arg = icrc1_arg(to, t.amount, t.id.encode())
     try:
         reply = yield from chain.call(token.ledger, "icrc1_transfer", arg)
     except Exception as e:
@@ -740,6 +746,10 @@ def refresh(inv):
     if received >= inv.amount:
         receive(inv, received, ledger)
         yield from collect(inv, received)
+        from api import codex  # it imports api.extensions, which imports this module
+
+        yield from codex.hook("on_invoice_paid", {"invoice": inv.id, "payer": inv.payer, "reason": inv.reason})
+        return "paid"
     elif inv.due_at and chain.now() > inv.due_at:
         inv.status = "overdue"
     return inv.status
@@ -809,9 +819,57 @@ def invoice_refresh(c, args):
     statuses = {}
     for inv in rows:
         # a row read before an earlier invoice's ledger call belongs to that message: read it again
-        statuses[inv.id] = yield from refresh(find(Invoice, inv.id))
+        try:
+            statuses[inv.id] = yield from refresh(find(Invoice, inv.id))
+        except Fail:
+            raise
+        except Exception as e:  # noqa: BLE001  a ledger that does not answer: a trap would leave a task running for ever
+            raise Unavailable(f"the ledger did not answer for {inv.id}: {str(e)[:200]}")
     return {"checked": len(rows), "paid": sum(s == "paid" for s in statuses.values()), "invoices": statuses,
             "next": nxt}
+
+
+@op("treasury.view", read=True, returns="invoices")
+def invoice_due_list(c, args):
+    """Unpaid invoices due before ``due_before`` (seconds) whose ``status`` is ``pending`` or ``overdue``, one page of rows
+    (``from``, ``count``) at a time: a page holds those of its rows that match, so it may be empty with a ``next``.
+    Optional filters: ``payer``, ``kinds`` (the reason before its first colon), ``surcharged`` (whether invoice_surcharge
+    has billed one on it) and ``payer_status`` (of the member who owes it). Returns ``invoices`` and ``next``."""
+    status, before, kinds = args["status"], int(args["due_before"]), args.get("kinds")
+    if status not in ("pending", "overdue"):
+        raise Fail("status is pending or overdue")
+    if args.get("payer"):
+        rows, nxt = page_by(Invoice, "payer", payer_ref(args["payer"]), args)
+        rows = [i for i in rows if i.status == status]
+    else:
+        rows, nxt = page_by(Invoice, "status", status, args)
+
+    def matches(i):
+        if not i.due_at or i.due_at >= before or (kinds is not None and i.reason.partition(":")[0] not in kinds):
+            return False
+        if args.get("surcharged") is not None and bool(i.facts.get("surcharge")) != args["surcharged"]:
+            return False
+        member = Member[i.payer.removeprefix("User:")] if args.get("payer_status") else None
+        return not args.get("payer_status") or (member is not None and member.status == args["payer_status"])
+
+    return {"invoices": [view(i, "id", "payer", "amount", "symbol", "due_at", "status", "reason") for i in rows
+                         if matches(i)], "next": nxt}
+
+
+@op("treasury.manage")
+def invoice_surcharge(c, args):
+    """Bill the payer of the overdue ``invoice`` a surcharge of ``amount``, due at ``due_at``, once: an invoice of its own,
+    because an overdue one takes no more lines (GGG), so that the debt is paid off with what was first asked. Its reason
+    is ``surcharge:<invoice>``. Returns it as ``surcharge``."""
+    inv, amount = find(Invoice, args["invoice"]), positive(args)
+    if inv.status != "overdue":
+        raise Conflict(f"{inv.id} is {inv.status}: only an overdue invoice takes a surcharge")
+    if inv.facts.get("surcharge"):
+        raise Conflict(f"{inv.id} has its surcharge already: {inv.facts['surcharge']}")
+    extra = new_invoice(inv.payer, [{"concept": "surcharge", "amount": amount}], inv.symbol, args["due_at"],
+                        f"surcharge:{inv.id}")
+    inv.facts = {**inv.facts, "surcharge": extra.id}
+    return {"surcharge": extra.id}
 
 
 def booked_into(inv):
@@ -1465,51 +1523,31 @@ def budget_view(c, args):
 # --- payroll and reports --------------------------------------------------------------------------
 
 PAYROLL_MOST = 500  # seats a payroll_run with a limit pays
-
-
-def payable(note, seats, limit, funds, fee):
-    """Of ``seats``, the ``(user, salary)`` to pay now: at most ``limit`` not yet paid under the payroll ``note``, in
-    order, passing over a salary that ``funds`` cannot cover; and how many are left ``unpaid`` after them. A transfer
-    that failed gave its money back, so its seat is paid again; one whose outcome is not known is not."""
-    paid = {}  # a user may hold several seats of the department
-    for t in each(Transfer, "payroll", note):
-        if t.status not in ("failed", "cancelled"):
-            paid[t.to] = paid.get(t.to, 0) + 1
-    chosen, left = [], 0
-    for user, salary in seats:
-        if paid.get(user):
-            paid[user] -= 1
-        elif len(chosen) < limit and salary + fee <= funds:
-            chosen.append((user, salary))
-            funds -= salary + fee
-        else:
-            left += 1
-    return chosen, {"unpaid": left}
+DEBTS = 5  # overdue invoices one salary pays at most
+DONE_KEPT = 500  # finished payrolls remembered, so that they are not counted through again
 
 
 @op("org.manage_budget", governed=lambda a: find(Department, a["department"]))
 def payroll_run(c, args):
     """Pay each active, non-agent appointee of ``department`` their position's salary in ``symbol`` (default the realm
-    currency) from its fund, once per ``period`` label (e.g. 2026-11): all of them, or nobody when the fund cannot. With
-    a ``limit`` (1 to 500), pay at most that many of those not yet paid for the period, whom the fund can pay, and leave
-    the others for the next call: ``unpaid`` counts them. Returns ``transfers``, ``seats``, ``total``."""
-    dept, label, limit = find(Department, args["department"]), args["period"], args.get("limit")
-    if limit is not None and (type(limit) is not int or not 1 <= limit <= PAYROLL_MOST):
-        raise Fail(f"limit is a whole number from 1 to {PAYROLL_MOST}")
+    currency) from its fund, once per ``period`` label (e.g. 2026-11): all of them, or nobody when the fund cannot.
+    Returns ``transfers``, ``seats``, ``total``.
+
+    With a ``limit`` (1 to 500), pay at most that many of those not yet paid for the period, whom the fund can pay, and
+    leave the others for the next call: ``unpaid`` counts them. Then also, optionally: ``since`` and ``until`` (dates, the
+    second not included), to pay whoever held a seat between them, though it has ended; and ``withhold``, the share of a
+    salary (hundred-millionths) that may go to the employee's own overdue invoices, the oldest first."""
+    dept, label = find(Department, args["department"]), args["period"]
     fund, symbol = dept.fund, args.get("symbol") or currency()
     if fund is None:
         raise Conflict(f"{dept.id} has no fund")
     note = f"payroll {label} {dept.id}"
-    if limit is None and first(Transfer, "payroll", note):
+    if args.get("limit") is not None:
+        return (yield from pay_batch(c, dept, fund, symbol, note, args))
+    if first(Transfer, "payroll", note):
         raise Conflict(f"{dept.id} payroll for {label} already ran")
     seats = [(a.user, pos.salary) for pos in dept.positions if pos.salary > 0
              for a in pos.appointments if a.status == "active" and not a.agent]
-    unpaid = {}
-    if limit is not None:
-        seats, unpaid = payable(note, seats, limit, balance(fund, symbol), find(Token, symbol).fee)
-        if not seats:
-            c.quiet = True  # nothing changed: the audit log keeps the passes that paid someone
-            return {"transfers": [], "seats": 0, "total": 0, **unpaid}
     total = sum(s for _, s in seats)
     fees = len(seats) * find(Token, symbol).fee
     need = total + fees
@@ -1522,7 +1560,170 @@ def payroll_run(c, args):
     results = []
     for t in batch:
         results.append((yield from send(t)))
-    return {"transfers": results, "seats": len(batch), "total": total, **unpaid}
+    return {"transfers": results, "seats": len(batch), "total": total}
+
+
+def batch_terms(args):
+    """``limit``, ``withhold`` and the seconds between which a seat is paid, or None for the seats held now."""
+    limit, share = args["limit"], args.get("withhold") or 0
+    if type(limit) is not int or not 1 <= limit <= PAYROLL_MOST:
+        raise Fail(f"limit is a whole number from 1 to {PAYROLL_MOST}")
+    if type(share) is not int or not 0 <= share < ONE:
+        raise Fail(f"withhold is a whole number from 0 to {ONE - 1}")
+    if not args.get("since") and not args.get("until"):
+        return limit, share, None
+    try:
+        start, end = (localtime.day_bounds(localtime.day_number(args.get(k)))[0] // localtime.NS for k in ("since", "until"))
+    except ValueError as e:
+        raise Fail(str(e))
+    if start >= end:
+        raise Fail("since is before until")
+    return limit, share, (start, end)
+
+
+def paid_seats(dept, span):
+    """The ``(user, salary)`` of each seat of ``dept`` to pay, at today's salary: those held now, or between the two
+    seconds of ``span``. Who left a seat and took it again in between holds it once."""
+    def held(a):
+        if span is None:
+            return a.status == "active"
+        return (a.started_at or 0) < span[1] and (a.status == "active" or (a.ended_at or 0) > span[0])
+
+    return [(user, pos.salary) for pos in dept.positions if pos.salary > 0
+            for user in dict.fromkeys(a.user for a in pos.appointments if not a.agent and held(a))]
+
+
+def payable(note, seats, limit, funds, fee, share, debts):
+    """Of ``seats``, the ``(user, salary, cuts)`` to pay now: at most ``limit`` not yet paid under the payroll ``note``, in
+    order, passing over a salary that ``funds`` cannot cover; and how many are left unpaid after them. ``cuts`` are the
+    ``(invoice id, amount)`` that ``share`` of the salary pays of the user's ``debts``. A transfer that failed gave its
+    money back, so its seat is paid again; one whose outcome is not known is not."""
+    paid = {}  # a user may hold several seats of the department
+    for t in each(Transfer, "payroll", note):
+        if t.status not in ("failed", "cancelled") and not withheld(t):
+            paid[t.to] = paid.get(t.to, 0) + 1
+    owed = {user: [list(d) for d in rows] for user, rows in debts.items()}
+    chosen, left = [], 0
+    for user, salary in seats:
+        if paid.get(user):
+            paid[user] -= 1
+            continue
+        cuts, room = [], salary * share // ONE
+        for debt in owed.get(user, []):
+            part = min(debt[1], room)
+            if part > 0:
+                cuts.append((debt[0], part))
+                debt[1] -= part
+                room -= part
+        cost = salary + fee * (1 + len(cuts))
+        if len(chosen) < limit and cost <= funds:
+            chosen.append((user, salary, cuts))
+            funds -= cost
+        else:
+            left += 1
+    return chosen, left
+
+
+def debts_of(user, symbol):
+    """The overdue invoices of ``user`` in ``symbol``, the oldest first, as ``(invoice id, what is missing)``. The ledger is
+    asked first: whoever has paid owes nothing, and an invoice past its date is overdue, though nobody checked it yet.
+    A generator."""
+    rows = sorted((i for i in each(Invoice, "payer", f"User:{user}") if i.symbol == symbol
+                   and (i.status == "overdue" or (i.status == "pending" and 0 < i.due_at < chain.now()))),
+                  key=lambda i: (i.due_at, int(i._id)))
+    found = []
+    for i in [r.id for r in rows[:DEBTS]]:
+        if (yield from refresh(find(Invoice, i))) != "overdue":
+            continue
+        held = yield from held_by(find(Invoice, i), find(Token, symbol).ledger)
+        inv = find(Invoice, i)
+        coming = sum(t.amount for t in inv.transfers if t.status in ("sending", "pending", "unconfirmed"))
+        if inv.amount > held + coming:
+            found.append((i, inv.amount - held - coming))
+    return found
+
+
+def finished(note, add=False):
+    """Whether everyone was paid under the payroll ``note`` of a time that is over, or, with ``add``, remember it."""
+    t = Treasury["1"]
+    done = t.payrolls_done if t is not None else []
+    if add and t is not None and note not in done:
+        t.payrolls_done = [*done, note][-DONE_KEPT:]
+    return note in done
+
+
+def pay_batch(c, dept, fund, symbol, note, args):
+    """payroll_run with a ``limit``. A generator."""
+    limit, share, span = batch_terms(args)
+    nothing = {"transfers": [], "seats": 0, "total": 0, "unpaid": 0}
+    c.quiet = True  # until it pays someone: the audit log keeps the passes that did
+    if finished(note):
+        return nothing
+    fee = find(Token, symbol).fee
+
+    def choose(debts):
+        return payable(note, paid_seats(dept, span), limit, balance(find(Fund, fund.id), symbol), fee, share, debts)
+
+    chosen, left = choose({})
+    if chosen and share:
+        debts = {}
+        try:
+            for user in dict.fromkeys(user for user, _, _ in chosen):
+                debts[user] = yield from debts_of(user, symbol)
+        except Fail:
+            raise
+        except Exception as e:  # noqa: BLE001  a ledger that does not answer: nobody is paid, and the next call tries again
+            raise Unavailable(f"the ledger did not answer: {str(e)[:200]}")
+        dept, fund = find(Department, dept.id), find(Fund, fund.id)  # the ledger's answers ended the message
+        chosen, left = choose(debts)
+    if not chosen:
+        if not left and span and span[1] <= chain.now() and all(
+                t.status in ("completed", "failed", "cancelled") for t in each(Transfer, "payroll", note)):
+            finished(note, add=True)
+        return {**nothing, "unpaid": left}
+    p, batch, refusal, total = period(), [], None, 0
+    for user, salary, cuts in chosen:
+        try:
+            refuse_overspend(p, spending(fund, "payroll", salary, fee * (1 + len(cuts))))
+        except Fail as e:  # the budget has no room for this one: it may for a smaller salary
+            refusal, left = refusal or e, left + 1
+            continue
+        kept, total = sum(part for _, part in cuts), total + salary
+        pay = reserve(p, fund, user, symbol, salary - kept, "payroll", f"{note}: {user}", payroll=note, user=user)
+        batch.append((user, pay.id, [withhold(p, fund, user, symbol, part, note, find(Invoice, i)) for i, part in cuts]))
+    if not batch:
+        raise refusal
+    c.quiet, results, touched = False, [], []
+    for user, pay, cuts in batch:
+        out = yield from send(find(Transfer, pay))
+        results.append(out)
+        for cut in cuts:
+            if out["status"] == "failed":  # not paid, so nothing is withheld: the next call pays the whole salary
+                reverse(find(Transfer, cut), "the salary was not paid", status="cancelled")
+                continue
+            sent = yield from send(find(Transfer, cut))
+            results.append(sent)
+            if sent["status"] == "failed":  # it goes to the employee, whose salary it is
+                t = find(Transfer, cut)
+                back = reserve(booking_period(), find(Fund, fund.id), user, symbol, t.amount, "payroll",
+                               f"{note}: {user}, withheld by mistake", user=user)
+                results.append((yield from send(back)))
+            touched.append(find(Transfer, cut).invoice.id)
+    for i in dict.fromkeys(touched):
+        try:
+            yield from refresh(find(Invoice, i))
+        except Exception:  # noqa: BLE001  the salaries are paid: the next check of the invoice finds its money
+            continue
+    return {"transfers": results, "seats": len(batch), "total": total, "unpaid": left}
+
+
+def withhold(p, fund, user, symbol, amount, note, inv):
+    """Book ``amount`` of the salary of ``user`` as paid to the realm's account of their invoice ``inv``, where its check
+    finds it as any payment. Returns the transfer's id."""
+    t = reserve(p, fund, f"Invoice:{inv.id}", symbol, amount, "payroll", f"{note}: {user}, withheld for {inv.id}",
+                payroll=note, user=user)
+    t.invoice = inv
+    return t.id
 
 
 def statements_of(period, args):

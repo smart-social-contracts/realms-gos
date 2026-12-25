@@ -1,6 +1,6 @@
 import json
 
-from core import auth, chain, civil, journal, localtime
+from core import auth, chain, journal, localtime
 from core import change_list
 from core import it_team
 from core import layered_codex as store
@@ -8,7 +8,7 @@ from core import legislation
 from core import sandbox
 from core import signing
 from core.db import Conflict, Fail, Forbidden, NotFound, find, first, latest, view, window
-from ggg import Codex, InstallJob, LayeredCodex, Realm, Task, TaskExecution, TaskSchedule
+from ggg import Codex, Department, InstallJob, LayeredCodex, Realm, Task, TaskExecution, TaskSchedule
 from core.op import op
 from api import extensions
 from api.extensions import checksum, trust
@@ -97,9 +97,8 @@ def hook(name, context=None):
     codex = active_legacy()
     if codex is None or name not in (codex.manifest or {}).get("hooks", []):
         return None
-    today = "%04d-%02d-%02d" % civil.civil_from_days(localtime.local_day(chain.now() * localtime.NS)[0])
-    facts = {"codex": codex.id, "config": config(codex), "now": chain.now(), "today": today,
-             "realm": view(Realm["1"], *REALM_FIELDS)}
+    facts = {"codex": codex.id, "config": config(codex), "now": chain.now(), "today": localtime.today(),
+             "realm": {**view(Realm["1"], *REALM_FIELDS), "stages": Realm["1"].manifest_data.get("stages", {})}}
     try:
         out = yield from sandbox.call(codex.source, name, context or {}, facts, codex.capabilities or [])
     except Exception as e:  # noqa: BLE001  the hook's own failure, whatever it is, is the codex's: never the caller's
@@ -119,7 +118,8 @@ def hook(name, context=None):
     return out
 
 
-FIRED = ("init", "on_user_register", "on_stage_change", "assign_quarter")  # the hooks the realm fires itself
+FIRED = ("init", "on_user_register", "on_stage_change", "assign_quarter", "on_seats_change", "on_invoice_paid",
+         "check_appointment")  # the hooks the realm fires itself
 TASK_EVERY = 3600  # seconds: the shortest time between two runs of a codex's function
 RUNS_KEPT = 100  # of each function a codex schedules
 
@@ -178,6 +178,39 @@ def codex_task_run(c, args):
         tasks.unschedule(find(Task, task_name(args["hook"])))
         return {"ran": False}
     return {"ran": True, "error": Realm["1"].codex_install_state.get("error", "")}
+
+
+def parameter(args):
+    """The entry of the active codex's ``parameters`` for the setting ``path``, which must name the department that
+    decides it (``decided_by``): the codex says which of its settings a realm may change, and who does."""
+    codex = active_legacy()
+    entries = (codex.manifest or {}).get("parameters", []) if codex else []
+    entry = next((p for p in entries if p.get("path") == args["path"] and p.get("decided_by")), None)
+    if entry is None:
+        raise Fail(f"{args['path']} is not a setting the active codex lets a department change (decided_by)")
+    return entry
+
+
+def checked_setting(args):
+    entry, value = parameter(args), args["value"]
+    whole = entry.get("type") == "integer"
+    if isinstance(value, bool) or not isinstance(value, int if whole else (int, float)):
+        raise Fail(f"{args['path']} is a {'whole ' if whole else ''}number")
+    if not entry.get("min", value) <= value <= entry.get("max", value):  # false for NaN too
+        raise Fail(f"{args['path']} is from {entry.get('min', 'any')} to {entry.get('max', 'any')}")
+
+
+@op("codex.configure", governed=lambda a: find(Department, parameter(a)["decided_by"]), check=checked_setting)
+def codex_setting_set(c, args):
+    """Change the setting ``path`` of the active codex to ``value``, a number within the bounds the codex gives it. Only a
+    setting whose entry in the manifest's ``parameters`` names a department in ``decided_by``, which decides."""
+    checked_setting(args)
+    data = Realm["1"].manifest_data or {}
+    override = args["value"]
+    for part in reversed(args["path"].split(".")):
+        override = {part: override}
+    Realm["1"].manifest_data = {**data, "config_overrides": merge(data.get("config_overrides", {}), override)}
+    return {"path": args["path"]}
 
 
 def compute(name, context, decimals=None, rounding=2):

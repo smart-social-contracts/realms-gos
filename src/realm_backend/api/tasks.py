@@ -173,8 +173,19 @@ def fire(name):
         arm(s)
     else:
         enable(s, False)
-    if s.task.status not in BUSY + ("cancelled",):
+    if s.task.status not in BUSY + ("cancelled",) or stuck(s.task):
         yield from execute(s.task)
+
+
+STUCK = 6 * 3600  # seconds after which a codex's function that has not ended is taken for dead
+
+
+def stuck(task):
+    """Whether ``task``, a codex's function, is running since long ago: a run that trapped after calling another canister
+    never ends, and nobody but the realm can start the task again."""
+    runs = children(task, "executions")
+    return (task.name.startswith(f"{OWN}codex function ") and task.status in BUSY and bool(runs)
+            and chain.now() - TaskExecution.load(str(runs[-1])).started_at > STUCK)
 
 
 def rearm(start=1):
