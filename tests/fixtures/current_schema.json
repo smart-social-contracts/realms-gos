@@ -2405,6 +2405,11 @@
     "kind": "property",
     "type": "String"
    },
+   "request": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "status": {
     "default": "pending",
     "kind": "property",
