@@ -15,11 +15,14 @@ DAY = 86400
 # keeps the key it derived for as long as its tab stays signed in as the member (sharing.ts), so a day of sessions and
 # reloads, on more than one device, fits in this.
 KEYS_A_DAY = 30
+# The keys a day for all the members together, about 26 T cycles: however many members the realm has, a day of
+# derivations spends no more.
+KEYS_A_DAY_IN_ALL = 1_000
 # What the realm keeps for its own running: under it, it derives nobody's key, since a canister that runs out of
 # cycles stops answering and is later deleted with its data.
 KEY_FLOOR = 1_000_000_000_000
-# The keys each member had derived today, on the heap: an upgrade starts the day's count again.
-derived = {"day": -1, "by": {}}
+# The keys each member had derived today, and all of them together, on the heap: an upgrade starts the day's count again.
+derived = {"day": -1, "by": {}, "total": 0}
 
 
 def blob(hex_text, name="a blob"):
@@ -129,24 +132,28 @@ def deriving(user, args, grant):
 
 
 def count_key(user):
-    """Count one more key derived for ``user`` today, or refuse it (Unavailable): once they had KEYS_A_DAY today, and
-    while the realm holds less than KEY_FLOOR cycles."""
+    """Count one more key derived for ``user`` today, or refuse it (Unavailable): once they had KEYS_A_DAY today, once
+    the members had KEYS_A_DAY_IN_ALL today together, and while the realm holds less than KEY_FLOOR cycles."""
     if chain.cycles() < KEY_FLOOR:
         raise Unavailable("the realm is short of cycles and derives no key until it is topped up: try again later")
     today = chain.now() // DAY
     if derived["day"] != today:
-        derived.update(day=today, by={})
+        derived.update(day=today, by={}, total=0)
     if derived["by"].get(user, 0) >= KEYS_A_DAY:
         raise Unavailable(f"a member's key is derived at most {KEYS_A_DAY} times a day: try again tomorrow")
+    if derived["total"] >= KEYS_A_DAY_IN_ALL:
+        raise Unavailable(f"the realm derives at most {KEYS_A_DAY_IN_ALL} keys a day for all its members together: "
+                          "try again tomorrow")
     derived["by"][user] = derived["by"].get(user, 0) + 1
+    derived["total"] += 1
 
 
 @op("self.data_manage", returns="encrypted_key", secret=("encrypted_key",), delivers=("encrypted_key",),
     summary=deriving, title="Hand over a copy of your key")
 def crypto_derive_key(c, args):
     """Your vetKey, encrypted to ``transport_public_key`` (hex). It opens only what was wrapped for you. At most
-    KEYS_A_DAY a day for each member, and none while the realm holds less than KEY_FLOOR cycles: each one costs it a
-    vetKD derivation."""
+    KEYS_A_DAY a day for each member and KEYS_A_DAY_IN_ALL for all of them together, and none while the realm holds
+    less than KEY_FLOOR cycles: each one costs it a vetKD derivation."""
     blob(args["transport_public_key"], "transport_public_key")  # a key that cannot be sent is not counted
     count_key(c.user)
     return {"encrypted_key": (yield from vetkey(c.user.encode(), args["transport_public_key"]))}

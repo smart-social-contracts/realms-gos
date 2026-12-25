@@ -277,6 +277,22 @@ def test_a_member_has_their_key_derived_up_to_the_days_limit_and_again_the_next_
     assert derive()["ok"]
 
 
+def test_the_members_have_their_keys_derived_up_to_the_realms_limit_a_day_together_and_again_the_next_day(monkeypatch):
+    from api import crypto
+
+    world.build()
+    fake_chain.state["replies"][("aaaaa-aa", "vetkd_derive_key")] = '(record { 2_345 = blob "\\0a\\ffK\\5c" })'
+    monkeypatch.setattr(crypto, "KEYS_A_DAY_IN_ALL", 4)
+    for who in ("alice", "bob", "dana", "carla"):
+        assert derive(who)["ok"]
+    refused = derive("mallory")  # her first key of the day
+    assert refused["kind"] == "unavailable" and "at most 4 keys a day for all its members" in refused["error"]
+    assert len([c for c in fake_chain.state["attached"] if c[1] == "vetkd_derive_key"]) == 4
+    assert "mallory" not in crypto.derived["by"]
+    fake_chain.state["now"] += crypto.DAY
+    assert derive("mallory")["ok"]
+
+
 def test_no_key_is_derived_while_the_realm_is_short_of_cycles():
     from api import crypto
 
