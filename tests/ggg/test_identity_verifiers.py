@@ -298,3 +298,19 @@ def test_a_capital_s_member_never_takes_the_answer_to_a_request_made_for_a_quart
         assert not list(verifiers.verified_by("ic-passport-proof"))
     with north.here():
         assert ok("identity_submit", "alice", kind="passport", issuer="ic-passport-proof", ref=ref)["status"] == "verified"
+
+
+def test_a_person_has_at_most_ten_identity_proofs_waiting_at_once():
+    trusting()
+    registry()
+    for n in range(verifiers.PENDING_MAX - 1):
+        ok("identity_submit", "alice", kind="registry", issuer="ES", ref=f"vault:{n}")
+    _, ref = start("alice")  # the tenth, asked of the verifier
+    for refused in (call("identity_submit", "alice", kind="registry", issuer="ES", ref="vault:more"),
+                    call("identity_submit", "alice", kind="passport", issuer="ic-passport-proof", ref="")):
+        assert refused["kind"] == "conflict" and "at most 10 wait at once" in refused["error"], refused
+    assert sum(1 for i in Identity.load_some(1, Identity.max_id()) if i.status == "pending") == verifiers.PENDING_MAX
+    assert ok("identity_submit", "alice", kind="passport", issuer="ic-passport-proof", ref=ref)["status"] == "pending"
+    ok("identity_review", "ctl", identity=Identity.load_some(1, 1)[0].id, status="rejected")
+    ok("identity_submit", "alice", kind="registry", issuer="ES", ref="vault:again")
+    assert ok("identity_submit", "bob", kind="registry", issuer="ES", ref="vault:bob")["identity"]

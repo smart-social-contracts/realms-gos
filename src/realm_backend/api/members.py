@@ -551,10 +551,11 @@ def identity_submit(c, args):
     subdivision of the kind), ``issuer``, ``expires_at`` and ``ref`` (where the proof is kept). Returns ``identity``,
     pending until reviewed. An ``issuer`` the realm trusts for the ``kind`` (its ``identity_verifiers``) is asked by
     the realm itself and needs no review: an empty ``ref`` makes the request, whose link comes back as ``ref``, and
-    the same ``ref`` again reads the answer (core.verifiers)."""
+    the same ``ref`` again reads the answer (core.verifiers). At most ten of a person's proofs wait at once."""
     verifier = verifiers.trusted(args.get("issuer", ""), args["kind"])
     if verifier:
         return verifiers.submit(c, args, verifier, person)  # a generator: the realm calls the verifier
+    verifiers.refuse_more_waiting(next(each(Human, "user", c.user), None))
     i = Identity(id=next_id(Identity, "ID"), human=person(c.user), kind=args["kind"],
                  category=args.get("category", ""), issuer=args.get("issuer", ""), ref=args.get("ref", ""),
                  expires_at=int(args.get("expires_at") or 0))

@@ -43,6 +43,9 @@ PROTOCOLS = ("ic-passport-proof",)
 ENVIRONMENTS = ("production", "test")
 REQUEST_SECONDS = 15 * 60  # how long the member has to answer with the phone
 LINK = "ipp://request?c={canister}&r={request}"
+# The identity proofs one person may have waiting at once, reviewed by a person or asked of a verifier: each is a row the
+# realm keeps for good, and a verifier's answer is checked against every verified one (verified_by).
+PENDING_MAX = 10
 # A request's status as the registry reports it: still open, answered and checked, or over without a verified answer.
 WAITING, VERIFIED, OVER = ("Open", "Verifying"), "Verified", ("Failed", "Expired", "Superseded")
 
@@ -89,8 +92,17 @@ def submit(c, args, v, person):
     return (yield from ask(c, args, v, person))
 
 
+def refuse_more_waiting(human):
+    """Refuse a new identity proof for ``human`` (a Human, or None before their first) while PENDING_MAX of theirs
+    wait already."""
+    waiting = sum(1 for i in (human.identities if human else []) if i.status == "pending")
+    if waiting >= PENDING_MAX:
+        raise Conflict(f"{waiting} of your identity proofs wait already: at most {PENDING_MAX} wait at once")
+
+
 def ask(c, args, v, person):
     """Make the request at the verifier and keep a pending identity whose ``ref`` is its link."""
+    refuse_more_waiting(next(each(Human, "user", c.user), None))
     reply = yield from (relay("quarter_identity_request", v, args["kind"]) if in_quarter() else create(v))
     ok = made(v, reply)
     i = Identity(id=next_id(Identity, "ID"), human=person(c.user), kind=args["kind"], issuer=v["issuer"],
