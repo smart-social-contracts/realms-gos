@@ -646,3 +646,17 @@ def test_a_leg_reported_again_leaves_no_second_audit_event():
     for _ in range(3):
         assert leg("north", vote, "passed", yes=2)["ok"]  # the same leg again: nothing new
     assert reports() == first
+
+
+def test_an_export_shows_no_secret_field_of_a_federal_vote_nor_of_a_federation_message_stored_with_one():
+    """Rows an earlier release kept whole: a federal vote's action and the result of running it, and a message whose
+    body carries the action."""
+    v = open_fv(*QUARTERS)
+    FederalVote[v].action = INVITE
+    FederalVote[v].tally = {"result": {"ok": True, "invite": {"id": "IN-1", "code": CODE}}}
+    FederationMessage(id="FM-99", topic="federal_vote.open", body={"vote": v, "action": INVITE},
+                      response={"ok": True, "action": INVITE})
+    for entity in ("FederalVote", "FederationMessage"):
+        rows = ok("realm_export", "ctl", entity=entity)["rows"]
+        assert rows and CODE not in json.dumps(rows), entity
+    assert FederalVote[v].action["args"]["code"] == CODE  # what the quarters run stays as it is

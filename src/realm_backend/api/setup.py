@@ -843,7 +843,8 @@ def realm_export(c, args):
     large returns fewer rows than ``count`` asks for: follow ``next``, never compute ``from``. Exporting ``Attribute``
     takes attribute.review as well, since its rows hold personal data in clear. ``RealmSecret`` and ``MemberEmail``
     are never exported: one holds the realm's own keys, the other the hashes of codes that prove an address. A pending
-    action, a proposal or an event is exported without the secrets of the call it carries, a task's step with its
+    action, a proposal, an event, a federal vote or a federation message is exported without the secrets of the call
+    it carries (federation.shown for a vote, as anyone reads it), a task's step with its
     arguments as the task list shows them, a request without its body and reply to whoever does not read it whole
     (requests.exported), and a sealed bid without its encrypted reference until its tender closes, as tender_get
     shows it."""
@@ -861,6 +862,13 @@ def realm_export(c, args):
         out = [legislation.proposal_shown(r) for r in out]
     if args["entity"] == "Event":
         out = [legislation.carried(r) for r in out]
+    if args["entity"] == "FederalVote":
+        from api import federation
+
+        out = [federation.shown(v) for v in rows]
+    if args["entity"] == "FederationMessage":
+        out = [{**r, "body": legislation.carried(r.get("body")), "response": legislation.carried(r.get("response"))}
+               for r in out]
     if args["entity"] == "TaskStep":
         from api import tasks
 
