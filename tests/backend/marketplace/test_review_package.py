@@ -14,7 +14,7 @@ from marketplace_backend.api import transfers as transfers_api
 from marketplace_backend.api import verification as ver_api
 from marketplace_backend.core.models import CodexListingEntity, ExtensionListingEntity
 
-from .conftest import grant_license
+from .conftest import grant_license, settle
 from .test_approval_pipeline import DIGEST, REGISTRY, FakeRegistry, publish_extension
 from .test_codices import _create as create_codex
 
@@ -290,10 +290,10 @@ def test_a_transfer_takes_the_other_kind_of_the_same_id_along(as_caller):
 
     as_caller(DEV)
     assert _codex_named(DEV)["success"]  # ext:voting and codex:voting, both DEV's
-    assert dev_api.transfer_listing(DEV, "ext", "voting", "heir")["action"] == "offered"
+    assert settle(dev_api.transfer_listing(DEV, "ext", "voting", "heir"))["action"] == "offered"
     grant_license("heir")
     as_caller("heir")
-    r = transfers_api.accept_listing_transfer("heir", "ext", "voting")
+    r = settle(transfers_api.accept_listing_transfer("heir", "ext", "voting"))
     assert r["success"] and r["with"] == "codex:voting"
     assert (ExtensionListingEntity["voting"].developer, CodexListingEntity["voting"].developer) == ("heir", "heir")
 
@@ -304,9 +304,9 @@ def test_a_transfer_leaves_another_developers_listing_of_the_same_id_as_it_is(as
     CodexListingEntity(codex_alias="voting", codex_id="voting", developer="someone-else", version="1.0.0",
                        verification_status="pending_review", is_active=True, installs=0, likes=0)
     as_caller(DEV)
-    assert dev_api.transfer_listing(DEV, "ext", "voting", "heir")["action"] == "offered"
+    assert settle(dev_api.transfer_listing(DEV, "ext", "voting", "heir"))["action"] == "offered"
     grant_license("heir")
     as_caller("heir")
-    r = transfers_api.accept_listing_transfer("heir", "ext", "voting")
+    r = settle(transfers_api.accept_listing_transfer("heir", "ext", "voting"))
     assert r["success"] and "with" not in r
     assert CodexListingEntity["voting"].developer == "someone-else"

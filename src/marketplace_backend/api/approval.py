@@ -16,6 +16,7 @@ import json
 
 from _cdk import Async, CallResult, Principal, Service, ic, service_update, text
 from api.config import get_file_registry_canister_id, is_id_segment, is_reviewer, is_semver
+from api.config import unwrap_call_result as _unwrap_call_result
 from api.developers import listing_id
 from api.verification import VALID_KINDS, _get_listing, twin_listing
 from ic_python_logging import get_logger
@@ -26,17 +27,6 @@ logger = get_logger("api.approval")
 class FileRegistryService(Service):
     @service_update
     def set_namespace_approval(self, args: text) -> text: ...
-
-
-def _unwrap_call_result(result) -> str:
-    """Normalize a basilisk inter-canister call result to its text payload."""
-    if isinstance(result, str):
-        return result
-    if isinstance(result, dict):
-        return result.get("Ok", result.get("ok", str(result)))
-    if hasattr(result, "Ok"):
-        return result.Ok
-    return str(result)
 
 
 def _is_controller() -> bool:

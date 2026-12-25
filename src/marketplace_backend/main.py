@@ -1977,7 +1977,7 @@ def admin_set_developer_name(args: text) -> text:
 
 
 @update
-def transfer_listing(item_kind: text, item_id: text, new_developer: text) -> GenericResult:
+def transfer_listing(item_kind: text, item_id: text, new_developer: text) -> Async[GenericResult]:
     """Hand a listing (item_kind ext | codex | assistant) to another principal.
     An admin's call does it at once ("transferred"). The owner's call offers it
     ("offered"): it changes hands when the principal accepts it
@@ -1986,24 +1986,26 @@ def transfer_listing(item_kind: text, item_id: text, new_developer: text) -> Gen
     the other kind with the same id goes along when it has the same owner: the
     answer then says "transferred with <kind>:<id>"."""
     try:
-        r = transfer_listing_impl(str(ic.caller()), item_kind, item_id, new_developer)
+        r = yield from transfer_listing_impl(str(ic.caller()), item_kind, item_id, new_developer)
         if not r["success"]:
             return {"Err": r["error"]}
         return {"Ok": r["action"] + (f" with {r['with']}" if r.get("with") else "")
-                + (f" with {r['along']}" if r.get("along") else "")}
+                + (f" with {r['along']}" if r.get("along") else "")
+                + (f" and {', '.join(r['also'])}" if r.get("also") else "")}
     except Exception as e:
         return {"Err": str(e)}
 
 
 @update
-def accept_listing_transfer(item_kind: text, item_id: text) -> GenericResult:
+def accept_listing_transfer(item_kind: text, item_id: text) -> Async[GenericResult]:
     """Take over a listing offered to the caller: while the offer holds (30 days, and the listing still its offerer's),
     with an active developer licence, and not suspended."""
     try:
-        r = accept_listing_transfer_impl(str(ic.caller()), item_kind, item_id)
+        r = yield from accept_listing_transfer_impl(str(ic.caller()), item_kind, item_id)
         if not r["success"]:
             return {"Err": r["error"]}
-        return {"Ok": r["action"] + (f" with {r['with']}" if r.get("with") else "")}
+        return {"Ok": r["action"] + (f" with {r['with']}" if r.get("with") else "")
+                + (f" and {', '.join(r['also'])}" if r.get("also") else "")}
     except Exception as e:
         return {"Err": str(e)}
 

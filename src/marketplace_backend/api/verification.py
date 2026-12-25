@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 
 from _cdk import ic
 from api.config import is_reviewer
-from api.developers import is_suspended, listing_id, namespace_twin
+from api.developers import id_root, is_suspended, listing_id, namespace_twin
 from api.licenses import has_active_license
 from core.models import (
     AssistantListingEntity,
@@ -88,18 +88,14 @@ def twin_refusal(item_kind: str, item_id: str, owner: str, new: bool = False):
     if twin is None and new and other_kind:
         twin = _get_listing(other_kind, (item_id or "").replace("/", "__"))
         if twin is not None and str(twin.developer or "") != owner:
-            return (f"'{item_id}' reads as {listing_id(other_kind, twin)!r}, {'an extension' if other_kind == 'ext' else 'a codex'} "
-                    f"of another developer: a codex 'a/b' is also named 'a__b'")
+            their = "an extension" if other_kind == "ext" else "a codex"
+            return (f"'{item_id}' reads as {listing_id(other_kind, twin)!r}, {their} of another developer: a codex "
+                    f"'a/b' is also named 'a__b'")
     if twin is None or str(twin.developer or "") == owner:
         return None
     other = "an extension" if item_kind == "codex" else "a codex"
     return (f"'{item_id}' belongs to another developer, as {other}: an extension and a codex of one id share the "
             f"registry's ext/{item_id}, so the id is theirs")
-
-
-def id_root(item_id: str) -> str:
-    """The first part of an id: "a" of the codex "a/b" and of the extension "a"."""
-    return str(item_id or "").split("/")[0]
 
 
 def root_holder(item_kind: str, item_id: str, owner: str):

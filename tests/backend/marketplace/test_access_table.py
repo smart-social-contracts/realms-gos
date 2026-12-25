@@ -123,7 +123,8 @@ def set_up(monkeypatch):
     assert "Ok" in main.create_extension(listing("ext"))
     assert "Ok" in main.create_codex(listing("codex"))
     assert "Ok" in main.create_assistant(listing("assistant"))
-    assert "Ok" in main.transfer_listing("assistant", "item", PRINCIPALS["developer"])  # an offer, for the rows below
+    # an offer, for the rows below
+    assert "Ok" in drive(main.transfer_listing("assistant", "item", PRINCIPALS["developer"]))
     approval = sys.modules["marketplace_backend.api.approval"]
     uploads = sys.modules["marketplace_backend.api.uploads"]
     for module in (approval, uploads):

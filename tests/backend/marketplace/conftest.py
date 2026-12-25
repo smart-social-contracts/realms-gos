@@ -214,6 +214,24 @@ def _reset_state():
 YEAR_SECONDS = 365 * 24 * 3600
 
 
+# What the file registry answers hand_over_package with when it has nothing of the listing yet
+HANDED_OVER = '{"ok": true, "namespaces": []}'
+
+
+def settle(value, reply=HANDED_OVER):
+    """The reply of a marketplace call that may wait on the file registry (a generator, such as an admin's transfer or
+    an accepted offer), the registry answering ``reply``; any other value as it is."""
+    if not hasattr(value, "send"):
+        return value
+    sent = None
+    while True:
+        try:
+            value.send(sent)
+        except StopIteration as stop:
+            return stop.value
+        sent = reply
+
+
 def grant_license(principal: str, *, duration_seconds: float = YEAR_SECONDS) -> None:
     """Give ``principal`` an active developer license.
 

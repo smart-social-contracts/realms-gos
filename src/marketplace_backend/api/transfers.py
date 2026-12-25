@@ -7,8 +7,10 @@ still its offerer's) and its offerer is not suspended. An admin's transfer needs
 
 from typing import Dict
 
+from _cdk import Async
+
 from api.config import caller_is_admin
-from api.developers import (TRANSFER_KINDS, _hand_over, _listing, _now, _offer_key, is_suspended, listing_id,
+from api.developers import (TRANSFER_KINDS, _listing, _now, _offer_key, handed_over, is_suspended, listing_id,
                             namespace_twin)
 from api.licenses import has_active_license
 from core.models import TransferOfferEntity, by_alias
@@ -30,7 +32,7 @@ def _own(item_kind: str, item_id: str):
     return listing, (listing_id(item_kind, listing) if listing is not None else (item_id or ""))
 
 
-def accept_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
+def accept_listing_transfer(caller: str, item_kind: str, item_id: str) -> Async[Dict]:
     """``caller`` takes over a listing offered to it: while the offer holds, with an active developer licence of its
     own, and not suspended. The listing's own id decides the offer and what goes along, whatever spelling names it."""
     listing, item_id = _own(item_kind, item_id)
@@ -50,7 +52,7 @@ def accept_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
                                            "hands until the suspension is lifted"}
     if not has_active_license(caller):
         return {"success": False, "error": "An active developer license is required to take over a listing"}
-    return _hand_over(listing, item_kind, str(offer.offered_by), caller)
+    return (yield from handed_over(listing, item_kind, str(offer.offered_by), caller))
 
 
 def cancel_listing_transfer(caller: str, item_kind: str, item_id: str) -> Dict:
