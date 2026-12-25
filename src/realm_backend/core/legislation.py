@@ -49,6 +49,7 @@ HOOK_ONLY = ("link_notify", "email_done")
 # The federation_message topics that carry a codex across a realm's quarters (api.propagation): like the reserved
 # operations, no chapter, hook or forbid runs on a message that carries one, or a codex could refuse its own revert.
 PROPAGATION = ("codex.stage", "codex.unstage", "codex.revert")
+CARRIED_DEPTH = 16  # how deep is_reserved follows a call carried to a vote that carries another one
 ACTIONS = ("ggg_read", "local_day")  # what a chapter may ask the realm, through the sandbox's rpc
 # The operation that switches codices: after it the runtime runs the new codex, so the hooks the dispatcher would
 # run for it are the new codex's, which the switch runs once in a message of its own (``activate``), never the old one's.
@@ -299,14 +300,17 @@ def _ensure():
     return _state["codex"] is not None
 
 
-def is_reserved(op, args):
+def is_reserved(op, args, depth=0):
     """Whether ``op`` is a reserved operation, or about one (§10.4): a proposal or a federal vote whose action is
-    reserved, their votes, legs, messages and stops, and the messages that carry a codex across the quarters. No
-    chapter runs for them."""
+    reserved, or files one that is, however deep, their votes, legs, messages and stops, and the messages that carry a
+    codex across the quarters. No chapter runs for them."""
     if op in RESERVED or (op == "federation_message" and args.get("topic") in PROPAGATION):
         return True
     action = _action_about(op, args)
-    return isinstance(action, dict) and action.get("op") in RESERVED
+    if not isinstance(action, dict) or not isinstance(action.get("op"), str):
+        return False
+    inner = action.get("args") if isinstance(action.get("args"), dict) else {}
+    return action["op"] in RESERVED or (depth < CARRIED_DEPTH and is_reserved(action["op"], inner, depth + 1))
 
 
 def proposes_release(op, args):

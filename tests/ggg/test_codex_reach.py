@@ -116,3 +116,12 @@ def test_a_legacy_codex_makes_no_change_the_realm_votes_on():
     legacy()
     [effect] = hook("secede")["effects"]
     assert not effect["ok"] and "takes the realm's vote" in effect["error"]
+
+
+def test_a_proposal_that_files_a_proposal_of_a_reserved_operation_is_reserved_however_deep():
+    reserved = {"op": "codex_uninstall", "args": {}}
+    for depth in range(4):
+        reserved = {"op": "proposal_create", "args": {"title": f"level {depth}", "action": reserved}}
+    assert legislation.is_reserved(reserved["op"], reserved["args"])
+    plain = {"op": "proposal_create", "args": {"title": "x", "action": {"op": "profile_create", "args": {}}}}
+    assert not legislation.is_reserved(plain["op"], plain["args"])
