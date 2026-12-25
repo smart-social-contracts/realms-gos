@@ -337,11 +337,12 @@ def buy_assistant(realm_principal: str, assistant_id: str) -> Dict:
     if refusal:
         return refusal
 
+    # One purchase per principal and listing, however it is named ("a/b" or its alias "a__b"): kept under its own id
     for p in purchases_of(realm_principal):
         if (
             str(p.realm_principal) == realm_principal
             and str(p.item_kind) == "assistant"
-            and str(p.item_id) == assistant_id
+            and _safe_assistant_alias(str(p.item_id)) == alias
         ):
             return {"success": True, "purchase_id": str(p.purchase_id), "action": "exists"}
 
@@ -351,7 +352,7 @@ def buy_assistant(realm_principal: str, assistant_id: str) -> Dict:
         purchase_id=purchase_id,
         realm_principal=realm_principal,
         item_kind="assistant",
-        item_id=assistant_id,
+        item_id=str(a.assistant_id),
         developer=str(a.developer),
         price_paid_e8s=int(a.price_e8s or 0),
         purchased_at=now,
@@ -366,7 +367,7 @@ def has_purchased_assistant(realm_principal: str, assistant_id: str) -> bool:
         if (
             str(p.realm_principal) == realm_principal
             and str(p.item_kind) == "assistant"
-            and str(p.item_id) == assistant_id
+            and _safe_assistant_alias(str(p.item_id)) == _safe_assistant_alias(assistant_id)
         ):
             return True
     return False

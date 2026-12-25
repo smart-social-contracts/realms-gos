@@ -4,13 +4,17 @@ its likes. An extension "a__b" is another listing, with another namespace (ext/a
 
 import pytest
 
+from marketplace_backend.api import assistants as asst_api
+from marketplace_backend.api import codices as codex_api
 from marketplace_backend.api import developers as dev_api
+from marketplace_backend.api import extensions as ext_api
 from marketplace_backend.api import likes as likes_api
 from marketplace_backend.api import transfers as transfers_api
 from marketplace_backend.api import uploads as uploads_api
 from marketplace_backend.core.models import LikeEntity
 
 from .conftest import grant_license
+from .test_assistants import _create as create_assistant
 from .test_codices import _create as create_codex
 from .test_extensions import _create as create_extension
 from .test_uploads import prepare, registry  # noqa: F401 (registry is a fixture)
@@ -117,3 +121,27 @@ def test_a_like_kept_under_the_alias_before_counts_as_the_members_one_like(as_ca
     assert likes_of_codex() == 1 and likes_api.has_liked(MEMBER, "codex", "a/b")
     assert likes_api.unlike_item(MEMBER, "codex", "a/b")["action"] == "deleted"
     assert likes_of_codex() == 0
+
+
+REALM = "realm-1"
+
+
+def installs_of(kind, item_id):
+    return int(dev_api._listing(kind, item_id).installs or 0)
+
+
+@pytest.mark.parametrize("kind, item_id, alias", [("codex", "a/b", "a__b"), ("assistant", "org/helper", "org__helper")])
+def test_a_principal_installs_a_listing_once_whatever_the_spelling(as_caller, kind, item_id, alias):
+    grant_license(OWNER)
+    as_caller(OWNER)
+    made = (create_codex(developer=OWNER, codex_id=item_id, version="1.0.0") if kind == "codex"
+            else create_assistant(developer=OWNER, assistant_id=item_id, version="1.0.0"))
+    assert made["success"]
+    buy = codex_api.buy_codex if kind == "codex" else asst_api.buy_assistant
+    has = codex_api.has_purchased_codex if kind == "codex" else asst_api.has_purchased_assistant
+    as_caller(REALM)
+    assert buy(REALM, item_id)["action"] == "created"
+    assert buy(REALM, alias)["action"] == "exists"
+    assert installs_of(kind, item_id) == 1
+    assert has(REALM, item_id) and has(REALM, alias)
+    assert [p["item_id"] for p in ext_api.get_my_purchases(REALM)] == [item_id]  # kept under the listing's own id

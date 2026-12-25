@@ -291,11 +291,12 @@ def buy_codex(realm_principal: str, codex_id: str) -> Dict:
     if refusal:
         return refusal
 
+    # One purchase per principal and listing, however it is named ("a/b" or its alias "a__b"): kept under its own id
     for p in purchases_of(realm_principal):
         if (
             str(p.realm_principal) == realm_principal
             and str(p.item_kind) == "codex"
-            and str(p.item_id) == codex_id
+            and _safe_codex_alias(str(p.item_id)) == alias
         ):
             return {"success": True, "purchase_id": str(p.purchase_id), "action": "exists"}
 
@@ -305,7 +306,7 @@ def buy_codex(realm_principal: str, codex_id: str) -> Dict:
         purchase_id=purchase_id,
         realm_principal=realm_principal,
         item_kind="codex",
-        item_id=codex_id,
+        item_id=str(c.codex_id),
         developer=str(c.developer),
         price_paid_e8s=int(c.price_e8s or 0),
         purchased_at=now,
@@ -320,7 +321,7 @@ def has_purchased_codex(realm_principal: str, codex_id: str) -> bool:
         if (
             str(p.realm_principal) == realm_principal
             and str(p.item_kind) == "codex"
-            and str(p.item_id) == codex_id
+            and _safe_codex_alias(str(p.item_id)) == _safe_codex_alias(codex_id)
         ):
             return True
     return False
