@@ -7,7 +7,7 @@ filing: it goes to the department the filer chose or its kind's Procedure names,
 from core import auth, chain
 from core.db import Conflict, Fail, Forbidden, NotFound, find, next_id, page, sized, view
 from ggg import Department, Organization, Request
-from api.entitlements import administers, on_its_department, principals, routed_to
+from api.entitlements import administers, holds, on_its_department, principals, routed_to
 from core.op import holds_for, op
 
 
@@ -60,6 +60,12 @@ def request_get(c, args):
     return {"request": view(r)}
 
 
+def orphaned(r):
+    """Whether ``r`` is with a department that was deleted: it waits for whoever routes filings to send it on
+    (filing_route), and nobody decides it before."""
+    return bool(r.department) and Department["id", r.department] is None
+
+
 def listed(r, args):
     if any(args.get(k) and getattr(r, k) != args[k] for k in ("kind", "status", "department", "assignee")):
         return False
@@ -72,7 +78,8 @@ def request_list(c, args):
     decided), ``department`` and ``assignee``, and with ``routed`` false those waiting to be routed; ``next`` continues
     it. A page can hold fewer matches than ``count``: follow ``next``. It lists the requests of the departments the caller
     holds request.decide for (op.holds_for), and those waiting to be routed; a ``department`` the caller does not hold
-    it for is refused. A page also ends by size (core.db.sized)."""
+    it for is refused. The requests of a department that was deleted are listed to whoever routes filings
+    (``filing.route``). A page also ends by size (core.db.sized)."""
     if args.get("department"):
         on_its_department(c, find(Department, args["department"]), "request.decide",
                           f"the list of {args['department']}'s requests")
@@ -83,7 +90,7 @@ def request_list(c, args):
             return True
         if r.department not in held:
             d = Department["id", r.department]
-            held[r.department] = d is None or holds_for(d, c.user, "request.decide")
+            held[r.department] = holds(c.user, "filing.route") if d is None else holds_for(d, c.user, "request.decide")
         return held[r.department]
 
     rows, more = page(Request, args, lambda r: listed(r, args) and theirs(r))
@@ -93,8 +100,12 @@ def request_list(c, args):
 
 def open_request(c, args):
     """The request a deadline or a decision is about: it must still be filed (I-LIC-3: a decided request is final), and
-    the caller hold request.decide for the department it is with (entitlements.on_its_department)."""
+    the caller hold request.decide for the department it is with (entitlements.on_its_department). One that was with
+    a department since deleted is sent on first (``orphaned``)."""
     r = find(Request, args["request"])
+    if orphaned(r) and c.origin not in ("replay", "codex"):
+        raise Conflict(f"{r.id} was with {r.department}, which was deleted: whoever routes filings sends it on first "
+                       "(filing_route)")
     on_its_department(c, Department["id", r.department] if r.department else None, "request.decide", r.id)
     if r.status != "filed":
         raise Conflict(f"{r.id} is {r.status}")

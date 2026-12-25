@@ -151,3 +151,19 @@ def test_json_arguments_of_the_wrong_type_are_refused_not_trapped():
         out = direct(name, who, **args)
         assert not out["ok"] and out["kind"] == "invalid_argument", (name, args)
     assert Request[r].status == "filed" and Request.max_id() == 1
+
+
+def test_the_requests_of_a_deleted_department_are_decided_by_nobody_until_they_are_routed_again():
+    depts = registry()
+    Department(id="Archive", parent=depts["Civil Registry"])
+    world.seat("registry.router", "carla", depts["Civil Registry"], "filing.route", "request.decide")
+    r = file_request(department="Archive")
+    ok("department_delete", "ctl", department="Archive")
+    refused = call("request_decide", "clerk", request=r, decision="refused")
+    assert refused["kind"] == "conflict" and "routes filings sends it on first" in refused["error"]
+    assert "routes filings" in call("request_set_due", "clerk", request=r, due_at=fake_chain.now() + DAY)["error"]
+    assert r not in [x["id"] for x in ok("request_list", "clerk")["requests"]]
+    assert r in [x["id"] for x in ok("request_list", "carla")["requests"]]
+    ok("filing_route", "carla", filing=f"Request:{r}", department="Civil Registry")
+    ok("request_decide", "clerk", request=r, decision="granted")
+    assert Request[r].status == "decided"

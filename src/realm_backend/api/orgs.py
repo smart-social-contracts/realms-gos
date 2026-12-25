@@ -3,8 +3,8 @@ from core import it_team
 from core.principal import valid as principal_text
 from api import members
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, listed, next_id, page, ref, sized, view
-from ggg import (Appointment, Authority, Department, GuestUser, Member, Organization, Position, Proposal, Realm, User,
-                 UserProfile)
+from ggg import (Appointment, Authority, Department, Document, GuestUser, Member, Organization, Position, Proposal, Realm,
+                 User, UserProfile)
 from ggg.identity.organization import KINDS
 from core.op import direct, op
 from core.pending import held, principal, principals, quoted
@@ -16,6 +16,9 @@ ORG_MOVES = {"active": {"suspended", "dissolved"}, "suspended": {"active", "diss
 # ``codex`` for a codex, ``governance`` for department_set_policy called by anyone else (the founder in setup, a vote, a
 # capital for its new quarter). A policy nobody chose is the default, which a stored 1 of 1 looks the same as.
 CHOSEN_BY = "policies_chosen_by"
+# The names of the departments deleted here, which no other department takes unless the root makes it again
+# (``retired``): what was filed with a department, its documents and the grants to it name it by its name.
+RETIRED = "retired_departments"
 DEFAULT_POLICY = {"m": 1, "n": 1, "quorum": 0, "veto": []}
 SEAT_FIELDS = ("title", "salary", "salary_period")
 
@@ -128,15 +131,51 @@ def profile_of(c, args):
     return p
 
 
+def retired(name):
+    """Whether ``name`` is a deleted department's: recorded when it was deleted, or, for one deleted before the realm
+    recorded it, still named by a grant of authority or a document."""
+    if name in ((Realm["1"].manifest_data or {}).get(RETIRED) or []):
+        return True
+    return (next(each(Authority, "target", f"Department:{name}"), None) is not None
+            or next(each(Document, "department", name), None) is not None)
+
+
+def retire(name, on):
+    """Record ``name`` as a deleted department's (``on``), or as one made again."""
+    data = Realm["1"].manifest_data or {}
+    names = [n for n in (data.get(RETIRED) or []) if n != name] + ([name] if on else [])
+    Realm["1"].manifest_data = {**data, RETIRED: names}
+
+
+def with_the_roots_power(c):
+    """Whether ``c`` acts with the root department's power: a holder of ``all``, a decision of the root department or
+    of the whole realm that a vote accepted, or a codex's own code (an install, an upgrade, a hook)."""
+    if c.origin == "codex":
+        return True
+    if c.origin == "replay":
+        decided = Proposal["id", c.proposal] if c.proposal else None
+        return decided is not None and (decided.department is None or bool(decided.department.is_root))
+    return "all" in auth.permissions(c.user)
+
+
 @op("org.create", governed=parent_of, returns="department")
 def department_create(c, args):
     """Create ``department`` (a new name) under ``parent`` (default the root), with an optional ``description`` and
-    ``kind`` (what the body is, such as plenary). Returns ``department``."""
-    if Department["id", args["department"]]:
-        raise Conflict(f"department {args['department']} exists")
-    d = Department(id=args["department"], description=args.get("description", ""), kind=args.get("kind", ""),
-                   parent=parent_of(args))
-    return {"department": d.id}
+    ``kind`` (what the body is, such as plenary). Returns ``department``. The name of a deleted department is retired:
+    what was filed with it, its documents and the grants to it name it by that name. Only the root department's power
+    (a holder of ``all``, a decision of the root or of the whole realm, or a codex's own code) makes it again, and the
+    new department then takes over all that still names the old one: the reply says so (``took_over``)."""
+    name = args["department"]
+    if Department["id", name]:
+        raise Conflict(f"department {name} exists")
+    took_over = retired(name)
+    if took_over and not with_the_roots_power(c):
+        raise Conflict(f"{name} is the name of a deleted department: choose another name, as its filings, documents "
+                       "and grants stay the old department's; only the root department can make it again")
+    d = Department(id=name, description=args.get("description", ""), kind=args.get("kind", ""), parent=parent_of(args))
+    if took_over:
+        retire(name, False)
+    return {"department": d.id, **({"took_over": True} if took_over else {})}
 
 
 @op("org.set_policy", governed=dept)
@@ -163,7 +202,8 @@ def department_edit(c, args):
 @op("org.set_policy", governed=lambda a: dept(a).parent or root())
 def department_delete(c, args):
     """Delete ``department``; it must not be the root and must have no sub-departments, only closed positions and no
-    proposal still to be voted on or run (it would lose its department)."""
+    proposal still to be voted on or run (it would lose its department). The grants of authority it gave, and those
+    given to it, go with it; its name is retired (department_create)."""
     d = dept(args)
     if d.is_root:
         raise Fail("the root department cannot be deleted")
@@ -175,6 +215,10 @@ def department_delete(c, args):
     if any(p.department and p.department.id == d.id for status in PENDING for p in each(Proposal, "status", status)):
         raise Conflict(f"{d.id} still has proposals to vote on or run")
     choose(d, "")  # a department made again under its name starts with nobody's choice
+    grants = {a.id: a for a in [*each(Authority, "target", ref(d)), *d.authorities]}  # given to it, and given by it
+    for grant in grants.values():
+        grant.delete()
+    retire(d.id, True)
     d.delete()
 
 

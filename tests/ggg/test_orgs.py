@@ -4,7 +4,7 @@ from core import auth
 from core.ratio import PERCENT
 import fake_chain
 import world
-from ggg import Appointment, Authority, Department, Organization, Position, Proposal, Realm
+from ggg import Appointment, Authority, Department, Document, Organization, Position, Proposal, Realm
 from kit import call, denied, later, ok
 
 DAY = 86400
@@ -308,3 +308,69 @@ def test_admins_stored_otherwise_count_for_the_principals_they_name(stored):
     assert "party" in denied("entitlement_decide", "dr-ana", entitlement=lic, approve=True)
     assert ok("organization_get", "alice", organization="clinic-b")["organization"]["admins"] == ["dr-ana"]
     ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+
+
+def deleted_parks():
+    """Parks, under Infrastructure, with a grant of authority from the root and one it gave, deleted by the root; Carla
+    may create departments through her seat in Infrastructure, which decides at 1 of 1."""
+    depts = world.build()
+    world.seat("infrastructure.organiser", "carla", depts["Infrastructure"], "org.create")
+    world.policy(depts["Infrastructure"], 1, 1)
+    ok("department_create", "ctl", department="Parks", parent="Infrastructure")
+    Authority(id="AUTH-1", grantor=Department["Administration"], target="Department:Parks", operations=["user.view"])
+    Authority(id="AUTH-2", grantor=Department["Parks"], target="Department:Infrastructure", operations=["user.view"])
+    ok("department_delete", "ctl", department="Parks")
+    return depts
+
+
+def test_a_deleted_department_leaves_no_grant_of_authority_and_its_name_is_retired():
+    deleted_parks()
+    assert Authority["AUTH-1"] is None and Authority["AUTH-2"] is None
+    refused = call("department_create", "carla", department="Parks", parent="Infrastructure")
+    assert refused["kind"] == "conflict" and "only the root department can make it again" in refused["error"]
+    assert Department["Parks"] is None
+    assert ok("department_create", "carla", department="Gardens", parent="Infrastructure").get("took_over") is None
+
+
+def test_the_root_makes_a_retired_name_again_and_the_new_department_takes_over_what_names_it():
+    deleted_parks()
+    out = ok("department_create", "ctl", department="Parks", parent="Infrastructure")
+    assert out["department"] == "Parks" and out["took_over"] is True
+    ok("department_delete", "ctl", department="Parks")
+    assert "only the root" in call("department_create", "carla", department="Parks", parent="Infrastructure")["error"]
+
+
+def test_a_codex_s_own_code_makes_a_retired_name_again():
+    from test_revert import as_codex
+
+    deleted_parks()
+    out = as_codex("department_create", {"department": "Parks", "parent": "Infrastructure"})
+    assert out["ok"] and out["took_over"] is True and Department["Parks"] is not None
+
+
+def test_a_codex_installed_again_makes_the_department_it_seeds_again_after_it_was_deleted():
+    from test_codex import package
+    from test_codex_voting_rules import set_up
+
+    seed = {"departments": [{"name": "Parks", "description": "Parks and gardens"}]}
+    set_up("agora", seed=seed)
+    ok("department_delete", "ctl", department="Parks")
+    world.seat("infrastructure.organiser", "carla", Department["Infrastructure"], "org.create")
+    world.policy(Department["Infrastructure"], 1, 1)
+    assert "only the root" in call("department_create", "carla", department="Parks", parent="Infrastructure")["error"]
+    ok("codex_install", "frank", **package("agora", seed=seed, version="1.1.1"))
+    assert Department["Parks"].description == "Parks and gardens"
+
+
+@pytest.mark.parametrize("left", ["authority", "document"])
+def test_a_department_deleted_before_names_were_retired_is_retired_by_what_still_names_it(left):
+    depts = world.build()
+    world.seat("infrastructure.organiser", "carla", depts["Infrastructure"], "org.create")
+    world.policy(depts["Infrastructure"], 1, 1)
+    if left == "authority":
+        Authority(id="AUTH-9", grantor=Department["Administration"], target="Department:Archive", operations=["user.view"])
+    else:
+        Document(id="DOC-9", department="Archive", title="Minutes")
+    refused = call("department_create", "carla", department="Archive", parent="Infrastructure")
+    assert refused["kind"] == "conflict" and "deleted department" in refused["error"]
+    assert ok("department_create", "ctl", department="Archive", parent="Infrastructure")["took_over"] is True
