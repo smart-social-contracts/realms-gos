@@ -1,7 +1,7 @@
 from core import chain, language, legislation, poa
 from core.db import Fail, Forbidden, deref, find, next_id, page_by, ref, view
 from ggg import Delegation, Event, External, Follower, Notification, Quarter, Realm, SyncSource, User
-from core.op import op, ops
+from core.op import op, ops, redacted
 from api.external import queue
 from api.proposals import acting_seats, appointed
 
@@ -151,15 +151,28 @@ def notification_send(c, args):
                                    args.get("topic", ""), c.user, args.get("translations") or [], office)}
 
 
+def shown_event(e):
+    """The audit event ``e`` as a read shows it: without its operation's secret and private arguments and reply fields,
+    and without the secrets of the calls it carries, such as a proposal's action (core.op.redacted). The audit log
+    keeps none of them; this hides them in an event an earlier release kept as well, before the operation named them."""
+    row = view(e)
+    args = row.get("args") if isinstance(row.get("args"), dict) else {}
+    if isinstance(row.get("args"), dict):
+        row["args"] = redacted(e.op, row["args"])
+    if isinstance(row.get("result"), dict):
+        row["result"] = redacted(e.op, row["result"], args)
+    return legislation.carried(row)
+
+
 @op("realm.monitor", read=True, returns="events")
 def events(c, args):
     """The audit log, newest first: ``count`` events (default 100, at most 500) from id ``from`` (default the latest)
-    down; ``next`` continues it. An event shows no secret of the calls it carries, such as a proposal's action, also one
-    an earlier release kept."""
+    down; ``next`` continues it. An event shows no secret of its operation nor of the calls it carries, such as a
+    proposal's action, also one an earlier release kept (``shown_event``)."""
     start = int(args.get("from") or Event.max_id())
     count = min(int(args.get("count") or 100), 500)
     rows = [Event[str(i)] for i in range(start, max(start - count, 0), -1)]
-    return {"events": [legislation.carried(view(e)) for e in rows if e],
+    return {"events": [shown_event(e) for e in rows if e],
             "next": start - count if start > count else None}
 
 

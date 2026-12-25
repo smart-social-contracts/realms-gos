@@ -915,7 +915,8 @@ def realm_export(c, args):
     takes attribute.review as well, since its rows hold personal data in clear. ``RealmSecret`` and ``MemberEmail``
     are never exported: one holds the realm's own keys, the other the hashes of codes that prove an address. A pending
     action, a proposal, an event, a federal vote or a federation message is exported without the secrets of the call
-    it carries (federation.shown for a vote, as anyone reads it), a task's step with its
+    it carries (federation.shown for a vote, as anyone reads it), an event also without its own operation's
+    (notifications.shown_event, as ``events`` shows it), a task's step with its
     arguments as the task list shows them, a request without its body and reply to whoever does not read it whole
     (requests.exported), a sealed bid without its encrypted reference until its tender closes, as tender_get
     shows it, and a membership without the reason its status was set for to whoever does not hold user.view."""
@@ -932,7 +933,9 @@ def realm_export(c, args):
     if args["entity"] == "Proposal":  # and those of the calls proposals and events carry, as anyone reads them
         out = [legislation.proposal_shown(r) for r in out]
     if args["entity"] == "Event":
-        out = [legislation.carried(r) for r in out]
+        from api import notifications
+
+        out = [notifications.shown_event(e) for e in rows]
     if args["entity"] == "FederalVote":
         from api import federation
 
