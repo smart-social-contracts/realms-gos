@@ -68,6 +68,10 @@ function. Schedule again in `init`, so that an upgrade of the codex keeps its sc
 the codex gives `realm.set_stage` decides, when the call names it, else the whole realm does. Nothing enters the later
 stages of the lifecycle (`deprecation`, `terminated`, GGG §10) yet.
 
+The realm does not apply a manifest's `governance` by itself: a codex that declares voting rules sets them in `init` with
+`governance_update` (in `capabilities`). To change what an earlier version set and leave alone what the realm voted since,
+keep what was set with `realm.remember` and compare; Agora does this for its voting rules and departments.
+
 An entry of the manifest's `parameters` with `decided_by`, a department, is a setting that department may change with
 `codex_setting_set`, within the entry's `min` and `max`.
 

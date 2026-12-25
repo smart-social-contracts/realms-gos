@@ -57,6 +57,8 @@ sequenceDiagram
 | `realm.stage` | `realm.info["status"]`: `setup`, `alpha`, `beta`, … |
 | `realm.now` | The chain time, in seconds |
 | `realm.today` | The date in the realm's time zone: `"2026-11-09"` |
+| `realm.voting` | The realm's voting rules: `voting_window` in seconds, and `voting_threshold` and `voting_quorum` (hundred-millionths) once somebody has set them |
+| `realm.memory` | What `realm.remember` last kept, also in an earlier version of the codex; `{}` at first |
 | `realm.currency` | `config.currency.symbol`, or else the realm's accounting currency |
 | `realm.units(amount)` | Whole tokens to the smallest unit: `units(1.5)` is `150000000` with 8 decimals |
 | `realm.context` | Everything above, raw: `{codex, config, now, today, realm}` |
@@ -73,6 +75,7 @@ sequenceDiagram
 | `realm.notify(user, title, body, topic="", href="")` | `notification_send` to `User:<user>` |
 | `realm.configure(**fields)` | `realm_configure` |
 | `realm.bill_members(amount, reason, title, body)` | An invoice and a notice to each active member who is not an admin; returns the count |
+| `realm.remember(memory)` | `codex_remember`: keeps a record for later runs and versions, in place of the one before |
 | `realm.schedule(fn, every=3600)` | `codex_task_schedule`: the realm runs the codex's function `fn` now and every `every` seconds (an hour at least). `fn` is a `@hook` that the manifest lists in `hooks` |
 | `realm.run_payroll(period)` | `payroll_run` for each seeded department with a `fund` and a salaried position |
 | `realm.seed()` | Creates the manifest's `seed`: departments (with policy, fund, profiles and positions) and the justice department's courts. Departments that already exist are skipped, so it is safe in `init`. |

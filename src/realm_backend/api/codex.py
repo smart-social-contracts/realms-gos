@@ -12,7 +12,7 @@ from ggg import Codex, Department, InstallJob, LayeredCodex, Realm, Task, TaskEx
 from core.op import op
 from api import extensions
 from api.extensions import checksum, trust
-from api.proposals import realm_wide, rule_to_record
+from api.proposals import realm_wide, rule_to_record, settings
 
 API = 2  # the hook contract codices declare as `codex_api_version`
 SHOWN = ("id", "version", "status", "checksum", "capabilities", "installed_at", "previous")
@@ -98,6 +98,7 @@ def hook(name, context=None):
     if codex is None or name not in (codex.manifest or {}).get("hooks", []):
         return None
     facts = {"codex": codex.id, "config": config(codex), "now": chain.now(), "today": localtime.today(),
+             "voting": {**settings(), "voting_window": rule_to_record()["window"]}, "memory": memory().get(family(codex), {}),
              "realm": {**view(Realm["1"], *REALM_FIELDS), "stages": Realm["1"].manifest_data.get("stages", {})}}
     try:
         out = yield from sandbox.call(codex.source, name, context or {}, facts, codex.capabilities or [])
@@ -178,6 +179,32 @@ def codex_task_run(c, args):
         tasks.unschedule(find(Task, task_name(args["hook"])))
         return {"ran": False}
     return {"ran": True, "error": Realm["1"].codex_install_state.get("error", "")}
+
+
+MEMORY_MAX = 16_000  # characters of JSON a codex may remember
+
+
+def family(codex):
+    """What the versions of a codex share: the id in its manifest."""
+    return (codex.manifest or {}).get("id") or codex.id.partition("@")[0]
+
+
+def memory():
+    return (Realm["1"].manifest_data or {}).get("codex_memory", {})
+
+
+@op(None, public=True)
+def codex_remember(c, args):
+    """Keep ``memory``, a record, for the later runs and versions of the active codex, in place of what it kept before: its
+    hooks read it as ``realm.memory``. Only that codex may ask, as the effect of a hook."""
+    if not (c.origin == "codex" and c.legacy):
+        raise Forbidden("only the active codex keeps its memory")
+    kept = args["memory"]
+    if not isinstance(kept, dict) or len(json.dumps(kept)) > MEMORY_MAX:
+        raise Fail(f"a codex's memory is a record of at most {MEMORY_MAX} characters of JSON")
+    c.quiet = True
+    Realm["1"].manifest_data = {**(Realm["1"].manifest_data or {}),
+                                "codex_memory": {**memory(), family(active_legacy()): kept}}
 
 
 def parameter(args):
@@ -472,6 +499,8 @@ def codex_install(c, args):
     if isinstance(current, LayeredCodex):
         legislation.load(None)
     init = yield from hook("init")
+    # A codex sets its voting rules in ``init``: they are the ones it became active with, for a vote to revert to it.
+    Codex[key].voting_rule = rule_to_record()
     return {"codex": key, "init": init}
 
 

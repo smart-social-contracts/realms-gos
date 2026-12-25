@@ -87,6 +87,8 @@ OWN = {
     # A codex schedules a function of its own, and the realm's scheduler runs it (api.codex): no member's act.
     "codex_task_schedule": ("none", None, None, None),
     "codex_task_run": ("none", None, None, None),
+    "codex_remember": ("none", None, None, None),
+    "profile_get": ("direct", "see", None, None),
     "codex_setting_set": ("direct", "admin", None, None),
     "realm_stage_set": ("direct", "admin", None, None),
     "member_standing": ("direct", "office", None, None),

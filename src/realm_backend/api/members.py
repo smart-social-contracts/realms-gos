@@ -720,6 +720,13 @@ def profile_create(c, args):
     return {"profile": args["profile"]}
 
 
+@op("user.view", read=True)
+def profile_get(c, args):
+    """The ``description`` of ``profile`` and ``allowed_to``, the permissions it gives."""
+    p = find(UserProfile, args["profile"])
+    return {"profile": p.id, "description": p.description, "allowed_to": list(p.allowed_to or [])}
+
+
 @op("permission.grant", governed=in_charge("permission.grant"))
 def profile_edit(c, args):
     """Change ``profile``'s ``description`` or replace its ``allowed_to`` list (only permissions you hold); a field you

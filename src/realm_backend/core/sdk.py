@@ -121,6 +121,19 @@ class Realm:
     def configure(self, **fields):
         return self.effect("realm_configure", **fields)
 
+    @property
+    def voting(self):
+        """The realm's voting rules: `voting_window`, and `voting_threshold` and `voting_quorum` once somebody set them."""
+        return self.context.get("voting") or {}
+
+    @property
+    def memory(self):
+        """What a run of this codex, of this version or an earlier one, last kept with `remember`."""
+        return self.context.get("memory") or {}
+
+    def remember(self, memory):
+        return self.effect("codex_remember", memory=memory)
+
     def schedule(self, fn, every=3600):
         """Run the codex's own function ``fn``, a @hook the manifest lists in `hooks`, now and every ``every`` seconds."""
         return self.effect("codex_task_schedule", hook=fn.__name__, every=every)

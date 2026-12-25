@@ -5,7 +5,7 @@ import fake_chain
 import pytest
 from api import codex, orgs
 from api.proposals import root
-from ggg import Department, Event, Invoice, Member, Position, Realm, Task, TaskExecution, TaskSchedule, Transfer, Treasury
+from ggg import Codex, Department, Event, Invoice, Member, Position, Realm, Task, TaskExecution, TaskSchedule, Transfer, Treasury
 from kit import denied, fire_timers, later, ok, rows
 from test_codex import build
 from test_treasury import balance_reply, funds, ledger_ok, payouts, setup_finance
@@ -365,3 +365,28 @@ def test_a_function_that_never_ended_runs_again_after_some_hours():
         later(3600)
         fire_timers()
     assert len(titles()) >= 2 and Task[NAME].status == "completed"
+
+
+def test_a_codex_remembers_across_its_versions_and_nobody_else_writes_it():
+    build()
+    remembers = SOURCE.replace("    realm.schedule(tick, 3600)\n    return {}", """
+    seen = [realm.memory, realm.voting]
+    realm.remember({"n": realm.memory.get("n", 0) + 1})
+    realm.effect("governance_update", voting_quorum=20_000_000)
+    return seen""")
+    can = ["codex_remember", "governance_update"]
+    memory, voting = install(source=remembers, hooks=["init"], capabilities=can)["result"]
+    assert memory == {} and "voting_quorum" not in voting and voting["voting_window"] > 0
+    memory, voting = install("2.0.0", source=remembers, hooks=["init"], capabilities=can)["result"]
+    assert memory == {"n": 1} and voting["voting_quorum"] == 20_000_000
+    assert Codex["clock@1.0.0"].voting_rule["quorum"] == 20_000_000  # what decides a vote to go back to it
+    assert install("1.0.0", id="other", source=remembers, hooks=["init"], capabilities=can)["result"][0] == {}
+    assert "only the active codex" in denied("codex_remember", "ctl", memory={})
+    big = remembers.replace('{"n": realm.memory.get("n", 0) + 1}', '{"n": "x" * 17000}')
+    (effect, _) = install("3.0.0", source=big, hooks=["init"], capabilities=can)["effects"]
+    assert "at most 16000" in effect["error"]
+
+
+def test_a_profile_says_what_it_gives():
+    build()
+    assert ok("profile_get", "ctl", profile="admin")["allowed_to"] == ["all"]
