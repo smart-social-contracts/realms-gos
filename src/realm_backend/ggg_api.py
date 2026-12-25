@@ -21,7 +21,7 @@ import ggg_did
 from api import crypto, links, tasks
 from api.treasury import EPOCHS
 from api.setup import VERSION, public_facts
-from core import chain, change_list, compliance, db, legislation, localtime, pending
+from core import auth, chain, change_list, compliance, db, legislation, localtime, pending
 from core.candid import Principal as ParsedPrincipal, Reader, idl_hash, quote
 from core.op import dispatch, ops, run as drive
 from ggg_did import METHODS, SCHEMA
@@ -1070,6 +1070,21 @@ def federal_vote(out, args):
                    "hash": out.get("hash", ""), "rule": {}, "tally": {}}
 
 
+# What finalizing a federal vote answers a caller who does not read the realm's members' view (auth.sees_members_view),
+# anonymous included: the vote's outcome. Its action, rule and tally are what federal_vote_list shows, to that view.
+# The title GGG gives a vote is worked out from its action (FIX), so it is not among them either.
+FEDERAL_OUTCOME = ("id", "origin_quarter", "status", "deadline", "hash")
+
+
+def federal_vote_finalized(out, args):
+    """The vote ``federal_vote_finalize`` settled or reported, as its caller may read it: the whole record for one who
+    reads the members' view, its outcome (FEDERAL_OUTCOME) for anyone else."""
+    row = ggg.FederalVote[out.get("vote", "")]
+    if row is None or auth.sees_members_view(chain.caller()):
+        return row or {"id": out.get("vote")}
+    return {name: get(row, name) for name in FEDERAL_OUTCOME}
+
+
 def page_of(key, item=None):
     def build(out, args):
         rows = out.get(key) or []
@@ -1191,6 +1206,7 @@ BUILD = {
     "quarter_directory": lambda o, a: directory(o),
     "quarter_sync": synced,
     "federal_vote_propose": federal_vote,
+    "federal_vote_finalize": federal_vote_finalized,
     "department_chart": chart,
     "proposal_get": proposal_detail,
     "proposal_vote": voted,
