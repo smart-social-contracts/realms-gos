@@ -155,6 +155,7 @@ def start(installer=""):
     legislation.warm()  # the active layered codex's sandbox is gone after an upgrade, and a query could not keep one
     installs.pause_after_upgrade()
     tasks.rearm()
+    resume_stage_hook()
     from api import assets, links, listing, proposals, quarters, sync_checks, treasury
     from core import frontend_branding
 
@@ -664,12 +665,27 @@ def enter(stage, hook_now=True):
     if hook_now:
         yield from codex.hook("on_stage_change", {"stage": stage})
     else:
+        remember(STAGE_HOOK_DUE, stage)  # until it runs: an upgrade before then clears the timer, start() sets it again
         chain.set_timer(0, lambda: stage_changed(stage))
 
 
+STAGE_HOOK_DUE = "stage_hook_due"  # the stage whose on_stage_change has yet to run in a message of its own
+
+
 def stage_changed(stage):
-    """The codex's ``on_stage_change`` for ``stage``, which the realm entered in an earlier message. A generator."""
+    """The codex's ``on_stage_change`` for ``stage``, which the realm entered in an earlier message, once: not when it ran
+    already, or the realm has entered a later stage whose hook is due instead. A generator."""
+    if Realm["1"].manifest_data.get(STAGE_HOOK_DUE) != stage:
+        return
+    remember(STAGE_HOOK_DUE, None)  # before it runs: a stage it sets is due in its turn
     yield from codex.hook("on_stage_change", {"stage": stage})
+
+
+def resume_stage_hook():
+    """After an upgrade, which clears timers: run the ``on_stage_change`` still due (``enter``)."""
+    due = Realm["1"].manifest_data.get(STAGE_HOOK_DUE)
+    if due:
+        chain.set_timer(0, lambda: stage_changed(due))
 
 
 def note_stage(stage):
