@@ -168,7 +168,14 @@ def finalize(realm, pid):
         return {"trapped": str(e)[:300]}
 
 
-@pytest.mark.parametrize("members", [300, 600])
+# One message carries the stage change of about 490 members under Agora 1.1.0 and about 330 under Syntropia 1.3.0
+# (test_one_message_carries_the_stage_change): a realm of 600 cannot enter beta yet under either. Its vote is undone
+# as a whole, and can be withdrawn. Strict: the mark goes once the codices bill in pages.
+TOO_MANY = pytest.mark.xfail(strict=True, reason="one message carries the stage change of about 490 members under "
+                             "Agora and about 330 under Syntropia")
+
+
+@pytest.mark.parametrize("members", [300, pytest.param(600, marks=TOO_MANY)])
 @pytest.mark.parametrize("codex", ["agora", "syntropia"])
 def test_the_vote_to_enter_beta_concludes_and_bills_each_member_once(net, codex, members):
     realm = launched(net, codex, f"{codex}-{members}")
