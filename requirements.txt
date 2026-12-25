@@ -1,11 +1,17 @@
-ic-basilisk==0.15.1
-    # via ic-basilisk-toolkit
+ic-basilisk==0.15.2
+    # via
+    #   -r realms/requirements.in
+    #   ic-basilisk-toolkit
 ic-basilisk-toolkit==0.6.1
     # via -r realms/requirements.in
 ic-python-db==0.17.0
-    # via ic-basilisk-toolkit
+    # via
+    #   -r realms/requirements.in
+    #   ic-basilisk-toolkit
 ic-python-logging==0.3.4
-    # via ic-basilisk-toolkit
+    # via
+    #   -r realms/requirements.in
+    #   ic-basilisk-toolkit
 
 # The following packages are considered to be unsafe in a requirements file:
 # setuptools
