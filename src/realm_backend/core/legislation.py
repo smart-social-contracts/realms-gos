@@ -527,6 +527,21 @@ _CODEX = {}  # what codex_reads and effect_ops computed once, from GGG's interfa
 ENTRIES = {"UserEntry": ("User", "Member")}
 
 
+# The realm's own operations, beyond GGG's, that a codex makes as effects: what a codex needs from a hook to follow up
+# its own work (realms-gos#925). Other GGG realms may not have them (docs/ggg/spec.md). Every other operation of the
+# realm's own stays refused to a codex; each of these keeps every other limit of an effect: the manifest names it in its
+# ``capabilities``, and the ranges, the freeze and stage checks and the audit entry are an effect's.
+CODEX_OWN = frozenset(("codex_task_schedule", "codex_remember", "invoice_surcharge", "realm_stage_set"))
+# The realm's own reads, beyond GGG's, that a codex makes, and what it sees of each reply: the entity of VIEWS whose
+# rows the reply's ``returns`` key holds, with the fields of them shown; or None for a reply of one record, and the
+# fields of it shown. A member's standing shows its status and the reason it was set for, no other of their data.
+CODEX_OWN_READS = {
+    "invoice_due_list": ("Invoice", ("id", "payer", "amount", "symbol", "due_at", "status", "reason")),
+    "member_standing": (None, ("status", "reason")),
+    "profile_get": (None, ("profile", "description", "allowed_to")),
+}
+
+
 def effect_ops():
     """The operations a codex may make as effects: those GGG defines (ggg.did) that change the realm."""
     if "effects" not in _CODEX:
@@ -569,7 +584,7 @@ def refused_effect(name, args=None):
         return f"{name} is a step of the realm's setup, which its founder and its host make: no codex makes it"
     if name.startswith(ABOUT_VOTES) and name not in FILES_VOTES:
         return f"{name} is about a proposal or a vote: a codex files proposals and takes no other part in them"
-    if name not in effect_ops() and realms_own(name):
+    if name not in effect_ops() and name not in CODEX_OWN and realms_own(name):
         return f"{name} is not an operation of GGG's: no codex makes it"
     return None
 
@@ -628,8 +643,15 @@ def codex_read(op):
             entity = _ggg_entity(reply_t) if spec and spec["read"] and spec["returns"] else None
             if entity in VIEWS or entity in ENTRIES:
                 found[name] = entity
+        found.update({name: entity for name, (entity, _) in CODEX_OWN_READS.items() if entity and name in ops()})
         _CODEX["reads"] = found
     return _CODEX["reads"].get(op)
+
+
+def codex_reads(op):
+    """Whether a codex reads ``op``: one of GGG's reads whose rows VIEWS shows (``codex_read``), or one of the realm's own
+    reads of CODEX_OWN_READS."""
+    return codex_read(op) is not None or op in CODEX_OWN_READS
 
 
 def shown_reply(op, reply):
@@ -639,6 +661,9 @@ def shown_reply(op, reply):
 
     if not reply.get("ok"):
         return reply
+    entity, fields = CODEX_OWN_READS.get(op, (None, None))
+    if fields is not None and entity is None:  # one record, of which the codex sees these fields
+        return {"ok": True, **{k: reply.get(k) for k in fields}}
     key = ops()[op]["returns"]
     entity, *beside = ENTRIES.get(codex_read(op), (codex_read(op),))
 
@@ -655,9 +680,12 @@ def shown_reply(op, reply):
             main.update({k: v for k, v in (shown(name, rid) or {}).items() if k != "id"})
         return main
 
+    def kept(row):  # a read of the realm's own shows the fields CODEX_OWN_READS names, as the operation replies them
+        return {k: v for k, v in row.items() if k in fields} if fields is not None and row is not None else row
+
     value = reply.get(key)
-    out = {"ok": True, key: [r for r in map(one, value) if r is not None] if isinstance(value, list)
-           else (one(value) if value is not None else None)}
+    out = {"ok": True, key: [kept(r) for r in map(one, value) if r is not None] if isinstance(value, list)
+           else (kept(one(value)) if value is not None else None)}
     if "next" in reply:
         out["next"] = reply["next"]
     return out

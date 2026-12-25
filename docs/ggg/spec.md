@@ -423,6 +423,14 @@ Flags are those of [operations.md](operations.md): `delegable` is the direct tie
 each time. These operations get their tier and group in `core/poa.py` (`OWN`), as the model's get theirs in
 `ggg/delegation.json`. An operation with no flag is the member's own, the founder's or needs no power of attorney.
 
+They are Realms GOS's own additions: other GGG realms may not have them. A codex makes and reads only GGG's operations,
+with these exceptions, the realm's own that a codex needs from a hook to follow up its own work (`CODEX_OWN` and
+`CODEX_OWN_READS` in `core/legislation.py`): it makes `codex_task_schedule`, `codex_remember`, `invoice_surcharge` and
+`realm_stage_set`, and reads `invoice_due_list`, `member_standing` and `profile_get`, of which it sees the fields the
+list names. Each only when the codex's manifest names it in `capabilities` (`all` names none), with every other limit of
+an effect. A codex that sets the realm's stage hears of it in its own `on_stage_change`, in a message of its own. Every
+other operation of this section is refused to a codex.
+
 | Operation | Permission | Flags | Example |
 |---|---|---|---|
 | `task_create`, `task_edit`, `task_delete`, `task_run` (only the task's creator, or a controller; a cancelled task stays cancelled; under a grant, only the tasks made under that grant, whose steps run as the delegate and stop when the grant ends) | `task.*` | delegable | Create a daily invoice check |

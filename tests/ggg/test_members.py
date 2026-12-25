@@ -1,5 +1,6 @@
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -704,3 +705,15 @@ def test_a_suspended_guardian_still_acts_for_the_person_in_their_care():
     ok("attribute_review", "hector", attribute=a, status="verified")
     ok("user_set_status", "ctl", user="alice", status="suspended")
     assert acts_for("alice", f"Human:{Attribute[a].value}")
+
+
+def test_I_ALL_5_and_I_PRV_1_the_reason_of_a_status_is_kept_from_the_audit_log_and_from_who_does_not_read_it():
+    world.build()
+    world.seat("civil-registry.exporter", "carla", Department["Civil Registry"], "db.export")
+    ok("user_set_status", "ctl", user="alice", status="suspended", reason="unpaid tax of 2026")
+    logged = [e for e in ok("realm_export", "ctl", entity="Event", count=100)["rows"] if e.get("op") == "user_set_status"]
+    assert logged and "unpaid tax" not in json.dumps(logged)
+    alice = lambda who: next(r for r in ok("realm_export", who, entity="Member", count=100)["rows"]  # noqa: E731
+                             if r["id"] == "alice")
+    assert alice("ctl")["status_reason"] == "unpaid tax of 2026"
+    assert alice("carla")["status"] == "suspended" and alice("carla")["status_reason"] == ""
