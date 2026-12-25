@@ -184,6 +184,7 @@ RULE = ("threshold", "quorum", "threshold_of", "casting_vote")
 VOTING_RULES = ("voting_window", "voting_threshold", "voting_quorum", "casting_vote")  # what governance_update sets
 CHOSEN_BY = "voting_rules_chosen_by"  # manifest_data key, beside ``governance``: who chose each rule (``chosen_by``)
 DEFAULT_WINDOW = 7 * 86400  # the window of a realm that never set one (Calendar)
+SET_BY_CODE = set()  # the voting rules a codex's code set in setup since codex_install began the codex's init
 # Why setup_launch refuses a realm whose quorum nobody has decided.
 UNDECIDED_QUORUM = ("nobody has decided the quorum of realm-wide votes: install a codex that declares one, or set "
                     "voting_quorum with governance_update, such as 20 % (20000000); 0 lets a proposal pass on any "
@@ -1482,6 +1483,7 @@ def governance_update(c, args):
     brought = {k: v for k, v in args.items() if not (k in VOTING_RULES and chosen.get(k) == "governance")}
     if brought:
         set_voting_rules(brought, by="codex")
+        SET_BY_CODE.update(name for name in brought if name in VOTING_RULES)
 
 
 def holders(department):

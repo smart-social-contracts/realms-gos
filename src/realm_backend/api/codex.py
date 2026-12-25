@@ -13,8 +13,8 @@ from ggg import Codex, CodexMemory, Department, InstallJob, LayeredCodex, Realm,
 from core.op import op
 from api import extensions
 from api.extensions import checksum, trust
-from api.proposals import (chosen_by, forget_voting_rules, realm_wide, rule_to_record, set_voting_rules, settings,
-                           voting_rules, window as voting_window)
+from api.proposals import (SET_BY_CODE, chosen_by, forget_voting_rules, realm_wide, rule_to_record, set_voting_rules,
+                           settings, voting_rules, window as voting_window)
 
 API = 2  # the hook contract codices declare as `codex_api_version`
 SHOWN = ("id", "version", "status", "checksum", "capabilities", "installed_at", "previous")
@@ -154,12 +154,13 @@ def setup_voting_rules(manifest):
     return rules
 
 
-def bring_voting_rules(rules):
+def bring_voting_rules(rules, keep=()):
     """In setup, the codex that becomes active brings the voting ``rules`` it declares: each becomes the realm's unless
     governance chose it, the founder's choice standing until the founder changes it. A rule an earlier codex brought
-    that this one does not declare is unset again. Returns the rules it set."""
+    that this one does not declare is unset again, unless ``keep`` names it (codex_install unsets those after the
+    codex's init). Returns the rules it set."""
     chosen = chosen_by()
-    forget_voting_rules([name for name, by in chosen.items() if by == "codex" and name not in rules])
+    forget_voting_rules([name for name, by in chosen.items() if by == "codex" and name not in rules and name not in keep])
     brought = {name: value for name, value in rules.items() if chosen.get(name) != "governance"}
     if brought:
         set_voting_rules(brought, by="codex")
@@ -735,15 +736,22 @@ def codex_install(c, args):
     row.digest = package.digest() if package else ""
     row.capabilities, row.installed_at, row.schedules = manifest.get("capabilities", []), chain.now(), {}
     switch_to(row, current)
+    left = []  # the rules an earlier codex brought that this one does not declare: its init still sees them
     if rules is not None:
-        bring_voting_rules(rules)
+        left = [name for name, by in chosen_by().items() if by == "codex" and name not in rules]
+        bring_voting_rules(rules, keep=left)
         row.voting_rule = rule_to_record()  # the rule in force with it is the one it brought
     kept = orgs.bring_policies(policies)
     if isinstance(current, LayeredCodex):
         legislation.load(None)
+    SET_BY_CODE.clear()
     init = yield from hook("init")
     # In setup a codex may set voting rules in ``init`` too, as the rules it declares are brought (governance_update from a
-    # codex): with them it became active, for a vote to revert to it. After the launch its init changes none of them.
+    # codex); one an earlier codex brought that it neither declares nor sets goes then. With them it became active, for
+    # a vote to revert to it. After the launch its init changes none of them.
+    gone = [name for name in left if name not in SET_BY_CODE and chosen_by().get(name) == "codex"]
+    if gone:
+        forget_voting_rules(gone)
     Codex["id", key].voting_rule = rule_to_record()
     return {"codex": key, "init": init, "governance": governance_notice(manifest), "policies": kept}
 
