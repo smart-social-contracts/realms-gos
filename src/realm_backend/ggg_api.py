@@ -460,8 +460,9 @@ def candid_call(op, args):
 
 def call_refusal(op, args):
     """Why a call of ``op`` with ``args`` cannot be kept to run later (a proposal's action, a pending action), or None:
-    its arguments do not have the types of the operation's GGG method, so no GGG reader could show it."""
-    if op not in METHODS or not isinstance(args, dict):
+    its arguments do not have the types of the operation's GGG method, so no GGG reader could show it. A call that
+    names no operation by its name is refused where its operation is looked up, not here."""
+    if not isinstance(op, str) or op not in METHODS or not isinstance(args, dict):
         return None
     global STRICT
     strict, STRICT = STRICT, None  # arguments are converted here, not a reply: one left out takes its default
