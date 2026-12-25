@@ -5,7 +5,7 @@ from core import chain
 from core import legislation
 from core.db import PAGE, PAGE_MAX, Conflict, Fail, Forbidden, find, next_id, page, view
 from ggg import Delegation, Event, Task, TaskExecution, TaskSchedule, TaskStep
-from core.op import dispatch, on_behalf, op, ops, redacted
+from core.op import FORWARDING, SECRET, dispatch, on_behalf, op, ops, redacted
 from core.ratio import upgrade_call
 
 BUSY = ("running", "waiting")
@@ -177,10 +177,43 @@ def own_event(before, name):
 
 def finish(task, ex, status, out, name):
     """End the run ``ex`` of ``task`` with ``status``, keeping ``out``, the reply of its last step, a call to ``name``,
-    without what that operation keeps secret: whoever reads the task's runs is not who the reply was for."""
+    without what that operation keeps secret and without what no log shows of any step's call (``unlogged``): whoever
+    reads the task's runs is not who the reply was for."""
     task.status, task.step_to_execute = status, 0
-    ex.status, ex.completed_at, ex.result = status, chain.now(), json.dumps(legislation.kept(name, out))[:5000]
+    kept = scrubbed(legislation.kept(name, out), unlogged(task))
+    ex.status, ex.completed_at, ex.result = status, chain.now(), json.dumps(kept)[:5000]
     return ex
+
+
+def unlogged(task):
+    """The fields of a reply to any of ``task``'s steps that a log never shows, as the audit log keeps them out of a
+    call (core.op.redacted): the secrets of every call, and each step's operation's private and secret ones, and those
+    of the operation it forwards (call_for, read_for)."""
+    hidden = set(SECRET)
+    for step in ordered(task):
+        call = upgrade_call(json.loads(step.action))
+        args = call.get("args") or {}
+        for name in {call["op"]} | ({str(args.get("method"))} if call["op"] in FORWARDING else set()):
+            spec = ops().get(name)
+            if spec:
+                hidden |= set(spec["private"]) | set(spec["secret"])
+    return hidden
+
+
+def scrubbed(value, hidden):
+    """``value`` with every field named in ``hidden`` blank, at any depth."""
+    if isinstance(value, dict):
+        return {k: "" if k in hidden else scrubbed(v, hidden) for k, v in value.items()}
+    return [scrubbed(v, hidden) for v in value] if isinstance(value, list) else value
+
+
+def shown_result(text, hidden):
+    """A run's kept result as task_logs shows it: scrubbed again of ``hidden``, as a run kept before that was done
+    may hold them. One that was cut to its 5,000 characters is no JSON to scrub, and shows as ""."""
+    try:
+        return json.dumps(scrubbed(json.loads(text), hidden)) if text else text
+    except ValueError:
+        return ""
 
 
 def resume(name, start, execution):
@@ -396,8 +429,15 @@ def task_list(c, args):
 @op("task.view", read=True)
 def task_logs(c, args):
     """The runs of ``task``, newest first: ``count`` (default 10, at most 500) from run ``from`` (default the newest)
-    down. Returns ``runs`` and ``next``, the ``from`` of the older page (null at the end)."""
+    down. Returns ``runs`` and ``next``, the ``from`` of the older page (null at the end). A run's ``result``, the reply
+    of its last step, is the task's creator's and a controller's to read, without what no log shows of a step's call;
+    to anyone else it is ""."""
+    task = find(Task, args["task"])
     top, count = int(args.get("from") or 0), min(int(args.get("count") or 10), PAGE_MAX)
-    ids = [i for i in reversed(children(find(Task, args["task"]), "executions")) if not top or i <= top]
-    return {"runs": [view(TaskExecution.load(str(i)), "name", "status", "started_at", "completed_at", "result")
-                     for i in ids[:count]], "next": ids[count] if len(ids) > count else None}
+    ids = [i for i in reversed(children(task, "executions")) if not top or i <= top]
+    # A run's result is the reply to the task's creator, who ran its steps: theirs and a controller's to read
+    hidden = unlogged(task) if c.user == creator(task) or chain.is_controller(c.user) else None
+    runs = [view(TaskExecution.load(str(i)), "name", "status", "started_at", "completed_at", "result")
+            for i in ids[:count]]
+    return {"runs": [{**run, "result": shown_result(run["result"], hidden) if hidden is not None else ""}
+                     for run in runs], "next": ids[count] if len(ids) > count else None}

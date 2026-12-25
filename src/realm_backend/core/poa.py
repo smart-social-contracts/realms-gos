@@ -606,10 +606,15 @@ def notice(grant_id, name, args, out):
     acts write only what changed."""
     if name in NO_NOTICE:
         return
-    from ggg import Delegation, Notification
+    from core import pending  # it imports this module
+    from ggg import Delegation, Notification, Proposal
 
     grant, now = Delegation["id", grant_id], chain.now()
-    who, proposal = grant.label or grant.delegate, out.get("proposal") or args.get("proposal")
+    # The realm's words: the label the requester chose is quoted, and the proposal is one the realm holds, never text a
+    # call carried, which could write lines of its own into the list of acts
+    proposal = next((p for p in (out.get("proposal"), args.get("proposal"))
+                     if isinstance(p, str) and len(p) <= 64 and Proposal["id", p] is not None), None)
+    who = pending.named(grant)
     act = f"{name} {proposal}" if proposal else name
     shared = Notification["id", grant.notice] if grant.notice else None
     if shared is None or now - shared.at >= NOTICE_WINDOW:

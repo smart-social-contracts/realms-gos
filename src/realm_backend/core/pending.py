@@ -166,7 +166,7 @@ def tell(grant, aid, name):
     """Leave the member a notice that the action waits for them. A delegate cannot mark it read (api.notifications)."""
     from ggg import Notification
 
-    who = grant.label or grant.delegate
+    who = named(grant)  # the label the requester chose, quoted
     Notification(id=next_id(Notification, "N"), recipient=f"User:{grant.grantor}", topic=TOPIC,
                  title=f"{who} asks you to approve {name}", body="It waits for you for a day.", href=LINK + aid,
                  sender=grant.delegate, at=chain.now())

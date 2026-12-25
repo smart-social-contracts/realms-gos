@@ -7,7 +7,7 @@ encrypted document.
 
 No permission covers these operations: who may call one depends on the filing (its filer's side, the department it is
 with, whoever routes filings), so each is ``public`` to the permission check and refuses anyone else itself."""
-from core import auth, chain
+from core import auth, chain, poa
 from core.db import Conflict, Fail, Forbidden, find, next_id, page_by, sized, view
 from ggg import Department, FilingMessage, License, Request
 from api.entitlements import acts_for, answers_for, holds
@@ -114,6 +114,20 @@ def side(row, user, writing=False):
     return f"Department:{department}" if staff(department, user) else None
 
 
+def refuse_side(c, sender):
+    """Refuse a delegate's call that would speak or read for ``sender``, a department or an organization, under a grant
+    that does not reach it: a grant reaches an office's or an organization's filings as it reaches its inbox, by naming
+    it or by saying everything (core.poa.reads_inbox). A member's own side needs no more than the grant that covers the
+    call."""
+    from ggg import Delegation
+
+    if not c.delegated or sender.partition(":")[0] not in poa.INBOX_GROUPS:
+        return
+    grant = Delegation["id", c.grant] if c.grant else None
+    if grant is None or not poa.reads_inbox(grant, sender):
+        raise auth.Denied(f"{sender} answers for itself: this power of attorney does not reach it")
+
+
 @op(None, public=True, returns="message")
 def filing_message(c, args):
     """Write a message on ``filing``, by its filer or a member of the department it is with: ``body`` refers to an
@@ -123,6 +137,7 @@ def filing_message(c, args):
     sender = side(row, c.user, writing=True)
     if sender is None:
         raise Forbidden("only the filer and the department the filing is with write on it")
+    refuse_side(c, sender)
     if not (isinstance(args.get("body"), str) and args["body"]):
         raise Fail("a message has a body")
     reply_by = int(args.get("reply_by") or 0)
@@ -138,8 +153,10 @@ def filing_messages(c, args):
     """One page of the messages on ``filing`` (``from``, ``count``), for its filer and the department it is with;
     ``next`` continues it. A page also ends by size (core.db.sized)."""
     row = filing_of(args["filing"])
-    if side(row, c.user) is None:
+    reader = side(row, c.user)
+    if reader is None:
         raise Forbidden("only the filer and the department the filing is with read its messages")
+    refuse_side(c, reader)
     rows, more = page_by(FilingMessage, "filing", ref_of(row), args)
     shown, more = sized(rows, view, more)
     return {"messages": shown, "next": more}
