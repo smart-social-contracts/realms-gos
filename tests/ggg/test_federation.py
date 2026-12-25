@@ -5,7 +5,7 @@ import pytest
 from ic_python_db import Database
 from api import federation
 import world
-from core import legislation, op
+from core import federal_legs, legislation, op
 from core.ratio import PERCENT
 from api import quarters as quarters_api
 from ggg import (Delegation, Department, FederalVote, FederalVoteLeg, FederationMessage, Member, Proposal, Realm, User,
@@ -325,7 +325,7 @@ def legs_sharing_an_id(first, second):
     second_vote = ok("federal_vote_propose", "alice", title="B", action=second)["vote"]
     pid = FederalVoteLeg["id", federation.leg_id(second_vote, fake_chain.SELF)].proposal_id
     assert pid == "P-2" and Proposal["id", pid].action is None
-    assert federation.leg_of(pid).vote.id == second_vote
+    assert federal_legs.leg_of(pid).vote.id == second_vote
     return pid
 
 
@@ -344,7 +344,7 @@ def test_a_proposal_of_the_capital_with_the_id_of_a_quarters_leg_is_no_leg():
     reply("north", "federation_message", proposal="P-2", voters=9)
     ok("federal_vote_propose", "alice", title="A", action=CODEX_CHANGE)
     assert ok("proposal_create", "alice", title="A text")["proposal"] == "P-2"
-    assert federation.leg_of("P-2") is None
+    assert federal_legs.leg_of("P-2") is None
     assert not legislation.is_reserved("proposal_vote", {"proposal": "P-2", "choice": "yes"})
 
 
@@ -358,5 +358,5 @@ def opened(vote, action):
 def test_a_quarter_finds_its_own_leg_by_its_proposal(monkeypatch):
     quarter(monkeypatch, "north")
     out = ok("federation_message", CAPITAL, topic="federal_vote.open", body=opened("FV-7", CODEX_CHANGE))
-    assert federation.leg_of(out["proposal"]).id == federation.leg_id("FV-7", "north")
+    assert federal_legs.leg_of(out["proposal"]).id == federation.leg_id("FV-7", "north")
     assert legislation.is_reserved("proposal_vote", {"proposal": out["proposal"], "choice": "yes"})

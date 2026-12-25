@@ -35,6 +35,7 @@ from core import localtime
 from core import sandbox
 from core import surrogates
 from core.db import PAGE, Fail, Forbidden, first, named, next_id, view
+from core.federal_legs import leg_of
 from core.op import FORWARDING, GENERATOR, Call, awaitable, filing, ops
 import core.legislation_sandbox  # bundled with the realm for its text (core.sandbox.module_source); the realm runs only its pure ``readable``
 import ggg_facts  # GGG's fact schema: the sandbox imports it from text, and the realm builds the Cedar schema from it
@@ -321,7 +322,6 @@ def proposes_release(op, args):
 def _action_about(op, args):
     """The action an operation is about, when it is about a proposal or a federal vote: the one proposed, voted,
     stopped, withdrawn, cancelled or carried by a message. None otherwise."""
-    from api.federation import leg_of  # imported here: api.federation imports this module, through api.proposals
     from ggg import Proposal
 
     if op in ("proposal_create", "federal_vote_propose"):
