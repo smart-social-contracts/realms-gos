@@ -512,12 +512,14 @@ def lives_elsewhere(principal):
 
 def appoint_as(args, kind):
     """Seat the user, unless the codex refuses them (``check_appointment``). A hook that fails refuses nobody, so that a
-    broken codex cannot keep the realm's seats empty. A generator."""
+    broken codex cannot keep the realm's seats empty. Nor does a codex refuse a seat of the root department: it would
+    keep the root from being filled, and no codex exempts the realm from its root. A generator."""
     from api import codex  # it imports api.extensions, which imports this module
 
     seatable(args)  # again when a vote runs it: they may have left meanwhile
-    member = Member[args["user"]]
-    if member is not None and not args.get("agent"):
+    member = Member["id", args["user"]]
+    of_the_root = bool(dept_seat(args).department and dept_seat(args).department.is_root)
+    if member is not None and not args.get("agent") and not of_the_root:
         said = yield from codex.hook("check_appointment", {"user": member.id, "position": dept_seat(args).id,
                                                            "status": member.status, "reason": member.status_reason})
         refusal = said["result"].get("refuse") if said and isinstance(said.get("result"), dict) else None

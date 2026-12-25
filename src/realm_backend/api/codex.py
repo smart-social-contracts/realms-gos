@@ -242,9 +242,9 @@ def cut_error(text):
     return text if len(text) <= ERROR_MAX else f"{text[:ERROR_MAX]}… [cut, {len(text)} characters in all]"
 
 
-# The hooks that answer the realm a question (where a member could join: quarters.join_targets). Asking changes
-# nothing, so their effects are never applied.
-ASKING = ("assign_quarter",)
+# The hooks that answer the realm a question (where a member could join: quarters.join_targets; whether a member may take
+# a seat: orgs.appoint_as). Asking changes nothing, so their effects are never applied.
+ASKING = ("assign_quarter", "check_appointment")
 
 
 def hook(name, context=None):
