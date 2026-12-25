@@ -617,7 +617,8 @@ def furnish(cid):
         rows, start = page(Extension, {"from": start, "count": 500})
         for e in rows:
             if e.status == "installed" and e.version and has.get(e.id) != e.version:
-                yield from furnished(cid, "extension_install", {"extension": e.id, "version": e.version})
+                yield from furnished(cid, "extension_install",
+                                     {"extension": e.id, "version": e.version, **(e.package or {})})
 
 
 def furnished(cid, operation, args):

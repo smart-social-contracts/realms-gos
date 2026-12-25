@@ -35,8 +35,8 @@ policy is direct.
 An operation declared `governed=` names the department that governs it:
 
 ```python
-@op("extension.install", governed=realm_wide)               # the root department
-def extension_install(c, args): ...
+@op("extension.uninstall", governed=realm_wide)             # the root department
+def extension_uninstall(c, args): ...
 
 @op("user.add", governed=in_charge("user.add"))             # the department named in args
 def user_add(c, args): ...

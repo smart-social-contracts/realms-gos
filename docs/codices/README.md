@@ -121,6 +121,7 @@ the codex (no operation edits them yet).
 
 | Operation | Governed | Does |
 |---|---|---|
+| `codex_install {url, checksum}` | realm-wide | Installs a package, or a layered codex, from an https address ([how](../architecture/trust-and-registry.md#one-way-to-install-an-address-and-a-checksum)). Returns `job`. |
 | `codex_install {codex, version}` | realm-wide | Fetches `ext/<id>/<version>/` (manifest + `backend/hooks.py`), checks the trust policy, activates it, runs `init`. The replaced codex is kept. |
 | `codex_install {manifest, source}` | realm-wide | The same from inline code; its checksum must be pinned in the trust policy. |
 | `codex_revert` | realm-wide | Back to the codex it replaced. |

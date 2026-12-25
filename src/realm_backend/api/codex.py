@@ -7,8 +7,8 @@ from core import layered_codex as store
 from core import legislation
 from core import sandbox
 from core import signing
-from core.db import Conflict, Fail, NotFound, find, first, latest, view, window
-from ggg import Codex, InstallJob, LayeredCodex, Realm
+from core.db import Conflict, Fail, NotFound, find, first, view, window
+from ggg import Codex, LayeredCodex, Realm
 from core.op import op
 from api import extensions
 from api.extensions import checksum, trust
@@ -63,7 +63,12 @@ def fetch(namespace):
     a sent package is (``check_manifest``), and every way it can be wrong is a Fail that names the file: a manifest that
     is not JSON, is a list or null, or is empty, code that is not UTF-8. Parsed unchecked, they raised in the install (a
     ``.get`` of a list, a parse error), which is a trap: the vote or the timer that ran the install never concluded."""
-    text = yield from extensions.fetch(namespace, "manifest.json")
+    manifest = read_manifest((yield from extensions.fetch(namespace, "manifest.json")), namespace)
+    return manifest, (yield from extensions.fetch(namespace, "backend/hooks.py"))
+
+
+def read_manifest(text, namespace):
+    """The manifest in ``text``, the manifest.json of ``namespace``, checked (``check_manifest``), or a Fail naming it."""
     try:
         manifest = json.loads(text)
     except Exception as e:  # noqa: BLE001  a ValueError, or a RecursionError on a manifest nested too deep
@@ -72,7 +77,7 @@ def fetch(namespace):
         check_manifest(manifest)
     except Fail as e:
         raise Fail(f"{namespace}/manifest.json: {e}")
-    return manifest, (yield from extensions.fetch(namespace, "backend/hooks.py"))
+    return manifest
 
 
 ERROR_MAX = 1000  # characters of a hook's error the realm keeps, in its record and in the reply it gives
@@ -307,6 +312,9 @@ def check_install_args(args):
             raise Fail("checksum is sha256:<64 hex digits>")
         if "url" in args and not isinstance(args["url"], str):
             raise Fail("url is the address of the change list, https")
+        for key in ("codex", "version"):
+            if key in args:
+                text_arg(args, key, f"the package's own {key}: text")
     elif "manifest" in args:
         manifest = args["manifest"]
         manifest_is_record(manifest)
@@ -342,7 +350,9 @@ def codex_install(c, args):
     """Install and activate a codex: ``manifest`` and ``source``, or ``codex`` and ``version`` from the file registry.
     The code must pass the trust policy; the replaced codex is kept to revert to. Returns ``codex`` and ``init``.
     A change list's ``url`` and ``checksum`` (``sha256:<hex>``, GGG's Code action) install a layered codex instead:
-    the install task fetches, checks and builds it step by step (api.installs), and the call returns its ``job``; a
+    the install task fetches, checks and builds it step by step (api.installs), and the call returns its ``job``. So do
+    those of a package's list (core.packages) for a single-file codex, held to the trust policy by that list's checksum;
+    ``codex`` and ``version`` may be given beside them, for those who read the proposal, and must be the package's. A
     proposal with an ``effective_at`` stages it at acceptance and switches at that time. One install at a time.
     A release's ``source`` and ``version`` (GGG's ``CodexSource.Release``, the "Propose install" of §11.4) install
     that release of a layer from above whole, from the record of the sync source that vouches for it, the realm's own
@@ -352,7 +362,7 @@ def codex_install(c, args):
     from api import installs  # it imports this module
 
     if "checksum" in args or change_list.names_release(args):
-        return installs.begin(c, args)
+        return (yield from installs.begin(c, args))
     if store.live_job() is not None:
         raise Conflict("an install is running")
     if "manifest" in args:
@@ -363,6 +373,12 @@ def codex_install(c, args):
     runnable(manifest)
     digest = digest_of(manifest, source)
     yield from trust(digest, namespace)
+    return (yield from adopt(manifest, source, digest))
+
+
+def adopt(manifest, source, digest):
+    """Make the single-file codex ``manifest`` and ``source``, whose checksum is ``digest``, the active one, once the trust
+    policy has accepted it, and run its ``init``. A generator; returns ``codex`` and ``init``."""
     check_hooks(manifest, compiled(source))  # after the trust policy: it does not compile what it would refuse
     if len(sandbox.readable(manifest.get("capabilities", []))) > sandbox.MAX_ACTIONS:
         raise Fail(f"a codex may declare at most {sandbox.MAX_ACTIONS} read operations")
@@ -595,8 +611,7 @@ def codex_status(c, args):
     legacy_codex = codex if isinstance(codex, Codex) else None
     failures = codex.failures if isinstance(codex, LayeredCodex) else {}
     rows, nxt = history(args)
-    waiting, newest = pending(), latest(InstallJob, 1)
-    job = store.live_job() or (newest[0] if newest else None)
+    waiting, job = pending(), store.live_job() or store.newest_job()
     status = {"codex": shown(codex) if codex else None, "healthy": codex is not None and not problem and not failures,
               "problem": problem, "failures": failures, "hooks": (legacy_codex.manifest or {}).get("hooks", []) if legacy_codex else [],
               "config": config(legacy_codex) if legacy_codex else {},

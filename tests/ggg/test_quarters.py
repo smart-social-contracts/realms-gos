@@ -376,6 +376,8 @@ def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
     r.require_marketplace_approval, r.trusted_approvers = False, ["approver-id"]
     Extension(id="voting", version="2.1.0")
     Extension(id="vault", version="0.3.0")
+    package = {"url": "https://raw.example.test/ballot/realms-package.json", "checksum": "sha256:" + "ab" * 32}
+    Extension(id="ballot", version="1.0.0", package=package)  # from an address, which the quarter fetches it from too
     Extension(id="retired", version="1.0.0", status="uninstalled")
     reply(CONDUCTOR, "stand_grow")
     ok("quarter_add", "ctl", name="East")
@@ -391,6 +393,7 @@ def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
                                           "trusted_principals": []}),
         ("extension_list", {"count": 500}),
         ("extension_install", {"extension": "voting", "version": "2.1.0"}),  # an older one is brought up to date
+        ("extension_install", {"extension": "ballot", "version": "1.0.0", **package}),
         ("setup_launch", {})]
     assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None
 

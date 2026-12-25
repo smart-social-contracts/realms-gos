@@ -2,6 +2,7 @@ import base64
 import json
 
 from core import chain
+from core import packages
 from core import sandbox
 from core import surrogates
 from core.frontend import store
@@ -81,9 +82,15 @@ def trust(digest, namespace=None, path=None):
     the marketplace). With ``path``, that file of ``namespace`` must hash to ``digest``: the registry's approval
     holds only while the namespace's files are the ones approved, but it does not say which hash that is.
     A generator; returns the pin or the approver ("" when the realm requires no approval)."""
-    realm = Realm["1"]
-    if not realm.require_marketplace_approval:
+    if not Realm["1"].require_marketplace_approval:
         return ""
+    return (yield from vouched(digest, namespace, path))
+
+
+def vouched(digest, namespace=None, path=None):
+    """Who vouches for the code of ``digest``, whether or not the realm requires it (``trust``), or a Fail that says why
+    nobody does. A generator."""
+    realm = Realm["1"]
     pins = [a for a in realm.trusted_approvers or [] if a.startswith("sha256:")]
     approvers = [a for a in realm.trusted_approvers or [] if a not in pins] or [realm.marketplace_canister_id]
     if f"sha256:{digest}" in pins:
@@ -92,8 +99,11 @@ def trust(digest, namespace=None, path=None):
         raise Forbidden(f"code sha256:{digest} is neither allowlisted nor approved by the marketplace")
     if path is not None:
         found = (yield from ask("get_file_size", namespace, path)).get("sha256")
-        if not found or found != digest:
-            raise Fail(f"{namespace}/{path} is sha256:{found or 'missing'}, not sha256:{digest}")
+        if not found:
+            raise Forbidden(f"the marketplace's file registry has no {namespace}/{path}: nobody vouches for "
+                            f"sha256:{digest}")
+        if found != digest:
+            raise Fail(f"{namespace}/{path} is sha256:{found}, not sha256:{digest}")
     approval = registry_record((yield from registry_call("get_namespace_approval_icc", namespace, namespace)),
                                f"get_namespace_approval_icc {namespace}")
     if not approval.get("approved"):
@@ -102,6 +112,28 @@ def trust(digest, namespace=None, path=None):
     if approval.get("approver") not in approvers:
         raise Forbidden(f"{namespace} is approved by {approval.get('approver')}, whom this realm does not trust")
     return approval["approver"]
+
+
+def place(url):
+    """The namespace and path at which the file registry holds what it serves at ``url``. The host does not matter: the
+    registry is asked itself which bytes it holds there, so an address elsewhere can borrow no approval."""
+    namespace, _, path = url.removeprefix("https://").partition("/")[2].partition("?")[0].rpartition("/")
+    return namespace, path
+
+
+@op("realm.data_view", only_reads=True)
+def package_seal(c, args):
+    """The marketplace's seal on a package or a change list: whether somebody this realm trusts for it (its marketplace,
+    by default) vouches for the bytes of ``checksum`` that the file registry serves at ``url``. Returns ``sealed``,
+    ``by`` (the approver, or the realm's own pin), the ``reason`` when nobody does, and whether this realm's trust policy
+    ``required`` it of an extension or a single-file codex."""
+    packages.check_named(args)
+    required = bool(Realm["1"].require_marketplace_approval)
+    try:
+        by = yield from vouched(args["checksum"].removeprefix("sha256:"), *place(args["url"]))
+    except Fail as e:
+        return {"sealed": False, "by": "", "reason": str(e), "required": required}
+    return {"sealed": True, "by": by, "reason": "", "required": required}
 
 
 def decoded_content(content, what):
@@ -219,7 +251,11 @@ def extension_manifest(namespace):
     null, lists a number, or is nested so deep that a dump of it raises a RecursionError (in process, at a depth that
     depends on the stack) raised in the install, which traps. So did one too large for its row: the write came after
     the frontend was published, and a vote or a timer that ran it concluded nothing. A generator."""
-    text = yield from fetch(namespace, "manifest.json")
+    return checked_manifest((yield from fetch(namespace, "manifest.json")), namespace)
+
+
+def checked_manifest(text, namespace):
+    """The manifest in ``text``, the manifest.json of ``namespace``, as ``extension_manifest`` says it must be."""
     try:
         manifest = json.loads(text)
     except Exception as e:  # noqa: BLE001  a ValueError, or a RecursionError on a manifest nested too deep
@@ -237,13 +273,49 @@ def extension_manifest(namespace):
     return manifest
 
 
-@op("extension.install", governed=realm_wide)
+def deciding(args):
+    """Who decides an install: the department named, when it handles ``extension.install``, else the whole realm."""
+    from api.members import in_charge  # it imports the codex module, which imports this one
+
+    return in_charge("extension.install")(args)
+
+
+def check_install_args(args):
+    """An install names a package by its ``url`` and ``checksum``, or one of the file registry by its name and version."""
+    if "checksum" in args or "url" in args:
+        packages.check_named(args)
+    for key in ("extension", "version"):
+        if key in args and not isinstance(args[key], str):
+            raise Fail(f"{key} is text")
+
+
+def adopt(name, version, manifest, source, package=None):
+    """The extension's row: ``name`` at ``version`` is installed, from ``package`` (``{url, checksum}``) when it was named
+    by them. An upgrade keeps who gets it and its place in the menu."""
+    ext = Extension[name] or Extension(
+        id=name, access=new_access(manifest), sidebar={k: manifest[k] for k in SIDEBAR if k in manifest})
+    ext.version, ext.status, ext.manifest, ext.source = version, "installed", manifest, source
+    ext.operations, ext.package = list(manifest.get("operations", [])), package or {}
+    return ext
+
+
+@op("extension.install", governed=deciding, check=check_install_args)
 def extension_install(c, args):
-    """Install or upgrade ``extension`` at ``version`` from the file registry (``ext/<extension>/<version>``).
+    """Install or upgrade an extension. The whole realm decides, or the ``department`` named, which must handle
+    ``extension.install``.
+    A package's ``url`` and ``checksum`` (``sha256:<hex>`` of its list, core.packages) install it from any https address:
+    the install task (api.installs) fetches and checks every file, and the call returns its ``job``. ``extension`` and
+    ``version`` may be given beside them, for those who read the proposal; the package must then be that one. If the
+    realm requires marketplace approval, the list must be one the marketplace vouches for (``package_seal``).
+    Without them, ``extension`` at ``version`` from the file registry (``ext/<extension>/<version>``).
     Its manifest's ``operations`` are the only realm operations its frontend and backend may call; its
     ``backend/entry.py`` is installed when the manifest sets ``backend``, and its ``frontend/`` files are copied
     to the realm's frontend under ``/ext/<extension>/<version>/``. Returns ``approved_by``: if the realm
     requires marketplace approval, its checksum must be pinned or an approver it trusts must have approved it."""
+    if "checksum" in args:
+        from api import installs  # it imports the codex module, which imports this one
+
+        return {"job": installs.start_extension(c.proposal, args).id}
     namespace = f"ext/{args['extension']}/{args['version']}"
     manifest = yield from extension_manifest(namespace)
     if Extension[args["extension"]] is None:  # an upgrade keeps the access its row has
@@ -251,10 +323,7 @@ def extension_install(c, args):
     source = (yield from fetch(namespace, "backend/entry.py")) if manifest.get("backend") else ""
     approver = yield from trust(checksum(manifest, source), namespace)
     yield from publish_frontend(namespace, f"/{namespace}/")
-    ext = Extension[args["extension"]] or Extension(
-        id=args["extension"], access=new_access(manifest), sidebar={k: manifest[k] for k in SIDEBAR if k in manifest})
-    ext.version, ext.status, ext.manifest, ext.source = args["version"], "installed", manifest, source
-    ext.operations = list(manifest.get("operations", []))
+    ext = adopt(args["extension"], args["version"], manifest, source)
     return {"extension": ext.id, "version": ext.version, "approved_by": approver}
 
 
@@ -315,6 +384,6 @@ def extension_list(c, args):
     end)."""
     rows, nxt = page(Extension, args)
     held = holds(c.user)
-    return {"extensions": [{**view(e, "id", "version", "status", "operations", "sidebar", "access"),
+    return {"extensions": [{**view(e, "id", "version", "status", "operations", "sidebar", "access", "package"),
                             "manifest": {k: v for k, v in (e.manifest or {}).items() if k in HOST},
                             "available": available(e, held)} for e in rows], "next": nxt}

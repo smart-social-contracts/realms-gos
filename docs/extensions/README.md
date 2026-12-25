@@ -64,7 +64,8 @@ combine several operations, or when you want logic the UI should not hold.
 
 | Operation | Governed | Does |
 |---|---|---|
-| `extension_install {extension, version}` | realm-wide | Fetches `ext/<id>/<version>/` from the registry, checks the [trust policy](../architecture/trust-and-registry.md), installs or upgrades. |
+| `extension_install {url, checksum}` | realm-wide, or the `department` named | Installs or upgrades from the https address of a package's list ([how](../architecture/trust-and-registry.md#one-way-to-install-an-address-and-a-checksum)). Returns `job`. |
+| `extension_install {extension, version}` | the same | Fetches `ext/<id>/<version>/` from the registry, checks the [trust policy](../architecture/trust-and-registry.md), installs or upgrades. |
 | `extension_set_access {extension, profiles, departments}` | realm-wide | Who gets it. At install: the manifest's `profiles` (default `member`). |
 | `sidebar_configure {extension, sidebar}` | realm-wide | Menu label, category, icon, order. |
 | `extension_uninstall {extension}` | realm-wide | Removes it. |
