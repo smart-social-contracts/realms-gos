@@ -172,3 +172,10 @@ def test_a_span_in_which_nobody_held_a_seat_marks_no_payroll_done():
     assert pay(limit=5, since=first, until=last) == (0, 0)  # and now it is done, with its span
     assert [d.rsplit(" ", 1)[1] for d in Treasury["1"].payrolls_done] == [
         "-".join(str(s) for s in treasury.batch_terms({"limit": 1, "since": first, "until": last})[3])]
+
+
+def test_a_batch_that_withholds_pays_at_most_fifty_and_leaves_the_rest_for_the_next_call():
+    fill(crew(60, salary=100), 1_000_000)
+    first = pay(limit=500, withhold=30_000_000, kinds=["tax"])
+    assert first == (treasury.WITHHOLD_MOST, 60 - treasury.WITHHOLD_MOST)
+    assert pay(limit=500, withhold=30_000_000, kinds=["tax"]) == (60 - treasury.WITHHOLD_MOST, 0)

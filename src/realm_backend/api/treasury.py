@@ -1709,6 +1709,10 @@ def budget_view(c, args):
 
 PAYROLL_MOST = 500  # transfers a payroll_run with a limit books: 11 of the 40 billion instructions a message has
 DEBTS = 5  # overdue invoices one salary pays at most
+# Salaries a batch that withholds pays at most: before paying anyone it reads the ledger for each one's debts, two calls
+# for each of DEBTS invoices, so at most 500 calls, not 5 000, and a call ends well before a run is taken for dead
+# (tasks.STUCK). ``unpaid`` says how many are left for the next call.
+WITHHOLD_MOST = 50
 DONE_KEPT = 500  # finished payrolls remembered, so that they are not counted through again
 
 
@@ -1718,8 +1722,8 @@ def payroll_run(c, args):
     currency) from its fund, once per ``period`` label (e.g. 2026-11): all of them, or nobody when the fund cannot.
     Returns ``transfers``, ``seats``, ``total``.
 
-    With a ``limit`` (1 to 500), pay at most that many of those not yet paid for the period, whom the fund can pay, and
-    leave the others for the next call: ``unpaid`` counts them. Then also, optionally: ``since`` and ``until`` (dates, the
+    With a ``limit`` (1 to 500; 50 at most with ``withhold``), pay at most that many of those not yet paid for the period,
+    whom the fund can pay, and leave the others for the next call: ``unpaid`` counts them. Then also, optionally: ``since`` and ``until`` (dates, the
     second not included), to pay whoever held a seat between them, though it has ended; and ``withhold``, the share of a
     salary (hundred-millionths) that may go to the employee's own overdue invoices of the ``kinds`` named (the reason of an
     invoice before its first colon), the oldest first. A part that does not reach its invoice is owed to the employee: the
@@ -1760,6 +1764,8 @@ def batch_terms(args):
     if share and not (isinstance(args.get("kinds"), list) and args["kinds"]):
         raise Fail("withhold needs kinds, the kinds of invoice a salary may pay")
     kinds = kinds_of(args)
+    if share:
+        limit = min(limit, WITHHOLD_MOST)
     if not args.get("since") and not args.get("until"):
         return limit, share, kinds, None
     try:
