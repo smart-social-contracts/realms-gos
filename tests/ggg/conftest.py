@@ -49,7 +49,7 @@ for path in sorted(glob.glob(os.path.join(SRC, "*", "*.py"))):
 
 import ggg_api  # noqa: E402
 import kit  # noqa: E402
-from api import assets, crypto, listing, propagation, quarters  # noqa: E402
+from api import assets, crypto, federation, listing, propagation, quarters  # noqa: E402
 import mirror  # noqa: E402
 
 ggg_api.Principal = mirror.FakePrincipal
@@ -66,6 +66,7 @@ def fresh():
     quarters._synced.update(since_start=False, at=0)  # what a heap of a canister knows of its syncs, which a test starts without
     quarters._scale["check"] = True
     propagation._brought.clear()
+    federation._told.clear()  # when a heap last told each quarter how its federal votes ended
     assets.census.update(held=None, generation=1, taken=0)
     listing._timer["armed"] = False  # the daily look a heap armed; fake_chain.reset() dropped its timer
     crypto.derived.update(day=-1, by={})  # the keys a heap counted today

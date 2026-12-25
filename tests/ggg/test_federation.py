@@ -8,9 +8,10 @@ import world
 from core import federal_legs, legislation, op
 from core.ratio import PERCENT
 from api import quarters as quarters_api
-from ggg import (Delegation, Department, FederalVote, FederalVoteLeg, FederationMessage, Member, Proposal, Realm, User,
-                 UserProfile)
-from kit import call, denied, later, ok
+from ggg import (Delegation, Department, FederalVote, FederalVoteLeg, FederationMessage, Member, Proposal, Quarter, Realm,
+                 User, UserProfile)
+from kit import call, denied, fire_timers, later, ok
+from test_electorate import stored_by_the_release_before
 from test_quarters import CAPITAL, capital, quarter, reply
 
 ANON = fake_chain.ANONYMOUS
@@ -21,6 +22,15 @@ ACTION = {"op": "governance_update", "args": {"voting_threshold": 60 * PERCENT}}
 @op.op(None)
 def t_whoami(c, args):
     return {"user": c.user, "by": c.by}
+
+
+RAN = []
+
+
+@op.op(None)
+def t_ran(c, args):
+    RAN.append(c.user)
+    return {"ran": len(RAN)}
 
 
 def open_fv(*quarters, rule=None, population=1500):
@@ -64,6 +74,7 @@ def test_fv3_passes_with_3_of_4_quarters():
     out = ok("federal_vote_finalize", ANON, vote=v)
     assert (out["status"], out["yes"], out["no"]) == ("passed", 3, 1)
     assert Realm["1"].manifest_data["governance"]["voting_threshold"] == 60 * PERCENT
+    fire_timers()  # each quarter is told in a message of its own
     sent = [cid for cid, m, a in fake_chain.state["calls"] if a and "federal_vote.result" in a]
     assert sorted(sent) == sorted(QUARTERS)
     assert "already passed" in call("federal_vote_finalize", ANON, vote=v)["error"]
@@ -207,6 +218,7 @@ def test_cancel_is_governed_and_withdraws_every_leg():
     ok("federal_vote_cancel", "ctl", vote=v)
     assert FederalVote[v].status == "cancelled"
     assert Proposal[FederalVoteLeg[f"{v}:{CAPITAL}"].proposal_id].status == "withdrawn"
+    fire_timers()
     assert "federal_vote.cancel" in fake_chain.state["calls"][-1][2]
     assert "cancelled" in call("federal_vote_finalize", ANON, vote=v)["error"]
 
@@ -360,3 +372,123 @@ def test_a_quarter_finds_its_own_leg_by_its_proposal(monkeypatch):
     out = ok("federation_message", CAPITAL, topic="federal_vote.open", body=opened("FV-7", CODEX_CHANGE))
     assert federal_legs.leg_of(out["proposal"]).id == federation.leg_id("FV-7", "north")
     assert legislation.is_reserved("proposal_vote", {"proposal": out["proposal"], "choice": "yes"})
+
+
+# ---- How the quarters learn that a vote ended
+
+
+def passed(*quarters):
+    """A federal vote that every one of ``quarters`` has passed, for the capital to decide."""
+    v = open_fv(*quarters)
+    local_vote(v, "yes", "alice", "bob", "dana", "carla")
+    later(8 * 86400)
+    for q in quarters:
+        leg(q, v, "passed", 10, 1)
+    return v
+
+
+def owed(v):
+    """The quarters the capital still owes how ``v`` ended."""
+    return sorted(leg.quarter for leg in FederalVote[v].legs if leg.owed_to)
+
+
+def told(topic):
+    return sorted(cid for cid, m, a in fake_chain.state["calls"] if a and topic in a)
+
+
+def test_a_quarter_that_does_not_take_the_result_holds_up_no_other_and_is_told_it_again_at_a_report():
+    v = passed(*QUARTERS)
+    fake_chain.peer("north", federation_message=fake_chain.rejects("north is stopped"))
+    fake_chain.peer("south", federation_message="no JSON")
+    assert ok("federal_vote_finalize", ANON, vote=v)["status"] == "passed"
+    fire_timers()
+    assert told("federal_vote.result") == sorted(QUARTERS) and owed(v) == ["north", "south"]
+    fake_chain.state["calls"].clear()
+    for q in ("north", "south"):
+        fake_chain.peer(q, federation_message={"ok": True, "status": "passed"})
+    federation.tell_owed(Quarter["north"])
+    fire_timers()
+    assert told("federal_vote.result") == []  # told within the hour: not again yet
+    later(federation.TELL_AGAIN)
+    federation.tell_owed(Quarter["north"])
+    fire_timers()
+    assert told("federal_vote.result") == ["north"] and owed(v) == ["south"]
+    federation.tell_owed(Quarter["south"])
+    fire_timers()
+    assert owed(v) == []
+
+
+def test_a_quarter_is_told_the_result_again_while_it_is_not_ready_and_not_once_it_refuses_it_for_good():
+    v = passed(*QUARTERS)
+    fake_chain.peer("north", federation_message={"ok": False, "error": "not yet", "kind": "conflict"})
+    fake_chain.peer("south", federation_message={"ok": False, "error": "no such vote", "kind": "not_found"})
+    ok("federal_vote_finalize", ANON, vote=v)
+    fire_timers()
+    assert owed(v) == ["north"]
+
+
+def test_a_quarter_is_told_again_a_few_votes_at_a_time(monkeypatch):
+    monkeypatch.setattr(federation, "TOLD_AT_ONCE", 1)
+    first = passed("north")
+    reply("north", "federation_message", proposal="P-1", voters=1500)
+    second = ok("federal_vote_propose", "alice", title="Again", action=ACTION)["vote"]
+    local_vote(second, "yes", "alice")
+    later(8 * 86400)
+    leg("north", second, "passed", 10, 1)
+    fake_chain.peer("north", federation_message=fake_chain.rejects("north is stopped"))
+    for v in (first, second):
+        ok("federal_vote_finalize", ANON, vote=v)
+    fire_timers()
+    assert owed(first) == owed(second) == ["north"]
+    fake_chain.peer("north", federation_message={"ok": True, "status": "passed"})
+    later(federation.TELL_AGAIN)
+    federation.tell_owed(Quarter["north"])
+    fire_timers()
+    assert (owed(first), owed(second)) == ([], ["north"])
+    later(federation.TELL_AGAIN)
+    federation.tell_owed(Quarter["north"])
+    fire_timers()
+    assert owed(second) == []
+
+
+def test_a_quarter_that_does_not_take_a_cancellation_holds_up_no_other_and_is_told_it_again():
+    v = open_fv(*QUARTERS)
+    fake_chain.peer("north", federation_message=fake_chain.rejects("north is stopped"))
+    ok("federal_vote_cancel", "ctl", vote=v)
+    fire_timers()
+    assert told("federal_vote.cancel") == sorted(QUARTERS) and owed(v) == ["north"]
+    fake_chain.peer("north", federation_message={"ok": True, "status": "cancelled"})
+    later(federation.TELL_AGAIN)
+    federation.tell_owed(Quarter["north"])
+    fire_timers()
+    assert owed(v) == []
+
+
+def test_a_quarter_told_again_how_a_vote_ended_changes_nothing(monkeypatch):
+    RAN.clear()
+    quarter(monkeypatch, "north")
+    body = opened("FV-3", {"op": "t_ran", "args": {}})
+    ok("federation_message", CAPITAL, topic="federal_vote.open", body=body)
+    later(8 * 86400 + 1)
+    result = {"vote": "FV-3", "status": "passed", "hash": body["hash"]}
+    assert ok("federation_message", CAPITAL, topic="federal_vote.result", body=result)["result"]["ran"] == 1
+    assert ok("federation_message", CAPITAL, topic="federal_vote.result", body=result)["status"] == "passed"
+    assert RAN == [fake_chain.SELF] and FederalVote["FV-3"].status == "passed"
+    body = opened("FV-4", ACTION)
+    ok("federation_message", CAPITAL, topic="federal_vote.open", body=body)
+    for _ in range(2):
+        cancel = {"vote": "FV-4", "hash": body["hash"]}
+        assert ok("federation_message", CAPITAL, topic="federal_vote.cancel", body=cancel)["status"] == "cancelled"
+    assert "match" in call("federation_message", CAPITAL, topic="federal_vote.cancel",
+                           body={"vote": "FV-4", "hash": "x"})["error"]
+
+
+def test_the_legs_of_a_vote_open_when_the_realm_is_upgraded_load_and_the_quarters_are_told_how_it_ended():
+    v = passed(*QUARTERS)
+    for q in QUARTERS + (CAPITAL,):
+        stored_by_the_release_before(FederalVoteLeg, federation.leg_id(v, q), "owed_to")
+    assert owed(v) == []
+    fake_chain.peer("north", federation_message=fake_chain.rejects("north is stopped"))
+    ok("federal_vote_finalize", ANON, vote=v)
+    fire_timers()
+    assert told("federal_vote.result") == sorted(QUARTERS) and owed(v) == ["north"]

@@ -442,6 +442,14 @@ only once the wait has ended. So whoever calls, and when, the outcome is the sam
 result only once it has reported its own leg or the time to report has ended.
 `federal_vote_cancel` withdraws an open vote everywhere.
 
+The capital tells each quarter how a vote ended, its result or its cancellation, in a message of its
+own, so a quarter that is down, upgrading, refuses it or answers what is no reply holds up no other.
+Until a quarter has taken it, the capital's leg of that quarter says so (`FederalVoteLeg.owed_to`), and
+the quarter's reports bring it again: the first 20 such votes at a report, at most once an hour. A
+quarter told again changes nothing. A refusal that would be the same however often it is told (the
+quarter does not hold the vote, or does not take the message from this capital) ends it; one that says
+the quarter is not ready for it yet (a conflict, or unavailable) does not.
+
 ### What the capital checks of what a quarter reports
 
 A quarter is a realm of its own, and its canister is run by its controllers. The capital can't see

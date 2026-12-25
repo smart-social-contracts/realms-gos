@@ -10,6 +10,15 @@ from core.ratio import ONE
 PASSED = ("accepted", "executed")
 COUNTS = ("yes", "no", "abstain", "eligible")
 GRACE = quarters.GRACE
+# What a quarter has not taken of how its federal votes ended is told again at its reports (``tell_owed``): the first
+# TOLD_AT_ONCE votes, each a call of its own, at most once every TELL_AGAIN seconds, since a quarter reports every hour
+# and may sync at any time.
+TOLD_AT_ONCE = 20
+TELL_AGAIN = 3600
+AGAIN = (Conflict.kind, Unavailable.kind)  # a quarter's refusals that may change by the next time it is told
+# On the capital, when it last told each quarter how its votes ended, by quarter id. Not stored: after an upgrade a
+# quarter's next report tells it at once.
+_told = {}
 
 
 def leg_id(vote, quarter):
@@ -226,12 +235,8 @@ def federal_vote_cancel(c, args):
     if quarters.federated() or v.status != "open":
         raise Conflict(f"{v.id} can only be cancelled on the capital while open")
     v.status = "cancelled"
-    for leg in list(v.legs):
-        if leg.quarter == chain.self_id():
-            withdraw(leg)
-        else:
-            yield from quarters.ask(leg.quarter, "federation_message",
-                                    {"topic": "federal_vote.cancel", "body": {"vote": v.id, "hash": v.hash}})
+    withdraw(find(FederalVoteLeg, leg_id(v.id, chain.self_id())))
+    announce(v)
     return {"status": "cancelled"}
 
 
@@ -262,14 +267,59 @@ def federal_vote_finalize(c, args):
         settle(own)
     status, tally = count(v)
     v.status, v.tally = status, tally
+    announce(v)  # before the action runs: what it calls cannot keep the quarters from being told
     if status == "passed":
         result = yield from execute(v)
         v = find(FederalVote, v.id)  # read again: the action may have called other canisters
         v.tally = {**tally, "result": result}
-    for cid in [leg.quarter for leg in v.legs if leg.quarter != here]:
-        yield from quarters.ask(cid, "federation_message",
-                                {"topic": "federal_vote.result", "body": {"vote": v.id, "status": status, "hash": v.hash}})
     return {"vote": v.id, "status": status, **tally}
+
+
+def announce(v):
+    """On the capital: tell each quarter of ``v`` how the vote ended, each in a message of its own, so that one that
+    cannot be reached, or does not take it, holds up no other. Until a quarter has taken it, its leg here says it is
+    owed it (``owed_to``), and its reports bring it again (``tell_owed``)."""
+    for leg in list(v.legs):
+        if leg.quarter != chain.self_id():
+            leg.owed_to = leg.quarter
+            _told[leg.quarter] = chain.now()
+            chain.set_timer(0, lambda vote=v.id, cid=leg.quarter: tell(vote, cid))
+
+
+def ending(v):
+    """The message that tells a quarter how ``v`` ended: its cancellation, or its result."""
+    if v.status == "cancelled":
+        return "federal_vote.cancel", {"vote": v.id, "hash": v.hash}
+    return "federal_vote.result", {"vote": v.id, "status": v.status, "hash": v.hash}
+
+
+def tell(vote, cid):
+    """Tell quarter ``cid`` how the federal vote ``vote`` ended (``ending``). It is owed it no more once it has taken it,
+    or refused it for a reason that holds however often it is told: it does not hold that vote, or does not take the
+    message from this capital. One that is down, stopped or upgrading, traps, gives no reply, or answers that it is not
+    ready for it (``AGAIN``), is told again. A generator."""
+    topic, body = ending(find(FederalVote, vote))
+    try:
+        reply = yield from quarters.ask(cid, "federation_message", {"topic": topic, "body": body})
+    except Exception:  # noqa: BLE001  a call that failed, or a reply that is no JSON: it stays owed
+        return
+    taken = reply.get("ok") or reply.get("kind") not in (None, *AGAIN)
+    leg = FederalVoteLeg["id", leg_id(vote, cid)]
+    if taken and leg is not None and leg.owed_to == cid:
+        leg.owed_to = ""
+
+
+def tell_owed(q):
+    """On the capital, at a report of quarter ``q``: tell it again how the federal votes ended that it has not taken
+    (``announce``), the first TOLD_AT_ONCE of them, each in a message of its own, at most once every TELL_AGAIN
+    seconds."""
+    if chain.now() < _told.get(q.id, -TELL_AGAIN) + TELL_AGAIN:
+        return
+    legs, _ = FederalVoteLeg.find_by("owed_to", q.id, count=TOLD_AT_ONCE)
+    if legs:
+        _told[q.id] = chain.now()
+    for leg in legs:
+        chain.set_timer(0, lambda vote=leg.vote.id, cid=q.id: tell(vote, cid))
 
 
 def on_propose(c, body):
@@ -300,17 +350,21 @@ def on_open(c, body):
 
 
 def mirrored(c, body):
+    """The federal vote the capital's message ``body`` names, as this quarter holds it."""
     quarters.from_capital(c)
     v = find(FederalVote, body["vote"])
-    if body["hash"] != v.hash or v.status != "open":
-        raise Fail(f"this does not match open vote {v.id}")
+    if body["hash"] != v.hash:
+        raise Fail(f"this does not match vote {v.id}")
     return v
 
 
 def on_result(c, body):
     """A quarter runs a passed vote's action too, except one that changes a setting the capital keeps in sync: the
-    capital ran it, and its push brings the change here (a quarter would refuse it)."""
+    capital ran it, and its push brings the change here (a quarter would refuse it). The capital tells a quarter again
+    until it has taken the result (``tell``): a vote that has ended here already is left as it is."""
     v = mirrored(c, body)
+    if v.status != "open":
+        return {"status": v.status}
     own = FederalVoteLeg["id", leg_id(v.id, chain.self_id())]
     if own is not None and own.status != "reported" and chain.now() <= reporting_ends(v):
         raise Conflict(f"a result of {v.id} comes once every quarter has reported or the time to report has ended: this "
@@ -324,10 +378,13 @@ def on_result(c, body):
 
 
 def on_cancel(c, body):
+    """The capital cancelled the vote: its local vote here is withdrawn. Told again, as ``on_result``, it changes
+    nothing."""
     v = mirrored(c, body)
-    v.status = "cancelled"
-    withdraw(find(FederalVoteLeg, leg_id(v.id, chain.self_id())))
-    return {"status": "cancelled"}
+    if v.status == "open":
+        v.status = "cancelled"
+        withdraw(find(FederalVoteLeg, leg_id(v.id, chain.self_id())))
+    return {"status": v.status}
 
 
 # Every message between the canisters of a realm, by its topic, and the operation that sends it: a move

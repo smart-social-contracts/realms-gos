@@ -46,3 +46,6 @@ class FederalVoteLeg(Row):
     # leg it reports may not exceed (api.federation.record_leg); -1 for a leg from before, which is held to what the
     # capital knows when it reports.
     bound = Integer(default=-1)
+    # The realm's own too: on the capital, the quarter of this leg while it has not taken how the vote ended, which the
+    # capital tells it again at its reports (api.federation.tell_owed); "" for nothing owed, and for a leg from before.
+    owed_to = String(default="", indexed=True)
