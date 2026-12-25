@@ -1170,10 +1170,18 @@ def check_mandate(user, m, args):
     within_mandate(m, args)
 
 
-def within_mandate(m, terms):
+def within_mandate(m, terms, symbol=""):
     """Refuse the ``value`` and ``ends_at`` of a contract's ``terms`` unless they are within mandate ``m``'s
-    ``max_value`` and term (ggg I-GOV-4)."""
-    limit, value = int((m.scope or {}).get("max_value", 0)), int(terms.get("value", 0))
+    ``max_value`` and term (ggg I-GOV-4). The cap is an amount in the mandate's token (its scope's ``symbol``, else the
+    realm's currency), so it holds a contract in that token only: one in another token (``terms``' ``symbol``, else
+    ``symbol``, the contract's own, else the realm's currency) is refused while the mandate has a cap."""
+    scope = m.scope or {}
+    limit, value = int(scope.get("max_value", 0)), int(terms.get("value", 0))
+    currency = Realm["1"].accounting_currency if Realm["1"] else ""
+    cap_in, token = scope.get("symbol") or currency, terms.get("symbol") or symbol or currency
+    if limit and token != cap_in:
+        raise Fail(f"mandate {m.id} caps its contracts in {cap_in or 'the realm currency'}: a contract in {token} is "
+                   "not within it")
     if limit and value > limit:
         raise Fail(f"{value} exceeds mandate {m.id}'s limit of {limit}")
     if m.expires_at and int(terms.get("ends_at", 0)) > m.expires_at:
@@ -1274,7 +1282,7 @@ def amended_terms(args):
         raise Fail("the amendment changes no term")
     checked_terms(after)
     if k.mandate is not None:
-        within_mandate(k.mandate, after)
+        within_mandate(k.mandate, after, k.symbol)
     paid = Transfer.paid_on(k.id)
     if after["value"] < paid:
         raise Conflict(f"a value of {after['value']} is below the {paid} paid on {k.id}")

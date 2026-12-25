@@ -111,10 +111,11 @@ def contract():
 
 def contract_under_mandate():
     """A contract under Infrastructure's mandate, which Infrastructure then governs. No one in the scene both holds
-    contract.create_under_mandate and sits in Infrastructure, so the row is made directly."""
+    contract.create_under_mandate and sits in Infrastructure, so the row is made directly, in the realm's currency, as
+    contract_create makes one, the currency of the mandate's cap."""
     mandate()
     k = Contract(id=next_id(Contract, "C"), title="Pothole repair", parties=["Organization:buildco"],
-                 mandate=Mandate[MADE["mandate"]], value=50_000, symbol="REALM", status="active",
+                 mandate=Mandate[MADE["mandate"]], value=50_000, symbol=Realm["1"].accounting_currency, status="active",
                  starts_at=fake_chain.now())
     MADE["contract"] = k.id
 

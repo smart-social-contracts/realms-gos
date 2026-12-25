@@ -125,7 +125,8 @@ Otherwise they predate the model's Internet Computer conventions (decision D6), 
 - a limit in time may be given as `expires_in` seconds instead of `expires_at`, and a delegation's
   permissions are `operations` where the model has `scope`;
 - `mandate_create` takes the approving `proposal` as an argument, and a mandate's limit is
-  `max_value` inside its `scope`;
+  `max_value` inside its `scope`, an amount in the scope's `symbol` (the realm's currency when it names none): a
+  contract under the mandate in another token is refused while the mandate has a limit;
 - governed operations reply with the operation's own result or the filed proposal, not `Governed`;
 - a tax policy's `taxes` are `TaxEntry` maps whose `subject` is `User` (every active member), `Land` (the owners of
   active parcels) or `Declaration` (what the taxpayer declares: `tax_declare` bills it, `tax_assess` does not). An
