@@ -452,3 +452,35 @@ def test_a_contract_and_a_fiscal_period_written_before_ggg_0_3_1_read_the_same_d
         assert FiscalPeriod["FY2028"].ends_at == day_start("2029-01-01")
     finally:
         localtime.use("UTC")
+
+
+def test_a_claim_to_be_someones_guardian_waits_for_review_one_at_a_time_and_a_rejected_one_is_not_listed():
+    reviewer()
+    first = ok("dependant_register", "alice", ref="file:birth-certificate")["attribute"]
+    child = Attribute[first].value
+    claim = ok("attribute_submit", "mallory", kind="guardian_of", value=child, ref="file:x")["attribute"]
+    again = call("attribute_submit", "mallory", kind="guardian_of", value=child, ref="file:y")
+    assert again["kind"] == "conflict" and "waits for review" in again["error"]
+    assert Human[child].guardian_attributes == [first, claim]
+    ok("attribute_review", "hector", attribute=claim, status="rejected")
+    assert Human[child].guardian_attributes == [first]
+    later = ok("attribute_submit", "mallory", kind="guardian_of", value=child, ref="file:z")["attribute"]
+    assert Human[child].guardian_attributes == [first, later]
+
+
+def test_a_persons_list_stored_with_many_claims_keeps_one_waiting_claim_per_claimant():
+    """Stored before claims waited one at a time: a person's row listing many claims of one member. The next claim
+    named on it leaves the verified ones and one waiting claim of each claimant."""
+    reviewer()
+    first = ok("dependant_register", "alice", ref="file:birth-certificate")["attribute"]
+    child = Attribute[first].value
+    ok("attribute_review", "hector", attribute=first, status="verified")
+    mallory = ok("attribute_submit", "mallory", kind="guardian_of", value=child, ref="file:x")["attribute"]
+    copies = [Attribute(id=f"ATTR-9{n}", human=Attribute[mallory].human, kind="guardian_of", value=child, ref="file:x").id
+              for n in range(40)]
+    Human[child].guardian_attributes = [first, mallory, *copies]
+    bob = ok("attribute_submit", "bob", kind="guardian_of", value=child, ref="file:court-order")["attribute"]
+    assert Human[child].guardian_attributes == [first, mallory, bob]
+    from api.entitlements import guardians
+
+    assert guardians(child) == {"alice"}

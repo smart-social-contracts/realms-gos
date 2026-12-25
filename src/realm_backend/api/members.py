@@ -604,8 +604,14 @@ def attribute_submit(c, args):
     """Submit a certified attribute of your own person for review: ``kind`` (such as large_family), ``value`` (such
     as general), ``ref`` (where the proof is kept) and optional ``issuer`` and ``expires_at``. Returns ``attribute``,
     pending until reviewed. Its kind and value are personal data (I-PRV-1): only you, whoever holds
-    attribute.review and the codex read them, and the audit log does not keep them."""
-    a = Attribute(id=next_id(Attribute, "ATTR"), human=person(c.user).id, kind=args["kind"], value=args["value"],
+    attribute.review and the codex read them, and the audit log does not keep them. A claim to be a person's guardian
+    (``guardian_of``, its value the person's id) waits for review one at a time: a second one while it waits is a
+    Conflict."""
+    claimant = person(c.user)
+    if args["kind"] == "guardian_of" and any(b.kind == "guardian_of" and b.value == args["value"] and b.status == "pending"
+                                             for b in each(Attribute, "human", claimant.id)):
+        raise Conflict(f"your claim to be the guardian of {args['value']} waits for review already")
+    a = Attribute(id=next_id(Attribute, "ATTR"), human=claimant.id, kind=args["kind"], value=args["value"],
                   issuer=args.get("issuer", ""), ref=args["ref"], expires_at=int(args.get("expires_at") or 0))
     names_guardian(a)  # a second guardian of a dependant, say
     return {"attribute": a.id}
@@ -645,11 +651,35 @@ def dependant_register(c, args):
 
 
 def names_guardian(a):
-    """List a ``guardian_of`` attribute on the person it names, so that who acts for them can be found."""
+    """List a ``guardian_of`` attribute on the person it names, so that who acts for them can be found, among the
+    claims that still count (``claims_kept``)."""
     named = Human["id", a.value] if a.kind == "guardian_of" else None
     if named is not None:
-        kept = named.guardian_attributes if isinstance(named.guardian_attributes, list) else []
-        named.guardian_attributes = [*kept, a.id]
+        listed = named.guardian_attributes if isinstance(named.guardian_attributes, list) else []
+        named.guardian_attributes = [k for k in claims_kept(listed) if k != a.id] + [a.id]
+
+
+def claims_kept(keys):
+    """Of the guardian claims a person's row lists, those that still count: the verified ones and, of those waiting for
+    review, one per claimant, the first. A rejected claim, or one listed twice, is dropped."""
+    kept, waiting = [], set()
+    for key in keys:
+        b = Attribute["id", key] if isinstance(key, str) else None
+        if b is None or b.status not in ("verified", "pending") or key in kept:
+            continue
+        if b.status == "pending":
+            if b.human in waiting:
+                continue
+            waiting.add(b.human)
+        kept.append(key)
+    return kept
+
+
+def unlists_guardian(a):
+    """A rejected ``guardian_of`` attribute is no longer listed on the person it names."""
+    named = Human["id", a.value] if a.kind == "guardian_of" else None
+    if named is not None and isinstance(named.guardian_attributes, list) and a.id in named.guardian_attributes:
+        named.guardian_attributes = [k for k in named.guardian_attributes if k != a.id]
 
 
 def attribute_owner(args):
@@ -672,6 +702,8 @@ def attribute_review(c, args):
     if args["status"] not in ("verified", "rejected") or a.status != "pending":
         raise Conflict(f"{a.id} is {a.status}; it can only go from pending to verified or rejected")
     a.status, a.verified_at = args["status"], chain.now() if args["status"] == "verified" else 0
+    if a.status == "rejected":
+        unlists_guardian(a)
     return {"attribute": a.id, "status": a.status}
 
 
