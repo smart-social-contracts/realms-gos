@@ -1,5 +1,8 @@
+import json
+
 from core import auth, chain
-from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, page_by, sized, view, window
+from core.db import (JSON_MAX, Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, page_by, sized,
+                     view, window)
 from core.pending import money, quoted, you_sign
 from ggg import (Appeal, Case, Contract, Court, Department, Dispute, Judge, License, Member, Notification, Organization,
                  Penalty, User, Verdict)
@@ -261,10 +264,17 @@ def case_assign(c, args):
     return {"case": case.id}
 
 
+# What each side of a case, the plaintiff's and the defendant's, may file as evidence: half of what the case's record
+# keeps (Case.evidence, a Json field), less room for the statuses a judge gives it, so that neither fills it for the other.
+EVIDENCE_SIDE_MAX = (JSON_MAX - 2048) // 2
+
+
 @op("dispute.create", returns="evidence")
 def evidence_submit(c, args):
     """As a party to ``case`` (assigned or in progress), submit evidence: ``ref`` (an encrypted reference) and its
-    ``hash`` (``sha256:…``). Returns ``evidence``, its id within the case (e.g. ``E-1``)."""
+    ``hash`` (``sha256:…``). Each side, the plaintiff's and the defendant's, files at most half of what the case's
+    record keeps (EVIDENCE_SIDE_MAX characters): a Conflict past it. Returns ``evidence``, its id within the case
+    (e.g. ``E-1``)."""
     case = find(Case, args["case"])
     if c.user not in case_people(case):
         raise Forbidden(f"only a party to {case.id} submits evidence")
@@ -275,6 +285,10 @@ def evidence_submit(c, args):
     items = case.evidence or []
     item = {"id": f"E-{len(items) + 1}", "by": c.user, "ref": args["ref"], "hash": args["hash"],
             "status": "submitted", "at": chain.now()}
+    side = people(case.plaintiff) if c.user in people(case.plaintiff) else people(case.defendant)
+    if len(json.dumps([e for e in items if e.get("by") in side] + [item])) > EVIDENCE_SIDE_MAX:
+        raise Conflict(f"{case.id} keeps no more evidence from this side: each side files at most "
+                       f"{EVIDENCE_SIDE_MAX} characters of it")
     case.evidence, case.status = items + [item], "in_progress"
     return {"evidence": item["id"]}
 

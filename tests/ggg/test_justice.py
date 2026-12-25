@@ -1,3 +1,5 @@
+import json
+
 import fake_chain
 import world
 from ggg import (Case, Contract, Delegation, Department, Invoice, License, Member, Notification, Organization,
@@ -348,3 +350,20 @@ def test_the_verdict_an_appeal_issued_is_changed_by_a_judge_of_the_appeals_court
     assert Verdict[new].decision == "No fine" and list(Verdict[new].penalties) == []
     ok("verdict_modify_terms", "ruth", verdict=new, reasoning_ref="file:appeal-reasons")
     assert Verdict[new].reasoning_ref == "file:appeal-reasons"
+
+
+def test_one_side_of_a_case_fills_at_most_half_of_its_evidence_and_the_other_side_still_files():
+    a = agora()
+    d = ok("dispute_file", "bob", respondent="mallory", title="Unpaid works")["dispute"]
+    case = ok("dispute_accept", "elena", dispute=d, court=a["north"])["case"]
+    ok("case_assign", "ctl", case=case, judge=a["elena"])
+    ref = "vault:" + "r" * 240
+    refused = None
+    for n in range(200):
+        out = call("evidence_submit", "mallory", case=case, ref=ref, hash="sha256:" + f"{n:064x}")
+        if not out["ok"]:
+            refused = out
+            break
+    assert refused and refused["kind"] == "conflict" and "no more evidence from this side" in refused["error"]
+    assert ok("evidence_submit", "bob", case=case, **PLANS)["evidence"]
+    assert len(json.dumps(Case[case].evidence)) <= 65536
