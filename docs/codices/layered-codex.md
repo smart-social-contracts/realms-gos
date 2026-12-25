@@ -1839,7 +1839,8 @@ proposal's `effective_at` (§5.2).
    **the codex being restored**: the realm records its rule (threshold, quorum and casting vote) and its
    voting window with each codex when it becomes active, and a revert vote follows the rule and runs under the
    window recorded with the codex it restores, so a bad codex can't change the rules for undoing itself, nor
-   lengthen the window to stall it. A revert does not record them again. A codex that became active before
+   lengthen the window to stall it. A single-file codex sets its voting rules in `init`: the rule and window recorded
+   with it are those in force when its `init` ends. A revert does not record them again. A codex that became active before
    they were recorded gets them when the codex after it is switched in (the rule and window in force until
    then); one replaced before that has none, and its revert is decided by the realm's current rule and
    window.

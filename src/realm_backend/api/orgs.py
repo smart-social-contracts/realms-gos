@@ -302,7 +302,8 @@ def appointing(args):
 
 
 def appoint_as(args, kind):
-    """Seat the user, unless the codex refuses them (``check_appointment``). A generator."""
+    """Seat the user, unless the codex refuses them (``check_appointment``). A hook that fails refuses nobody, so that a
+    broken codex cannot keep the realm's seats empty. A generator."""
     from api import codex  # it imports api.extensions, which imports this module
 
     if not args.get("agent") and not User[args["user"]]:

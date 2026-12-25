@@ -3,7 +3,7 @@
 
 import fake_chain
 import pytest
-from api import codex, orgs
+from api import codex, orgs, tasks
 from api.proposals import root
 from ggg import Codex, Department, Event, Invoice, Member, Position, Realm, Task, TaskExecution, TaskSchedule, Transfer, Treasury
 from kit import denied, fire_timers, later, ok, rows
@@ -47,6 +47,13 @@ def titles():
     return [n["title"] for n in ok("notification_list", "alice")["notifications"]]
 
 
+def an_hour_later():
+    """What is due after an hour. fire_timers drops a timer it meets early, so they are set again, as after an upgrade."""
+    later(3600)
+    tasks.rearm()
+    fire_timers()
+
+
 def test_a_codex_function_runs_at_once_and_then_every_hour():
     build()
     assert install()["effects"] == [{"op": "codex_task_schedule", "ok": True, "task": NAME}]
@@ -60,17 +67,50 @@ def test_a_codex_function_runs_at_once_and_then_every_hour():
     assert not [e for e in rows(Event) if e.op == "codex_task_run"]  # it asks for nothing itself
 
 
-def test_scheduling_again_sets_the_time_again_and_leaves_one_task():
+def test_scheduling_again_keeps_the_rhythm_and_leaves_one_task():
     build()
     install()
     fire_timers()
     install("1.1.0", SOURCE.replace("3600", "7200"))
     assert Task.count() == TaskSchedule.count() == 1 and TaskSchedule[f"{NAME}@1"].repeat_every == 7200
-    fire_timers()  # the new time, and the old timer, which is early now
+    fire_timers()  # the first version's timer and the second's, both early
+    an_hour_later()
+    assert len(titles()) == 1
+    an_hour_later()
     assert len(titles()) == 2
-    later(3600)
+
+
+def test_functions_that_schedule_themselves_and_each_other_run_once_an_hour():
+    build()
+    both = "    realm.schedule(tick, 3600)\n    realm.schedule(tock, 3600)\n"
+    source = SOURCE.replace("def tick(args):\n", "def tick(args):\n" + both) + """
+
+@hook
+def tock(args):
+    realm.schedule(tick, 3600)
+    return {}
+"""
+    install(source=source, hooks=["init", "tick", "tock"])
+    for runs in (1, 2):
+        for _ in range(5):  # no time passes
+            tasks.rearm()
+            fire_timers()
+        assert len(titles()) == runs
+        later(3600)
+
+
+def test_a_revert_starts_again_what_the_restored_codex_had_scheduled():
+    build()
+    install()
     fire_timers()
-    assert len(titles()) == 2
+    install("2.0.0", SOURCE.replace("tick", "tock").replace("3600", "7200"), hooks=["init", "tock"])
+    an_hour_later()
+    assert TaskSchedule[f"{NAME}@1"].disabled and len(titles()) == 2  # 1.0.0's tick and 2.0.0's tock
+    ok("codex_revert", "ctl", codex="clock@1.0.0")
+    an_hour_later()
+    assert len(titles()) == 3 and TaskSchedule[f"{NAME}@1"].repeat_every == 3600
+    an_hour_later()
+    assert len(titles()) == 4 and TaskSchedule["proposal codex function tock@1"].disabled
 
 
 def test_the_task_ends_when_the_codex_no_longer_lists_the_function():
@@ -157,6 +197,10 @@ def pay(**args):
     return out["seats"], out["unpaid"]
 
 
+def received(user="carla"):
+    return [t.amount for t in rows(Transfer) if t.to == user and t.status == "completed"]
+
+
 def test_a_limit_pays_in_batches_those_not_yet_paid():
     fill(crew(5), 1_000_000)
     assert [pay(limit=2) for _ in range(4)] == [(2, 3), (2, 1), (1, 0), (0, 0)]
@@ -192,12 +236,28 @@ def test_a_payment_that_failed_is_made_again_and_one_in_doubt_is_not():
     assert pay(limit=100) == (1, 0) and rows(Transfer)[-1].to == first.to
 
 
-def test_who_holds_two_seats_is_paid_for_both():
+def test_who_holds_two_seats_is_paid_each_salary_once():
     fund = crew(1)
     world.seat("infrastructure.clerk", "carla", fund.department)
     Position["infrastructure.clerk"].salary = 1_000
+    fill(fund, 1_010)  # enough for the second seat only
+    assert pay(limit=100) == (1, 1)
     fill(fund, 100_000)
-    assert [pay(limit=1) for _ in range(3)] == [(1, 1), (1, 0), (0, 0)]
+    assert [pay(limit=100) for _ in range(2)] == [(1, 0), (0, 0)] and received() == [1_000, 4_000]
+
+
+def test_a_salary_raised_later_leaves_a_paid_period_as_it_was():
+    fill(crew(1), 100_000)
+    pay(limit=1)
+    Position["infrastructure.planning_officer"].salary = 5_000
+    assert pay(limit=1) == (0, 0) and received() == [4_000]
+
+
+def test_what_an_earlier_release_paid_without_naming_the_seat_is_not_paid_again():
+    fill(crew(2), 100_000)
+    pay(limit=1)
+    rows(Transfer)[0].seat = ""
+    assert [pay(limit=5) for _ in range(2)] == [(1, 0), (0, 0)]
 
 
 @pytest.mark.parametrize("limit", [0, -1, 501, "5", True, 1.5])
@@ -241,9 +301,12 @@ def test_who_held_a_seat_in_the_span_is_paid_though_they_left_and_who_came_later
         assert denied("payroll_run", "bob", **PAY, limit=1, **wrong)
 
 
-def owing(amount, user="carla"):
+WITHHOLD = {"limit": 1, "withhold": 30_000_000, "kinds": ["tax"]}
+
+
+def owing(amount, user="carla", reason="tax:2026"):
     invoice = ok("invoice_create", "bob", payer=user, amount=amount, items=[{"concept": "tax", "amount": amount}],
-                 due_at=fake_chain.now() + 10)["invoice"]
+                 due_at=fake_chain.now() + 10, reason=reason)["invoice"]
     later(11)
     return invoice
 
@@ -253,11 +316,48 @@ def test_part_of_a_salary_pays_an_overdue_invoice():
     fill(fund, 100_000)
     owing(5_000)
     balance_reply(0)
-    assert pay(limit=1, withhold=30_000_000) == (1, 0)
+    assert pay(**WITHHOLD) == (1, 0)
     assert [(t.to, t.amount, t.status) for t in rows(Transfer)] == [("carla", 2_800, "completed"),
                                                                  ("Invoice:INV-1", 1_200, "completed")]
     assert funds()["ROADS"] == 100_000 - 4_000 - 2 * 10
-    assert pay(limit=1, withhold=30_000_000) == (0, 0)  # the seat is paid
+    assert pay(**WITHHOLD) == (0, 0)  # the seat is paid
+
+
+def test_a_salary_pays_only_the_kinds_of_debt_the_codex_names():
+    fund = crew(1)
+    fill(fund, 100_000)
+    owing(5_000, reason="penalty:P-1")
+    balance_reply(0)
+    for kinds in (None, [], "tax"):
+        assert "withhold needs kinds" in denied("payroll_run", "bob", **PAY, **{**WITHHOLD, "kinds": kinds})
+    assert pay(**WITHHOLD) == (1, 0) and received() == [4_000]
+
+
+@pytest.mark.parametrize("answer, status", [("(variant { Err = variant { TemporarilyUnavailable } })", "failed"),
+                                            (Exception("no answer"), "pending")])
+def test_a_part_that_does_not_reach_its_invoice_is_paid_to_the_employee(answer, status):
+    fund = crew(1)
+    fill(fund, 100_000)
+    owing(5_000)
+    sent = []
+
+    def transfer(arg):  # the ledger takes the salary, and gives ``answer`` to what comes after it while there is one
+        sent.append(arg)
+        if len(sent) > 1 and isinstance(answer, Exception):
+            raise answer
+        return "(variant { Ok = 1 : nat })" if len(sent) == 1 or answer is None else answer
+
+    fake_chain.peer("realm-ledger", icrc1_transfer=transfer, icrc1_balance_of="(0 : nat)")
+    assert pay(**WITHHOLD)[0] == 1 and rows(Transfer)[1].status == status
+    if status == "pending":  # nobody knows whether it left: it is owed once the department takes it back
+        assert pay(**WITHHOLD) == (0, 0)
+        ok("transfer_revert", "bob", transfer=rows(Transfer)[1].id)
+    assert pay(**WITHHOLD)[0] == 1 and received() == [2_800]  # refused again: still owed
+    answer = None
+    if status == "pending":
+        ok("transfer_revert", "bob", transfer=rows(Transfer)[-1].id)
+    assert pay(**WITHHOLD) == (1, 0) and received() == [2_800, 1_200]
+    assert pay(**WITHHOLD) == (0, 0) and funds()["ROADS"] == 100_000 - 4_000 - 2 * 10
 
 
 def test_who_has_paid_is_withheld_nothing_though_nobody_checked():
@@ -265,7 +365,7 @@ def test_who_has_paid_is_withheld_nothing_though_nobody_checked():
     fill(fund, 100_000)
     owing(500)
     balance_reply(500)
-    assert pay(limit=1, withhold=30_000_000) == (1, 0)
+    assert pay(**WITHHOLD) == (1, 0)
     assert [(t.to, t.amount) for t in rows(Transfer)] == [("carla", 4_000)] and Invoice["INV-1"].status == "paid"
 
 
@@ -275,7 +375,7 @@ def test_a_salary_the_ledger_refuses_withholds_nothing():
     owing(500)
     balance_reply(0)
     fake_chain.state["replies"][("realm-ledger", "icrc1_transfer")] = "(variant { Err = variant { TemporarilyUnavailable } })"
-    pay(limit=1, withhold=30_000_000)
+    assert pay(**WITHHOLD) == (1, 1)  # still unpaid
     assert [t.status for t in rows(Transfer)] == ["failed", "cancelled"] and funds()["ROADS"] == 100_000
 
 
@@ -310,12 +410,25 @@ def on_seats_change(args):
 def check_appointment(args):
     if args["reason"] == "debt":
         return {"refuse": "pay first"}
+    if args["reason"] == "bug":
+        return 1 // 0
+
+
+@hook
+def on_stage_change(args):
+    realm.effect("notification_send", recipient="User:alice", title="stage " + args["stage"])
+
+
+@hook
+def on_invoice_paid(args):
+    realm.effect("notification_send", recipient="User:alice", title="paid " + args["invoice"] + " " + args["reason"])
 '''
 SETTING = {"path": "taxes.rate", "type": "integer", "min": 0, "max": 20, "decided_by": "Finance"}
 
 
 def test_a_realm_goes_through_its_stages_one_by_one_and_never_back():
     build()
+    install(source=HOOKS, hooks=["init", "tick", "on_stage_change"])
     Realm["1"].status = "alpha"
     root().policy = {"m": 2, "n": 3}
     vote = ok("realm_stage_set", "ctl", stage="beta")
@@ -327,18 +440,25 @@ def test_a_realm_goes_through_its_stages_one_by_one_and_never_back():
 
     vote_through(vote["proposal"])
     assert Realm["1"].status == "beta" and "beta" in Realm["1"].manifest_data["stages"]
+    assert "stage beta" in titles()
     assert "production comes next" in denied("realm_stage_set", "ctl", stage="alpha")
 
 
 def test_a_codex_hears_of_seats_and_may_refuse_an_appointment():
     build()
-    install(source=HOOKS, hooks=["init", "tick", "on_seats_change", "check_appointment"])
+    install(source=HOOKS, hooks=["init", "tick", "on_seats_change", "check_appointment", "on_invoice_paid"])
     Department["Infrastructure"].policy = {"m": 1, "n": 1}
     ok("position_create", "ctl", department="Infrastructure", position="infrastructure.clerk", headcount=2)
     ok("position_edit", "ctl", position="infrastructure.clerk", title="Clerk")  # the same seats
     ok("position_edit", "ctl", position="infrastructure.clerk", headcount=5)
     heard = [t.split() for t in titles() if t.startswith("Infrastructure")]
     assert sorted(int(b) - int(a) for _, a, b in heard) == [2, 3]
+    ok("user_set_status", "ctl", user="alice", status="suspended", reason="debt")
+    assert ok("member_standing", "ctl", user="alice")["reason"] == "debt"
+    assert ok("member_standing", "ctl", user="nobody") == {"ok": True, "status": "", "reason": ""}
+    assert "at most 200" in denied("user_set_status", "ctl", user="alice", status="active", reason="x" * 201)
+    ok("user_set_status", "ctl", user="alice", status="active")
+    assert ok("member_standing", "ctl", user="alice")["reason"] == ""  # a new status says its own reason
     Member["alice"].status_reason = "debt"
     assert "pay first" in denied("appoint", "ctl", user="alice", position="infrastructure.clerk")
     ok("appoint", "ctl", user="dana" if Member["dana"] else "bob", position="infrastructure.clerk")
@@ -347,7 +467,7 @@ def test_a_codex_hears_of_seats_and_may_refuse_an_appointment():
 def test_only_the_department_the_codex_names_changes_a_setting_within_its_bounds():
     build()
     install(parameters=[SETTING, {**SETTING, "path": "other", "decided_by": ""}], taxes={"rate": 5})
-    Department["Finance"].policy = {"m": 1, "n": 1}
+    Department["Finance"].policy, root().policy = {"m": 1, "n": 1}, {"m": 2, "n": 3}  # the realm itself would vote
     for value in (21, -1, True, "5", 2.5):
         assert denied("codex_setting_set", "ctl", path="taxes.rate", value=value)
     assert "not a setting" in denied("codex_setting_set", "ctl", path="other", value=1)
@@ -356,15 +476,18 @@ def test_only_the_department_the_codex_names_changes_a_setting_within_its_bounds
     assert ok("codex_status", "ctl")["config"]["taxes"] == {"rate": 7}
 
 
-def test_a_function_that_never_ended_runs_again_after_some_hours():
+def test_a_function_that_never_ended_runs_again_after_six_hours():
     build()
     install()
     fire_timers()
     Task[NAME].status = "running"  # as a run that trapped leaves it
-    for _ in range(8):
+    for _ in range(6):
         later(3600)
         fire_timers()
-    assert len(titles()) >= 2 and Task[NAME].status == "completed"
+    assert len(titles()) == 1 and Task[NAME].status == "running"  # it may still be waiting for a ledger
+    later(3600)
+    fire_timers()
+    assert len(titles()) == 2 and Task[NAME].status == "completed"
 
 
 def test_a_codex_remembers_across_its_versions_and_nobody_else_writes_it():
@@ -385,6 +508,14 @@ def test_a_codex_remembers_across_its_versions_and_nobody_else_writes_it():
     big = remembers.replace('{"n": realm.memory.get("n", 0) + 1}', '{"n": "x" * 17000}')
     (effect, _) = install("3.0.0", source=big, hooks=["init"], capabilities=can)["effects"]
     assert "at most 16000" in effect["error"]
+
+
+def test_the_memories_of_many_codices_leave_room_in_the_realm():
+    build()
+    source = SOURCE.replace("realm.schedule(tick, 3600)", 'realm.remember({"n": "x" * 15000})')
+    for i in range(6):
+        out = install(id=f"codex{i}", source=source, hooks=["init"], capabilities=["codex_remember"])
+        assert out["effects"] == [{"op": "codex_remember", "ok": True}]
 
 
 def test_a_profile_says_what_it_gives():
