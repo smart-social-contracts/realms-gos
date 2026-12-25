@@ -159,9 +159,12 @@ def request_audit(*, caller: str, item_kind: str, item_id: str) -> Dict:
 def set_verification_status(*, item_kind: str, item_id: str, status: str, notes: str) -> Dict:
     """Record a review decision on the listing.
 
-    This only moves the marketplace's own record. Making the decision count
-    for realms means stamping the approval onto the file registry, which is
-    what ``api.approval.approve_listing`` does — prefer that for approvals.
+    This only moves the marketplace's own record, so it never writes
+    "verified": that label means that review_listing (review_package) stamped
+    the package on the file registry. It puts a listing back to
+    pending_review, as the website does, or rejects one, which a listing
+    without a package needs: the registry records no decision on a namespace
+    that holds no files.
     """
     if not _caller_is_reviewer():
         return {"success": False, "error": "Unauthorized: reviewers only"}
@@ -169,6 +172,9 @@ def set_verification_status(*, item_kind: str, item_id: str, status: str, notes:
         return {"success": False, "error": f"item_kind must be one of {VALID_KINDS}"}
     if status not in VALID_STATUSES:
         return {"success": False, "error": f"status must be one of {VALID_STATUSES}"}
+    if status == "verified":
+        return {"success": False, "error": "A listing is verified when its package is stamped on the file registry: "
+                                           "use review_listing, with the package digest the reviewer saw"}
     listing = _get_listing(item_kind, item_id)
     if listing is None:
         return {"success": False, "error": "Listing not found"}

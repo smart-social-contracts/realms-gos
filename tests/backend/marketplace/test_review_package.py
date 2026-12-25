@@ -107,7 +107,7 @@ def test_nobody_reviews_their_own_listing(as_caller, monkeypatch):
     registry = FakeRegistry()
     r = review(monkeypatch, registry, caller=DEV)
     assert r["success"] is False and "of their own" in r["error"]
-    r = ver_api.set_verification_status(item_kind="ext", item_id="voting", status="verified", notes="")
+    r = ver_api.set_verification_status(item_kind="ext", item_id="voting", status="rejected", notes="")
     assert r["success"] is False and "of their own" in r["error"]
     assert registry.calls == [] and status() == ("pending_review", True)
 

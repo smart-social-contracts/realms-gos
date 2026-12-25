@@ -15,7 +15,7 @@ from marketplace_backend.api import rankings as rank_api
 from marketplace_backend.api import verification as ver_api
 from marketplace_backend.core import models
 
-from .conftest import grant_license
+from .conftest import grant_license, mark_verified
 from .test_cursor_pages import _publish, _walk
 
 REVIEWER = "reviewer-1"
@@ -25,9 +25,7 @@ def _verify(as_caller, extension_id):
     as_caller("controller", controller=True)
     assert config_api.add_reviewer(REVIEWER)["success"]
     as_caller(REVIEWER)
-    assert ver_api.set_verification_status(
-        item_kind="ext", item_id=extension_id, status="verified", notes=""
-    )["success"]
+    mark_verified("ext", extension_id)
     as_caller("dev-1")
 
 
@@ -176,9 +174,7 @@ def test_a_codex_follows_the_same_rules(as_caller):
             file_registry_namespace=f"codex/realm/o{i}/1.0.0",
         )["success"]
     as_caller("controller", controller=True)
-    assert ver_api.set_verification_status(
-        item_kind="codex", item_id="realm/c", status="verified", notes=""
-    )["success"]
+    mark_verified("codex", "realm/c")
     page = codex_api.list_codices_page(0, 20, True)
     assert [r["codex_id"] for r in page["listings"]] == ["realm/c"]
     assert page["next_cursor"] == 0

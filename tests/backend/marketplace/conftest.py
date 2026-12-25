@@ -232,6 +232,14 @@ def settle(value, reply=HANDED_OVER):
         sent = reply
 
 
+def mark_verified(item_kind: str, item_id: str) -> None:
+    """A listing as a review that stamped its package leaves it (api.approval.review_package): its row alone, for a test
+    whose subject is not the review."""
+    from marketplace_backend.api.verification import _get_listing
+
+    _get_listing(item_kind, item_id).verification_status = "verified"
+
+
 def grant_license(principal: str, *, duration_seconds: float = YEAR_SECONDS) -> None:
     """Give ``principal`` an active developer license.
 

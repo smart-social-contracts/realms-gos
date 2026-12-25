@@ -232,11 +232,11 @@ def test_set_verification_status_for_assistant_controller_only(as_caller):
 
     as_caller("admin", controller=True)
     r2 = ver_api.set_verification_status(
-        item_kind="assistant", item_id="smart-social-contracts/ashoka", status="verified", notes="audited",
+        item_kind="assistant", item_id="smart-social-contracts/ashoka", status="rejected", notes="audited",
     )
     assert r2["success"] is True
     a = a_api.get_assistant_details("smart-social-contracts/ashoka")["assistant"]
-    assert a["verification_status"] == "verified"
+    assert a["verification_status"] == "rejected"
     assert a["verification_notes"] == "audited"
 
 
