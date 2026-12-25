@@ -306,3 +306,15 @@ def test_whether_someone_holds_an_entitlement_of_a_private_kind_is_told_only_to_
         out = ok("entitlement_verify", who, **asked)
         assert out["valid"] and out["entitlement"]["id"] == lic
         assert ok("license_verify", who, license=lic)["valid"]
+
+
+def test_a_holder_has_at_most_twenty_applications_waiting_at_once():
+    agora()
+    first = ok("entitlement_apply", "alice", kind="permit-0", department="Health")["entitlement"]
+    for n in range(1, 20):
+        ok("entitlement_apply", "alice", kind=f"permit-{n}")
+    refused = call("entitlement_apply", "alice", kind="permit-20")
+    assert refused["kind"] == "conflict" and "at most 20 wait at once" in refused["error"]
+    assert ok("entitlement_apply", "bob", kind="permit-0")["entitlement"]
+    ok("entitlement_decide", "hector", entitlement=first, approve=False)
+    assert ok("entitlement_apply", "alice", kind="permit-20")["entitlement"]

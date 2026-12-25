@@ -5,10 +5,23 @@ The kinds are the realm's. Legislation sets a request's due date and says what s
 filing: it goes to the department the filer chose or its kind's Procedure names, or waits for whoever routes filings
 (api.filings)."""
 from core import auth, chain
-from core.db import Conflict, Fail, Forbidden, NotFound, find, next_id, page, sized, view
+from core.db import Conflict, Fail, Forbidden, NotFound, each, find, next_id, page, sized, view
 from ggg import Department, Organization, Request
 from api.entitlements import administers, holds, on_its_department, principals, routed_to
 from core.op import holds_for, op
+
+
+# The requests one filer (a member, an organization, a dependant) may have waiting for a decision at once: each is a row
+# the realm keeps, with a body of up to a Json field. A decided request frees its place. One filed before the realm
+# counted them (Request.by unindexed then) is not counted.
+OPEN_MAX = 20
+
+
+def refuse_more_open(by):
+    """Refuse a new request of ``by`` while OPEN_MAX of theirs wait for a decision."""
+    waiting = sum(1 for r in each(Request, "by", by) if r.status == "filed")
+    if waiting >= OPEN_MAX:
+        raise Conflict(f"{waiting} requests of {by} wait for a decision already: at most {OPEN_MAX} wait at once")
 
 
 def filer(user, organization):
@@ -41,10 +54,12 @@ def request_file(c, args):
     """File a request of ``kind`` (the realm's word, such as petition) about ``subject`` (in clear, with no personal
     data: whoever routes filings reads it) with a ``body``, for you or for an ``organization`` you administer, to
     ``department`` (default the one its kind's Procedure names; with neither it waits to be routed). A body that holds
-    personal data is the id of an encrypted Document, never the data; the audit log keeps neither. Returns ``request``,
-    filed."""
+    personal data is the id of an encrypted Document, never the data; the audit log keeps neither. At most OPEN_MAX of
+    a filer's requests wait for a decision at once. Returns ``request``, filed."""
     department = routed_to(args["kind"], args.get("department"))
-    r = Request(id=next_id(Request, "REQ"), kind=args["kind"], by=filer(c.user, args.get("organization")),
+    by = filer(c.user, args.get("organization"))
+    refuse_more_open(by)
+    r = Request(id=next_id(Request, "REQ"), kind=args["kind"], by=by,
                 subject=args.get("subject") or "", body=args["body"], filed_at=chain.now(),
                 department=department.id if department else "")
     return {"request": r.id}

@@ -167,3 +167,13 @@ def test_the_requests_of_a_deleted_department_are_decided_by_nobody_until_they_a
     ok("filing_route", "carla", filing=f"Request:{r}", department="Civil Registry")
     ok("request_decide", "clerk", request=r, decision="granted")
     assert Request[r].status == "decided"
+
+
+def test_a_filer_has_at_most_twenty_requests_waiting_for_a_decision_at_once():
+    registry()
+    filed = [file_request(department="Civil Registry") for _ in range(20)]
+    refused = call("request_file", "bob", kind="access_to_information", body=BODY)
+    assert refused["kind"] == "conflict" and "at most 20 wait at once" in refused["error"]
+    assert file_request("alice")  # another filer's are their own
+    ok("request_decide", "clerk", request=filed[0], decision="granted")
+    assert file_request()  # a decided request frees its place
