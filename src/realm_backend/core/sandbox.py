@@ -131,9 +131,11 @@ def plain(value):
     return json.loads(json.dumps(value))
 
 
-# What a legacy codex's effect, which acts as the realm, never does: link the realm to another or publish its record
-# (api.links), which only the realm's own vote may do.
-VOTED = ("sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish",
+# What an effect that acts as the realm, a legacy codex's or one of a chapter's ``acts``, never does: link the realm to
+# another or publish its record (api.links), and install, activate, restore or remove a codex, its own rules included. Only
+# a vote may, and a codex can file the proposal.
+VOTED = ("codex_install", "codex_activate", "codex_revert", "codex_revert_fast", "codex_uninstall",
+         "sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish",
          "membership_add", "membership_remove", "member_realm_accept", "member_realm_remove")
 
 
@@ -213,7 +215,7 @@ def apply(name, args, declared, legacy=False):
     if name not in ops():
         return {"ok": False, "error": f"unknown operation '{name}'"}
     if legacy and name in VOTED:
-        return {"ok": False, "error": f"{name} takes the realm's vote, which a legacy codex does not hold"}
+        return {"ok": False, "error": f"{name} takes the realm's vote, which no codex holds"}
     if legacy and "timezone" in args:
         return {"ok": False, "error": "a codex never sets a time zone"}
     reply = yield from dispatch(name, json.dumps(args), origin="codex", signer=chain.self_id(), declared=declared,

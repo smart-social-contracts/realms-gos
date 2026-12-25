@@ -514,12 +514,13 @@ def filed_install(args, proposal):
         installs.release_of(args)
 
 
-@op("codex.install", governed=deciding, returns="codex", fixes=filed_install, check=check_install_args)
+@op("codex.install", governed=deciding, by_seat=True, returns="codex", fixes=filed_install, check=check_install_args)
 def codex_install(c, args):
     """Install and activate a codex: ``manifest`` and ``source``, or ``codex`` and ``version`` from the file registry.
     The code must pass the trust policy; the replaced codex is kept to revert to. Returns ``codex`` and ``init``.
     The whole realm votes, or the ``department`` named, for the files the codex in force lets it change (its update
-    rules, api.update_rules): it is asked again before the switch.
+    rules, api.update_rules): it is asked again before the switch. Whoever holds ``codex.install`` through no seat in that
+    department only proposes there.
     A change list's ``url`` and ``checksum`` (``sha256:<hex>``, GGG's Code action) install a layered codex instead:
     the install task fetches, checks and builds it step by step (api.installs), and the call returns its ``job``; a
     proposal with an ``effective_at`` stages it at acceptance and switches at that time. One install at a time.
@@ -548,7 +549,8 @@ def codex_install(c, args):
     key, current = f"{manifest['id']}@{manifest['version']}", active()
     if current and current.id == key:
         raise Conflict(f"{key} is already active")
-    yield from update_rules.check(current, update_rules.single(manifest, source), c.proposal, args.get("department", ""))
+    yield from update_rules.check(current, update_rules.single(manifest, source), c.proposal, args.get("department", ""),
+                                  capabilities=manifest.get("capabilities", []))
     row = Codex[key] or Codex(id=key)
     row.version, row.checksum, row.manifest, row.source = manifest["version"], digest, manifest, source
     row.capabilities, row.installed_at = manifest.get("capabilities", []), chain.now()

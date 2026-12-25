@@ -15,7 +15,7 @@ from ggg import (Appointment, Attribute, CensusRecord, Department, Human, Identi
                  UserPicture, UserProfile)
 from api import codex
 from core import verifiers
-from core.op import op
+from core.op import op, ops
 from core.pending import moment, quoted, you_sign
 from api.proposals import day_of, root
 
@@ -50,6 +50,35 @@ def powers(department):
     for pos in department.positions:
         perms |= set(pos.profile.allowed_to or []) if pos.profile else set()
     return perms
+
+
+def decides_alone(principal, department, perm):
+    """Whether the word of ``principal`` is the word of ``department``, whose policy asks for no vote (core.op.direct): they
+    hold ``perm`` through a seat in it. A permission from anywhere else, a profile or a seat in another department, lets
+    them propose there and not decide. The root is no office of anyone's: its policy alone says who decides."""
+    return bool(department.is_root or auth.permissions_via(principal, department.id) & {perm, "all"})
+
+
+# The operations no vote governs that hand out permissions: they ask ``within``, which asks nothing of a codex.
+HANDS_OUT = ("invite_create", "representative_add")
+
+
+def beyond(department, name):
+    """Why ``department`` cannot let a codex do the operation ``name`` by itself, or "" when it can. A codex does it as the
+    realm, with no vote and no check of who holds what, so the department may allow only what it may do itself whatever the
+    arguments: it holds the permission, nobody votes on the operation, and the operation hands out no permission."""
+    spec = ops().get(name)
+    if spec is None:
+        return "it is no operation of this realm"
+    if spec["governed"]:
+        return "a department votes on it, and nobody votes on what a chapter does by itself"
+    if name in HANDS_OUT:
+        return "it hands out permissions"
+    if spec["perm_for"]:
+        return "the permission it needs depends on its arguments"
+    if spec["perm"] and not {spec["perm"], "all"} & powers(department):
+        return f"{department.id} does not hold {spec['perm']}"
+    return ""
 
 
 def in_charge(perm):

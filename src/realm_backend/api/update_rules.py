@@ -15,16 +15,19 @@ A function gets the change: ``files``, each with its ``file``, ``change`` (added
   chapter defines: the ``name`` and ``kind`` of each, and a setting's ``value``) and ``acts`` (what it may do by itself); the ``department`` that decided and
 whether it was the ``whole_realm``; and ``votes`` (``yes``, ``no``, ``abstain``, ``eligible``). It answers True or a refusal.
 
+Whatever the functions answer, a department's word lets the codex do by itself (a chapter's ``acts``, a single-file codex's
+capabilities) only what the department itself may do (``refuse_more_than_held``).
+
 A revert asks nobody here: no codex can keep the realm from going back (§10).
 """
 
 import json
 
 from core import legislation
-from core.db import Fail, first
-from core.op import op
+from core.db import Fail, Forbidden, first
+from core.op import direct, op
 from ggg import Codex, Department, FederalVoteLeg, LayeredCodex, Proposal, Realm
-from ic_python_repo import Rules, RulesError, changes
+from ic_python_repo import Rules, RulesError, changes, matches
 
 MANIFEST, HOOKS = "manifest.json", "backend/hooks.py"
 
@@ -98,19 +101,28 @@ def deciding(args):
 
 def decision(proposal_id, directly=""):
     """Who decided, for the functions: by the proposal ``proposal_id``, or with no vote (``""``), the department that decided
-    ``directly``, as one of a single seat does, or the realm's root."""
+    ``directly``, as one of a single seat does, or the realm's root when its policy asks for no vote. Fail when it was none
+    of them: an install that nobody decided, or one of a department that no longer exists, is never the whole realm's."""
+    from api import proposals  # it imports the install task, which imports this module
+
     p = Proposal[proposal_id] if proposal_id else None
+    if proposal_id or directly:
+        department = Department[directly] if not proposal_id else p.department if p is not None else None
+        if department is None:
+            raise Forbidden("the department that decided on this install no longer exists")
+    else:
+        department = proposals.root()
+        if not direct(department):
+            raise Forbidden("nobody decided on this install: it takes a vote of the realm")
     tally = dict(p.tally or {}) if p is not None else {}
     leg = first(FederalVoteLeg, "proposal_id", proposal_id) if proposal_id else None
     if leg is not None:  # the vote was held in every quarter: the votes of all of them
         legs = list(leg.vote.legs)
         tally = {k: sum(int(getattr(each, k)) for each in legs) for k in ("yes", "no", "abstain", "eligible")}
-    department = p.department if p is not None else Department[directly] if directly else None
     if p is None:
         tally = {"yes": 1, "eligible": 1}  # whoever may act without a vote is all there is to ask
     voters = tally.get("voters", "members")  # the member realms' vote is not one of the realm's own members
-    whole = voters == "members" and (department is None or bool(department.is_root))
-    return {"department": department.id if department else "", "whole_realm": whole, "voters": voters,
+    return {"department": department.id, "whole_realm": voters == "members" and bool(department.is_root), "voters": voters,
             "votes": {k: int(tally.get(k, 0)) for k in ("yes", "no", "abstain", "eligible")}}
 
 
@@ -125,10 +137,30 @@ def described(change, views, own):
     return entry
 
 
-def check(current, new, proposal_id, directly="", views=None, own=""):
+def alone(found, subject_matter):
+    """Whether only the realm's own layer writes on ``subject_matter`` in a layered codex of the files ``found``: only then may
+    its chapter act (core.legislation.acts_of)."""
+    return subject_matter in found and not any(matches(f"*/{subject_matter}", f) for f in found)
+
+
+def refuse_more_than_held(department, was, new, acts):
+    """Fail when the word of ``department``, not the whole realm's, would let the codex of files ``new`` do by itself what the
+    department may not do (api.members.beyond). ``acts`` has the operations of each file that acts; a file that acts as
+    before, and is as it was in the files ``was``, is nothing the department decided."""
+    from api import members  # it imports the install task, which imports this module
+
+    for file, names in sorted(acts.items()):
+        if not (alone(was, file) and was[file] == new[file]):
+            for name in names:
+                why = members.beyond(department, name)
+                if why:
+                    raise Fail(f"{file} may not do {name} by itself on the word of {department.id} alone: {why}")
+
+
+def check(current, new, proposal_id, directly="", views=None, own="", capabilities=()):
     """Before ``new`` (its ``files``) replaces the codex ``current``: every function that ``current`` names for a file that
-    changes allows it, or Fail with the reason. ``views`` and ``own`` describe a layered codex (``core.legislation.build``).
-    A generator: a function of a single-file codex is a hook."""
+    changes allows it, or Fail with the reason. ``views`` and ``own`` describe a layered codex (``core.legislation.build``),
+    ``capabilities`` one of a single file. A generator: a function of a single-file codex is a hook."""
     from api import codex
 
     if current is None or Realm["1"].status == "setup":  # the founder decides until the realm launches (I-ADM-2)
@@ -151,3 +183,8 @@ def check(current, new, proposal_id, directly="", views=None, own=""):
     verdict = rules.judge(changed, lambda function, _: answers[function])
     if not verdict:
         raise Fail(f"the codex in force refuses the change: {verdict.reason}"[:500])
+    department = Department[decided["department"]]
+    if not department.is_root:
+        acts = {MANIFEST: capabilities} if views is None else {
+            name: legislation.acts_in(view) for name, view in views.items() if alone(new, name)}
+        refuse_more_than_held(department, files(current), new, acts)

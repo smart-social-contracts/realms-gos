@@ -1201,7 +1201,17 @@ class Amendment(above("amendment")):
 - A method gets `change.files` (each with its `file`, `change`: added, changed or removed, the `members` the new chapter
   defines, by name, kind and, for a setting, value, and its `acts`), `change.department`, `change.whole_realm` and `change.votes` (`yes`, `no`,
   `abstain`, `eligible`).
-- `codex_install` with a `department` that holds `codex.install` is voted on there. A codex without update rules refuses it.
+- `codex_install` with a `department` that holds `codex.install` is decided there: by a vote of its seats, or, when its
+  policy asks for no vote, by the word of one who holds `codex.install` through a seat in it. Whoever holds it another way,
+  through a profile or a seat elsewhere, only proposes the install to that department. A codex without update rules refuses
+  a department's install.
+- **A department lets the codex do no more than it may do itself.** Whatever the methods answer, an install that a
+  department decided is refused when an own chapter it adds or changes lists in `acts` (§9.3), or a single-file codex in its
+  capabilities, an operation that the department does not hold the permission of, that a vote decides, that hands out
+  permissions, or whose permission depends on its arguments. The whole realm can approve those.
+- The rules are those the realm's own layer states: a layer from above on the same subject matter does not take them away.
+  An install whose new codex has rules that could not be asked (no `*`, a method that does not exist, rules in two
+  chapters) is refused, since only a revert would change that codex again.
 - The rules decide on **changes**. A realm-wide vote can always revert to a codex the realm ran, or uninstall the one in
   force (§10), and no rule is asked while the realm is in setup. A quarter installs what its capital decided.
 - A single-file codex has them in its manifest: `"update_rules": {"backend/hooks.py": "code", "*": "text"}`, whose

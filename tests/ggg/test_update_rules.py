@@ -1,14 +1,15 @@
 """The update rules of a codex by file (api.update_rules), and what a chapter of the realm's own layer does by itself
 (``acts``, core.legislation): in process, with the install job run step by step as tests/ggg/test_installs.py does."""
 
+import inspect
 import json
+import re
 
-import fake_chain
 import pytest
 import world
-from api import setup
 from core import op, sandbox
-from ggg import Department, Event, Fund, InstallJob, Proposal, Realm, Task, TaskSchedule, UserProfile
+from core.db import Fail
+from ggg import Department, Event, Fund, InstallJob, Proposal, Realm, Task, TaskSchedule, User, UserProfile
 from kit import denied, fire_timers, later, ok, rows
 from test_installs import FOUR, active_id, change_list, install, job, realm, run_job  # noqa: F401  realm: a fixture
 
@@ -145,6 +146,115 @@ def test_a_revert_asks_no_rule(ruled):
     assert active_id() == before
 
 
+# ---- a department's word lets the codex do no more than the department may
+
+BYLAW = """
+from realms.legislation import above
+
+class Finances(above("finances")):
+    surcharge = 5
+    acts = [%s]
+
+    def on_codex_activate(self, event):
+        self.ggg.%s
+"""
+
+
+@pytest.fixture
+def trusting(ruled):
+    """``ruled``, with a rule that asks nothing of what Justice puts in a bylaw: what is left to refuse is the realm's."""
+    trusts = CONSTITUTION.replace("def by_justice(self, change):", "def by_justice(self, change):\n        return True\n")
+    install(change_list({"arcadia/constitution": text(trusts)}, replaces=active_id()))
+
+
+def test_a_departments_bylaw_never_acts_beyond_the_department(trusting):
+    before, held = active_id(), list(UserProfile["justice.judge"].allowed_to)
+    grab = BYLAW % ('"profile_edit"', 'profile_edit(profile="justice.judge", allowed_to=["treasury.manage"])')
+    assert "nobody votes on what a chapter does by itself" in judges({"arcadia/finances": text(grab)})
+    assert active_id() == before and UserProfile["justice.judge"].allowed_to == held
+    for act, reason in (("invoice_create", "does not hold treasury.manage"), ("no_such", "no operation of this realm"),
+                        ("invite_create", "hands out permissions"), ("penalty_execute", "depends on its arguments")):
+        judge = UserProfile["justice.judge"]
+        judge.allowed_to = [*held, "invite.manage", "fine.apply"]
+        assert reason in judges({"arcadia/finances": text(BYLAW % (f'"{act}"', "case_list()"))})
+    assert active_id() == before
+
+
+def test_a_departments_bylaw_does_what_the_department_may(trusting):
+    judge = UserProfile["justice.judge"]
+    judge.allowed_to = [*judge.allowed_to, "notification.send"]
+    may = BYLAW % ('"notification_send"', 'notification_send(recipient="User:alice", title="Fee")')
+    assert judges({"arcadia/finances": text(may)}) == ""
+    fire_timers()
+    assert ok("codex_status", "alice")["failures"] == {}
+    assert [e.origin for e in rows(Event) if e.op == "notification_send"] == ["codex"]
+
+
+def test_a_department_that_changes_a_chapter_answers_for_the_acts_it_had(trusting):
+    """The realm gave ``finances`` an act; Justice, which changes the chapter, changes what the act is used for."""
+    assert everyone({"arcadia/finances": text(BYLAW % ('"fund_create"', 'fund_create(fund="CHEST", name="Chest")'))},
+                    SEVEN, TWO_THIRDS) == ""
+    assert Fund["CHEST"] is not None
+    again = BYLAW % ('"fund_create"', 'fund_create(fund="PURSE", name="Purse")')
+    assert "finances may not do fund_create" in judges({"arcadia/finances": text(again)})
+    assert judges({"arcadia/roads": text(FINANCES.replace("Finances", "Roads").replace("finances", "roads") % 1)}) == ""
+
+
+def test_every_operation_that_hands_out_permissions_is_kept_from_a_departments_codex():
+    """``within`` asks nothing of a codex, so what calls it is governed, or listed in ``members.HANDS_OUT``."""
+    from api import members
+
+    calling = {n for n, spec in op.ops().items()
+               if not spec["governed"] and re.search(r"\b(within|profile_of)\(c,", inspect.getsource(spec["fn"]))}
+    assert calling - {"identity_invite_create"} == set(members.HANDS_OUT)  # an official makes a letter in person, no codex
+
+
+def test_no_codex_installs_or_restores_a_codex_by_itself(ruled):
+    before = active_id()
+    gutted = CONSTITUTION.replace("change.whole_realm and change.votes.yes * 3 >= change.votes.eligible * 2", "True")
+    for name, args in (("codex_install", change_list({"arcadia/constitution": text(gutted)}, replaces=before)),
+                       ("codex_activate", {"codex": before}), ("codex_uninstall", {}), ("codex_revert", {}),
+                       ("codex_revert_fast", {})):
+        reply = op.run(sandbox.apply(name, args, (name,), legacy=True))
+        assert not reply["ok"] and "takes the realm's vote" in reply["error"]
+    run_job()
+    assert active_id() == before
+
+
+def test_an_install_nobody_decided_is_not_the_realms(ruled):
+    from api import proposals, update_rules
+
+    assert update_rules.decision("")["whole_realm"]  # the root's policy asks for no vote
+    world.policy(proposals.root(), 2, 3)
+    with pytest.raises(Fail, match="nobody decided"):
+        update_rules.decision("")
+    assert update_rules.decision("", "Justice")["department"] == "Justice"
+
+
+def test_a_proposal_of_a_deleted_department_is_not_the_realms(ruled):
+    from api import update_rules
+
+    p = ok("proposal_create", "alice", title="x")["proposal"]
+    assert update_rules.decision(p)["whole_realm"]
+    Proposal[p].department = None
+    with pytest.raises(Fail, match="no longer exists"):
+        update_rules.decision(p)
+
+
+def test_only_a_seat_of_the_department_decides_for_it(ruled):
+    """Bob holds codex.install by a profile, and no seat in Justice: his install waits for its judge."""
+    UserProfile(id="installer", allowed_to=["codex.install"])
+    User["bob"].profiles = [*User["bob"].profiles, UserProfile["installer"]]
+    before = active_id()
+    args = change_list({"arcadia/finances": text(FINANCES % 7)}, replaces=before)
+    out = ok("codex_install", "bob", department="Justice", **args)
+    run_job()
+    assert out["requires_vote"] and active_id() == before
+    ok("proposal_vote", "elena", proposal=out["proposal"], choice="yes")
+    run_job()
+    assert Proposal[out["proposal"]].status == "executed" and active_id() != before
+
+
 @pytest.mark.parametrize("rules, error", [
     ('{"finances": "by_justice"}', "no rule for '*'"), ('{"*": "missing"}', "has no method missing"),
     ('{"*": "_hidden"}', "has no method _hidden"), ('{"*": "breaks"}', "ZeroDivisionError"), ('{"*": "nothing"}', "returned NoneType")])
@@ -191,6 +301,22 @@ def test_a_single_file_codex_has_rules_too(realm):  # noqa: F811
     assert "five must agree" in str(refused.result) and active_id() == "solo@1.1.0"
     vote(package("1.2.0", SINGLE + "\n"), SEVEN[:5])
     assert active_id() == "solo@1.2.0"
+
+
+def solo(version, source=SINGLE, rules=None, **more):
+    return {"manifest": {"id": "solo", "version": version, "codex_api_version": 2, "hooks": ["code", "text"], "capabilities": [],
+                         "update_rules": rules or {"backend/hooks.py": "code", "*": "text"}, **more}, "source": source}
+
+
+def test_a_departments_single_file_codex_never_acts_beyond_the_department(realm):  # noqa: F811
+    Realm["1"].require_marketplace_approval = False
+    ok("codex_install", "ctl", **solo("1.0.0", rules={"*": "text"}))
+    Realm["1"].status, judge = "alpha", UserProfile["justice.judge"]
+    judge.allowed_to = [*judge.allowed_to, "codex.install"]
+    error = denied("codex_install", "elena", department="Justice", **solo("1.1.0", rules={"*": "text"}, capabilities=["fund_create"]))
+    assert "may not do fund_create" in error and active_id() == "solo@1.0.0"
+    ok("codex_install", "elena", department="Justice", **solo("1.1.0", rules={"*": "text"}))
+    assert active_id() == "solo@1.1.0"
 
 
 # ---- acts
