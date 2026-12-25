@@ -1,6 +1,6 @@
 import json
 
-from core import auth, chain, legislation, ranges
+from core import auth, chain, legislation, ranges, texts
 from core.civil import civil_from_days
 from core.db import (Conflict, Fail, Forbidden, Unavailable, bounded, each, find, first, has_indexed, indexed_ids,
                      next_id, page, page_by, listed, sized, view, window as page_window)
@@ -80,6 +80,7 @@ def check_action(action):
     if "on_behalf_of" in (args or {}):
         raise Fail("an action cannot act on_behalf_of a member: it runs once accepted, as its proposer")
     ranges.check(action["op"], args or {})
+    texts.check(action["op"], args or {})  # a call the vote would accept and its run refuse is not put to it
 
 
 def check_scope(department, action):
@@ -738,20 +739,7 @@ def proposing_action(user, args, grant):
     return lines + [{"label": "What changes", "value": effect}]
 
 
-TITLE_MAX, DESCRIPTION_MAX = 256, 65_536  # code points: what a proposal or a tender is filed with
-
-
-def texts_of(args):
-    """Refuse a ``title`` or ``description`` that is not text or is longer than a filing takes (TITLE_MAX,
-    DESCRIPTION_MAX). Rows stored before stay as they are."""
-    for name, most in (("title", TITLE_MAX), ("description", DESCRIPTION_MAX)):
-        text = args.get(name, "")
-        if not isinstance(text, str) or len(text) > most:
-            raise Fail(f"a {name} is a text of at most {most} characters")
-
-
-@op("proposal.create", returns="proposal", summary=proposing_action, title="File a proposal that carries an action",
-    check=texts_of)
+@op("proposal.create", returns="proposal", summary=proposing_action, title="File a proposal that carries an action")
 def proposal_create(c, args):
     """File a proposal: ``title`` (at most 256 characters), optional ``description`` (at most 65,536), ``department``
     (default the whole realm) and ``action``

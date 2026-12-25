@@ -10,7 +10,7 @@ from core import language
 from core import letters
 from core import picture
 from core import randomness
-from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, view
+from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, sized, view
 from ggg import (Appointment, Attribute, CensusRecord, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
                  UserPicture, UserProfile)
 from api import codex
@@ -327,9 +327,11 @@ def user_get(c, args):
 @op("user.view", read=True, returns="users")
 def user_list(c, args):
     """Users' cards, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1).
-    Returns ``users`` and ``next``, the ``from`` of the next page (null at the end)."""
+    Returns ``users`` and ``next``, the ``from`` of the next page (null at the end). A page also ends by size
+    (core.db.sized)."""
     rows, nxt = page(User, args)
-    return {"users": [card(u) for u in rows], "next": nxt}
+    shown, nxt = sized(rows, card, nxt)
+    return {"users": shown, "next": nxt}
 
 
 def picture_permission(args):
@@ -656,21 +658,24 @@ def attribute_review(c, args):
 def attribute_pending_list(c, args):
     """The attributes awaiting review, with their ``kind`` and ``value`` in clear (I-PRV-1), ``count`` rows at a time
     (default 100, at most 500) from row ``from`` (default 1). Returns ``attributes`` and ``next`` (null at the end); a
-    page can hold fewer than ``count``: follow ``next``, which goes by row, so that deciding a page skips none."""
+    page can hold fewer than ``count``: follow ``next``, which goes by row, so that deciding a page skips none. A page
+    also ends by size (core.db.sized)."""
     rows, nxt = page(Attribute, args, keep=lambda a: a.status == "pending")
-    return {"attributes": [view(a) for a in rows], "next": nxt}
+    shown, nxt = sized(rows, view, nxt)
+    return {"attributes": shown, "next": nxt}
 
 
 @op("self.data_view", read=True, returns="attributes")
 def attribute_list(c, args):
     """Your own attributes, all or only those of ``kind``, ``count`` rows at a time (default 100, at most 500) from
     row ``from`` (default 1). Returns ``attributes`` and ``next`` (null at the end); a page can hold fewer than
-    ``count`` when ``kind`` is given: follow ``next``."""
+    ``count`` when ``kind`` is given: follow ``next``. A page also ends by size (core.db.sized)."""
     human = next(each(Human, "user", c.user), None)
     if human is None:
         return {"attributes": [], "next": None}
     rows, nxt = page_by(Attribute, "human", human.id, args)
-    return {"attributes": [view(a) for a in rows if args.get("kind") in (None, a.kind)], "next": nxt}
+    shown, nxt = sized([a for a in rows if args.get("kind") in (None, a.kind)], view, nxt)
+    return {"attributes": shown, "next": nxt}
 
 
 def inviting(user, args, grant):

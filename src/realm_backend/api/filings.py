@@ -8,7 +8,7 @@ encrypted document.
 No permission covers these operations: who may call one depends on the filing (its filer's side, the department it is
 with, whoever routes filings), so each is ``public`` to the permission check and refuses anyone else itself."""
 from core import auth, chain
-from core.db import Conflict, Fail, Forbidden, find, next_id, page_by, view
+from core.db import Conflict, Fail, Forbidden, find, next_id, page_by, sized, view
 from ggg import Department, FilingMessage, License, Request
 from api.entitlements import acts_for, answers_for, holds
 from core.op import op
@@ -136,9 +136,10 @@ def filing_message(c, args):
 @op(None, read=True, public=True, returns="messages")
 def filing_messages(c, args):
     """One page of the messages on ``filing`` (``from``, ``count``), for its filer and the department it is with;
-    ``next`` continues it."""
+    ``next`` continues it. A page also ends by size (core.db.sized)."""
     row = filing_of(args["filing"])
     if side(row, c.user) is None:
         raise Forbidden("only the filer and the department the filing is with read its messages")
     rows, more = page_by(FilingMessage, "filing", ref_of(row), args)
-    return {"messages": [view(m) for m in rows], "next": more}
+    shown, more = sized(rows, view, more)
+    return {"messages": shown, "next": more}

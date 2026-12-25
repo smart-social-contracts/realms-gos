@@ -6,7 +6,7 @@ stay as they are. ``license_list`` and ``license_verify`` answer as they did, fo
 An application is a filing: it goes to the department its kind's Procedure names, or the applicant's choice, or with
 neither waits for whoever routes filings (api.filings)."""
 from core import auth, chain, localtime
-from core.db import Conflict, Fail, Forbidden, Unavailable, deref, each, find, next_id, page, page_by, view
+from core.db import Conflict, Fail, Forbidden, Unavailable, deref, each, find, next_id, page, page_by, sized, view
 from core.pending import quoted, readable, you_sign
 from ggg import Attribute, Calendar, Department, Human, Land, License, Organization, Procedure
 from core.op import holds_for, op
@@ -354,7 +354,7 @@ def matches(e, args):
 
 def listing(c, args):
     rows, more = page_by(License, "holder", args["holder"], args) if args.get("holder") else page(License, args)
-    return [shown(x) for x in rows if matches(x, args) and reads(x, c.user)], more
+    return sized([x for x in rows if matches(x, args) and reads(x, c.user)], shown, more)
 
 
 @op(None, read=True, public=True, returns="entitlements")
@@ -362,7 +362,8 @@ def entitlement_list(c, args):
     """One page of entitlements (``from``, ``count``), optionally only those of ``holder``, ``kind``, ``status``,
     ``department``, ``assignee``, and with ``routed`` false those waiting to be routed; ``next`` continues it. A page can
     hold fewer matches than ``count``: follow ``next``. The kinds whose Procedure keeps who filed private are listed
-    only to the filer, the department and, while unrouted, whoever routes filings."""
+    only to the filer, the department and, while unrouted, whoever routes filings. A page also ends by size
+    (core.db.sized)."""
     rows, more = listing(c, args)
     return {"entitlements": rows, "next": more}
 

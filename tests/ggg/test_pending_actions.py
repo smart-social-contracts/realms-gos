@@ -155,7 +155,9 @@ def test_text_with_a_line_break_cannot_start_a_line_of_the_realms_own():
 def test_the_arguments_and_the_note_have_limits():
     world.build()
     grant("payout")
-    assert "KB" in denied("payment_account_add", "claude-conn", on_behalf_of="alice", **{**ACCOUNT, "label": "x" * 40000})
+    assert "at most 256" in denied("payment_account_add", "claude-conn", on_behalf_of="alice", **{**ACCOUNT, "label": "x" * 40000})
+    assert "KB" in denied("payment_account_add", "claude-conn", on_behalf_of="alice",
+                          **{**ACCOUNT, "organization": "x" * 40000})  # an argument no text limit names
     out = ok("call_for", "claude-conn", method="payment_account_add", args=ACCOUNT, grantor="alice", note="Savings")
     assert card(out["pending"], "claude-conn")["note"] == "Savings"
     assert "at most 500" in denied("call_for", "claude-conn", method="payment_account_add", args=ACCOUNT,

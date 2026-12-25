@@ -1,5 +1,5 @@
 from core import auth, chain
-from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, page_by, view, window
+from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, page_by, sized, view, window
 from core.pending import money, quoted, you_sign
 from ggg import (Appeal, Case, Contract, Court, Department, Dispute, Judge, License, Member, Notification, Organization,
                  Penalty, User, Verdict)
@@ -184,11 +184,11 @@ def user_of(ref):
 def dispute_list_all(c, args):
     """List disputes, or only those whose ``status`` is filed, accepted, rejected or withdrawn, ``count`` rows at a time
     (default 100, at most 500) from row ``from`` (default 1). Returns ``disputes`` and ``next``, the ``from`` of the
-    next page (null at the end)."""
+    next page (null at the end). A page also ends by size (core.db.sized)."""
     status = args.get("status")
     rows, nxt = page_by(Dispute, "status", status, args) if status else page(Dispute, args)
-    return {"disputes": [view(d, "id", "claimant", "respondent", "title", "status", "case") for d in rows],
-            "next": nxt}
+    shown, nxt = sized(rows, lambda d: view(d, "id", "claimant", "respondent", "title", "status", "case"), nxt)
+    return {"disputes": shown, "next": nxt}
 
 
 def of_the_dispute(d):
