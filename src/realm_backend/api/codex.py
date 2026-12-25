@@ -355,11 +355,11 @@ def start_task(fn, every):
     from api import tasks
 
     name = task_name(fn)
-    if Task[name] is None:
+    if Task["name", name] is None:
         task = Task(name=name, metadata=json.dumps({"creator": chain.self_id()}), status="pending")
         tasks.define(task, [("codex_task_run", {"hook": fn}, 0)])
         TaskSchedule(name=f"{name}@1", task=task, last_run_at=0, run_at=0, repeat_every=every)
-    when = TaskSchedule[f"{name}@1"]
+    when = TaskSchedule["name", f"{name}@1"]
     due = when.last_run_at + every if when.last_run_at else 0
     when.run_at, when.repeat_every = max(chain.now(), due), every
     tasks.enable(when, True)
@@ -396,7 +396,7 @@ def family(codex):
 
 def memory(name):
     """What the codex whose versions share ``name`` keeps."""
-    kept = CodexMemory[name]
+    kept = CodexMemory["id", name]
     return kept.memory if kept else {}
 
 
@@ -410,7 +410,7 @@ def codex_remember(c, args):
     if not isinstance(kept, dict) or len(json.dumps(kept)) > MEMORY_MAX:
         raise Fail(f"a codex's memory is a record of at most {MEMORY_MAX} characters of JSON")
     c.quiet, name = True, family(active_legacy())
-    (CodexMemory[name] or CodexMemory(id=name)).memory = kept
+    (CodexMemory["id", name] or CodexMemory(id=name)).memory = kept
 
 
 def parameter(args):
@@ -744,7 +744,7 @@ def codex_install(c, args):
     init = yield from hook("init")
     # In setup a codex may set voting rules in ``init`` too, as the rules it declares are brought (governance_update from a
     # codex): with them it became active, for a vote to revert to it. After the launch its init changes none of them.
-    Codex[key].voting_rule = rule_to_record()
+    Codex["id", key].voting_rule = rule_to_record()
     return {"codex": key, "init": init, "governance": governance_notice(manifest), "policies": kept}
 
 
