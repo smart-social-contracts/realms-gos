@@ -67,6 +67,7 @@ def fresh():
     quarters._scale["check"] = True
     propagation._brought.clear()
     federation._told.clear()  # when a heap last told each quarter how its federal votes ended
+    federation._reported.clear()  # and, on a quarter, when it last reported each of its legs
     assets.census.update(held=None, generation=1, taken=0)
     listing._timer["armed"] = False  # the daily look a heap armed; fake_chain.reset() dropped its timer
     crypto.derived.update(day=-1, by={})  # the keys a heap counted today

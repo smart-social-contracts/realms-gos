@@ -19,6 +19,11 @@ AGAIN = (Conflict.kind, Unavailable.kind)  # a quarter's refusals that may chang
 # On the capital, when it last told each quarter how its votes ended, by quarter id. Not stored: after an upgrade a
 # quarter's next report tells it at once.
 _told = {}
+# On a quarter, the last time it reported each of its legs to the capital and the answer, by vote id: a leg the capital
+# has taken is not sent again, and one it has not is sent at most once every REPORT_AGAIN seconds, whoever asks
+# (``report_leg``). Not stored: after an upgrade the next federal_vote_finalize reports it again.
+REPORT_AGAIN = 60
+_reported = {}
 
 
 def leg_id(vote, quarter):
@@ -272,8 +277,7 @@ def federal_vote_finalize(c, args):
     if quarters.federated():
         if own.status != "reported":
             settle(own)
-        reply = yield from quarters.ask(quarters.capital(), "quarter_report", {**quarters.report(), "leg": leg_data(own)})
-        return {"vote": v.id, "leg": own.outcome, "reported": bool(reply.get("ok")), "error": reply.get("error", "")}
+        return (yield from report_leg(v, own))
     missing = [leg.quarter for leg in v.legs if leg.status != "reported" and leg.quarter != here]
     if missing and chain.now() <= reporting_ends(v):
         raise Conflict(f"{v.id} is waiting for legs from {', '.join(missing)}, which it takes until {reporting_ends(v)}")
@@ -290,6 +294,20 @@ def federal_vote_finalize(c, args):
         v = find(FederalVote, v.id)  # read again: the action may have called other canisters
         v.tally = {**tally, "result": bounded(kept(v, result))}
     return {"vote": v.id, "status": status, **tally}
+
+
+def report_leg(v, own):
+    """On a quarter: report its settled leg ``own`` of ``v`` to the capital. Once the capital has taken it, and within
+    REPORT_AGAIN seconds of a try it did not, the answer is that of the last try, and nothing is sent. A generator."""
+    last = _reported.get(v.id)
+    if last is None or not (last["reported"] or chain.now() < last["at"] + REPORT_AGAIN):
+        try:
+            reply = yield from quarters.ask(quarters.capital(), "quarter_report",
+                                            {**quarters.report(), "leg": leg_data(own)})
+        except Exception as e:  # noqa: BLE001  a capital that is down or upgrading: tried again at a later call
+            reply = {"ok": False, "error": str(e)[:300]}
+        last = _reported[v.id] = {"at": chain.now(), "reported": bool(reply.get("ok")), "error": reply.get("error", "")}
+    return {"vote": v.id, "leg": own.outcome, "reported": last["reported"], "error": last["error"]}
 
 
 def announce(v):

@@ -599,3 +599,24 @@ def test_a_quarter_keeps_no_secret_field_of_a_federal_vote_in_its_records_nor_in
     assert CODE not in json.dumps(out)
     kept = json.dumps([[m.body, m.response] for m in FederationMessage.load_some(1, 10)])
     assert FederationMessage.count() == 2 and CODE not in kept
+
+
+def test_a_quarter_reports_its_leg_once_the_capital_has_taken_it_and_tries_again_at_most_once_a_minute(monkeypatch):
+    quarter(monkeypatch, "north")
+    body = opened("FV-3", ACTION)
+    ok("federation_message", CAPITAL, topic="federal_vote.open", body=body)
+    local_vote("FV-3", "yes", "alice")
+    later(8 * 86400)
+
+    def reports():
+        return [m for cid, m, a in fake_chain.state["calls"] if (cid, m) == (CAPITAL, "quarter_report")]
+
+    capital_side = fake_chain.peer(CAPITAL, quarter_report=fake_chain.rejects("the capital is upgrading"))
+    out = ok("federal_vote_finalize", ANON, vote="FV-3")
+    assert not out["reported"] and "upgrading" in out["error"] and len(reports()) == 1
+    assert not ok("federal_vote_finalize", ANON, vote="FV-3")["reported"] and len(reports()) == 1
+    capital_side.answer("quarter_report", {"ok": True, "quarter": "north", "drifting": False})
+    later(federation.REPORT_AGAIN)
+    assert ok("federal_vote_finalize", ANON, vote="FV-3")["reported"] and len(reports()) == 2
+    later(federation.REPORT_AGAIN)
+    assert ok("federal_vote_finalize", ANON, vote="FV-3")["reported"] and len(reports()) == 2

@@ -437,8 +437,8 @@ its rule, with a day's grace: under `wait` it waits as long as it takes, as it d
 rule's shape open (`rule : Value`), so the realm sets these with `quarter_configure`: the founder
 in setup, a realm-wide vote after the launch, or the codex.
 
-`federal_vote_finalize` settles a quarter's leg and reports it; on the capital, it decides the vote
-and runs the action if it passed. The capital decides once every quarter has reported, or once the
+`federal_vote_finalize` settles a quarter's leg and reports it, until the capital has taken it, and at
+most once a minute while it has not; on the capital, it decides the vote and runs the action if it passed. The capital decides once every quarter has reported, or once the
 deadline and the grace have passed. Absent quarters then count as the rule says, and under `wait`
 only once the wait has ended. So whoever calls, and when, the outcome is the same. A quarter takes the
 result only once it has reported its own leg or the time to report has ended.
