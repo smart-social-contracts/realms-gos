@@ -225,6 +225,9 @@
     "description": "此应用程序正在测试模式下运行。某些功能可能与生产环境不同。",
     "dismiss_label": "关闭测试模式通知"
   },
+  "staging_notice": {
+    "text": "预发布：测试环境"
+  },
   "demo_data_banner": {
     "title": "Demo with simulated data.",
     "body": "{name} here is simulated, not a service of any real city or public body. Amounts in EUR and all tokens are play money with no value. Please don't enter real personal data.",

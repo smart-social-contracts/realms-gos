@@ -1,8 +1,11 @@
 <script lang="ts">
-  // The demo notice the CLFO requires on every page. One button hides all of it, but only until the tab is closed:
-  // it is back on the next visit, so it never disappears for good.
+  // The notice of the site's environment, on every page: the demo's (the CLFO requires it there), staging's one line,
+  // or a warning where the environment is unknown. One button hides all of it, but only until the tab is closed: it is
+  // back on the next visit, so it never disappears for good.
   import { _ } from 'svelte-i18n';
   import { PRIVACY_URL, REPORT_URL, TERMS_URL, hideForSession, readHiddenForSession } from '$lib/demo-notice';
+
+  export let kind: 'demo' | 'staging' | 'unknown' = 'demo';
 
   // The layout mounts the notice in the browser only, so this is read before the first paint: no flash on reload.
   let hidden = readHiddenForSession(() => sessionStorage);
@@ -17,16 +20,22 @@
   <aside class="demo-notice" aria-labelledby="demo-notice-title">
     <div class="inner">
       <p class="text">
-        <strong id="demo-notice-title">{$_('demo_notice.title')}</strong>
-        <span class="body">{$_('demo_notice.body')}</span>
+        {#if kind === 'demo'}
+          <strong id="demo-notice-title">{$_('demo_notice.title')}</strong>
+          <span class="body">{$_('demo_notice.body')}</span>
+        {:else}
+          <strong id="demo-notice-title">{$_(`environment_notice.${kind}`)}</strong>
+        {/if}
       </p>
-      <p class="links">
-        <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{$_('demo_notice.privacy')}</a>
-        <span aria-hidden="true">·</span>
-        <a href={TERMS_URL} target="_blank" rel="noreferrer">{$_('demo_notice.terms')}</a>
-        <span aria-hidden="true">·</span>
-        <a href={REPORT_URL}>{$_('demo_notice.report')}</a>
-      </p>
+      {#if kind === 'demo'}
+        <p class="links">
+          <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{$_('demo_notice.privacy')}</a>
+          <span aria-hidden="true">·</span>
+          <a href={TERMS_URL} target="_blank" rel="noreferrer">{$_('demo_notice.terms')}</a>
+          <span aria-hidden="true">·</span>
+          <a href={REPORT_URL}>{$_('demo_notice.report')}</a>
+        </p>
+      {/if}
       <button type="button" class="hide" title={$_('demo_notice.hide_hint')} on:click={hide}>
         {$_('demo_notice.hide')}
       </button>

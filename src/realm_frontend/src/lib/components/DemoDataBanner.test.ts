@@ -2,12 +2,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { demoNotice, name } = vi.hoisted(() => ({ demoNotice: { set: (_: boolean) => {} }, name: {} }));
+const { network, name } = vi.hoisted(() => ({ network: { set: (_: string) => {} }, name: {} }));
 vi.mock('$lib/stores/realmInfo', async () => {
 	const { writable } = await import('svelte/store');
-	Object.assign(demoNotice, writable(true));
+	Object.assign(network, writable('demo'));
 	Object.assign(name, writable('València'));
-	return { testModeDemoNotice: demoNotice, realmName: name };
+	return { realmNetwork: network, realmName: name };
 });
 
 const portal = vi.hoisted(() => ({ embedded: false }));
@@ -20,12 +20,16 @@ beforeEach(() => {
 	bootI18n();
 	localStorage.clear();
 	sessionStorage.clear();
-	demoNotice.set(true);
+	network.set('demo');
 	portal.embedded = false;
 });
-afterEach(() => cleanup());
+afterEach(() => {
+	cleanup();
+	delete (globalThis as { __CANISTER_IDS?: unknown }).__CANISTER_IDS;
+});
 
 const banner = () => screen.queryByTestId('demo-data-banner');
+const staging = () => screen.queryByTestId('staging-notice');
 
 describe('the demo banner of a realm with simulated data', () => {
 	it('says the data is simulated, names the realm and links privacy, terms and reporting', () => {
@@ -40,10 +44,24 @@ describe('the demo banner of a realm with simulated data', () => {
 		expect(href('Report content')).toBe('mailto:contact@realmsgos.org');
 	});
 
-	it('is not shown on a realm whose demo notice is off', () => {
-		demoNotice.set(false);
+	it('is not shown on a realm that is not on the demo', () => {
+		for (const other of ['ic', 'production', 'local', 'test', 'staging', '']) {
+			network.set(other);
+			render(DemoDataBanner);
+			expect(banner(), other).toBeNull();
+			cleanup();
+		}
+	});
+
+	it("gives way on staging to staging's own one-line bar, which hides the same way", async () => {
+		// A staging realm records its network as `ic`: only the marker of its sheet tells it from production.
+		(globalThis as { __CANISTER_IDS?: unknown }).__CANISTER_IDS = { gos_environment: 'staging' };
+		network.set('ic');
 		render(DemoDataBanner);
 		expect(banner()).toBeNull();
+		expect(staging()?.textContent).toContain('Staging: test environment');
+		await fireEvent.click(screen.getByRole('button', { name: 'Hide', exact: true }));
+		expect(staging()).toBeNull();
 	});
 
 	it('leaves the notice to the portal when the realm is embedded in it', () => {

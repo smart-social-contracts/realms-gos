@@ -225,6 +225,9 @@
     "description": "Diese Anwendung läuft im Testmodus. Einige Funktionen können sich anders verhalten als in der Produktion.",
     "dismiss_label": "Testmodus-Hinweis schließen"
   },
+  "staging_notice": {
+    "text": "Staging: Testumgebung"
+  },
   "demo_data_banner": {
     "title": "Demo with simulated data.",
     "body": "{name} here is simulated, not a service of any real city or public body. Amounts in EUR and all tokens are play money with no value. Please don't enter real personal data.",

@@ -225,6 +225,9 @@
     "description": "Cette application fonctionne en mode test. Certaines fonctionnalités peuvent se comporter différemment de la production.",
     "dismiss_label": "Fermer l'avis du mode test"
   },
+  "staging_notice": {
+    "text": "Staging : environnement de test"
+  },
   "demo_data_banner": {
     "title": "Demo with simulated data.",
     "body": "{name} here is simulated, not a service of any real city or public body. Amounts in EUR and all tokens are play money with no value. Please don't enter real personal data.",

@@ -10,7 +10,7 @@ import { invalidateActor, marketplace } from "$lib/canisters";
 import { shortPrincipal } from "$lib/format";
 import { resolveCasalsUrlLive } from "$lib/config";
 import { CONTACT_EMAIL, CONTACT_MAILTO } from "$lib/contact";
-import { legalLinks, showsDemoNotice } from "$lib/demo-notice";
+import { environmentNotice, legalLinks, marketplaceEnvironment, type Notice } from "$lib/demo-notice";
 import DemoNotice from "$lib/components/DemoNotice.svelte";
 
 let casalsUrl = "";
@@ -22,7 +22,7 @@ let searchTerm = "";
 let i18nReady = false;
 let showLanguageMenu = false;
 let heroScrolled = false;
-let demoNotice = false;
+let notice: Notice = null;
 let legal: { privacy: string; terms: string } | null = null;
 function submitSearch() {
   const q = searchTerm.trim();
@@ -34,8 +34,9 @@ function onWindowScroll() {
 }
 onMount(async () => {
   if (!browser) return;
-  demoNotice = showsDemoNotice(window.location.hostname);
-  legal = legalLinks(window.location.hostname);
+  const environment = marketplaceEnvironment(window.location.hostname);
+  notice = environmentNotice(environment);
+  legal = legalLinks(environment);
   await initI18n();
   i18nReady = true;
   await bootstrapAuth();
@@ -266,8 +267,8 @@ $: routeIsActive = (path) => {
     </a>
   </div>
 </footer>
-{#if demoNotice}
-  <DemoNotice />
+{#if notice}
+  <DemoNotice kind={notice} />
 {/if}
 {:else}
 <div class="loading-screen"><div class="spinner"></div></div>

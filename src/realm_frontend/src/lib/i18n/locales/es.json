@@ -225,6 +225,9 @@
     "description": "Esta aplicación se ejecuta en modo de prueba. Algunas funciones pueden comportarse de forma distinta a la de producción.",
     "dismiss_label": "Descartar aviso de modo de prueba"
   },
+  "staging_notice": {
+    "text": "Staging: entorno de pruebas"
+  },
   "demo_data_banner": {
     "title": "Demo con datos simulados.",
     "body": "Aquí {name} es simulado, no un servicio de ninguna ciudad ni organismo público real. Los importes en EUR y todos los tokens son dinero de juego sin valor. Por favor, no introduzcas datos personales reales.",

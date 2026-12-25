@@ -1,4 +1,8 @@
 {
+  "environment_notice": {
+    "staging": "Staging : environnement de test",
+    "unknown": "Environnement inconnu : ce site n'est pas configuré correctement"
+  },
   "lang": {
     "select": "Langue"
   },

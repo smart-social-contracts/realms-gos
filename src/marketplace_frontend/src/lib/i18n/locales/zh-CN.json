@@ -1,4 +1,8 @@
 {
+  "environment_notice": {
+    "staging": "预发布：测试环境",
+    "unknown": "未知环境：此网站未正确配置"
+  },
   "lang": {
     "select": "语言"
   },

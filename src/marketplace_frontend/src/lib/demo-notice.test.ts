@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
 	PRIVACY_URL,
 	REPORT_URL,
 	TERMS_URL,
+	environmentNotice,
 	hideForSession,
 	legalLinks,
+	marketplaceEnvironment,
 	readHiddenForSession,
-	showsDemoNotice,
 } from './demo-notice.ts';
 
 function memoryStorage(): Storage {
@@ -25,21 +26,49 @@ function memoryStorage(): Storage {
 	};
 }
 
-describe('showsDemoNotice', () => {
-	it('is on for staging, its demo alias, test and local', () => {
-		for (const host of ['staging.realmsgos.org', 'demo.realmsgos.org', 'test.realmsgos.org', 'localhost']) {
-			assert.equal(showsDemoNotice(host), true, host);
+describe('the notice of an environment', () => {
+	const shown = (host: string, ids?: unknown) => environmentNotice(marketplaceEnvironment(host, ids));
+
+	it('is its own and no other, by the marker the sheet writes', () => {
+		for (const [env, notice] of [['production', null], ['staging', 'staging'], ['demo', 'demo'], ['test', null], ['local', null]]) {
+			// Also at the canister's own address, which names no environment.
+			assert.equal(shown('drws5.icp0.io', { gos_environment: env }), notice, String(env));
 		}
 	});
 
-	it('is on for a host nobody listed', () => {
-		assert.equal(showsDemoNotice('new-env.realmsgos.org'), true);
+	it('goes by the address where the marker is missing or was never filled in', () => {
+		for (const ids of [undefined, {}, { gos_environment: '' }, { gos_environment: '$env.gos_environment' }]) {
+			assert.equal(shown('realmsgos.org', ids), null);
+			assert.equal(shown('WWW.REALMSGOS.ORG', ids), null);
+			assert.equal(shown('staging.realmsgos.org', ids), 'staging');
+			assert.equal(shown('demo.realmsgos.org', ids), 'demo');
+			assert.equal(shown('localhost', ids), null);
+		}
 	});
 
-	it('is off on production only', () => {
-		assert.equal(showsDemoNotice('realmsgos.org'), false);
-		assert.equal(showsDemoNotice('www.realmsgos.org'), false);
-		assert.equal(showsDemoNotice('REALMSGOS.ORG'), false);
+	it('says so when nothing tells the environment, never passing for production', () => {
+		assert.equal(shown('new-env.realmsgos.org'), 'unknown');
+		assert.equal(shown('drws5.icp0.io'), 'unknown');
+		assert.equal(shown('staging.realmsgos.org', { gos_environment: 'stagging' }), 'unknown');
+	});
+
+	it('is right in every sheet', () => {
+		const root = new URL('../../../../', import.meta.url);
+		const expected: Record<string, string | null> = { production: null, staging: 'staging', demo: 'demo', test: null, local: null };
+		const seen = new Set<string>();
+		for (const file of readdirSync(root).filter((name) => /^casals.*\.json$/.test(name))) {
+			const sheet = JSON.parse(readFileSync(new URL(file, root), 'utf8'));
+			const text = JSON.stringify(sheet);
+			assert.match(text, /marketplace_backend[^}]*gos_environment[^}]*\$env\.gos_environment/, `${file}: the marketplace's /canister_ids.js`);
+			for (const [env, values] of Object.entries<Record<string, string>>(sheet.environments)) {
+				assert.equal(environmentNotice(values.gos_environment), expected[env], `${file} ${env}`);
+				if (values.marketplace_host) {
+					assert.equal(marketplaceEnvironment(values.marketplace_host, {}), values.gos_environment, `${file}: address and marker agree`);
+				}
+				seen.add(env);
+			}
+		}
+		assert.deepEqual([...seen].sort(), Object.keys(expected).sort());
 	});
 });
 
@@ -53,14 +82,12 @@ describe('demo notice links', () => {
 
 describe('footer legal links', () => {
 	it("point at production's portal on production", () => {
-		for (const host of ['realmsgos.org', 'www.realmsgos.org']) {
-			assert.deepEqual(legalLinks(host), { privacy: 'https://gos.earth/privacy', terms: 'https://gos.earth/terms' }, host);
-		}
+		assert.deepEqual(legalLinks('production'), { privacy: 'https://gos.earth/privacy', terms: 'https://gos.earth/terms' });
 	});
 
 	it("point at the demo's portal everywhere else", () => {
-		for (const host of ['staging.realmsgos.org', 'demo.realmsgos.org', 'localhost']) {
-			assert.deepEqual(legalLinks(host), { privacy: PRIVACY_URL, terms: TERMS_URL }, host);
+		for (const environment of ['staging', 'demo', 'local', '']) {
+			assert.deepEqual(legalLinks(environment), { privacy: PRIVACY_URL, terms: TERMS_URL }, environment);
 		}
 	});
 });

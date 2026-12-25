@@ -1,16 +1,36 @@
 /**
- * The demo notice (CLFO requirement 1): on every page outside production, with Privacy, Terms and Report links;
- * the footer links the legal pages everywhere, production's own on production.
- * Its one button hides all of it until the tab is closed; it must never disappear for good. The spec runs on localhost, which is not production, except
- * the one test that serves the build under production's host name.
+ * The demo notice (CLFO requirement 1): on every page of the demo, with Privacy, Terms and Report links; staging has
+ * its own one-line notice, and production, test and a local run none. The footer links the legal pages everywhere,
+ * production's own on production.
+ * Its one button hides all of it until the tab is closed; it must never disappear for good. The spec runs on localhost
+ * and is the demo by the marker the demo's sheet writes into /canister_ids.js, unless a test says otherwise.
  */
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+
+/** Be this environment, as `/canister_ids.js` would say. The last call wins. */
+const serveAs = (context: BrowserContext, environment: string) =>
+  context.addInitScript((env) => {
+    (globalThis as any).__CANISTER_IDS = { gos_environment: env };
+  }, environment);
 
 const notice = (page: Page) => page.getByRole('complementary', { name: 'Demo with simulated data.' });
 const BODY = /Nothing here is a real public service/;
 
 test.describe('demo notice', () => {
+  test.beforeEach(({ context }) => serveAs(context, 'demo'));
+
+  test("gives way on staging to staging's own line, with no demo text", async ({ page, context }) => {
+    await serveAs(context, 'staging');
+    await page.goto('/extensions');
+    const n = page.getByRole('complementary', { name: 'Staging: test environment' });
+    await expect(n).toBeVisible();
+    await expect(n.getByRole('link')).toHaveCount(0);
+    await expect(page.getByText('Demo with simulated data.')).toHaveCount(0);
+    await n.getByRole('button', { name: 'Hide', exact: true }).click();
+    await expect(page.locator('.demo-notice')).toHaveCount(0);
+  });
+
   for (const path of ['/', '/extensions', '/codices', '/about', '/upload']) {
     test(`is on ${path} with its legal links`, async ({ page }) => {
       await page.goto(path);
@@ -72,8 +92,9 @@ test.describe('demo notice', () => {
     await expect(notice(page).getByRole('link', { name: 'Report content' })).toBeVisible();
   });
 
-  test("is not on production, whose footer links production's legal pages", async ({ page, baseURL }) => {
-    // The same build, served under production's host name: the host is all that tells production apart.
+  test("is not on production, whose footer links production's legal pages", async ({ page, context, baseURL }) => {
+    // The same build under production's host name and without the marker, as a deploy older than it has.
+    await serveAs(context, '');
     await page.route('http://realmsgos.org/**', async (route) => {
       const url = new URL(route.request().url());
       const response = await route.fetch({ url: new URL(url.pathname + url.search, baseURL).toString() });
@@ -85,6 +106,8 @@ test.describe('demo notice', () => {
     await expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', 'https://gos.earth/privacy');
     await expect(footer.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', 'https://gos.earth/terms');
     await expect(page.locator('.demo-notice')).toHaveCount(0);
+    // A font may still be on its way through the route when the test ends.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
   test('is in Spanish for Spanish visitors', async ({ page }) => {
