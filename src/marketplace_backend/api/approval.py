@@ -16,7 +16,7 @@ import json
 
 from _cdk import Async, CallResult, Principal, Service, ic, service_update, text
 from api.config import get_file_registry_canister_id, is_id_segment, is_reviewer, is_semver
-from api.verification import VALID_KINDS, _get_listing, twin_listing
+from api.verification import VALID_KINDS, _get_listing, listing_id, twin_listing
 from ic_python_logging import get_logger
 
 logger = get_logger("api.approval")
@@ -95,12 +95,6 @@ def admin_approve_namespace(*, namespace: str, digest: str, notes: str = "") -> 
     logger.info(f"admin-approved {namespace} ({digest}) on {registry_id}")
     return {"success": True, "namespace": namespace, "digest": response.get("digest") or digest,
             "file_count": response.get("file_count", 0)}
-
-
-def listing_id(item_kind: str, listing) -> str:
-    """The id a listing of ``item_kind`` holds itself (``extension_id``, ``codex_id``, ``assistant_id``)."""
-    field = {"ext": "extension_id", "codex": "codex_id", "assistant": "assistant_id"}[item_kind]
-    return str(getattr(listing, field) or "")
 
 
 def namespace_refusal(item_kind: str, item_id: str, version: str):

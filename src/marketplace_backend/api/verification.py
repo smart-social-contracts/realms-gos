@@ -70,6 +70,13 @@ def _get_listing(item_kind: str, item_id: str):
     return None
 
 
+def listing_id(item_kind: str, listing) -> str:
+    """The id a listing of ``item_kind`` holds itself (``extension_id``, ``codex_id``, ``assistant_id``): a codex or an
+    assistant "a/b" is found by its alias "a__b" too, and its package is under "a/b"."""
+    field = {"ext": "extension_id", "codex": "codex_id", "assistant": "assistant_id"}[item_kind]
+    return str(getattr(listing, field) or "")
+
+
 def twin_listing(item_kind: str, item_id: str):
     """The listing of the other kind whose package lives where this one's does: a realm installs an extension and a
     codex of one id from the same registry namespace, ``ext/<id>/<version>``, so the two would share it. None for an

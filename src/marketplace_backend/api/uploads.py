@@ -16,7 +16,7 @@ from api.approval import _unwrap_call_result, package_namespace
 from api.config import ANONYMOUS, get_file_registry_canister_id, is_id_segment, is_semver
 from api.developers import is_suspended
 from api.licenses import has_active_license
-from api.verification import VALID_KINDS, _get_listing, twin_refusal
+from api.verification import VALID_KINDS, _get_listing, listing_id, twin_refusal
 from ic_python_logging import get_logger
 
 logger = get_logger("api.uploads")
@@ -72,6 +72,8 @@ def check_upload(*, caller: str, item_kind: str, item_id: str, version: str) -> 
             return {"success": False, "error": f"'{item_id}' belongs to another developer"}
 
     listing = _get_listing(item_kind, item_id)
+    if listing is not None:  # its own id: a codex "a/b" is found by "a__b" too, and its package is under ext/a/b
+        item_id = listing_id(item_kind, listing)
     if listing is None and "__" in item_id:  # "a/b" is stored as "a__b": a new id holds no "__"
         return {"success": False, "error": "id must not contain '__': 'a/b' is stored as 'a__b'"}
     twin = twin_refusal(item_kind, item_id, str(listing.developer) if listing is not None else caller)
