@@ -13,7 +13,7 @@ class FederalVote(Row):
     rule = Json({"kind": "majority_of_quarters"})
     hash = String(default="")
     deadline = Integer(default=0)
-    status = String(default="open")  # open | passed | failed | cancelled
+    status = String(default="open", indexed=True)  # open | passed | failed | cancelled
     tally = Json({})
     legs = OneToMany("FederalVoteLeg", "vote")
 

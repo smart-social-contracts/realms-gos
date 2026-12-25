@@ -620,3 +620,15 @@ def test_a_quarter_reports_its_leg_once_the_capital_has_taken_it_and_tries_again
     assert ok("federal_vote_finalize", ANON, vote="FV-3")["reported"] and len(reports()) == 2
     later(federation.REPORT_AGAIN)
     assert ok("federal_vote_finalize", ANON, vote="FV-3")["reported"] and len(reports()) == 2
+
+
+def test_a_capital_holds_a_bounded_number_of_federal_votes_open_at_once(monkeypatch):
+    monkeypatch.setattr(federation, "OPEN_MOST", 2)
+    first = open_fv("north")
+    ok("federal_vote_propose", "alice", title="Second", action=ACTION)
+    refused = call("federal_vote_propose", "alice", title="Third", action=ACTION)
+    assert refused["kind"] == "conflict" and "2 federal votes open" in refused["error"] and FederalVote.count() == 2
+    ok("federal_vote_cancel", "ctl", vote=first)
+    assert ok("federal_vote_propose", "alice", title="Third", action=ACTION)["vote"] == "FV-3"
+    assert "2 federal votes open" in call("federation_message", "north", topic="federal_vote.propose",
+                                          body={"action": ACTION, "proposer": "zoe"})["error"]

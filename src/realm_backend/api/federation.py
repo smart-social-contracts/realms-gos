@@ -10,6 +10,8 @@ from core.ratio import ONE
 PASSED = ("accepted", "executed")
 COUNTS = ("yes", "no", "abstain", "eligible")
 GRACE = quarters.GRACE
+# The federal votes a capital holds open at once, at most: each opens a vote in every quarter, up to MAX_QUARTERS.
+OPEN_MOST = 100
 # What a quarter has not taken of how its federal votes ended is told again at its reports (``tell_owed``): the first
 # TOLD_AT_ONCE votes, each a call of its own, at most once every TELL_AGAIN seconds, since a quarter reports every hour
 # and may sync at any time.
@@ -65,6 +67,8 @@ def federal_rule():
 
 def open_vote(action, proposer, by, origin, prepared_by=""):
     proposals.check_action(action)
+    if FederalVote.count_by("status", "open") >= OPEN_MOST:
+        raise Conflict(f"the realm holds {OPEN_MOST} federal votes open, the most it holds at once: one must end first")
     rule = federal_rule()
     deadline = chain.now() + rule["window"]
     vid, h = next_id(FederalVote, "FV"), freeze(action, rule, deadline)
