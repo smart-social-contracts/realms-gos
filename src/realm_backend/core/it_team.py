@@ -102,7 +102,7 @@ def _changes(name, args, team):
     """Whether the call ``name`` with ``args`` designates the team, or changes its department (its policy, its seats, who
     holds them, an invite to one of them, its place in the realm, its existence), or takes something from a member who
     holds a seat in it (their status, their roles, a permission of a profile they have, the authority the team was
-    given)."""
+    given, which deleting the department that gave it takes too)."""
     from ggg import Appointment, Authority, Department, Member, Penalty, Position, User, UserProfile
 
     if name == "it_team_set":
@@ -111,7 +111,10 @@ def _changes(name, args, team):
         return False
     if name in BY_DEPARTMENT:
         named = _row(Department, args.get("department"))
-        return named is not None and named.id == team
+        if named is None:
+            return False
+        return named.id == team or name == "department_delete" and any(
+            a.target == f"Department:{team}" for a in named.authorities)  # its grants go with it (api.orgs)
     if name in BY_POSITION:
         return _seat_of(_row(Position, args.get("position")), team)
     if name in BY_APPOINTMENT:

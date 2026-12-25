@@ -770,3 +770,20 @@ def test_a_codex_stored_before_rules_were_recorded_reads_as_having_none():
     assert Codex.migrate({"id": "test@1.0.0"}, 1, 2)["voting_rule"] == {}
     assert LayeredCodex.migrate({"id": "sha256:0"}, 1, 2)["voting_rule"] == {}
     assert Codex.migrate({"voting_rule": {"threshold": 5}}, 1, 2)["voting_rule"] == {"threshold": 5}  # and keeps one
+
+
+def test_a_codex_cannot_delete_a_department_that_gave_the_team_authority():
+    """Deleting a department takes the grants it gave with it (api.orgs.department_delete): one to the team is a
+    change to the team, as its authority_revoke is."""
+    build()
+    it_team(("bob",))
+    spare = Department(id="Spare", parent=Department["Administration"])
+    Authority(id="AUTH-7", grantor=spare, target="Department:IT", operations=["user.view"])
+    Department(id="Other", parent=Department["Administration"])
+    args = {"department": "Spare"}
+    refused = as_codex("department_delete", args)
+    assert (refused["ok"], refused["kind"]) == (False, "forbidden") and "no codex may" in refused["error"]
+    carried = as_codex("proposal_create", {"title": "x", "action": {"op": "department_delete", "args": args}})
+    assert (carried["ok"], carried["kind"]) == (False, "forbidden") and "no codex may" in carried["error"]
+    assert Department["Spare"] is not None and Authority["AUTH-7"] is not None
+    assert as_codex("department_delete", {"department": "Other"})["ok"]  # one that gave the team nothing
