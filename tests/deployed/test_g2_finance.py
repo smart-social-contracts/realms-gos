@@ -148,7 +148,10 @@ def realm(request, wasm_of, people):
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
     ok(realm, "setup_step", founder, step="tokens", accounting_currency="DOM", accounting_currency_decimals=8)
     realm.launch(founder)
-    ok(realm, "token_register", ctl, symbol="DOM", ledger=people["installer"], decimals=8, fee=10_000)
+    # DOM is on the ledger the spending stages pay through from the start: the realm keeps a token on its ledger while
+    # it bills in it, and the invoices below stay open.
+    ok(realm, "token_register", ctl, symbol="DOM", ledger=mock_ledger.install(realm.pic, 10**9), decimals=8,
+       fee=10_000)
     ok(realm, "realm_join", alice)
     if request.param == "previous":
         ok(realm, "fund_create", ctl, fund="ROOT")  # a new realm of this release has it from setup
@@ -309,12 +312,12 @@ MARK = 1_000_000
 
 @pytest.fixture(scope="module")
 def spending(realm, people):
-    """ROOT, holding what an invoice paid, with an adopted expense line for its operations, and DOM pointed at a ledger
-    that answers every transfer ``Ok``, on a clock inside FY2026, the period the line is in. Returns the id of the line."""
+    """ROOT, holding what an invoice paid, with an adopted expense line for its operations, and DOM on a ledger that
+    answers every transfer ``Ok`` (the realm fixture's), on a clock inside FY2026, the period the line is in. Returns
+    the id of the line."""
     ctl, alice = people["ctl"], people["alice"]
     if not FY2026["starts_at"] <= realm.now() < FY2026["ends_at"]:
         realm.wait(FY2026["starts_at"] + 86_400 - realm.now())
-    ok(realm, "token_register", ctl, symbol="DOM", ledger=mock_ledger.install(realm.pic, 10**9))
     ok(realm, "budget_draft", ctl, fund="ROOT", period="FY2026", category="ops", kind="expense", planned=OPS)
     ok(realm, "budget_propose", ctl, period="FY2026", fund="ROOT")
     invoice = ok(realm, "invoice_create", ctl, payer=alice, amount=PAID_IN, items=[{"concept": "fee", "amount": PAID_IN}])
