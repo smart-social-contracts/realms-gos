@@ -1221,7 +1221,8 @@ class TestFromStage:
         from realms.cli.commands import new
 
         mock_call.return_value = {"ok": True, "codex": "agora@0.9.6", "init": None}
-        for network in ("ic", "staging", "https://icp-api.io"):
+        for network in ("ic", "staging", "https://icp-api.io", "http://localhost.example.com:8000",
+                        "http://127.0.0.1.example.com", "https://localhost@evil.example"):
             with pytest.raises(StageError, match="lists no packages"):
                 new.call_codex_install("be", "agora", None, network, "alice")
         assert not digest.called and not mock_call.called
@@ -1230,9 +1231,10 @@ class TestFromStage:
             with pytest.raises(StageError, match="--install-unlisted"):
                 new.preinstall_codex_dependencies("be", "agora", "ic", "alice")
         assert not digest.called and not mock_call.called
-        for network, told in (("local", False), ("http://127.0.0.1:8000", False), ("ic", True)):
+        for network, told in (("local", False), ("http://127.0.0.1:8000", False), ("http://localhost:4943", False),
+                              ("http://[::1]:8000", False), ("ic", True)):
             new.call_codex_install("be", "agora", None, network, "alice", install_unlisted=told)
-        assert mock_call.call_count == 3 and digest.call_count == 3
+        assert mock_call.call_count == 5 and digest.call_count == 5
 
 
 def test_new_help_lists_from_stage():
