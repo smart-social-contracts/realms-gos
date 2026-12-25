@@ -295,13 +295,13 @@ call and checks every cell.
 | realm_upgrade | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `realm.upgrade`; governed: codex or founder decides (a vote where the policy asks one) |
 | crypto_envelope | refused | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage`; only the caller's own envelope, with `self.join` alone; a banned member only at a `user:` scope of their own |
 | crypto_scopes | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
-| crypto_access | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
+| crypto_access | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage`; at a document's key scope `document.manage` instead, as the document's own operations ask |
 | document_list | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `document.manage`; only the staff of the document's department |
 | document_get | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `self.data_view` |
 | crypto_public_key | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
 | crypto_derive_key | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
-| crypto_grant | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
-| crypto_revoke | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage` |
+| crypto_grant | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage`; at a document's key scope `document.manage` instead, as the document's own operations ask |
+| crypto_revoke | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `self.data_manage`; at a document's key scope `document.manage` instead, as the document's own operations ask |
 | document_store | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `document.manage`; only the staff of the document's department |
 | document_share | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `document.manage`; only the staff of the document's department |
 | document_publish | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `document.manage`; only the staff of the document's department |

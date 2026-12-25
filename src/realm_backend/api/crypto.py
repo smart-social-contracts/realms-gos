@@ -67,6 +67,18 @@ def manager(scope, principal):
         raise Forbidden(f"you do not manage keys at {scope}")
 
 
+def of_a_document(scope):
+    """Whether ``scope`` is written as the key scope of a document (``scope_of``): ``dept:<department>:doc:<id>``."""
+    parts = scope.split(":") if isinstance(scope, str) else []
+    return parts[:1] == ["dept"] and parts[2:3] == ["doc"]
+
+
+def key_permission(args):
+    """The permission a key call at ``scope`` needs: at a document's key scope, ``document.manage``, as the document's
+    own operations (document_share, document_revoke) ask; elsewhere ``self.data_manage``."""
+    return "document.manage" if of_a_document(args.get("scope")) else "self.data_manage"
+
+
 def grant(scope, keys, by):
     for principal, wrapped in keys.items():
         e = KeyEnvelope["id", f"{scope}|{principal}"] or KeyEnvelope(id=f"{scope}|{principal}", scope=scope,
@@ -151,9 +163,11 @@ def granting(user, args, grant):
     return [{"label": "Keys go to", "value": names}, {"label": "What changes", "value": effect}]
 
 
-@op("self.data_manage", returns="granted", secret=("keys",), summary=granting, title="Give someone a key")
+@op("self.data_manage", perm_for=key_permission, returns="granted", secret=("keys",), summary=granting,
+    title="Give someone a key")
 def crypto_grant(c, args):
-    """Store wrapped keys at ``scope``: ``keys`` maps principal to wrapped key. Replaces earlier wraps."""
+    """Store wrapped keys at ``scope``: ``keys`` maps principal to wrapped key. Replaces earlier wraps. At a document's
+    key scope it takes ``document.manage``, as document_share does."""
     manager(args["scope"], c.user)
     return {"granted": grant(args["scope"], args["keys"], c.user)}
 
@@ -167,9 +181,10 @@ def revoking(user, args, grant):
             {"label": "What changes", "value": f"{names} lose their key to {quoted(args['scope'])}{you}"}]
 
 
-@op("self.data_manage", returns="revoked", summary=revoking, title="Take keys away")
+@op("self.data_manage", perm_for=key_permission, returns="revoked", summary=revoking, title="Take keys away")
 def crypto_revoke(c, args):
-    """Delete the wrapped keys of ``principals`` at ``scope`` (managers only). Returns ``revoked``."""
+    """Delete the wrapped keys of ``principals`` at ``scope`` (managers only). Returns ``revoked``. At a document's key
+    scope it takes ``document.manage``, as document_revoke does."""
     manager(args["scope"], c.user)
     return {"revoked": revoke(args["scope"], args["principals"])}
 
@@ -197,10 +212,11 @@ def crypto_scopes(c, args):
     return {"scopes": [e.scope for e in rows if kept(e.scope, c.user)], "next": nxt}
 
 
-@op("self.data_manage", read=True, returns="principals")
+@op("self.data_manage", read=True, perm_for=key_permission, returns="principals")
 def crypto_access(c, args):
     """Who holds a key at ``scope`` (managers only), ``count`` at a time (default 100, at most 500) from row
-    ``from`` (default 1). Returns ``principals`` and ``next`` (null at the end)."""
+    ``from`` (default 1). Returns ``principals`` and ``next`` (null at the end). At a document's key scope it takes
+    ``document.manage``, as the document's own operations do."""
     manager(args["scope"], c.user)
     rows, nxt = page_by(KeyEnvelope, "scope", args["scope"], args)
     return {"principals": [e.principal for e in rows], "next": nxt}
