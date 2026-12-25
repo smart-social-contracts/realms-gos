@@ -243,10 +243,18 @@ def fire(name):
     if s.repeat_every:
         s.run_at = s.last_run_at + s.repeat_every
         arm(s)
+        # In a message of its own: a run that traps undoes its whole message, which must not include the next timer.
+        chain.set_timer(0, lambda task=s.task.name: run_due(task))
     else:
         enable(s, False)
-    if s.task.status not in BUSY + ("cancelled",) or stuck(s.task):
-        yield from execute(s.task)
+        yield from run_due(s.task.name)
+
+
+def run_due(name):
+    """Run the task ``name`` for its schedule, unless it is cancelled, gone or already running."""
+    task = Task["name", name]
+    if task and (task.status not in BUSY + ("cancelled",) or stuck(task)):
+        yield from execute(task)
 
 
 STUCK = 6 * 3600  # seconds after which a codex's function that has not ended is taken for dead

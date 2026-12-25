@@ -2,11 +2,12 @@ import json
 
 import fake_chain
 import ggg_methods as g
+import pytest
 from api import setup, tasks
 import world
 from core import op
 from ggg import Event, Notification, Task, TaskExecution, TaskSchedule, UserProfile
-from kit import call, denied, fire_timers, later, ok, timers_but_the_look
+from kit import call, denied, fire_schedules, fire_timers, later, ok, timers_but_the_look
 
 NS = 1_000_000_000
 
@@ -21,7 +22,7 @@ def test_story_a_daily_invoice_check():
     assert timers_but_the_look()[0][0] == 3600
     for _ in range(4):
         later(DAY)
-        fire_timers()
+        fire_schedules()
     assert Notification.count() == 4 and len(timers_but_the_look()) == 1
     runs = ok("task_logs", "ctl", task="invoice-check", count=3)["runs"]
     assert [r["name"] for r in runs] == ["invoice-check#4", "invoice-check#3", "invoice-check#2"]
@@ -30,6 +31,22 @@ def test_story_a_daily_invoice_check():
     assert listed["next"] is None
     assert listed["tasks"][0]["steps"][0]["op"] == "notification_send"
     assert listed["tasks"][0]["schedules"][0]["repeat_every"] == DAY
+
+
+def test_a_run_that_traps_leaves_the_next_one_set(monkeypatch):
+    """A trap undoes the message it happens in: the next run must have been set in an earlier one."""
+    world.build()
+    ok("task_create", "ctl", name="invoice-check", steps=CHECK)
+    ok("task_add_schedule", "ctl", task="invoice-check", run_at=fake_chain.now() + 3600, repeat_every=DAY)
+    later(3600)
+    monkeypatch.setattr(tasks, "execute", lambda task: pytest.fail("the run shares the message of its schedule"))
+    fire_timers()
+    assert [secs for secs, _ in timers_but_the_look()] == [DAY, 0]
+    monkeypatch.undo()
+    fake_chain.state["timers"].pop()  # the run, which trapped
+    later(DAY)
+    fire_schedules()
+    assert Notification.count() == 1 and Task["invoice-check"].status == "completed"
 
 
 def test_steps_run_as_the_creator_and_wait_between():
