@@ -27,6 +27,8 @@ MAX_QUARTERS = 500
 # GGG 0.3.1 dropped splitting and merging, which nothing ever did: a quarter a release before 0.8.3 put in one of them
 # is still listed, and still goes back to active, but none goes into them.
 STATUSES = ("setup", "active", "suspended", "splitting", "merging")
+# A realm's stages (GGG's RealmStatus), as the realm keeps them: the ones a capital's settings may give its quarters.
+STAGES = ("setup", "alpha", "beta", "production", "deprecation", "terminated")
 MOVES = {"setup": {"active"}, "active": {"suspended"}, "suspended": {"active"}, "splitting": {"active"},
          "merging": {"active"}}
 RULE = {"kind": "majority_of_quarters", "threshold": ONE // 2, "absent": "wait"}
@@ -1520,17 +1522,18 @@ def on_settings(c, body):
 def apply_settings(values):
     """On a quarter, the capital's synced settings (a push, or its answer to ``quarter_sync``): written directly. A
     quarter still in ``setup`` keeps its stage and remembers the capital's for its own ``setup_launch``; a launched one
-    takes the capital's and runs its codex's ``on_stage_change`` when it changes. The images come last, so that one
+    takes the capital's and runs its codex's ``on_stage_change`` when it changes, but never goes back to ``setup``: its
+    launch stands. A stage that is none of STAGES is not taken. The images come last, so that one
     that cannot be read now holds up none of the rest. Returns what it ``configured``, ``images`` among them once they
     are the capital's, else the ``images_error``. A generator."""
     r = realm()
     configured = [k for k in SYNCED if k in values and k != "status"]
     put(r, **{k: values[k] for k in configured})
     stage = values.get("status")
-    if stage:
+    if stage in STAGES:
         configured.append("status")
         remember(stage=stage)
-        if r.status not in ("setup", stage):
+        if r.status not in ("setup", stage) and stage != "setup":
             r.status = stage
             yield from runtime.hook("on_stage_change", {"stage": stage})
     failed = {}

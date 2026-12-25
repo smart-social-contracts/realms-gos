@@ -303,3 +303,17 @@ def test_the_join_arms_the_catch_up():
     fake_chain.state["timers"].clear()
     ok("quarter_join_federation", "ctl", capital="agora")
     assert [delay for delay, _ in fake_chain.state["timers"]] == [quarters.SYNC_EVERY]
+
+
+def test_a_launched_quarter_never_goes_back_to_setup_and_takes_only_a_stage_a_realm_has(monkeypatch):
+    quarter(monkeypatch, "south")
+    r = Realm["1"]
+    assert r.status == "beta"
+    out = push({**SETTINGS, "status": "setup"})
+    assert out["ok"] and r.status == "beta" and r.name == "Agora"
+    out = push({**SETTINGS, "status": "dissolved"})
+    assert out["ok"] and "status" not in out["configured"] and r.status == "beta"
+    push({**SETTINGS, "status": "production"})
+    assert r.status == "production"
+    push({**SETTINGS, "status": "setup"})
+    assert r.status == "production" and "already launched" in call("setup_launch", "ctl")["error"]
