@@ -163,7 +163,9 @@ def _run_basilisk(repo_root: Path, *, dry_run: bool) -> Path:
     if not main_py.is_file():
         raise SystemExit(f"realm_backend main.py not found at {main_py}")
 
-    cmd = [sys.executable, "-m", "basilisk", "realm_backend", str(main_py)]
+    # Relative to the checkout, where basilisk runs: it reads its types from every file under the first directory
+    # named "src" on the entry's path, which an absolute path below another "src" directory would move.
+    cmd = [sys.executable, "-m", "basilisk", "realm_backend", "src/realm_backend/main.py"]
     print(f"   🐍 {' '.join(cmd)}")
     env = apply_cedar_template_env()
     print(f"   🌲 template: {env['BASILISK_TEMPLATE_WASM']}")
