@@ -516,3 +516,32 @@ def test_a_quarter_that_leaves_its_federation_ends_the_votes_it_holds_open_and_r
     assert FederalVote["FV-4"].status == "failed"
     assert "already cancelled" in call("federal_vote_finalize", ANON, vote="FV-3")["error"]
     assert RAN == []
+
+
+def test_a_quarter_is_told_at_its_next_report_how_a_vote_ended_that_it_did_not_take():
+    v = passed(*QUARTERS)
+    fake_chain.peer("north", federation_message=fake_chain.rejects("north is stopped"))
+    ok("federal_vote_finalize", ANON, vote=v)
+    fire_timers()
+    assert owed(v) == ["north"]
+    fake_chain.peer("north", federation_message={"ok": True, "status": "passed"})
+    ok("quarter_sync", "north", population=11)
+    fire_timers()
+    assert owed(v) == ["north"]  # within the hour of the last try
+    later(federation.TELL_AGAIN)
+    ok("quarter_report", "north", population=11)
+    fire_timers()
+    assert owed(v) == []
+
+
+def test_a_quarter_that_secedes_ends_the_votes_it_holds_open(monkeypatch):
+    RAN.clear()
+    quarter(monkeypatch, "north")
+    body = opened("FV-3", {"op": "t_ran", "args": {}})
+    ballot = ok("federation_message", CAPITAL, topic="federal_vote.open", body=body)["proposal"]
+    local_vote("FV-3", "yes", "alice", "bob")
+    ok("quarter_secede", "ctl")
+    assert (FederalVote["FV-3"].status, Proposal[ballot].status) == ("cancelled", "withdrawn")
+    later(8 * 86400)
+    assert "already cancelled" in call("federal_vote_finalize", ANON, vote="FV-3")["error"]
+    assert RAN == []
