@@ -23,24 +23,44 @@ def t_ledger_step(c, args):
     return {"done": True}
 
 
+@op.op(None)
+def t_ledger_call(c, args):
+    yield from fake_chain.call("ledger-elsewhere", "transfer")
+    fake_chain.trap("the ledger's answer could not be booked")
+
+
 def message(callback):
-    """Run a timer's ``callback`` as one message: one that traps leaves nothing of itself, its writes nor its timers."""
+    """Run a timer's ``callback`` as one message: one that traps leaves nothing of itself, its writes nor its timers,
+    since its last call to another canister, which on the IC commits what came before it."""
     db = Database.get_instance()
     store = db._db_storage
-    kept, timers = {k: store.get(k) for k in list(store.keys())}, list(fake_chain.state["timers"])
+    snap, ending = {}, fake_chain.end_message
+
+    def commit():
+        snap["kept"], snap["timers"] = {k: store.get(k) for k in list(store.keys())}, list(fake_chain.state["timers"])
+
+    def at_the_await():
+        commit()
+        ending()
+
+    commit()
+    fake_chain.end_message = at_the_await
     try:
         out = callback()
         if out is not None:
             op.run(out)
         return True
     except fake_chain.Trap:
+        kept = snap["kept"]
         for k in [k for k in list(store.keys()) if k not in kept]:
             store.remove(k)
         for k, v in kept.items():
             store.insert(k, v)
-        fake_chain.state["timers"] = timers
+        fake_chain.state["timers"] = snap["timers"]
         db.clear_registry()
         return False
+    finally:
+        fake_chain.end_message = ending
 
 
 def due():
@@ -85,6 +105,22 @@ def test_a_run_of_one_that_commits_ends_its_schedule_and_its_second_timer_finds_
     assert len(TaskExecution.instances()) == 1
 
 
+def test_a_run_of_one_that_waited_for_another_canister_and_then_trapped_is_not_tried_again():
+    """Its message up to the call stands, and ended the schedule: a second try could pay twice."""
+    world.build()
+    ok("task_create", "ctl", name="once", steps=[{"op": "t_ledger_call", "args": {}}])
+    ok("task_add_schedule", "ctl", task="once", run_at=fake_chain.now() + 60)
+    later(60)
+    assert False in due()  # the run trapped after its call
+    sent = [c for c in fake_chain.state["calls"] if c[0] == "ledger-elsewhere"]
+    assert len(sent) == 1 and TaskSchedule["name", "once@1"].disabled
+    for _ in range(3):
+        later(tasks.STUCK)
+        due()
+    assert [c for c in fake_chain.state["calls"] if c[0] == "ledger-elsewhere"] == sent
+    assert len(TaskExecution.instances()) == 1
+
+
 def codex_function(status, **noted):
     """The realm's own task of a codex's function, as codex_task_schedule makes it, with what its run noted."""
     world.build()
@@ -117,3 +153,4 @@ def test_a_run_kept_before_its_steps_were_noted_counts_from_its_start():
     task = codex_function("running")
     later(tasks.STUCK + 1)
     assert tasks.stuck(task)
+
