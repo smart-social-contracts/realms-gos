@@ -177,7 +177,7 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         asked = pending.asked_under(user, by, spec, args) if asking else None
         if asked:
             return json.dumps({"ok": True, **pending.prepare(asked, user, by, name, spec, args, note, origin, declared)})
-        if origin == "codex":
+        if origin == "codex" or root == "codex":  # a codex's call, or one another operation runs for it
             it_team.refuse_change(name, args)
         grant = auth.authorize(user, by, name, spec, args, origin, declared, bound)
         # The facts of a call are its arguments as GGG defines them, and ``on_behalf_of`` is one: a forbid may refuse a

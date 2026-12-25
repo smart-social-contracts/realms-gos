@@ -409,6 +409,16 @@ def test_a_codex_cannot_change_the_team_nor_carry_a_change_to_a_vote(name, args)
     assert Proposal.max_id() == 0 and Department["IT"] is not None and Invite.max_id() == 0
 
 
+@pytest.mark.parametrize("origin", ["shell", "extension"])
+def test_a_call_that_comes_from_a_codex_cannot_change_the_team_whatever_runs_it(origin):
+    """A codex's call that another operation runs (the shell, an extension) still comes from the codex: its root."""
+    build()
+    it_team(("bob",))
+    out = json.loads(op.run(op.dispatch("appointment_end", json.dumps({"appointment": "it.bob:bob"}), origin=origin,
+                                        root="codex", signer=fake_chain.self_id(), declared=("appointment_end",))))
+    assert (out["ok"], out["kind"]) == (False, "forbidden") and "no codex may" in out["error"]
+
+
 def the_team():
     """What the team is made of, for a test that nothing of it changed."""
     held = [rows(Department), rows(Position), rows(Appointment), rows(Member), rows(User), rows(UserProfile),
