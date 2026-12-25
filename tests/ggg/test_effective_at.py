@@ -5,7 +5,7 @@ import ggg_api
 import ggg_methods
 import pytest
 import world
-from api import setup
+from api import setup, tasks
 from core import op
 from ggg import Department, Mandate, Proposal, Task, TaskSchedule, Realm
 from kit import call, fire_timers, later, ok
@@ -35,7 +35,8 @@ def test_an_accepted_proposal_waits_for_its_effective_time_then_runs():
     world.build()
     p = scheduled_proposal()
     assert Proposal[p].status == "execution_scheduled" and Mandate.count() == 0
-    assert fake_chain.state["timers"][-1][0] == HOUR
+    # The run's timer, and its second one, which runs it once more if its run trapped (api.tasks.arm)
+    assert [secs for secs, _ in fake_chain.state["timers"][-2:]] == [HOUR, HOUR + tasks.STUCK]
     assert "takes effect at" in call("proposal_run_scheduled", "bob", proposal=p)["error"]
     assert "no accepted action" in call("proposal_execute", "ctl", proposal=p)["error"]
     assert Mandate.count() == 0
@@ -60,7 +61,7 @@ def test_the_schedule_is_armed_again_after_an_upgrade_and_runs_once():
     fake_chain.state["timers"] = []  # timers do not survive an upgrade
     later(HOUR - 60)
     setup.start()  # post_upgrade
-    assert [secs for secs, _ in fake_chain.state["timers"]] == [60]
+    assert [secs for secs, _ in fake_chain.state["timers"]] == [60, 60 + tasks.STUCK]
     later(60)
     fake_chain.state["timers"] += before_upgrade  # the same step due twice
     fire_timers()

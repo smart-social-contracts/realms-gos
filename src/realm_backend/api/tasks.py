@@ -155,6 +155,7 @@ def execute(task, start=0, ex=None):
     ex = ex or TaskExecution(name=f"{task.name}#{next_run(task)}", task=task, status="running", started_at=chain.now(),
                              result="")
     task.status, steps, out, name = "running", ordered(task), {}, ""
+    alive(task)
     for i in range(start, len(steps)):
         call = upgrade_call(json.loads(steps[i].action))  # a step stored by the previous release has its arguments
         before = Event.max_id()
@@ -164,11 +165,19 @@ def execute(task, start=0, ex=None):
             return finish(task, ex, "failed", out, name)
         if not ops()[call["op"]]["read"]:
             task.metadata = json.dumps({**meta(task), "event": own_event(before, call["op"])})
+        alive(task)
         if steps[i].run_next_after and i + 1 < len(steps):
             task.status, task.step_to_execute = "waiting", i + 1
+            alive(task, resume_at=chain.now() + steps[i].run_next_after)
             chain.set_timer(steps[i].run_next_after, lambda name=task.name, n=i + 1, e=ex.name: resume(name, n, e))
             return ex
     return finish(task, ex, "completed", out, name)
+
+
+def alive(task, resume_at=None):
+    """Note in ``task`` that its run is alive now (``alive_at``), and when it resumes if it waits (``resume_at``): what
+    ``stuck`` reads."""
+    task.metadata = json.dumps({**meta(task), "alive_at": chain.now(), "resume_at": resume_at})
 
 
 def own_event(before, name):
@@ -232,9 +241,15 @@ def resume(name, start, execution):
 
 def arm(schedule):
     chain.set_timer(max(schedule.run_at - chain.now(), 0), lambda name=schedule.name: fire(name))
+    if not schedule.repeat_every:  # a schedule of one run: once more after STUCK if its run trapped (fire)
+        chain.set_timer(max(schedule.run_at + STUCK - chain.now(), 0), lambda name=schedule.name: fire(name, True))
 
 
-def fire(name):
+def fire(name, again=False):
+    """Run the task of the schedule ``name`` that is due. A trap undoes the message it happens in, so what keeps a
+    schedule going is set in an earlier one: a repeated run has a message of its own after the one that set the next
+    timer, and a schedule of one run that trapped is still enabled when its second timer (``arm``) fires ``again``,
+    which sets the next try first and then runs the task in a message of its own, which ends the schedule."""
     s = TaskSchedule["name", name]
     # A schedule moved to a later time (task_reschedule) leaves its first timer behind: that one is too early.
     if s is None or s.disabled or chain.now() < s.run_at:
@@ -245,14 +260,23 @@ def fire(name):
         arm(s)
         # In a message of its own: a run that traps undoes its whole message, which must not include the next timer.
         chain.set_timer(0, lambda task=s.task.name: run_due(task))
+    elif again:
+        chain.set_timer(STUCK, lambda name=name: fire(name, True))
+        chain.set_timer(0, lambda task=s.task.name, ends=name: run_due(task, ends))
     else:
         enable(s, False)
         yield from run_due(s.task.name)
 
 
-def run_due(name):
-    """Run the task ``name`` for its schedule, unless it is cancelled, gone or already running."""
+def run_due(name, ends=None):
+    """Run the task ``name`` for its schedule, unless it is cancelled, gone or already running; ``ends`` names a
+    schedule of one run that this run ends, in its own message, so that a run that traps leaves it for another try."""
     task = Task["name", name]
+    if ends:
+        schedule = TaskSchedule["name", ends]
+        if schedule is None or schedule.disabled:  # another try of it ran, or it was cancelled
+            return
+        enable(schedule, False)
     if task and (task.status not in BUSY + ("cancelled",) or stuck(task)):
         yield from execute(task)
 
@@ -261,11 +285,19 @@ STUCK = 6 * 3600  # seconds after which a codex's function that has not ended is
 
 
 def stuck(task):
-    """Whether ``task``, a codex's function, is running since long ago: a run that trapped after calling another canister
-    never ends, and nobody but the realm can start the task again."""
+    """Whether ``task``, a codex's function, has a run that is no longer alive: a run that trapped after calling another
+    canister never ends, and nobody but the realm can start the task again. A run is alive while it took a step within
+    STUCK (``alive_at``), or waits for a resume due less than STUCK ago (``resume_at``): a run that waits between its
+    steps for longer than STUCK is not taken for dead. A run kept before these were noted counts from its start."""
+    if not (task.name.startswith(f"{OWN}codex function ") and task.status in BUSY):
+        return False
+    info = meta(task)
+    if task.status == "waiting" and info.get("resume_at"):
+        return chain.now() - info["resume_at"] > STUCK
+    if info.get("alive_at"):
+        return chain.now() - info["alive_at"] > STUCK
     runs = children(task, "executions")
-    return (task.name.startswith(f"{OWN}codex function ") and task.status in BUSY and bool(runs)
-            and chain.now() - TaskExecution.load(str(runs[-1])).started_at > STUCK)
+    return bool(runs) and chain.now() - TaskExecution.load(str(runs[-1])).started_at > STUCK
 
 
 def rearm(start=1):

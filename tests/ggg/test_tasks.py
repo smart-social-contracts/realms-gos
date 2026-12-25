@@ -151,7 +151,8 @@ def test_rearm_after_upgrade():
     ok("task_add_schedule", "ctl", task="payroll", run_at=fake_chain.now() + DAY)
     fake_chain.state["timers"] = []
     setup.start()
-    assert len(fake_chain.state["timers"]) == 1
+    # its run, and the timer that runs it once more if that run trapped (tasks.arm)
+    assert [secs for secs, _ in fake_chain.state["timers"]] == [DAY, DAY + tasks.STUCK]
 
 
 def test_rearm_sets_enabled_schedules_a_page_at_a_time(monkeypatch):
@@ -167,10 +168,11 @@ def test_rearm_sets_enabled_schedules_a_page_at_a_time(monkeypatch):
     assert TaskSchedule["a@1"].disabled
     fake_chain.state["timers"] = []
     setup.start()
-    assert [s for s, _ in fake_chain.state["timers"]] == [100, 300, 0]
+    again = tasks.STUCK  # each schedule of one run has a second timer, for a run that trapped (tasks.arm)
+    assert [s for s, _ in fake_chain.state["timers"]] == [100, 100 + again, 300, 300 + again, 0]
     rest = fake_chain.state["timers"].pop()[1]
     rest()
-    assert [s for s, _ in fake_chain.state["timers"]] == [100, 300, 400]
+    assert [s for s, _ in fake_chain.state["timers"]] == [100, 100 + again, 300, 300 + again, 400, 400 + again]
 
 
 def test_task_permissions():
@@ -418,7 +420,7 @@ def test_the_tasks_of_the_scheduler_are_armed_again_after_an_upgrade():
     name = lapse(fake_chain.now() + 100)
     fake_chain.state["timers"] = []
     setup.start()
-    assert len(fake_chain.state["timers"]) == 1
+    assert [secs for secs, _ in fake_chain.state["timers"]] == [100, 100 + tasks.STUCK]
     later(100)
     fire_timers()
     assert Task[name].status == "completed"
