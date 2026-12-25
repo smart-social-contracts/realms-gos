@@ -76,6 +76,35 @@ def test_read_runs_only_an_operation_that_reads():
     assert json.loads(run(dispatch("realm_info", "{}", query=True, outward=endpoint_reply())))["ok"]
 
 
+@pytest.mark.parametrize("caller", [fake_chain.ANONYMOUS, "alice", "ctl"])
+def test_run_answers_a_public_read_to_another_canister_only(caller):
+    """A public read run as an update would be the realm's to pay for, at any caller's will: it is a query's."""
+    world.build()
+    fake_chain.state["caller"] = caller
+    for name in ("realm_numbers", "realm_info", "status"):
+        refused = json.loads(run(dispatch(name, "{}", outward=endpoint_reply(), ingress=True)))
+        assert (refused["ok"], refused["kind"]) == (False, "invalid_argument") and "read, not run" in refused["error"]
+        assert json.loads(run(dispatch(name, "{}", query=True, outward=endpoint_reply())))["ok"]
+
+
+def test_run_answers_a_public_read_to_another_realm_and_runs_the_rest():
+    world.build()
+    fake_chain.state["caller"] = fake_chain.SELF  # a canister: as a quarter calling its capital (chain.call_op)
+    assert json.loads(run(dispatch("realm_info", "{}", outward=endpoint_reply(), ingress=True)))["ok"]
+    fake_chain.state["caller"] = "alice"
+    assert json.loads(run(dispatch("me", "{}", outward=endpoint_reply(), ingress=True)))["ok"]  # a member's read
+    made = json.loads(run(dispatch("proposal_create", json.dumps({"title": "Solar panels"}), outward=endpoint_reply(),
+                                   ingress=True)))
+    assert made["ok"]
+
+
+def test_the_run_endpoint_marks_its_calls_as_ingress():
+    run_fn = next(f for f in ast.walk(main()) if isinstance(f, ast.FunctionDef) and f.name == "run")
+    calls = [c for c in ast.walk(run_fn) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "dispatch"]
+    assert calls and all(any(k.arg == "ingress" and getattr(k.value, "value", None) is True for k in c.keywords)
+                         for c in calls)
+
+
 @pytest.mark.parametrize("caller", [fake_chain.ANONYMOUS, "alice", "ctl", "rrkah-fqaaa-aaaaa-aaaaq-cai"])
 def test_only_the_realm_applies_the_effects_of_its_hooks(caller):
     world.build()

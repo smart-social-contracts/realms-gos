@@ -49,7 +49,7 @@ def read(name: text, args: text) -> text:
 
 @update
 def run(name: text, args: text) -> Async[text]:
-    return (yield from dispatch(name, args, outward=endpoint_reply()))
+    return (yield from dispatch(name, args, outward=endpoint_reply(), ingress=True))
 
 
 @update

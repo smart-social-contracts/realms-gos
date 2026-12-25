@@ -141,7 +141,7 @@ def renamed(name, arg):
 
 
 def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, proposal="", legacy=False, prepared=None,
-             note="", bound=None, root=None, outward=False, extension=""):
+             note="", bound=None, root=None, outward=False, extension="", ingress=False):
     """Run an operation; ``query`` when called through the ``read`` endpoint, whose changes are discarded; ``legacy``
     marks a legacy codex's effect (``Call.legacy``). A delegate's call that asks the member each time is filed as a
     pending action with the delegate's ``note`` instead of run (core.pending), unless a task makes it; ``prepared`` is
@@ -151,7 +151,8 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
     or an extension by a task is a task's, and asks nobody. ``outward`` marks the reply of the ``read`` and ``run``
     endpoints, which leave the canister: they write money and GGG Dates as GGG's JSON does (ggg_api.json_reply), where
     a call from Python is given the numbers the operation computes with. ``extension`` names the extension whose
-    backend makes the call (origin "extension").
+    backend makes the call (origin "extension"). ``ingress`` marks a call of the ``run`` endpoint: a public read sent
+    there by anyone but a canister is refused, as ``read`` answers it as a query, which the realm does not pay for.
 
     A refusal replies ``ok`` false with the ``error`` for people and its ``kind`` for programs: GGG's error in
     snake case (``not_found``, ``forbidden``, ``conflict``, ...), see core.db.Fail."""
@@ -161,6 +162,10 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         return json.dumps({"ok": False, "error": f"unknown operation '{name}'", "kind": Fail.kind})
     if query and not spec["read"]:
         return json.dumps({"ok": False, "error": f"{name} changes the realm: call it with run, not read",
+                           "kind": Fail.kind})
+    # Another realm calls through run (chain.call_op), and pays for it; a person or the anonymous principal reads by read
+    if ingress and spec["read"] and spec["public"] and not chain.is_canister(signer or chain.caller()):
+        return json.dumps({"ok": False, "error": f"{name} only reads: call it with read, not run",
                            "kind": Fail.kind})
     try:
         args = json.loads(arg or "{}") if isinstance(arg, str) else dict(arg)
