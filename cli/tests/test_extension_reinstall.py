@@ -52,10 +52,11 @@ class Realm:
         if op == "extension_list":
             return {"ok": True, "extensions": self.installed, "next": None}
         if op == "proposal_list":
-            return {"ok": True, "proposals": [{"id": i, "title": t} for t, i in self.voting.items()], "next": None}
+            return {"ok": True, "proposals": [{"id": i, "title": t, "action": a} for t, (i, a) in self.voting.items()],
+                    "next": None}
         if op == "proposal_create":
             self.filed += 1
-            self.voting[args["title"]] = f"P-{self.filed}"
+            self.voting[args["title"]] = (f"P-{self.filed}", args.get("action"))
             return {"ok": True, "proposal": f"P-{self.filed}"}
         if op == "proposal_get":
             return {"ok": True, "proposal": {"status": self.decides, "deadline": 0}}
@@ -148,3 +149,23 @@ def test_a_refused_install_ends_with_exit_code_1(capsys):
     with pytest.raises(typer.Exit) as exc:
         command(realm)
     assert exc.value.exit_code == 1 and "refused: the trust policy refuses it" in capsys.readouterr().out
+
+
+def test_an_open_proposal_counts_as_an_earlier_runs_only_when_it_does_exactly_the_install():
+    """Any member chooses a proposal's title: one that has the reinstall's title and does something else, or nothing,
+    is not taken for it, and the reinstall is filed. One that does exactly the install is."""
+    realm = Realm(decides="voting")
+    status, rows = reinstall.survey(realm, registry(), catalog())
+    asked = [row for row in rows if row["state"] in (reinstall.OTHER_VERSION, reinstall.NO_DIGEST,
+                                                      reinstall.OTHER_DIGEST)]
+    decoy, twin = asked[0], asked[1]
+    other = reinstall.install_action(decoy)
+    other = {**other, "args": {**other["args"], "checksum": "sha256:" + "0" * 64}}
+    realm.voting[reinstall.install_title(decoy)] = ("P-90", other)  # its title, another install
+    realm.voting["A member's own title"] = ("P-91", reinstall.install_action(twin))  # another title, this install
+    done = reinstall.carry_out(realm, status, rows)
+    said = {row["id"]: row.get("said") for row in done if "result" in row}
+    assert said[decoy["id"]].startswith("proposed, number P-") and said[twin["id"]] == "proposed already, number P-91"
+    filed = [args["action"] for args in realm.asked("proposal_create")]
+    assert reinstall.install_action(decoy) in filed and reinstall.install_action(twin) not in filed
+

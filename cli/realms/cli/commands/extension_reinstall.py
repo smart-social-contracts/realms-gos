@@ -72,19 +72,31 @@ def checked_list(registry: Callable[..., dict], catalog: Callable[[], dict], ver
 
 
 def install_title(row: dict) -> str:
-    """The title of the proposal that installs ``row`` again: it names the extension, version and digest, so that a run
-    finds the one an earlier run left open."""
+    """The title of the proposal that installs ``row`` again: it names the extension, version and digest."""
     return f"Reinstall {row['id']} {row['listed']['version']} by the release's list ({row['listed']['digest']})"
 
 
-def open_titles(realm: Callable[..., dict]) -> Dict[str, str]:
-    """The proposals still voting, by title: their ids."""
+def install_action(row: dict) -> dict:
+    """What the proposal that installs ``row`` again does: extension_install at its listed version and digest."""
+    return {"op": "extension_install",
+            "args": {"extension": row["id"], "version": row["listed"]["version"], "checksum": row["listed"]["digest"]}}
+
+
+def action_key(action) -> str:
+    return json.dumps(action, sort_keys=True)
+
+
+def open_installs(realm: Callable[..., dict]) -> Dict[str, str]:
+    """The proposals still voting, by what each does (``action_key`` of its action): their ids. A run takes an open
+    proposal for an earlier run's only when it does exactly the install, never by its title, which any member who
+    files a proposal chooses."""
     found, start = {}, 1
     while start is not None:
         reply = realm("proposal_list", {"status": "voting", "from": start, "count": 500}, read=True)
         if not reply.get("ok"):
             raise ValueError(f"proposal_list: {reply.get('error')}")
-        found.update({p["title"]: p["id"] for p in reply.get("proposals") or []})
+        found.update({action_key(p["action"]): p["id"] for p in reply.get("proposals") or []
+                      if isinstance(p.get("action"), dict)})
         start = reply.get("next")
     return found
 
@@ -93,13 +105,12 @@ def install(realm: Callable[..., dict], row: dict, launched: bool, waiting: Dict
             vote: bool) -> Tuple[str, str]:
     """Install ``row`` at its listed version and digest. Returns ``(result, said)``: result is done, proposed or
     refused."""
-    args = {"extension": row["id"], "version": row["listed"]["version"], "checksum": row["listed"]["digest"]}
+    action = install_action(row)
     if not launched:
-        reply = realm("extension_install", args)
-    elif install_title(row) in waiting:
-        return "proposed", f"proposed already, number {waiting[install_title(row)]}"
+        reply = realm("extension_install", action["args"])
+    elif action_key(action) in waiting:
+        return "proposed", f"proposed already, number {waiting[action_key(action)]}"
     else:
-        action = {"op": "extension_install", "args": args}
         filed = realm("proposal_create", {"title": install_title(row), "action": action})
         reply = {**filed, "requires_vote": True}
     if not reply.get("ok"):
@@ -127,7 +138,7 @@ def carry_out(realm: Callable[..., dict], status: dict, rows: List[dict], vote: 
     """Each listed extension that is not up to date installed again; ``result`` and ``said`` on the rows it asked for,
     ``said`` on those the list does not name. Returns the rows."""
     launched = status.get("status") not in (None, "", "setup")
-    waiting = open_titles(realm) if launched else {}
+    waiting = open_installs(realm) if launched else {}
     for row in rows:
         if row["state"] in (OTHER_VERSION, NO_DIGEST, OTHER_DIGEST):
             row["result"], row["said"] = install(realm, row, launched, waiting, vote)
