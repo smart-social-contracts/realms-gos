@@ -6,7 +6,7 @@ import pytest
 from api import codex, orgs, tasks, treasury
 from api.proposals import root
 from ggg import Codex, Department, Event, Invoice, Member, Position, Realm, Task, TaskExecution, TaskSchedule, Transfer, Treasury
-from kit import denied, fire_timers, later, ok, rows
+from kit import denied, fire_schedules, later, ok, rows
 from test_codex import build
 from test_treasury import balance_reply, funds, ledger_ok, payouts, setup_finance
 import world
@@ -48,20 +48,20 @@ def titles():
 
 
 def an_hour_later():
-    """What is due after an hour. fire_timers drops a timer it meets early, so they are set again, as after an upgrade."""
+    """What is due after an hour. fire_schedules drops a timer it meets early, so they are set again, as after an upgrade."""
     later(3600)
     tasks.rearm()
-    fire_timers()
+    fire_schedules()
 
 
 def test_a_codex_function_runs_at_once_and_then_every_hour():
     build()
     assert install()["effects"] == [{"op": "codex_task_schedule", "ok": True, "task": NAME}]
-    fire_timers()
+    fire_schedules()
     assert len(titles()) == 1 and len(titles()[0]) == len("2026-11-09")
     for _ in range(3):
         later(3600)
-        fire_timers()
+        fire_schedules()
     assert len(titles()) == 4
     assert [e.origin for e in rows(Event) if e.op == "notification_send"] == ["codex"] * 4
     assert not [e for e in rows(Event) if e.op == "codex_task_run"]  # it asks for nothing itself
@@ -70,10 +70,10 @@ def test_a_codex_function_runs_at_once_and_then_every_hour():
 def test_scheduling_again_keeps_the_rhythm_and_leaves_one_task():
     build()
     install()
-    fire_timers()
+    fire_schedules()
     install("1.1.0", SOURCE.replace("3600", "7200"))
     assert Task.count() == TaskSchedule.count() == 1 and TaskSchedule[f"{NAME}@1"].repeat_every == 7200
-    fire_timers()  # the first version's timer and the second's, both early
+    fire_schedules()  # the first version's timer and the second's, both early
     an_hour_later()
     assert len(titles()) == 1
     an_hour_later()
@@ -94,7 +94,7 @@ def tock(args):
     for runs in (1, 2):
         for _ in range(5):  # no time passes
             tasks.rearm()
-            fire_timers()
+            fire_schedules()
         assert len(titles()) == runs
         later(3600)
 
@@ -102,7 +102,7 @@ def tock(args):
 def test_a_revert_starts_again_what_the_restored_codex_had_scheduled():
     build()
     install()
-    fire_timers()
+    fire_schedules()
     install("2.0.0", SOURCE.replace("tick", "tock").replace("3600", "7200"), hooks=["init", "tock"])
     an_hour_later()
     assert TaskSchedule[f"{NAME}@1"].disabled and len(titles()) == 2  # 1.0.0's tick and 2.0.0's tock
@@ -116,10 +116,10 @@ def test_a_revert_starts_again_what_the_restored_codex_had_scheduled():
 def test_the_task_ends_when_the_codex_no_longer_lists_the_function():
     build()
     install()
-    fire_timers()
+    fire_schedules()
     install("2.0.0", "from ggg_sdk import hook\n\n@hook\ndef init(args):\n    return {}\n", hooks=["init"])
     later(3600)
-    fire_timers()
+    fire_schedules()
     assert len(titles()) == 1 and TaskSchedule[f"{NAME}@1"].disabled
 
 
@@ -127,10 +127,10 @@ def test_a_function_that_fails_marks_the_codex_and_runs_again():
     build()
     source = SOURCE.replace("realm.schedule(tick, 3600)", "realm.schedule(broken, 3600)")
     install(source=source, hooks=["init", "tick", "broken"])
-    fire_timers()
+    fire_schedules()
     assert "ZeroDivisionError" in Realm["1"].codex_install_state["error"]
     later(3600)
-    fire_timers()
+    fire_schedules()
     assert len(ok("task_logs", "ctl", task="proposal codex function broken")["runs"]) == 2
 
 
@@ -162,10 +162,10 @@ def test_only_the_codex_schedules_and_only_the_realm_runs():
 def test_the_realm_keeps_the_last_runs_of_a_function():
     build()
     install()
-    fire_timers()
+    fire_schedules()
     for _ in range(codex.RUNS_KEPT + 5):
         later(3600)
-        fire_timers()
+        fire_schedules()
     names = [r["name"] for r in ok("task_logs", "ctl", task=NAME, count=2)["runs"]]
     assert names == [f"{NAME}#{codex.RUNS_KEPT + 6}", f"{NAME}#{codex.RUNS_KEPT + 5}"]
     assert TaskExecution.count() == codex.RUNS_KEPT
@@ -500,14 +500,14 @@ def test_only_the_department_the_codex_names_changes_a_setting_within_its_bounds
 def test_a_function_that_never_ended_runs_again_after_six_hours():
     build()
     install()
-    fire_timers()
+    fire_schedules()
     Task[NAME].status = "running"  # as a run that trapped leaves it
     for _ in range(6):
         later(3600)
-        fire_timers()
+        fire_schedules()
     assert len(titles()) == 1 and Task[NAME].status == "running"  # it may still be waiting for a ledger
     later(3600)
-    fire_timers()
+    fire_schedules()
     assert len(titles()) == 2 and Task[NAME].status == "completed"
 
 
