@@ -3,7 +3,7 @@
 
 import fake_chain
 import pytest
-from api import codex, orgs, tasks
+from api import codex, orgs, tasks, treasury
 from api.proposals import root
 from ggg import Codex, Department, Event, Invoice, Member, Position, Realm, Task, TaskExecution, TaskSchedule, Transfer, Treasury
 from kit import denied, fire_timers, later, ok, rows
@@ -331,6 +331,16 @@ def test_a_salary_pays_only_the_kinds_of_debt_the_codex_names():
     for kinds in (None, [], "tax"):
         assert "withhold needs kinds" in denied("payroll_run", "bob", **PAY, **{**WITHHOLD, "kinds": kinds})
     assert pay(**WITHHOLD) == (1, 0) and received() == [4_000]
+
+
+def test_a_batch_books_no_more_transfers_than_fit_in_a_message(monkeypatch):
+    monkeypatch.setattr(treasury, "PAYROLL_MOST", 3)
+    fill(crew(2), 100_000)
+    owing(500)
+    owing(500, user="worker-1")
+    balance_reply(0)
+    assert pay(**{**WITHHOLD, "limit": 2}) == (1, 1)  # a salary and its part, and no room for another two
+    assert pay(**{**WITHHOLD, "limit": 2}) == (1, 0)
 
 
 @pytest.mark.parametrize("answer, status", [("(variant { Err = variant { TemporarilyUnavailable } })", "failed"),

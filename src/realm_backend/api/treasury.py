@@ -1523,7 +1523,7 @@ def budget_view(c, args):
 
 # --- payroll and reports --------------------------------------------------------------------------
 
-PAYROLL_MOST = 500  # seats a payroll_run with a limit pays
+PAYROLL_MOST = 500  # transfers a payroll_run with a limit books: 11 of the 40 billion instructions a message has
 DEBTS = 5  # overdue invoices one salary pays at most
 DONE_KEPT = 500  # finished payrolls remembered, so that they are not counted through again
 
@@ -1618,7 +1618,7 @@ def payable(note, seats, limit, funds, fee, share, debts):
         else:  # by a release that did not record the seat: one of the user's, whole
             unnamed[t.to] = unnamed.get(t.to, 0) + 1
     owed = {user: [list(d) for d in rows] for user, rows in debts.items()}
-    chosen, left = [], 0
+    chosen, left, moves = [], 0, PAYROLL_MOST
     for seat, user, salary in seats:
         if unnamed.get(user):
             unnamed[user] -= 1
@@ -1635,9 +1635,9 @@ def payable(note, seats, limit, funds, fee, share, debts):
                 debt[1] -= part
                 room -= part
         cost = rest + fee * (1 + len(cuts))
-        if len(chosen) < limit and cost <= funds:
+        if len(chosen) < limit and cost <= funds and moves > len(cuts):
             chosen.append((seat, user, salary, rest, cuts))
-            funds -= cost
+            funds, moves = funds - cost, moves - 1 - len(cuts)
         else:
             left += 1
     return chosen, left
