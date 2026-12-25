@@ -3,10 +3,12 @@ import json
 from ic_python_db import Database, Entity, ManyToMany, ManyToOne, OneToOne, String
 
 PAGE, PAGE_MAX = 100, 500
-# The most a page of rows may come to, in characters of JSON: a reply may carry about 2 MiB to a canister and 3 MiB from
-# a query, and a page whose rows hold free text or a Json field could otherwise be larger (``sized``).
-PAGE_CHARS = 1_000_000
-JSON_MAX = 65536  # characters of a Json field, unless it says otherwise
+# The most a page of rows may come to, in UTF-8 bytes of JSON: a reply may carry about 2 MiB to a canister and 3 MiB from
+# a query, and a page whose rows hold free text or a Json field could otherwise be larger (``sized``). It leaves about
+# as much again for the same rows in Candid, as GGG's typed methods reply them. The canister's json writes non-ASCII as
+# it is (core.fastjson), so a text's length counts characters, and a character takes up to 4 bytes.
+PAGE_BYTES = 1_000_000
+JSON_MAX = 65536  # characters (code points) of a Json field, unless it says otherwise, as String's max_length counts
 DRAFTS = 10  # how many drafts a read view lists, newest first
 # convert_legacy_indexes. The key prefixes of ic-python-db's field and relation indexes. The longest key it looks for:
 # the map ignores the max_key_size main.py declares, so nothing stops a longer one, but the realm's are far shorter and
@@ -191,15 +193,20 @@ def page(cls, args, keep=lambda row: True, most=PAGE_MAX):
     return [r for r in loaded if keep(r)], (following if more else None)
 
 
+def json_bytes(value, **kw):
+    """The UTF-8 bytes of ``value``'s JSON text, as the canister writes it: what a reply or a message carries."""
+    return len(json.dumps(value, **kw).encode("utf-8", "surrogatepass"))
+
+
 def sized(rows, show, nxt, most=None):
-    """The rows of a page as ``show`` shows each, as many as come to at most ``most`` characters of JSON (default
-    PAGE_CHARS), and the page's ``next``: the id of the first row left out when the page ends by size, else ``nxt``.
+    """The rows of a page as ``show`` shows each, as many as come to at most ``most`` bytes of JSON in UTF-8 (default
+    PAGE_BYTES), and the page's ``next``: the id of the first row left out when the page ends by size, else ``nxt``.
     Always at least one row, so that a reader goes on, whatever one row weighs."""
-    most = PAGE_CHARS if most is None else most
+    most = PAGE_BYTES if most is None else most
     shown, used = [], 0
     for row in rows:
         item = show(row)
-        weight = len(json.dumps(item, default=str))
+        weight = json_bytes(item, default=str)
         if shown and used + weight > most:
             return shown, int(row._id)
         shown.append(item)

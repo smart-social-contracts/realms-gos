@@ -10,6 +10,8 @@ SRC = os.path.join(HERE, "..", "..", "src", "realm_backend")
 sys.path[:0] = [HERE, SRC]
 sys.path.append(os.path.join(HERE, ".."))  # tests/fixtures, last: its names must not shadow the realm's own
 
+import canister_json  # noqa: E402
+
 import core  # noqa: E402
 import fake_chain  # noqa: E402
 
@@ -76,3 +78,9 @@ def fresh():
 def pytest_sessionfinish(session):
     if MIRROR:
         mirror.dump(os.path.join(HERE, "..", "..", ".ggg-mirror.txt"))
+
+
+@pytest.fixture
+def canister_json_text(monkeypatch):
+    """json writes text as the canister's does (canister_json), for a test of a bound in characters or bytes."""
+    monkeypatch.setattr(canister_json.json, "dumps", canister_json.dumps)

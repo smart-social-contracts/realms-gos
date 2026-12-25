@@ -1,5 +1,5 @@
 """A page of a list whose rows hold free text or a Json field ends by size too: it never comes to more than
-core.db.PAGE_CHARS characters of JSON, holds at least one row, and ``next`` goes on from the first row it left out, both
+core.db.PAGE_BYTES bytes of JSON in UTF-8, holds at least one row, and ``next`` goes on from the first row it left out, both
 ways. And a proposal or a tender is filed with a title and a description of a bounded length."""
 import json
 
@@ -15,6 +15,7 @@ from kit import call, denied, ok
 
 TEXT = "x" * 60_000
 COUNT = 60
+pytestmark = pytest.mark.usefixtures("canister_json_text")  # the bounds as the canister writes JSON
 
 
 @pytest.fixture
@@ -33,7 +34,7 @@ def followed(**args):
     while True:
         out = ok("proposal_list", "stranger-1", **args, **({"from": nxt} if nxt is not None else {}))
         ids += [p["id"] for p in out["proposals"]]
-        sizes.append(len(json.dumps(out["proposals"])))
+        sizes.append(len(json.dumps(out["proposals"]).encode("utf-8")))
         nxt = out["next"]
         if nxt is None:
             return ids, sizes
@@ -45,7 +46,7 @@ def followed(**args):
 def test_a_page_of_heavy_proposals_stays_under_the_limit_and_next_reads_each_once(heavy, args):
     ids, sizes = followed(**args)
     assert sorted(ids, key=lambda i: int(i[2:])) == heavy and len(ids) == len(set(ids)) == COUNT
-    assert max(sizes) <= db.PAGE_CHARS and len(sizes) > 1  # 16 rows a page: not the 100 asked for
+    assert max(sizes) <= db.PAGE_BYTES and len(sizes) > 1  # 16 rows a page: not the 100 asked for
     if args.get("newest_first"):
         assert ids == list(reversed(heavy))
 
@@ -63,7 +64,7 @@ def test_the_ggg_list_follows_the_same_pages(heavy):
 
 
 def test_a_row_larger_than_a_page_comes_alone_and_the_list_goes_on(heavy, monkeypatch):
-    monkeypatch.setattr(db, "PAGE_CHARS", 10_000)  # each proposal weighs about 60,000
+    monkeypatch.setattr(db, "PAGE_BYTES", 10_000)  # each proposal weighs about 60,000
     out = ok("proposal_list", "stranger-1", count=5)
     assert [p["id"] for p in out["proposals"]] == heavy[:1] and out["next"] == int(Proposal["id", heavy[1]]._id)
     ids, sizes = followed(count=5)
@@ -75,7 +76,7 @@ def test_the_other_lists_with_free_text_end_by_size_too(monkeypatch):
     now = fake_chain.now()
     made = [ok("tender_create", "carla", title=f"Works {i}", description="y" * 5_000, requester="Infrastructure",
                opens_at=now, closes_at=now + 3600, rubric={"price": 100_000_000})["tender"] for i in range(5)]
-    monkeypatch.setattr(db, "PAGE_CHARS", 12_000)  # two tenders a page
+    monkeypatch.setattr(db, "PAGE_BYTES", 12_000)  # two tenders a page
     seen, nxt = [], None
     while True:
         out = ok("tender_list", "alice", **({"from": nxt} if nxt is not None else {}))
@@ -225,7 +226,7 @@ LISTS = [("dispute_list_all", "ctl", "disputes", {}), ("request_list", "carla", 
 def test_an_office_list_of_rows_heavier_than_a_page_reads_each_row_once(name, caller, key, args, monkeypatch):
     three_of_each()
     whole, _ = follow(name, caller, key, **args)
-    monkeypatch.setattr(db, "PAGE_CHARS", 200)  # lighter than any row: one row a page
+    monkeypatch.setattr(db, "PAGE_BYTES", 200)  # lighter than any row: one row a page
     rows, pages = follow(name, caller, key, **args)
     assert rows == whole and pages == len(whole) and len(whole) >= 2
 
@@ -234,6 +235,26 @@ def test_the_messages_of_a_filing_end_by_size_too(monkeypatch):
     r = three_of_each()
     for _ in range(2):
         ok("filing_message", "alice", filing=f"Request:{r}", body="m" * 3_000)
-    monkeypatch.setattr(db, "PAGE_CHARS", 5_000)
+    monkeypatch.setattr(db, "PAGE_BYTES", 5_000)
     rows, pages = follow("filing_messages", "alice", "messages", filing=f"Request:{r}")
     assert len(rows) == pages == 3
+
+
+EMOJI = "\U0001F600"  # one character, 4 bytes in UTF-8: the canister's JSON keeps it as it is (canister_json)
+
+
+def test_a_page_of_rows_full_of_emoji_stays_under_its_bound_in_utf8_bytes_and_next_goes_on():
+    """Requests whose body fills its field with four-byte characters: each row is about 262 kB of UTF-8, which a bound
+    in characters would count as 65 thousand. A page stays under PAGE_BYTES in bytes, and ``next`` reads every row."""
+    depts = world.build()
+    world.seat("health.clerk", "carla", depts["Health"], "request.decide")
+    room = db.JSON_MAX - len(json.dumps({"text": ""}))
+    filed = [ok("request_file", "alice", kind="access_to_information", body={"text": EMOJI * room},
+                department="Health")["request"] for _ in range(8)]
+    seen, cursor, pages = [], 1, 0
+    while cursor:
+        out = ok("request_list", "carla", **{"from": cursor})
+        assert len(json.dumps(out["requests"]).encode("utf-8")) <= db.PAGE_BYTES or len(out["requests"]) == 1
+        seen += [r["id"] for r in out["requests"]]
+        cursor, pages = out["next"], pages + 1
+    assert seen == filed and pages >= 3  # about three rows a page, not the 100 asked for
