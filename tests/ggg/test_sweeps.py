@@ -289,6 +289,22 @@ def test_a_quarter_moves_what_its_fund_holds_above_what_it_keeps_and_the_fee_and
     assert len(transfers()) == 1
 
 
+@pytest.mark.parametrize("status", ["sent", "needs_check"])
+def test_a_quarter_that_was_a_capital_sweeps_its_own_fund_and_not_what_its_quarters_reported(monkeypatch, status):
+    """A sweep that south reported when this realm was its capital, from south's fund of the same name in this epoch,
+    is south's: it is neither reported to the new capital nor counted as this quarter's sweep of the epoch."""
+    capital = north(monkeypatch)
+    now = fake_chain.state["now"]
+    Sweep(id="south/SW-4", quarter="south", fund="ROOT", symbol="REALM", into="ROADS", rule="ROOT:REALM", status=status,
+          to={"owner": "north", "subaccount": None}, epoch=now - now % EPOCH, amount=50, fee=10, created_at=now,
+          block="12")
+    ledger_ok(90_113)
+    (s,) = sweep_now()
+    assert (s.quarter, s.status, s.amount) == ("north", "booked", 890)
+    assert [told["id"] for told in capital.sent("quarter_sweep_report")] == [s.id]
+    assert Sweep["id", "south/SW-4"].status == status
+
+
 def test_a_sweep_is_booked_in_no_period_when_the_period_that_covers_now_has_closed(monkeypatch):
     north(monkeypatch)
     ledger_ok()

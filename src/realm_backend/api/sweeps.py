@@ -142,7 +142,10 @@ def sweep_now(fund=None):
 
 
 def of_rule(rule):
-    return list(each(Sweep, "rule", rule_key(rule)))
+    """This realm's own sweeps of ``rule``. A realm that was a capital keeps the sweeps its quarters reported, under their
+    funds' and tokens' names, which can be its own names too: those are not its to send, report or count."""
+    here = chain.self_id()
+    return [s for s in each(Sweep, "rule", rule_key(rule)) if s.quarter == here]
 
 
 def blocking(s):
