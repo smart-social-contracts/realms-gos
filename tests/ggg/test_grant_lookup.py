@@ -47,3 +47,14 @@ def test_the_grant_of_the_pair_is_the_open_one_and_a_lapsed_one_is_refused():
     later(DAY + 1)
     assert "no active power of attorney" in denied("me", "claude-conn", on_behalf_of="alice")
     assert Delegation[second].status == "expired"
+
+
+def test_a_grant_made_before_its_pair_was_recorded_is_not_read_and_the_refusal_says_to_grant_again():
+    """A grant stored by a release before 0.8.0 has no link: it is no longer read, and the member grants it again."""
+    world.build()
+    Delegation(id="D-old", grantor="alice", delegate="claude-conn", status="active", scope={"groups": ["see"]},
+               expires_at=2_000_000_000, accepted_at=1)
+    refused = denied("me", "claude-conn", on_behalf_of="alice")
+    assert "no active power of attorney" in refused and "before release 0.8.0" in refused and "grants it again" in refused
+    grant("alice")
+    assert ok("me", "claude-conn", on_behalf_of="alice")

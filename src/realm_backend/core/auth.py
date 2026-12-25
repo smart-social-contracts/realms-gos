@@ -298,7 +298,9 @@ def active_grant(grantor, delegate):
                 d.status = "expired"
             elif in_force(d, now):
                 return d
-    raise Denied(f"{delegate} holds no active power of attorney from {grantor}")
+    # A grant made before release 0.8.0 has no link, and is not read: the member grants it again
+    raise Denied(f"{delegate} holds no active power of attorney from {grantor}; one made before release 0.8.0 is no "
+                 f"longer read, and {grantor} grants it again")
 
 
 def permission_needed(spec, args):
