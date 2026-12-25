@@ -33,12 +33,14 @@ WATER = b'from realms.legislation import above\n\nclass Water(above("water")):\n
 BUSY_DAY = 60
 READ_BUDGET = 500_000_000
 # The first check of a realm can find every release of a record, at most a thousand (core.records.MOST_RELEASES).
-# FIND logs them and reports each in the journal, as that check does.
+# FIND logs them and reports each in the journal, as that check does, with the record as records.checked_record
+# gives it.
 FIND = ("from api import sync_checks\n"
         "releases = [{{'source': 'big', 'version': '%d.0.0' % n, 'published': 5, 'effective_from': 6, 'notes': {{}}}}\n"
         "            for n in range({count})]\n"
-        "sync_checks.keep_found({{'key': 'src', 'releases': releases, 'checked_at': ic.time() // 10**9}})")
+        "sync_checks.keep_found({{'key': 'src', 'source': 'big', 'releases': releases, 'checked_at': ic.time() // 10**9}})")
 MOST_RELEASES = 1000
+FOUND_AT_ONCE = 100  # api.sync_checks.FOUND_AT_ONCE: the releases one check logs, at most
 FIRST_CHECK_BUDGET = 20_000_000_000  # half of what a message may spend
 
 
@@ -261,9 +263,20 @@ def test_n_a_release_the_realm_publishes_is_an_entry_stamped_when_it_was_publish
         published["1.1.0"])
 
 
-def test_o_what_the_first_check_costs_when_it_finds_every_release_of_a_record(net, costs):
+def test_o_what_a_check_costs_when_a_record_lists_every_release_and_later_checks_log_the_rest(net, costs):
+    """A check logs at most FOUND_AT_ONCE of the releases a record lists (api.sync_checks, 22a03e33), the others at later
+    checks: one with a full record stays within its budget, and the checks after it log all of them, each once, in the
+    order the record lists them."""
     realm = net.realm("big", members=("alice",))
     realm.shell(RULES)
-    spent = costs.measure(realm, f"journal: the first check finds {MOST_RELEASES} releases and reports them",
+    spent = costs.measure(realm, f"journal: a check of a record of {MOST_RELEASES} releases logs {FOUND_AT_ONCE}",
                           FIND.format(count=MOST_RELEASES))
-    assert len(issue(realm)["entries"]) == MOST_RELEASES and spent < FIRST_CHECK_BUDGET, spent
+    assert len(issue(realm)["entries"]) == FOUND_AT_ONCE and spent < FIRST_CHECK_BUDGET, spent
+    for _ in range(MOST_RELEASES // FOUND_AT_ONCE - 1):
+        spent = costs.measure(realm, f"journal: a later check of a record of {MOST_RELEASES} releases",
+                              FIND.format(count=MOST_RELEASES))
+        assert spent < FIRST_CHECK_BUDGET, spent
+    versions = [e["details"]["version"] for e in issue(realm)["entries"] if e["kind"] == "release_found"]
+    assert versions == [f"{n}.0.0" for n in range(MOST_RELEASES)]  # all of them, each once, in the record's order
+    costs.measure(realm, "journal: a check that finds nothing new", FIND.format(count=MOST_RELEASES))
+    assert len(issue(realm)["entries"]) == MOST_RELEASES
