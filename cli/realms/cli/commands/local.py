@@ -27,6 +27,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import typer
 from rich.console import Console
 
+from ...scripts.safe_tar import UnsafeArchive, extract_tar
+
 console = Console()
 
 REALMS_REPO = "smart-social-contracts/realms-gos"
@@ -289,9 +291,11 @@ def fetch_extensions_source(tag: str) -> Path:
     with tempfile.TemporaryDirectory(prefix="realms-extensions-") as tmp:
         tarball = Path(tmp) / "src.tar.gz"
         tarball.write_bytes(data)
-        with tarfile.open(tarball) as tf:
-            tf.extractall(tmp)
-        top = next(p for p in Path(tmp).iterdir() if p.is_dir())
+        try:
+            extract_tar(tarball, Path(tmp) / "src")
+        except (UnsafeArchive, tarfile.TarError) as exc:
+            _fail(f"realms-extensions@{sha[:7]}: {exc}")
+        top = next(p for p in (Path(tmp) / "src").iterdir() if p.is_dir())
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(top), str(dest))
     return dest / "extensions"
@@ -537,12 +541,14 @@ def _extract_frontend(tarball: Path, dest: Path) -> None:
     if dest.exists():
         shutil.rmtree(dest)
     with tempfile.TemporaryDirectory(prefix="realms-frontend-") as tmp:
-        with tarfile.open(tarball) as tf:
-            tf.extractall(tmp)
+        try:
+            extract_tar(tarball, tmp)  # nothing in the archive lands outside tmp
+        except (UnsafeArchive, tarfile.TarError) as exc:
+            _fail(f"{tarball.name}: {exc}")
         roots = sorted(Path(tmp).rglob("index.html"), key=lambda p: len(p.parts))
         if not roots:
             _fail(f"{tarball.name} has no index.html")
-        shutil.copytree(roots[0].parent, dest)
+        shutil.copytree(roots[0].parent, dest, symlinks=True)  # a link is copied as a link, never followed
 
 
 def _write_canister_ids_js(state: Dict[str, Any]) -> None:

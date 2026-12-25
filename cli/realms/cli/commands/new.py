@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import typer
 
 from .. import release_assets
+from ...scripts.safe_tar import UnsafeArchive, extract_tar
 from ..realm_api import call_op, outcome
 from ..utils import console, get_project_root
 from ..runlog import get_run_log
@@ -2215,9 +2216,10 @@ def _download_release_file(url: str, dest: Path) -> Path:
 
 
 def _extract_frontend_archive(archive: Path, dest: Path) -> Path:
-    dest.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(archive, "r:gz") as tar:
-        tar.extractall(dest)
+    try:
+        extract_tar(archive, dest)  # nothing in the archive lands outside dest
+    except (UnsafeArchive, tarfile.TarError) as exc:
+        raise StageError("deploy", f"Refusing {archive.name}: {exc}") from exc
     # Release tarballs are Casals asset bundles (Casals/docs/BUNDLES.md): the
     # metadata file inside is for the bundle hash, not for the asset canister.
     (dest / ".casals-bundle.json").unlink(missing_ok=True)

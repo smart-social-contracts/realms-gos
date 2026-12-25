@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from safe_tar import UnsafeArchive, extract_tar  # scripts/safe_tar.py, beside this file
+
 # v0.7.0 is the last release with the names below; later ones carry the tag: realm-installer-<tag>.wasm.gz.
 GOS_RELEASE = "v0.3.2"
 
@@ -63,22 +65,24 @@ def _extract_frontend_tarball(tarball_name: str, dist_dir: Path, base_url: str) 
         shutil.rmtree(dist_dir)
     dist_dir.mkdir(parents=True, exist_ok=True)
 
-    with tarfile.open(tarball_path, "r:gz") as tar:
-        tar.extractall(path=dist_dir.parent / "_extract")
-        extract_root = dist_dir.parent / "_extract"
-        inner_dist = extract_root / "dist"
-        if inner_dist.is_dir():
-            shutil.move(str(inner_dist), str(dist_dir))
-        else:
-            for entry in extract_root.iterdir():
-                dest = dist_dir / entry.name
-                if dest.exists():
-                    if dest.is_dir():
-                        shutil.rmtree(dest)
-                    else:
-                        dest.unlink()
-                shutil.move(str(entry), str(dest))
-        shutil.rmtree(extract_root, ignore_errors=True)
+    extract_root = dist_dir.parent / "_extract"
+    try:
+        extract_tar(tarball_path, extract_root)  # nothing in the archive lands outside extract_root
+    except (UnsafeArchive, tarfile.TarError) as exc:
+        sys.exit(f"refusing {tarball_name}: {exc}")
+    inner_dist = extract_root / "dist"
+    if inner_dist.is_dir():
+        shutil.move(str(inner_dist), str(dist_dir))
+    else:
+        for entry in extract_root.iterdir():
+            dest = dist_dir / entry.name
+            if dest.exists():
+                if dest.is_dir():
+                    shutil.rmtree(dest)
+                else:
+                    dest.unlink()
+            shutil.move(str(entry), str(dest))
+    shutil.rmtree(extract_root, ignore_errors=True)
 
     tarball_path.unlink(missing_ok=True)
     if not dist_dir.is_dir() or not any(dist_dir.iterdir()):
