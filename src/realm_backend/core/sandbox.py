@@ -243,7 +243,7 @@ def apply(name, args, declared, legacy=False):
         return {"ok": False, "error": refused}
     if legacy and name in VOTED:
         return {"ok": False, "error": f"{name} takes the realm's vote, which a legacy codex does not hold"}
-    if legacy and "timezone" in args:
+    if legacy and legislation.sets_timezone(name, args):
         return {"ok": False, "error": "a codex never sets a time zone"}
     reply = yield from dispatch(name, json.dumps(args), origin="codex", signer=chain.self_id(), declared=declared,
                                 legacy=legacy)

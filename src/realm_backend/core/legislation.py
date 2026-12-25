@@ -491,7 +491,7 @@ def _effect(name, args):
     args = _entity_refs(args)
     if name in RESERVED or is_reserved(name, args):
         return {"ok": False, "error": f"{name} is about a reserved operation: no chapter may call it"}
-    if "timezone" in args:
+    if sets_timezone(name, args):
         return {"ok": False, "error": "a chapter never sets a time zone"}
     spec = ops().get(name)
     if spec is None:
@@ -542,6 +542,13 @@ def refused_effect(name):
     if name not in effect_ops() and realms_own(name):
         return f"{name} is not an operation of GGG's: no codex makes it"
     return None
+
+
+def sets_timezone(name, args):
+    """Whether the call ``name``, or a call it carries to a vote however deep, sets a time zone: no codex does (§4.5,
+    GGG I-ADM-4)."""
+    return any(isinstance(called_args, dict) and "timezone" in called_args
+               for _, called_args in it_team._calls(name, args))
 
 
 def realms_own(name):

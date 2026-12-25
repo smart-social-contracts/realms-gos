@@ -125,3 +125,23 @@ def test_a_proposal_that_files_a_proposal_of_a_reserved_operation_is_reserved_ho
     assert legislation.is_reserved(reserved["op"], reserved["args"])
     plain = {"op": "proposal_create", "args": {"title": "x", "action": {"op": "profile_create", "args": {}}}}
     assert not legislation.is_reserved(plain["op"], plain["args"])
+
+
+ZONE = register('''    def on_t_poke(self, event):
+        if event.args.get("what") == "zone by a vote":
+            self.ggg.proposal_create(title="Our time", action={"op": "realm_configure", "args": {"timezone": "Asia/Tokyo"}})
+''')
+
+
+def test_a_chapter_puts_no_time_zone_to_a_vote_either():
+    from ggg import Proposal
+
+    activate(layered({(TOWN, "register"): ZONE}, layers=[TOWN]))
+    ok("t_poke", what="zone by a vote")
+    assert chapter_error() == "proposal_create: a chapter never sets a time zone" and Proposal.max_id() == 0
+
+
+def test_a_legacy_codex_puts_no_time_zone_to_a_vote_either():
+    carried = {"title": "Our time", "action": {"op": "realm_configure", "args": {"timezone": "Asia/Tokyo"}}}
+    out = op.run(sandbox.apply("proposal_create", carried, ("proposal_create",), legacy=True))
+    assert out == {"ok": False, "error": "a codex never sets a time zone"}
