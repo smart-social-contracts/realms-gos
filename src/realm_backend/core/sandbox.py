@@ -233,7 +233,7 @@ def read(action, args, declared):
 
     if not ops().get(action, {}).get("read"):
         raise Fail(f"{action} is not a read operation: return it as an effect")
-    viewed = legislation.codex_read(action) is not None
+    viewed = legislation.codex_reads(action)
     if not viewed and legislation.realms_own(action):
         raise Fail(f"a codex does not read {action}: it reads GGG's entities as the realm's views show them")
     reply = json.loads(run(dispatch(action, json.dumps(args), origin="codex", signer=chain.self_id(),
