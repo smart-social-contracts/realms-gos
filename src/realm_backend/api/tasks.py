@@ -259,7 +259,7 @@ def fire(name, again=False):
         s.run_at = s.last_run_at + s.repeat_every
         arm(s)
         # In a message of its own: a run that traps undoes its whole message, which must not include the next timer.
-        chain.set_timer(0, lambda task=s.task.name: run_due(task))
+        chain.set_timer(0, lambda task=s.task.name, of=name: run_due(task, of=of))
     elif again:
         chain.set_timer(STUCK, lambda name=name: fire(name, True))
         chain.set_timer(0, lambda task=s.task.name, ends=name: run_due(task, ends))
@@ -268,9 +268,14 @@ def fire(name, again=False):
         yield from run_due(s.task.name)
 
 
-def run_due(name, ends=None):
+def run_due(name, ends=None, of=None):
     """Run the task ``name`` for its schedule, unless it is cancelled, gone or already running; ``ends`` names a
-    schedule of one run that this run ends, in its own message, so that a run that traps leaves it for another try."""
+    schedule of one run that this run ends, in its own message, so that a run that traps leaves it for another try;
+    ``of`` a repeated schedule whose timer set this run, which does not run once the schedule was stopped since."""
+    if of:
+        schedule = TaskSchedule["name", of]
+        if schedule is None or schedule.disabled:
+            return
     task = Task["name", name]
     if ends:
         schedule = TaskSchedule["name", ends]

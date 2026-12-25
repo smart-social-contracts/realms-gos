@@ -29,6 +29,16 @@ def t_ledger_call(c, args):
     fake_chain.trap("the ledger's answer could not be booked")
 
 
+RUNS = []
+
+
+@op.op(None)
+def t_batch_that_stops(c, args):
+    RUNS.append(fake_chain.now())
+    tasks.stop(Task["name", "every"])  # as a batch that finds nothing more to do cancels its own task
+    return {"done": True}
+
+
 def message(callback):
     """Run a timer's ``callback`` as one message: one that traps leaves nothing of itself, its writes nor its timers,
     since its last call to another canister, which on the IC commits what came before it."""
@@ -154,3 +164,12 @@ def test_a_run_kept_before_its_steps_were_noted_counts_from_its_start():
     later(tasks.STUCK + 1)
     assert tasks.stuck(task)
 
+def test_a_repeated_run_set_before_its_schedule_stopped_does_not_run():
+    world.build()
+    RUNS.clear()
+    ok("task_create", "ctl", name="every", steps=[{"op": "t_batch_that_stops", "args": {}}])
+    ok("task_add_schedule", "ctl", task="every", run_at=fake_chain.now() + 60, repeat_every=60)
+    for _ in range(4):
+        later(60)
+        due()  # the run set by the timer before, and the next timer, which sets another run
+    assert len(RUNS) == 1 and TaskSchedule["name", "every@1"].disabled
