@@ -244,9 +244,16 @@
     "description": "Questa applicazione è in esecuzione in modalità test. Alcune funzionalità possono comportarsi diversamente rispetto alla produzione.",
     "dismiss_label": "Chiudi avviso modalità test"
   },
-  "demo_data_banner": {
-    "title": "Demo with simulated data.",
-    "body": "{name} here is simulated, not a service of any real city or public body. Amounts in EUR and all tokens are play money with no value. Please don't enter real personal data.",
+  "environment_bar": {
+    "caution": "ATTENZIONE:",
+    "demo": {
+      "label": "Demo",
+      "message": "Simulated data, play money. {name} here is not a service of any real city or public body. Please don't enter real personal data."
+    },
+    "staging": {
+      "label": "Staging",
+      "message": "Ambiente di test"
+    },
     "this_realm": "This realm",
     "privacy": "Privacy",
     "terms": "Terms",

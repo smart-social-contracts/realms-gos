@@ -3,6 +3,17 @@
     "banner": "Test-Build, Testmodus: nichts hier ist echt.",
     "banner_signed_in": "Test-Build, Testmodus: Du bist mit einem öffentlichen Testschlüssel angemeldet, den jeder benutzen kann. Nichts hier ist echt."
   },
+  "environment_bar": {
+    "caution": "ACHTUNG:",
+    "staging": {
+      "label": "Staging",
+      "message": "Testumgebung"
+    },
+    "unknown": {
+      "label": "Unbekannte Umgebung",
+      "message": "Diese Website ist nicht richtig eingerichtet"
+    }
+  },
   "lang": {
     "select": "Sprache"
   },

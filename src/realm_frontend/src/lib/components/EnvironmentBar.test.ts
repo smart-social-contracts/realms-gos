@@ -2,37 +2,42 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { demoNotice, name } = vi.hoisted(() => ({ demoNotice: { set: (_: boolean) => {} }, name: {} }));
+const { network, name } = vi.hoisted(() => ({ network: { set: (_: string) => {} }, name: {} }));
 vi.mock('$lib/stores/realmInfo', async () => {
 	const { writable } = await import('svelte/store');
-	Object.assign(demoNotice, writable(true));
+	Object.assign(network, writable('demo'));
 	Object.assign(name, writable('València'));
-	return { testModeDemoNotice: demoNotice, realmName: name };
+	return { realmNetwork: network, realmName: name };
 });
 
 const portal = vi.hoisted(() => ({ embedded: false }));
 vi.mock('$lib/portal-bridge.ts', () => ({ isEmbeddedInPortal: () => portal.embedded }));
 
 import { bootI18n } from '$lib/i18n/boot';
-import DemoDataBanner from './DemoDataBanner.svelte';
+import EnvironmentBar from './EnvironmentBar.svelte';
 
 beforeEach(() => {
 	bootI18n();
 	localStorage.clear();
 	sessionStorage.clear();
-	demoNotice.set(true);
+	network.set('demo');
 	portal.embedded = false;
 });
-afterEach(() => cleanup());
+afterEach(() => {
+	cleanup();
+	delete (globalThis as { __CANISTER_IDS?: unknown }).__CANISTER_IDS;
+});
 
-const banner = () => screen.queryByTestId('demo-data-banner');
+const bar = () => screen.queryByTestId('environment-bar');
+const banner = () => (bar()?.dataset.bar === 'demo' ? bar() : null);
+const staging = () => (bar()?.dataset.bar === 'staging' ? bar() : null);
 
-describe('the demo banner of a realm with simulated data', () => {
+describe('the bar at the top of a realm', () => {
 	it('says the data is simulated, names the realm and links privacy, terms and reporting', () => {
-		render(DemoDataBanner);
+		render(EnvironmentBar);
 		const text = banner()?.textContent ?? '';
-		expect(text).toContain('Demo with simulated data.');
-		expect(text).toContain('València here is simulated, not a service of any real city or public body.');
+		expect(text).toMatch(/Demo\s+·\s+CAUTION:\s+Simulated data, play money\./);
+		expect(text).toContain('València here is not a service of any real city or public body.');
 		expect(text).toContain("Please don't enter real personal data.");
 		const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
 		expect(href('Privacy')).toBe('https://demo.gos.earth/privacy');
@@ -40,20 +45,34 @@ describe('the demo banner of a realm with simulated data', () => {
 		expect(href('Report content')).toBe('mailto:contact@realmsgos.org');
 	});
 
-	it('is not shown on a realm whose demo notice is off', () => {
-		demoNotice.set(false);
-		render(DemoDataBanner);
+	it('is not shown on a realm that is not on the demo', () => {
+		for (const other of ['ic', 'production', 'local', 'test', '']) {
+			network.set(other);
+			render(EnvironmentBar);
+			expect(bar(), other).toBeNull();
+			cleanup();
+		}
+	});
+
+	it("gives way on staging to staging's own one-line bar, which hides the same way", async () => {
+		// A staging realm records its network as `ic`: only the marker of its sheet tells it from production.
+		(globalThis as { __CANISTER_IDS?: unknown }).__CANISTER_IDS = { gos_environment: 'staging' };
+		network.set('ic');
+		render(EnvironmentBar);
 		expect(banner()).toBeNull();
+		expect(staging()?.textContent).toMatch(/Staging\s+·\s+CAUTION:\s+Test environment/);
+		await fireEvent.click(screen.getByRole('button', { name: 'Hide', exact: true }));
+		expect(staging()).toBeNull();
 	});
 
 	it('leaves the notice to the portal when the realm is embedded in it', () => {
 		portal.embedded = true;
-		render(DemoDataBanner);
+		render(EnvironmentBar);
 		expect(banner()).toBeNull();
 	});
 
 	it('has one button, Hide, and nothing folds it to a line any more', () => {
-		render(DemoDataBanner);
+		render(EnvironmentBar);
 		const buttons = screen.getAllByRole('button');
 		expect(buttons).toHaveLength(1);
 		expect(screen.getByRole('button', { name: 'Hide', exact: true }).getAttribute('title')).toBe(
@@ -68,7 +87,7 @@ describe('the demo banner of a realm with simulated data', () => {
 		addMessages('es', es.default);
 		locale.set('es');
 		try {
-			render(DemoDataBanner);
+			render(EnvironmentBar);
 			expect(screen.getByRole('button', { name: 'Ocultar', exact: true })).toBeTruthy();
 		} finally {
 			locale.set('en');
@@ -76,22 +95,22 @@ describe('the demo banner of a realm with simulated data', () => {
 	});
 
 	it('Hide removes all of it, and it stays hidden on the next page of the same visit', async () => {
-		render(DemoDataBanner);
+		render(EnvironmentBar);
 		await fireEvent.click(screen.getByRole('button', { name: 'Hide', exact: true }));
 		expect(banner()).toBeNull();
-		expect(sessionStorage.getItem('demo_data_banner_hidden')).toBe('1');
+		expect(sessionStorage.getItem('environment_bar_hidden')).toBe('1');
 		cleanup();
-		render(DemoDataBanner);
+		render(EnvironmentBar);
 		expect(banner()).toBeNull();
 	});
 
 	it('is back on the next visit: hiding is never kept for good', async () => {
-		render(DemoDataBanner);
+		render(EnvironmentBar);
 		await fireEvent.click(screen.getByRole('button', { name: 'Hide', exact: true }));
-		expect(localStorage.getItem('demo_data_banner_hidden')).toBeNull();
+		expect(localStorage.getItem('environment_bar_hidden')).toBeNull();
 		cleanup();
 		sessionStorage.clear(); // a new tab or a new visit
-		render(DemoDataBanner);
-		expect(banner()?.textContent).toContain('Demo with simulated data.');
+		render(EnvironmentBar);
+		expect(banner()?.textContent).toContain('Simulated data, play money.');
 	});
 });

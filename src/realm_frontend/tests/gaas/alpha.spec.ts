@@ -129,18 +129,8 @@ test.beforeAll(async () => {
 	expect(await (await registryAs(other)).redeem_invitation_code(A.used_code)).toHaveProperty('Ok');
 });
 
-test('the landing page offers a signed-out visitor the Alpha request link', async ({ page }) => {
-	await page.goto(A.portal_url);
-	const notice = page.getByRole('complementary', { name: 'gos.earth is in Alpha' });
-	await expect(notice).toBeVisible({ timeout: 60_000 });
-	await expect(notice.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute(
-		'href',
-		TALLY_FORM
-	);
-	await snap(page, 'landing-alpha-notice');
-});
-
-test('/deploy-gos asks a signed-out visitor to sign in and says a code is required', async ({
+// The portal shows no Alpha bar on a local stack (environment-bars.js of gos-as-a-service).
+test('/deploy-gos asks a signed-out visitor to sign in, says a code is required and how to ask for one', async ({
 	page
 }) => {
 	await page.goto(`${A.portal_url}/deploy-gos`);
@@ -148,7 +138,7 @@ test('/deploy-gos asks a signed-out visitor to sign in and says a code is requir
 		timeout: 60_000
 	});
 	await expect(page.getByText(/invitation code is required/)).toBeVisible();
-	await expect(page.getByRole('complementary', { name: 'gos.earth is in Alpha' })).toBeVisible();
+	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', TALLY_FORM);
 	await snap(page, 'deploy-signed-out');
 });
 

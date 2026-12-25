@@ -3,6 +3,26 @@
     "banner": "Compilación de prueba, modo de prueba: nada aquí es real.",
     "banner_signed_in": "Compilación de prueba, modo de prueba: has entrado con una clave de prueba pública que cualquiera puede usar. Nada aquí es real."
   },
+  "environment_bar": {
+    "caution": "PRECAUCIÓN:",
+    "demo": {
+      "label": "Demo",
+      "message": "Datos simulados, dinero de juego. Nada de lo que hay aquí es un servicio público real. Todo lo que introduzcas es público y se borra en el próximo reinicio. Por favor, no introduzcas datos personales reales."
+    },
+    "staging": {
+      "label": "Staging",
+      "message": "Entorno de pruebas"
+    },
+    "unknown": {
+      "label": "Entorno desconocido",
+      "message": "Este sitio no está bien configurado"
+    },
+    "privacy": "Privacidad",
+    "terms": "Condiciones",
+    "report": "Denunciar contenido",
+    "hide": "Ocultar",
+    "hide_hint": "Ocultar este aviso hasta cerrar la pestaña"
+  },
   "lang": {
     "select": "Idioma"
   },
@@ -24,15 +44,6 @@
     "casals": "Casals",
     "contact": "Contacto",
     "build": "Realms GOS {version} ({commit})"
-  },
-  "demo_notice": {
-    "title": "Demo con datos simulados.",
-    "body": "Nada de lo que hay aquí es un servicio público real, y todos los precios y tokens son dinero de juego sin valor. Todo lo que introduzcas es público y se borra en el próximo reinicio. Por favor, no introduzcas datos personales reales.",
-    "privacy": "Privacidad",
-    "terms": "Condiciones",
-    "report": "Denunciar contenido",
-    "hide": "Ocultar",
-    "hide_hint": "Ocultar este aviso hasta cerrar la pestaña"
   },
   "kind": {
     "extensions": "Extensiones",

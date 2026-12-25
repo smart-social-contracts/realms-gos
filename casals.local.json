@@ -8,6 +8,7 @@
       "dns": {
         "provider": "none"
       },
+      "gos_environment": "local",
       "marketplace_host": "",
       "casals_host": "",
       "principals": {
@@ -265,7 +266,7 @@
               ],
               "content": "frontend/marketplace-assets/0.7.0",
               "files": {
-                "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"marketplace_backend\": \"$stand.backend\", \"file_registry\": \"$canister:fleet-file-registry\"};\n"
+                "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"marketplace_backend\": \"$stand.backend\", \"file_registry\": \"$canister:fleet-file-registry\", \"gos_environment\": \"$env.gos_environment\"};\n"
               },
               "health": [
                 {

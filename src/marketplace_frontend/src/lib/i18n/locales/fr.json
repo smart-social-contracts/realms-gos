@@ -3,6 +3,17 @@
     "banner": "Build de test, mode test : rien ici n'est réel.",
     "banner_signed_in": "Build de test, mode test : vous êtes connecté avec une clé de test publique que tout le monde peut utiliser. Rien ici n'est réel."
   },
+  "environment_bar": {
+    "caution": "ATTENTION :",
+    "staging": {
+      "label": "Staging",
+      "message": "Environnement de test"
+    },
+    "unknown": {
+      "label": "Environnement inconnu",
+      "message": "Ce site n'est pas configuré correctement"
+    }
+  },
   "lang": {
     "select": "Langue"
   },
