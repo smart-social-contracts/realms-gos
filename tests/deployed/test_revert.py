@@ -204,11 +204,14 @@ def test_e_no_codex_changes_the_team_and_the_team_is_told_when_a_codex_method_fa
     assert inbox(realm, alice) == [told, told]  # a day on, it still fails
     assert failures(realm, alice)["x/town/water.py"]["check_proposal_create"]["count"] == 3
 
-    for title, attempted in (("change the team", "department_set_policy"), ("designate", "it_team_set"),
-                             ("by id", "department_set_policy")):
+    for title, attempted in (("change the team", "department_set_policy"), ("designate", "it_team_set")):
         ok(realm, "proposal_create", alice, title=title)
         error = failures(realm, alice)["x/town/register.py"]["on_proposal_create"]["error"]
         assert error.startswith(f"{attempted}: ") and ("no codex may" in error or "reserved operation" in error), error
+    # By the internal id of its row the team is no department at all: a row is found by its name alone.
+    ok(realm, "proposal_create", alice, title="by id")
+    error = failures(realm, alice)["x/town/register.py"]["on_proposal_create"]["error"]
+    assert error == f"department_set_policy: unknown Department '{team}'", error
     policy = ok(realm, "department_get", alice, query=True, department="IT")["department"]["policy"]
     assert policy["m"] == 2 and policy["n"] == 3 and status(realm, alice)["it_team"] == "IT"
 
