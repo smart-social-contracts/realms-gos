@@ -242,7 +242,7 @@ def apply(name, args, declared, legacy=False):
     vote (``VOTED``) and its time zone, which no codex sets (GGG I-ADM-4; the layered runtime refuses it too)."""
     from core import legislation
 
-    refused = legislation.refused_effect(name)
+    refused = legislation.refused_effect(name, args)
     if refused:
         return {"ok": False, "error": refused}
     if legacy and name in VOTED:

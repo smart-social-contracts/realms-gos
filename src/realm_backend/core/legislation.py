@@ -502,7 +502,7 @@ def _effect(name, args):
     spec = ops().get(name)
     if spec is None:
         return {"ok": False, "error": f"unknown operation '{name}'"}
-    refused = refused_effect(name)
+    refused = refused_effect(name, args)
     if refused:
         return {"ok": False, "error": refused}
     try:
@@ -534,13 +534,17 @@ def effect_ops():
     return _CODEX["effects"]
 
 
-def refused_effect(name):
-    """Why no codex makes ``name`` as an effect, or None: a codex's effects are writes from a list (``effect_ops``),
-    never a read, which a codex makes through its reads and sees through VIEWS (``shown_reply``, ``_read``); never an
-    operation of the realm's own beyond GGG's; never one about a proposal or a vote on one but the filing of one."""
+def refused_effect(name, args=None):
+    """Why no codex makes ``name`` with ``args`` as an effect, or None: a codex's effects are writes from a list
+    (``effect_ops``), never a read, which a codex makes through its reads and sees through VIEWS (``shown_reply``,
+    ``_read``); never an operation of the realm's own beyond GGG's; never one about a proposal or a vote on one but the
+    filing of one. A codex acts as the realm, which is no member of itself: it never joins it, nor names the realm as
+    the user it seats, gives a profile or enrols."""
     spec = ops().get(name)
     if spec is None:
         return f"unknown operation '{name}'"
+    if name == "realm_join" or (isinstance(args, dict) and args.get("user") == chain.self_id()):
+        return f"{name} would make the realm its own member: a codex acts as the realm, and no member of it"
     if spec["read"] or spec["only_reads"]:
         return f"{name} reads: a codex reads through its reads, never as an effect"
     if name.startswith(ABOUT_VOTES) and name not in FILES_VOTES:

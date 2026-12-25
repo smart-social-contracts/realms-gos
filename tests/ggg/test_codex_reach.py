@@ -176,3 +176,12 @@ def test_a_legacy_codexs_effects_are_reported_without_their_secrets():
     init = ok("codex_install", "ctl", manifest=manifest, source=INVITING)["init"]
     [effect] = init["effects"]
     assert effect["ok"] and Invite.count() == 1 and "code" not in json.dumps(init) and "id" not in effect["invite"]
+
+
+def test_a_codex_never_makes_the_realm_its_own_member():
+    import fake_chain
+
+    for name, args in (("realm_join", {}), ("appoint", {"position": "finance.treasurer", "user": fake_chain.SELF}),
+                       ("role_assign", {"user": fake_chain.SELF, "profile": "admin"})):
+        out = op.run(sandbox.apply(name, args, (name,), legacy=True))
+        assert not out["ok"] and "its own member" in out["error"], name
