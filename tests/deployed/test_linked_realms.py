@@ -43,7 +43,8 @@ def net(wasm_of, people):
 
 @pytest.fixture(scope="module")
 def capital(net):
-    return net.realm("capital")
+    # Alice lives in north alone: the realm's directory gives each person one home, and a move leaves from it.
+    return net.realm("capital", members=("bob",))
 
 
 @pytest.fixture(scope="module")

@@ -147,7 +147,9 @@ def net(wasm_of, people):
 
 def test_a_second_approval_sent_while_the_first_waits_on_another_canister_is_refused(net, people):
     alice, claude = people["alice"], people["claude-conn"]
-    capital, north, south = net.realm("capital"), net.realm("north", members=("alice",)), net.realm("south")
+    # Alice lives in north alone: the realm's directory gives each person one home, and a move leaves from it.
+    capital, north = net.realm("capital", members=("bob",)), net.realm("north", members=("alice",))
+    south = net.realm("south", members=("bob",))
     net.register_quarters(capital, north, south)
     north.ok("delegation_grant", "alice", delegate=claude, groups=["membership"], expires_in=30 * DAY)
     filed = north.ok("self_change_quarter", claude, quarter=south.cid, on_behalf_of=alice)
