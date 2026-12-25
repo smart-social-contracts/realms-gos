@@ -4785,6 +4785,23 @@
   "relationships": {},
   "version": 1
  },
+ "RetiredDepartment": {
+  "alias": "id",
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "retired_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Row": {
   "alias": null,
   "fields": {},

@@ -4,7 +4,7 @@ from .user import User, UserPicture
 from .user_profile import UserProfile
 from .permission import Permission
 from .invite import Invite
-from .department import Department
+from .department import Department, RetiredDepartment
 from .position import Position, Appointment
 from .department_authority import Authority
 from .extension import Extension

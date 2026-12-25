@@ -14,5 +14,5 @@ from ggg.justice import Appeal, Case, Court, Dispute, Judge, Penalty, Verdict
 from ggg.land import Land, Zone
 from ggg.system import (Appointment, Authority, Department, Dispatch, Document, EmailOut, EmailState, Event, Extension,
                         External, Invite, KeyEnvelope, MemberEmail, Notification, Permission, Position, RealmSecret,
-                        User, UserPicture, UserProfile)
+                        RetiredDepartment, User, UserPicture, UserProfile)
 from ic_basilisk_toolkit.entities import Call, Task, TaskExecution, TaskSchedule, TaskStep  # noqa: F401

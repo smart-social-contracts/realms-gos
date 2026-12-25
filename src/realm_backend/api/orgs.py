@@ -4,7 +4,7 @@ from core.principal import valid as principal_text
 from api import members
 from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, listed, next_id, page, ref, sized, view
 from ggg import (Appointment, Authority, Department, Document, GuestUser, Member, Organization, Position, Proposal, Realm,
-                 User, UserProfile)
+                 RetiredDepartment, User, UserProfile)
 from ggg.identity.organization import KINDS
 from core.op import direct, op
 from core.pending import held, principal, principals, quoted
@@ -16,9 +16,6 @@ ORG_MOVES = {"active": {"suspended", "dissolved"}, "suspended": {"active", "diss
 # ``codex`` for a codex, ``governance`` for department_set_policy called by anyone else (the founder in setup, a vote, a
 # capital for its new quarter). A policy nobody chose is the default, which a stored 1 of 1 looks the same as.
 CHOSEN_BY = "policies_chosen_by"
-# The names of the departments deleted here, which no other department takes unless the root makes it again
-# (``retired``): what was filed with a department, its documents and the grants to it name it by its name.
-RETIRED = "retired_departments"
 DEFAULT_POLICY = {"m": 1, "n": 1, "quorum": 0, "veto": []}
 SEAT_FIELDS = ("title", "salary", "salary_period")
 
@@ -132,9 +129,9 @@ def profile_of(c, args):
 
 
 def retired(name):
-    """Whether ``name`` is a deleted department's: recorded when it was deleted, or, for one deleted before the realm
-    recorded it, still named by a grant of authority or a document."""
-    if name in ((Realm["1"].manifest_data or {}).get(RETIRED) or []):
+    """Whether ``name`` is a deleted department's: recorded when it was deleted (RetiredDepartment), or, for one deleted
+    before the realm recorded it, still named by a grant of authority or a document."""
+    if RetiredDepartment["id", name] is not None:
         return True
     return (next(each(Authority, "target", f"Department:{name}"), None) is not None
             or next(each(Document, "department", name), None) is not None)
@@ -142,20 +139,24 @@ def retired(name):
 
 def retire(name, on):
     """Record ``name`` as a deleted department's (``on``), or as one made again."""
-    data = Realm["1"].manifest_data or {}
-    names = [n for n in (data.get(RETIRED) or []) if n != name] + ([name] if on else [])
-    Realm["1"].manifest_data = {**data, RETIRED: names}
+    row = RetiredDepartment["id", name]
+    if on and row is None:
+        RetiredDepartment(id=name, retired_at=chain.now())
+    elif not on and row is not None:
+        row.delete()
 
 
 def with_the_roots_power(c):
-    """Whether ``c`` acts with the root department's power: a holder of ``all``, a decision of the root department or
-    of the whole realm that a vote accepted, or a codex's own code (an install, an upgrade, a hook)."""
+    """Whether ``c`` acts with the root department's power: a holder of ``all`` in their own name, a decision of the
+    root department or of the whole realm that a vote accepted, or a codex's own code (an install, an upgrade, a hook).
+    A delegate does not, whatever its grant: taking over a deleted department's filings and grants is more than a
+    grant says."""
     if c.origin == "codex":
         return True
     if c.origin == "replay":
         decided = Proposal["id", c.proposal] if c.proposal else None
         return decided is not None and (decided.department is None or bool(decided.department.is_root))
-    return "all" in auth.permissions(c.user)
+    return not c.delegated and "all" in auth.permissions(c.user)
 
 
 @op("org.create", governed=parent_of, returns="department")

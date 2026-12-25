@@ -1,3 +1,4 @@
+import json
 import pytest
 
 from core import auth
@@ -374,3 +375,33 @@ def test_a_department_deleted_before_names_were_retired_is_retired_by_what_still
     refused = call("department_create", "carla", department="Archive", parent="Infrastructure")
     assert refused["kind"] == "conflict" and "deleted department" in refused["error"]
     assert ok("department_create", "ctl", department="Archive", parent="Infrastructure")["took_over"] is True
+
+
+def test_two_thousand_retired_names_crowd_out_nothing_the_realm_keeps():
+    from api import orgs
+    from core import signing
+
+    world.build()
+    for n in range(2000):
+        orgs.retire(f"Department number {n:04d} with a long name", True)
+    assert orgs.retired("Department number 1999 with a long name")
+    ok("setup_step", "ctl", step="realm", name="Agora")  # setup's record
+    ok("governance_update", "ctl", voting_window=3 * DAY)  # the proposal rules
+    signing.keep("journal", first_day="2026-12-25")  # the signing state
+    data = Realm["1"].manifest_data
+    assert "realm" in data["setup"]["done"] and signing.state("journal")["first_day"] == "2026-12-25"
+    assert "retired" not in json.dumps(data)
+
+
+def test_a_delegate_of_a_root_holder_does_not_make_a_retired_name_again():
+    """No grant reaches department_create in this release (poa.ENABLED); were one to, the root's power to take over a
+    deleted department's filings and grants is still not the delegate's."""
+    from api import orgs
+    from core.op import Call
+
+    deleted_parks()
+    ok("delegation_grant", "ctl", delegate="claude-conn", groups=["*"], expires_in=30 * DAY)  # everything
+    assert call("department_create", "claude-conn", department="Parks", parent="Infrastructure",
+                on_behalf_of="ctl").get("denied") and Department["Parks"] is None
+    assert orgs.with_the_roots_power(Call("ctl", "ctl", "user"))
+    assert not orgs.with_the_roots_power(Call("ctl", "claude-conn", "user"))
