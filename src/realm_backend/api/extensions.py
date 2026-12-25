@@ -361,9 +361,37 @@ def trusted_or_founder(c, named, digest, namespace, legacy_digest, website=False
         raise
 
 
+ID_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+
+
+def one_part(text):
+    """Whether ``text`` is one part of a registry namespace: letters, digits, '_', '-' and '.', starting with a letter
+    or a digit, so never empty, '.' or '..', and never holding a '/'."""
+    if not (isinstance(text, str) and text and text[0] in ID_CHARS):
+        return False
+    return all(c in ID_CHARS or c in "_-." for c in text)
+
+
+def is_semver(text):
+    """1.2.3, optionally followed by -pre or +build of letters, digits, '.' and '-'."""
+    if not isinstance(text, str):
+        return False
+    cut = min([i for i in (text.find("-"), text.find("+")) if i >= 0], default=len(text))
+    nums, suffix = text[:cut].split("."), text[cut + 1:]
+    if len(nums) != 3 or not all(n and all(c in "0123456789" for c in n) for n in nums):
+        return False
+    return cut == len(text) or (bool(suffix) and all(c in ID_CHARS or c in ".-" for c in suffix))
+
+
 def check_extension_args(args):
-    """``extension_install``'s ``checksum``, when there, is a package digest (``named_checksum``)."""
+    """``extension_install``'s ``checksum``, when there, is a package digest (``named_checksum``), and its
+    ``extension`` and ``version`` each make one part of the registry namespace ``ext/<extension>/<version>``, which is
+    also where its frontend's files go: an extension's id, and a semver version."""
     named_checksum(args)
+    if not one_part(args.get("extension")):
+        raise Fail("extension is an id of letters, digits, '_', '-' and '.', starting with a letter or a digit")
+    if not is_semver(args.get("version")):
+        raise Fail("version is semver, such as 1.0.0 or 1.0.0-beta.1")
 
 
 def installing_extension(user, args, grant):
