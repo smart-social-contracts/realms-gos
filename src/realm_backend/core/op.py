@@ -251,6 +251,12 @@ def decides_alone(user, department, perm):
     return members.decides_alone(user, department, perm)
 
 
+def beyond_department(department, name):
+    from api import members  # it imports this module
+
+    return members.beyond(department, name)
+
+
 def direct(department):
     p = department.policy or {}
     return int(p.get("m", 1)) <= 1 and int(p.get("n", 1)) <= 1 and not p.get("quorum") and not p.get("veto")

@@ -1213,7 +1213,10 @@ class Amendment(above("amendment")):
 - **A department lets the codex do no more than it may do itself.** Whatever the methods answer, an install that a
   department decided is refused when an own chapter it adds or changes lists in `acts` (§9.3), or a single-file codex in its
   capabilities, an operation that the department does not hold the permission of, that a vote decides, that hands out
-  permissions, or whose permission depends on its arguments. The whole realm can approve those.
+  permissions, or whose permission depends on its arguments. The whole realm can approve those. The chapter stays that
+  department's word (`decided_by` in the codex's record) until the whole realm changes it. While it is, its hooks do no
+  such operation either, listed or not, alone or through another chapter; a governed one they queue is still proposed.
+  A quarter gets the same word from its capital.
 - The rules are those the realm's own layer states: a layer from above on the same subject matter does not take them away.
   An install whose new codex has rules that could not be asked (no `*`, a method that does not exist, rules in two
   chapters) is refused, since only a revert would change that codex again.
@@ -1595,7 +1598,7 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   hook queue GGG operations "which the GOS runs as the realm, under the same permissions as any caller", and
   rule 9 of §2 and the `self` API of §4.5 put no catalogue between a chapter and GGG, so the operation an effect
   names is the one declared for it. Plainly: **a chapter can do, as the realm, anything the realm itself may do
-  directly** through a GGG operation, and nothing that takes a permission it does not hold: a layered codex holds
+  directly** through a GGG operation, unless a department alone decided the chapter (§7.1), and nothing that takes a permission it does not hold: a layered codex holds
   none, so an effect hands out no permission (I-ID-3) and no invite to a profile that carries one (a legacy
   codex's effects keep acting for the realm as before, marked as such by the legacy hook path alone). **A governed
   operation it queues is never run, whatever the department's policy: it becomes a proposal the realm files**,

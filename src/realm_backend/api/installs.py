@@ -550,8 +550,6 @@ def build(job):
     current = codex.active()
     if current is not None and current.id == codex_id:
         raise Conflict(f"{codex_id} is already the active codex")
-    if len(json.dumps(entries)) > JSON_MAX:
-        raise Fail(f"a codex of {len(entries)} chapters with these URLs is more than the realm stores per codex")
     if not announced(job):  # a quarter runs what its capital decided
         own = planned.layers[-1]
         update_rules.refuse_unusable(out["views"], own)
@@ -560,6 +558,13 @@ def build(job):
         job = InstallJob[job.id]
         if job.status != "running":
             return None
+        update_rules.attribute(current, entries, own, job.proposal, job.change_list.get("department", ""))
+    else:
+        for chapter, department in job.staged["announced"].get("decided_by", {}).items():
+            if chapter in entries:
+                entries[chapter]["decided_by"] = department
+    if len(json.dumps(entries)) > JSON_MAX:
+        raise Fail(f"a codex of {len(entries)} chapters with these URLs is more than the realm stores per codex")
     when = activates_at_of(job)
     row = LayeredCodex[codex_id]
     was = view(row, *REUSED) if row is not None else None  # a legislation the realm ran before keeps its row

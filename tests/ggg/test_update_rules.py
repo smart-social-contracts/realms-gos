@@ -9,7 +9,7 @@ import pytest
 import world
 from core import op, sandbox
 from core.db import Fail
-from ggg import Department, Event, Fund, InstallJob, Proposal, Realm, Task, TaskSchedule, User, UserProfile
+from ggg import Event, Fund, InstallJob, Invoice, LayeredCodex, Proposal, Realm, Task, TaskSchedule, User, UserProfile
 from kit import denied, fire_timers, later, ok, rows
 from test_installs import FOUR, active_id, change_list, install, job, realm, run_job  # noqa: F401  realm: a fixture
 
@@ -198,6 +198,57 @@ def test_a_department_that_changes_a_chapter_answers_for_the_acts_it_had(trustin
     again = BYLAW % ('"fund_create"', 'fund_create(fund="PURSE", name="Purse")')
     assert "finances may not do fund_create" in judges({"arcadia/finances": text(again)})
     assert judges({"arcadia/roads": text(FINANCES.replace("Finances", "Roads").replace("finances", "roads") % 1)}) == ""
+
+
+FEE = 'invoice_create(payer="User:alice", amount=100, items=[{"concept": "fee", "amount": 100}], reason="fee")'
+PLAIN = BYLAW.replace("    acts = [%s]\n", "")  # what no department votes on, a hook does with no acts at all
+
+
+def bylaw(effect, name="Finances"):
+    return text((PLAIN % effect).replace("Finances", name).replace("finances", name.lower()))
+
+
+def failures():
+    return json.dumps(ok("codex_status", "alice")["failures"])
+
+
+def test_a_departments_bylaw_without_acts_is_held_to_the_department_too(trusting):
+    """No vote governs an invoice, so a hook makes one with no ``acts``: the realm asks for it what Justice may do."""
+    assert judges({"arcadia/finances": bylaw(FEE)}) == ""
+    fire_timers()
+    assert rows(Invoice) == [] and "finances is the word of Justice alone: Justice does not hold treasury.manage" in failures()
+    judge = UserProfile["justice.judge"]
+    judge.allowed_to = [*judge.allowed_to, "treasury.manage"]
+    assert judges({"arcadia/finances": bylaw(FEE.replace("100", "101"))}) == ""
+    fire_timers()
+    assert [i.amount for i in rows(Invoice)] == [101] and failures() == "{}"
+    assert judges({"arcadia/finances": bylaw('fund_create(fund="CHEST", name="Chest")')}) == ""
+    fire_timers()
+    assert rows(Proposal)[-1].action["op"] == "fund_create" and Fund["CHEST"] is None  # what a vote decides is proposed
+
+
+def test_a_chapter_is_the_word_of_who_last_changed_it(trusting):
+    def word():
+        return LayeredCodex[active_id()].chapters["arcadia/finances"].get("decided_by")
+
+    assert word() is None and judges({"arcadia/finances": bylaw(FEE)}) == "" and word() == "Justice"
+    assert everyone({"arcadia/roads": text(FINANCES.replace("Finances", "Roads").replace("finances", "roads") % 1)},
+                    SEVEN, TWO_THIRDS) == ""
+    assert word() == "Justice" and rows(Invoice) == []  # the realm changed another chapter
+    assert everyone({"arcadia/finances": bylaw(FEE.replace("100", "102"))}, SEVEN, TWO_THIRDS) == ""
+    fire_timers()
+    assert word() is None and [i.amount for i in rows(Invoice)] == [102]
+
+
+def test_a_department_does_not_act_through_the_realms_chapter(trusting):
+    """The realm's Caller uses Finances, which Justice then changes to make an invoice there."""
+    helper = "from realms.legislation import above\n\nclass Finances(above('finances')):\n    def pay(self):\n        %s\n"
+    caller = CALLER.replace('["helper"]', '["finances"]').replace("legislation.helper.%s()", "legislation.finances.pay()").replace(
+        '        self.ggg.fund_create(fund="CHEST", name="Chest")\n', "")
+    assert everyone({"arcadia/caller": text(caller), "arcadia/finances": text(helper % "return 1")}, SEVEN, TWO_THIRDS) == ""
+    assert judges({"arcadia/finances": text(helper % ("self.ggg." + FEE))}) == ""
+    fire_timers()
+    assert rows(Invoice) == [] and "finances is the word of Justice alone" in failures()
 
 
 def test_every_operation_that_hands_out_permissions_is_kept_from_a_departments_codex():

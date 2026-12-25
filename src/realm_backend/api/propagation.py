@@ -61,12 +61,19 @@ def announce(job):
     refuses to stage a codex it cannot announce, and its install fails with the reason."""
     row = LayeredCodex[job.staged["codex"]]
     body = {"codex": row.id, "checksum": job.change_list["checksum"], "at": row.activates_at or job.started_at,
-            "proposal": job.proposal, "layers": for_quarters(job.staged["layers"])}
+            "proposal": job.proposal, "layers": for_quarters(job.staged["layers"]), **words(row)}
     size = len(json.dumps(body))
     if size > JSON_MAX and audience():
         raise Fail(f"the layers from above are too big to announce to the quarters: {size} characters, at most "
                    f"{JSON_MAX}")
     tell_all(STAGE, body)
+
+
+def words(row):
+    """For a quarter that stages the codex ``row``: which of its chapters are a department's word (``decided_by``,
+    api.update_rules.attribute), by chapter id, when some are."""
+    found = {chapter: entry["decided_by"] for chapter, entry in row.chapters.items() if entry.get("decided_by")}
+    return {"decided_by": found} if found else {}
 
 
 def for_quarters(layers):
@@ -131,7 +138,7 @@ def send_whole(cid, codex_id):
     realm = store.own_source()
     body = {"codex": target.id, "at": 0, "proposal": target.proposal,
             "layers": change_list.layers_for(installs.installed_layers(target, realm), [], None),
-            "own": {"source": realm, **installs.own_layer(target, realm)}}
+            "own": {"source": realm, **installs.own_layer(target, realm)}, **words(target)}
     if len(json.dumps(body)) <= JSON_MAX:
         yield from tell(cid, STAGE, body, recorded=lambda reply: taken_up(cid, reply))
 
@@ -186,7 +193,8 @@ def staging(codex_id):
 
 def on_stage(c, body):
     """From the capital: stage the codex ``codex`` (its change list is stored under ``checksum`` there) and switch to
-    it at ``at``, with the ``layers`` from above the capital staged: the capital is the quarter's authority for them, and
+    it at ``at``, with the ``layers`` from above the capital staged and, in ``decided_by``, the chapters that are a
+    department's word (``words``): the capital is the quarter's authority for them, and
     the codex id the quarter builds must still be the one announced. A quarter that runs no codex is sent the codex
     whole instead of a change list (``bring``): the capital's ``own`` layer, which it builds with the ``layers``; a
     quarter that runs a codex, or voted to run none, answers that it refuses it, and its audit log keeps why.
@@ -202,6 +210,9 @@ def on_stage(c, body):
                    "layers, at} for the whole codex")
     if not ((layers is None and whole is None) or staged_layers(layers)):
         raise Fail("layers are {relays: [...], vouchers: {...}, vouching: {...} or null}")
+    words = body.get("decided_by") or {}
+    if not (isinstance(words, dict) and all(isinstance(department, str) for department in words.values())):
+        raise Fail("decided_by is {chapter: department}")
     current = runtime.active()
     if current is not None and current.id == codex_id:
         return {"staged": "active"}
@@ -220,7 +231,7 @@ def on_stage(c, body):
     # The job names no proposal: the capital's id could be the id of one of this realm's own, which would then switch it.
     job = store.start_job("", {"url": "", "checksum": checksum} if whole is None else {"codex": codex_id})
     job.staged = {"announced": {"codex": codex_id, "at": at, "capital": c.by,
-                                "proposal": str(body.get("proposal") or "")}}
+                                "proposal": str(body.get("proposal") or ""), **({"decided_by": words} if words else {})}}
     if layers is not None:  # a capital on the previous release sends none, and the job reads this realm's records
         job.staged = {**job.staged, "layers": layers}
     if whole is not None:  # the change list the job checks, which it does not fetch (installs.fetch_change_list)

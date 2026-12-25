@@ -16,7 +16,8 @@ A function gets the change: ``files``, each with its ``file``, ``change`` (added
 whether it was the ``whole_realm``; and ``votes`` (``yes``, ``no``, ``abstain``, ``eligible``). It answers True or a refusal.
 
 Whatever the functions answer, a department's word lets the codex do by itself (a chapter's ``acts``, a single-file codex's
-capabilities) only what the department itself may do (``refuse_more_than_held``).
+capabilities) only what the department itself may do (``refuse_more_than_held``), and what a chapter's hooks do is held to it
+for as long as the chapter is the department's word (``attribute``).
 
 A revert asks nobody here: no codex can keep the realm from going back (§10).
 """
@@ -173,6 +174,21 @@ def refuse_more_than_held(department, was, new, acts):
                 why = members.beyond(department, name)
                 if why:
                     raise Fail(f"{file} may not do {name} by itself on the word of {department.id} alone: {why}")
+
+
+def attribute(current, entries, own, proposal_id, directly=""):
+    """Note in ``entries``, the chapters of a layered codex about to replace ``current``, whose word each chapter of the realm's
+    layer ``own`` is, when it is not the whole realm's: ``decided_by``, the department that last changed it. What such a
+    chapter's hooks do is held to what that department may do (core.legislation.beyond)."""
+    before, office = current.chapters if isinstance(current, LayeredCodex) else {}, ""
+    if current is not None and Realm["1"].status != "setup":
+        department = Department[decision(proposal_id, directly)["department"]]
+        office = "" if department.is_root else department.id
+    for chapter, entry in entries.items():
+        was = before.get(chapter, {})
+        by = was.get("decided_by") if was.get("sha256") == entry["sha256"] else office
+        if by and entry["source"] == own:
+            entry["decided_by"] = by
 
 
 def check(current, new, proposal_id, directly="", views=None, own="", capabilities=()):

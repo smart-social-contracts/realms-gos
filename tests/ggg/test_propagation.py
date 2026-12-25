@@ -957,3 +957,33 @@ def test_a_codex_cannot_refuse_the_messages_that_carry_a_codex_across_the_quarte
     assert [n["title"] for n in ok("notification_list", "alice")["notifications"]] == []  # no hook saw them
     assert legislation.is_reserved("federation_message", {"topic": "codex.revert", "body": {}})
     assert not legislation.is_reserved("federation_message", {"topic": "ping", "body": {}})
+
+
+def test_a_quarter_knows_which_chapters_are_a_departments_word(federation, monkeypatch):
+    """The capital says so with the codex, and a hook that runs in the quarter is held to the department there too."""
+    from ggg import UserProfile
+    from test_update_rules import CONSTITUTION, FINANCES, judges, text
+
+    install(change_list({"arcadia/constitution": text(CONSTITUTION), "arcadia/finances": text(FINANCES % 5)}))
+    judge = UserProfile["justice.judge"]
+    judge.allowed_to, Realm["1"].status = [*judge.allowed_to, "codex.install"], "alpha"
+    assert "decided_by" not in staged(federation[0])[-1]
+    assert judges({"arcadia/finances": text(FINANCES % 7)}) == ""
+    assert staged(federation[0])[-1]["decided_by"] == {"arcadia/finances": "Justice"}
+    federation[1].calls.clear()
+    report("south", "")
+    fire_due()
+    assert staged(federation[1])[-1]["decided_by"] == {"arcadia/finances": "Justice"}  # the codex sent whole
+
+
+def test_a_quarter_keeps_the_departments_word_its_capital_names(monkeypatch):
+    quarter(monkeypatch, "north")
+    layer = own_layer()
+    listed = change_list(layer)
+    capital_serving(layer, listed, running=expected_id(layer))
+    at = fake_chain.now() + HOUR
+    assert "decided_by is" in announce(layer, listed, at, decided_by=["Justice"])["error"]
+    announce(layer, listed, at, decided_by={"arcadia/tax": "Justice", "arcadia/gone": "Justice"})
+    run_job()
+    chapters = LayeredCodex[expected_id(layer)].chapters
+    assert {c for c, entry in chapters.items() if entry.get("decided_by") == "Justice"} == {"arcadia/tax"}
