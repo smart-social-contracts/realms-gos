@@ -129,7 +129,7 @@ test.beforeAll(async () => {
 	expect(await (await registryAs(other)).redeem_invitation_code(A.used_code)).toHaveProperty('Ok');
 });
 
-// The Alpha bar is production's (environment-bar.js of gos-as-a-service), so a local stack shows none.
+// The portal shows no Alpha bar on a local stack (environment-bars.js of gos-as-a-service).
 test('/deploy-gos asks a signed-out visitor to sign in, says a code is required and how to ask for one', async ({
 	page
 }) => {
