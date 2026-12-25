@@ -2,7 +2,8 @@
 Its seats and its policy are whatever the admins set; this module only says which department it is, and which calls
 would change it or its seat holders, for the realm to refuse when a codex makes them (§10.3)."""
 
-from core.db import Fail, Forbidden, each, named
+from core import invites
+from core.db import Fail, Forbidden, NotFound, each, named
 
 # The permission the team's seat holders hold, to start ``codex_revert_fast`` (the department's own policy decides it).
 # Only the seats of the team give it: no profile may list it.
@@ -72,6 +73,24 @@ def _held_by_team(profile, team):
     return False
 
 
+def _suspends_seat_holder(penalty, team):
+    """Whether carrying out ``penalty`` gives a member who holds a seat in the department ``team`` a status other than
+    active: it is a suspension whose target is their user (``User:<id>``), and penalty_execute suspends its member."""
+    from ggg import User
+
+    kind, _, key = (penalty.target or "").partition(":")
+    user = _row(User, key) if kind == "User" else None
+    return penalty.kind == "suspension" and user is not None and _holds_seat(user.id, team)
+
+
+def _invite(key):
+    """The invite ``key`` names, found as invite_revoke finds it (by its handle, or its id), or None."""
+    try:
+        return invites.invite_named(key)
+    except NotFound:
+        return None
+
+
 def _removes_from(profile, args):
     """Whether the ``profile_edit`` with ``args`` takes a permission from ``profile``: it replaces ``allowed_to`` by a
     list that lacks one the profile has."""
@@ -84,7 +103,7 @@ def _changes(name, args, team):
     holds them, an invite to one of them, its place in the realm, its existence), or takes something from a member who
     holds a seat in it (their status, their roles, a permission of a profile they have, the authority the team was
     given)."""
-    from ggg import Appointment, Authority, Department, Member, Position, User, UserProfile
+    from ggg import Appointment, Authority, Department, Member, Penalty, Position, User, UserProfile
 
     if name == "it_team_set":
         return True
@@ -104,6 +123,12 @@ def _changes(name, args, team):
         # Each operation finds its user in its own class, and a member and a user need not share an internal id.
         member = _row(Member if name == "user_set_status" else User, args.get("user"))
         return member is not None and _holds_seat(member.id, team)
+    if name == "penalty_execute":
+        penalty = _row(Penalty, args.get("penalty"))
+        return penalty is not None and _suspends_seat_holder(penalty, team)
+    if name == "invite_revoke":
+        invite = _invite(args.get("invite"))
+        return invite is not None and _seat_of(_row(Position, invite.position), team)
     if name == "profile_edit":
         profile = _row(UserProfile, args.get("profile"))
         return profile is not None and _held_by_team(profile.id, team) and _removes_from(profile, args)

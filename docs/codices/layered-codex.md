@@ -1862,7 +1862,8 @@ proposal's `effective_at` (§5.2).
    seat in it: a status other than active, a role, a permission from a profile they have, the authority the team
    was given. A department, a seat or a member is named as the operations find it, by its name or by its
    internal id, each operation in its own class (`user_set_status` finds a member, `user_remove` and
-   `role_revoke` a user). A department that is the team cannot be deleted until another is designated. A
+   `role_revoke` a user, `penalty_execute` the user a suspension names as its target, `invite_revoke` the seat of the
+   invite it names). A department that is the team cannot be deleted until another is designated. A
    realm still in setup when it was upgraded to the release that has `it_team_set` has a founder profile
    without `it_team.set` (existing profiles are not rewritten): its admins designate the team.
 4. **Reserved operations:** `codex.revert`, `codex.revert_fast`, `codex_uninstall` (no codex can keep the root from
