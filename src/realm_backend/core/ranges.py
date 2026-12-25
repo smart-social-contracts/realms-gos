@@ -12,12 +12,12 @@ from ggg_ranges import RANGES
 SECONDS_MAX = (2**63 - 1) // 1_000_000_000  # a GGG Timestamp, in the seconds the operations take
 # The bounds of the numbers the realm's own operations take (docs/ggg/spec.md §5), and of what the realm adds to an
 # operation of GGG's, as GGG gives its own: a time in seconds, a Money in a token's smallest units, a share in
-# hundred-millionths, a count. ``bounds`` reads them beside RANGES.
+# hundred-millionths, a count. ``bounds`` reads them beside RANGES. payroll_run's limit and withhold have none here:
+# api.treasury.batch_terms takes them within its own bounds, which a wider one here would only repeat less exactly.
 OWN = {
     "codex_task_schedule": {"every": (0, SECONDS_MAX)},
     "invoice_due_list": {"due_before": (0, SECONDS_MAX)},
     "invoice_surcharge": {"amount": (0, 2**128 - 1), "due_at": "date"},
-    "payroll_run": {"limit": (0, 4294967295), "withhold": (0, 100_000_000)},
 }
 # The dates a row keeps as GGG writes them, YYYY-MM-DD: checked, not turned into seconds.
 TEXT_DATES = frozenset(("date_of_birth",))

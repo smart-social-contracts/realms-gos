@@ -336,7 +336,7 @@ def build_all(m: Mundus) -> None:
         m.run(sys.executable, packer, "--variant", "test", cwd=gaas)
     else:
         registry = gaas / "src" / "realm_registry_backend"
-        m.run(sys.executable, "-m", "basilisk", "realm_registry_backend", registry / "main.py", cwd=gaas,
+        m.run(sys.executable, "-m", "basilisk", "realm_registry_backend", "src/realm_registry_backend/main.py", cwd=gaas,
               CANISTER_CANDID_PATH=str(registry / "realm_registry_backend.did"))
     m.run("npm", "ci", "--legacy-peer-deps", cwd=gaas)
 

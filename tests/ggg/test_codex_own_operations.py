@@ -200,7 +200,8 @@ def test_a_surcharge_due_on_a_day_is_due_at_its_end():
 
 
 @pytest.mark.parametrize("args", [{"limit": 2**40}, {"limit": 5, "withhold": 2 * 10**8, "kinds": ["tax"]},
-                                  {"limit": 5, "withhold": 10, "kinds": "tax"}])
+                                  {"limit": 5, "withhold": 10, "kinds": "tax"},
+                                  {"limit": 5, "withhold": 10, "kinds": [f"k{i}" for i in range(33)]}])
 def test_a_payroll_in_batches_takes_bounded_numbers_and_a_list_of_kinds(args):
     build()
     assert kind(call("payroll_run", "ctl", department="Infrastructure", period="2026-11", **args)) == "invalid_argument"
@@ -212,3 +213,99 @@ def test_a_codex_schedules_a_function_no_further_off_than_a_time_can_be():
                       ["codex_task_schedule"])["effects"]
     assert [(e["op"], e["ok"]) for e in effects] == [("codex_task_schedule", False)]
     assert Task["name", codex.task_name("tick")] is None
+
+
+def test_a_payroll_batch_is_bounded_by_the_operation_alone():
+    from core import ranges
+
+    assert "payroll_run" not in ranges.OWN  # batch_terms takes limit and withhold within its own bounds
+    build()
+    assert "limit is a whole number from 1 to 500" in call("payroll_run", "ctl", department="Infrastructure",
+                                                            period="2026-11", limit=2**40)["error"]
+
+
+def test_a_stage_hook_an_upgrade_cleared_the_timer_of_runs_after_it_once():
+    from api import setup
+
+    build()
+    Realm["1"].status = "alpha"
+    install(STAGES, ["realm_stage_set", "notification_send"], hooks=["init", "on_stage_change"])
+    assert Realm["1"].status == "beta" and titles() == []
+    fake_chain.state["timers"] = []  # an upgrade loses the timers
+    setup.start()
+    setup.start()  # twice, as two upgrades before it ran: the hook still runs once
+    for _ in range(3):
+        fire_timers()
+    assert titles() == ["stage beta", "stage production"] and Realm["1"].status == "production"  # each once, in order
+    assert setup.stages_due() == []
+
+
+TWO_STAGES = '''
+from ggg_sdk import hook, realm
+
+
+@hook
+def init(args):
+    realm.effect("realm_stage_set", stage="beta")
+    realm.effect("realm_stage_set", stage="production")
+    return {}
+
+
+@hook
+def on_stage_change(args):
+    realm.effect("notification_send", recipient="User:alice", title="stage " + args["stage"])
+    return {}
+'''
+
+
+@pytest.mark.parametrize("upgrade", [False, True], ids=["no upgrade", "an upgrade before they run"])
+def test_two_stages_a_codex_sets_in_one_reply_each_fire_their_hook_once_in_order(upgrade):
+    from api import setup
+
+    build()
+    Realm["1"].status = "alpha"
+    effects = install(TWO_STAGES, ["realm_stage_set", "notification_send"], hooks=["init", "on_stage_change"])["effects"]
+    assert [(e["op"], e["ok"]) for e in effects] == [("realm_stage_set", True)] * 2
+    assert Realm["1"].status == "production" and setup.stages_due() == ["beta", "production"] and titles() == []
+    if upgrade:
+        fake_chain.state["timers"] = []
+        setup.start()
+        setup.start()
+    for _ in range(3):
+        fire_timers()
+    assert titles() == ["stage beta", "stage production"] and setup.stages_due() == []
+
+
+DEPARTMENT_READ = '''
+from ggg_sdk import hook, realm
+
+
+@hook
+def init(args):
+    return {"got": realm.call("department_get", department="Infrastructure")}
+'''
+
+
+def test_a_codex_reads_a_department_and_its_seats_and_never_who_holds_them():
+    import json
+    from ggg import Position
+
+    build()
+    holders = {a.user for p in Position.instances() if p.department and p.department.id == "Infrastructure"
+               for a in p.appointments}
+    assert holders  # the world seats people in Infrastructure
+    out = install(DEPARTMENT_READ, ["department_get"], hooks=["init"])
+    assert out["ok"], out
+    got = out["result"]["got"]
+    assert set(got) == {"ok", "department", "positions"}
+    assert set(got["department"]) == set(legislation.VIEWS["Department"])  # no kind, no policy_decided
+    assert got["positions"] and {frozenset(p) for p in got["positions"]} == {
+        frozenset((*legislation.VIEWS["Position"], "filled"))}
+    assert any(p["filled"] for p in got["positions"])  # how many sit there, and not who
+    assert not any(h in json.dumps(got["positions"]) for h in holders)
+
+
+def test_a_codex_whose_manifest_does_not_name_department_get_does_not_read_it():
+    build()
+    out = install(DEPARTMENT_READ, ["profile_get"], hooks=["init"])
+    assert not out["ok"]
