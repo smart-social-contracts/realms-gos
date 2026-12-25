@@ -325,14 +325,15 @@ def test_the_hourly_look_is_one_chain_and_starts_again_after_an_upgrade():
 
 
 def test_a_vote_that_a_quarter_could_not_open_is_put_to_all_of_them_at_the_next_look():
-    from test_quarters import capital, reply
+    from test_quarters import capital
 
     capital("north")
     peer("north", federation_message=fake_chain.rejects("stopped"))
     member_of_the_eu(their_vote())
     assert "stopped" in Membership[EU].error and MembershipVote.count() == 0
-    reply("north", "federation_message", proposal="P-1")
+    peer("north", federation_message={"ok": True, "proposal": "P-1"})
     drive(member_realms.look())
+    assert Membership[EU].error == ""
     own = MembershipVote[f"{EU}:FV-7"].federal_vote
-    assert Membership[EU].error == "" and FederalVote[own].status == "open"
+    assert FederalVote[own].status == "open"
     assert FederalVote[own].action["op"] == "membership_vote_cast"
