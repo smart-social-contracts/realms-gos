@@ -55,6 +55,7 @@ from realms.legislation.resolver import check_uses
 
 console = Console()
 legislation_app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="legislation", help="Tools of the layered codex: check a legislation/ tree"
 )
 
