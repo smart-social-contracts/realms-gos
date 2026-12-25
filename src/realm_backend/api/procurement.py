@@ -354,6 +354,8 @@ def tender_award(c, args):
     t = find(Tender, args["tender"])
     lot = lot_named(t, args)
     b, _, why = awarded(t, lot, args)
+    if b.vendor.status == "dissolved":  # it is a party to nothing any more
+        raise Conflict(f"{b.vendor.id}, which bid {b.id}, is dissolved")
     title = f"{t.title}: {lot['title']}" if lot else t.title
     k = Contract(id=next_id(Contract, "C"), title=title, parties=[f"Department:{t.requester.id}",
                  f"Organization:{b.vendor.id}"], kind=t.kind, procedure=t.procedure, tender=t.id,

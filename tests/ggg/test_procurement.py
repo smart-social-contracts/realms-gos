@@ -362,3 +362,24 @@ def test_the_ggg_methods_record_a_notice_and_reply_with_the_tender():
     assert got["notices"][0]["published_at"] == "2026-09-21"
     refused = op.run(g.ggg_tender_notice({"tender": t, "journal": "nowhere", "ref": None, "at": None}))
     assert refused["Err"] == {"NotFound": None} or list(refused["Err"]) == ["NotFound"]
+
+
+def test_a_bid_opened_with_a_negative_price_is_refused():
+    agora()
+    t = tender()["tender"]
+    ok("tender_open", "carla", tender=t)
+    b1 = bid(t, "bob", "buildco", -48000, "n1")
+    later(31 * DAY)
+    refused = call("bids_reveal", "carla", tender=t, openings={b1: {"price": -48000, "nonce": "n1"}})
+    assert refused["kind"] == "invalid_argument" and "must be between 0 and" in refused["error"]  # core.ranges
+    assert Tender[t].status != "evaluation"
+
+
+def test_a_dissolved_vendor_is_awarded_nothing():
+    t, b1, b2 = evaluation()
+    ok("bid_score", "carla", bid=b1, scores={"price": 9, "quality": 8})
+    ok("bid_score", "carla", bid=b2, scores={"price": 7, "quality": 7})
+    Organization["buildco"].status = "dissolved"
+    refused = call("tender_award", "carla", tender=t)
+    assert refused["kind"] == "conflict" and "dissolved" in refused["error"] and not Tender[t].contract
+    assert ok("tender_award", "carla", tender=t, bid=b2, justification="the best bidder was dissolved")["winner"] == b2
