@@ -543,8 +543,9 @@ def refused_effect(name, args=None):
     ``_read``); never an operation of the realm's own beyond GGG's; never one about a proposal or a vote on one but the
     filing of one. A codex acts as the realm, which is no member of itself and no person: it never joins it, names the
     realm as the user it seats, gives a profile or enrols, nor makes a person's own act (a ``self.*`` permission: a
-    grant, a key, a home, a profile), in the call or in any call it carries to a vote."""
-    spec = ops().get(name)
+    grant, a key, a home, a profile), in the call or in any call it carries to a vote. It answers for any ``name`` and
+    ``args``, a text or None, and never raises."""
+    spec = ops().get(name) if isinstance(name, str) else None
     if spec is None:
         return f"unknown operation '{name}'"
     try:
@@ -554,8 +555,13 @@ def refused_effect(name, args=None):
     for called, called_args in calls:
         if called == "realm_join" or called_args.get("user") == chain.self_id():
             return f"{called} would make the realm its own member: a codex acts as the realm, and no member of it"
-        perm = auth.permission_needed(ops()[called], called_args) if called in ops() else None
-        if isinstance(perm, str) and perm.startswith("self."):
+        spec_of = ops().get(called)
+        try:
+            perms = (spec_of["perm"], auth.permission_needed(spec_of, called_args)) if spec_of else ()
+        except Exception:  # noqa: BLE001  a permission read from the arguments, which do not hold it
+            return f"the arguments of {called} do not say which permission it takes"
+        perm = next((p for p in perms if isinstance(p, str) and p.startswith("self.")), None)
+        if perm:  # the operation's own permission, or the one this call needs
             return f"{called} is a person's own act ({perm}): a codex acts as the realm, which is no person"
     if spec["read"] or spec["only_reads"]:
         return f"{name} reads: a codex reads through its reads, never as an effect"
@@ -575,8 +581,8 @@ def carried_calls(name, args):
     calls = [(name, args if isinstance(args, dict) else {})]
     while calls[-1][0] in it_team.CARRIERS:
         action = calls[-1][1].get("action")
-        if not isinstance(action, dict):
-            break
+        if not isinstance(action, dict) or not isinstance(action.get("op"), str):
+            break  # no call, or one that names no operation: the filing refuses it
         if len(calls) > CARRIED_DEPTH:
             raise Fail(f"{name} carries calls through more than {CARRIED_DEPTH} votes, one inside the other")
         calls.append((action.get("op"), action.get("args") if isinstance(action.get("args"), dict) else {}))

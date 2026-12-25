@@ -72,7 +72,7 @@ def window():
 def check_action(action):
     """An action must name a known operation and no ``on_behalf_of``: it runs once accepted as its proposer (see
     run_action), not as a member picked by whoever filed it."""
-    if action.get("op") not in ops():
+    if not isinstance(action.get("op"), str) or action["op"] not in ops():
         raise Fail(f"unknown operation '{action.get('op')}'")
     args = action.get("args")
     if args is not None and not isinstance(args, dict):

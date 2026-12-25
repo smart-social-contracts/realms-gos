@@ -221,7 +221,8 @@ def test_what_makes_the_realm_a_member_or_a_person_is_refused_in_a_carried_call_
         assert not out["ok"] and "its own member" in out["error"]
     grant = {"op": "delegation_grant", "args": {"delegate": "mallory", "groups": ["see"], "expires_in": 86400}}
     for name, args in (("delegation_grant", grant["args"]), ("proposal_create", {"title": "x", "action": grant}),
-                       ("private_data_update", {"private_data": "x"}), ("zone_set", {"cell": "8928308280fffff"})):
+                       ("private_data_update", {"private_data": "x"}), ("zone_set", {"cell": "8928308280fffff"}),
+                       ("crypto_grant", {"scope": "dept:Health:doc:DOC-1", "keys": {"mallory": "env"}})):
         out = op.run(sandbox.apply(name, args, (name,), legacy=True))
         assert not out["ok"] and "a person's own act" in out["error"], name
 
@@ -254,3 +255,35 @@ def test_a_legacy_codex_installed_in_setup_does_not_launch_the_realm():
     [effect] = ok("codex_install", "ctl", manifest=manifest, source=LAUNCHING)["init"]["effects"]
     assert not effect["ok"] and "which its founder and its host make" in effect["error"]
     assert Realm["1"].status == "setup"
+
+
+ODD = (7, [1], {"a": 1}, None, "")
+
+
+def test_refused_effect_answers_every_call_in_words_and_never_raises():
+    """Whatever an effect holds, its operation and arguments, direct or carried to a vote, refused_effect answers a
+    text or None: a malformed effect is the codex's failure, never the call's."""
+    with_perm_for = [name for name, spec in op.ops().items() if spec.get("perm_for")]
+    assert with_perm_for
+    shapes = [{}] + [{key: value} for key in ("user", "department", "quarter", "scope", "penalty") for value in ODD]
+    for name in with_perm_for:
+        for args in shapes:
+            for call in ((name, args), ("proposal_create", {"title": "x", "action": {"op": name, "args": args}})):
+                assert isinstance(legislation.refused_effect(*call), (str, type(None))), call
+    for odd in ODD:
+        assert isinstance(legislation.refused_effect(odd, {}), str)
+        carried = ("proposal_create", {"title": "x", "action": {"op": odd, "args": {}}})
+        assert isinstance(legislation.refused_effect(*carried), (str, type(None)))
+        if not isinstance(odd, str):  # the filing refuses an action that names no operation
+            assert legislation.carried_calls(*carried) == [carried]
+
+
+def test_a_proposal_whose_action_names_no_operation_is_refused_and_ends_nothing_else():
+    from kit import call
+
+    import world
+
+    world.build()
+    for odd in (7, [1], {"a": 1}, None):
+        out = call("proposal_create", "alice", title="x", action={"op": odd, "args": {}})
+        assert out["ok"] is False and out["kind"] in ("invalid_argument", "not_found", "forbidden"), out
