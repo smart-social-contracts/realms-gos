@@ -7,6 +7,7 @@ class Member(Row):
     __alias__ = "id"
     id = String()  # principal
     status = String(default="active", indexed=True)  # active | inactive | suspended | banned
+    status_reason = String(default="")  # why the status was set, in the words of who set it ("debt"); "" when unsaid
     joined_at = Integer(default=0)
     # The second the member last became active again, after being inactive or suspended; 0 if never. A vote that opened
     # before then does not count them (api.proposals.in_electorate).

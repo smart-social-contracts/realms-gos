@@ -13,6 +13,7 @@ from api import codex, installs, proposals
 from core.op import audit, by_one, call, op, ops
 from core.ratio import ONE
 from core.pending import quoted, without_secrets
+from api.members import in_charge
 from api.proposals import root
 
 VERSION = "VERSION_PLACEHOLDER"
@@ -625,8 +626,6 @@ def setup_launch(c, args):
     where nobody but a controller of the canister could (``root_officer``) launches only with ``empty_root`` true, which
     the audit log keeps with the call and the reply repeats. Only a vote of all members can then fill the root or change
     how it decides."""
-    from api import listing, quarters  # they import this module
-
     realm, d = Realm["1"], draft()
     if realm.status != "setup":
         raise Conflict("the realm has already launched")
@@ -647,12 +646,52 @@ def setup_launch(c, args):
     if d.get("founder"):
         founder = User["id", d["founder"]]
         founder.profiles = [p for p in founder.profiles if p.id != "founder"]
-    realm.status = stage
     remember("setup", {**d, "launched_at": chain.now(), **({"empty_root": True} if nobody else {})})
+    yield from enter(stage)
+    return {"realm": realm.id, "status": stage, **({"empty_root": True} if nobody else {})}
+
+
+def enter(stage):
+    """Put the realm in ``stage``, tell its quarters and the registries that list it, and run the codex's
+    ``on_stage_change``. A generator."""
+    from api import listing, quarters  # they import this module
+
+    Realm["1"].status = stage
+    note_stage(stage)
     quarters.push_settings()
     listing.publish_soon()
     yield from codex.hook("on_stage_change", {"stage": stage})
-    return {"realm": realm.id, "status": realm.status, **({"empty_root": True} if nobody else {})}
+
+
+def note_stage(stage):
+    """Keep the day, in the realm's time zone, on which it first entered ``stage``: a codex reads them (codex.hook)."""
+    stages = Realm["1"].manifest_data.get("stages", {})
+    if stage not in stages:
+        remember("stages", {**stages, stage: localtime.today()})
+
+
+NEXT_STAGE = {"alpha": "beta", "beta": "production"}  # GGG's lifecycle; nothing enters deprecation or terminated yet
+
+
+def next_stage(args):
+    """Refuse a stage that does not follow the realm's, before anyone votes on it, and again when the vote runs it."""
+    from api import quarters
+
+    quarters.refuse_synced({"status": args["stage"]})
+    now = Realm["1"].status
+    if args["stage"] != NEXT_STAGE.get(now):
+        raise Conflict(f"a realm in {now} cannot enter {args['stage']}"
+                       + (f": {NEXT_STAGE[now]} comes next" if now in NEXT_STAGE else ""))
+
+
+@op("realm.set_stage", governed=in_charge("realm.set_stage"), check=next_stage)
+def realm_stage_set(c, args):
+    """Move the realm to the next ``stage`` of its lifecycle: ``beta`` from alpha, ``production`` from beta. It never goes
+    back. ``department`` decides, if the realm gave it ``realm.set_stage``; without one, the whole realm votes. The
+    quarters follow their capital. Returns the ``status``."""
+    next_stage(args)
+    yield from enter(args["stage"])
+    return {"status": args["stage"]}
 
 
 def launch_stage():

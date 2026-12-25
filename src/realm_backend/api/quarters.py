@@ -90,7 +90,7 @@ SYNCED_IMAGES = ("logo_url", "background_image_url")
 SETTINGS_TOPIC = "realm.settings"
 # The operations that set a synced field, as the action of a federal vote: only the capital replays such an action.
 SETTING_OPS = ("realm_configure", "realm_configure_branding", "realm_configure_tokens", "realm_configure_trust_policy",
-               "setup_step", "setup_launch")
+               "setup_step", "setup_launch", "realm_stage_set")
 # manifest_data key on the capital: the sha256 of each image as it is now, so that a sync does not hash ~1 MB each time.
 DIGESTS = "image_digests"
 
@@ -1513,7 +1513,7 @@ def changes_synced(action):
     """Whether a federal vote's ``action`` changes a synced field: a quarter skips its replay, since the capital replays
     it and pushes the change."""
     op, args = action.get("op"), action.get("args") or {}
-    return op in SETTING_OPS and (op == "setup_launch" or bool(set(args) & set(SYNCED)))
+    return op in SETTING_OPS and (op in ("setup_launch", "realm_stage_set") or bool(set(args) & set(SYNCED)))
 
 
 def on_settings(c, body):
@@ -1537,7 +1537,10 @@ def apply_settings(values):
         configured.append("status")
         remember(stage=stage)
         if r.status not in ("setup", stage) and stage != "setup":
+            from api import setup  # it imports this module's own importers
+
             r.status = stage
+            setup.note_stage(stage)
             yield from runtime.hook("on_stage_change", {"stage": stage})
     failed = {}
     if "images" in values:

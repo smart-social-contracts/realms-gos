@@ -17,7 +17,7 @@ from .registry import Registry
 from .quarter import Forward, HomeQuarter, Quarter, SyncChange
 from .federal_vote import FederalVote, FederalVoteLeg
 from .federation import FederationMessage
-from .codex import Codex
+from .codex import Codex, CodexMemory
 from .layered_codex import ChapterSource, InstallJob, LayeredCodex
 from .journal import JournalEntry
 from .signed_document import SignedDocument

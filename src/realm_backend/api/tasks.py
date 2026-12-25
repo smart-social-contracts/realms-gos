@@ -144,10 +144,16 @@ def step_reply(task, call):
                                 bound=grant))
 
 
+def next_run(task):
+    """The number of the task's next run: one more than its last run's, as the first runs of a task may be deleted."""
+    runs = children(task, "executions")
+    return int(TaskExecution.load(str(runs[-1])).name.rpartition("#")[2]) + 1 if runs else 1
+
+
 def execute(task, start=0, ex=None):
     """Run the steps from ``start`` through ``dispatch`` as the task's creator, pausing where a step waits."""
-    ex = ex or TaskExecution(name=f"{task.name}#{len(children(task, 'executions')) + 1}", task=task, status="running",
-                             started_at=chain.now(), result="")
+    ex = ex or TaskExecution(name=f"{task.name}#{next_run(task)}", task=task, status="running", started_at=chain.now(),
+                             result="")
     task.status, steps, out, name = "running", ordered(task), {}, ""
     for i in range(start, len(steps)):
         call = upgrade_call(json.loads(steps[i].action))  # a step stored by the previous release has its arguments
@@ -239,8 +245,19 @@ def fire(name):
         arm(s)
     else:
         enable(s, False)
-    if s.task.status not in BUSY + ("cancelled",):
+    if s.task.status not in BUSY + ("cancelled",) or stuck(s.task):
         yield from execute(s.task)
+
+
+STUCK = 6 * 3600  # seconds after which a codex's function that has not ended is taken for dead
+
+
+def stuck(task):
+    """Whether ``task``, a codex's function, is running since long ago: a run that trapped after calling another canister
+    never ends, and nobody but the realm can start the task again."""
+    runs = children(task, "executions")
+    return (task.name.startswith(f"{OWN}codex function ") and task.status in BUSY and bool(runs)
+            and chain.now() - TaskExecution.load(str(runs[-1])).started_at > STUCK)
 
 
 def rearm(start=1):

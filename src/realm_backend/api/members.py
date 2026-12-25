@@ -472,30 +472,44 @@ def user_edit(c, args):
 @op("user.update_status", governed=in_charge("user.update_status"), parties=subject)
 def user_set_status(c, args):
     """Set ``user``'s membership ``status``: active, inactive, suspended or banned (final; inactive and suspended
-    return only to active). Returns ``status``. An optional ``department`` decides as in user_add. For a member on the
-    move to another quarter the status holds here, and ends the move unless the destination has taken them in already;
-    ``note`` then says how it ended (api.quarters.status_on_the_move).
+    return only to active), with an optional ``reason`` of at most 200 characters. Returns ``status``. An optional
+    ``department`` decides as in user_add. For a member on the move to another quarter the status holds here, and ends
+    the move unless the destination has taken them in already; ``note`` then says how it ended
+    (api.quarters.status_on_the_move).
     Example: ``{"user": "mallory", "status": "suspended"}`` → proposal ``P-9``."""
     m = find(Member, args["user"])
-    note = yield from change_status(m, args["status"])
+    reason = args.get("reason") or ""
+    if not isinstance(reason, str) or len(reason) > 200:
+        raise Fail("reason is a text of at most 200 characters")
+    note = yield from change_status(m, args["status"], reason)
     return {"status": args["status"], **({"note": note} if note else {})}
 
 
-def change_status(m, status):
+def change_status(m, status, reason=None):
     """Member ``m``'s membership status moved to ``status`` as MOVES allows, whoever moves it (user_set_status, a
-    penalty): a ban is final, and inactive and suspended return only to active. Conflict otherwise. For a member on the
-    move to another quarter the status holds here, and ends the move unless the destination has taken them in already
-    (api.quarters.status_on_the_move). Returns "" or the sentence that says how the move ended. A generator."""
+    penalty): a ban is final, and inactive and suspended return only to active. Conflict otherwise. ``reason``, when
+    given, is kept as why it was set (``status_reason``). For a member on the move to another quarter the status holds
+    here, and ends the move unless the destination has taken them in already (api.quarters.status_on_the_move).
+    Returns "" or the sentence that says how the move ended. A generator."""
     if status not in MOVES[m.status]:
         raise Conflict(f"a {m.status} member cannot become {status}")
     if status == "active":
         m.active_since = chain.now()  # back from inactive or suspended: a vote open now does not count them
     m.status = status
+    if reason is not None:
+        m.status_reason = reason
     if not m.moving_to:
         return ""
     from api import quarters  # it imports this module
 
     return (yield from quarters.status_on_the_move(m))  # the move ends as the realm's directory says
+
+
+@op("user.view", read=True)
+def member_standing(c, args):
+    """The membership ``status`` of ``user`` and the ``reason`` it was set for, each "" when there is none."""
+    m = Member[args["user"]]
+    return {"status": m.status if m else "", "reason": m.status_reason if m else ""}
 
 
 @op("user.delete", governed=in_charge("user.delete"), parties=subject)
@@ -888,6 +902,13 @@ def profile_create(c, args):
     it_team.refuse_grant(args.get("allowed_to"))
     UserProfile(id=args["profile"], description=args.get("description", ""), allowed_to=args.get("allowed_to", []))
     return {"profile": args["profile"]}
+
+
+@op("user.view", read=True)
+def profile_get(c, args):
+    """The ``description`` of ``profile`` and ``allowed_to``, the permissions it gives."""
+    p = find(UserProfile, args["profile"])
+    return {"profile": p.id, "description": p.description, "allowed_to": list(p.allowed_to or [])}
 
 
 @op("permission.grant", governed=in_charge("permission.grant"))
