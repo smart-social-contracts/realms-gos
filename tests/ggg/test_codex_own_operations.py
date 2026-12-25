@@ -7,7 +7,7 @@ import pytest
 from api import codex
 from core import legislation
 from ggg import CodexMemory, Invoice, Realm, Task
-from kit import fire_timers, ok
+from kit import call, fire_timers, ok
 from test_codex import build
 from test_codex_tasks import owing, titles
 from test_treasury import balance_reply, ledger_ok, setup_finance
@@ -166,3 +166,49 @@ def test_a_stage_the_codex_sets_fires_its_hook_in_a_message_of_its_own():
     assert titles() == ["stage beta", "stage production"]
     fire_timers()
     assert titles() == ["stage beta", "stage production"]  # production has no next stage: it ends there
+
+
+# --- what the realm's own operations take
+
+def kind(reply):
+    assert not reply["ok"], reply
+    return reply["kind"]
+
+
+@pytest.mark.parametrize("args", [{"due_before": "soon"}, {"due_before": 10**30}, {"due_before": 1, "kinds": "tax"},
+                                  {"due_before": 1, "kinds": [f"k{i}" for i in range(33)]},
+                                  {"due_before": 1, "kinds": [1]}])
+def test_a_due_list_takes_a_time_and_a_short_list_of_kinds(args):
+    build()
+    assert kind(call("invoice_due_list", "ctl", status="overdue", **args)) == "invalid_argument"
+
+
+@pytest.mark.parametrize("args", [{"amount": "x"}, {"amount": 2**128}, {"amount": 50, "due_at": "2026-13-01"}])
+def test_a_surcharge_takes_a_whole_amount_and_a_real_date(args):
+    build()
+    invoice = overdue_invoice()
+    before = Invoice.count()
+    assert kind(call("invoice_surcharge", "bob", invoice=invoice, **{"due_at": 0, **args})) == "invalid_argument"
+    assert Invoice.count() == before
+
+
+def test_a_surcharge_due_on_a_day_is_due_at_its_end():
+    build()
+    invoice = overdue_invoice()
+    extra = ok("invoice_surcharge", "bob", invoice=invoice, amount=50, due_at="2030-01-31")["surcharge"]
+    assert Invoice[extra].due_at > 1_896_000_000  # the day, in seconds, not a text
+
+
+@pytest.mark.parametrize("args", [{"limit": 2**40}, {"limit": 5, "withhold": 2 * 10**8, "kinds": ["tax"]},
+                                  {"limit": 5, "withhold": 10, "kinds": "tax"}])
+def test_a_payroll_in_batches_takes_bounded_numbers_and_a_list_of_kinds(args):
+    build()
+    assert kind(call("payroll_run", "ctl", department="Infrastructure", period="2026-11", **args)) == "invalid_argument"
+
+
+def test_a_codex_schedules_a_function_no_further_off_than_a_time_can_be():
+    build()
+    effects = install(INIT.format(op="codex_task_schedule", args={"hook": "tick", "every": 10**30}),
+                      ["codex_task_schedule"])["effects"]
+    assert [(e["op"], e["ok"]) for e in effects] == [("codex_task_schedule", False)]
+    assert Task["name", codex.task_name("tick")] is None

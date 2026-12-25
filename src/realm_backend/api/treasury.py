@@ -963,15 +963,30 @@ def invoice_refresh(c, args):
             "next": nxt}
 
 
+KINDS_MOST = 32  # kinds of invoice a call names: each row of a page is matched against all of them
+
+
+def kinds_of(args):
+    """The ``kinds`` a call names, a set of texts (the reason of an invoice before its first colon), or None for all."""
+    kinds = args.get("kinds")
+    if kinds is None:
+        return None
+    if not isinstance(kinds, list) or len(kinds) > KINDS_MOST or not all(isinstance(k, str) for k in kinds):
+        raise Fail(f"kinds is a list of at most {KINDS_MOST} texts, the reasons of invoices before their first colon")
+    return set(kinds)
+
+
 @op("treasury.view", read=True, returns="invoices")
 def invoice_due_list(c, args):
     """Unpaid invoices due before ``due_before`` (seconds) whose ``status`` is ``pending`` or ``overdue``, one page of rows
     (``from``, ``count``) at a time: a page holds those of its rows that match, so it may be empty with a ``next``.
     Optional filters: ``payer``, ``kinds`` (the reason before its first colon), ``surcharged`` (whether invoice_surcharge
     has billed one on it) and ``payer_status`` (of the member who owes it). Returns ``invoices`` and ``next``."""
-    status, before, kinds = args["status"], int(args["due_before"]), args.get("kinds")
+    status, before, kinds = args["status"], args["due_before"], kinds_of(args)
     if status not in ("pending", "overdue"):
         raise Fail("status is pending or overdue")
+    if type(before) is not int:
+        raise Fail("due_before is a time, in seconds")
     if args.get("payer"):
         rows, nxt = page_by(Invoice, "payer", payer_ref(args["payer"]), args)
         rows = [i for i in rows if i.status == status]
@@ -995,6 +1010,8 @@ def invoice_surcharge(c, args):
     """Bill the payer of the overdue ``invoice`` a surcharge of ``amount``, due at ``due_at``, once: an invoice of its own,
     because an overdue one takes no more lines (GGG), so that the debt is paid off with what was first asked. Its reason
     is ``surcharge:<invoice>``. Returns it as ``surcharge``."""
+    if type(args["amount"]) is not int:
+        raise Fail("amount is a whole number of the token's smallest units")
     inv, amount = find(Invoice, args["invoice"]), positive(args)
     if inv.status != "overdue":
         raise Conflict(f"{inv.id} is {inv.status}: only an overdue invoice takes a surcharge")
@@ -1735,12 +1752,12 @@ def payroll_run(c, args):
 
 def batch_terms(args):
     """``limit``, ``withhold``, ``kinds`` and the seconds between which a seat is paid, or None for the seats held now."""
-    limit, share, kinds = args["limit"], args.get("withhold") or 0, args.get("kinds")
+    limit, share, kinds = args["limit"], args.get("withhold") or 0, kinds_of(args)
     if type(limit) is not int or not 1 <= limit <= PAYROLL_MOST:
         raise Fail(f"limit is a whole number from 1 to {PAYROLL_MOST}")
     if type(share) is not int or not 0 <= share < ONE:
         raise Fail(f"withhold is a whole number from 0 to {ONE - 1}")
-    if share and not (isinstance(kinds, list) and kinds):
+    if share and not kinds:
         raise Fail("withhold needs kinds, the kinds of invoice a salary may pay")
     if not args.get("since") and not args.get("until"):
         return limit, share, kinds, None
