@@ -49,13 +49,14 @@ def own(task):
 
 
 def owned(c, args):
-    """``task``, if you created it or hold ``all``: its steps run as its creator. Any task the realm created is locked,
-    even to an admin. An extension's backend reaches only a task of the member who called it whose every step it could
-    make itself (``within``)."""
+    """``task``, if you created it or are a controller: its steps run as its creator, and acting as a member takes the
+    member's own call or a power of attorney, which ``all`` is not. Any task the realm created is locked, even to an
+    admin. An extension's backend reaches only a task of the member who called it whose every step it could make itself
+    (``within``)."""
     task = find(Task, args["task"])
     if own(task):
         raise Forbidden(f"task '{task.name}' is the realm's own: only the vote that scheduled it governs it")
-    if c.user != creator(task) and "all" not in auth.permissions(c.user):
+    if c.user != creator(task) and not chain.is_controller(c.user):
         raise Forbidden(f"task '{task.name}' is not yours")
     if c.delegated and tie(task) != c.grant:  # else it could run what the member wrote, with the member's own authority
         raise Forbidden(f"task '{task.name}' was not made under this power of attorney")
@@ -248,8 +249,9 @@ def task_create(c, args):
 
 @op("task.edit")
 def task_edit(c, args):
-    """Replace the steps of your ``task`` (any task if you hold all) with ``steps`` (``[{op, args, wait}]``), unless
-    it is running or waiting. The task is yours from then on: its steps run as you, never as its earlier creator."""
+    """Replace the steps of your ``task`` (any task if you are a controller) with ``steps`` (``[{op, args, wait}]``),
+    unless it is running or waiting. The task is yours from then on: its steps run as you, never as its earlier
+    creator."""
     task, steps = owned(c, args), checked(args["steps"])
     within(c, steps)
     if task.status in BUSY:
@@ -262,8 +264,9 @@ def task_edit(c, args):
 
 @op("task.delete")
 def task_delete(c, args):
-    """Cancel and delete your ``task`` (any task if you hold all) with its steps, schedules and run history, at most
-    100 runs per call. Returns ``remaining``, the runs still to delete: call again until it is 0 and the task is gone."""
+    """Cancel and delete your ``task`` (any task if you are a controller) with its steps, schedules and run history, at
+    most 100 runs per call. Returns ``remaining``, the runs still to delete: call again until it is 0 and the task is
+    gone."""
     task = owned(c, args)
     stop(task)
     runs = children(task, "executions")
@@ -279,18 +282,21 @@ def task_delete(c, args):
 
 @op("task.run")
 def task_run(c, args):
-    """Run your ``task`` (any task if you hold all) now, steps as its creator; a cancelled task does not run again.
-    Returns ``execution`` and ``status`` (completed, failed or waiting)."""
+    """Run your ``task`` (any task if you are a controller) now, steps as its creator; a cancelled task does not run
+    again, nor one task_schedule made that already ran or failed. Returns ``execution`` and ``status`` (completed,
+    failed or waiting)."""
     task = owned(c, args)
     if task.status in BUSY + ("cancelled",):
         raise Conflict(f"task '{task.name}' is {task.status}")
+    if scheduled(task) and task.status in ("completed", "failed"):  # task_schedule's task runs once
+        raise Conflict(f"task '{task.name}' already ended: {STATUS[task.status]}")
     ex = yield from execute(task)
     return {"execution": ex.name, "status": task.status}
 
 
 @op("task.schedule")
 def task_add_schedule(c, args):
-    """Run your ``task`` (any task if you hold all; not a cancelled one) at ``run_at`` (default now), then every
+    """Run your ``task`` (any task if you are a controller; not a cancelled one) at ``run_at`` (default now), then every
     ``repeat_every`` seconds if set. Returns ``schedule``."""
     task = owned(c, args)
     if task.status == "cancelled":
@@ -332,8 +338,8 @@ def task_schedule(c, args):
 
 @op("task.schedule", returns="task")
 def task_reschedule(c, args):
-    """Move the time of your scheduled ``task`` (any task if you hold all) to ``at`` (seconds). A task that has run,
-    failed or been cancelled stays as it is, and so does one without a single schedule to move."""
+    """Move the time of your scheduled ``task`` (any task if you are a controller) to ``at`` (seconds). A task that has
+    run, failed or been cancelled stays as it is, and so does one without a single schedule to move."""
     task = owned(c, args)
     schedules = list(task.schedules)
     if task.status != "pending" or len(schedules) != 1 or schedules[0].disabled:
@@ -345,8 +351,9 @@ def task_reschedule(c, args):
 
 @op("task.schedule", returns="task")
 def task_cancel(c, args):
-    """Cancel your ``task`` (any task if you hold all) for good: disable its schedules and stop a waiting run before
-    its next step. A task made by task_schedule that has already run or failed is a conflict: it stays as it ended."""
+    """Cancel your ``task`` (any task if you are a controller) for good: disable its schedules and stop a waiting run
+    before its next step. A task made by task_schedule that has already run or failed is a conflict: it stays as it
+    ended."""
     task = owned(c, args)
     if scheduled(task) and task.status in ("completed", "failed"):
         raise Conflict(f"task '{task.name}' already ended: {STATUS[task.status]}")
