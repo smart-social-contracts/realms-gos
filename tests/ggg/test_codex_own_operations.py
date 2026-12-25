@@ -274,3 +274,38 @@ def test_two_stages_a_codex_sets_in_one_reply_each_fire_their_hook_once_in_order
     for _ in range(3):
         fire_timers()
     assert titles() == ["stage beta", "stage production"] and setup.stages_due() == []
+
+
+DEPARTMENT_READ = '''
+from ggg_sdk import hook, realm
+
+
+@hook
+def init(args):
+    return {"got": realm.call("department_get", department="Infrastructure")}
+'''
+
+
+def test_a_codex_reads_a_department_and_its_seats_and_never_who_holds_them():
+    import json
+    from ggg import Position
+
+    build()
+    holders = {a.user for p in Position.instances() if p.department and p.department.id == "Infrastructure"
+               for a in p.appointments}
+    assert holders  # the world seats people in Infrastructure
+    out = install(DEPARTMENT_READ, ["department_get"], hooks=["init"])
+    assert out["ok"], out
+    got = out["result"]["got"]
+    assert set(got) == {"ok", "department", "positions"}
+    assert set(got["department"]) == set(legislation.VIEWS["Department"])  # no kind, no policy_decided
+    assert got["positions"] and {frozenset(p) for p in got["positions"]} == {
+        frozenset((*legislation.VIEWS["Position"], "filled"))}
+    assert any(p["filled"] for p in got["positions"])  # how many sit there, and not who
+    assert not any(h in json.dumps(got["positions"]) for h in holders)
+
+
+def test_a_codex_whose_manifest_does_not_name_department_get_does_not_read_it():
+    build()
+    out = install(DEPARTMENT_READ, ["profile_get"], hooks=["init"])
+    assert not out["ok"]
