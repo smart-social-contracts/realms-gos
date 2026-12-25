@@ -4,7 +4,7 @@ from core import auth, chain, it_team, legislation
 from api import propagation, proposals, quarters
 from core.db import PAGE_MAX, Conflict, Fail, Forbidden, Unavailable, bounded, each, find, next_id, page, view
 from ggg import FederalVote, FederalVoteLeg, FederationMessage, Proposal, Quarter
-from core.op import GENERATOR, dispatch, op
+from core.op import GENERATOR, dispatch, op, ops
 from core.ratio import ONE
 
 PASSED = ("accepted", "executed")
@@ -364,7 +364,8 @@ def tell_owed(q):
 def on_propose(c, body):
     """A quarter passes on a federal vote one of its members proposes. The capital takes its word for who, as far as its
     directory of homes can tell: the proposer is held by that quarter, and the delegate it names, who keeps out of
-    the vote, is no member of another quarter."""
+    the vote, is no member of another quarter. The capital's own legislation is asked of the vote as of one proposed
+    here (``refuse_forbidden``)."""
     if quarters.federated():
         raise Forbidden("federal votes are opened by the capital")
     proposer, prepared_by = body["proposer"], body.get("prepared_by", "")
@@ -372,7 +373,20 @@ def on_propose(c, body):
         raise Forbidden(f"{proposer} is no member of {c.by}: a quarter proposes for its own members")
     if prepared_by and quarters.home_of(prepared_by) and not quarters.holds(c.by, prepared_by):
         raise Forbidden(f"{prepared_by} is a member of another quarter: a quarter names only its own")
-    return (yield from open_vote(body["action"], proposer, c.by, c.by, prepared_by))
+    action = body["action"]
+    proposals.check_action(action)
+    refuse_forbidden(proposer, action, prepared_by)
+    return (yield from open_vote(action, proposer, c.by, c.by, prepared_by))
+
+
+def refuse_forbidden(proposer, action, prepared_by):
+    """Ask the capital's own legislation of a federal vote a quarter passes on, as dispatch asks it of a
+    federal_vote_propose made here (core.auth): the forbids of federal_vote_propose on its facts, the member's call as
+    it was prepared, and those of the operation its action carries."""
+    args = {"title": action.get("title", ""), "action": {k: v for k, v in action.items() if k != "title"}}
+    stated = {**args, "on_behalf_of": proposer} if prepared_by else args
+    auth.refuse_forbidden(proposer, "federal_vote_propose", ops()["federal_vote_propose"], stated, "")
+    auth.refuse_forbidden_action(proposer, action)
 
 
 def on_open(c, body):
