@@ -1,4 +1,15 @@
 {
+  "environment_bar": {
+    "caution": "ATTENZIONE:",
+    "staging": {
+      "label": "Staging",
+      "message": "Ambiente di test"
+    },
+    "unknown": {
+      "label": "Ambiente sconosciuto",
+      "message": "Questo sito non è configurato correttamente"
+    }
+  },
   "lang": {
     "select": "Lingua"
   },

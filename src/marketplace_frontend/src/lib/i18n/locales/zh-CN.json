@@ -1,4 +1,15 @@
 {
+  "environment_bar": {
+    "caution": "注意：",
+    "staging": {
+      "label": "Staging",
+      "message": "测试环境"
+    },
+    "unknown": {
+      "label": "未知环境",
+      "message": "此网站未正确配置"
+    }
+  },
   "lang": {
     "select": "语言"
   },

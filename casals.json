@@ -12,6 +12,7 @@
         "token_env": "INFOMANIAK_API_TOKEN",
         "ttl": 300
       },
+      "gos_environment": "production",
       "marketplace_host": "realmsgos.org",
       "casals_host": "casals.realmsgos.org",
       "principals": {
@@ -258,7 +259,7 @@
               ],
               "content": "frontend/marketplace-assets/0.7.0",
               "files": {
-                "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"marketplace_backend\": \"$stand.backend\", \"file_registry\": \"$canister:fleet-file-registry\"};\n"
+                "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"marketplace_backend\": \"$stand.backend\", \"file_registry\": \"$canister:fleet-file-registry\", \"gos_environment\": \"$env.gos_environment\"};\n"
               },
               "health": [
                 {

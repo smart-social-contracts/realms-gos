@@ -36,7 +36,7 @@
 	<div class="demo-notice__body" lang="en">{view.english}</div>
 
 	<p class="mt-4 text-sm text-gray-700" data-testid="demo-notice-statement">
-		{$_('demo_data_banner.join_statement')} <DemoLegalLinks />
+		{$_('environment_bar.join_statement')} <DemoLegalLinks />
 	</p>
 
 	<label

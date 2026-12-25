@@ -225,9 +225,16 @@
     "description": "Esta aplicación se ejecuta en modo de prueba. Algunas funciones pueden comportarse de forma distinta a la de producción.",
     "dismiss_label": "Descartar aviso de modo de prueba"
   },
-  "demo_data_banner": {
-    "title": "Demo con datos simulados.",
-    "body": "Aquí {name} es simulado, no un servicio de ninguna ciudad ni organismo público real. Los importes en EUR y todos los tokens son dinero de juego sin valor. Por favor, no introduzcas datos personales reales.",
+  "environment_bar": {
+    "caution": "PRECAUCIÓN:",
+    "demo": {
+      "label": "Demo",
+      "message": "Datos simulados, dinero de juego. Aquí {name} no es un servicio de ninguna ciudad ni organismo público real. Por favor, no introduzcas datos personales reales."
+    },
+    "staging": {
+      "label": "Staging",
+      "message": "Entorno de pruebas"
+    },
     "this_realm": "este realm",
     "privacy": "Privacidad",
     "terms": "Condiciones",

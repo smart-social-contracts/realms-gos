@@ -1,4 +1,24 @@
 {
+  "environment_bar": {
+    "caution": "CAUTION:",
+    "demo": {
+      "label": "Demo",
+      "message": "Simulated data, play money. Nothing here is a real public service. Anything you enter is public and is deleted at the next reset. Please don't enter real personal data."
+    },
+    "staging": {
+      "label": "Staging",
+      "message": "Test environment"
+    },
+    "unknown": {
+      "label": "Unknown environment",
+      "message": "This site is not set up correctly"
+    },
+    "privacy": "Privacy",
+    "terms": "Terms",
+    "report": "Report content",
+    "hide": "Hide",
+    "hide_hint": "Hide this notice until you close the tab"
+  },
   "lang": {
     "select": "Language"
   },
@@ -20,15 +40,6 @@
     "casals": "Casals",
     "contact": "Contact",
     "build": "Realms GOS {version} ({commit})"
-  },
-  "demo_notice": {
-    "title": "Demo with simulated data.",
-    "body": "Nothing here is a real public service, and all prices and tokens are play money with no value. Anything you enter is public and is deleted at the next reset. Please don't enter real personal data.",
-    "privacy": "Privacy",
-    "terms": "Terms",
-    "report": "Report content",
-    "hide": "Hide",
-    "hide_hint": "Hide this notice until you close the tab"
   },
   "kind": {
     "extensions": "Extensions",
