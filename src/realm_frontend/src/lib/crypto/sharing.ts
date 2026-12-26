@@ -288,9 +288,25 @@ export async function buildSharePlan(
 }
 
 /**
+ * The grant of a share plan went through, but taking the key away from earlier
+ * recipients did not: ``notRevoked`` still hold it.
+ */
+export class RevokeFailed extends Error {
+	constructor(
+		readonly granted: string[],
+		readonly notRevoked: string[],
+		cause: unknown
+	) {
+		super(cause instanceof Error ? cause.message : String(cause));
+		this.name = 'RevokeFailed';
+	}
+}
+
+/**
  * Persist a share plan's access grants for `scope` in (at most) two
  * calls: one grant for all current recipients, and one revoke for principals
- * who previously had access but no longer do.
+ * who previously had access but no longer do. A failed revoke throws
+ * {@link RevokeFailed}, after the grant went through.
  *
  * @param previousRecipients principals that currently hold access (to diff against)
  * @param keep principals that must never be revoked (e.g. the owner)
@@ -315,7 +331,7 @@ export async function grantScopeData(
 		try {
 			await must(realm.run('crypto_revoke', { scope, principals: toRevoke }));
 		} catch (e) {
-			console.warn('[sharing] batch revoke failed:', e);
+			throw new RevokeFailed(granted, toRevoke, e);
 		}
 	}
 	return granted;

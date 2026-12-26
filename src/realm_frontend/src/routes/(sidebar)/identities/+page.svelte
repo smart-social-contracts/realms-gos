@@ -11,13 +11,8 @@
 	import { get } from 'svelte/store';
 	import { isAuthenticated, principal } from '$lib/stores/auth';
 	import { decryptPrivateData } from '$lib/crypto/vetkeys';
-	import {
-		buildSharePlan,
-		decryptScopeData,
-		deriveMySharingVetKey,
-		grantScopeData,
-		userScope
-	} from '$lib/crypto/sharing';
+	import { decryptScopeData, userScope } from '$lib/crypto/sharing';
+	import { checkEncryption, saveEncryptedPrivateData, type SaveOutcome } from '$lib/crypto/privateData';
 	import { audienceStates, holdersOf, shareRecipients, type ShareState } from '$lib/crypto/shareAudiences';
 	import { _ } from 'svelte-i18n';
 
@@ -60,6 +55,10 @@
 	/** null = not probed yet; do not treat that as "unavailable". */
 	let encryptionAvailable: boolean | null = $state(null);
 	let encryptionError = $state('');
+	/** Only a realm without vetKeys keeps private data unencrypted (checkEncryption). */
+	let plaintextAllowed = $state(false);
+	/** The private data the realm holds, as stored: what a save writes back if it cannot share the key. */
+	let storedPrivateData = '';
 	const ANON_PRINCIPAL = '2vxsx-fae';
 
 	// Data sharing (consent-based, via vetKey crypto groups — issue #215)
@@ -72,6 +71,7 @@
 	let sharingLoaded = $state(false);
 	let sharingSaving = $state(false);
 	let sharingMessage = $state('');
+	let sharingOk = $state(false);
 	let audiences: ShareAudience[] = $state([]);
 	let selectedAudiences: Record<string, boolean> = $state({});
 	let audienceState: Record<string, ShareState> = $state({});
@@ -157,18 +157,17 @@
 
 	async function probeEncryption(): Promise<boolean> {
 		const owner = signedInPrincipal();
+		plaintextAllowed = false;
 		if (!owner) {
 			encryptionError = t('identities.not_signed_in');
 			return false;
 		}
-		try {
-			await deriveMySharingVetKey(backend, owner);
-			return true;
-		} catch (e) {
-			console.warn('Encryption probe failed:', e);
-			encryptionError = t('identities.encryption_unavailable', { values: { detail: ' on this subnet' } });
-			return false;
-		}
+		const check = await checkEncryption(backend, owner);
+		if (check.available) return true;
+		console.warn('Encryption probe failed:', check.reason);
+		encryptionError = check.reason;
+		plaintextAllowed = check.plaintextAllowed;
+		return false;
 	}
 
 	// A member's public profile is on their quarter: it is read again whenever this tab's quarter-aware actor changes,
@@ -206,6 +205,7 @@
 				return;
 			}
 			const me = await read('me');
+			storedPrivateData = (me.ok && me.private_data) || '';
 			if (me.ok && me.private_data) {
 				// 1. Preferred: DEK + envelope model (supports sharing).
 				const decrypted = await decryptScopeData<Record<string, string>>(
@@ -320,56 +320,76 @@
 		}
 	}
 
-	async function savePrivateData() {
+	function detail(reason: string): string {
+		return reason ? `: ${reason}` : '';
+	}
+
+	function savedMessage(outcome: SaveOutcome, recipients: number): string {
+		switch (outcome.status) {
+			case 'saved':
+				return recipients > 0
+					? t('identities.private_saved_shared', { values: { count: recipients } })
+					: t('identities.private_saved_encrypted');
+			case 'revoke_failed':
+				return t('identities.private_saved_revoke_failed', {
+					values: { count: outcome.notRevoked.length, detail: detail(outcome.reason) }
+				});
+			case 'not_saved':
+				return t('identities.private_not_saved_grant', { values: { detail: detail(outcome.reason) } });
+			case 'unreadable':
+				return t('identities.private_unreadable', { values: { detail: detail(outcome.reason) } });
+		}
+	}
+
+	/** Returns whether the data was saved, and shared as chosen. */
+	async function savePrivateData(): Promise<boolean> {
 		privateSaving = true;
 		privateMessage = '';
 		try {
+			if (encryptionAvailable === null) {
+				privateMessage = t('identities.encryption_checking');
+				return false;
+			}
+			// A failure to encrypt may have passed: ask again before saving anything.
+			if (encryptionAvailable === false) encryptionAvailable = await probeEncryption();
 			if (encryptionAvailable !== true) {
-				if (encryptionAvailable === null) {
-					privateMessage = t('identities.encryption_checking');
-					return;
+				if (!plaintextAllowed) {
+					privateMessage = t('identities.private_not_saved_retry', { values: { detail: detail(encryptionError) } });
+					return false;
 				}
-				const response = await run('private_data_update', { private_data: JSON.stringify(privateData) });
+				const plain = JSON.stringify(privateData);
+				const response = await run('private_data_update', { private_data: plain });
+				if (response.ok) storedPrivateData = plain;
 				privateMessage = response.ok
 					? t('identities.private_saved_unencrypted')
 					: t('identities.private_update_failed');
-				return;
+				return response.ok;
 			}
 
 			const owner = signedInPrincipal();
 			if (!owner) {
 				privateMessage = t('identities.not_signed_in');
-				return;
+				return false;
 			}
-			const scope = userScope(owner);
 			const recipients = selectedRecipients(owner);
-
-			// Encrypt with a fresh DEK and wrap it for the owner + each recipient.
-			// The owner is always included so the new ciphertext stays self-readable.
-			const plan = await buildSharePlan(backend, [owner, ...recipients], privateData);
-
-			const response = await run('private_data_update', { private_data: plan.ciphertext });
-			if (!response.ok) {
-				privateMessage = t('identities.private_update_failed');
-				return;
-			}
-
-			// Persist grants (and revoke anyone deselected) in batch calls; never
-			// revoke the owner.
-			const granted = await grantScopeData(backend, scope, plan.wrappedDeks, {
-				previousRecipients: currentlySharedWith,
-				keep: [owner]
+			const outcome = await saveEncryptedPrivateData(backend, run, {
+				owner,
+				recipients,
+				data: privateData,
+				previous: storedPrivateData,
+				holders: currentlySharedWith
 			});
-			currentlySharedWith = granted.filter((p) => p !== owner);
-			showSharing(owner);
-
-			privateMessage =
-				recipients.length > 0
-					? t('identities.private_saved_shared', { values: { count: recipients.length } })
-					: t('identities.private_saved_encrypted');
+			storedPrivateData = outcome.stored;
+			if (outcome.status === 'saved' || outcome.status === 'revoke_failed') {
+				currentlySharedWith = outcome.holders;
+				showSharing(owner);
+			}
+			privateMessage = savedMessage(outcome, recipients.length);
+			return outcome.status === 'saved';
 		} catch (err) {
 			console.error('Error updating private data:', err);
 			privateMessage = t('identities.private_update_error');
+			return false;
 		} finally {
 			privateSaving = false;
 		}
@@ -380,9 +400,10 @@
 		sharingSaving = true;
 		sharingMessage = '';
 		try {
-			await savePrivateData();
-			sharingMessage = t('identities.sharing_updated');
+			sharingOk = await savePrivateData();
+			sharingMessage = sharingOk ? t('identities.sharing_updated') : privateMessage || t('identities.sharing_update_failed');
 		} catch {
+			sharingOk = false;
 			sharingMessage = t('identities.sharing_update_failed');
 		} finally {
 			sharingSaving = false;
@@ -445,7 +466,7 @@
 			{:else if encryptionAvailable === false}
 				<div class="mb-4 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
 					<p class="text-sm text-yellow-800 dark:text-yellow-200">
-						{$_('identities.encryption_unavailable', {
+						{$_(plaintextAllowed ? 'identities.encryption_unavailable' : 'identities.encryption_retry', {
 							values: { detail: encryptionError ? `: ${encryptionError}` : '' }
 						})}
 					</p>
@@ -589,7 +610,7 @@
 					{sharingSaving ? $_('identities.updating') : $_('identities.save_sharing')}
 				</Button>
 				{#if sharingMessage}
-					<span class="text-sm {sharingMessage.includes('updated') ? 'text-green-600' : 'text-red-600'}">{sharingMessage}</span>
+					<span class="text-sm {sharingOk ? 'text-green-600' : 'text-red-600'}">{sharingMessage}</span>
 				{/if}
 			</div>
 
