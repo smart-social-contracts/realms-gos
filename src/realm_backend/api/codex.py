@@ -265,7 +265,10 @@ def fetch(namespace, package=None):
 def read_manifest(text, namespace):
     """The manifest in ``text``, the manifest.json of ``namespace``, checked (``check_manifest``), or a Fail naming it."""
     try:
-        manifest = json.loads(text)
+        manifest = json.loads(text, object_pairs_hook=lambda pairs: change_list.no_repeats(pairs,
+                                                                                         f"{namespace}/manifest.json"))
+    except Fail:
+        raise
     except Exception as e:  # noqa: BLE001  a ValueError, or a RecursionError on a manifest nested too deep
         raise Fail(f"{namespace}/manifest.json is not JSON: {str(e)[:200]}")
     try:

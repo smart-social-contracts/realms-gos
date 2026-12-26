@@ -40,13 +40,22 @@ def package(files, at=SITE, **changes):
 
 
 def voting(at=SITE, more=None, source=VOTING, **changes):
-    return package({"manifest.json": json.dumps({**MANIFEST, **changes}).encode(),
-                    "backend/entry.py": source.encode(), **(more or {})}, at)
+    """The voting extension served as a package under ``at``: the arguments that install it, its name and version
+    beside the address, as its voters read them."""
+    served = {**MANIFEST, **changes}
+    return {**package({"manifest.json": json.dumps(served).encode(), "backend/entry.py": source.encode(), **(more or {})},
+                      at),
+            "extension": served.get("id") or served.get("name"), "version": served["version"]}
 
 
 def codex_package(at=SITE, version="1.0.0"):
-    return package({"manifest.json": json.dumps(manifest(version, kind="codex")).encode(),
-                    "backend/hooks.py": SOURCE.encode()}, at)
+    return {**package({"manifest.json": json.dumps(manifest(version, kind="codex")).encode(),
+                       "backend/hooks.py": SOURCE.encode()}, at), "codex": "test", "version": version}
+
+
+def where(args):
+    """What the row of an extension installed from an address keeps of its arguments: the address and the checksum."""
+    return {key: args[key] for key in ("url", "checksum")}
 
 
 def job(job_id="J-1"):
@@ -126,7 +135,7 @@ def test_an_extension_installs_from_an_address_and_a_checksum(realm):
     assert (done["status"], done["installed"], done["url"], done["checksum"]) == (
         "done", "voting@2.1.0", args["url"], args["checksum"])
     listed = next(e for e in ok("extension_list", "alice")["extensions"] if e["id"] == "voting")
-    assert listed["package"] == args and listed["available"]
+    assert listed["package"] == where(args) and listed["available"]
     assert ok("codex_status", "alice")["job"] is None  # an extension's job is not the codex's
 
 
@@ -179,7 +188,7 @@ def test_a_frontend_that_refuses_a_file_fails_the_install(realm):
 @pytest.mark.parametrize("op, make", [("extension_install", voting), ("codex_install", codex_package)])
 def test_other_bytes_than_the_checksums_are_refused(realm, op, make):
     args = make()
-    failing(op, "the text is sha256:", url=args["url"], checksum="sha256:" + "0" * 64)
+    failing(op, "the text is sha256:", **{**args, "checksum": "sha256:" + "0" * 64})
     code = "backend/entry.py" if op == "extension_install" else "backend/hooks.py"
     _, body = fake_chain.state["web"][SITE + code]
     fake_chain.serve(SITE + code, body[:-1] + b"#")  # the size is right, the bytes are not
@@ -191,13 +200,15 @@ def test_other_bytes_than_the_checksums_are_refused(realm, op, make):
 
 def test_a_package_of_another_kind_or_name_is_refused(realm):
     failing("extension_install", "the package is a codex",
-            **package({"manifest.json": json.dumps({**manifest(), "kind": "codex"}).encode()}))
-    failing("codex_install", "the manifest's id is text", **voting())
-    failing("extension_install", "is not a package's list", **change_list(own_layer()))
+            **package({"manifest.json": json.dumps({**manifest(), "kind": "codex"}).encode()}), extension="test",
+            version="1.0.0")
+    failing("codex_install", "the manifest's id is text", **{**where(voting()), "codex": "voting", "version": "2.1.0"})
+    failing("extension_install", "is not a package's list", **change_list(own_layer()), extension="voting",
+            version="2.1.0")
     failing("codex_install", "is not a package's list", **change_list(own_layer()), codex="agora")
-    failing("extension_install", "the package is voting 2.1.0, not vault 2.1.0", **voting(), extension="vault")
-    failing("codex_install", "the package is test 1.0.0, not test 9.0.0", **codex_package(), version="9.0.0")
-    failing("extension_install", "names no id and version", **voting(name="../vault"))
+    failing("extension_install", "the package is voting 2.1.0, not vault 2.1.0", **{**voting(), "extension": "vault"})
+    failing("codex_install", "the package is test 1.0.0, not test 9.0.0", **{**codex_package(), "version": "9.0.0"})
+    failing("extension_install", "names no id and version", **{**voting(name="../vault"), "extension": "vault"})
     assert Extension.count() == 0 and Codex.count() == 0
 
 
@@ -207,7 +218,7 @@ def test_a_codex_package_is_known_by_an_id_and_a_version_that_are_one_part_of_a_
     its voters were shown."""
     served = {**manifest("1.0.0", name="casals", kind="codex"), **changes}
     args = package({"manifest.json": json.dumps(served).encode(), "backend/hooks.py": SOURCE.encode()})
-    failing("codex_install", "names no id and version", **args)
+    failing("codex_install", "names no id and version", **args, codex="casals", version="1.0.0")
     assert Codex.count() == 0
 
 
@@ -408,14 +419,14 @@ def test_another_package_of_an_installed_name_and_version_touches_none_of_its_fi
     assert len(before) == 2
     second = voting("https://other.example/x/", more=pages("2"))
     failing("extension_install", "voting 2.1.0 is installed from other files", **second)
-    assert stored == before and Extension["voting"].package == first
+    assert stored == before and Extension["voting"].package == where(first)
     ok("extension_install", "ctl", **first)  # the same package again is the same files
     run_job()
     assert job("J-3")["status"] == "done" and stored == before
     ok("extension_uninstall", "ctl", extension="voting")
     ok("extension_install", "ctl", **second)
     run_job()
-    assert Extension["voting"].package == second and stored != before
+    assert Extension["voting"].package == where(second) and stored != before
 
 
 def test_two_packages_of_one_name_and_version_are_not_installed_at_once(realm, frontend):
@@ -444,6 +455,42 @@ def test_a_page_too_large_is_refused_before_any_is_stored(realm, frontend):
     big = {**pages("1"), "frontend/dist/z.js": b"x" * (extensions.FRONTEND_FILE_MAX + 1)}
     failing("extension_install", "frontend/dist/z.js is larger than", **voting(more=big))
     assert frontend[0] == {}
+
+
+# ---- what a vote on an install is told
+
+
+def test_an_install_from_an_address_names_the_extension_and_version_it_replaces(realm):
+    """A package that names nothing beside its address could take the place of any installed extension, with its
+    access, and its voters would not be told which."""
+    ok("extension_install", "ctl", **voting())
+    run_job()
+    unnamed = where(voting(OTHER, version="9.0.0", operations=["proposal_vote", "realm_configure_trust_policy"]))
+    for args in (unnamed, {**unnamed, "extension": "voting"}, {**unnamed, "version": "9.0.0"},
+                 {**unnamed, "extension": "", "version": "9.0.0"}, {**unnamed, "extension": "voting", "version": 9}):
+        assert "an install from an address names the" in denied("extension_install", "ctl", **args)
+    action = {"op": "extension_install", "args": unnamed}
+    assert "an install from an address names the" in denied("proposal_create", "alice", title="Voting", action=action)
+    assert Extension["voting"].version == "2.1.0" and InstallJob.count() == 1
+
+
+def test_a_codex_package_named_by_nothing_but_its_address_is_not_installed(realm):
+    failing("codex_install", "is a codex package's list: codex_install names the codex and version",
+            **where(codex_package()))
+    assert Codex.count() == 0
+
+
+@pytest.mark.parametrize("text", ['{"id": "voting", "version": "2.1.0", "id": "vault"}',
+                                  '{"id": "voting", "version": "2.1.0", "sidebar": {"label": "A", "label": "B"}}',
+                                  '{"id": "voting", "version": "2.1.0", "x": [[{"a": 1, "a": 2}]]}'])
+@pytest.mark.parametrize("op, name", [("extension_install", "voting"), ("codex_install", "test")])
+def test_a_manifest_that_gives_a_key_twice_is_refused_at_any_depth(realm, text, op, name):
+    """A key given twice reads as its last value here and as its first in a tool that stops at the first: what voters
+    were shown could differ from what is installed."""
+    code = "backend/entry.py" if op == "extension_install" else "backend/hooks.py"
+    args = package({"manifest.json": text.replace('"voting"', f'"{name}"', 1).encode(), code: SOURCE.encode()})
+    failing(op, "repeats the key", **args, **({"extension": name} if op == "extension_install" else {"codex": name}),
+            version="2.1.0")
 
 
 # ---- one install at a time changes an extension's row
