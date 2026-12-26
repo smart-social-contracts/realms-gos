@@ -66,47 +66,77 @@ def _find_project_root() -> Path:
     return Path.cwd()
 
 
+# The file registry a reset installs: the release the product sheet (casals.json) pins, checked by its sha256 before
+# anything is touched (a test keeps these in step with the sheet).
+RESET_REGISTRY_RELEASE = "v0.1.2"
+RESET_REGISTRY_SHA256 = "9e6d85c8bf4695b38c3ae63b62a2636d54c5849073cc97e98e95415e8d1a7d21"
+RESET_REGISTRY_URL = ("https://github.com/smart-social-contracts/file-registry/releases/download/"
+                      f"{RESET_REGISTRY_RELEASE}/file_registry.wasm.gz")
+
+
+def _pinned_registry_wasm() -> Path:
+    """The pinned file registry wasm, from the cache or downloaded; its sha256 checked, else nothing is installed."""
+    from .local import realms_home
+
+    dest = realms_home() / "cache" / "file-registry" / RESET_REGISTRY_RELEASE / "file_registry.wasm.gz"
+    if not dest.is_file():
+        import urllib.request
+
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        part = dest.with_suffix(".part")
+        console.print(f"  download {RESET_REGISTRY_URL}")
+        try:
+            with urllib.request.urlopen(RESET_REGISTRY_URL, timeout=120) as resp:
+                part.write_bytes(resp.read())
+        except Exception as exc:
+            part.unlink(missing_ok=True)
+            raise RuntimeError(f"could not fetch file registry {RESET_REGISTRY_RELEASE}: {exc}; nothing was changed")
+        part.replace(dest)
+    actual = hashlib.sha256(dest.read_bytes()).hexdigest()
+    if actual != RESET_REGISTRY_SHA256:
+        dest.unlink(missing_ok=True)
+        raise RuntimeError(f"file registry {RESET_REGISTRY_RELEASE} has sha256 {actual}, not the pinned "
+                           f"{RESET_REGISTRY_SHA256} (deleted); nothing was changed")
+    return dest
+
+
 def files_reset_command(
     network: str,
     registry: Optional[str] = None,
     identity: Optional[str] = None,
+    allow_non_local: bool = False,
+    confirm_id: Optional[str] = None,
 ):
-    """Reinstall the file registry canister (wipes all stored files)."""
+    """Reinstall the file registry canister (wipes all stored files).
+
+    Only on a local replica, unless ``allow_non_local``. The pinned wasm is fetched and checked first, then the
+    canister id must be typed (or given as ``confirm_id``); one reinstall, as ``identity``, does the rest."""
+    from ..package_digest import is_local_network
+
+    if not is_local_network(network) and not allow_non_local:
+        raise RuntimeError(f"files reset wipes every published package: on {network} it needs --allow-non-local; "
+                           "nothing was changed")
     reg = _resolve_registry(network, registry)
     root = _find_project_root()
-
-    console.print(f"[bold red]Resetting file registry {reg} on {network}...[/bold red]")
+    wasm_path = _pinned_registry_wasm()
+    console.print(f"[bold red]This wipes every file of the file registry {reg} on {network} and installs "
+                  f"file-registry {RESET_REGISTRY_RELEASE}.[/bold red]")
+    typed = confirm_id
+    if typed is None:
+        if not sys.stdin.isatty():
+            raise RuntimeError("no terminal to type the canister id in: pass --confirm-id <id>; nothing was changed")
+        typed = typer.prompt("Type the canister id to wipe it")
+    if typed.strip() != reg:
+        raise RuntimeError(f"{typed.strip()!r} is not {reg}; nothing was changed")
 
     icp_network = ["-n", _ICP_NETWORK_ALIASES.get(network, network)]
-
-    console.print("  Uninstalling canister code...")
-    cmd = ["icp", "canister", "uninstall", reg, *icp_network]
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=root)
-    if result.returncode != 0:
-        raise RuntimeError(f"uninstall-code failed: {result.stderr}")
-
-    console.print("  Fetching file_registry WASM (gos-as-a-service release)...")
-    result = subprocess.run(
-        ["python3", "scripts/fetch_gos_artifacts.py", "--what", "wasms"],
-        capture_output=True, text=True, cwd=root,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"WASM fetch failed: {result.stderr or result.stdout}")
-
-    wasm_path = root / ".external-wasms" / "file_registry.wasm.gz"
-    if not wasm_path.exists():
-        raise RuntimeError(f"fetched wasm not found at {wasm_path}")
-    console.print("  Installing fresh canister...")
-    cmd = [
-        "icp", "canister", "install", reg,
-        "--wasm", str(wasm_path),
-        "--mode", "install", "--yes", *icp_network,
-    ]
+    console.print("  Reinstalling the canister...")
+    cmd = ["icp", "canister", "install", reg, "--wasm", str(wasm_path), "--mode", "reinstall", "--yes", *icp_network]
     if identity:
         cmd.extend(["--identity", _ICP_IDENTITY_ALIASES.get(identity, identity)])
     result = subprocess.run(cmd, capture_output=True, text=True, cwd=root)
     if result.returncode != 0:
-        raise RuntimeError(f"canister install failed: {result.stderr}")
+        raise RuntimeError(f"canister reinstall failed: {result.stderr}")
 
     console.print("[bold green]File registry reset complete.[/bold green]")
 

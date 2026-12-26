@@ -1043,7 +1043,7 @@ def files_publish_release(
 @files_app.command("reset")
 def files_reset(
     network: str = typer.Option(
-        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
+        "local", "--network", "-n", help="network the file registry lives on (local; another needs --allow-non-local)"
     ),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r", help="File registry canister ID (auto-resolved from network)"
@@ -1051,9 +1051,21 @@ def files_reset(
     identity: Optional[str] = typer.Option(
         None, "--identity", help="icp identity to use"
     ),
+    allow_non_local: bool = typer.Option(
+        False, "--allow-non-local", help="Allow a reset on a network other than a local replica"
+    ),
+    confirm_id: Optional[str] = typer.Option(
+        None, "--confirm-id", help="The canister id, when there is no terminal to type it in"
+    ),
 ) -> None:
-    """Wipe and reinstall the file registry canister."""
-    files_reset_command(network, registry, identity)
+    """Wipe and reinstall the file registry canister, with the pinned file-registry release.
+
+    Asks for the canister id to be typed first. Only on a local replica unless --allow-non-local."""
+    try:
+        files_reset_command(network, registry, identity, allow_non_local=allow_non_local, confirm_id=confirm_id)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
 
 
 @files_app.command("build")
