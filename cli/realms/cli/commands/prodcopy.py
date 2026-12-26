@@ -92,8 +92,10 @@ def apply_cmd(
     if dry_run:
         return
     for plan, path in zip(plans, paths):
-        console.print(f"casals -e local up {path}")
-        if net.casals_run(path, "up", "--local").returncode != 0:
+        console.print(f"casals -e local up {path} --local --yes")
+        # A copy on a local replica: nothing to confirm. From Casals 0.8.1-rc6 on, `up` asks before it builds and,
+        # without a terminal, stops unless --yes is given; the CLIs before took --yes and did nothing with it.
+        if net.casals_run(path, "up", "--local", "--yes").returncode != 0:
             raise typer.Exit(1)
     _compare_and_report(manifest, plans, workdir, net, strict=False)
 
