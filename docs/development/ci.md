@@ -22,6 +22,9 @@ Release calls Nightly, and Nightly calls PR. A called workflow sees its caller's
 [`.github/actions/onboarding`](../../.github/actions/onboarding/action.yml) is the virtual machine that Nightly, Live
 sites and Release share.
 
+To watch the browser tests of a run (PR, Nightly, Live sites or Release), `scripts/run_video.py <the run's address>`
+joins their videos into one, each test under its name and result; `--failed` takes only the failed ones.
+
 ## When one is red
 
 | Name | What it means, and what to do |
