@@ -59,7 +59,7 @@ PASSED = ("accepted", "executed", "execution_scheduled")
 _timer = {"armed": False}  # one chain of ticks per heap: an upgrade empties it and ``resume`` starts it again
 LOOK_PAUSE = 5 * 60  # seconds: the shortest time between the starts of two looks
 # Whether a look waits, at most one, and when the last one started; an upgrade empties it, as it does the timers.
-_looks = {"set": False, "last": 0}
+_looks = {"set": False, "last": 0, "due": 0}
 _visiting = {}  # each membership whose visit is under way, and when it began: one at a time per membership
 
 
@@ -340,6 +340,9 @@ def open_vote(action, origin):
     """Open a vote of the member realms on ``action`` and tell each: its leg waits for its report. The action is checked
     as a proposal's is (proposals.check_action), whoever opens the vote: one proposed here, and one a quarter passes on."""
     proposals.check_action(action)
+    if FederalVote.count_by("open_to", "member_realms") >= federation.OPEN_MOST:
+        raise Conflict(f"the realm holds {federation.OPEN_MOST} votes of its member realms open, the most it holds at "
+                       "once: one must end first")
     members = list(each(MemberRealm, "status", "active"))
     if not members:
         raise Conflict("no realm is an active member of this one")
@@ -742,11 +745,13 @@ def request_look():
     """A look soon: at once when the last one started LOOK_PAUSE ago or more, else when that pause is over. At most one
     waits at a time, and one that waits answers every notice that comes meanwhile, so none is lost: whoever can tell this
     realm to look (link_notify, from any realm it is linked to) makes it look once a pause at most, however often it
-    tells it."""
-    if _looks["set"]:
-        return
-    _looks["set"] = True
-    chain.set_timer(max(0, _looks["last"] + LOOK_PAUSE - chain.now()), started)
+    tells it. A look whose message trapped, taking the end of its wait with it, is set again by the next request, the
+    hourly tick's at the latest."""
+    if _looks["set"] and chain.now() <= _looks["due"] + LOOK_PAUSE:
+        return  # one waits; one that has not run a pause after it was due was lost, its message trapped
+    due = max(chain.now(), _looks["last"] + LOOK_PAUSE)
+    _looks.update(set=True, due=due)
+    chain.set_timer(due - chain.now(), started)
 
 
 def started():
