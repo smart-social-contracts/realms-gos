@@ -197,7 +197,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      # Older pins than the browser job's: the ones this journey was last green with.
       CASALS_VERSION: d3548d39d2090bd67e1f5aa564fbad34ea1fad39
       FILE_REGISTRY_VERSION: v0.1.2
       GAAS_VERSION: 0a41e3e7768150bff2018267d224b072f34bb22f
@@ -338,7 +337,6 @@ jobs:
       - name: Unit tests
         working-directory: src/marketplace_frontend
         run: npm run test:unit
-      # VITE_ACCOUNT_ALPHA=true is what release.yml ships: the account pages are not open yet.
       - name: Build as the release does
         working-directory: src/marketplace_frontend
         run: |

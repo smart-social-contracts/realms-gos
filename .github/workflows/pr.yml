@@ -190,7 +190,6 @@ jobs:
         # comparison, and 95.5% would pass a floor of 96.
         run: coverage report --omit='src/realm_backend/ggg_did.py,src/realm_backend/ggg_methods.py' --precision=2 --fail-under=95 --format=total
 
-  # tests/ggg again, each operation through its ggg_ method, every reply checked against ggg.did.
   ggg-strict:
     runs-on: ubuntu-latest
     steps:
@@ -347,7 +346,6 @@ jobs:
       # own skip, with the reason (realms-gos#792).
       - name: Realm wasms on PocketIC
         run: |
-          # The longest files first, dealt out in turn: a file's length is a fair guess of its time.
           mapfile -t files < <(wc -c tests/deployed/test_*.py | grep -v ' total$' | sort -k1,1nr -k2 \
             | awk 'NR % 4 == ${{ matrix.part }} {print $2}')
           pytest -q -n auto --dist loadfile --durations=15 "${files[@]}"

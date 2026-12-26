@@ -116,7 +116,6 @@ jobs:
         id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-
   # GitHub refuses to start a called workflow whose jobs, skipped ones too, ask for more than its caller gives.
   tests:
     name: Tests
@@ -127,7 +126,6 @@ jobs:
       issues: write
     uses: ./.github/workflows/nightly.yml
 
-  # Every submodule pin a commit on its repository's default branch, however far behind (nightly.yml's pins says that).
   submodules:
     name: Submodule pins
     needs: tag
@@ -578,11 +576,9 @@ jobs:
             tests=Tests
             submodules=Submodule pins
             install=Install the built files
-          # nightly.yml's jobs that write issues, which only its own runs do.
           SKIP_ALLOWED: |
             Tests / pins
             Tests / issue
-          # Held back by these, a release candidate gets no draft either: it would pack work not on a default branch.
           BLOCKING: |
             submodules
         run: python3 scripts/release_gate.py
@@ -598,7 +594,6 @@ jobs:
           && needs.build.result == 'success'
           && needs.gate.result == 'success' }}
     runs-on: ubuntu-latest
-    # contents: write for the draft release and its files. Nothing is built or installed here.
     permissions:
       contents: write
 

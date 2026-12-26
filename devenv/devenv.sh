@@ -31,8 +31,7 @@ CLI_SOURCE="${CLI_SOURCE:-checkout}"
 CLI_VERSION="${CLI_VERSION:-}"
 # With --cli-source wheel: the realms-gos wheel to install in the VM (guest/onboard.sh).
 CLI_WHEEL="${CLI_WHEEL:-}"
-# A folder with a release's files that nobody can download yet (realm-backend-TAG.wasm.gz, realm-frontend-TAG.tar.gz and
-# checksums-TAG.txt): they go where the CLI keeps what it downloads.
+# With --realm-files: a folder with a release's files that nobody can download yet.
 REALM_FILES="${REALM_FILES:-}"
 UBUNTU_RELEASE=noble
 IMAGE_NAME="${UBUNTU_RELEASE}-server-cloudimg-amd64.img"

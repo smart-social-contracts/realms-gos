@@ -80,7 +80,6 @@ jobs:
           REPORT: src/realm_frontend/test-results/smoke/report.json
         run: scripts/red_issue.sh
 
-  # What PyPI serves runs here, so this job's token only reads.
   install:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 5 * * 1'
     runs-on: ubuntu-24.04

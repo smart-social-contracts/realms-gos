@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Keeps one open GitHub issue while a scheduled check is red, and closes it when a run is green: a red run nobody is
-# told about gets ignored, and a real fault then hides behind it. One issue, updated in place, never one a day.
-#
-# Environment: TITLE (of the issue), JOB_STATUS (success, or anything else for red), RUN_URL, REPORT (optional: what
-# failed, as markdown or as Playwright's JSON report), and GH_TOKEN with `issues: write`.
+# Keeps one GitHub issue, TITLE, open while JOB_STATUS is not success, and closes it when it is. REPORT (optional):
+# what failed, as markdown or as Playwright's JSON report.
 set -euo pipefail
 
 # One entry per failed check, with the first lines of its error, then how many did not run.

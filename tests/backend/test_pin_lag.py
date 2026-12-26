@@ -152,7 +152,6 @@ def test_one_lagging_pin_fails_the_run_and_every_pin_is_listed(tmp_path):
     assert lines[1] == f"- `current` (pinned at `{current_shas[-1][:8]}`): at main of {current}"
 
 
-# red_issue.sh, with a gh that records what it is asked and answers `issue list` with OPEN_ISSUE.
 FAKE_GH = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$GH_CALLS"
 if [ "$1 $2" = "issue list" ]; then echo "${OPEN_ISSUE:-}"; fi
