@@ -52,11 +52,20 @@ function normPurchase(raw: Record<string, unknown>) {
 	};
 }
 
+/**
+ * The agent ``realmActor`` signs with, for the marketplace calls: the member's, never an anonymous one. A purchase or a
+ * like made anonymously would be refused, or booked to nobody, while the extension showed it as done.
+ */
+export async function agentOfRealm(realmActor: unknown): Promise<HttpAgent> {
+	const agent = realmActor ? (Actor.agentOf(realmActor as Actor) as HttpAgent | undefined) : undefined;
+	if (!agent) throw new Error('The marketplace is called as the signed-in member, and this page has no agent of the realm');
+	if ((await agent.getPrincipal()).isAnonymous()) throw new Error('Sign in to use the marketplace');
+	return agent;
+}
+
 async function getRealmAgent(): Promise<HttpAgent> {
 	await backendReady;
-	const realmActor = get(backendStore) as { _agent?: HttpAgent } | null;
-	if (realmActor?._agent) return realmActor._agent;
-	return new HttpAgent({ verifyQuerySignatures: false });
+	return agentOfRealm(get(backendStore));
 }
 
 // Calls a paged marketplace endpoint until it has `count` rows or reaches the
