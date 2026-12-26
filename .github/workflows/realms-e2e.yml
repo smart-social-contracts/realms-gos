@@ -24,7 +24,8 @@ env:
   NODE_VERSION: "22"
   # What this e2e runs against, pinned, so that a change in another repository cannot turn a PR red. To bump: change
   # one pin in a PR of its own, and this job shows whether the new version works.
-  # Casals: the commit of the signed release v0.8.1-rc7, whose CLI and e2e harness up.sh runs.
+  # Casals: the commit of the signed release v0.8.1-rc7, whose CLI and e2e harness up.sh runs; casals.local.json
+  # installs the same release's conductor, UI and multisig.
   CASALS_VERSION: 5a6df65c7a35fe8354301aca078b952cb55b0df4
   # file-registry: the signed release v0.2.0-rc1 (71cf078f), the one casals.local.json installs by its release asset.
   FILE_REGISTRY_VERSION: v0.2.0-rc1
