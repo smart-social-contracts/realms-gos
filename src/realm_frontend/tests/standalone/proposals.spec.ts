@@ -176,6 +176,33 @@ test('a role assignment is voted and executed', async ({ page }) => {
 	expect((me.user as { profiles: string[] }).profiles).toContain('admin');
 });
 
+// From the launch on, the codex puts what the root department decides to a vote of the whole realm. The specs that
+// follow are about land, budgets and courts, not about who decides, so both members vote that one officer decides.
+test('the members vote that one officer decides for the realm', async ({ page }) => {
+	const founder = founderIdentity(realm);
+	const policy = async () =>
+		(
+			(await readOp(realm, 'department_get', { department: 'Administration' }, founder))
+				.department as { policy: { m: number; n: number } }
+		).policy;
+	expect((await policy()).n, 'the launched realm decides by a vote').toBeGreaterThan(1);
+
+	// The founder holds the permission, yet the call only files a proposal.
+	const filed = await runOp(
+		realm,
+		'department_set_policy',
+		{ department: 'Administration', m: 1, n: 1 },
+		founder
+	);
+	expect(filed, `department_set_policy: ${filed.error}`).toMatchObject({
+		ok: true,
+		requires_vote: true
+	});
+	await bothVoteYes(page, filed.proposal as string);
+	expect(await decided(filed.proposal as string)).toBe('executed');
+	expect(await policy()).toMatchObject({ m: 1, n: 1 });
+});
+
 // The voting form files no release; the realm files one from any member's proposal. (The managed_services page
 // files it too, but only when the realm's own policy asks a vote for administrators' calls.)
 test('a Realms GOS release is voted and executed', async ({ page }) => {
