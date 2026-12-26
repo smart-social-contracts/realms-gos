@@ -27,6 +27,21 @@ def package_path(path: str) -> str:
     return path
 
 
+# The characters of one part of a path in a package's list, realms-package.json (src/realm_backend/core/packages.py,
+# PATH_CHARS): a realm refuses a list that names any other.
+LIST_PATH_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-@+")
+
+
+def list_path(path: str) -> str:
+    """``path`` as a realm takes it in a package's list (``core.packages.parse``): parts joined by "/", each not empty,
+    not dots only, of A-Z a-z 0-9 . _ - @ +. A ValueError names a path that is not: a realm refuses the whole list."""
+    parts = path.split("/") if isinstance(path, str) else [""]
+    if any(not part or part.strip(".") == "" or not set(part) <= LIST_PATH_CHARS for part in parts):
+        raise ValueError(f"{str(path)[:200]!r} is a path a realm does not take in a package's list (parts of A-Z a-z "
+                         "0-9 . _ - @ +, none empty or dots only)")
+    return path
+
+
 def package_digest(files: Mapping[str, bytes]) -> str:
     """``sha256:<hex>`` of the package whose installed files are ``files`` (registry path → bytes); a ValueError for a
     path a realm does not take (``package_path``)."""
