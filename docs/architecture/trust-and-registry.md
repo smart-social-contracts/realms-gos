@@ -68,9 +68,16 @@ The realm fetches one file per message in a background job. The call returns `{j
 went. Other bytes than the checksum's are refused, and the extension or codex in use stays as it is. An extension's
 job notes the row it replaces when it has fetched the package, and its switch asks the trust policy again and refuses
 when the row changed meanwhile: another install of it finished first, or it was uninstalled. Uninstalling an extension
-also ends the installs of it that are still running. The realm's frontend
-keeps an extension's files by its name and version, so a package with the name and version of an installed one, but other
-files, is refused: give it another version, or uninstall the extension first.
+also ends the installs of it that are still running.
+
+The realm's frontend keeps an extension's files by its name and version, under `/ext/<name>/<version>/`, so one name and
+version is one set of files. The realm notes which package's files it wrote there first, by its package digest, and
+keeps the note when the install fails half way. A package with the name and version of another, but other files, is
+then refused, from an address or from the file registry: give it another version, or uninstall the extension. The same
+files may go there again, from any list that names them. `extension_uninstall` deletes the files of every version of
+the extension the realm wrote, also those of an install that failed when no version of it is installed, and forgets
+each folder it cleared; it returns `left`, the versions whose files the frontend did not delete, which keep their note
+and the reason, and a later refusal says so. Uninstall it again to try once more.
 
 ### What the realm reads
 

@@ -88,7 +88,8 @@ def test_the_digest_is_the_packages_whether_or_not_the_realm_has_a_frontend():
 
 
 def test_any_changed_file_changes_the_digest():
-    held, _ = serve()
+    # Without a frontend of its own: one name and version on a realm's frontend is one set of files (claim_folder).
+    held, _ = serve(frontend=False)
     before = ok("extension_install", "ctl", extension="board", version="1.0.0")["digest"]
     held["frontend/i18n/en.json"] = b'{"hello": "Hullo"}'
     assert ok("extension_install", "ctl", extension="board", version="1.0.0")["digest"] != before

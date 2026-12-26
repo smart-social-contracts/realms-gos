@@ -532,6 +532,8 @@ def served(manifest):
 
 def test_a_manifest_the_row_can_keep_installs_up_to_the_last_character_of_a_json_field():
     for chars in (60_000, JSON_MAX):
+        if Extension["board"] is not None:  # one name and version is one set of files on the frontend (claim_folder)
+            ok("extension_uninstall", "ctl", extension="board")
         manifest = manifest_of_size(chars)
         stored = serve_frontend(manifest=json.dumps(manifest))
         assert install_board("call")["ok"] is True
@@ -589,6 +591,8 @@ def test_an_upgrade_whose_profiles_fill_the_field_installs_and_keeps_the_access_
     """The access is set by the first install only: an upgrade keeps the row's, so the profiles of its manifest, which
     only its manifest holds, need not fit an access."""
     serve_frontend()
+    # The first install on a realm without a frontend: one name and version is one set of files there (claim_folder).
+    Realm["1"].frontend_canister_id = ""
     assert install_board("call")["ok"] is True
     kept = Extension["board"].access
     big = with_access_of(JSON_MAX + 1)

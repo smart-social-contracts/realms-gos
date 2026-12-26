@@ -861,6 +861,9 @@ def publish_package(job):
     if not frontend or done >= len(paths):
         return "switch"
     path = paths[done]
+    if done == 0:  # before the first file goes: the folder is this package's, or the package is refused
+        extensions.claim_folder(name, version, extensions.listed_digest(files, manifest_of(job, files)[0]),
+                                [f"/ext/{name}/{version}/{each_path}" for each_path in paths])
     body = yield from packages.fetch(files, path, extensions.FRONTEND_FILE_MAX)
     if InstallJob["id", job.id].status != "running":
         return None

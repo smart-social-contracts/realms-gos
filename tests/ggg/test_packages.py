@@ -649,6 +649,89 @@ def test_an_approval_withdrawn_while_the_files_are_published_installs_nothing(re
     assert Extension["voting"] is None
 
 
+# ---- one name and version is one set of files on the realm's frontend
+
+
+def test_an_install_that_failed_half_way_keeps_its_folder_for_the_same_files(realm, frontend):
+    """Probe P4: the files an install stored before it failed stay on the realm's frontend, under its name and version."""
+    stored, refused = frontend
+    refused.add("/ext/voting/2.1.0/frontend/dist/b.js")
+    first = voting(more=pages("1"))
+    failing("extension_install", "the realm's frontend did not store /ext/voting/2.1.0/frontend/dist/b.js", **first)
+    assert list(stored) == ["/ext/voting/2.1.0/frontend/dist/a.js"]
+    failing("extension_install", "holds the files of another package of voting 2.1.0", **voting(OTHER, more=pages("2")))
+    assert "they stay after an install of it that failed: uninstall voting" in job("J-2")["error"]
+    refused.clear()
+    ok("extension_install", "ctl", **first)  # the same files again
+    run_job()
+    assert job("J-3")["status"] == "done" and Extension["voting"].version == "2.1.0"
+
+
+def test_the_same_files_install_again_at_the_same_version(realm, frontend):
+    args = voting(more=pages("1"))
+    for _ in range(2):
+        ok("extension_install", "ctl", **args)
+        run_job()
+    assert [job(j)["status"] for j in ("J-1", "J-2")] == ["done", "done"]
+
+
+def test_after_an_uninstall_that_deleted_its_files_the_same_version_installs_from_other_files(realm, frontend):
+    stored, _ = frontend
+    ok("extension_install", "ctl", **voting(more=pages("1")))
+    run_job()
+    assert sorted(stored) == ["/ext/voting/2.1.0/frontend/dist/a.js", "/ext/voting/2.1.0/frontend/dist/b.js"]
+    assert ok("extension_uninstall", "ctl", extension="voting")["left"] == []
+    assert stored == {}
+    ok("extension_install", "ctl", **voting(OTHER, more=pages("2")))
+    run_job()
+    assert job("J-2")["status"] == "done" and Extension["voting"].package["url"].startswith(OTHER)
+
+
+def test_an_uninstall_that_could_not_delete_the_files_says_so_and_can_be_tried_again(realm):
+    failing_deletes = {"on": False}
+
+    def commit(arg):
+        only_deletes = "DeleteAsset" in arg and "CreateAsset" not in arg and "SetAssetContent" not in arg
+        return fake_chain.traps("out of cycles") if failing_deletes["on"] and only_deletes and "a.js" in arg else "()"
+
+    peer = asset_canister.frontend(commit_batch=commit)
+    Realm["1"].frontend_canister_id = "frontend"
+    ok("extension_install", "ctl", **voting(more=pages("1")))
+    run_job()
+    assert job()["status"] == "done"
+    failing_deletes["on"] = True  # the frontend now refuses to delete a.js
+    assert ok("extension_uninstall", "ctl", extension="voting")["left"] == ["2.1.0"]
+    assert Extension["voting"] is None
+    failing("extension_install", "an uninstall of voting could not delete them", **voting(OTHER, more=pages("2")))
+    assert "out of cycles" in job("J-2")["error"] and "uninstall voting again" in job("J-2")["error"]
+    failing_deletes["on"] = False
+    assert ok("extension_uninstall", "ctl", extension="voting")["left"] == []  # no row: the files it left
+    ok("extension_install", "ctl", **voting(OTHER, more=pages("2")))
+    run_job()
+    assert job("J-3")["status"] == "done"
+    assert denied("extension_uninstall", "ctl", extension="vault")  # neither installed nor left any files
+
+
+def test_a_by_name_install_keeps_to_the_files_of_its_name_and_version_too(realm):
+    """The file registry's route writes to the same folder: files another package left there refuse it as well."""
+    refusing = {"on": True}
+    asset_canister.frontend(commit_batch=lambda arg: fake_chain.traps("out of cycles")
+                            if refusing["on"] and "SetAssetContent" in arg and "b.js" in arg else "()")
+    Realm["1"].frontend_canister_id = "frontend"
+    failing("extension_install", "did not store", **voting(more=pages("1")))  # a.js stays, of no installed extension
+    text = json.dumps({**MANIFEST, "backend": False})
+    chunk = {"content_b64": base64.b64encode(b"other").decode(), "length": 5, "eof": True}
+    fake_chain.peer("registry", get_file=lambda arg: {"content_b64": base64.b64encode(text.encode()).decode()},
+                    get_file_chunk=lambda arg: chunk,
+                    list_files=lambda arg: [{"path": "manifest.json"}, {"path": "frontend/dist/a.js"}])
+    Realm["1"].file_registry_canister_id = "registry"
+    assert "holds the files of another package of voting 2.1.0" in denied("extension_install", "ctl", extension="voting",
+                                                                           version="2.1.0")
+    refusing["on"] = False
+    assert ok("extension_uninstall", "ctl", extension="voting")["left"] == []
+    assert ok("extension_install", "ctl", extension="voting", version="2.1.0")["extension"] == "voting"
+
+
 # ---- who decides
 
 

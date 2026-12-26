@@ -17,8 +17,8 @@ MAX_MIRRORS = 4  # every URL tried is an outcall the realm pays for
 CALENDAR = "calendar"  # a layer's calendar.json is set under <source>/calendar (§7)
 HEX = "0123456789abcdef"
 URL_MAX = 2048  # characters of an address the realm fetches
-URL_RULE = ("an https address: printable ASCII with no space or backslash, at most 2,048 characters, with a host and no "
-            "user or password")
+URL_RULE = ("an https address: printable ASCII with no space or backslash, at most 2,048 characters, with a host and "
+            "no user or password")
 
 
 def https_address(url):
@@ -142,11 +142,12 @@ def nests_deeper_than(value, limit):
 
 def read_json(text, what, depth=DEPTH_MAX):
     """``text``, a package's list or a manifest, parsed by the rules the realm and the pages that show an install share
-    (docs/architecture/trust-and-registry.md, "What the realm reads"), or a Fail that names ``what``: refused are text
-    that is not JSON, a control character in a string and anything after the first value among them; a number that is not finite (``NaN``, ``Infinity``, ``-Infinity``, or one such as ``1e400`` whose
-    value overflows); an object that gives a key twice, at any depth; and more than ``depth`` levels of objects and
-    arrays (None: the caller checks the same limit, api.codex.MANIFEST_DEPTH). Bytes that are not UTF-8 and lone
-    surrogates are refused where the text is decoded (core.layered_codex.decoded)."""
+    (docs/architecture/trust-and-registry.md, "What the realm reads"), or a Fail that names ``what``. Refused: text
+    that is not JSON, a control character in a string and anything after the first value among them; a number that is
+    not finite (``NaN``, ``Infinity``, ``-Infinity``, or one such as ``1e400`` whose value overflows); an object that
+    gives a key twice, at any depth; and more than ``depth`` levels of objects and arrays (None: the caller checks the
+    same limit, api.codex.MANIFEST_DEPTH). Bytes that are not UTF-8 and lone surrogates are refused where the text is
+    decoded (core.layered_codex.decoded)."""
     def constant(name):
         raise Fail(f"{what} holds {name}, which is not a number JSON writes")
 
