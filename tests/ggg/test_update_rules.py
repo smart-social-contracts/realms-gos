@@ -473,12 +473,13 @@ def test_a_single_file_codex_from_an_address_asks_the_rules_too(realm):  # noqa:
                       f"https://raw.example.test/solo/{version}/")
 
     Realm["1"].require_marketplace_approval = False
-    ok("codex_install", "ctl", **listed("1.0.0", source))
+    ok("codex_install", "ctl", **listed("1.0.0", source), codex="solo", version="1.0.0")
     run_job()
     assert active_id() == "solo@1.0.0"
     Realm["1"].status = "alpha"
     p = ok("proposal_create", "alice", title="Codex",
-           action={"op": "codex_install", "args": listed("1.1.0", source + "\n")})["proposal"]
+           action={"op": "codex_install", "args": {**listed("1.1.0", source + "\n"), "codex": "solo",
+                                                         "version": "1.1.0"}})["proposal"]
     for voter in FOUR:
         if Proposal[p].status == "voting":
             ok("proposal_vote", voter, proposal=p, choice="yes")
@@ -486,7 +487,7 @@ def test_a_single_file_codex_from_an_address_asks_the_rules_too(realm):  # noqa:
     assert "five must agree" in job_error(rows(InstallJob)[-1].id) and active_id() == "solo@1.0.0"
     judge = UserProfile["justice.judge"]
     judge.allowed_to = [*judge.allowed_to, "codex.install"]
-    ok("codex_install", "elena", department="Justice", **listed("1.2.0", source + "\n\n"))
+    ok("codex_install", "elena", department="Justice", **listed("1.2.0", source + "\n\n"), codex="solo", version="1.2.0")
     run_job()
     assert job_error(rows(InstallJob)[-1].id) == "" and active_id() == "solo@1.2.0"
 

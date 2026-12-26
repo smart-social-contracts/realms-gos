@@ -402,6 +402,9 @@ def check_change_list(job):
     """Step 2: the change list's rules, by itself and against this realm (core.change_list.parse and apply), or a
     package's list (core.packages.parse)."""
     if package_of(job) is not None:
+        if not store.of_extension(job) and not ("name" in job.change_list and "version" in job.change_list):
+            raise Fail(f"{job.change_list['url']} is a codex package's list: codex_install names the codex and version "
+                       "it installs beside url and checksum, for those who decide on it")
         return "fetch_package"
     if store.of_extension(job) or "name" in job.change_list or "version" in job.change_list:
         raise Fail(f"{job.change_list['url']} is not a package's list")

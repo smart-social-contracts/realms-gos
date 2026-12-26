@@ -5,6 +5,7 @@ from core import chain
 from core import packages
 from core import sandbox
 from core import surrogates
+from core.change_list import no_repeats
 from core.frontend import EXT_HEADERS, store_files
 from core.db import JSON_MAX, Conflict, Fail, Forbidden, Unavailable, find, page, view
 from ggg import Department, Extension, Realm, User, UserProfile
@@ -545,7 +546,9 @@ def extension_manifest(namespace, package=None):
 def checked_manifest(text, namespace):
     """The manifest in ``text``, the manifest.json of ``namespace``, as ``extension_manifest`` says it must be."""
     try:
-        manifest = json.loads(text)
+        manifest = json.loads(text, object_pairs_hook=lambda pairs: no_repeats(pairs, f"{namespace}/manifest.json"))
+    except Fail:
+        raise
     except Exception as e:  # noqa: BLE001  a ValueError, or a RecursionError on a manifest nested too deep
         raise Fail(f"{namespace}/manifest.json is not JSON: {str(e)[:200]}")
     if not isinstance(manifest, dict) or not manifest:
@@ -578,9 +581,10 @@ def check_install_args(args):
     (``check_extension_args``)."""
     if "url" in args:
         packages.check_named(args)
-        for key in ("extension", "version"):
-            if key in args and not isinstance(args[key], str):
-                raise Fail(f"{key} is text")
+        for key in ("extension", "version"):  # what a vote on it is told it replaces, and what the package must be
+            if not isinstance(args.get(key), str) or not packages.safe(args[key]):
+                raise Fail(f"an install from an address names the {key} it installs, beside url and checksum: {key} "
+                           "is text, one part of a path")
     else:
         check_extension_args(args)
 
