@@ -92,7 +92,7 @@ def test_a_frontend_file_of_the_most_the_realm_copies_installs_from_an_address(n
     size = frontend_file_max(realm)
     body = b"x" * size
     args = serve(net, {"manifest.json": json.dumps(BOARD).encode(), "frontend/a.js": body})
-    out = realm.call("extension_install", args, sender=net.people["ctl"])
+    out = realm.call("extension_install", {**args, "extension": "board", "version": "1.0.0"}, sender=net.people["ctl"])
     assert out["ok"] and out.get("job"), out
     job = out["job"]
 
