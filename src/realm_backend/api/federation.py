@@ -467,9 +467,11 @@ def on_propose(c, body):
     """A quarter passes on a federal vote one of its members proposes. The capital takes its word for who, as far as its
     directory of homes can tell: the proposer is held by that quarter, and the delegate it names, who keeps out of
     the vote, is no member of another quarter. The capital's own legislation is asked of the vote as of one proposed
-    here (``refuse_forbidden``)."""
+    here (``refuse_forbidden``), with the ``voters`` it names (quarters, or member_realms) among the facts, so that a
+    forbid can refuse a vote of the member realms."""
     if quarters.federated():
         raise Forbidden("federal votes are opened by the capital")
+    valid_voters(body)
     proposer, prepared_by = body["proposer"], body.get("prepared_by", "")
     if not quarters.holds(c.by, proposer):
         raise Forbidden(f"{proposer} is no member of {c.by}: a quarter proposes for its own members")
@@ -477,15 +479,17 @@ def on_propose(c, body):
         raise Forbidden(f"{prepared_by} is a member of another quarter: a quarter names only its own")
     action = body["action"]
     proposals.check_action(action)
-    refuse_forbidden(proposer, action, prepared_by)
+    refuse_forbidden(proposer, action, prepared_by, body.get("voters"))
     return (yield from opened(action, body.get("voters") or "quarters", proposer, c.by, c.by, prepared_by))
 
 
-def refuse_forbidden(proposer, action, prepared_by):
+def refuse_forbidden(proposer, action, prepared_by, voters=None):
     """Ask the capital's own legislation of a federal vote a quarter passes on, as dispatch asks it of a
-    federal_vote_propose made here (core.auth): the forbids of federal_vote_propose on its facts, the member's call as
-    it was prepared, and those of the operation its action carries."""
-    args = {"title": action.get("title", ""), "action": {k: v for k, v in action.items() if k != "title"}}
+    federal_vote_propose made here (core.auth): the forbids of federal_vote_propose on its facts, ``voters`` among
+    them when the quarter named them, the member's call as it was prepared, and those of the operation its action
+    carries."""
+    args = {"title": action.get("title", ""), "action": {k: v for k, v in action.items() if k != "title"},
+            **({"voters": voters} if voters is not None else {})}
     stated = {**args, "on_behalf_of": proposer} if prepared_by else args
     auth.refuse_forbidden(proposer, "federal_vote_propose", ops()["federal_vote_propose"], stated, "")
     auth.refuse_forbidden_action(proposer, action)
