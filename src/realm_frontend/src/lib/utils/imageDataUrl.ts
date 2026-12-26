@@ -143,5 +143,3 @@ export async function urlToCompressedDataUrl(
 	urlCache.set(url, dataUrl);
 	return dataUrl;
 }
-
-export const SETUP_IMAGE_MAX_BYTES = DEFAULT_MAX_BYTES;

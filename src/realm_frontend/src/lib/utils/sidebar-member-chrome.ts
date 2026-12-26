@@ -6,7 +6,6 @@
  * membership — that is why guests were seeing ME.
  */
 
-export const MEMBER_SIDEBAR_PROFILES = ['member', 'admin'] as const;
 export const REALM_MANAGEMENT_CATEGORY = 'realm_management';
 
 export function isRealmMember(profiles: readonly string[] | null | undefined): boolean {

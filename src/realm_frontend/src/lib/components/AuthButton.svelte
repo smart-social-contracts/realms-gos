@@ -1,25 +1,24 @@
 <!-- src/lib/components/AuthButton.svelte -->
 <script>
-	import { login, logout, restoreAuthSession, resetAuthSessionRestore } from '$lib/auth';
+	import { logout, restoreAuthSession, resetAuthSessionRestore } from '$lib/auth';
 	import { isEmbeddedInPortal, redirectToPortalLogin } from '$lib/portal-bridge.ts';
-	import { markPortalSigningOut, portalSharePathFromUrl } from '$lib/portal-redirect-path.ts';
+	import { markPortalSigningOut } from '$lib/portal-redirect-path.ts';
 	import { isAuthenticated, userIdentity, principal, testIdentityIndex } from '$lib/stores/auth';
-	import { loadUserProfiles, resetProfileState, applyUserGetRecord, userProfiles, userDepartments, hasJoined } from '$lib/stores/profiles';
+	import { resetProfileState, applyUserGetRecord, userProfiles, userDepartments } from '$lib/stores/profiles';
 	import { formatProfileValues, formatDepartmentValues } from '$lib/utils/membershipLabels';
 	import { goto } from '$app/navigation';
-	import { Avatar, Button } from 'flowbite-svelte';
+	import { Avatar } from 'flowbite-svelte';
 	import { onMount } from 'svelte';
-	import { get } from 'svelte/store';
-	import { slide, fade } from 'svelte/transition';
+	import { slide } from 'svelte/transition';
 	import { quintOut } from 'svelte/easing';
 	import { _ } from 'svelte-i18n';
 	import T from '$lib/components/T.svelte';
 	import { IconBuilding, IconCheck, IconCopy, IconLogin, IconUser } from '@tabler/icons-svelte';
-	import { initBackendWithIdentity, quarterBackendStore, setActiveQuarter } from '$lib/canisters';
+	import { quarterBackendStore, setActiveQuarter } from '$lib/canisters';
 	import { must, quarter } from '$lib/realm';
 	import { avatarSource, fallbackAvatar } from '$lib/utils/avatar';
 	import { userStatusFromMe } from '$lib/utils/federatedMembership';
-	import { homeQuarter, signedOut, signInStepHref } from '$lib/homeQuarter';
+	import { signedOut } from '$lib/homeQuarter';
 	import { activeQuarterId } from '$lib/stores/quarters';
 	import { copyText } from '$lib/clipboard.js';
 	import QuarterSwitcher from '$lib/components/QuarterSwitcher.svelte';
@@ -56,33 +55,6 @@
 			document.removeEventListener('click', handleClickOutside);
 		};
 	});
-
-	async function handleLogin(options = {}) {
-		const { identity, principal: userPrincipal } = await login(options);
-		if (!userPrincipal || !identity) return;
-		isAuthenticated.set(true);
-		principalText = userPrincipal.toText();
-
-		userIdentity.set(principalText);
-		principal.set(principalText);
-
-		console.log('Principal at login:', principalText);
-		await initBackendWithIdentity(identity);
-		await loadUserProfiles();
-		if (get(homeQuarter).status === 'needed') {
-			goto(signInStepHref(portalSharePathFromUrl(window.location)));
-			return;
-		}
-		await loadUserProfilePicture();
-
-		// Only redirect to dashboard if user is on a neutral page (root, join, welcome).
-		// Don't redirect if they're already viewing a specific extension or page.
-		const currentPath = window.location.pathname;
-		const neutralPages = ['/', '/join', '/welcome', '/dashboard'];
-		if (hasJoined() && neutralPages.includes(currentPath)) {
-			goto('/extensions/member_dashboard');
-		}
-	}
 
 	async function handleLogout() {
 		await logout();

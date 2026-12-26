@@ -31,8 +31,6 @@ export const TEST_IDENTITY_MAGIC = __REALMS_TEST_BUILD__ ? [0xed, 0x57] : [];
 export const TEST_IDENTITY_FIXED_PICKER_MAX_INDEX = 1;
 /** @deprecated alias for fixed picker cards */
 export const TEST_IDENTITY_PICKER_MAX_INDEX = TEST_IDENTITY_FIXED_PICKER_MAX_INDEX;
-/** Highest index for programmatic use (E2E may use more). */
-export const DEFAULT_TEST_IDENTITY_MAX_INDEX = 8;
 /** Highest supported identity index (human Identity number = index + 1). */
 export const TEST_IDENTITY_MAX_INDEX = 0xffffffff;
 

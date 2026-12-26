@@ -411,29 +411,6 @@ export async function applySetupDraftToken(): Promise<SetupActionResult> {
 	}
 }
 
-export async function setSetupBranding(payload: {
-	logo_data_url?: string;
-	background_data_url?: string;
-	colors?: { primary?: string };
-	manifesto?: string;
-	welcome_message?: string;
-}): Promise<SetupActionResult> {
-	const branding = await setupRun('setup_step', {
-		step: 'branding',
-		logo_url: payload.logo_data_url,
-		background_image_url: payload.background_data_url,
-		primary_color: payload.colors?.primary
-	});
-	if (!branding.ok) return actionResult(branding);
-	return actionResult(
-		await setupRun('setup_step', {
-			step: 'realm',
-			manifesto: payload.manifesto,
-			welcome_message: payload.welcome_message
-		})
-	);
-}
-
 // ── Launch: apply the draft, then open the realm ──
 
 function setLaunchStep(name: string, status: 'running' | 'completed' | 'failed', error: string | null = null) {

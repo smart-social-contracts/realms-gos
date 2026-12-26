@@ -112,21 +112,6 @@
     opacity: 1;
   }
   
-  .photo-info {
-    position: absolute;
-    bottom: 1rem;
-    left: 1rem;
-    color: white;
-    font-size: 0.9rem;
-    font-weight: 400;
-    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.7);
-    z-index: 1;
-    background-color: rgba(0, 0, 0, 0.3);
-    padding: 0.5rem 0.8rem;
-    border-radius: 4px;
-    backdrop-filter: blur(4px);
-  }
-  
   .built-with-love {
     position: absolute;
     bottom: 4rem;
@@ -297,19 +282,6 @@
     background-color: rgba(59, 130, 246, 1);
     transform: translateY(-2px);
     box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
-  }
-  
-  .btn-secondary {
-    background-color: transparent;
-    color: white;
-    border: 2px solid rgba(255, 255, 255, 0.6);
-  }
-  
-  .btn-secondary:hover {
-    background-color: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.8);
-    transform: translateY(-2px);
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
   }
   
   .welcome-message {
