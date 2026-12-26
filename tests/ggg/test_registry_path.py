@@ -10,7 +10,9 @@ that holds a lone surrogate): it traps after the await that made it, and the pro
 """
 
 import base64
+import inspect
 import json
+import sys
 
 import asset_canister
 import fake_chain
@@ -165,7 +167,11 @@ def test_a_proposal_that_installs_such_a_codex_fails_with_the_reason_and_conclud
 # package and a fetched one enforces (the canister's loads and dumps stop at the same depth, and have no such window).
 HEAD = '{"id": "test", "version": "1.0.0", "codex_api_version": 2, "hooks": ["init"], "capabilities": [], "x": '
 NESTED_REASON = "the manifest nests lists or records more than 100 levels deep"
-WINDOW = range(880, 950, 2)  # below the depth at which dispatch's own parse of a call's arguments gives out
+def window():
+    """Below the depth at which dispatch's own parse of a call's arguments gives out, which moves with the stack
+    under the test: 31 frames in a plain pytest run, 38 in a pytest-xdist worker."""
+    room = sys.getrecursionlimit() - len(inspect.stack(0))
+    return range(room - 88, room - 18, 2)
 
 
 def deep(depth):
@@ -182,7 +188,7 @@ def sent(operation, caller, depth, wrap="{}"):
 def test_a_manifest_nested_deeper_than_a_codex_needs_is_refused_whatever_the_stack_it_would_be_dumped_in():
     """Every depth of the window: a trap (the Trap of the fake chain) would raise out of the call. Where the parse
     itself runs out of stack, deeper in the registry's route than in a call's arguments, that is the refusal."""
-    for depth in WINDOW:
+    for depth in window():
         serve(manifest_text=deep(depth))
         out = install()
         assert out["ok"] is False and (NESTED_REASON in out["error"] or "is not JSON" in out["error"]), (depth, out)
@@ -356,7 +362,7 @@ def test_an_extension_manifest_nested_deeper_than_a_codex_needs_is_refused_at_ev
     """Every depth in which the parse succeeds and a dump, deeper in the stack, gives out: a trap (the Trap of the fake
     chain) would raise out of the call. Where the parse itself runs out of stack, that is the refusal."""
     nested = 0
-    for depth in WINDOW:
+    for depth in window():
         serve_extension(manifest_text=deep_extension(depth))
         out = call("extension_install", "ctl", extension="board", version="1.0.0")
         assert out["ok"] is False and (EXT_NESTED in out["error"] or "is not JSON" in out["error"]), (depth, out)

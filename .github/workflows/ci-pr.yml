@@ -146,7 +146,7 @@ jobs:
       - run: |
           pip install -e cli/
           pip install -r requirements.txt
-          pip install pytest pytest-cov cedarpy==4.12.2 ic-py==1.0.1
+          pip install pytest pytest-cov pytest-xdist cedarpy==4.12.2 ic-py==1.0.1
           python3 -c "import ic.principal, ic.identity"
       - name: Extension sandbox ratchet
         # The list of extensions that still import host modules may only shrink.
@@ -160,9 +160,9 @@ jobs:
       - name: tests/ggg
         # Its own process: its fake chain replaces the ggg entities the other suites load.
         run: |
-          pytest -q tests/ggg --cov=src/realm_backend --cov-report=
+          pytest -q -n 4 tests/ggg --cov=src/realm_backend --cov-report=
           # Again, each operation through its ggg_ method, every reply checked against ggg.did.
-          GGG_MIRROR=strict pytest -q tests/ggg
+          GGG_MIRROR=strict pytest -q -n 4 tests/ggg
       - name: GGG coverage floors
         # A ratchet, not a target: each floor is the level reached when it was set. Raise it when the
         # number above it grows. Measured on tests/ggg alone, before the other suites add to the data.
@@ -265,7 +265,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: |
           pip install -r requirements.txt
-          pip install pytest pocket-ic==3.1.2 cryptography cbor2
+          pip install pytest pytest-xdist pocket-ic==3.1.2 cryptography cbor2
       # The release ships src/realm_backend/realm_backend.did and embeds it in the wasm as candid:service. basilisk
       # writes it from every type under src/, so a type added anywhere there changes it: the committed file must be
       # what the pack of this tree writes, with this job's dependencies (requirements.txt), as release.yml packs.
@@ -349,7 +349,7 @@ jobs:
       # The upgrade tests start from REALM_PREVIOUS_BUILD_WASM. A case that needs what that build lacks says so in its
       # own skip, with the reason (realms-gos#792).
       - name: Realm wasms on PocketIC
-        run: pytest -q tests/deployed
+        run: pytest -q -n 4 --dist loadfile tests/deployed
 
   # casals up from an empty replica, one extension put on the marketplace and verified, then the
   # standalone realm UI suite in a browser. The job body is realms-e2e.yml (also runnable by hand via

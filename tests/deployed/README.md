@@ -1,6 +1,6 @@
 # Realm wasms on PocketIC
 
-`pytest -q tests/deployed` packs the realm wasm (`wasm_of` in `conftest.py`, once per session and variant) and runs
+`pytest -q -n 4 --dist loadfile tests/deployed`, as CI runs it, packs the realm wasm (`wasm_of` in `conftest.py`, once per run and variant) and runs
 it on a local PocketIC server, because basilisk stubs parts of the standard library inside a canister and only the
 built artifact shows how the code behaves. Set `POCKET_IC_BIN` to a PocketIC server: the one
 CI pins (pocket-ic-server 13.0.0, `POCKET_IC_URL` in `.github/workflows/ci-pr.yml`). Create instances with `pic.new_pocket_ic()` (the classes below do): on a loaded machine the server
