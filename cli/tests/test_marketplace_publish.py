@@ -222,12 +222,24 @@ class TestWithoutAReviewer:
             return len(listings), 0, listings
 
         monkeypatch.setattr(mp, "publish_listings", fake_publish)
-        mp.marketplace_publish_command(marketplace="mp", registry="reg", network="ic", identity="op",
+        mp.marketplace_publish_command(marketplace="mp", registry="reg", network="local", identity="op",
                                        extensions_only=False, codices_only=False, extensions_filter="",
                                        codices_filter="", approve=True, project_root=root)
         out = capsys.readouterr().out
         assert "waiting for a review" in out and "verified" not in out and "live" not in out
         assert "--review-only" in out and "--codices agora" in out and "--extensions llm_chat" in out
+        assert "--packages-lock <release packages.lock.json>" in " ".join(out.split())
+
+    def test_off_local_the_review_command_names_the_publishers_list(self, tmp_path, monkeypatch, capsys):
+        lock = tmp_path / "packages.lock.json"
+        lock.write_text(json.dumps({"format": "realms-packages-lock/1", "packages": {}}))
+        monkeypatch.setattr("realms.cli.package_digest.read_lock", lambda raw: {})
+        monkeypatch.setattr(mp, "publish_listings", lambda listings, **kw: (1, 0, list(listings)[:1]))
+        mp.marketplace_publish_command(marketplace="mp", registry="reg", network="ic", identity="op",
+                                       extensions_only=False, codices_only=False, extensions_filter="",
+                                       codices_filter="", approve=True, packages_lock=str(lock),
+                                       project_root=_tree(tmp_path / "tree"))
+        assert f"--packages-lock{lock}" in "".join(capsys.readouterr().out.split())  # the console wraps long paths
 
     def test_review_only_reviews_as_the_reviewer_and_creates_nothing(self, tmp_path):
         calls = []
@@ -296,7 +308,7 @@ class TestWithARelease:
 
     def test_without_a_list_the_command_says_what_a_review_vouches_for(self, tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(mp, "publish_listings", lambda listings, **kw: (len(list(listings)), 0, []))
-        mp.marketplace_publish_command(marketplace="mp", registry="reg", network="ic", identity="op",
+        mp.marketplace_publish_command(marketplace="mp", registry="reg", network="local", identity="op",
                                        extensions_only=False, codices_only=False, extensions_filter="",
                                        codices_filter="", approve=True, reviewer_identity="rev",
                                        project_root=_tree(tmp_path))
@@ -311,3 +323,35 @@ class TestWithARelease:
                                            extensions_only=False, codices_only=False, extensions_filter="",
                                            codices_filter="", approve=True, reviewer_identity="rev",
                                            packages_lock=str(bad), project_root=_tree(tmp_path / "tree"))
+
+
+class TestTheReleasesListIsRequired:
+    """A review names the digest a release's packages.lock.json lists, not what the registry holds when it runs."""
+
+    def _run(self, tmp_path, monkeypatch, **kw):
+        sent = []
+        monkeypatch.setattr(mp, "publish_listings", lambda listings, **k: sent.append(1) or (1, 0, []))
+        args = dict(marketplace="mp", registry="reg", network="ic", identity="op", extensions_only=False,
+                    codices_only=False, extensions_filter="", codices_filter="", approve=True,
+                    project_root=_tree(tmp_path / "tree"))
+        args.update(kw)
+        mp.marketplace_publish_command(**args)
+        return sent
+
+    @pytest.mark.parametrize("kw", [
+        {"network": "ic", "reviewer_identity": "rev"},
+        {"network": "staging"},
+        {"network": "local", "review_only": True, "reviewer_identity": "rev"},
+        {"network": "ic", "review_only": True, "reviewer_identity": "rev"},
+    ], ids=["review on ic", "publish for a later review on staging", "review-only on local", "review-only on ic"])
+    def test_without_the_list_nothing_is_sent(self, tmp_path, monkeypatch, capsys, kw):
+        sent = []
+        with pytest.raises(typer.Exit) as exit_:
+            sent = self._run(tmp_path, monkeypatch, **kw)
+        assert exit_.value.exit_code == 2 and sent == []
+        assert "needs --packages-lock" in " ".join(capsys.readouterr().out.split())
+
+    @pytest.mark.parametrize("kw", [{"network": "ic", "approve": False}, {"network": "local", "reviewer_identity": "rev"}],
+                             ids=["no review at all", "a review on a local replica"])
+    def test_a_run_that_reviews_nothing_or_reviews_locally_needs_no_list(self, tmp_path, monkeypatch, kw):
+        assert self._run(tmp_path, monkeypatch, **kw) == [1]

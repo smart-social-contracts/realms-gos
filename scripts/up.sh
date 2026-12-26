@@ -171,6 +171,8 @@ fi
 [ -z "$REVIEWER_IDENTITY" ] || [ "$REVIEWER_IDENTITY" != "$IDENTITY" ] \
   || die "--reviewer-identity is --identity ($IDENTITY): nobody reviews a listing of their own, so the reviewer is another key"
 [ -z "$PACKAGES_LOCK" ] || [ -f "$PACKAGES_LOCK" ] || die "--packages-lock $PACKAGES_LOCK: no such file"
+[ "$ENV" = local ] || [ -n "$PACKAGES_LOCK" ] \
+  || die "--packages-lock is required on -e $ENV: the reviews name the digests the release's packages.lock.json lists"
 mkdir -p "$ORCH_HOME"
 
 casals() { (cd "$CASALS_DIR" && CASALS_HOME="$ORCH_HOME" python3 -m casals_cli.main -e "$ENV" --identity "$IDENTITY" "$@"); }
