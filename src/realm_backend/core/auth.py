@@ -219,8 +219,8 @@ def permissions(principal, seated=None):
     linked = any(cls["id", principal] for cls in (Follower, SyncSource, Membership, MemberRealm))  # the capitals of its links
     held |= {"link.sync"} if linked else set()
     member = MemberRealm["id", principal]
-    if member and member.status == "active":  # a member realm reads as a member does: its votes, and its own invoices
-        held |= {"realm.data_view", "self.data_view", "self.invoice_refresh"}
+    if member and member.status == "active":  # a member realm reads and pays its own invoices: its votes it reads
+        held |= {"self.data_view", "self.invoice_refresh"}  # with link.sync (federation.federal_vote_list's caster)
     for a in seats(principal):
         if seated is None or seated(a):
             held |= seat_permissions(a)

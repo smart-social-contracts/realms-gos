@@ -271,22 +271,31 @@ def waiting_for(caster, args):
     for v in rows:
         leg = FederalVoteLeg["id", leg_id(v.id, caster)]
         if leg is not None and leg.status == "open":
-            shown = view(v)
-            size += len(json.dumps(shown))
+            listed = shown(v)
+            size += len(json.dumps(listed))
             if votes and size > REPLY_MAX:
                 return {"votes": votes, "next": int(v._id)}
-            votes.append(shown)
+            votes.append(listed)
     return {"votes": votes, "next": following}
 
 
-@op("realm.data_view", read=True, returns="votes")
+def listing_permission(args):
+    """What federal_vote_list needs: ``link.sync`` for the votes that wait for the leg of ``caster``, which only the
+    caster itself reads (a member realm, over its link), and ``realm.data_view`` for the realm's own list."""
+    return "link.sync" if args.get("caster") else "realm.data_view"
+
+
+@op("realm.data_view", read=True, returns="votes", perm_for=listing_permission)
 def federal_vote_list(c, args):
     """One page of the federal votes this realm holds, by id (``from``, ``count``); with ``status`` (open, passed,
     failed or cancelled) only those, with ``voters`` (quarters or member_realms) only theirs, and with ``caster`` the open
     votes of member realms that wait for the leg of this one, of which a page also ends where the reply would get too
-    long. Each vote names ``proposal``: this realm's own proposal that is the vote's local leg, the ballot its members
-    vote on, or "" while the realm has none for it. Returns ``votes`` and ``next``."""
+    long, to the caster itself only, each as anyone reads a vote (``shown``). Each vote names ``proposal``: this realm's
+    own proposal that is the vote's local leg, the ballot its members vote on, or "" while the realm has none for it.
+    Returns ``votes`` and ``next``."""
     if args.get("caster"):
+        if args["caster"] != c.user:
+            raise Forbidden("the votes that wait for a member realm's leg are its own to read: caster is the caller")
         return waiting_for(args["caster"], args)
     rows, more = page(FederalVote, args, lambda v: (not args.get("status") or v.status == args["status"])
                       and (not args.get("voters") or v.voters == args["voters"]))

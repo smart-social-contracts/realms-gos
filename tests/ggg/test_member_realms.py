@@ -40,7 +40,9 @@ def due():
         now = [cb for secs, cb in timers if secs == 0]
         fake_chain.state["timers"] += [t for t in timers if t[0] != 0]
         for cb in now:
-            op.run(cb()) if hasattr(op, "run") else drive(cb())
+            out = cb()
+            if out is not None:  # a timer that is no generator has done its work
+                op.run(out) if hasattr(op, "run") else drive(out)
         if not now:
             return
 
@@ -49,6 +51,12 @@ def drive(out):
     if hasattr(out, "send"):
         for _ in out:
             pass
+
+
+def looked():
+    """A look, and the visits it sets, each of one membership in a message of its own (member_realms.visit_alone)."""
+    drive(member_realms.look())
+    due()
 
 
 # ---- The links
@@ -192,7 +200,7 @@ def test_a_realm_that_does_not_answer_counts_as_the_rule_says(absent, status):
     vote = propose()
     leg(ES, vote, "passed")
     later(8 * DAY)
-    drive(member_realms.look())
+    looked()
     assert FederalVote[vote].status == status
 
 
@@ -205,7 +213,7 @@ def test_a_leg_after_the_deadline_counts_only_when_the_rule_waits(absent, status
     later(7 * DAY + 600)
     late = leg(FR, vote, "failed" if absent == "ignore" else "passed")
     assert late["ok"] if absent == "wait" else "after its deadline" in late["error"]
-    drive(member_realms.look())
+    looked()
     due()
     assert FederalVote[vote].status == status
 
@@ -377,12 +385,12 @@ def test_a_member_realm_puts_the_vote_to_its_members_and_reports_counts():
     later(8 * DAY)
     if Proposal[p.id].status == "voting":
         ok("proposal_finalize", "ctl", proposal=p.id)
-    drive(member_realms.look())
+    looked()
     sent = [r for r in eu.sent("member_realm_report") if r.get("leg")]
     assert len(sent) == 1 and sent[0]["leg"]["outcome"] == "passed" and sent[0]["leg"]["hash"] == mine.hash
     assert set(sent[0]["leg"]) == {"vote", "hash", "outcome", "yes", "no", "abstain", "eligible"}  # never a name
     assert threshold() is None  # the action is the EU's, not ours
-    drive(member_realms.look())
+    looked()
     assert len([r for r in eu.sent("member_realm_report") if r.get("leg")]) == 1
     assert ok("membership_vote_list", "alice", status="reported")["votes"][0]["outcome"] == "passed"
 
@@ -431,11 +439,11 @@ def test_every_page_of_the_votes_is_read_and_a_vote_not_reached_is_not_withdrawn
 
     eu = member_of_the_eu()
     eu.answer("federal_vote_list", listed)
-    drive(member_realms.look())
+    looked()
     assert {m.vote for m in MembershipVote.instances()} == {"FV-7", "FV-8"}
     assert [r["from"] for r in eu.sent("federal_vote_list")][-3:] == [1, 2, 3]
     monkeypatch.setattr(member_realms, "PAGES_MAX", 1)
-    drive(member_realms.look())
+    looked()
     assert MembershipVote[f"{EU}:FV-8"].status == "open"
 
 
@@ -449,7 +457,7 @@ def test_a_leg_that_is_refused_is_noted_and_the_others_are_reported():
         return {"ok": False, "error": "FV-7 takes no leg after its deadline"} if late else {"ok": True, "member": ME}
 
     eu.answer("member_realm_report", report)
-    drive(member_realms.look())
+    looked()
     assert [MembershipVote[f"{EU}:{v}"].status for v in ("FV-7", "FV-8")] == ["open", "reported"]
     assert "after its deadline" in Membership[EU].error
 
@@ -458,19 +466,20 @@ def test_a_vote_that_ended_there_is_withdrawn_here_and_leaving_withdraws_the_res
     member_of_the_eu(their_vote(), their_vote("FV-8"))
     first, second = (Proposal[MembershipVote[f"{EU}:{v}"].proposal_id] for v in ("FV-7", "FV-8"))
     member_of_the_eu(their_vote("FV-8"))
-    drive(member_realms.look())
+    looked()
     assert (Proposal[first.id].status, Proposal[second.id].status) == ("withdrawn", "voting")
     ok("membership_remove", "ctl", realm=EU)
+    due()  # the withdrawal follows the ending, in messages of its own
     assert Proposal[second.id].status == "withdrawn"
 
 
 def test_a_realm_that_cannot_be_reached_is_noted_and_looked_at_again():
     member_of_the_eu()
     peer(EU, federal_vote_list=fake_chain.rejects("stopped"))
-    drive(member_realms.look())
+    looked()
     assert "stopped" in Membership[EU].error
     member_of_the_eu(their_vote())
-    drive(member_realms.look())
+    looked()
     assert Membership[EU].error == "" and MembershipVote.count() == 1
 
 
@@ -505,7 +514,7 @@ def test_a_vote_that_a_quarter_could_not_open_is_put_to_all_of_them_at_the_next_
     member_of_the_eu(their_vote())
     assert "stopped" in Membership[EU].error and MembershipVote.count() == 0
     peer("north", federation_message={"ok": True, "proposal": "P-1"})
-    drive(member_realms.look())
+    looked()
     assert Membership[EU].error == ""
     own = MembershipVote[f"{EU}:FV-7"].federal_vote
     assert FederalVote[own].status == "open"
