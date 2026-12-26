@@ -15,6 +15,7 @@ from test_layered_codex import codex_of, new_realm, ok
 from test_legislation_runtime import DENY_ALL, TOWN, failures, run
 
 PERCENT = 1_000_000
+STRICTEST = 100 * PERCENT - 1  # the highest threshold the realm takes
 DAY = 86400
 STAND_IN_URL = "https://legislation.example.test/eu/releases.json"
 # GGG's codex_revert: an optional record that names the codex to restore, or none for the one the active codex replaced.
@@ -103,7 +104,7 @@ def realm(wasm_of, people):
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Town", open_registration=True)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     members = [people[name] for name in ("alice", "bob", "mallory")]
     for member in members:
         ok(realm, "realm_join", member)
@@ -122,8 +123,9 @@ def test_a_there_is_no_fast_revert_while_the_admins_have_designated_no_team(real
     ok(realm, "governance_update", ctl, voting_threshold=50 * PERCENT)
     first = switch(realm, (TOWN, "water", HARMLESS % "good"))
     assert (first["rule"]["threshold"], first["rule"]["window"]) == (50 * PERCENT, 0)  # in force when it became active
-    # What the codexes after it leave behind: a rule nobody can pass and a window that would stall a revert.
-    ok(realm, "governance_update", ctl, voting_threshold=100 * PERCENT, voting_window=30 * DAY)
+    # What the codexes after it leave behind: a rule only a vote without a single no can pass (the strictest the realm
+    # takes: 100 % less one unit, as no yes votes can exceed 100 %) and a window that would stall a revert.
+    ok(realm, "governance_update", ctl, voting_threshold=STRICTEST, voting_window=30 * DAY)
     blocker(realm, "one")
     blocker(realm, "two")
     refused = realm.call("codex_revert_fast", {}, sender=ctl)  # a holder of the permission, were there a team
@@ -151,17 +153,18 @@ def test_c_a_member_vote_reverts_two_codexes_back_under_the_rule_recorded_with_t
     action = {"op": "codex_revert", "args": {"codex": first}}
     pid = ok(realm, "proposal_create", alice, title="revert", action=action)["proposal"]  # no guard, no forbid
     proposal = ok(realm, "proposal_get", alice, query=True, proposal=pid)["proposal"]
-    assert proposal["threshold"] == 50 * PERCENT  # the first codex's rule, not the 100 % the realm has now
+    assert proposal["threshold"] == 50 * PERCENT  # the first codex's rule, not the strictest one the realm has now
     assert proposal["deadline"] == 0  # and its window: no deadline, the vote ends once its outcome is certain
     assert realm.call("proposal_create", {"title": "revert", "action": {"op": "codex_revert", "args": {}}},
                       sender=alice)["kind"] == "invalid_argument"  # a filed revert names the codex it restores
-    for voter in (founder, alice, bob):  # three of four: more than half, so that nothing more is awaited
+    # Three of four: more than half, so that nothing more is awaited; under the realm's own rule they would not pass.
+    for voter in (founder, alice, bob):
         ok(realm, "proposal_vote", voter, proposal=pid, choice="yes")
     assert ok(realm, "proposal_get", alice, query=True, proposal=pid)["proposal"]["status"] == "executed"
     assert status(realm, alice)["codex"]["id"] == first
     plain = ok(realm, "proposal_create", alice, title="the realm runs on its own rule again")["proposal"]
     now = ok(realm, "proposal_get", alice, query=True, proposal=plain)["proposal"]
-    assert (now["threshold"], now["deadline"] > 0) == (100 * PERCENT, True)
+    assert (now["threshold"], now["deadline"] > 0) == (STRICTEST, True)
 
 
 def test_d_the_team_reverts_fast_to_the_previous_codex_only_under_its_own_policy(realm, people):
@@ -201,11 +204,14 @@ def test_e_no_codex_changes_the_team_and_the_team_is_told_when_a_codex_method_fa
     assert inbox(realm, alice) == [told, told]  # a day on, it still fails
     assert failures(realm, alice)["x/town/water.py"]["check_proposal_create"]["count"] == 3
 
-    for title, attempted in (("change the team", "department_set_policy"), ("designate", "it_team_set"),
-                             ("by id", "department_set_policy")):
+    for title, attempted in (("change the team", "department_set_policy"), ("designate", "it_team_set")):
         ok(realm, "proposal_create", alice, title=title)
         error = failures(realm, alice)["x/town/register.py"]["on_proposal_create"]["error"]
         assert error.startswith(f"{attempted}: ") and ("no codex may" in error or "reserved operation" in error), error
+    # By the internal id of its row the team is no department at all: a row is found by its name alone.
+    ok(realm, "proposal_create", alice, title="by id")
+    error = failures(realm, alice)["x/town/register.py"]["on_proposal_create"]["error"]
+    assert error == f"department_set_policy: unknown Department '{team}'", error
     policy = ok(realm, "department_get", alice, query=True, department="IT")["department"]["policy"]
     assert policy["m"] == 2 and policy["n"] == 3 and status(realm, alice)["it_team"] == "IT"
 
@@ -213,7 +219,8 @@ def test_e_no_codex_changes_the_team_and_the_team_is_told_when_a_codex_method_fa
 def test_f_no_chapter_runs_for_the_reserved_operations_and_the_checker_refuses_a_chapter_that_guards_one(realm, people):
     from realms.legislation import RESERVED
 
-    assert set(RESERVED) == {"codex_revert", "codex_revert_fast", "it_team_set", "sync_source_remove", "membership_remove",
+    assert set(RESERVED) == {"codex_revert", "codex_revert_fast", "codex_uninstall", "it_team_set", "sync_source_remove",
+                             "membership_remove",
                              "codex_check_config", "codex_check_now"}
     names = run(realm, "import json\nfrom core import legislation\n"
                 "print(json.dumps({'reserved': list(legislation.RESERVED), 'action': legislation.is_reserved("

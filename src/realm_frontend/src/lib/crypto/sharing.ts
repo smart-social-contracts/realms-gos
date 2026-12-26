@@ -34,9 +34,12 @@ import {
 	IbeSeed,
 	type VetKey
 } from '@dfinity/vetkeys';
+import { get } from 'svelte/store';
 // @ts-ignore
-import { quarterBackend } from '$lib/canisters';
+import { quarterBackend, quarterBackendStore } from '$lib/canisters';
 import { read, run, quarter, must } from '$lib/realm';
+// @ts-ignore
+import { principal } from '$lib/stores/auth';
 
 /** The realm client for ``backend``, the actor callers pass: ``quarterBackend`` means the active quarter. */
 export function realmFor(backend: unknown) {
@@ -82,11 +85,39 @@ export async function getSharingRootPublicKey(backend: any): Promise<DerivedPubl
 }
 
 /**
+ * The vetKeys this tab derived, by the canister actor that derived them and the principal they are for. Each
+ * derivation costs the realm a vetKD call, about 26 billion cycles, and it derives a member's key only so many times a
+ * day (api/crypto.py KEYS_A_DAY), so the tab derives each once. They are kept in memory only, never in storage, and
+ * forgotten when the signed-in principal changes, signing out included.
+ */
+const derived = new Map<object, Map<string, Promise<{ vetKey: VetKey; dpk: DerivedPublicKey }>>>();
+principal.subscribe(() => derived.clear());
+
+/**
  * Derive the caller's *sharing* vetKey (bound to their own principal identity)
  * under the shared root context, for IBE-decrypting wrapped DEKs addressed to
- * them. `myPrincipal` must be the caller's own principal text.
+ * them. `myPrincipal` must be the caller's own principal text. Derived once per
+ * canister and principal in this tab (``derived``); a failed derivation is asked
+ * again the next time.
  */
-export async function deriveMySharingVetKey(
+export function deriveMySharingVetKey(
+	backend: any,
+	myPrincipal: string,
+	rootDpk?: DerivedPublicKey
+): Promise<{ vetKey: VetKey; dpk: DerivedPublicKey }> {
+	const actor = (backend === quarterBackend && get(quarterBackendStore)) || backend;
+	if (!derived.has(actor)) derived.set(actor, new Map());
+	const kept = derived.get(actor)!;
+	let found = kept.get(myPrincipal);
+	if (!found) {
+		found = deriveSharingVetKey(backend, myPrincipal, rootDpk);
+		kept.set(myPrincipal, found);
+		found.catch(() => kept.delete(myPrincipal));
+	}
+	return found;
+}
+
+async function deriveSharingVetKey(
 	backend: any,
 	myPrincipal: string,
 	rootDpk?: DerivedPublicKey
@@ -257,9 +288,25 @@ export async function buildSharePlan(
 }
 
 /**
+ * The grant of a share plan went through, but taking the key away from earlier
+ * recipients did not: ``notRevoked`` still hold it.
+ */
+export class RevokeFailed extends Error {
+	constructor(
+		readonly granted: string[],
+		readonly notRevoked: string[],
+		cause: unknown
+	) {
+		super(cause instanceof Error ? cause.message : String(cause));
+		this.name = 'RevokeFailed';
+	}
+}
+
+/**
  * Persist a share plan's access grants for `scope` in (at most) two
  * calls: one grant for all current recipients, and one revoke for principals
- * who previously had access but no longer do.
+ * who previously had access but no longer do. A failed revoke throws
+ * {@link RevokeFailed}, after the grant went through.
  *
  * @param previousRecipients principals that currently hold access (to diff against)
  * @param keep principals that must never be revoked (e.g. the owner)
@@ -284,7 +331,7 @@ export async function grantScopeData(
 		try {
 			await must(realm.run('crypto_revoke', { scope, principals: toRevoke }));
 		} catch (e) {
-			console.warn('[sharing] batch revoke failed:', e);
+			throw new RevokeFailed(granted, toRevoke, e);
 		}
 	}
 	return granted;

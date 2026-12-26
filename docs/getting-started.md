@@ -25,7 +25,8 @@ realms local start --codex agora
 ```
 
 This starts a realm, publishes the codex and the extensions it needs, launches the realm with it, and prints the
-address and an invitation code that makes you an administrator. Use the id of any
+address and an invitation code that makes you an administrator: it joins one person, within 24 hours, and is made
+while the realm is still in setup. Use the id of any
 [first-party codex](https://github.com/smart-social-contracts/realms-codices) (`agora`, `dominion`, `syntropia`), in the
 version the release has, or the folder of a codex of yours. `realms local invite` makes another code, and
 `realms local stop` stops the realm and discards its data. The first start takes longer: it builds the
@@ -33,6 +34,12 @@ extensions' pages.
 
 To sign in, the local Internet Identity asks for a *seed index* instead of a passkey: any number, which stands for one
 person. Create the identity the first time, and sign in with the same number later.
+
+The realm's founder is the local identity, which controls the local canisters and counts for nobody in the realm's
+departments. A codex whose root department decides by one officer launches with that seat empty: only a vote of all
+members can fill it or change how it decides. To launch with an officer, name the founder, such as a test login of the
+test variant (`?ti=0`): `realms local start --codex agora --founder <principal>`. After the launch, `realms local invite`
+asks the realm, which decides by its own rules; it says so when that takes a vote.
 
 The rest of this page does it step by step, as you do when you write your own packages.
 

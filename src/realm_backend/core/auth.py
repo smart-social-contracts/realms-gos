@@ -3,7 +3,8 @@ from core.db import Fail, Forbidden, each
 
 CONTEXT = {"op": "String", "permission": "String", "user": "String", "signer": "String", "origin": "String",
            "read": "Bool", "public": "Bool", "signing": "Bool", "delegable": "Bool", "delegated": "Bool",
-           "signer_agent": "Bool", "covered": "Bool", "declared": "Set<String>", "parties": "Set<String>"}
+           "signer_agent": "Bool", "signer_banned": "Bool", "signer_suspended": "Bool", "covered": "Bool",
+           "declared": "Set<String>", "parties": "Set<String>"}
 SCHEMA = """namespace Realm {
   entity User = { permissions: Set<String>, banned: Bool };
   entity Realm;
@@ -31,7 +32,9 @@ forbid (principal, action, resource) when { context.delegated && !context.delega
 forbid (principal, action, resource) when { context.delegated && !context.covered };
 forbid (principal, action, resource)
   when { context.parties.contains(context.user) || context.parties.contains(context.signer) };
-forbid (principal, action, resource) when { principal.banned && !context.read };
+forbid (principal, action, resource) when { (principal.banned || context.signer_banned) && !context.read };
+forbid (principal, action, resource) when { context.delegated && context.signer_suspended && !context.read };
+forbid (principal, action, resource) when { context.delegated && context.signer_banned };
 forbid (principal, action, resource)
   when { (context.origin == "extension" || context.origin == "codex") && !context.declared.contains(context.op) };
 forbid (principal, action, resource)
@@ -115,7 +118,79 @@ def check_forbids(generated):
         load(live["schema"], live["policies"])
 
 
-def permissions(principal):
+# What a suspended member keeps, of their member profile alone, whatever it holds besides: what concerns only
+# themselves (GGG, Permissioning). Until reinstated they hold none of the powers of their other profiles, their direct
+# grants and their seats, and do not vote.
+SUSPENDED_KEEP = frozenset({
+    "self.join", "self.update_public_profile", "self.update_private_data", "self.change_quarter",
+    "self.invoice_refresh", "self.data_view", "self.data_manage", "self.delegate", "self.confirm", "realm.data_view",
+    "extension.call", "dispute.create", "dispute.view", "identity.submit", "attribute.submit", "request.file",
+    "tax.declare", "license.apply"})
+
+
+# What a banned member keeps, of their member profile alone: the reads of their own records (GGG, Permissioning: a
+# banned member reads only what is public and their own records). Their card, data and identity proofs, their ban,
+# their invoices, notifications and requests (self.data_view), their own keys (self.data_manage), their own disputes
+# (dispute.view), and what a delegate prepared for them (self.join, self.confirm). Nothing of their other profiles,
+# direct grants or seats, nor realm.data_view, and every write is refused (GUARDRAILS).
+BANNED_KEEP = frozenset({"self.join", "self.confirm", "self.data_view", "self.data_manage", "dispute.view"})
+
+
+def status_of(principal):
+    """``principal``'s membership status, or "" for one who has no membership, such as an agent."""
+    from ggg import Member
+
+    member = Member["id", principal]
+    return member.status if member else ""
+
+
+def acts_in_office(principal):
+    """Whether ``principal`` acts through the seats they hold: not while suspended or banned. They still hold them: who
+    occupies a seat and who acts in it are two questions."""
+    return status_of(principal) not in ("suspended", "banned")
+
+
+def admins_of(org):
+    """The principals ``org`` lists as its admins. organization_register and organization_edit store a list of
+    principals; a value stored otherwise counts for what it plainly names: a text as that one principal, and of a list
+    only its texts."""
+    listed = org.admins if org else None
+    if isinstance(listed, str):
+        return [listed] if listed else []
+    if isinstance(listed, (list, tuple)):
+        return [a for a in listed if isinstance(a, str) and a]
+    return []
+
+
+def acting_admin(org, user):
+    """Whether ``user`` is an admin of the organization ``org`` who acts for it now: not while suspended, as a suspended
+    member keeps only what concerns themselves; its other admins act. Who answers for it as a party is another question
+    (api.entitlements.principals)."""
+    return bool(org) and user in admins_of(org) and status_of(user) != "suspended"
+
+
+def refuse_unless_acting_admin(org, user):
+    """Refuse ``user`` acting for the organization ``org`` unless they are an admin who acts for it now
+    (``acting_admin``), saying which they are not."""
+    if user not in admins_of(org):
+        raise Forbidden(f"you do not administer {org.id}")
+    if not acting_admin(org, user):
+        raise Forbidden(f"you administer {org.id}, and act for it again once reinstated")
+
+
+def kept_while_suspended(user, keep=SUSPENDED_KEEP):
+    """What a suspended ``user`` holds: SUSPENDED_KEEP, as far as their member profile gives it (``keep`` BANNED_KEEP for
+    a banned one)."""
+    from ggg import UserProfile
+
+    member = UserProfile["member"]
+    has = user is not None and member is not None and "member" in {p.id for p in user.profiles}
+    return ((set(member.allowed_to or []) if has else set()) | {"self.join", "self.confirm"}) & keep
+
+
+def permissions(principal, seated=None):
+    """What ``principal`` holds, from every source; with ``seated``, a test of an appointment, only the seats it passes
+    count among their sources (op.decides)."""
     if chain.is_controller(principal):
         return {"all"}
     if principal == chain.ANONYMOUS:
@@ -123,27 +198,32 @@ def permissions(principal):
     from ggg import Follower, GuestUser, Membership, MemberRealm, Quarter, Realm, SyncSource, User
 
     realm = Realm["1"]
-    if realm and realm.installer_canister_id and realm.installer_canister_id == principal:
-        return {"all"}
+    if realm and realm.status == "setup" and realm.installer_canister_id and realm.installer_canister_id == principal:
+        return {"all"}  # the host sets a realm up; after the launch only the realm's rules decide (GGG, Onboarding)
 
     held = {"self.join"}
-    user = User[principal]
+    user = User["id", principal]
+    if status_of(principal) == "suspended":
+        return kept_while_suspended(user)
+    if status_of(principal) == "banned":
+        return kept_while_suspended(user, BANNED_KEEP)
     if user:
         held.add("self.confirm")  # every member approves what a delegate prepared for them
         for profile in user.profiles:
             held |= set(profile.allowed_to or [])
         held |= {p.id for p in user.permissions}
-    guest = GuestUser[principal]
+    guest = GuestUser["id", principal]
     if guest:
         held |= set(guest.permissions or [])
-    held |= {"quarter.sync"} if Quarter[principal] else set()
-    linked = any(cls[principal] for cls in (Follower, SyncSource, Membership, MemberRealm))  # the capitals of its links
+    held |= {"quarter.sync"} if Quarter["id", principal] else set()
+    linked = any(cls["id", principal] for cls in (Follower, SyncSource, Membership, MemberRealm))  # the capitals of its links
     held |= {"link.sync"} if linked else set()
-    member = MemberRealm[principal]
-    if member and member.status == "active":  # a member realm reads as a member does: its votes, and its own invoices
-        held |= {"realm.data_view", "self.data_view", "self.invoice_refresh"}
+    member = MemberRealm["id", principal]
+    if member and member.status == "active":  # a member realm reads and pays its own invoices: its votes it reads
+        held |= {"self.data_view", "self.invoice_refresh"}  # with link.sync (federation.federal_vote_list's caster)
     for a in seats(principal):
-        held |= seat_permissions(a)
+        if seated is None or seated(a):
+            held |= seat_permissions(a)
     held.discard(email_senders.PERMISSION)  # whatever grants it: only the senders list does
     if email_senders.listed(principal):
         held.add(email_senders.PERMISSION)
@@ -157,20 +237,27 @@ def sees_members_view(principal):
 
 
 def seats(principal):
-    """The active appointments of ``principal`` that give them permissions: not those of a suspended or dissolved
-    organization."""
+    """The active appointments of ``principal`` that give them permissions: none while they are suspended or banned
+    (``acts_in_office``), and not those of a suspended or dissolved organization."""
     from ggg import Appointment
 
+    if not acts_in_office(principal):
+        return []
     return [a for a in each(Appointment, "user", principal)
             if a.status == "active" and not (a.position.organization and a.position.organization.status != "active")]
 
 
 def seat_permissions(a):
-    """What the appointment ``a`` gives its holder: its position's profile and, for a seat in a department, the
-    department's own permissions and the authorities granted to it."""
+    """What the appointment ``a`` gives its holder (``position_permissions``)."""
+    return position_permissions(a.position)
+
+
+def position_permissions(pos):
+    """What a seat in position ``pos`` gives its holder: its profile and, for a seat in a department, the department's
+    own permissions and the authorities granted to it."""
     from ggg import Authority
 
-    pos, held = a.position, set()
+    held = set()
     if pos.profile:
         held |= set(pos.profile.allowed_to or [])
     if pos.department:
@@ -205,7 +292,7 @@ def is_agent(principal):
 def is_banned(principal):
     from ggg import Member
 
-    member = Member[principal]
+    member = Member["id", principal]
     return bool(member and member.status == "banned")
 
 
@@ -215,17 +302,26 @@ def in_force(grant, now):
 
 
 def active_grant(grantor, delegate):
-    """The power of attorney ``delegate`` acts under for ``grantor`` now; Denied when there is none."""
+    """The power of attorney ``delegate`` acts under for ``grantor`` now; Denied when there is none. Only the grants of
+    that pair not yet closed are read (their ``link``): the open one and any that lapsed since, never the closed grants
+    of the delegate's other grantors."""
     from ggg import Delegation
 
     now = chain.now()
-    for d in each(Delegation, "delegate", delegate):
-        if d.grantor == grantor and d.status == "active":
+    for d in each(Delegation, "link", f"{grantor}|{delegate}"):
+        if d.grantor == grantor and d.delegate == delegate and d.status == "active":
             if d.expires_at and now >= d.expires_at:
                 d.status = "expired"
             elif in_force(d, now):
                 return d
-    raise Denied(f"{delegate} holds no active power of attorney from {grantor}")
+    # A grant made before release 0.8.0 has no link, and is not read: the member grants it again
+    raise Denied(f"{delegate} holds no active power of attorney from {grantor}; one made before release 0.8.0 is no "
+                 f"longer read, and {grantor} grants it again")
+
+
+def permission_needed(spec, args):
+    """The permission a call of the operation ``spec`` with ``args`` needs (None for a public one)."""
+    return spec["perm_for"](args) if spec.get("perm_for") else spec["perm"]
 
 
 def authorize(user, by, name, spec, args, origin="user", declared=(), grant=None, at=None):
@@ -236,14 +332,17 @@ def authorize(user, by, name, spec, args, origin="user", declared=(), grant=None
         return ""
     if by == chain.ANONYMOUS and not spec["public"]:
         raise SignIn("sign in first")
-    held = permissions(user)
+    held, banned = permissions(user), is_banned(user)
     grant = (grant or active_grant(user, by)) if user != by else None
-    needed = spec["perm_for"](args) if spec.get("perm_for") else spec["perm"]
+    needed = permission_needed(spec, args)
     context = {
         "op": name, "permission": needed or "", "user": user, "signer": by, "origin": origin,
         "read": spec["read"], "public": spec["public"], "signing": spec["signing"],
         "delegable": poa.direct(grant, name, spec, args), "delegated": user != by,
         "signer_agent": spec["signing"] and is_agent(by),
+        # GGG: a banned member can only read, and only for themselves; a suspended one acts for nobody.
+        "signer_banned": banned if by == user else is_banned(by),
+        "signer_suspended": user != by and status_of(by) == "suspended",
         "covered": poa.covered(grant, name, spec, needed, args, at) if grant else False,
         "declared": sorted(declared),
         # A party may be named by principal or as "User:<principal>" (I-ALL-3).
@@ -251,7 +350,7 @@ def authorize(user, by, name, spec, args, origin="user", declared=(), grant=None
         if spec["parties"] else [],
     }
     entities = [{"uid": {"type": "Realm::User", "id": user},
-                 "attrs": {"permissions": sorted(held), "banned": is_banned(user)}, "parents": []},
+                 "attrs": {"permissions": sorted(held), "banned": banned}, "parents": []},
                 {"uid": {"type": "Realm::Realm", "id": "1"}, "attrs": {}, "parents": []}]
     if not decide(f'Realm::User::"{user}"', 'Realm::Action::"call"', 'Realm::Realm::"1"', entities, context):
         raise Denied(*reason(name, spec, context, held))
@@ -304,6 +403,14 @@ def reason(name, spec, context, held):
     """Why the call was refused, and the permission that would have allowed it, if one would."""
     if context["signing"] and context["signer_agent"]:
         return f"{name} must be done by a human, not an agent", None
+    if not context["read"] and context["signer_banned"]:
+        return f"{name}: {context['signer']} is banned, and a banned member can only read", None
+    if context["delegated"] and context["signer_banned"]:
+        return f"{name}: {context['signer']} is banned, and a banned member reads for nobody", None
+    if not context["read"] and context["delegated"] and context["signer_suspended"]:
+        return f"{name}: {context['signer']} is suspended, and acts for nobody until reinstated", None
+    if not context["read"] and context["user"] != context["signer"] and is_banned(context["user"]):
+        return f"{name}: {context['user']} is banned, and a banned member can only read", None
     if context["origin"] in ("extension", "codex") and name not in context["declared"]:
         return f"{name} is not declared by this {context['origin']}", None
     if context["delegated"]:

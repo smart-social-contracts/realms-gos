@@ -65,8 +65,10 @@ def test_an_entry_stored_before_the_rename_still_applies():
     (text(replaces=5), "replaces is"),
     (text(set=[entry("town/tax") for _ in range(51)]), "at most 50 chapters"),
     (text(set=[entry("town/tax"), entry("town/tax")]), "twice"),
-    (text(set=[{**entry("town/tax"), "url": "http://x"}]), "over https"),
-    (text(set=[{**entry("town/tax"), "mirrors": ["ftp://x"]}]), "over https"),
+    (text(set=[{**entry("town/tax"), "url": "http://x"}]), "an https address"),
+    (text(set=[{**entry("town/tax"), "mirrors": ["ftp://x"]}]), "an https address"),
+    (text(set=[{**entry("town/tax"), "url": "https://a.test/\u202etxt.lave/tax.py"}]), "an https address"),
+    (text(set=[{**entry("town/tax"), "mirrors": ["https://user:pass@a.test/tax.py"]}]), "an https address"),
     (text(set=[{**entry("town/tax"), "mirrors": "https://x"}]), "mirrors is a list"),
     (text(set=[{**entry("town/tax"), "mirrors": {"a": 1}}]), "mirrors is a list"),
     (text(set=[entry("town/tax", mirrors=[URL + f"m{n}/tax.py" for n in range(5)])]), "at most 4 mirrors, not 5"),
@@ -119,7 +121,7 @@ def test_a_chapter_of_the_release_may_give_no_url_and_no_size_for_a_realm_serves
     text(set=[served("eu/es/tax", mirrors=[URL + "m/tax.py"])], release=ES),
 ])
 def test_any_other_chapter_gives_its_url(bad):
-    refused(change_list.parse, bad, match="fetched over https")
+    refused(change_list.parse, bad, match="is fetched from an https address")
 
 
 def test_a_summary_is_a_text_per_language_and_may_be_left_out():

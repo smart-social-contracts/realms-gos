@@ -20,6 +20,8 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from ..package_digest import digest_of_published
+
 console = Console()
 
 # Allowlisted extensions under frontend-rt/dist/ (recursive). Source maps excluded.
@@ -37,21 +39,34 @@ _FRONTEND_DIST_SUFFIXES = (
 )
 
 
+def publishable_files(top: str, suffixes: Optional[tuple] = None) -> list[tuple[str, str]]:
+    """(path relative to ``top``, local path) of the files below ``top`` that a publish may upload, sorted: no dot folder
+    or dot file (.git, .venv, .env and the like), only names ending in ``suffixes`` when given, and no symbolic link
+    anywhere below ``top`` (a link's target is not part of the package): a link stops the publish."""
+    out: list[tuple[str, str]] = []
+    for root, dirs, files in os.walk(top):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        links = [d for d in dirs if os.path.islink(os.path.join(root, d))]
+        links += [f for f in files if not f.startswith(".") and os.path.islink(os.path.join(root, f))]
+        if links:
+            where = os.path.relpath(os.path.join(root, links[0]), top)
+            console.print(f"[red]Error: {where} under {top} is a symbolic link; a package is published without links, "
+                          "so nothing was uploaded[/red]")
+            raise typer.Exit(1)
+        for fname in sorted(files):
+            if fname.startswith(".") or (suffixes and not fname.endswith(suffixes)):
+                continue
+            local = os.path.join(root, fname)
+            out.append((os.path.relpath(local, top).replace(os.sep, "/"), local))
+    return out
+
+
 def _iter_frontend_dist_uploads(dist_dir: str) -> list[tuple[str, str]]:
     """Return (registry_path, local_path) pairs for allowlisted dist artifacts."""
     if not os.path.isdir(dist_dir):
         return []
-    specs: list[tuple[str, str]] = []
-    for root, _dirs, files in os.walk(dist_dir):
-        for fname in sorted(files):
-            if fname.endswith(".map"):
-                continue
-            if not fname.endswith(_FRONTEND_DIST_SUFFIXES):
-                continue
-            local = os.path.join(root, fname)
-            rel = os.path.relpath(local, dist_dir).replace(os.sep, "/")
-            specs.append((f"frontend/dist/{rel}", local))
-    return specs
+    return [(f"frontend/dist/{rel}", local) for rel, local in publishable_files(dist_dir, _FRONTEND_DIST_SUFFIXES)
+            if not rel.endswith(".map")]
 
 
 def _remember_uploaded_hash(existing_hashes, registry_path: str, local_sha: str) -> None:
@@ -373,13 +388,10 @@ def package_extension_command(extension_id: str, output_dir: Optional[str] = Non
 
             if "backend" in locations:
                 backend_src = locations["backend"]
-                for root, _, files in os.walk(backend_src):
-                    for file in files:
-                        if file.endswith(".py") or file == "manifest.json":
-                            file_path = os.path.join(root, file)
-                            rel_path = os.path.relpath(file_path, backend_src)
-                            zipf.write(file_path, os.path.join("backend", rel_path))
-                            console.print(f"[blue]Added backend/{rel_path}[/blue]")
+                for rel_path, file_path in publishable_files(backend_src):
+                    if rel_path.endswith(".py") or os.path.basename(rel_path) == "manifest.json":
+                        zipf.write(file_path, os.path.join("backend", rel_path))
+                        console.print(f"[blue]Added backend/{rel_path}[/blue]")
 
             # frontend/ and i18n/ are no longer bundled into packages;
             # extensions are loaded dynamically via frontend-rt at runtime.
@@ -873,10 +885,26 @@ def _local_file_sha256(path: str) -> str:
     return h.hexdigest()
 
 
+def _registry_hashes(files: list) -> dict:
+    """{path: sha256} of the files in a list_files reply whose sha256 the registry computed itself.
+
+    A file stored in chunks before the registry hashed them has the uploader's statement for its hash
+    (sha256_source "uploader" or "unknown"); the registry approves no package over 256 KiB with such a file until
+    it is stored again. Those are left out, so a publish sends them again rather than skipping them as unchanged.
+    A registry that gives no sha256_source is taken at its word, as before.
+    """
+    return {
+        f["path"]: f.get("sha256", "")
+        for f in files
+        if isinstance(f, dict) and "path" in f and f.get("sha256_source", "registry") == "registry"
+    }
+
+
 def _fetch_namespace_hashes(
     registry: str, namespace: str, network: str, identity: Optional[str],
 ) -> dict:
-    """Query list_files for a namespace and return {path: sha256} dict.
+    """Query list_files for a namespace and return {path: sha256} of the files whose hash the registry computed
+    (_registry_hashes).
 
     Uses --query (free, no cycles burned). Returns empty dict on any error
     so callers fall through to uploading everything.
@@ -890,7 +918,7 @@ def _fetch_namespace_hashes(
         )
         files = json.loads(raw)
         if isinstance(files, list):
-            return {f["path"]: f.get("sha256", "") for f in files}
+            return _registry_hashes(files)
     except Exception:
         pass
     return {}
@@ -998,18 +1026,23 @@ def _upload_one_file(
                 f"  [dim]{registry} has no finalize_chunked_file_step; "
                 "using finalize_chunked_file[/dim]"
             )
-            raw = _dfx_call(
-                registry,
-                "finalize_chunked_file",
-                oneshot_arg,
-                network,
-                identity,
-                timeout=600,
-            )
-            try:
-                res = json.loads(raw)
-            except json.JSONDecodeError:
-                res = {"raw": raw}
+            # It appends at most 256 KiB of chunks that came out of order per call, and answers "again": true
+            # while some wait: each call appends at least one.
+            for _ in range(total_chunks + 1):
+                raw = _dfx_call(
+                    registry,
+                    "finalize_chunked_file",
+                    oneshot_arg,
+                    network,
+                    identity,
+                    timeout=600,
+                )
+                try:
+                    res = json.loads(raw)
+                except json.JSONDecodeError:
+                    res = {"raw": raw}
+                if not (isinstance(res, dict) and res.get("again") is True):
+                    break
             if isinstance(res, dict) and (res.get("ok") is True or res.get("success") is True):
                 label = "chunked" if total_chunks > 1 else "stored"
                 console.print(f"  [green]✓[/green] {namespace}/{registry_path} ({size:,} bytes, {label})")
@@ -1111,6 +1144,85 @@ def _publish_namespace(
     return False
 
 
+def extension_uploads(
+    source_dir: str,
+    manifest: dict,
+    ext_id: str,
+    bundle_path: Optional[str] = None,
+) -> tuple[list[tuple[str, str]], list[str]]:
+    """(registry path, local file) of every file a publish of the extension in ``source_dir`` uploads, in order, and the
+    warnings that fail the publish. ``checkout_package_digest`` reads the same list."""
+    specs: list[tuple[str, str]] = [("manifest.json", os.path.join(source_dir, "manifest.json"))]
+
+    # Backend Python files (flattened — backend/foo.py → backend/foo.py).
+    # JSON data files ship too (codex packages reference them via
+    # manifest.data_files — departments.json, zones.json, …; issue #244).
+    backend_dir = os.path.join(source_dir, "backend")
+    if os.path.isdir(backend_dir):
+        specs += [(f"backend/{rel}", local) for rel, local in publishable_files(backend_dir, (".py", ".json"))]
+
+    if bundle_path and not os.path.isfile(bundle_path):
+        console.print(
+            f"  [yellow]![/yellow] bundle not found, skipping: {bundle_path}"
+        )
+        bundle_path = None
+    specs += _frontend_shell_uploads(
+        os.path.join(source_dir, "frontend", "dist"),
+        os.path.join(source_dir, "frontend-rt", "dist"),
+        bundle_path,
+    )
+
+    # Frontend i18n must land at ext/<id>/<ver>/frontend/i18n/<locale>.json
+    # (realm_frontend fetch URL). Monorepo layout stores files under
+    # frontend/i18n/locales/extensions/<ext_id>/ — upload those with paths
+    # relative to that folder only. If only a shared locales/ tree exists,
+    # rewrite extensions/<this_ext_id>/... → ... and skip other extensions.
+    i18n_ext_dir = os.path.join(
+        source_dir, "frontend", "i18n", "locales", "extensions", ext_id
+    )
+    locales_root = os.path.join(source_dir, "frontend", "i18n", "locales")
+    i18n_legacy_root = os.path.join(source_dir, "i18n")
+
+    def _i18n_files(i18n_root: str, registry_rel_from_locale_rel) -> None:
+        for rel, local in publishable_files(i18n_root, (".json",)):
+            registry_rel = registry_rel_from_locale_rel(rel)
+            if registry_rel is None:
+                continue
+            specs.append((f"frontend/i18n/{registry_rel}", local))
+
+    if os.path.isdir(i18n_ext_dir):
+        _i18n_files(i18n_ext_dir, lambda r: r)
+    elif os.path.isdir(locales_root):
+        ext_prefix = f"extensions/{ext_id}/"
+
+        def _map_shared_locales(rel: str):
+            if rel.startswith(ext_prefix):
+                return rel[len(ext_prefix) :]
+            if rel.startswith("extensions/"):
+                return None
+            return rel
+
+        _i18n_files(locales_root, _map_shared_locales)
+    elif os.path.isdir(i18n_legacy_root):
+        _i18n_files(i18n_legacy_root, lambda r: r)
+
+    # Marketplace card + detail gallery — paths come from manifest.screenshots so
+    # a typo or missing capture fails publish instead of a broken listing.
+    screenshot_specs, warnings = _iter_manifest_screenshot_uploads(source_dir, manifest)
+    return specs + screenshot_specs, warnings
+
+
+def checkout_package_digest(source_dir: str, extension_id: Optional[str] = None) -> tuple[str, str, str]:
+    """(id, version, digest) of the package a publish of ``source_dir`` uploads, as a realm's install takes it: for a
+    tool that names the checksum of a package it published from its own checkout (``realms files publish``)."""
+    source_dir = os.path.abspath(source_dir)
+    with open(os.path.join(source_dir, "manifest.json"), "r") as fh:
+        manifest = json.load(fh)
+    ext_id = extension_id or manifest.get("id") or manifest.get("name") or os.path.basename(source_dir)
+    specs, _ = extension_uploads(source_dir, manifest, ext_id)
+    return ext_id, manifest.get("version") or "0.0.0", digest_of_published(dict(specs))
+
+
 PACKAGE_LIST = "realms-package.json"
 
 
@@ -1121,6 +1233,47 @@ def package_list(files) -> bytes:
     entries = [{"path": path, "sha256": _local_file_sha256(local), "size": os.path.getsize(local)}
                for path, local in sorted(files.items())]
     return (json.dumps({"kind": "realms-gos/package", "format": 1, "files": entries}, indent=1) + "\n").encode()
+
+
+def linked(local: str, below: str) -> Optional[str]:
+    """The first symbolic link on the way from ``below`` down to ``local`` (``local`` itself included), or None. A file
+    that is not below ``below`` (a bundle named by its own path) is checked itself."""
+    local, below = os.path.abspath(local), os.path.abspath(below)
+    if os.path.commonpath([local, below]) != below:
+        return local if os.path.islink(local) else None
+    path = below
+    for part in os.path.relpath(local, below).split(os.sep):
+        path = os.path.join(path, part)
+        if os.path.islink(path):
+            return path
+    return None
+
+
+def refuse_unpackaged(specs, source_dir: str, namespace: str, out_dir: Optional[str]) -> None:
+    """Stop a publish, before anything is uploaded or written, at the first file that would not make a package a realm
+    installs, naming it: a symbolic link on its way from the source folder (a link's target is not part of the package),
+    a path a realm refuses in a package's list or in its file registry (``list_path``, ``package_path``), and, with
+    ``out_dir``, a symbolic link in that folder that a write would go through."""
+    from ..package_digest import list_path, package_path
+
+    for reg_path, local in [*specs, (PACKAGE_LIST, PACKAGE_LIST)]:
+        why = ""
+        link = linked(local, source_dir) if reg_path != PACKAGE_LIST else None
+        if link:
+            why = f"{link} is a symbolic link; a package is published without links"
+        else:
+            try:
+                package_path(reg_path)
+                list_path(reg_path)
+            except ValueError as e:
+                why = str(e)
+        if not why and out_dir and os.path.isdir(out_dir):
+            target = linked(os.path.join(out_dir, *reg_path.split("/")), out_dir)
+            why = f"{target} in {out_dir} is a symbolic link, which the file would be written through" if target else ""
+        if why:
+            console.print(f"[red]✗ {namespace}: {reg_path if reg_path == PACKAGE_LIST else local}: {why}; nothing was "
+                          f"{'written' if out_dir else 'uploaded'}[/red]")
+            raise typer.Exit(1)
 
 
 def publish_extension_command(
@@ -1136,7 +1289,9 @@ def publish_extension_command(
     out_dir: Optional[str] = None,
 ):
     """Publish an extension (manifest, backend/, optional frontend-rt bundle, i18n)
-    to a file_registry canister under ``{namespace_prefix}/<id>/<version>/``.
+    to a file_registry canister under ``{namespace_prefix}/<id>/<version>/``. Returns ``{namespace, id, version,
+    digest}``: ``digest`` is the package digest a realm computes when it installs it (``package_digest``), over the
+    files published here, for an install that names it as its ``checksum``.
 
     Layout uploaded:
       manifest.json
@@ -1188,6 +1343,7 @@ def publish_extension_command(
         existing = _fetch_namespace_hashes(registry, namespace, network, identity)
     failed = 0
     uploaded = 0
+    sent: dict = {}  # registry path → local file: what this publish holds, for its package digest
     packaged = {}
 
     def _upload(reg_path, local):
@@ -1207,90 +1363,23 @@ def publish_extension_command(
             failed += 1
         elif result == "uploaded":
             uploaded += 1
+        sent[reg_path] = local
 
-    # Manifest
-    _upload("manifest.json", manifest_path)
-
-    # Backend Python files (flattened — backend/foo.py → backend/foo.py).
-    # JSON data files ship too (codex packages reference them via
-    # manifest.data_files — departments.json, zones.json, …; issue #244).
-    backend_dir = os.path.join(source_dir, "backend")
-    if os.path.isdir(backend_dir):
-        for root, _dirs, files in os.walk(backend_dir):
-            for fname in sorted(files):
-                if not fname.endswith((".py", ".json")):
-                    continue
-                local = os.path.join(root, fname)
-                rel = os.path.relpath(local, backend_dir).replace(os.sep, "/")
-                _upload(f"backend/{rel}", local)
-
-    if bundle_path and not os.path.isfile(bundle_path):
-        console.print(
-            f"  [yellow]![/yellow] bundle not found, skipping: {bundle_path}"
-        )
-        bundle_path = None
-    for reg_path, local in _frontend_shell_uploads(
-        os.path.join(source_dir, "frontend", "dist"),
-        os.path.join(source_dir, "frontend-rt", "dist"),
-        bundle_path,
-    ):
-        _upload(reg_path, local)
-
-    # Frontend i18n must land at ext/<id>/<ver>/frontend/i18n/<locale>.json
-    # (realm_frontend fetch URL). Monorepo layout stores files under
-    # frontend/i18n/locales/extensions/<ext_id>/ — upload those with paths
-    # relative to that folder only. If only a shared locales/ tree exists,
-    # rewrite extensions/<this_ext_id>/... → ... and skip other extensions.
-    i18n_ext_dir = os.path.join(
-        source_dir, "frontend", "i18n", "locales", "extensions", ext_id
-    )
-    locales_root = os.path.join(source_dir, "frontend", "i18n", "locales")
-    i18n_legacy_root = os.path.join(source_dir, "i18n")
-
-    def _publish_i18n_files(i18n_root: str, registry_rel_from_locale_rel) -> None:
-        for walk_root, _dirs, files in os.walk(i18n_root):
-            for fname in sorted(files):
-                if not fname.endswith(".json"):
-                    continue
-                local = os.path.join(walk_root, fname)
-                rel = os.path.relpath(local, i18n_root).replace(os.sep, "/")
-                registry_rel = registry_rel_from_locale_rel(rel)
-                if registry_rel is None:
-                    continue
-                _upload(f"frontend/i18n/{registry_rel}", local)
-
-    if os.path.isdir(i18n_ext_dir):
-        _publish_i18n_files(i18n_ext_dir, lambda r: r)
-    elif os.path.isdir(locales_root):
-        ext_prefix = f"extensions/{ext_id}/"
-
-        def _map_shared_locales(rel: str):
-            if rel.startswith(ext_prefix):
-                return rel[len(ext_prefix) :]
-            if rel.startswith("extensions/"):
-                return None
-            return rel
-
-        _publish_i18n_files(locales_root, _map_shared_locales)
-    elif os.path.isdir(i18n_legacy_root):
-        _publish_i18n_files(i18n_legacy_root, lambda r: r)
-
-    # Marketplace card + detail gallery — paths come from manifest.screenshots so
-    # a typo or missing capture fails publish instead of a broken listing.
-    screenshot_specs, screenshot_warnings = _iter_manifest_screenshot_uploads(
-        source_dir, manifest
-    )
-    for warning in screenshot_warnings:
+    specs, warnings = extension_uploads(source_dir, manifest, ext_id, bundle_path)
+    refuse_unpackaged(specs, source_dir, namespace, out_dir)
+    for warning in warnings:
         console.print(warning)
         failed += 1
-    for reg_path, local in screenshot_specs:
+    for reg_path, local in specs:
         _upload(reg_path, local)
 
+    published = {"namespace": namespace, "id": ext_id, "version": ver, "digest": None}
     if uploaded == 0 and failed == 0:
         console.print(
             f"[green]✓ {ext_id}@{ver} already up-to-date on {registry}[/green]"
         )
-        return
+        published["digest"] = digest_of_published(sent)
+        return published
 
     # The list goes last, and only with a file that is new or changed: a file added to a version already approved would
     # void its approval, which is on the hashes of all its files.
@@ -1304,8 +1393,9 @@ def publish_extension_command(
             console.print(f"  To install it by address: the https url of its {PACKAGE_LIST}, and sha256:{checksum}")
 
     if out_dir and not failed:
-        console.print(f"[green]✓ Wrote {ext_id}@{ver} to {out_dir}[/green]")
-        return
+        published["digest"] = digest_of_published(packaged)
+        console.print(f"[green]✓ Wrote {ext_id}@{ver} to {out_dir}[/green]  {published['digest']}")
+        return published
 
     if not out_dir and not skip_publish and uploaded > 0:
         if not _publish_namespace(registry, namespace, network, identity):
@@ -1315,9 +1405,11 @@ def publish_extension_command(
         console.print(f"[red]Publish completed with {failed} failures[/red]")
         raise typer.Exit(1)
 
+    published["digest"] = digest_of_published(sent)
     console.print(
-        f"[green]✓ Published {ext_id}@{ver} to {registry}:{namespace}[/green]"
+        f"[green]✓ Published {ext_id}@{ver} to {registry}:{namespace}[/green]  {published['digest']}"
     )
+    return published
 
 
 def publish_codex_command(
@@ -1329,8 +1421,12 @@ def publish_codex_command(
     skip_publish: bool = False,
     network: str = "ic",
     identity: Optional[str] = None,
+    without_manifest: bool = False,
 ):
     """Publish a codex package to a file_registry canister.
+
+    A codex is published from its manifest.json; only ``without_manifest`` (the files publish of a checkout's
+    codices/codices, where ``common`` has none) takes a folder without one.
 
     Unified pipeline (issue #244): a codex whose manifest declares
     ``"kind": "codex"`` and ships a ``backend/`` directory is an extension
@@ -1350,6 +1446,10 @@ def publish_codex_command(
     if os.path.exists(manifest_path):
         with open(manifest_path, "r") as fh:
             manifest = json.load(fh)
+    elif not without_manifest:
+        console.print(f"[red]Error: no manifest.json in {source_dir}: a codex is published from its manifest; "
+                      "nothing was uploaded[/red]")
+        raise typer.Exit(1)
     else:
         manifest = {}
 
@@ -1425,20 +1525,15 @@ def publish_codex_command(
         finally:
             os.unlink(tmp_path)
 
-    for root, _dirs, files in os.walk(source_dir):
-        for fname in sorted(files):
-            # Include JSON data files (departments.json, zones.json, …) referenced
-            # by manifest.data_files — init.py reads them at install time.
-            if not (fname.endswith(".py") or fname.endswith(".json")):
-                continue
-            local = os.path.join(root, fname)
-            if fname == "manifest.json" and os.path.dirname(local) == source_dir:
-                continue
-            rel = os.path.relpath(local, source_dir).replace(os.sep, "/")
-            _track(_upload_one_file(
-                registry, namespace, rel, local, network, identity,
-                existing_hashes=existing,
-            ))
+    # Include JSON data files (departments.json, zones.json, …) referenced
+    # by manifest.data_files — init.py reads them at install time.
+    for rel, local in publishable_files(source_dir, (".py", ".json")):
+        if rel == "manifest.json":
+            continue
+        _track(_upload_one_file(
+            registry, namespace, rel, local, network, identity,
+            existing_hashes=existing,
+        ))
 
     if uploaded == 0 and failed == 0:
         console.print(
@@ -1502,19 +1597,13 @@ def publish_assistant_command(
         elif result == "uploaded":
             uploaded += 1
 
-    skip_names = {"manifest.json"}
-    for root, _dirs, files in os.walk(source_dir):
-        for fname in sorted(files):
-            if fname.startswith("."):
-                continue
-            local = os.path.join(root, fname)
-            rel = os.path.relpath(local, source_dir).replace(os.sep, "/")
-            if rel in skip_names:
-                continue
-            _track(_upload_one_file(
-                registry, namespace, rel, local, network, identity,
-                existing_hashes=existing,
-            ))
+    for rel, local in publishable_files(source_dir):
+        if rel == "manifest.json":
+            continue
+        _track(_upload_one_file(
+            registry, namespace, rel, local, network, identity,
+            existing_hashes=existing,
+        ))
 
     _track(_upload_one_file(
         registry, namespace, "manifest.json", manifest_path, network, identity,
@@ -1552,7 +1641,7 @@ def codex_registry_install_command(canister: str, registry: str, codex_id: str, 
 def extension_command(
     action: str = typer.Argument(
         ...,
-        help="Action to perform: list, install-from-source, package, install, uninstall, generate-manifests, runtime-install, runtime-uninstall, runtime-list, registry-install, resync-frontends, publish, package-files",
+        help="Action to perform: list, install-from-source, package, install, uninstall, generate-manifests, runtime-install, runtime-uninstall, runtime-list, registry-install, reinstall-by-list, resync-frontends, publish, package-files",
     ),
     extension_id: Optional[str] = typer.Option(
         None, "--extension-id", help="Extension ID for package/uninstall operations"
@@ -1604,6 +1693,14 @@ def extension_command(
         "--frontend-canister",
         help="Realm frontend asset canister (runtime-install / resync-frontends)",
     ),
+    realm_registry: Optional[str] = typer.Option(
+        None,
+        "--realm-registry",
+        help="Realm registry whose catalog keeps the sha256 of each release's list (reinstall-by-list)",
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Show the table of what is installed against the list, install nothing (reinstall-by-list)"
+    ),
 ) -> None:
     """Manage Realm extensions."""
 
@@ -1653,6 +1750,13 @@ def extension_command(
             console.print("[red]Error: --extension-id is required for registry-install[/red]")
             raise typer.Exit(1)
         registry_install_command(canister, registry, extension_id, version, network, identity)
+    elif action == "reinstall-by-list":
+        if not (canister and registry and realm_registry):
+            console.print("[red]Error: --canister, --registry and --realm-registry are required for reinstall-by-list[/red]")
+            raise typer.Exit(1)
+        from .extension_reinstall import reinstall_by_list_command
+
+        reinstall_by_list_command(canister, registry, realm_registry, network, identity, dry_run)
     elif action == "resync-frontends":
         if not canister:
             console.print("[red]Error: --canister is required for resync-frontends[/red]")
@@ -1686,7 +1790,7 @@ def extension_command(
     else:
         console.print(f"[red]Unknown action: {action}[/red]")
         console.print(
-            "[yellow]Available actions: list, install-from-source, generate-manifests, package, package-files, install, uninstall, runtime-install, runtime-uninstall, runtime-list, registry-install, resync-frontends, publish[/yellow]"
+            "[yellow]Available actions: list, install-from-source, generate-manifests, package, package-files, install, uninstall, runtime-install, runtime-uninstall, runtime-list, registry-install, reinstall-by-list, resync-frontends, publish[/yellow]"
         )
         raise typer.Exit(1)
 

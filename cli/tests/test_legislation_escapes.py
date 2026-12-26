@@ -364,6 +364,60 @@ def test_both_checkers_refuse_an_augmented_store_on_the_event():
         subset_ast.check(text, "x/town/procedure.py")
 
 
+# A store whose object a conditional or a boolean expression picks: the event on one branch, something that outlives the
+# call on another (a method shared by every call, an SDK function). The bytecode check and the syntax tree check refuse
+# each; a store on the event of a value so picked, or after a branch, still loads in both.
+PICKED_STORES = {
+    "a conditional between a method and the event": "        target = type(self).helper\n"
+    "        (target if event.at == 0 else event).planted = 42\n"
+    "        self.ggg.notification_send(text=str(type(self).helper.planted))\n",
+    "an or between an SDK function and the event": "        (Money.times or event).seen = 1\n",
+    "an and between the event and a method": "        (event and type(self).helper).seen = 1\n",
+    "a conditional between the event and a method": "        (event if event.at else type(self).helper).seen = 1\n",
+}
+STORES_ON_THE_EVENT = {
+    "a conditional value": "        event.seen = 1 if event.at == 0 else 2\n",
+    "an or value": "        event.seen = event.at or 2\n",
+    "after a branch": "        seen = 1\n        if event.at:\n            seen = 2\n        event.seen = seen\n",
+    "in a loop": "        for n in (1, 2):\n            event.seen = n\n",
+}
+
+
+def _store_chapter(body):
+    return (
+        "from realms.legislation import above, Money\n\nclass Tax(above('tax')):\n"
+        "    def helper(self):\n        return 1\n\n    def on_transfer_create(self, event):\n" + body
+    )
+
+
+def _store_codex():
+    return Codex(["x/town"], realm="x/town", operations=["transfer_create", "notification_send"])
+
+
+@pytest.mark.parametrize("store", sorted(PICKED_STORES))
+def test_both_checkers_refuse_a_store_on_an_object_a_condition_picks(store):
+    from realms.legislation import subset_ast
+
+    text = _store_chapter(PICKED_STORES[store])
+    with pytest.raises(Refused, match="never on self or anything else"):
+        _store_codex().load("x/town", "tax", text)
+    with pytest.raises(Refused, match="never on self or anything else"):
+        subset_ast.check(text, "x/town/tax.py")
+
+
+@pytest.mark.parametrize("store", sorted(STORES_ON_THE_EVENT))
+def test_both_checkers_load_a_store_on_the_event_after_a_branch(store):
+    from realms.legislation import Event, subset_ast
+
+    text = _store_chapter(STORES_ON_THE_EVENT[store])
+    subset_ast.check(text, "x/town/tax.py")
+    c = _store_codex()
+    c.load("x/town", "tax", text)
+    event = Event("u", {}, {}, 0)
+    c.instance("tax", c.context()).on_transfer_create(event)
+    assert event.seen in (1, 2)
+
+
 @pytest.mark.parametrize(
     "name",
     ["limit", "capital", "cap", "charge", "approved_by", "running_layer", "total"],
@@ -484,3 +538,141 @@ def test_the_functions_a_chapter_imports_still_work():
         sdk.fixed(5, legislation="x").mark == "fixed"
         and sdk.overridable(lambda self: 1).mark == "overridable"
     )
+
+
+# A chapter has no delattr, so no layer takes away what a layer above set on the event, nor a value another subject
+# matter holds. Every class of the SDK that refuses a store refuses a delete as well.
+DELETE_TOP = (
+    "from realms.legislation import above, extension\nclass Procedure(above('procedure')):\n"
+    "    @extension(legislation='L1')\n    def on_codex_install(self, event):\n        event.checked = 'refused'\n"
+)
+DELETE_MIDDLE = (
+    "from realms.legislation import above, extension\nclass Procedure(above('procedure')):\n"
+    "    @extension(legislation='L2')\n    def on_codex_install(self, event):\n"
+    "        delattr(event, 'checked')\n        delattr(event, 'args')\n"
+)
+
+
+def test_a_hook_has_no_delattr_and_the_event_keeps_what_the_layers_above_set():
+    from realms.legislation import Event
+
+    c = Codex(["eu/es", "eu/es/vc", "x/town"], realm="x/town", operations=["codex_install"])
+    c.load("eu/es", "procedure", DELETE_TOP)
+    c.load("eu/es/vc", "procedure", DELETE_MIDDLE)
+    event = Event("u", {"to": "alice"}, {}, 0)
+    with pytest.raises(NameError, match="delattr"):
+        c.instance("procedure", c.context()).on_codex_install(event)
+    assert event.checked == "refused" and event.args["to"] == "alice"
+
+
+def test_a_chapter_has_no_delattr_for_another_subject_matters_setting():
+    procedure = (
+        "from realms.legislation import above, fixed, days\nclass Procedure(above('procedure')):\n"
+        "    appeal_period = fixed(days(30), legislation='Ley 39/2015 Art. 122')\n"
+    )
+    tax = (
+        "from realms.legislation import above\nclass Tax(above('tax')):\n    uses = ('procedure',)\n\n"
+        "    def on_codex_install(self, event):\n        delattr(self.legislation.procedure.appeal_period, 'count')\n"
+    )
+    c = Codex(["x/town"], realm="x/town", operations=["codex_install"])
+    c.load("x/town", "procedure", procedure)
+    c.load("x/town", "tax", tax)
+    from realms.legislation import Event
+
+    with pytest.raises(NameError, match="delattr"):
+        c.instance("tax", c.context()).on_codex_install(Event("u", {}, {}, 0))
+    assert c.instance("procedure", c.context()).appeal_period.count == 30
+
+
+def _sdk_values():
+    """``{what: (value, attribute)}``: one value of each SDK class a chapter reads, and an attribute to delete."""
+    import realms.legislation as sdk
+    from realms.legislation import Calendar, Event, F, Money, Ref, days, forbid
+    from realms.legislation.context import Args
+
+    chapter = _self_codex().chapters["procedure"][0](_self_codex().context())
+    return {
+        "a Period": (days(3), "count"),
+        "a Ref": (Ref("external", "INE"), "id"),
+        "Money": (Money(5, 2), "units"),
+        "an operation's arguments": (Args({"amount": 1}), "amount"),
+        "an event's field": (Event("u", {"to": "alice"}, {}, 0), "args"),
+        "the calendar": (Calendar([{"weekend": ["sat", "sun"], "years": {"2027": []}}]), "weekend"),
+        "a forbid": (forbid("codex_install", True), "op"),
+        "an expression node": (F.code, "name"),
+        "F": (F, "code"),
+        "an SDK function": (sdk.days, "memo"),
+        "a chapter": (chapter, "limit"),
+    }
+
+
+@pytest.mark.parametrize("what", sorted(_sdk_values()))
+def test_an_sdk_value_refuses_a_delete_and_keeps_its_attribute(what):
+    value, attribute = _sdk_values()[what]
+    before = repr(getattr(value, attribute, None))  # an F node compares into an expression: its text is compared
+    with pytest.raises(LegislationError):
+        delattr(value, attribute)
+    assert repr(getattr(value, attribute, None)) == before
+
+
+def test_every_sdk_class_that_refuses_a_store_refuses_a_delete():
+    import importlib
+
+    names = ("calendar", "cedar", "chapter", "codex", "context", "expressions", "marks", "periods", "rates", "sealed")
+    modules = [importlib.import_module(f"realms.legislation.{name}") for name in names]
+    classes = [value for module in modules for value in vars(module).values()
+               if isinstance(value, type) and value.__module__ == module.__name__ and "__setattr__" in vars(value)]
+    assert len(classes) > 10
+    assert [c.__qualname__ for c in classes if "__delattr__" not in vars(c)] == []
+
+
+# str.format and str.format_map read the attributes a template names, so a chapter writes f-strings: getattr and hasattr
+# give neither, whatever the name was built from, and a template spelled in bytes is read as a string is.
+FORMAT_LOOKUPS = {
+    "getattr of format": "getattr(t, 'format')(self)",
+    "getattr of a format_map built at run time": "getattr(t, '_'.join(['format', 'map']))({'x': self})",
+    "hasattr of format": "hasattr(t, 'format')",
+    "getattr of format on str": "getattr(type(t), 'format')(t, self)",
+}
+
+
+def _template_chapter(line):
+    return (
+        "from realms.legislation import above\n\nclass Tax(above('tax')):\n"
+        "    def on_transfer_create(self, event):\n"
+        "        t = '_'.join(['{0.', '', 'class', '', '}'])\n"
+        f"        self.ggg.notification_send(text=str({line}))\n"
+    )
+
+
+@pytest.mark.parametrize("lookup", sorted(FORMAT_LOOKUPS))
+def test_getattr_and_hasattr_give_no_format_method(lookup):
+    from realms.legislation import Event
+
+    c = _store_codex()
+    c.load("x/town", "tax", _template_chapter(FORMAT_LOOKUPS[lookup]))
+    context = c.context()
+    with pytest.raises(LegislationError, match="write an f-string, str.format reads attributes named in the template"):
+        c.instance("tax", context).on_transfer_create(Event("u", {}, {}, 0))
+    assert context.effects.queued == []
+
+
+BYTES_TEMPLATES = {
+    "a bytes dunder": "        t = b'__class__'\n",
+    "adjacent bytes literals": "        t = (b'{0._' b'_class_' b'_}').decode()\n",
+    "bytes the compiler folds": "        t = (b'{0._' + b'_class_' + b'_}').decode()\n",
+}
+
+
+@pytest.mark.parametrize("template", sorted(BYTES_TEMPLATES))
+def test_both_checkers_read_a_bytes_constant_as_a_string(template):
+    from realms.legislation import subset_ast
+
+    text = (
+        "from realms.legislation import above\n\nclass Tax(above('tax')):\n"
+        "    def on_transfer_create(self, event):\n" + BYTES_TEMPLATES[template]
+    )
+    with pytest.raises(Refused, match="no dunder names in a chapter, in strings either"):
+        _store_codex().load("x/town", "tax", text)
+    with pytest.raises(Refused, match="no dunder names in a chapter, in strings either"):
+        subset_ast.check(text, "x/town/tax.py")

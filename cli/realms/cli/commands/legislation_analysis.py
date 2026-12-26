@@ -119,10 +119,8 @@ class Draw:
         choice = self.random.random()
         if bounds and choice < 0.35:
             low, high = bounds
-            return self.random.choice(
-                # one past each end, where Cedar has such an integer
-                [low, high, max(low - 1, I64_MIN), min(high + 1, I64_MAX), self.random.randint(low, high)]
-            )
+            edges = [v for v in (low, high, low - 1, high + 1) if I64_MIN <= v <= I64_MAX]
+            return self.random.choice(edges + [self.random.randint(low, high)])
         if choice < 0.75:
             return self.random.choice(self.ints)
         return self.random.randint(I64_MIN, I64_MAX)

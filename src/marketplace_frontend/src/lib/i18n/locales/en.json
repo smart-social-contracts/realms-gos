@@ -1,4 +1,8 @@
 {
+  "test_mode": {
+    "banner": "Test build, test mode: nothing here is real.",
+    "banner_signed_in": "Test build, test mode: you are signed in with a public test key that anyone can use. Nothing here is real."
+  },
   "environment_bar": {
     "caution": "CAUTION:",
     "demo": {
@@ -61,7 +65,8 @@
     "verified_help": "Verified listings have been reviewed by the Realms team for safety and authenticity. Enable this to hide unreviewed submissions.",
     "verified_help_label": "What does verified mean?",
     "all": "All",
-    "language": "Language"
+    "language": "Language",
+    "reindexing": "The marketplace is re-indexing its listings after an update. For a few moments this list can leave out verified listings."
   },
   "landing": {
     "product_name": "Realms GOS",
@@ -94,6 +99,7 @@
     "by": "by",
     "free": "Free",
     "installs": "{count} installs",
+    "installs_note": "Installs count each signed-in account once, however often it installs.",
     "like": "Like",
     "unlike": "Unlike",
     "sign_in_to_like": "Sign in to like"
@@ -229,7 +235,8 @@
     "description": "description",
     "icon": "icon (emoji or short name)",
     "categories": "categories (comma-separated)",
-    "price": "price (USD cents — display only, no on-chain transfer)",
+    "price": "price (ICP — display only, no on-chain transfer)",
+    "price_invalid": "The price is in ICP: a number with at most 8 decimals, such as 1.5.",
     "namespace": "file_registry namespace:",
     "namespace_hint": "(set id and version)",
     "next": "Next →",
@@ -289,6 +296,15 @@
   },
   "developer": {
     "title": "Developer",
+    "offers_h": "Listings on offer",
+    "offer_to_me": "{from} offers you {kind} {id}.",
+    "offer_by_me": "You offered {kind} {id} to {to}.",
+    "offer_along": "{along} changes hands with it.",
+    "offer_accept": "Accept",
+    "offer_decline": "Decline",
+    "offer_withdraw": "Withdraw",
+    "offer_note": "A listing changes hands when the developer it is offered to accepts it, with a developer license, within 30 days. Its version and review stay as they are.",
+    "offer_failed": "That did not work: {error}",
     "subtitle": "License status, your published items, and audit requests.",
     "signin_body": "Sign in with Internet Identity to manage your listings.",
     "license_h": "Developer license",
@@ -372,6 +388,19 @@
     "relist": "Relist",
     "transfer": "Transfer",
     "approve_prompt": "Approval notes (optional):",
+    "review_title": "Review {name} {version}",
+    "review_loading": "Reading the package from the marketplace's file registry…",
+    "review_failed": "The package could not be read: {error}",
+    "review_namespace": "Registry namespace",
+    "review_version": "Version",
+    "review_digest": "Package digest",
+    "review_files": "Files a realm installs",
+    "review_show": "Show",
+    "review_hide": "Hide",
+    "review_content_note": "What opens here is the content of the very bytes the digest above is computed from, fetched once: what you read is what you approve.",
+    "review_binary": "Binary file, not shown as text. Its first bytes: {head}",
+    "review_confirm": "Approve this package",
+    "review_cancel": "Cancel",
     "reject_prompt": "Reason for rejection:",
     "reset_note": "Sent back to the review queue by an admin",
     "delist_confirm": "Delist '{id}'? It disappears from the marketplace until relisted.",
@@ -396,6 +425,7 @@
     "grant_days_prompt": "Days to add to the license:",
     "revoke_confirm": "Revoke the license of {who}?",
     "suspend_prompt": "Reason for the suspension (shown to admins):",
+    "suspend_listings_up": "{count} of their listings stay up after the suspension. Take them down too? OK takes them down; Cancel leaves them up.",
     "rename_prompt": "Public display name (leave empty to remove):",
     "listings_legend": "Listings column: extensions / codices / assistants. A suspended user can't publish, update or request audits; delist their listings separately.",
     "grant_h": "Grant a license to any principal",
@@ -408,7 +438,7 @@
     "admins_note": "Only canister controllers can add or remove admins, with a canister call. Controllers are admins without being listed.",
     "no_admins": "No admins listed: only controllers can use this section.",
     "reviewers_h": "Reviewers ({count})",
-    "reviewers_note": "Reviewers can approve and reject submissions but manage nothing else. Admins are reviewers already.",
+    "reviewers_note": "Reviewers can approve and reject submissions but manage nothing else. Only a controller appoints them; an admin is not a reviewer.",
     "remove": "Remove",
     "add_reviewer": "Add reviewer",
     "config_h": "Canister settings",

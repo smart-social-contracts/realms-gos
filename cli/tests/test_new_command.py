@@ -3,6 +3,7 @@
 import json
 import re
 from pathlib import Path
+from typing import Optional
 from unittest.mock import patch
 
 import pytest
@@ -35,6 +36,7 @@ from realms.cli.commands.new import (
     ensure_founder_installed,
     format_stage_catalog,
     identity_refuse_message,
+    launch_realm,
     load_gaas_config,
     load_spec_file,
     merge_spec_and_flags,
@@ -426,7 +428,8 @@ class TestSetupSteps:
     """The founder's setup goes out as ``run`` operations: setup_step per group, then setup_launch."""
 
     @staticmethod
-    def _drive(branding: dict) -> list:
+    def _drive(branding: dict, state: Optional[dict] = None) -> list:
+        """The calls of the setup stage; ``state`` is what the realm answers to setup_state."""
         merged = _merged()
         merged["branding"] = branding
         calls: list = []
@@ -434,7 +437,7 @@ class TestSetupSteps:
         with patch(
             "realms.cli.commands.new.call_op",
             side_effect=lambda backend, name, args=None, **k: (
-                calls.append((name, args)) or {"ok": True}
+                calls.append((name, args)) or (state if state and name == "setup_state" else {"ok": True})
             ),
         ), patch(
             "realms.cli.commands.new._setup_state_has_token", return_value=True
@@ -463,13 +466,76 @@ class TestSetupSteps:
         assert self._steps(calls, "branding") == [{"step": "branding", "primary_color": "#123456"}]
         assert "not supported by this realm version" in capsys.readouterr().out
 
-    def test_branding_precedes_launch(self):
+    @staticmethod
+    def _launch(state: dict, root_policy: str = "") -> list:
+        """The calls of the launch stage; ``state`` is what the realm answers to setup_state."""
+        return TestSetupSteps._launched(state, root_policy)[0]
+
+    @staticmethod
+    def _launched(state: dict, root_policy: str = ""):
+        """The calls of the launch stage and what it says in the closing summary."""
+        calls: list = []
+        with patch(
+            "realms.cli.commands.new.call_op",
+            side_effect=lambda backend, name, args=None, **k: (
+                calls.append((name, args)) or (state if name == "setup_state" else {"ok": True})
+            ),
+        ):
+            note = launch_realm("be-1", "test", "deployer", root_policy)
+        return calls, note
+
+    def test_the_root_policy_the_cli_chose_is_said_again_with_the_command_that_changes_it(self):
+        undecided = {"ok": True, "root_policy": {"department": "Administration", "decided": False}}
+        _, note = self._launched(undecided)
+        assert "One officer decides for Administration" in note
+        assert "realms realm call be-1 department_set_policy" in note and '"threshold_of": "cast"' in note
+        assert '"root_policy": "vote"' in note
+
+    def test_the_spec_s_root_policy_is_the_founder_s_choice_over_the_codex_s(self):
+        by_codex = {"ok": True, "root_policy": {"department": "Administration", "decided": True, "chosen_by": "codex"}}
+        calls, note = self._launched(by_codex, "vote")
+        assert ("department_set_policy", {"department": "Administration", "m": 1, "n": 1,
+                                          "threshold_of": "cast"}) in calls
+        assert note == ""
+        calls, note = self._launched(by_codex, "officer")
+        assert ("department_set_policy", {"department": "Administration", "m": 1, "n": 1}) in calls and note == ""
+
+    def test_a_root_policy_the_wizard_does_not_offer_is_refused(self):
+        merged = _merged(root_policy="two of three")
+        assert merged["root_policy"] == "two of three"
+        with pytest.raises(StageError) as exc:
+            validate_merged_spec(merged, network="staging", identity="alice")
+        assert "root_policy is officer" in exc.value.message
+
+    def test_the_root_policy_no_codex_decided_is_decided_one_of_one_before_the_launch(self):
+        undecided = {"ok": True, "root_policy": {"department": "Administration", "decided": False}}
+        names = [name for name, _ in self._launch(undecided)]
+        assert names[-2:] == ["department_set_policy", "setup_launch"]
+        decided = {"ok": True, "root_policy": {"department": "Administration", "decided": True}}
+        assert [name for name, _ in self._launch(decided)] == ["setup_state", "setup_launch"]
+
+    def test_a_root_of_one_officer_nobody_could_be_launches_with_an_empty_root_and_only_then(self):
+        nobody = {"department": "Administration", "decided": False, "by_one": True, "officer": ""}
+        calls = self._launch({"ok": True, "root_policy": nobody})
+        assert calls[-1] == ("setup_launch", {"empty_root": True})
+        co_admin = {**nobody, "officer": "co-admin-principal"}  # --co-admin was made administrator first
+        assert self._launch({"ok": True, "root_policy": co_admin})[-1] == ("setup_launch", None)
+        assert self._launch({"ok": True, "root_policy": nobody}, "vote")[-1] == ("setup_launch", None)
+        earlier = {"department": "Administration", "decided": False}  # a release that does not report the officer
+        assert self._launch({"ok": True, "root_policy": earlier})[-1] == ("setup_launch", None)
+
+    def test_the_setup_stage_leaves_the_launch_to_its_own_stage(self):
         names = [
             args["step"] if name == "setup_step" else name
             for name, args in self._drive({"primary": "#123456"})
         ]
-        assert names.index("branding") < names.index("setup_launch")
-        assert names[-1] == "setup_launch"
+        assert "branding" in names and "setup_launch" not in names
+
+    def test_the_launch_comes_after_everything_setup_can_do_and_before_the_members(self):
+        for stages in (GAAS_STAGES, STANDALONE_STAGES):
+            ids = [sid for sid, _title in stages]
+            assert ids.index("setup") < ids.index("co-admin") < ids.index("config") < ids.index("data")
+            assert ids.index("data") < ids.index("launch") < ids.index("members")
 
     def test_text_only_branding_goes_to_the_realm_step(self):
         calls = self._drive({"manifesto": "We build together."})
@@ -810,6 +876,7 @@ class TestDeployMode:
                 deploy_mode="standalone",
             )
 
+    @patch("realms.cli.commands.new.launch_realm")
     @patch("realms.cli.commands.new.join_geister_members", return_value=[])
     @patch("realms.cli.commands.new.import_data_overlay")
     @patch("realms.cli.commands.new.apply_runtime_config")
@@ -826,10 +893,12 @@ class TestDeployMode:
         "realms.cli.commands.new.resolve_identity_principal",
         return_value="aaaaa-aaaaa-aaaaa-aaaaa-aaa",
     )
+    @patch("realms.cli.release_assets.latest_tag", return_value="v0.8.3")
     @patch("realms.cli.commands.new.assert_identity_is_ii_linked")
     def test_standalone_skips_credits_and_installer(
         self,
         _linked,
+        _latest,
         _principal,
         mock_deploy,
         mock_enter,
@@ -840,6 +909,7 @@ class TestDeployMode:
         _config,
         _data,
         _members,
+        _launch,
         capsys,
     ):
         new_command(
@@ -879,6 +949,7 @@ class TestGaasFlow:
         )
         return str(path)
 
+    @patch("realms.cli.commands.new.launch_realm")
     @patch("realms.cli.commands.new.join_geister_members", return_value=[])
     @patch("realms.cli.commands.new.import_data_overlay")
     @patch("realms.cli.commands.new.apply_runtime_config")
@@ -917,6 +988,7 @@ class TestGaasFlow:
         _runtime,
         _data,
         _members,
+        _launch,
         tmp_path: Path,
         capsys,
     ):
@@ -941,6 +1013,7 @@ class TestGaasFlow:
         assert "test.gos.earth/r/acme" in out
         assert "job-123" in out
 
+    @patch("realms.cli.commands.new.launch_realm")
     @patch("realms.cli.commands.new.join_geister_members", return_value=[])
     @patch("realms.cli.commands.new.import_data_overlay")
     @patch("realms.cli.commands.new.apply_runtime_config")
@@ -977,6 +1050,7 @@ class TestGaasFlow:
         _runtime,
         _data,
         _members,
+        _launch,
         tmp_path: Path,
         capsys,
     ):
@@ -1078,33 +1152,98 @@ class TestFromStage:
         assert _unwrap_ok_json({"Ok": json.dumps(inner)}) == inner
         assert _unwrap_ok_json(inner) == inner
 
+    @patch("realms.cli.commands.new._require_checksum_checks")
+    @patch("realms.cli.commands.new._registry_checksum", return_value="sha256:" + "c" * 64)
     @patch("realms.cli.commands.new._latest_version", return_value="0.9.6")
     @patch("realms.cli.commands.new.call_op")
-    def test_codex_install_resolves_latest(self, mock_call, mock_latest):
+    def test_codex_install_resolves_latest(self, mock_call, mock_latest, mock_digest, _checks):
         from realms.cli.commands.new import call_codex_install
 
         mock_call.return_value = {"ok": True, "codex": "agora@0.9.6", "init": None}
-        raw = call_codex_install("be", "agora", None, "test", "alice")
+        raw = call_codex_install("be", "agora", None, "test", "alice", install_unlisted=True)  # no release list here
         assert raw["codex"] == "agora@0.9.6"
         mock_latest.assert_called_once_with("agora", "test", "alice")
-        assert mock_call.call_args[0][1:3] == ("codex_install", {"codex": "agora", "version": "0.9.6"})
+        mock_digest.assert_called_once_with("agora", "0.9.6", "test", "alice")
+        assert mock_call.call_args[0][1:3] == ("codex_install", {"codex": "agora", "version": "0.9.6",
+                                                                 "checksum": "sha256:" + "c" * 64})
 
+    @patch("realms.cli.commands.new._live_file_registry_id", return_value="reg")
+    def test_an_install_names_the_digest_of_what_the_registry_holds_and_says_so(self, _registry, capsys):
+        from realms.cli.commands import new
+        from realms.cli.package_digest import FROM_REGISTRY
+
+        with patch("realms.cli.package_digest.registry_package_digest", return_value="sha256:" + "d" * 64) as read:
+            assert new._registry_checksum("agora", "1.0.0", "test", "alice") == "sha256:" + "d" * 64
+        assert read.call_args[0][1] == "ext/agora/1.0.0"
+        assert FROM_REGISTRY in " ".join(capsys.readouterr().out.split())  # rich wraps the line
+
+    @patch("realms.cli.commands.new.call_op", return_value={"ok": True, "version": "v0.8.3-rc7"})
+    def test_on_a_realm_that_does_not_check_checksums_it_says_so_and_stops(self, _status):
+        from realms.cli.commands import new
+        from realms.cli.package_digest import UNCHECKED
+
+        with pytest.raises(StageError, match="does not check a package's checksum"):
+            new._require_checksum_checks("be", "test", "alice")
+        assert UNCHECKED.startswith("this realm's release does not check")
+
+    @patch("realms.cli.commands.new.call_op", return_value={"ok": True, "installs_by_checksum": True})
+    def test_a_realm_of_this_release_checks_them(self, _status):
+        from realms.cli.commands import new
+
+        new._require_checksum_checks("be", "test", "alice")
+
+    def test_realms_new_never_turns_marketplace_approval_off(self):
+        import inspect
+
+        from realms.cli.commands import new
+
+        assert "require_marketplace_approval" not in inspect.getsource(new)
+
+    @patch("realms.cli.commands.new._require_checksum_checks")
+    @patch("realms.cli.commands.new._registry_checksum", return_value="sha256:" + "c" * 64)
     @patch("realms.cli.commands.new.call_op")
-    def test_codex_install_accepts_already_active(self, mock_call):
+    def test_codex_install_accepts_already_active(self, mock_call, _digest, _checks):
         from realms.cli.commands.new import call_codex_install
 
         mock_call.return_value = {"ok": False, "error": "agora@1.0.0 is already active"}
-        call_codex_install("be", "agora", "1.0.0", "test", "alice")
+        call_codex_install("be", "agora", "1.0.0", "test", "alice", install_unlisted=True)
         mock_call.return_value = {"ok": False, "error": "this realm runs codex API 2, not 1"}
         with pytest.raises(StageError):
-            call_codex_install("be", "agora", "1.0.0", "test", "alice")
+            call_codex_install("be", "agora", "1.0.0", "test", "alice", install_unlisted=True)
+
+    @patch("realms.cli.commands.new._require_checksum_checks")
+    @patch("realms.cli.commands.new._release_list", return_value=None)
+    @patch("realms.cli.commands.new._registry_checksum", return_value="sha256:" + "c" * 64)
+    @patch("realms.cli.commands.new._latest_version", return_value="0.9.6")
+    @patch("realms.cli.commands.new.call_op")
+    def test_without_a_release_list_it_installs_nothing_unless_local_or_told(self, mock_call, _latest, digest, _list,
+                                                                             _checks):
+        """A digest taken from what the registry holds vouches for nothing: on a network that is not local, a create
+        whose release lists no packages stops before it hashes or installs anything, unless --install-unlisted."""
+        from realms.cli.commands import new
+
+        mock_call.return_value = {"ok": True, "codex": "agora@0.9.6", "init": None}
+        for network in ("ic", "staging", "https://icp-api.io", "http://localhost.example.com:8000",
+                        "http://127.0.0.1.example.com", "https://localhost@evil.example"):
+            with pytest.raises(StageError, match="lists no packages"):
+                new.call_codex_install("be", "agora", None, network, "alice")
+        assert not digest.called and not mock_call.called
+        with patch("realms.cli.commands.new._local_manifest_dependencies", return_value=["voting"]), \
+                patch("realms.cli.commands.new._list_runtime_extension_ids", return_value=[]):
+            with pytest.raises(StageError, match="--install-unlisted"):
+                new.preinstall_codex_dependencies("be", "agora", "ic", "alice")
+        assert not digest.called and not mock_call.called
+        for network, told in (("local", False), ("http://127.0.0.1:8000", False), ("http://localhost:4943", False),
+                              ("http://[::1]:8000", False), ("ic", True)):
+            new.call_codex_install("be", "agora", None, network, "alice", install_unlisted=told)
+        assert mock_call.call_count == 5 and digest.call_count == 5
 
 
 def test_new_help_lists_from_stage():
     result = runner.invoke(app, ["new", "--help"])
     assert result.exit_code == 0
     text = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
-    assert "from-stage" in text
+    assert "from-stage" in text and "install-unlisted" in text
 
 
 def _repo_root() -> Path:

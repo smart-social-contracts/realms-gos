@@ -22,6 +22,7 @@ from urllib3.util.retry import Retry
 
 CHUNK = 1_000_000
 UPGRADE_ATTEMPTS = 10
+QUORUM = 20_000_000  # 20 %: the realm-wide quorum the shipped codices declare, which a realm launches with
 CONTROLLER = "kber3-kmjak-kngoi-c3iyv-ix4le-p27yv-3fzmi-vnnab-xtjtf-ndfta-wqe"
 _HASH = Types.Record({"hash": Types.Vec(Types.Nat8)})
 _UPLOAD = Types.Record({"canister_id": Types.Principal, "chunk": Types.Vec(Types.Nat8)})
@@ -165,6 +166,24 @@ class Canister:
             "chunk_hashes_list": self.wasm.hashes, "wasm_module_hash": self.wasm.digest,
             "arg": arg, "sender_canister_version": [],
         })
+
+    def launch(self, founder, quorum=QUORUM):
+        """Give the realm a realm-wide ``quorum``, decide its root department's policy as 1 of 1 where nobody has, and
+        launch it as ``founder`` (a principal): this release launches no realm without both (api.setup.setup_launch).
+        A root of one officer that nobody but a controller could fill or re-decide launches with ``empty_root``, as
+        setup_launch asks: these realms' controller does what the root decides. An earlier build ignores the quorum's
+        name, says nothing of the root's policy, and is sent no empty_root. Returns setup_launch's reply."""
+        out = self.call("governance_update", {"voting_quorum": quorum}, sender=founder)
+        assert out["ok"], ("governance_update", out)
+        root = self.call("setup_state", {}, sender=founder).get("root_policy") or {}
+        if root and not root.get("decided"):
+            out = self.call("department_set_policy", {"department": root["department"], "m": 1, "n": 1}, sender=founder)
+            assert out["ok"], ("department_set_policy", out)
+            root = self.call("setup_state", {}, sender=founder).get("root_policy") or {}
+        empty = bool(root.get("by_one")) and not root.get("officer")
+        out = self.call("setup_launch", {"empty_root": True} if empty else {}, sender=founder)
+        assert out["ok"], ("setup_launch", out)
+        return out
 
     def call(self, name, args=None, sender=None, query=False):
         """Run operation ``name`` through ``read`` (query) or ``run``; returns the decoded JSON reply."""

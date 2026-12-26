@@ -1,18 +1,19 @@
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
 
-from api import members
+from api import members, orgs, proposals
 from core import auth, localtime
 from core import picture
 import fake_chain
 import world
-from core.db import each
-from ggg import (Appointment, Attribute, Delegation, Department, Event, Human, Identity, Invite, Member, Position,
-                 Proposal, Realm, User, UserProfile, Zone)
-from kit import call, denied, later, ok
+from core.db import Conflict, Forbidden, each
+from ggg import (Appointment, Attribute, Delegation, Department, Event, Human, Identity, Invite, Member, Organization,
+                 Permission, Position, Proposal, Realm, User, UserProfile, Zone)
+from kit import call, denied, fire_timers, later, ok
 from test_user_pictures import data_url
 
 DAY = 86400
@@ -35,6 +36,7 @@ def pass_proposal(p, *voters):
 
 def test_story_agora_registry():
     depts = world.build()
+    world.grant(depts["Civil Registry"], "org.appoint")  # an invite to a seat takes what appointing to it takes
     ok("position_edit", "ctl", position="civil-registry.clerk", headcount=51)
     inv = ok("invite_create", "dana", profile="member", department="Civil Registry", position="civil-registry.clerk",
              max_uses=50, expires_in=30 * DAY)
@@ -95,6 +97,7 @@ def test_I_ID_2_invite_limits():
     ok("invite_revoke", "dana", invite=gone["id"])
     assert "not valid" in denied("realm_join", "yan", code=gone["code"])
     assert Invite[hashlib.sha256(one.encode()).hexdigest()].uses == 1
+    world.grant(Department["Civil Registry"], "org.appoint")  # an invite to a seat takes what appointing to it takes
     full = code_of(ok("invite_create", "dana", position="civil-registry.clerk", max_uses=3))
     assert "no free seat" in denied("realm_join", "yan", code=full)
     assert User["yan"] is None
@@ -117,9 +120,40 @@ def test_I_ID_4_banned_member_only_reads():
     ok("user_set_status", "ctl", user="mallory", status="banned")
     denied("profile_update", "mallory", nickname="spam")
     denied("realm_join", "mallory")
-    ok("department_list", "mallory")
+    assert "needs realm.data_view" in denied("department_list", "mallory")  # only public data and their own records
     ok("status", "mallory")
+    assert ok("me", "mallory")["user"]["status"] == "banned"
     assert "cannot become" in denied("user_set_status", "ctl", user="mallory", status="active")
+
+
+def test_a_banned_delegate_acts_and_reads_for_nobody():
+    world.build()
+    grant = ok("delegation_grant", "alice", delegate="bob", groups=["profile", "vote", "propose", "see"],
+               expires_in=DAY)["delegation"]
+    ok("delegation_accept", "bob", delegation=grant)
+    ok("profile_update", "bob", on_behalf_of="alice", nickname="Ali")
+    ok("user_set_status", "ctl", user="bob", status="banned")
+    refused = denied("profile_update", "bob", on_behalf_of="alice", nickname="set by bob")
+    assert "bob is banned, and a banned member can only read" in refused
+    p = ok("proposal_create", "alice", title="Parks")["proposal"]
+    assert "banned" in denied("proposal_vote", "bob", on_behalf_of="alice", proposal=p, choice="yes")
+    assert "banned" in denied("proposal_create", "bob", on_behalf_of="alice", title="More parks")
+    assert "reads for nobody" in denied("me", "bob", on_behalf_of="alice")  # GGG: only public data and their own
+    assert ok("me", "bob")["user"]["id"] == "bob"
+    ok("profile_update", "alice", nickname="Alice")  # and the member acts in person as before
+    assert User["alice"].nickname == "Alice"
+
+
+def test_a_banned_officer_neither_votes_nor_acts_through_a_seat():
+    d = world.build()
+    world.policy(d["Civil Registry"], 2, 2)
+    p = ok("proposal_create", "bob", title="Opening hours", department="Civil Registry")["proposal"]
+    ok("user_set_status", "ctl", user="dana", status="banned")
+    assert "dana is banned" in denied("proposal_vote", "dana", proposal=p, choice="yes")
+    assert "dana is banned" in denied("invite_create", "dana", profile="member", code="DANA-1")
+    assert "needs user.view" in denied("user_get", "dana", user="alice")  # nor reads through it: she acts in no seat
+    assert "needs realm.data_view" in denied("department_list", "dana")  # nor what members read: what is public
+    assert ok("me", "dana")["user"]["status"] == "banned"  # and her own records
 
 
 def test_I_ID_5_private_data_only_for_its_owner():
@@ -403,3 +437,283 @@ def test_a_production_build_ignores_the_self_registration_flag_whatever_the_row_
     Realm["1"].test_mode, Realm["1"].test_flags = True, {"test_mode_user_self_registration": True}
     assert "invite code" in call("realm_join", "zoe")["error"]
 
+
+
+# ---- a seat is filled by its department's decision (GGG: each department decides by its own voting policy)
+
+SEAT_CODE = "SEAT-2027-Q9XT-04HB-WZ5R"
+
+
+def test_an_invite_to_a_seat_takes_what_appointing_to_it_takes():
+    depts = world.build()
+    assert "org.appoint" in denied("invite_create", "bob", position="civil-registry.head")
+    world.grant(depts["Civil Registry"], "org.appoint")
+    ok("invite_create", "bob", profile="member", code="PLAIN-JOIN")  # an invite with no seat needs no more than before
+    world.grant(depts["Finance"], "transfer.create")  # Finance's own permission, which its seats give
+    Position(id="finance.treasurer", department=depts["Finance"], headcount=1)
+    # dana holds org.appoint through a seat of Civil Registry, which does not decide for Finance
+    assert "Finance's decision: file a proposal in Finance" in denied("invite_create", "dana",
+                                                                      position="finance.treasurer", department="Finance")
+    # mallory holds it through a profile, which counts in this release, but not what the seat gives
+    UserProfile(id="appointer", allowed_to=["org.appoint", "invite.manage"])
+    User["mallory"].profiles = [UserProfile["member"], UserProfile["appointer"]]
+    assert "you do not hold transfer.create" in denied("invite_create", "mallory", position="finance.treasurer",
+                                                       department="Finance")
+
+
+def voting_civil_registry():
+    """Civil Registry deciding 2 of 3, with dana, bob and alice in its seats, each holding org.appoint through it."""
+    depts = world.build()
+    world.grant(depts["Civil Registry"], "org.appoint")
+    world.seat("civil-registry.registrar", "alice", depts["Civil Registry"])
+    world.policy(depts["Civil Registry"], 2, 3)
+    Position["civil-registry.clerk"].headcount = 2
+    return depts
+
+
+def test_an_invite_to_a_seat_of_a_voting_department_is_refused_as_a_call_and_made_by_its_proposal():
+    voting_civil_registry()
+    refused = call("invite_create", "bob", position="civil-registry.clerk", code=SEAT_CODE)
+    assert refused["kind"] == "forbidden" and "Civil Registry's decision: file a proposal in Civil Registry" in \
+        refused["error"]
+    assert (Proposal.count(), Invite[members.digest(SEAT_CODE)]) == (0, None)
+    p = ok("proposal_create", "bob", title="A clerk", department="Civil Registry",
+           action={"op": "invite_create", "args": {"position": "civil-registry.clerk", "code": SEAT_CODE}})["proposal"]
+    assert Invite[members.digest(SEAT_CODE)] is None  # nothing until the department decides
+    for voter in ("bob", "dana"):
+        ok("proposal_vote", voter, proposal=p, choice="yes")
+    assert Proposal[p].status == "executed", Proposal[p].result
+    ok("realm_join", "newbie", code=SEAT_CODE)
+    assert any(a.user == "newbie" and a.status == "active" for a in Position["civil-registry.clerk"].appointments)
+
+
+def test_no_other_department_decides_an_invite_to_a_seat():
+    voting_civil_registry()
+    world.seat("finance.clerk", "carla", Department["Finance"])
+    refused = call("proposal_create", "carla", title="A clerk", department="Finance",
+                   action={"op": "invite_create", "args": {"position": "civil-registry.clerk", "code": SEAT_CODE}})
+    assert refused["kind"] == "forbidden" and "not governed by Finance" in refused["error"] and Proposal.count() == 0
+
+
+def test_a_delegates_invite_to_a_seat_of_a_voting_department_is_refused_when_the_member_approves():
+    from test_delegation_keys_people import approved, lend
+
+    voting_civil_registry()
+    lend("dana", "office:Civil Registry")
+    a = ok("invite_create", "claude-conn", on_behalf_of="dana", position="civil-registry.clerk", code=SEAT_CODE)
+    done = approved(a["pending"], "dana")
+    assert done["status"] == "failed" and "Civil Registry's decision" in done["result"]["error"]
+    assert (Proposal.count(), Invite[members.digest(SEAT_CODE)]) == (0, None)
+
+
+def test_a_department_with_too_few_seat_holders_has_the_one_above_decide_as_for_an_appointment():
+    """As in setup, where a codex seeds departments with policies and nobody in them: the root decides, directly."""
+    depts = world.build()
+    world.grant(depts["Civil Registry"], "org.appoint")
+    world.policy(depts["Infrastructure"], 2, 3)  # carla alone holds a seat there
+    Position(id="infrastructure.engineer", department=depts["Infrastructure"], headcount=1)
+    made = ok("invite_create", "dana", position="infrastructure.engineer", department="Infrastructure")
+    assert made["invite"]["code"] and Proposal.count() == 0
+
+
+def test_an_invite_to_a_seat_handed_out_before_still_fills_it():
+    world.build()
+    Position["civil-registry.clerk"].headcount = 2
+    Invite(id=members.digest("OLD-SEAT"), profile="member", department="Civil Registry",
+           position="civil-registry.clerk", max_uses=1, created_by="bob")  # as an earlier release made it
+    ok("realm_join", "newbie", code="OLD-SEAT")
+    assert any(a.user == "newbie" for a in Position["civil-registry.clerk"].appointments)
+
+
+# ---- a suspended member keeps what concerns only themselves (GGG, Permissioning)
+
+
+def suspended_admin():
+    """Mallory administers the realm, holds a direct grant and a Civil Registry seat, then is suspended."""
+    depts = world.build()
+    world.person("mallory", "admin")
+    Permission(id="treasury.view").users = [User["mallory"]]  # a direct grant
+    world.seat("civil-registry.archivist", "mallory", depts["Civil Registry"], "user.view")
+    ok("user_set_status", "ctl", user="mallory", status="suspended")
+    return depts
+
+
+def test_a_suspended_member_keeps_their_own_affairs_and_none_of_the_powers_of_their_profiles_and_seats():
+    suspended_admin()
+    assert auth.permissions("mallory") <= auth.SUSPENDED_KEEP
+    for name, args in (("governance_update", {"voting_threshold": 1}),
+                       ("user_edit", {"user": "alice", "nickname": "x"}),
+                       ("proposal_create", {"title": "Parks"}), ("user_get", {"user": "alice"})):
+        assert not call(name, "mallory", **args)["ok"], name
+    ok("profile_update", "mallory", nickname="Mal")  # what concerns only herself
+    ok("private_data_update", "mallory", private_data="vetkeys:mine")
+    assert ok("me", "mallory")["private_data"] == "vetkeys:mine"
+    moved = call("self_change_quarter", "mallory", quarter="q")
+    assert "only an active member of this quarter can move" in moved["error"]
+
+
+def test_a_member_profile_that_holds_more_gives_a_suspended_member_no_more():
+    world.build()
+    UserProfile["member"].allowed_to = [*UserProfile["member"].allowed_to, "user.view"]
+    ok("user_set_status", "ctl", user="mallory", status="suspended")
+    assert "user.view" not in auth.permissions("mallory") and "self.data_view" in auth.permissions("mallory")
+
+
+def test_a_reinstated_member_has_everything_back_without_a_new_grant():
+    suspended_admin()
+    ok("delegation_grant", "alice", delegate="claude-conn", groups=["profile"], expires_in=DAY)
+    ok("user_set_status", "ctl", user="mallory", status="active")
+    assert {"all", "treasury.view", "user.view"} <= auth.permissions("mallory")
+    ok("governance_update", "mallory", voting_threshold=60_000_000)
+
+
+def test_a_suspended_seat_holder_neither_votes_nor_counts_in_a_vote_that_opens_and_keeps_the_seat():
+    depts = world.build()
+    world.seat("civil-registry.registrar", "alice", depts["Civil Registry"])
+    world.policy(depts["Civil Registry"], 2, 3, veto=["dana"])
+    before = ok("proposal_create", "bob", title="Hours", department="Civil Registry")["proposal"]
+    ok("proposal_vote", "dana", proposal=before, choice="yes")
+    opened = ok("proposal_create", "bob", title="Rooms", department="Civil Registry")["proposal"]
+    ok("user_set_status", "ctl", user="dana", status="suspended")
+    assert "needs proposal.vote" in denied("proposal_vote", "dana", proposal=before, choice="no")
+    assert ok("proposal_get", "bob", proposal=before)["tally"]["yes"] == 1  # a vote cast before stays
+    assert not proposals.eligible(Proposal[opened], "dana")  # a vote open when she was suspended: she does not vote
+    assert ok("proposal_get", "bob", proposal=opened)["eligible"] == 3  # and its electorate stays as it opened
+    after = ok("proposal_create", "bob", title="Fees", department="Civil Registry")["proposal"]
+    assert ok("proposal_get", "bob", proposal=after)["eligible"] == 2  # bob and alice
+    ok("proposal_vote", "bob", proposal=after, choice="yes")
+    ok("proposal_vote", "alice", proposal=after, choice="yes")
+    assert Proposal[after].status == "accepted"  # dana's veto rests
+    # She still occupies her seat: it is not free for another, and a policy naming her as veto holder can be set.
+    with pytest.raises(Conflict, match="no free seat"):
+        orgs.fill(Position["civil-registry.head"], "carla")
+    ok("department_set_policy", "ctl", department="Civil Registry", m=2, n=3, veto=["dana"])
+
+
+def test_a_department_short_of_seat_holders_who_act_has_the_one_above_appoint():
+    depts = world.build()
+    world.policy(depts["Civil Registry"], 2, 3)
+    ok("user_set_status", "ctl", user="bob", status="suspended")  # dana alone acts there now
+    Position["civil-registry.clerk"].headcount = 2
+    made = ok("appoint", "ctl", position="civil-registry.clerk", user="carla")
+    assert "appointment" in made  # the root decides it, directly, as for a department with too few seats filled
+
+
+def test_a_suspended_head_manages_no_key_of_the_department():
+    world.build()
+    ok("user_set_status", "ctl", user="dana", status="suspended")
+    refused = call("crypto_grant", "dana", scope="dept:Civil Registry:records", keys={"dana": "env"})
+    assert not refused["ok"] and "do not manage keys" in refused["error"]
+
+
+def test_a_suspended_delegate_acts_for_nobody_and_their_own_delegates_do_only_what_they_still_can():
+    world.build()
+    grant = ok("delegation_grant", "alice", delegate="bob", groups=["profile", "vote", "see"], expires_in=DAY)
+    ok("delegation_accept", "bob", delegation=grant["delegation"])
+    ok("delegation_grant", "carla", delegate="claude-conn", groups=["profile", "vote"], expires_in=DAY)
+    ok("user_set_status", "ctl", user="bob", status="suspended")
+    assert "bob is suspended, and acts for nobody" in denied("profile_update", "bob", on_behalf_of="alice",
+                                                             nickname="x")
+    assert ok("me", "bob", on_behalf_of="alice")  # reads under the grant stay, as for a ban
+    ok("user_set_status", "ctl", user="carla", status="suspended")
+    ok("profile_update", "claude-conn", on_behalf_of="carla", nickname="Carla")  # her own affairs
+    p = ok("proposal_create", "alice", title="Parks")["proposal"]
+    assert not call("proposal_vote", "claude-conn", on_behalf_of="carla", proposal=p, choice="yes")["ok"]
+
+
+def test_a_task_a_suspended_member_made_runs_with_no_more_than_they_still_hold():
+    from ggg import Task
+
+    world.build()
+    world.profile("task-runner", "task.create", "task.run", "task.view", "task.schedule", "user.edit")
+    world.person("carla", "task-runner")
+    ok("task_create", "carla", name="rename", steps=[{"op": "user_edit", "args": {"user": "alice", "nickname": "A"}}])
+    ok("task_add_schedule", "carla", task="rename", run_at=fake_chain.now() + 3600)
+    ok("user_set_status", "ctl", user="carla", status="suspended")
+    later(3600)
+    fire_timers()
+    assert Task["rename"].status == "failed" and User["alice"].nickname != "A"
+
+
+def civil_registry_of_three(veto=()):
+    """Civil Registry deciding 2 of 3, its seats held by dana, bob and alice."""
+    depts = world.build()
+    world.seat("civil-registry.registrar", "alice", depts["Civil Registry"])
+    world.policy(depts["Civil Registry"], 2, 3, veto=list(veto))
+    return depts
+
+
+def test_a_holder_reinstated_while_a_vote_is_open_waits_for_the_next_one_and_the_others_all_vote():
+    civil_registry_of_three()
+    ok("user_set_status", "ctl", user="dana", status="suspended")
+    p = ok("proposal_create", "bob", title="Hours", department="Civil Registry")["proposal"]
+    later(60)
+    ok("user_set_status", "ctl", user="dana", status="active")
+    assert not proposals.eligible(Proposal[p], "dana") and ok("proposal_get", "bob", proposal=p)["eligible"] == 2
+    assert not call("proposal_vote", "dana", proposal=p, choice="no")["ok"]
+    ok("proposal_vote", "bob", proposal=p, choice="yes")
+    assert Proposal[p].status == "voting"  # alice still votes
+    ok("proposal_vote", "alice", proposal=p, choice="yes")
+    assert Proposal[p].status == "accepted"
+    later(1)
+    assert proposals.eligible(Proposal[ok("proposal_create", "bob", title="Fees", department="Civil Registry")
+                                       ["proposal"]], "dana")  # a vote opened after she was reinstated counts her
+
+
+def test_a_holder_suspended_and_reinstated_before_a_vote_opens_votes_in_it():
+    civil_registry_of_three()
+    ok("user_set_status", "ctl", user="dana", status="suspended")
+    ok("user_set_status", "ctl", user="dana", status="active")
+    later(60)
+    p = ok("proposal_create", "bob", title="Hours", department="Civil Registry")["proposal"]
+    ok("proposal_vote", "dana", proposal=p, choice="yes")
+    assert ok("proposal_get", "bob", proposal=p)["eligible"] == 3
+
+
+def test_a_veto_holder_reinstated_while_a_vote_is_open_does_not_hold_it_open():
+    civil_registry_of_three(veto=["dana"])
+    ok("user_set_status", "ctl", user="dana", status="suspended")
+    p = ok("proposal_create", "bob", title="Hours", department="Civil Registry")["proposal"]
+    later(60)
+    ok("user_set_status", "ctl", user="dana", status="active")
+    ok("proposal_vote", "bob", proposal=p, choice="yes")
+    ok("proposal_vote", "alice", proposal=p, choice="yes")
+    assert Proposal[p].status == "accepted"
+
+
+def test_a_suspended_admin_acts_for_no_organization_and_its_other_admins_still_do():
+    world.build()
+    Organization["buildco"].admins = ["bob", "carla"]
+    ok("user_set_status", "ctl", user="bob", status="suspended")
+    account = dict(organization="buildco", network="ICP", address="buildco-wallet", symbol="REALM")
+    assert "act for it again once reinstated" in denied("payment_account_add", "bob", **account)
+    assert not call("request_file", "bob", kind="petition", body={}, organization="buildco")["ok"]
+    with pytest.raises(Forbidden, match="not while suspended"):
+        orgs.administered("bob", {"organization": "buildco"})
+    ok("payment_account_add", "carla", **account)
+    from api.entitlements import principals
+
+    assert "bob" in principals("Organization:buildco")  # still a party to what concerns it
+
+
+def test_a_suspended_guardian_still_acts_for_the_person_in_their_care():
+    from api.entitlements import acts_for
+    from test_ggg_031 import reviewer
+
+    reviewer()
+    a = ok("dependant_register", "alice", date_of_birth="2018-03-02", ref="file:birth-certificate")["attribute"]
+    ok("attribute_review", "hector", attribute=a, status="verified")
+    ok("user_set_status", "ctl", user="alice", status="suspended")
+    assert acts_for("alice", f"Human:{Attribute[a].value}")
+
+
+def test_I_ALL_5_and_I_PRV_1_the_reason_of_a_status_is_kept_from_the_audit_log_and_from_who_does_not_read_it():
+    world.build()
+    world.seat("civil-registry.exporter", "carla", Department["Civil Registry"], "db.export")
+    ok("user_set_status", "ctl", user="alice", status="suspended", reason="unpaid tax of 2026")
+    logged = [e for e in ok("realm_export", "ctl", entity="Event", count=100)["rows"] if e.get("op") == "user_set_status"]
+    assert logged and "unpaid tax" not in json.dumps(logged)
+    alice = lambda who: next(r for r in ok("realm_export", who, entity="Member", count=100)["rows"]  # noqa: E731
+                             if r["id"] == "alice")
+    assert alice("ctl")["status_reason"] == "unpaid tax of 2026"
+    assert alice("carla")["status"] == "suspended" and alice("carla")["status_reason"] == ""

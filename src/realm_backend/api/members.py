@@ -4,13 +4,14 @@ from core import auth
 from core import build_variant
 from core import chain
 from core import it_team
+from core.invites import handle, invite_named
 from api import delegation
 from api import assets, orgs
 from core import language
 from core import letters
 from core import picture
 from core import randomness
-from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, view
+from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, sized, view
 from ggg import (Appointment, Attribute, CensusRecord, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
                  UserPicture, UserProfile)
 from api import codex
@@ -23,6 +24,15 @@ MOVES = {"active": {"inactive", "suspended", "banned"}, "inactive": {"active", "
          "suspended": {"active", "banned"}, "banned": set()}
 
 
+def may_act_now(principal):
+    """Whether ``principal`` may act here now as far as a move goes: not from the first call of a move to another quarter
+    to its end (``Member.moving_to``), when the realm's directory of homes says where they live. Whatever asks whether
+    someone may vote or move asks this; their status is for core.auth and the electorate's rules
+    (api.proposals.in_electorate) to read."""
+    m = Member["id", principal]
+    return m is None or not m.moving_to
+
+
 def within(c, perms):
     """I-ID-3: nobody hands out a permission they do not hold. A realm-wide vote acts for the realm, and so does a
     legacy codex's effect (``Call.legacy``, the mark only the legacy hook path sets); a department's vote holds only
@@ -32,7 +42,7 @@ def within(c, perms):
     if c.legacy:
         return
     if c.origin == "replay":
-        proposal = Proposal[c.proposal]
+        proposal = Proposal["id", c.proposal]
         if proposal is None or proposal.department is None:
             raise Forbidden("the proposal's department no longer exists")
         if proposal.department.is_root:
@@ -81,9 +91,9 @@ def beyond(name, department, held=None):
     if not spec["perm"]:
         return "" if spec["read"] else "it goes by who calls, not by what they hold"
     if held is None:
-        if Department[department] is None:
+        if Department["id", department] is None:
             return "that department no longer exists"
-        held = powers(Department[department])
+        held = powers(Department["id", department])
     return "" if {spec["perm"], "all"} & set(held) else f"{department} does not hold {spec['perm']}"
 
 
@@ -104,9 +114,9 @@ def subject(args):
 
 
 def card(user):
-    m = Member[user.id]
+    m = Member["id", user.id]
     return {**view(user, "id", "nickname", "avatar", "home_quarter", "language", "home_zone"), "status": m.status if m else "",
-            "profiles": [p.id for p in user.profiles]}
+            "joined_at": m.joined_at if m else 0, "profiles": [p.id for p in user.profiles]}
 
 
 def has(user, profile):
@@ -114,13 +124,16 @@ def has(user, profile):
 
 
 def give(user, profile):
+    """Give ``user`` the ``profile``: by role_assign, an invite or user_add alike. The founder profile only in setup."""
+    if profile.id == "founder" and Realm["1"] is not None and Realm["1"].status != "setup":
+        raise Forbidden("the founder profile is held only while the realm is in setup: nobody is given it after the launch")
     if not has(user, profile):
         user.profiles = list(user.profiles) + [profile]
 
 
 def enroll(principal, nickname=""):
-    user = User[principal] or User(id=principal, nickname=nickname)
-    Member[principal] or Member(id=principal, status="active", joined_at=chain.now())
+    user = User["id", principal] or User(id=principal, nickname=nickname)
+    Member["id", principal] or Member(id=principal, status="active", joined_at=chain.now())
     give(user, find(UserProfile, "member"))
     return user
 
@@ -164,21 +177,21 @@ def new_avatar(user, args):
 def set_avatar(user, value):
     """Keep ``value`` as ``user``'s picture, outside the User row, or remove it ("")."""
     if value:
-        (UserPicture[user.id] or UserPicture(id=user.id)).data = value
+        (UserPicture["id", user.id] or UserPicture(id=user.id)).data = value
         user.avatar = picture.reference(value)
     else:
         forget_picture(user)
 
 
 def forget_picture(user):
-    if UserPicture[user.id]:
-        UserPicture[user.id].delete()
+    if UserPicture["id", user.id]:
+        UserPicture["id", user.id].delete()
     user.avatar = ""
 
 
 def held_picture(user):
     """``user``'s avatar with the picture itself in place of its reference: what a move to another quarter carries."""
-    kept = UserPicture[user.id] if user.avatar.startswith(picture.REFERENCE) else None
+    kept = UserPicture["id", user.id] if user.avatar.startswith(picture.REFERENCE) else None
     return kept.data if kept else user.avatar
 
 
@@ -209,7 +222,7 @@ def capitals_code(code):
     quarter its invitations stopped working)."""
     from api import quarters
 
-    return bool(code) and Invite[digest(code)] is None and quarters.federated()
+    return bool(code) and Invite["id", digest(code)] is None and quarters.federated()
 
 
 def redeemed_at_capital(code, principal):
@@ -227,9 +240,10 @@ def redeemed_at_capital(code, principal):
 @op("quarter.sync", secret=("code", "census"))
 def quarter_invite_redeem(c, args):
     """On the capital, for one of its quarters (the caller): redeem the invite ``code`` for ``user``, who joins that
-    quarter. Counts the use here and returns the ``profile`` the code gives and, for a registration letter, the
-    ``census`` record it verifies (core.letters). A code that gives a seat is not redeemed for a quarter: the seat is
-    the capital's, so its holder joins the capital."""
+    quarter. Counts the use here, gives them that home in the realm's directory (refused, the code unused, when they
+    live in another quarter), and returns the ``profile`` the code gives and, for a registration letter, the ``census``
+    record it verifies (core.letters). A code that gives a seat is not redeemed for a quarter: the seat is the
+    capital's, so its holder joins the capital."""
     from api import quarters
 
     if quarters.federated():
@@ -238,13 +252,18 @@ def quarter_invite_redeem(c, args):
     inv = redeemable(args["code"], args["user"])
     if inv.position:
         raise Fail("this invite code gives a seat: join the realm's capital with it")
+    quarters.claim(c.user, [args["user"]])
     return {"profile": inv.profile, "census": redeem(inv, args["user"], c.user)}
 
 
 def redeemable(code, principal):
-    inv = Invite[digest(code)]
+    """The invite of ``code`` that ``principal`` may use now, before anything of it is written: one that gives the
+    founder profile is not valid after the launch (members.give), for admission, a quarter's check and the summary."""
+    inv = Invite["id", digest(code)]
     if not inv or inv.revoked or inv.uses >= inv.max_uses or (inv.expires_at and chain.now() >= inv.expires_at):
         raise Fail("this invite code is not valid")
+    if inv.profile == "founder" and Realm["1"] is not None and Realm["1"].status != "setup":
+        raise Fail("this invite code is not valid: the founder profile it gives is held only while the realm is in setup")
     if principal in inv.redeemed_by:
         raise Conflict("you already used this invite")
     letters.check(inv, principal)
@@ -284,7 +303,32 @@ def realm_join(c, args):
     ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). A member can join again with a code to gain its
     profile and seat. The code of a registration letter also verifies who they are (core.letters). Returns ``user``, ``status`` and ``profiles``.
     Example: ``{"code": "X7K-29Q"}`` → ``{"user": "bob", "status": "active", "profiles": ["member"]}``."""
-    member, realm = Member[c.user], Realm["1"]
+    from api import quarters  # it imports this module
+
+    member, inv, at_capital = admission(c, args)
+    if member is not None:  # joining again with a code: the home is here already
+        return (yield from enter(c, args, inv))
+    # Before anything is written: a join the capital refuses, or misses, leaves the code unused.
+    profile, record = None, ""
+    if at_capital:  # the capital gives the home with the code
+        profile, record = yield from redeemed_at_capital(args["code"], c.user)
+    else:
+        yield from quarters.take_home(c.user)
+    try:
+        member, inv, at_capital = admission(c, args)  # again: another join may have come in while the capital answered
+        if member is not None:
+            raise Conflict("you are already a member")
+        return (yield from enter(c, args, inv, profile, record))
+    except Fail:
+        yield from quarters.refused_after_claim([c.user])
+        raise
+
+
+def admission(c, args):
+    """realm_join's checks for ``c.user`` and ``args``, made before the capital is asked and again once it has answered.
+    Returns the membership they hold here, the invite of this canister's own they use and whether their code is the
+    capital's."""
+    member, realm = Member["id", c.user], Realm["1"]
     code = args.get("code") or ""
     at_capital = capitals_code(code)
     inv = redeemable(code, c.user) if code and not at_capital else None
@@ -295,9 +339,12 @@ def realm_join(c, args):
     open_door = realm and (realm.open_registration or build_variant.self_registration(realm))
     if inv is None and not at_capital and not open_door and not chain.is_controller(c.user):
         raise Fail("this realm needs an invite code to join")
-    profile, record = None, ""
-    if at_capital:
-        profile, record = yield from redeemed_at_capital(code, c.user)
+    return member, inv, at_capital
+
+
+def enter(c, args, inv, profile=None, record=""):
+    """realm_join's writes, once ``admission`` has accepted it: the seat and profile of ``inv``, or the ``profile`` and
+    census ``record`` the capital gave with its code. A generator."""
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
@@ -311,7 +358,7 @@ def realm_join(c, args):
         letters.verify(c.user, record)
     yield from codex.hook("on_user_register", {"user": c.user})
     joined()
-    return {"user": c.user, "status": Member[c.user].status, "profiles": [p.id for p in user.profiles]}
+    return {"user": c.user, "status": Member["id", c.user].status, "profiles": [p.id for p in user.profiles]}
 
 
 @op("user.view", read=True)
@@ -323,9 +370,11 @@ def user_get(c, args):
 @op("user.view", read=True, returns="users")
 def user_list(c, args):
     """Users' cards, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1).
-    Returns ``users`` and ``next``, the ``from`` of the next page (null at the end)."""
+    Returns ``users`` and ``next``, the ``from`` of the next page (null at the end). A page also ends by size
+    (core.db.sized)."""
     rows, nxt = page(User, args)
-    return {"users": [card(u) for u in rows], "next": nxt}
+    shown, nxt = sized(rows, card, nxt)
+    return {"users": shown, "next": nxt}
 
 
 def picture_permission(args):
@@ -339,7 +388,7 @@ def user_picture(c, args):
     """The picture of ``user`` (a principal) as ``value``, a data URL, "" when the realm keeps none. A card names a
     picture by its reference in ``avatar`` (``picture:`` and 8 hex digits of its fingerprint), so that a list of users
     carries no picture: a page reads each one here, and the reference changes with the picture."""
-    kept = UserPicture[args["user"]]
+    kept = UserPicture["id", args["user"]]
     return {"user": args["user"], "value": kept.data if kept else ""}
 
 
@@ -348,7 +397,7 @@ def me(c, args):
     """Your card, permissions and the first page of your delegations each way (``next`` in it continues them with
     delegation_list), plus, when you call it yourself (not as a delegate), your private data and your identity
     proofs: ``identities``, each its ``id``, ``kind``, ``issuer`` and ``status`` (not where the proof is kept)."""
-    user = User[c.user]
+    user = User["id", c.user]
     out = {"user": card(user) if user else {"id": c.user}, "permissions": sorted(auth.permissions(c.user)),
            "delegations": delegation.mine(c.user)}
     if user and not c.delegated:
@@ -391,25 +440,49 @@ def private_data_update(c, args):
 def user_add(c, args):
     """Add ``user`` (a principal not yet known) as an active member with an optional ``nickname``. Returns ``user``.
     An optional ``department`` (one that handles adding users) decides instead of the root department."""
-    if User[args["user"]]:
+    from api import quarters  # it imports this module
+
+    if User["id", args["user"]]:
         raise Conflict(f"{args['user']} is already a user")
-    enroll(args["user"], args.get("nickname", ""))
+    yield from quarters.take_home(args["user"])
+    try:
+        if User["id", args["user"]]:  # again: another addition may have come in while the capital answered
+            raise Conflict(f"{args['user']} is already a user")
+        enroll(args["user"], args.get("nickname", ""))
+    except Fail:
+        yield from quarters.refused_after_claim([args["user"]])
+        raise
     joined()
     return {"user": args["user"]}
 
 
 @op("user.add", governed=in_charge("user.add"))
 def user_import(c, args):
-    """Add many members at once: ``users``, a list of ``{"user", "nickname"}``. Returns ``added``, their number.
-    Nobody is added if one is already known or listed twice; an optional ``department`` decides as in user_add."""
+    """Add many members at once: ``users``, a list of ``{"user", "nickname"}``, at most quarters.HOME_PAGE on a quarter or
+    a capital, whose directory of homes takes them all or none. Returns ``added``, their number. Nobody is added if one
+    is already known, listed twice or a member of another quarter; an optional ``department`` decides as in user_add."""
+    from api import quarters  # it imports this module
+
     ids = [u["user"] for u in args["users"]]
-    taken = sorted(i for i in set(ids) if User[i]) or sorted({i for i in ids if ids.count(i) > 1})
-    if taken:
-        raise Conflict(f"already known or repeated: {', '.join(taken)}")
-    for u in args["users"]:
-        enroll(u["user"], u.get("nickname", ""))
+    known_or_repeated(ids)
+    if len(ids) > quarters.HOME_PAGE and (quarters.federated() or quarters.is_capital()):
+        raise Fail(f"a realm with quarters imports at most {quarters.HOME_PAGE} members at a time")
+    yield from quarters.take_homes(ids)
+    try:
+        known_or_repeated(ids)  # again: another addition may have come in while the capital answered
+        for u in args["users"]:
+            enroll(u["user"], u.get("nickname", ""))
+    except Fail:
+        yield from quarters.refused_after_claim(ids)
+        raise
     joined()
     return {"added": len(ids)}
+
+
+def known_or_repeated(ids):
+    taken = sorted(i for i in set(ids) if User["id", i]) or sorted({i for i in ids if ids.count(i) > 1})
+    if taken:
+        raise Conflict(f"already known or repeated: {', '.join(taken)}")
 
 
 def joined():
@@ -421,11 +494,22 @@ def joined():
     quarters.joined()
 
 
-@op("user.edit", check=check_choices, returns="user")
+def check_edit(args):
+    """As ``check_choices``, and refuse a ``home_quarter`` that is neither "" nor one of the realm's quarters: a member's
+    pages talk to their home quarter."""
+    from api import quarters  # it imports this module
+
+    check_choices(args)
+    if args.get("home_quarter", "") != "" and not quarters.of_this_realm(args["home_quarter"]):
+        raise Fail(f"'{args['home_quarter']}' is not a quarter of this realm: a home quarter is its capital, this "
+                   "canister or a quarter its directory lists")
+
+
+@op("user.edit", check=check_edit, returns="user")
 def user_edit(c, args):
-    """Edit ``user``'s ``nickname``, ``home_quarter``, ``language`` (a BCP 47 tag) or ``home_zone`` (a zone of the
-    realm), or remove their picture with ``avatar`` ""; only the fields given change. A member sets their own picture
-    (profile_update): whoever edits users may only take one down."""
+    """Edit ``user``'s ``nickname``, ``home_quarter`` ("" or one of the realm's quarters), ``language`` (a BCP 47 tag) or
+    ``home_zone`` (a zone of the realm), or remove their picture with ``avatar`` ""; only the fields given change. A
+    member sets their own picture (profile_update): whoever edits users may only take one down."""
     user = find(User, args["user"])
     if args.get("avatar") not in (None, "", user.avatar):
         raise Forbidden("a member sets their own picture: user_edit may only remove it, with avatar \"\"")
@@ -438,44 +522,69 @@ def user_edit(c, args):
     return {"user": user.id}
 
 
-@op("user.update_status", governed=in_charge("user.update_status"), parties=subject)
+@op("user.update_status", governed=in_charge("user.update_status"), parties=subject, private=("reason",))
 def user_set_status(c, args):
     """Set ``user``'s membership ``status``: active, inactive, suspended or banned (final; inactive and suspended
     return only to active), with an optional ``reason`` of at most 200 characters. Returns ``status``. An optional
-    ``department`` decides as in user_add.
+    ``department`` decides as in user_add. For a member on the move to another quarter the status holds here, and ends
+    the move unless the destination has taken them in already; ``note`` then says how it ended
+    (api.quarters.status_on_the_move).
     Example: ``{"user": "mallory", "status": "suspended"}`` → proposal ``P-9``."""
     m = find(Member, args["user"])
-    if args["status"] not in MOVES[m.status]:
-        raise Conflict(f"a {m.status} member cannot become {args['status']}")
     reason = args.get("reason") or ""
     if not isinstance(reason, str) or len(reason) > 200:
         raise Fail("reason is a text of at most 200 characters")
-    m.status, m.status_reason = args["status"], reason
-    return {"status": m.status}
+    note = yield from change_status(m, args["status"], reason)
+    return {"status": args["status"], **({"note": note} if note else {})}
+
+
+def change_status(m, status, reason=None):
+    """Member ``m``'s membership status moved to ``status`` as MOVES allows, whoever moves it (user_set_status, a
+    penalty): a ban is final, and inactive and suspended return only to active. Conflict otherwise. ``reason``, when
+    given, is kept as why it was set (``status_reason``). For a member on the move to another quarter the status holds
+    here, and ends the move unless the destination has taken them in already (api.quarters.status_on_the_move).
+    Returns "" or the sentence that says how the move ended. A generator."""
+    if status not in MOVES[m.status]:
+        raise Conflict(f"a {m.status} member cannot become {status}")
+    if status == "active":
+        m.active_since = chain.now()  # back from inactive or suspended: a vote open now does not count them
+    m.status = status
+    if reason is not None:
+        m.status_reason = reason
+    if not m.moving_to:
+        return ""
+    from api import quarters  # it imports this module
+
+    return (yield from quarters.status_on_the_move(m))  # the move ends as the realm's directory says
 
 
 @op("user.view", read=True)
 def member_standing(c, args):
     """The membership ``status`` of ``user`` and the ``reason`` it was set for, each "" when there is none."""
-    m = Member[args["user"]]
+    m = Member["id", args["user"]]
     return {"status": m.status if m else "", "reason": m.status_reason if m else ""}
 
 
 @op("user.delete", governed=in_charge("user.delete"), parties=subject)
 def user_remove(c, args):
     """Delete ``user`` and their membership; they must hold no active appointment.
-    An optional ``department`` decides as in user_add."""
+    An optional ``department`` decides as in user_add. On a quarter whose capital has not let go of their home yet,
+    ``note`` says so: the removal stands, and the quarter tells the capital at its catch-ups."""
+    from api import quarters  # it imports this module
+
     user = find(User, args["user"])
     if any(a.status == "active" for a in each(Appointment, "user", user.id)):
         raise Conflict(f"{user.id} still holds appointments; end them first")
-    if Member[user.id]:
-        Member[user.id].delete()
+    if Member["id", user.id]:
+        Member["id", user.id].delete()
     assets.leave_home(user)
     forget_picture(user)
     from api import email  # it imports api.quarters, which imports this module
 
     email.forget(user.id)
     user.delete()
+    note = yield from quarters.leave_home(user.id)  # last: leaving never waits for the capital
+    return {"note": note} if note else {}
 
 
 def person(user):
@@ -489,10 +598,11 @@ def identity_submit(c, args):
     subdivision of the kind), ``issuer``, ``expires_at`` and ``ref`` (where the proof is kept). Returns ``identity``,
     pending until reviewed. An ``issuer`` the realm trusts for the ``kind`` (its ``identity_verifiers``) is asked by
     the realm itself and needs no review: an empty ``ref`` makes the request, whose link comes back as ``ref``, and
-    the same ``ref`` again reads the answer (core.verifiers)."""
+    the same ``ref`` again reads the answer (core.verifiers). At most ten of a person's proofs wait at once."""
     verifier = verifiers.trusted(args.get("issuer", ""), args["kind"])
     if verifier:
         return verifiers.submit(c, args, verifier, person)  # a generator: the realm calls the verifier
+    verifiers.refuse_more_waiting(next(each(Human, "user", c.user), None))
     i = Identity(id=next_id(Identity, "ID"), human=person(c.user), kind=args["kind"],
                  category=args.get("category", ""), issuer=args.get("issuer", ""), ref=args.get("ref", ""),
                  expires_at=int(args.get("expires_at") or 0))
@@ -537,14 +647,38 @@ def identity_review(c, args):
     return {"identity": i.id, "status": i.status}
 
 
+# The attributes one person may have waiting for review at once, their own and the dependants they register: each is
+# a row the realm keeps, and a reviewer reads them all in one queue (attribute_pending_list).
+PENDING_ATTRIBUTES_MAX = 10
+
+
+def refuse_more_attributes(claimant):
+    """Refuse a new attribute of ``claimant`` (a Human, or None before their first) while PENDING_ATTRIBUTES_MAX of
+    theirs wait for review."""
+    waiting = sum(1 for a in each(Attribute, "human", claimant.id) if a.status == "pending") if claimant else 0
+    if waiting >= PENDING_ATTRIBUTES_MAX:
+        raise Conflict(f"{waiting} of your attributes wait for review already: at most {PENDING_ATTRIBUTES_MAX} wait "
+                       "at once")
+
+
 @op("attribute.submit", private=("kind", "value"), returns="attribute")
 def attribute_submit(c, args):
     """Submit a certified attribute of your own person for review: ``kind`` (such as large_family), ``value`` (such
     as general), ``ref`` (where the proof is kept) and optional ``issuer`` and ``expires_at``. Returns ``attribute``,
     pending until reviewed. Its kind and value are personal data (I-PRV-1): only you, whoever holds
-    attribute.review and the codex read them, and the audit log does not keep them."""
-    a = Attribute(id=next_id(Attribute, "ATTR"), human=person(c.user).id, kind=args["kind"], value=args["value"],
-                  issuer=args.get("issuer", ""), ref=args["ref"], expires_at=int(args.get("expires_at") or 0))
+    attribute.review and the codex read them, and the audit log does not keep them. A claim to be a person's guardian
+    (``guardian_of``, its value the person's id) waits for review one at a time: a second one while it waits is a
+    Conflict. At most ten of a person's attributes, the dependants they register among them, wait at once."""
+    kind, value, ref = args["kind"], args["value"], args["ref"]  # read before anything is written
+    expires_at = int(args.get("expires_at") or 0)
+    known = next(each(Human, "user", c.user), None)
+    refuse_more_attributes(known)
+    if kind == "guardian_of" and known and any(b.kind == "guardian_of" and b.value == value and b.status == "pending"
+                                               for b in each(Attribute, "human", known.id)):
+        raise Conflict(f"your claim to be the guardian of {value} waits for review already")
+    claimant = known or person(c.user)
+    a = Attribute(id=next_id(Attribute, "ATTR"), human=claimant.id, kind=kind, value=value,
+                  issuer=args.get("issuer", ""), ref=ref, expires_at=expires_at)
     names_guardian(a)  # a second guardian of a dependant, say
     return {"attribute": a.id}
 
@@ -574,30 +708,56 @@ def dependant_register(c, args):
     optional ``date_of_birth`` (YYYY-MM-DD), and your ``guardian_of`` attribute naming them, pending review, with
     ``ref`` where the proof is kept (a birth certificate, a court order, stored encrypted or off-chain). Once it is
     verified you act for them: you apply for an entitlement in their name and accept it, and write on its filing.
-    Returns the ``attribute``."""
+    Returns the ``attribute``. It waits for review among the attributes of yours that do (attribute_submit)."""
+    refuse_more_attributes(next(each(Human, "user", c.user), None))  # before anything is written
+    claimant = person(c.user)
     dependant = Human(id=next_id(Human, "H"), user="", date_of_birth=args.get("date_of_birth") or "")
-    a = Attribute(id=next_id(Attribute, "ATTR"), human=person(c.user).id, kind="guardian_of", value=dependant.id,
+    a = Attribute(id=next_id(Attribute, "ATTR"), human=claimant.id, kind="guardian_of", value=dependant.id,
                   issuer="", ref=args["ref"])
     dependant.guardian_attributes = [a.id]
     return {"attribute": a.id}
 
 
 def names_guardian(a):
-    """List a ``guardian_of`` attribute on the person it names, so that who acts for them can be found."""
-    named = Human[a.value] if a.kind == "guardian_of" else None
+    """List a ``guardian_of`` attribute on the person it names, so that who acts for them can be found, among the
+    claims that still count (``claims_kept``)."""
+    named = Human["id", a.value] if a.kind == "guardian_of" else None
     if named is not None:
-        kept = named.guardian_attributes if isinstance(named.guardian_attributes, list) else []
-        named.guardian_attributes = [*kept, a.id]
+        listed = named.guardian_attributes if isinstance(named.guardian_attributes, list) else []
+        named.guardian_attributes = [k for k in claims_kept(listed) if k != a.id] + [a.id]
+
+
+def claims_kept(keys):
+    """Of the guardian claims a person's row lists, those that still count: the verified ones and, of those waiting for
+    review, one per claimant, the first. A rejected claim, or one listed twice, is dropped."""
+    kept, waiting = [], set()
+    for key in keys:
+        b = Attribute["id", key] if isinstance(key, str) else None
+        if b is None or b.status not in ("verified", "pending") or key in kept:
+            continue
+        if b.status == "pending":
+            if b.human in waiting:
+                continue
+            waiting.add(b.human)
+        kept.append(key)
+    return kept
+
+
+def unlists_guardian(a):
+    """A rejected ``guardian_of`` attribute is no longer listed on the person it names."""
+    named = Human["id", a.value] if a.kind == "guardian_of" else None
+    if named is not None and isinstance(named.guardian_attributes, list) and a.id in named.guardian_attributes:
+        named.guardian_attributes = [k for k in named.guardian_attributes if k != a.id]
 
 
 def attribute_owner(args):
-    return {Human[find(Attribute, args["attribute"]).human].user}
+    return {Human["id", find(Attribute, args["attribute"]).human].user}
 
 
 def reviewing_attribute(user, args, grant):
     a = find(Attribute, args["attribute"])
     # Its kind and value are personal data (I-PRV-1), and the delegate reads this card: they stay out of it.
-    return you_sign(f"Marks attribute {a.id} of {quoted(Human[a.human].user)} as {quoted(args['status'])}",
+    return you_sign(f"Marks attribute {a.id} of {quoted(Human['id', a.human].user)} as {quoted(args['status'])}",
                     ("Attribute details", "Its kind and value are personal data, so they are not shown here: "
                                           "read them where you review attributes before you approve"))
 
@@ -610,6 +770,8 @@ def attribute_review(c, args):
     if args["status"] not in ("verified", "rejected") or a.status != "pending":
         raise Conflict(f"{a.id} is {a.status}; it can only go from pending to verified or rejected")
     a.status, a.verified_at = args["status"], chain.now() if args["status"] == "verified" else 0
+    if a.status == "rejected":
+        unlists_guardian(a)
     return {"attribute": a.id, "status": a.status}
 
 
@@ -617,21 +779,24 @@ def attribute_review(c, args):
 def attribute_pending_list(c, args):
     """The attributes awaiting review, with their ``kind`` and ``value`` in clear (I-PRV-1), ``count`` rows at a time
     (default 100, at most 500) from row ``from`` (default 1). Returns ``attributes`` and ``next`` (null at the end); a
-    page can hold fewer than ``count``: follow ``next``, which goes by row, so that deciding a page skips none."""
+    page can hold fewer than ``count``: follow ``next``, which goes by row, so that deciding a page skips none. A page
+    also ends by size (core.db.sized)."""
     rows, nxt = page(Attribute, args, keep=lambda a: a.status == "pending")
-    return {"attributes": [view(a) for a in rows], "next": nxt}
+    shown, nxt = sized(rows, view, nxt)
+    return {"attributes": shown, "next": nxt}
 
 
 @op("self.data_view", read=True, returns="attributes")
 def attribute_list(c, args):
     """Your own attributes, all or only those of ``kind``, ``count`` rows at a time (default 100, at most 500) from
     row ``from`` (default 1). Returns ``attributes`` and ``next`` (null at the end); a page can hold fewer than
-    ``count`` when ``kind`` is given: follow ``next``."""
+    ``count`` when ``kind`` is given: follow ``next``. A page also ends by size (core.db.sized)."""
     human = next(each(Human, "user", c.user), None)
     if human is None:
         return {"attributes": [], "next": None}
     rows, nxt = page_by(Attribute, "human", human.id, args)
-    return {"attributes": [view(a) for a in rows if args.get("kind") in (None, a.kind)], "next": nxt}
+    shown, nxt = sized([a for a in rows if args.get("kind") in (None, a.kind)], view, nxt)
+    return {"attributes": shown, "next": nxt}
 
 
 def inviting(user, args, grant):
@@ -657,25 +822,60 @@ def invite_expiry(args):
     return int(args.get("expires_at") or 0) or (chain.now() + lasts if lasts else 0)
 
 
-@op("invite.manage", secret=("code",), summary=inviting, title="Create an invite that carries a profile or a seat")
+def voted_with_code(args, proposal):
+    """A proposal carries an invite only with its ``code``: the proposal shows it to nobody and keeps no code from the
+    vote's run (``legislation.kept``), so its proposer, who chose it, is the one who holds it. The code has as many
+    letters and digits as one the realm draws, since the invite's id, its digest, is no harder to try than the code."""
+    code = str(args.get("code") or "")
+    if sum(ch.isascii() and ch.isalnum() for ch in code) < randomness.CODE_LETTERS:
+        raise Fail(f"an invite a proposal carries names its code, of at least {randomness.CODE_LETTERS} letters and "
+                   "digits, as many as a code the realm draws: give `code` in the action and hand it on once the "
+                   "proposal is accepted; nobody can read the code of a proposal, nor one the vote made")
+
+
+def seat_decider(args):
+    """The department that decides an invite to seat ``position``, as it decides appointing to it (orgs.appointing):
+    GGG, each department decides by its own voting policy. None for an invite without a seat."""
+    return orgs.appointing(args) if args.get("position") else None
+
+
+def filed_by_hand(args, department):
+    """Why a seat invite that its department decides by a vote is not made at once, and how to file it."""
+    return (f"an invite to {args['position']} is {department.id}'s decision: file a proposal in {department.id} that "
+            f"carries invite_create with a code of at least {randomness.CODE_LETTERS} letters and digits, which works "
+            "once the proposal is accepted")
+
+
+# The reply names the invite by its handle; a record keeps it no more than the code (``secret=``), but for the member and
+# the delegate that prepared the call, who read it in the pending action (``delivers``).
+@op("invite.manage", governed=seat_decider, unfiled=filed_by_hand, secret=("code", "id"), delivers=("id",),
+    summary=inviting, fixes=voted_with_code, title="Create an invite that carries a profile or a seat")
 def invite_create(c, args):
     """Create an invite to ``profile`` (default member) and optionally seat ``position`` of ``department``, only with
     permissions you hold: ``code`` (default a random one), ``max_uses`` (default 1), ``expires_at`` or ``expires_in``
     seconds (default never). Returns ``invite`` with its ``id`` and ``code``; the code is shown only this once. The shell
-    and an extension's backend cannot wait for a random code: they give their own."""
+    and an extension's backend cannot wait for a random code: they give their own. A proposal carries one only with its
+    ``code``, of at least 16 letters and digits, which nobody reads in the proposal, nor the invite's id: its proposer
+    holds it. An invite to a seat takes what appointing to it takes: ``org.appoint``, every permission the seat gives,
+    its department's own among them, and the decision of the seat's department. Where that department decides by a
+    vote, the call is refused, since GGG's reply to it cannot name a proposal: a proposal in that department carries
+    it instead, with its code."""
     code = (args.get("code") or (yield from randomness.code())).strip().upper()
     profile = find(UserProfile, args.get("profile") or "member")
     pos = find(Position, args["position"]) if args.get("position") else None
     department = args.get("department") or (pos.department.id if pos and pos.department else "")
     if pos and (pos.department is None or pos.department.id != department):
         raise Fail(f"{pos.id} is not a seat of {department or 'a department'}")
-    within(c, (profile.allowed_to or []) + (pos.profile.allowed_to if pos and pos.profile else []))
-    if Invite[digest(code)]:
+    if profile.id != "member":  # what joining gives anyone (enroll) takes no permission to hand out
+        within(c, profile.allowed_to or [])
+    if pos and c.origin != "replay":  # an accepted vote is the department's decision, as for an appointment
+        within(c, ["org.appoint", *sorted(auth.position_permissions(pos))])
+    if Invite["id", digest(code)]:
         raise Conflict("this code is taken")
-    Invite(id=digest(code), profile=profile.id, department=department, position=pos.id if pos else "",
-           max_uses=int(args.get("max_uses", 1)), expires_at=invite_expiry(args), created_by=c.user)
+    invite = Invite(id=digest(code), profile=profile.id, department=department, position=pos.id if pos else "",
+                    max_uses=int(args.get("max_uses", 1)), expires_at=invite_expiry(args), created_by=c.user)
     # Shown once, nested so the audit log never keeps it.
-    return {"invite": {"id": digest(code), "code": code}}
+    return {"invite": {"id": handle(invite), "code": code}}
 
 
 def never_by_vote(args, proposal):
@@ -699,9 +899,9 @@ def identity_invite_create(c, args):
     if quarters.federated():
         raise Forbidden("the realm's capital makes its registration letters: switch to the capital")
     letters.normal(args["record"])
+    within(c, ["invite.manage", *(find(UserProfile, "member").allowed_to or [])])  # before anything is drawn or kept
     code = yield from randomness.code()
     yield from letters.draw_key()
-    within(c, ["invite.manage", *(find(UserProfile, "member").allowed_to or [])])
     expires = invite_expiry(args) or chain.now() + letters.LASTS
     if expires <= chain.now():
         raise Fail("the letter would lapse before it is sent")
@@ -709,7 +909,7 @@ def identity_invite_create(c, args):
     letters.refuse_second(record, args.get("replace") is True)
     invite = Invite(id=digest(code), expires_at=expires, created_by=c.user)
     letters.issue(record, invite.id)
-    return {"invite": {"id": invite.id, "code": code, "expires_at": expires}}
+    return {"invite": {"id": handle(invite), "code": code, "expires_at": expires}}
 
 
 @op("identity.review", read=True)
@@ -717,37 +917,39 @@ def census_record_get(c, args):
     """What became of the registration letter of ``record``, your census's own id of a person: ``status`` (none,
     waiting, lapsed, cancelled or joined), its ``invite`` and, once joined, the ``user`` and the ``quarter`` they joined.
     This is how an office finds the account behind a stolen letter. Only on the realm's capital."""
-    kept = CensusRecord[letters.fingerprint(args["record"])] if letters.has_key() else None
+    kept = CensusRecord["id", letters.fingerprint(args["record"])] if letters.has_key() else None
     if kept is None:
         return {"status": "none", "invite": "", "user": "", "quarter": ""}
-    return {"status": letters.status(kept), "invite": kept.invite, "user": kept.user or "", "quarter": kept.quarter}
+    invite = Invite["id", kept.invite]
+    return {"status": letters.status(kept), "invite": handle(invite) if invite else "", "user": kept.user or "",
+            "quarter": kept.quarter}
 
 
 @op("invite.manage", returns="invite")
 def invite_revoke(c, args):
-    """Revoke ``invite`` (its id, not its code) so nobody can use it any more."""
-    inv = find(Invite, args["invite"])
+    """Revoke ``invite`` (its handle, as invite_list shows it, not its code) so nobody can use it any more."""
+    inv = invite_named(args["invite"])
     if inv.revoked:
         raise Conflict("this invite is already revoked")
     inv.revoked = True
-    return {"invite": inv.id}
+    return {"invite": handle(inv)}
 
 
 @op("invite.manage", read=True, returns="invites")
 def invite_list(c, args):
-    """Invites with their profile, seat, uses, expiry and whether they are revoked; codes are never shown.
-    ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1). Returns ``invites`` and
-    ``next``, the ``from`` of the next page (null at the end)."""
+    """Invites with their profile, seat, uses, expiry and whether they are revoked, each by its ``id``, its handle; codes
+    are never shown, nor anything a code can be tried against. ``count`` rows at a time (default 100, at most 500) from
+    row ``from`` (default 1). Returns ``invites`` and ``next``, the ``from`` of the next page (null at the end)."""
     rows, nxt = page(Invite, args)
-    return {"invites": [view(i, "id", "profile", "department", "position", "max_uses", "uses", "expires_at",
-                             "revoked", "created_by") for i in rows], "next": nxt}
+    return {"invites": [{**view(i, "profile", "department", "position", "max_uses", "uses", "expires_at", "revoked",
+                                "created_by"), "id": handle(i)} for i in rows], "next": nxt}
 
 
 @op("permission.grant", governed=in_charge("permission.grant"), returns="profile")
 def profile_create(c, args):
     """Create ``profile`` (a new name) with an optional ``description`` and ``allowed_to``, a list of permissions you
     hold. Returns ``profile``. An optional ``department`` decides as in user_add."""
-    if UserProfile[args["profile"]]:
+    if UserProfile["id", args["profile"]]:
         raise Conflict(f"profile {args['profile']} exists")
     within(c, args.get("allowed_to", []))
     it_team.refuse_grant(args.get("allowed_to"))

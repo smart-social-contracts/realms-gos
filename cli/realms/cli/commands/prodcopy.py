@@ -27,7 +27,7 @@ from realms.cli.commands import prodcopy_describe as describe_mod
 from realms.cli.commands import prodcopy_local as local_mod
 
 console = Console()
-prodcopy_app = typer.Typer(name="prodcopy", help="A minimum copy of prod: describe it, build it locally, compare")
+prodcopy_app = typer.Typer(pretty_exceptions_show_locals=False, name="prodcopy", help="A minimum copy of prod: describe it, build it locally, compare")
 
 
 @prodcopy_app.command("describe")
@@ -39,7 +39,8 @@ def describe_cmd(
     monitor_url: str = typer.Option(describe_mod.MONITOR_URL, "--monitor-url"),
     record: Optional[Path] = typer.Option(None, "--record", help="Also save every reply read (a test fixture)"),
 ) -> None:
-    """Read prod into one manifest, as anonymous: canisters, pins, live hashes, drift, registry settings."""
+    """Read prod into one manifest, as anonymous: canisters, pins, live hashes, drift, registry settings. The monitor's
+    key, when it asks for one, comes from CASALS_MONITOR_KEY (the operator's token, or the conductor's read key)."""
     reader = describe_mod.ProdReader(monitor_url)
     specs = []
     for path in sheets:
@@ -49,6 +50,9 @@ def describe_cmd(
                       "conductor": bound["backend_id"], "deployer": bound.get("deployer")})
     try:
         manifest = describe_mod.describe(reader, specs)
+    except describe_mod.MonitorKeyMissing as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
     finally:
         if record:
             record.write_text(json.dumps(reader.record, indent=1) + "\n")
@@ -88,8 +92,10 @@ def apply_cmd(
     if dry_run:
         return
     for plan, path in zip(plans, paths):
-        console.print(f"casals -e local up {path}")
-        if net.casals_run(path, "up", "--local").returncode != 0:
+        console.print(f"casals -e local up {path} --local --yes")
+        # A copy on a local replica: nothing to confirm. From Casals 0.8.1-rc6 on, `up` asks before it builds and,
+        # without a terminal, stops unless --yes is given; the CLIs before took --yes and did nothing with it.
+        if net.casals_run(path, "up", "--local", "--yes").returncode != 0:
             raise typer.Exit(1)
     _compare_and_report(manifest, plans, workdir, net, strict=False)
 

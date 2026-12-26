@@ -16,6 +16,25 @@ MAX_CHAPTERS = 50
 MAX_MIRRORS = 4  # every URL tried is an outcall the realm pays for
 CALENDAR = "calendar"  # a layer's calendar.json is set under <source>/calendar (§7)
 HEX = "0123456789abcdef"
+URL_MAX = 2048  # characters of an address the realm fetches
+URL_RULE = ("an https address: printable ASCII with no space or backslash, at most 2,048 characters, with a host and "
+            "no user or password")
+
+
+def https_address(url):
+    """Whether ``url`` is an address the realm fetches (``URL_RULE``): it starts with ``https://``; every character is
+    printable ASCII (0x21 to 0x7E) but the backslash, which a browser reads as a slash; it is at most ``URL_MAX``
+    characters; and its host, the part after ``https://`` up to the first "/", "?" or "#", is not empty and has no "@",
+    so names no user or password. The pages that show an install check the same (realms-extensions
+    extensions/_shared/frontend/packages.ts, ``isHttps``), so an address reads the same to a voter and to the realm."""
+    if not isinstance(url, str) or not url.startswith("https://") or len(url) > URL_MAX:
+        return False
+    if any(not 0x21 <= ord(ch) <= 0x7E or ch == "\\" for ch in url):
+        return False
+    host = url[len("https://"):]
+    for end in "/?#":
+        host = host.partition(end)[0]
+    return bool(host) and "@" not in host
 
 
 def parse(text):
@@ -72,6 +91,30 @@ def names_release(args):
     return isinstance(args, dict) and "source" in args and "manifest" not in args
 
 
+def names_change_list(args):
+    """Whether ``codex_install``'s ``args`` name what is at an address, a change list or a package's list
+    (core.packages): a ``checksum`` with its ``url``, or with no ``codex``, and no release. A url makes it so whatever
+    else the arguments carry: a ``codex`` and a ``version`` beside it are what the package must be, and a change list
+    with them is refused (api.installs.check_change_list)."""
+    return (isinstance(args, dict) and "checksum" in args and not names_release(args)
+            and ("url" in args or "codex" not in args))
+
+
+def names_package(args):
+    """Whether ``codex_install``'s ``args`` name a codex package of the file registry, ``codex`` and ``version``, with a
+    ``checksum`` or without: then a checksum is the package's digest, not a change list's."""
+    return isinstance(args, dict) and "codex" in args and not names_release(args) and not names_change_list(args)
+
+
+def names_package_and_list(args):
+    """Whether ``codex_install``'s ``args`` name a codex of the file registry (``codex``) and a ``url`` with no
+    ``checksum``: the realm would install the codex of the registry and never read the url, so a reader shown the url
+    would be told another install. Refused where it is filed (api.codex.filed_install) and when it is called with no vote
+    behind it (api.codex.codex_install)."""
+    return (isinstance(args, dict) and "codex" in args and "url" in args and "checksum" not in args
+            and not names_release(args))
+
+
 def names_both(args):
     """Whether ``codex_install``'s ``args`` name a release (``source`` and ``version``) and a change list (``url`` or
     ``checksum``) at once. The realm installs the release then (``names_release``) and never reads the change list,
@@ -79,6 +122,51 @@ def names_both(args):
     realm run another. Refused when the install is filed (api.codex.filed_install) and when it is called with no vote
     behind it (api.installs.start); a proposal stored before that runs as the release, as it always did."""
     return names_release(args) and ("checksum" in args or "url" in args)
+
+
+DEPTH_MAX = 100  # levels of objects and arrays a package's list or a manifest may nest, the top one counted as 1
+
+
+def nests_deeper_than(value, limit):
+    """Whether the JSON ``value`` nests objects and arrays more than ``limit`` levels deep, the top one counted as 1.
+    Read without recursion."""
+    todo = [(value, 1)]
+    while todo:
+        item, level = todo.pop()
+        if isinstance(item, (dict, list)):
+            if level > limit:
+                return True
+            todo.extend((child, level + 1) for child in (item.values() if isinstance(item, dict) else item))
+    return False
+
+
+def read_json(text, what, depth=DEPTH_MAX):
+    """``text``, a package's list or a manifest, parsed by the rules the realm and the pages that show an install share
+    (docs/architecture/trust-and-registry.md, "What the realm reads"), or a Fail that names ``what``. Refused: text
+    that is not JSON, a control character in a string and anything after the first value among them; a number that is
+    not finite (``NaN``, ``Infinity``, ``-Infinity``, or one such as ``1e400`` whose value overflows); an object that
+    gives a key twice, at any depth; and more than ``depth`` levels of objects and arrays (None: the caller checks the
+    same limit, api.codex.MANIFEST_DEPTH). Bytes that are not UTF-8 and lone surrogates are refused where the text is
+    decoded (core.layered_codex.decoded)."""
+    def constant(name):
+        raise Fail(f"{what} holds {name}, which is not a number JSON writes")
+
+    def finite(lexeme):
+        value = float(lexeme)
+        if value != value or value in (float("inf"), float("-inf")):
+            raise Fail(f"{what} holds the number {lexeme[:40]}, which is not finite")
+        return value
+
+    try:
+        data = json.loads(text, object_pairs_hook=lambda pairs: no_repeats(pairs, what), parse_constant=constant,
+                          parse_float=finite, strict=True)  # core.fastjson honours all four, as CPython's json
+    except Fail:
+        raise
+    except (ValueError, RecursionError) as e:
+        raise Fail(f"{what} is not JSON: {str(e)[:200]}")
+    if depth is not None and nests_deeper_than(data, depth):
+        raise Fail(f"{what} nests lists or records more than {depth} levels deep")
+    return data
 
 
 def no_repeats(pairs, what="the change list"):
@@ -113,8 +201,8 @@ def _urls(chapter, entry):
         raise Fail(f"{chapter}: at most {MAX_MIRRORS} mirrors, not {len(mirrors)}")
     urls = [entry.get("url")] + mirrors
     for url in urls:
-        if not isinstance(url, str) or not url.startswith("https://"):
-            raise Fail(f"{chapter}: a chapter is fetched over https, not {url!r}")
+        if not https_address(url):
+            raise Fail(f"{chapter}: a chapter is fetched from {URL_RULE}, not {str(url)[:200]!r}")
     return urls
 
 

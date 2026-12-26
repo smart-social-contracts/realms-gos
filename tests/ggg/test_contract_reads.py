@@ -43,7 +43,9 @@ def test_a_contract_read_names_the_department_that_governs_its_amendment_and_whe
     Tender(id="T-5", title="Bike lane", requester=depts["Infrastructure"])
     from_tender, other = bike_lane(tender="T-5"), bike_lane()
     shown = ok("contract_get", "bob", contract=from_tender)
-    assert (shown["governed_by"], shown["needs_vote"]) == ("Infrastructure", False)
+    assert (shown["governed_by"], shown["needs_vote"]) == ("Infrastructure", True)  # bob holds no seat of it
+    world.seat("infrastructure.contracts", "carla", depts["Infrastructure"], "contract.amend")
+    assert ok("contract_get", "carla", contract=from_tender)["needs_vote"] is False  # one of its seats decides at 1 of 1
     assert ok("contract_get", "bob", contract=other)["governed_by"] == "Administration"
 
     world.policy(depts["Infrastructure"], 1, 2)

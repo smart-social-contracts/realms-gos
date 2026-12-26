@@ -45,6 +45,7 @@ import {
 	wrapDekForIdentity,
 	buildSharePlan,
 	grantScopeData,
+	RevokeFailed,
 	decryptScopeData,
 	userScope,
 	deptScope,
@@ -221,6 +222,19 @@ describe('grantScopeData', () => {
 		expect(calls.revoke).toHaveLength(1);
 		// ALICE kept; BOB and carol revoked.
 		expect(calls.revoke[0].principals.sort()).toEqual([BOB, 'ccccc-cc'].sort());
+	});
+
+	it('throws RevokeFailed, after the grant, when taking the key away fails', async () => {
+		const { calls } = mockBackend();
+		ops.crypto_revoke = () => ({ ok: false, error: 'busy' });
+		const failure = await grantScopeData(backend, userScope(ALICE), { [ALICE]: 'aa' }, {
+			previousRecipients: [ALICE, BOB],
+			keep: [ALICE]
+		}).catch((e) => e);
+		expect(failure).toBeInstanceOf(RevokeFailed);
+		expect(failure.granted).toEqual([ALICE]);
+		expect(failure.notRevoked).toEqual([BOB]);
+		expect(calls.grant).toHaveLength(1);
 	});
 
 	it('throws when the grant call reports failure', async () => {

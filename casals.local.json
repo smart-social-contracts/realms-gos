@@ -12,7 +12,8 @@
       "marketplace_host": "",
       "casals_host": "",
       "principals": {
-        "operator": "$deployer"
+        "operator": "$deployer",
+        "reviewer": "7fmw5-dyg37-hqjg5-w3eyf-vqz6d-kzune-cfq7l-hawuw-ktesm-e3poz-7ae"
       },
       "cycles": {
         "budget_tc": 300
@@ -32,7 +33,7 @@
       "wasm": "casals-frontend",
       "kind": "frontend",
       "mode": "managed",
-      "content": "frontend/casals-ui/0.7.0",
+      "content": "frontend/casals-ui/0.8.1-rc7",
       "files": {
         "/.well-known/casals.json": "{\"orchestra\":\"realms-product\",\"conductor\":\"$self\"}\n"
       },
@@ -62,7 +63,7 @@
   },
   "governance": {
     "multisig": {
-      "wasm": "orchestration-multisig@1.8.0",
+      "wasm": "orchestration-multisig@1.9.0",
       "kind": "backend",
       "mode": "managed",
       "signers": [
@@ -86,17 +87,18 @@
     }
   ],
   "registry": {
+    "$comment": "The marketplace is what scripts/up.sh -e local builds of this tree, its page as the test variant; everything else comes from a release, the fleet file registry from the signed file-registry v0.2.0-rc1 this release is installed with.",
     "wasms": [
       {
         "family": "casals-backend",
-        "version": "0.7.0",
-        "source": "release:smart-social-contracts/Casals@v0.7.0:casals_backend.wasm.gz",
-        "sha256": "122722ea253d45502ff13fb79e0b5e02c57bb7c5d1e578ee734c0987171cef3a"
+        "version": "0.8.1-rc7",
+        "source": "release:smart-social-contracts/Casals@v0.8.1-rc7:casals-backend-v0.8.1-rc7.wasm.gz",
+        "sha256": "2acf111d29850f3723582b37a3c827667e201deae2fbfb52aecf9f463636ca25"
       },
       {
         "family": "certified-assets",
         "version": "0.3.0",
-        "source": "release:smart-social-contracts/Casals@v0.7.0:certified-assets@0.3.0.wasm.gz",
+        "source": "release:smart-social-contracts/Casals@v0.8.1-rc7:certified-assets@0.3.0.wasm.gz",
         "sha256": "75df75f39763077fd0333b4ac46ba03b2b23ec313fa85f79a2097bd98bb363d1"
       },
       {
@@ -107,21 +109,20 @@
       },
       {
         "family": "orchestration-multisig",
-        "version": "1.8.0",
-        "source": "release:smart-social-contracts/Casals@v0.7.0:orchestration-multisig@1.8.0.wasm.gz",
-        "sha256": "4e7c720ebfa77d6c75c4a54d7f8af91f532ce1ec2035f014e39a3396201af924"
+        "version": "1.9.0",
+        "source": "release:smart-social-contracts/Casals@v0.8.1-rc7:orchestration-multisig@1.9.0.wasm.gz",
+        "sha256": "f8b75befb259170080eae434ae0eb61750afbdf167cd2fe166092e26d9547e4b"
       },
       {
         "family": "file-registry",
-        "version": "0.1.2",
-        "source": "release:smart-social-contracts/file-registry@v0.1.2:file_registry.wasm.gz",
-        "sha256": "9e6d85c8bf4695b38c3ae63b62a2636d54c5849073cc97e98e95415e8d1a7d21"
+        "version": "0.2.0-rc1",
+        "source": "release:smart-social-contracts/file-registry@v0.2.0-rc1:file_registry.wasm.gz",
+        "sha256": "6691de3ba159158fdef0ca647cb848ec3db6a3efae20a000be0f338c31f8397b"
       },
       {
         "family": "marketplace-backend",
-        "version": "0.7.0",
-        "source": "release:smart-social-contracts/realms-gos@v0.7.0:marketplace-backend-v0.7.0.wasm.gz",
-        "sha256": "bd16ee7e3ef9ec7e988b9d81cf4430d880f9439f7019652744f137dc84fc4c7e"
+        "version": "local",
+        "source": "local:.basilisk/marketplace_backend/marketplace_backend.wasm"
       },
       {
         "family": "token-backend",
@@ -138,19 +139,18 @@
     ],
     "bundles": [
       {
-        "path": "frontend/marketplace-assets/0.7.0",
-        "source": "release:smart-social-contracts/realms-gos@v0.7.0:marketplace-frontend-v0.7.0.tar.gz",
-        "sha256": "268eb829fc67b67600d9eb64414bcab11a2cc590b122a4c8a39161a76dd9bbe6"
+        "path": "frontend/marketplace-assets/local",
+        "source": "local:src/marketplace_frontend/dist"
       },
       {
-        "path": "frontend/file-registry-assets/0.1.2",
-        "source": "release:smart-social-contracts/file-registry@v0.1.2:file_registry_frontend.tar.gz",
-        "sha256": "2cfa18a7337d888a9a5f36811bce2447d5685279f900a176ad661bf86f54a55c"
+        "path": "frontend/file-registry-assets/0.2.0-rc1",
+        "source": "release:smart-social-contracts/file-registry@v0.2.0-rc1:file_registry_frontend.tar.gz",
+        "sha256": "37f59fb0413b3e7074e5a3b5a9c4661bb4ea56888f1c9bc3f30a9e4b4e63bd6d"
       },
       {
-        "path": "frontend/casals-ui/0.7.0",
-        "source": "release:smart-social-contracts/Casals@v0.7.0:casals_frontend.tar.gz",
-        "sha256": "394c6325e24139ebace527d0e9347e14700822609a07d29821b3a17d2714a330"
+        "path": "frontend/casals-ui/0.8.1-rc7",
+        "source": "release:smart-social-contracts/Casals@v0.8.1-rc7:casals-frontend-v0.8.1-rc7.tar.gz",
+        "sha256": "0af33a2724e2d235148309ab23027c0a6005dad60f1a6a0c53d182f47dbe3d52"
       }
     ]
   },
@@ -166,7 +166,7 @@
               "name": "marketplace-backend",
               "kind": "backend",
               "mode": "managed",
-              "wasm": "marketplace-backend@0.7.0",
+              "wasm": "marketplace-backend@local",
               "controllers": [
                 "$self",
                 "$multisig"
@@ -194,16 +194,28 @@
                     "principal": "$principal:operator",
                     "duration_seconds": 315360000,
                     "note": "operator (sheet)",
-                    "reviewer": true
+                    "reviewer": false
                   },
                   "converged_when": {
                     "query": "admin_status",
                     "contains": {
                       "licensed": [
                         "$principal:operator"
-                      ],
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$comment": "Another key reviews what the operator publishes: nobody reviews a listing of their own. On a local replica it is local-reviewer, from a public seed (scripts/local_reviewer_key.py), which no other sheet names.",
+                  "method": "admin_add_reviewer",
+                  "args": {
+                    "principal": "$principal:reviewer"
+                  },
+                  "converged_when": {
+                    "query": "admin_status",
+                    "contains": {
                       "reviewers": [
-                        "$principal:operator"
+                        "$principal:reviewer"
                       ]
                     }
                   }
@@ -251,7 +263,7 @@
                 "$self",
                 "$multisig"
               ],
-              "content": "frontend/marketplace-assets/0.7.0",
+              "content": "frontend/marketplace-assets/local",
               "files": {
                 "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"marketplace_backend\": \"$stand.backend\", \"file_registry\": \"$canister:fleet-file-registry\", \"gos_environment\": \"$env.gos_environment\"};\n"
               },
@@ -273,7 +285,7 @@
               "public": true,
               "kind": "backend",
               "mode": "managed",
-              "wasm": "file-registry@0.1.2",
+              "wasm": "file-registry@0.2.0-rc1",
               "controllers": [
                 "$self",
                 "$multisig"
@@ -335,7 +347,7 @@
                 "$self",
                 "$multisig"
               ],
-              "content": "frontend/file-registry-assets/0.1.2",
+              "content": "frontend/file-registry-assets/0.2.0-rc1",
               "files": {
                 "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"file_registry\": \"$canister:fleet-file-registry\"};\n"
               },

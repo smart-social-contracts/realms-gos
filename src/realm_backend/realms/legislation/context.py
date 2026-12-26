@@ -33,6 +33,9 @@ class Ref(metaclass=Sealed):
     def __setattr__(self, name, value):
         raise LegislationError("a Ref never changes")
 
+    def __delattr__(self, name):
+        raise LegislationError("a Ref never changes")
+
     def to_json(self):
         return {"kind": self.kind, "id": self.id}
 
@@ -79,6 +82,9 @@ class Args(metaclass=Sealed):
         object.__setattr__(self, "__data__", freeze(data))
 
     def __setattr__(self, name, value):
+        raise LegislationError("an operation's arguments never change")
+
+    def __delattr__(self, name):
         raise LegislationError("an operation's arguments never change")
 
     def __getattr__(self, name):
@@ -186,6 +192,9 @@ class Event(metaclass=Sealed):
                 f"event.{name} was set by a layer above: lower layers read it, never change it"
             )
         object.__setattr__(self, name, value)
+
+    def __delattr__(self, name):
+        raise LegislationError(f"event.{name}: an event's attributes are never deleted")
 
     def seal(self):
         """Freeze every attribute set so far, before the next layer's hook runs."""

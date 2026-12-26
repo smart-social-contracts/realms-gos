@@ -98,3 +98,77 @@ def test_a_ledger_answers_its_symbol_through_geisters_query(monkeypatch):
 
     monkeypatch.setattr(transport.AgentTransport, "_query", rejected)
     assert not mr.ledger_here(object(), "3ydzg-ft777-77775-aaatq-cai", "DEMO")
+
+
+# ── installs name the digest of what the checkout publishes ──────────────
+
+
+def checkout(tmp_path, ext="voting", version="1.2.0"):
+    """A checkout with ``core-extensions.json`` naming ``ext``, published from extensions/extensions/<ext>."""
+    (tmp_path / "core-extensions.json").write_text(json.dumps({"core_extensions": [ext]}))
+    folder = tmp_path / "extensions" / "extensions" / ext
+    (folder / "backend").mkdir(parents=True)
+    (folder / "manifest.json").write_text(json.dumps({"name": ext, "version": version, "backend": True}))
+    (folder / "backend" / "entry.py").write_text("x = 1\n")
+    return SimpleNamespace(spec={"realms": []}, realms_dir=tmp_path, state=tmp_path / "state"), folder
+
+
+def founder(replies):
+    calls = []
+
+    def call(op, args=None, read=False):
+        calls.append((op, args))
+        reply = replies.get(op, {"ok": True})
+        return reply(args) if callable(reply) else reply
+
+    return call, calls
+
+
+def test_in_setup_the_founder_installs_the_checkouts_package_naming_its_digest(tmp_path, monkeypatch):
+    from realms.cli.package_digest import package_digest
+
+    m, folder = checkout(tmp_path)
+    monkeypatch.setattr(mundus_realms, "published", lambda m: {"voting": ["1.2.0", "1.1.0"]})
+    call, calls = founder({"status": {"ok": True, "status": "setup", "installs_by_checksum": True},
+                           "extension_list": {"ok": True, "extensions": []}})
+    [result] = mundus_realms.install_extensions(m, call, "", [])
+    digest = package_digest({"manifest.json": (folder / "manifest.json").read_bytes(),
+                             "backend/entry.py": (folder / "backend" / "entry.py").read_bytes()})
+    assert result == {"extension": "voting", "version": "1.2.0", "ok": True, "error": None}
+    assert ("extension_install", {"extension": "voting", "version": "1.2.0", "checksum": digest}) in calls
+    assert not any(op == "setup_step" for op, _ in calls)  # nothing turns approval off
+
+
+def test_after_the_launch_an_install_is_a_proposal_naming_the_digest_that_the_founder_votes_for(tmp_path, monkeypatch):
+    m, _ = checkout(tmp_path)
+    monkeypatch.setattr(mundus_realms, "published", lambda m: {"voting": ["1.2.0"]})
+    call, calls = founder({"status": {"ok": True, "status": "alpha", "installs_by_checksum": True},
+                           "extension_list": {"ok": True, "extensions": [{"id": "voting", "version": "1.1.0"}]},
+                           "proposal_create": {"ok": True, "proposal": "P-9"},
+                           "proposal_get": {"ok": True, "proposal": {"status": "executed"}}})
+    [result] = mundus_realms.install_extensions(m, call, "", [])
+    assert result["ok"] and "extension_install" not in [op for op, _ in calls]
+    filed = dict(calls)["proposal_create"]
+    assert filed["action"]["op"] == "extension_install" and filed["action"]["args"]["checksum"].startswith("sha256:")
+    assert ("proposal_vote", {"proposal": "P-9", "choice": "yes"}) in calls
+
+
+def test_a_version_the_checkout_holds_but_the_registry_does_not_is_reported_not_installed(tmp_path, monkeypatch):
+    m, _ = checkout(tmp_path, version="2.0.0")
+    monkeypatch.setattr(mundus_realms, "published", lambda m: {"voting": ["1.2.0"]})
+    call, calls = founder({"status": {"ok": True, "status": "setup", "installs_by_checksum": True},
+                           "extension_list": {"ok": True, "extensions": []}})
+    [result] = mundus_realms.install_extensions(m, call, "", [])
+    assert not result["ok"] and "not published" in result["error"]
+    assert "extension_install" not in [op for op, _ in calls]
+
+
+def test_a_realm_whose_release_ignores_checksums_is_reported_and_nothing_installed(tmp_path, monkeypatch):
+    from realms.cli.package_digest import UNCHECKED
+
+    m, _ = checkout(tmp_path)
+    monkeypatch.setattr(mundus_realms, "published", lambda m: {"voting": ["1.2.0"]})
+    call, calls = founder({"status": {"ok": True, "status": "setup"}, "extension_list": {"ok": True, "extensions": []}})
+    [result] = mundus_realms.install_extensions(m, call, "", [])
+    assert result == {"extension": "voting", "ok": False, "error": UNCHECKED}
+    assert "extension_install" not in [op for op, _ in calls]

@@ -31,7 +31,8 @@ from typing import Callable, Dict, List, Optional
 
 from realms.legislation.calendar import Calendar, parse_day
 from realms.legislation.codex import SUBJECT_MATTER_RULE, subject_matter_id, source_id
-from realms.legislation.errors import LegislationError
+from realms.legislation.errors import LegislationError, Refused
+from realms.legislation.subset import refuse_hidden
 
 SOURCE_FILES = ("source.json", "releases.json", "calendar.json")
 CASES_SUFFIX = ".cases.json"
@@ -90,6 +91,7 @@ def folder_problems(tree: Path, folder: Path, sources: set) -> List[str]:
                 or realm_reasons(data, source, sources),
             )
     if "calendar.json" in files:
+        problems += hidden_problems(tree, files["calendar.json"])
         problems += json_problems(tree, files["calendar.json"], calendar_reasons)
     if "releases.json" in files:
         problems += json_problems(
@@ -212,6 +214,16 @@ def newest_release(files, source: str) -> Optional[dict]:
 
 
 # ── The shape of each JSON file ──────────────────────────────────────────────────────────────────────────────────
+
+
+def hidden_problems(tree: Path, file: Path) -> List[str]:
+    """The calendar ``file`` as the realm stores it, from its bytes: no character that shows as other than it is
+    (subset.HIDDEN_CHARACTERS), such as the \\r of a \\r\\n line end."""
+    try:
+        refuse_hidden(file.read_bytes().decode("utf-8", "replace"), shown(tree, file), "calendar")
+    except Refused as e:
+        return [str(e)]
+    return []
 
 
 def json_problems(tree: Path, file: Path, reasons_of: Callable) -> List[str]:

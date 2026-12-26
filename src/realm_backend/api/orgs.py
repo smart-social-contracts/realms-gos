@@ -1,15 +1,22 @@
-from core import chain
+from core import auth, chain
 from core import it_team
+from core.principal import valid as principal_text
 from api import members
-from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, ref, view
-from ggg import Appointment, Authority, Department, Member, Organization, Position, Proposal, Realm, User, UserProfile
+from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, listed, next_id, page, ref, sized, view
+from ggg import (Appointment, Authority, Department, Document, GuestUser, Member, Organization, Position, Proposal, Realm,
+                 RetiredDepartment, User, UserProfile)
 from ggg.identity.organization import KINDS
 from core.op import direct, op
 from core.pending import held, principal, principals, quoted
-from core.ratio import ONE, refuse_renamed
-from api.proposals import BASES, PENDING, holders, launched, realm_wide, root
+from core.ratio import ONE, PERCENT, refuse_renamed
+from api.proposals import BASES, PENDING, acting_holders, holders, launched, realm_wide, root
 
 ORG_MOVES = {"active": {"suspended", "dissolved"}, "suspended": {"active", "dissolved"}, "dissolved": set()}
+# Where the realm keeps who chose each department's policy, as it does for the voting rules (proposals.chosen_by):
+# ``codex`` for a codex, ``governance`` for department_set_policy called by anyone else (the founder in setup, a vote, a
+# capital for its new quarter). A policy nobody chose is the default, which a stored 1 of 1 looks the same as.
+CHOSEN_BY = "policies_chosen_by"
+DEFAULT_POLICY = {"m": 1, "n": 1, "quorum": 0, "veto": []}
 SEAT_FIELDS = ("title", "salary", "salary_period")
 
 
@@ -60,6 +67,37 @@ def release(appointments):
         a.status, a.ended_at = "ended", chain.now()
 
 
+def office_of(principal):
+    """What ``principal`` holds in this canister's departments, which a move to another quarter ends (``end_office_of``):
+    their seats, the seats of the agents they supervise there, who would have no supervisor (I-ORG-3), and the
+    departments they head. An organization's representatives are not in it."""
+    seats = [a for a in each(Appointment, "user", principal)
+             if a.status == "active" and a.position is not None and a.position.department is not None]
+    departments = {a.position.department.id: a.position.department for a in seats}
+    mine = {a.id for a in seats}
+    agents = [x for d in departments.values() for pos in d.positions for x in seated(pos)
+              if x.agent and x.supervisor == principal and x.id not in mine]
+    headed, start = [], 1
+    while start is not None:  # a realm has a few departments: they are read a page at a time all the same
+        rows, start = page(Department, {"from": start, "count": 100}, lambda d: bool(d.head) and d.head == principal)
+        headed += rows
+    return seats + agents, headed
+
+
+def end_office_of(principal):
+    """End what ``principal`` holds in this canister's departments (``office_of``): they live in another quarter now,
+    and act in this one no more, as a guest of it (ggg I-FED-1). Returns the seats ended, each as ``appointment``,
+    ``user``, ``position`` and ``department``, and the departments they no longer head."""
+    seats, headed = office_of(principal)
+    now = chain.now()
+    for a in seats:
+        a.status, a.ended_at = "ended", now
+    for d in headed:
+        d.head = ""
+    return ([{"appointment": a.id, "user": a.user, "position": a.position.id, "department": a.position.department.id}
+             for a in seats], [d.id for d in headed])
+
+
 def dept(args):
     return find(Department, args["department"])
 
@@ -90,15 +128,58 @@ def profile_of(c, args):
     return p
 
 
+def retired(name):
+    """Whether ``name`` is a deleted department's: recorded when it was deleted (RetiredDepartment), or, for one deleted
+    before the realm recorded it, still named by a grant of authority or a document."""
+    if RetiredDepartment["id", name] is not None:
+        return True
+    return (next(each(Authority, "target", f"Department:{name}"), None) is not None
+            or next(each(Document, "department", name), None) is not None)
+
+
+def retire(name, on):
+    """Record ``name`` as a deleted department's (``on``), or as one made again."""
+    row = RetiredDepartment["id", name]
+    if on and row is None:
+        RetiredDepartment(id=name, retired_at=chain.now())
+    elif not on and row is not None:
+        row.delete()
+
+
+def with_the_roots_power(c):
+    """Whether ``c`` acts with the root department's power: a holder of ``all`` in their own name, a decision of the
+    root department or of the whole realm that a vote accepted, or a codex's own code (an install, an upgrade, a hook).
+    A delegate does not, whatever its grant: taking over a deleted department's filings and grants is more than a
+    grant says."""
+    if c.origin == "codex":
+        return True
+    if c.origin == "replay":
+        decided = Proposal["id", c.proposal] if c.proposal else None
+        return decided is not None and (decided.department is None or bool(decided.department.is_root))
+    return not c.delegated and "all" in auth.permissions(c.user)
+
+
 @op("org.create", governed=parent_of, returns="department")
 def department_create(c, args):
-    """Create ``department`` (a new name) under ``parent`` (default the root), with an optional ``description`` and
-    ``kind`` (what the body is, such as plenary). Returns ``department``."""
-    if Department[args["department"]]:
-        raise Conflict(f"department {args['department']} exists")
-    d = Department(id=args["department"], description=args.get("description", ""), kind=args.get("kind", ""),
-                   parent=parent_of(args))
-    return {"department": d.id}
+    """Create ``department`` (a new name, with no ``:``, which ends the department's name in the key scopes of its
+    documents, ``dept:<department>:doc:<id>``) under ``parent`` (default the root), with an optional ``description`` and
+    ``kind`` (what the body is, such as plenary). Returns ``department``. The name of a deleted department is retired:
+    what was filed with it, its documents and the grants to it name it by that name. Only the root department's power
+    (a holder of ``all``, a decision of the root or of the whole realm, or a codex's own code) makes it again, and the
+    new department then takes over all that still names the old one: the reply says so (``took_over``)."""
+    name = args["department"]
+    if not (isinstance(name, str) and name) or ":" in name:
+        raise Fail(f"{quoted(str(name)[:80])} cannot be a department's name: a name is a text with no ':'")
+    if Department["id", name]:
+        raise Conflict(f"department {name} exists")
+    took_over = retired(name)
+    if took_over and not with_the_roots_power(c):
+        raise Conflict(f"{name} is the name of a deleted department: choose another name, as its filings, documents "
+                       "and grants stay the old department's; only the root department can make it again")
+    d = Department(id=name, description=args.get("description", ""), kind=args.get("kind", ""), parent=parent_of(args))
+    if took_over:
+        retire(name, False)
+    return {"department": d.id, **({"took_over": True} if took_over else {})}
 
 
 @op("org.set_policy", governed=dept)
@@ -125,7 +206,8 @@ def department_edit(c, args):
 @op("org.set_policy", governed=lambda a: dept(a).parent or root())
 def department_delete(c, args):
     """Delete ``department``; it must not be the root and must have no sub-departments, only closed positions and no
-    proposal still to be voted on or run (it would lose its department)."""
+    proposal still to be voted on or run (it would lose its department). The grants of authority it gave, and those
+    given to it, go with it; its name is retired (department_create)."""
     d = dept(args)
     if d.is_root:
         raise Fail("the root department cannot be deleted")
@@ -136,6 +218,11 @@ def department_delete(c, args):
     # d.proposals holds every proposal the department ever had, more than a call may load: look at the pending ones.
     if any(p.department and p.department.id == d.id for status in PENDING for p in each(Proposal, "status", status)):
         raise Conflict(f"{d.id} still has proposals to vote on or run")
+    choose(d, "")  # a department made again under its name starts with nobody's choice
+    grants = {a.id: a for a in [*each(Authority, "target", ref(d)), *d.authorities]}  # given to it, and given by it
+    for grant in grants.values():
+        grant.delete()
+    retire(d.id, True)
     d.delete()
 
 
@@ -159,12 +246,22 @@ def department_set_policy(c, args):
     instead, as a council does: the yes votes must exceed the no votes, with ``quorum`` of ``n`` voting, a tie goes to a
     second vote, and a tie in that one to its head's casting vote; ``m`` is not used then. Absent or ``eligible``, it
     decides ``m`` of ``n``."""
-    d = dept(args)
+    set_policy(dept(args), args, "codex" if c.origin == "codex" else "governance")
+
+
+def checked_policy(d, args):
+    """The policy of department ``d`` that ``args`` (as department_set_policy takes them) make, or a Fail."""
     m, n, quorum, veto, basis = policy_args(args)
     outsiders = sorted(set(veto) - holders(d))
     if outsiders:
         raise Fail(f"veto holders must hold a seat in {d.id}: {', '.join(outsiders)}")
-    d.policy = {"m": m, "n": n, "quorum": quorum, "veto": list(veto), **({"threshold_of": basis} if basis else {})}
+    return {"m": m, "n": n, "quorum": quorum, "veto": list(veto), **({"threshold_of": basis} if basis else {})}
+
+
+def set_policy(d, args, by):
+    """Give department ``d`` the policy ``args`` make, as chosen ``by`` a codex or governance."""
+    d.policy = checked_policy(d, args)
+    choose(d, by)
 
 
 @op("it_team.set", governed=launched)
@@ -178,36 +275,124 @@ def it_team_set(c, args):
     return {"department": team}
 
 
+def chosen_policies():
+    """Who chose each department's policy that somebody chose, by department id (``CHOSEN_BY``)."""
+    return dict((Realm["1"].manifest_data or {}).get(CHOSEN_BY) or {})
+
+
+def policy_chosen_by(department):
+    """Who chose ``department``'s policy: ``codex``, ``governance``, or "" for nobody. A policy other than the default
+    that a realm kept before it recorded who chose it counts as governance's: a vote set it."""
+    by = chosen_policies().get(department.id)
+    if by:
+        return by
+    return "" if {**DEFAULT_POLICY, **(department.policy or {})} == DEFAULT_POLICY else "governance"
+
+
+def policy_decided(department):
+    """Whether somebody chose ``department``'s policy, 1 of 1 included."""
+    return bool(policy_chosen_by(department))
+
+
+def choose(department, by):
+    """Record that ``by`` (``codex`` or ``governance``) chose ``department``'s policy, or with "" that nobody did."""
+    record = {k: v for k, v in chosen_policies().items() if k != department.id}
+    if by:
+        record[department.id] = by
+    Realm["1"].manifest_data = {**(Realm["1"].manifest_data or {}), CHOSEN_BY: record}
+
+
+def declared_policies(manifest):
+    """The policies ``manifest`` (its parameter choices applied) declares in ``seed.departments`` for departments that
+    exist, each checked as department_set_policy checks it: ``{department id: policy}``. A codex whose policy cannot be
+    one is refused before it changes anything."""
+    entries = (manifest.get("seed") or {}).get("departments") if isinstance(manifest.get("seed"), dict) else None
+    found = {}
+    for entry in entries if isinstance(entries, list) else ():
+        d = Department["id", entry.get("name")] if isinstance(entry, dict) and isinstance(entry.get("name"), str) else None
+        if d is not None and isinstance(entry.get("policy"), dict):
+            try:
+                found[d.id] = checked_policy(d, entry["policy"])
+            except (KeyError, TypeError, ValueError, ArithmeticError) as e:  # int() of an infinite number overflows
+                raise Fail(f"the codex's policy for {d.id} is no policy: {e}")
+    return found
+
+
+def bring_policies(declared):
+    """What the codex that becomes active brings of the policies it ``declared`` for departments that exist
+    (``declared_policies``; the seed sets those of the ones it makes). Each is set where nobody chose that department's
+    policy, and in setup also where an earlier codex did: what the founder, a vote or a capital chose stands. In setup,
+    the root's policy that an earlier codex chose and this one does not declare goes back to the default, nobody's
+    choice, which the launch then asks for; another department an earlier codex made keeps the policy it came with,
+    still the codex's, so that a later codex may set its own. Returns the notes on the policies the realm keeps instead
+    of the one declared."""
+    in_setup, top = Realm["1"].status == "setup", root()
+    if in_setup and top.id not in declared and policy_chosen_by(top) == "codex":
+        top.policy = dict(DEFAULT_POLICY)
+        choose(top, "")
+    notes = []
+    for name, policy in declared.items():
+        d, by = Department["id", name], policy_chosen_by(Department["id", name])
+        if not by or (in_setup and by == "codex"):
+            d.policy = policy
+            choose(d, "codex")
+        elif d.policy != policy:
+            who = {"codex": "an earlier codex brought"}.get(by, "its founder set" if in_setup else "governance set")
+            notes.append(f"the codex declares {shown_policy(policy)} for {name}, the realm keeps the "
+                         f"{shown_policy(d.policy)} {who}")
+    return notes
+
+
+def shown_policy(policy):
+    """A policy as a notice reads it: ``2 of 3``, or a majority of the votes cast, with its quorum."""
+    rule = "a majority of the votes cast" if policy.get("threshold_of") == "cast" else f"{policy['m']} of {policy['n']}"
+    return rule + (f", quorum {policy['quorum'] / PERCENT:g} %" if policy.get("quorum") else "")
+
+
 def seat_view(pos):
     held = seated(pos)
-    return {**view(pos, "id", "title", "headcount", "salary", "salary_period", "status"),
+    return {**view(pos, "id", "title", "headcount", "salary", "salary_period", "status", "inherit_from_capital"),
+            "department": pos.department.id if pos.department else "",
+            "organization": pos.organization.id if pos.organization else "",
             "profile": pos.profile.id if pos.profile else "", "filled": len(held),
-            "holders": [view(a, "id", "user", "kind", "agent", "supervisor") for a in held]}
+            "holders": [{**view(a, "id", "user", "kind", "agent", "supervisor", "started_at", "status", "source_quarter"),
+                         "position": pos.id} for a in held]}
 
 
 def chart(d):
+    """Department ``d`` as department_get shows it (``department`` its id), with its seats and filled seats, then each
+    sub-department the same way."""
     seats = [seat_view(p) for p in d.positions]
-    return {"department": d.id, "head": d.head, "policy": d.policy, "positions": seats,
-            "seats": sum(s["headcount"] for s in seats), "filled": sum(s["filled"] for s in seats),
-            "children": [chart(x) for x in d.children]}
+    shown = {k: v for k, v in department_view(d).items() if k != "id"}
+    return {**shown, "department": d.id, "positions": seats, "seats": sum(s["headcount"] for s in seats),
+            "filled": sum(s["filled"] for s in seats), "children": [chart(x) for x in d.children]}
 
 
 @op("realm.data_view", read=True)
 def department_get(c, args):
-    """``department`` with its parent, head and policy, and its ``positions`` with their holders."""
+    """``department`` with its parent, head and policy, whether somebody set that policy (``policy_decided``), and its
+    ``positions`` with their holders."""
     d = dept(args)
-    return {"department": {**view(d, "id", "description", "kind", "is_root", "head", "policy"),
-                           "parent": d.parent.id if d.parent else ""},
-            "positions": [seat_view(p) for p in d.positions]}
+    return {"department": department_view(d), "positions": [seat_view(p) for p in d.positions]}
+
+
+def department_view(d):
+    """Department ``d`` as department_get and department_list show it, to whoever reads the realm's departments: its
+    parent, head, policy, whether somebody set that policy, and its fund, which budget_view shows them too."""
+    return {**view(d, "id", "description", "kind", "is_root", "head", "policy"), "parent": d.parent.id if d.parent else "",
+            "policy_decided": policy_decided(d), "fund": d.fund.id if d.fund else ""}
 
 
 @op("realm.data_view", read=True, returns="departments")
 def department_list(c, args):
-    """Departments, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1).
-    Returns ``departments`` and ``next``, the ``from`` of the next page (null at the end)."""
+    """Departments, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1), each as
+    department_get shows it (``department_view``), without its positions. Returns ``departments`` and ``next``, the
+    ``from`` of the next page (null at the end)."""
     rows, nxt = page(Department, args)
-    return {"departments": [{**view(d, "id", "description", "kind", "is_root", "head"),
-                             "parent": d.parent.id if d.parent else ""} for d in rows], "next": nxt}
+    realm = Realm["1"]  # held while the page is read: each department's policy_decided reads it
+    shown = [department_view(listed(d)) for d in rows]
+    del realm
+    return {"departments": shown, "next": nxt}
 
 
 @op("realm.data_view", read=True)
@@ -239,7 +424,7 @@ def position_create(c, args):
     ``salary_period`` and ``profile`` its holders get (one whose permissions you hold). Returns ``position``."""
     d = dept(args)
     before = seats_of(d)
-    if Position[args["position"]]:
+    if Position["id", args["position"]]:
         raise Conflict(f"position {args['position']} exists")
     if int(args.get("headcount", 1)) < 1:
         raise Fail("headcount must be at least 1")
@@ -296,20 +481,45 @@ def appointing(args):
     its own (check_scope), so no one gains a power: only where the call goes changes, and only until enough seats are
     filled for the department to decide for itself."""
     d = dept_seat(args).department
-    while not d.is_root and not direct(d) and len(holders(d)) < seats_to_decide(d):
+    while not d.is_root and not direct(d) and len(acting_holders(d)) < seats_to_decide(d):
         d = d.parent or root()
     return d
 
 
+def seatable(args):
+    """Refuse to seat ``user`` unless they are a member here, or the seat goes to an agent, before a vote is filed. One
+    who lives in another quarter is a guest here and holds no seat here (ggg I-FED-1), as an agent neither: the status
+    their membership has where they live is then the one that decides whether they act. An agent this canister knows
+    nothing of may take a seat."""
+    user, agent = args["user"], args.get("agent")
+    if not agent and not User["id", user]:
+        raise NotFound(f"{user} is not a user of this realm")
+    if (not agent and Member["id", user] is None) or (agent and Member["id", user] is None and lives_elsewhere(user)):
+        raise Conflict(f"{user} is no member here: a seat is held where its holder is a member, and they are a guest "
+                       "here")
+
+
+def lives_elsewhere(principal):
+    """Whether this canister knows ``principal`` to live in another quarter: a guest here whose home is another, or, on
+    the capital, someone its directory of homes has living in one of its quarters."""
+    from api import quarters  # it imports api.members, which this module imports
+
+    guest = GuestUser["id", principal]
+    if guest is not None and guest.home_quarter not in ("", chain.self_id()):
+        return True
+    return quarters.is_capital() and quarters.home_of(principal) not in ("", chain.self_id())
+
+
 def appoint_as(args, kind):
     """Seat the user, unless the codex refuses them (``check_appointment``). A hook that fails refuses nobody, so that a
-    broken codex cannot keep the realm's seats empty. A generator."""
+    broken codex cannot keep the realm's seats empty. Nor does a codex refuse a seat of the root department: it would
+    keep the root from being filled, and no codex exempts the realm from its root. A generator."""
     from api import codex  # it imports api.extensions, which imports this module
 
-    if not args.get("agent") and not User[args["user"]]:
-        raise NotFound(f"{args['user']} is not a user of this realm")
-    member = Member[args["user"]]
-    if member is not None and not args.get("agent"):
+    seatable(args)  # again when a vote runs it: they may have left meanwhile
+    member = Member["id", args["user"]]
+    of_the_root = bool(dept_seat(args).department and dept_seat(args).department.is_root)
+    if member is not None and not args.get("agent") and not of_the_root:
         said = yield from codex.hook("check_appointment", {"user": member.id, "position": dept_seat(args).id,
                                                            "status": member.status, "reason": member.status_reason})
         refusal = said["result"].get("refuse") if said and isinstance(said.get("result"), dict) else None
@@ -318,15 +528,15 @@ def appoint_as(args, kind):
     return fill(dept_seat(args), args["user"], kind, args.get("agent", False), args.get("supervisor", ""))
 
 
-@op("org.appoint", governed=appointing, returns="appointment")
+@op("org.appoint", governed=appointing, returns="appointment", check=seatable)
 def appoint(c, args):
-    """Seat ``user`` (a user of the realm, unless an agent) in department seat ``position``; ``agent`` true (default
+    """Seat ``user`` (a member here, unless an agent) in department seat ``position``; ``agent`` true (default
     false) needs a ``supervisor`` holding a non-agent seat in the same department. The department decides, or the one
     above it while it has too few seat holders to pass its own vote (see appointing). Returns ``appointment``."""
     return (yield from appoint_as(args, "substantive"))
 
 
-@op("org.appoint", governed=appointing, returns="appointment")
+@op("org.appoint", governed=appointing, returns="appointment", check=seatable)
 def appoint_acting(c, args):
     """Like appoint, but as an acting holder: ``user`` in ``position``, with ``agent`` and ``supervisor`` as there.
     Returns ``appointment``."""
@@ -375,8 +585,8 @@ def authority_revoke(c, args):
 def administered(user, args):
     """The active organization named in ``args``, which ``user`` administers."""
     org = find(Organization, args["organization"])
-    if user not in org.admins:
-        raise Forbidden(f"only {org.id}'s admins can do this")
+    if not auth.acting_admin(org, user):
+        raise Forbidden(f"only {org.id}'s admins can do this, and not while suspended")
     if org.status != "active":
         raise Conflict(f"{org.id} is {org.status}")
     return org
@@ -397,8 +607,13 @@ def kind_of(args, default):
 @op("organization.add", returns="organization")
 def organization_register(c, args):
     """Register ``organization`` (a new name) with an optional ``description`` and ``kind`` (company, party, union,
-    association, or other, the default); you become its only admin. Returns ``organization``."""
-    if Organization[args["organization"]]:
+    association, or other, the default); you become its only admin. Returns ``organization``. The name is the
+    organization's own: never a principal, nor text with a ``:``, which a reference to a user or another kind reads as."""
+    name = args["organization"]
+    if not isinstance(name, str) or ":" in name or principal_text(name):
+        raise Fail(f"{quoted(str(name)[:80])} cannot be an organization's name: it is a principal or holds a ':', "
+                   "as a reference to a person or to another kind of record does")
+    if Organization["id", args["organization"]]:
         raise Conflict(f"organization {args['organization']} exists")
     Organization(id=args["organization"], description=args.get("description", ""), admins=[c.user],
                  kind=kind_of(args, "other"))
@@ -408,11 +623,25 @@ def organization_register(c, args):
 def changing_admins(user, args, grant):
     """The admins of the organisation before and after: whoever is listed acts for it."""
     org = administered(user, args)
-    return [{"label": "Admins now", "value": ", ".join(held(a) for a in org.admins or [])},
-            {"label": "Admins after", "value": principals(args.get("admins", org.admins or []), "admins")},
+    return [{"label": "Admins now", "value": ", ".join(held(a) for a in auth.admins_of(org))},
+            {"label": "Admins after", "value": principals(args.get("admins", auth.admins_of(org)), "admins")},
             {"label": "What changes",
              "value": f"Whoever is listed after this can edit {quoted(org.id)} and seat people to act for it; "
                       "those left out lose that power"}]
+
+
+def admin_list(admins):
+    """``admins`` as an organization keeps them: a list of at least one principal, each listed once."""
+    if not admins:
+        raise Conflict("an organization keeps at least one admin")
+    if not isinstance(admins, list):
+        raise Fail("admins is a list of principals")
+    for a in admins:
+        if not isinstance(a, str) or not chain.is_principal(a) or a == chain.ANONYMOUS:
+            raise Fail(f"admins lists principals: {quoted(str(a)[:80])} is not one")
+    if len(set(admins)) != len(admins):
+        raise Fail("admins lists each principal once")
+    return admins
 
 
 @op("organization.edit", returns="organization", summary=changing_admins, title="Change an organisation's admins")
@@ -420,16 +649,15 @@ def organization_edit(c, args):
     """As an admin of active ``organization``, change its ``description``, its ``kind`` or replace its ``admins`` (at
     least one); a field you leave out stays."""
     org = admin_of(c, args)
-    if "admins" in args and not args["admins"]:
-        raise Conflict("an organization keeps at least one admin")
+    admins = admin_list(args["admins"]) if "admins" in args else org.admins
     org.kind = kind_of(args, org.kind)
-    org.description, org.admins = args.get("description", org.description), args.get("admins", org.admins)
+    org.description, org.admins = args.get("description", org.description), admins
     return {"organization": org.id}
 
 
 def seating(user, args, grant):
     """Who will act for the organisation, and in which seat."""
-    org, pos = administered(user, args), Position[args["position"]]
+    org, pos = administered(user, args), Position["id", args["position"]]
     seat = quoted(pos.title or pos.id) if pos else f"a new seat {quoted(args.get('title') or args['position'])}"
     person = principal(args["user"])
     agent = f", as an agent supervised by {principal(args.get('supervisor'))}" if args.get("agent") else ""
@@ -442,7 +670,7 @@ def representative_add(c, args):
     """As an admin of ``organization``, seat ``user`` in its seat ``position``, created if new with ``title``,
     ``profile`` and ``headcount`` (default 1); ``agent`` true needs a ``supervisor`` holding a non-agent seat there.
     Returns ``appointment``."""
-    org, pos = admin_of(c, args), Position[args["position"]]
+    org, pos = admin_of(c, args), Position["id", args["position"]]
     if pos is not None and ref(pos.organization) != ref(org):
         raise Fail(f"{pos.id} is not a seat of {org.id}")
     if pos is None:
@@ -468,27 +696,37 @@ def organization_set_status(c, args):
     """Set ``organization``'s ``status``: active, suspended, or dissolved, which is final and ends all its seats.
     Returns ``status``."""
     org = find(Organization, args["organization"])
-    if args["status"] not in ORG_MOVES[org.status]:
-        raise Conflict(f"a {org.status} organization cannot become {args['status']}")
-    if args["status"] == "dissolved":
-        release([a for pos in org.positions for a in seated(pos)])
-    org.status = args["status"]
+    change_status(org, args["status"])
     return {"status": org.status}
+
+
+def change_status(org, status):
+    """Organization ``org``'s status moved to ``status`` as ORG_MOVES allows, whoever moves it (organization_set_status,
+    a penalty): dissolved is final and ends all its seats. Conflict otherwise."""
+    if status not in ORG_MOVES[org.status]:
+        raise Conflict(f"a {org.status} organization cannot become {status}")
+    if status == "dissolved":
+        release([a for pos in org.positions for a in seated(pos)])
+    org.status = status
+
+
+def organization_view(org):
+    return {**view(org, "id", "description", "status", "kind"), "admins": auth.admins_of(org)}
 
 
 @op("realm.data_view", read=True)
 def organization_get(c, args):
     """``organization`` with its status and admins, and its ``positions`` with their holders."""
     org = find(Organization, args["organization"])
-    return {"organization": view(org, "id", "description", "status", "admins", "kind"),
-            "positions": [seat_view(p) for p in org.positions]}
+    return {"organization": organization_view(org), "positions": [seat_view(p) for p in org.positions]}
 
 
 @op("realm.data_view", read=True, returns="organizations")
 def organization_list(c, args):
     """Organizations, ``count`` rows at a time (default 100, at most 500) from row ``from``, optionally only those with
     ``status`` or ``kind``. Returns ``organizations`` and ``next``; a filtered page can be short or empty, so follow
-    ``next``."""
+    ``next``. A page also ends by size (core.db.sized)."""
     wanted = {f: args[f] for f in ("status", "kind") if args.get(f)}
     rows, nxt = page(Organization, args, lambda o: all(getattr(o, f) == v for f, v in wanted.items()))
-    return {"organizations": [view(o, "id", "description", "status", "kind") for o in rows], "next": nxt}
+    orgs, nxt = sized(rows, organization_view, nxt)
+    return {"organizations": orgs, "next": nxt}

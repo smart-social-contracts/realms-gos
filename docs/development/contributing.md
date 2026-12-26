@@ -37,12 +37,6 @@ change to what the realm stores or does starts with the spec:
 The canister runs CPython on [Basilisk](https://github.com/smart-social-contracts/basilisk), and
 every line costs review time and cycles. These rules keep it small and checkable.
 
-**Size.** `src/realm_backend` has a hard budget of 10,000 lines (about 6,600 today). Check it with:
-
-```bash
-python scripts/loc_budget.py      # every module's size, then the total; fails over budget
-```
-
 **Style** (from the [refactor plan](../project/refactor-plan.md#style-rules)):
 
 - Domain modules ≤ 600 lines; short functions; names that say what they do.
@@ -75,6 +69,5 @@ roles itself. See [Authorization](../architecture/authorization.md).
 ## Pull requests
 
 - [ ] `pytest tests/ggg` passes ([Testing](testing.md))
-- [ ] `python scripts/loc_budget.py` is under budget
 - [ ] The spec and the docs match the change
 - [ ] Frontend changes: `npm run check` and `npm run test:unit` in `src/realm_frontend`

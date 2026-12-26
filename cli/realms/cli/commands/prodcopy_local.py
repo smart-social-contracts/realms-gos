@@ -110,12 +110,19 @@ def local_environment(prod_env: dict) -> dict:
 
 
 def _fetch_name(source: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._@-]+", "_", source.split(":", 1)[1])
+    name = re.sub(r"[^A-Za-z0-9._@-]+", "_", source.split(":", 1)[1])
+    return "_" + name if name in (".", "..") else name
+
+
+ORCHESTRA_NAME = re.compile(r"[a-z0-9-]+")
 
 
 def plan_orchestra(orchestra: dict, family_fallbacks: dict[str, dict]) -> OrchestraPlan:
     """The local sheet for one described orchestra, and the files it needs."""
     sheet = copy.deepcopy(orchestra["sheet"]["document"])
+    if not isinstance(sheet.get("name"), str) or not ORCHESTRA_NAME.fullmatch(sheet["name"]):
+        # The name is the folder of the copy: a/../ or an absolute path would write elsewhere.
+        raise ValueError(f"orchestra name {sheet.get('name')!r} is not a-z, 0-9 and '-'")
     plan = OrchestraPlan(name=sheet["name"], sheet=sheet)
     envs = sheet.get("environments") or {}
     if PROD_ENV not in envs:
@@ -248,9 +255,17 @@ def _copy_local(plan: OrchestraPlan, fetch: Fetch, target: Path, checkouts: dict
     """A ``local:`` source resolves in the checkout given for its orchestra; a bundle
     missing there becomes a one-page placeholder (frontend content is not compared)."""
     rel = fetch.source[len("local:"):]
+    if rel.startswith(("/", "\\")) or ".." in Path(rel.replace("\\", "/")).parts:
+        raise ValueError(f"{plan.name}: {fetch.source} is not a path inside the checkout")
     checkout = checkouts.get(plan.name)
     found = checkout / rel if checkout else None
     if found is not None and found.exists():
+        inside = checkout.resolve()
+        if inside != found.resolve() and inside not in found.resolve().parents:
+            raise ValueError(f"{plan.name}: {fetch.source} leads out of {checkout}")
+        links = [p for p in ([found] + (list(found.rglob("*")) if found.is_dir() else [])) if p.is_symlink()]
+        if links:
+            raise ValueError(f"{plan.name}: {links[0]} is a symbolic link; a copy takes no file through a link")
         if found.is_dir():
             shutil.copytree(found, target, dirs_exist_ok=True)
         else:

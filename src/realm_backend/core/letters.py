@@ -55,7 +55,7 @@ def status(kept):
     """What became of the letter of ``kept``, a CensusRecord."""
     if kept.user:
         return "joined"
-    invite = Invite[kept.invite]
+    invite = Invite["id", kept.invite]
     if invite.revoked:
         return "cancelled"
     return "lapsed" if chain.now() >= invite.expires_at else "waiting"
@@ -63,16 +63,16 @@ def status(kept):
 
 def issue(record, invite):
     """Put ``invite`` in force as the letter of ``record``, cancelling the one before."""
-    kept = CensusRecord[record] or CensusRecord(id=record)
+    kept = CensusRecord["id", record] or CensusRecord(id=record)
     if kept.invite:
-        Invite[kept.invite].revoked = True
+        Invite["id", kept.invite].revoked = True
     kept.invite = invite
 
 
 def refuse_second(record, replace):
     """Refuse another letter for ``record`` once a member joined with one, and, unless it is to ``replace`` it, while
     one that may be in the post still works."""
-    kept = CensusRecord[record]
+    kept = CensusRecord["id", record]
     if kept and kept.user:
         raise Conflict("a member already joined with the letter of this census record")
     if kept and status(kept) == "waiting" and not replace:

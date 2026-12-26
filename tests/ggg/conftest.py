@@ -10,6 +10,8 @@ SRC = os.path.join(HERE, "..", "..", "src", "realm_backend")
 sys.path[:0] = [HERE, SRC]
 sys.path.append(os.path.join(HERE, ".."))  # tests/fixtures, last: its names must not shadow the realm's own
 
+import canister_json  # noqa: E402
+
 import core  # noqa: E402
 import fake_chain  # noqa: E402
 
@@ -49,7 +51,7 @@ for path in sorted(glob.glob(os.path.join(SRC, "*", "*.py"))):
 
 import ggg_api  # noqa: E402
 import kit  # noqa: E402
-from api import assets, propagation, quarters  # noqa: E402
+from api import assets, crypto, federation, listing, member_realms, propagation, quarters  # noqa: E402
 import mirror  # noqa: E402
 
 ggg_api.Principal = mirror.FakePrincipal
@@ -66,7 +68,14 @@ def fresh():
     quarters._synced.update(since_start=False, at=0)  # what a heap of a canister knows of its syncs, which a test starts without
     quarters._scale["check"] = True
     propagation._brought.clear()
+    federation._told.clear()  # when a heap last told each quarter how its federal votes ended
+    federation._reported.clear()  # and, on a quarter, when it last reported each of its legs
     assets.census.update(held=None, generation=1, taken=0)
+    listing._timer["armed"] = False  # the daily look a heap armed; fake_chain.reset() dropped its timer
+    member_realms._timer["armed"] = False  # and the member realms' hourly one, with the looks it waits for or runs
+    member_realms._looks.update(set=False, last=0, due=0)
+    member_realms._visiting.clear()
+    crypto.derived.update(day=-1, by={})  # the keys a heap counted today
     fake_chain.state["mirror"] = MIRROR
     yield
 
@@ -74,3 +83,9 @@ def fresh():
 def pytest_sessionfinish(session):
     if MIRROR:
         mirror.dump(os.path.join(HERE, "..", "..", ".ggg-mirror.txt"))
+
+
+@pytest.fixture
+def canister_json_text(monkeypatch):
+    """json writes text as the canister's does (canister_json), for a test of a bound in characters or bytes."""
+    monkeypatch.setattr(canister_json.json, "dumps", canister_json.dumps)

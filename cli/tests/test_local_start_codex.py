@@ -86,14 +86,22 @@ def test_the_packages_are_those_of_the_realm_that_runs_already():
         assert local.release_tag("v2.0.0", fresh=True) == "v2.0.0"
 
 
-def launch(root, status, codex=None):
+INVITED = {"ok": True, "invite": {"id": "IN-1", "code": "AAAA-BBBB"}}
+
+
+def launch(root, status, codex=None, invited=INVITED):
     did = []
 
     def op(state, name, args=None, **kw):
         if name == "setup_state":
             return {"status": status}
         did.append((name, args))
-        return {"invite": {"code": "AAAA-BBBB"}}
+        return invited
+
+    def setup(**kw):  # the setup steps, then the launch; ``before_launch`` is the last step in setup
+        did.append(("setup", kw["codex"]))
+        kw["before_launch"]()
+        did.append(("setup_launch", None))
 
     state = {"codex": codex, "port": 8000, "canisters": {"realm_frontend": "abc-cai"}}
     with (
@@ -102,9 +110,7 @@ def launch(root, status, codex=None):
         patch.object(
             local, "publish_command", lambda paths: did.append(("publish", paths))
         ),
-        patch.object(
-            local, "setup_command", lambda **kw: did.append(("setup", kw["codex"]))
-        ),
+        patch.object(local, "setup_command", setup),
     ):
         local.launch_codex(
             state, [root / "extensions" / "land", root / "codices" / "agora"]
@@ -112,15 +118,47 @@ def launch(root, status, codex=None):
     return did
 
 
-INVITE = ("invite_create", {"profile": "admin", "max_uses": 50})
+# An admin invitation is a key to the realm: one person, within a day.
+INVITE = ("invite_create", {"profile": "admin", "max_uses": 1, "expires_in": 86400})
 
 
-def test_a_realm_in_setup_launches_with_the_codex_and_says_how_to_enter(pinned, capsys):
+def test_a_realm_in_setup_is_invited_to_before_it_launches_and_says_how_to_enter(pinned, capsys):
+    """After the launch the realm decides an invitation by its own rules: it is made in setup, where the founder's call
+    makes it at once."""
     root, _ = pinned
     paths = [str(root / "extensions" / "land"), str(root / "codices" / "agora")]
-    assert launch(root, "setup") == [("publish", paths), ("setup", "agora"), INVITE]
+    assert launch(root, "setup") == [("publish", paths), ("setup", "agora"), INVITE, ("setup_launch", None)]
     said = capsys.readouterr().out
-    assert "http://abc-cai.localhost:8000/" in said and "AAAA-BBBB" in said
+    assert "http://abc-cai.localhost:8000/" in said and "AAAA-BBBB" in said and "one person, within 24 hours" in said
+
+
+def test_an_invitation_the_realm_files_for_a_vote_says_so_and_gives_no_code(pinned, capsys):
+    filed = {"ok": True, "requires_vote": True, "proposal": "P-7"}
+    with patch.object(local, "decided", lambda state, reply: (False, "proposed, number P-7, voted yes: open until 12:00")):
+        assert launch(pinned[0], "alpha", codex="agora", invited=filed) == [INVITE]
+    said = capsys.readouterr().out
+    assert "proposed, number P-7" in said and "takes the realm's vote" in said and "Invitation code" not in said
+
+
+def test_a_refused_invitation_stops_with_the_realms_reason(pinned, capsys):
+    with pytest.raises(typer.Exit):
+        launch(pinned[0], "alpha", codex="agora", invited={"ok": False, "error": "you may not hand out admin"})
+    assert "you may not hand out admin" in capsys.readouterr().out
+
+
+def test_another_profile_is_invited_up_to_50_times(pinned):
+    did = []
+    state = {"port": 8000, "canisters": {"realm_frontend": "abc-cai"}}
+    with patch.object(local, "op", lambda state, name, args=None, **kw: did.append((name, args)) or INVITED), \
+            patch.object(local, "require_state", lambda: state):
+        local.invite_command("member")
+    assert did == [("invite_create", {"profile": "member", "max_uses": 50})]
+
+
+@pytest.mark.parametrize("codex", ["../extensions/land", "agora/..", "..", "a\\b", ""])
+def test_a_codex_of_the_release_is_named_by_its_id_alone(pinned, codex):
+    with pytest.raises(typer.Exit):
+        local.codex_packages(codex, "v9.9.9")
 
 
 def test_a_realm_that_launched_with_it_only_gives_a_new_code(pinned):

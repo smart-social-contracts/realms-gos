@@ -10,10 +10,10 @@ from pathlib import Path
 import fake_chain
 import pytest
 import world
-from ggg import Extension, Member, Task, User
+from ggg import Department, Extension, Member, Proposal, Realm, Task, User
 import runpy
 
-from kit import call, fire_timers, ok
+from kit import call, fire_timers, ok, rows
 
 EXT = Path(__file__).resolve().parents[2] / "extensions" / "extensions" / "demo_simulator"
 if not (EXT / "backend" / "entry.py").exists():  # a checkout without the extensions submodule
@@ -116,6 +116,25 @@ def test_the_schedule_runs_batches_until_the_target_then_stops_itself():
         fake_chain.state["now"] += 3
         fire_timers()
     assert members() == 30 and not sim("get_status")["running"]
+
+
+def test_on_a_realm_whose_root_department_votes_an_import_is_proposed_once_and_the_schedule_stops():
+    """A realm whose root department decides by vote files each user_import as a proposal: a batch adds nobody, says
+    so, and cancels the schedule, rather than filing one every few seconds."""
+    installed()
+    Realm["1"].status = "alpha"  # launched: the root department decides by its policy from now on
+    world.policy(Department["Administration"], 2, 2)
+    before = members()
+    out = sim("run_once")
+    assert (out["success"], out["status"], out["added"]) == (False, "proposed", 0)
+    assert Proposal[out["proposal"]].status == "voting" and members() == before
+    assert sim("import_members", users=[{"user": "aaaaa-aa", "nickname": "Ada"}])["status"] == "proposed"
+    assert sim("toggle", enabled=True, batch_size=4, interval_seconds=3)["running"]
+    for _ in range(3):  # the schedule's first batch is filed too, and stops it
+        fake_chain.state["now"] += 3
+        fire_timers()
+    assert not sim("get_status")["running"] and members() == before
+    assert len([p for p in rows(Proposal) if (p.action or {}).get("op") == "user_import"]) == 3
 
 
 def test_a_controller_who_is_no_member_starts_the_schedule_and_its_batches_run():

@@ -63,7 +63,7 @@ def test_a_member_reads_only_their_own_requests():
 
 def test_a_delegate_files_and_reads_for_the_grantor():
     registry()
-    Delegation(id="d1", grantor="bob", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="bob", delegate="claude-conn", link="bob|claude-conn", status="active",
                scope={"operations": ["request.file", "self.data_view"]}, expires_at=fake_chain.now() + 3600)
     r = ok("request_file", "claude-conn", kind="petition", body=BODY, on_behalf_of="bob")["request"]
     assert Request[r].by == "User:bob"
@@ -151,3 +151,53 @@ def test_json_arguments_of_the_wrong_type_are_refused_not_trapped():
         out = direct(name, who, **args)
         assert not out["ok"] and out["kind"] == "invalid_argument", (name, args)
     assert Request[r].status == "filed" and Request.max_id() == 1
+
+
+def test_the_requests_of_a_deleted_department_are_decided_by_nobody_until_they_are_routed_again():
+    depts = registry()
+    Department(id="Archive", parent=depts["Civil Registry"])
+    world.seat("registry.router", "carla", depts["Civil Registry"], "filing.route", "request.decide")
+    r = file_request(department="Archive")
+    ok("department_delete", "ctl", department="Archive")
+    refused = call("request_decide", "clerk", request=r, decision="refused")
+    assert refused["kind"] == "conflict" and "routes filings sends it on first" in refused["error"]
+    assert "routes filings" in call("request_set_due", "clerk", request=r, due_at=fake_chain.now() + DAY)["error"]
+    assert r not in [x["id"] for x in ok("request_list", "clerk")["requests"]]
+    assert r in [x["id"] for x in ok("request_list", "carla")["requests"]]
+    ok("filing_route", "carla", filing=f"Request:{r}", department="Civil Registry")
+    ok("request_decide", "clerk", request=r, decision="granted")
+    assert Request[r].status == "decided"
+
+
+def test_a_filer_has_at_most_twenty_requests_waiting_for_a_decision_at_once():
+    registry()
+    filed = [file_request(department="Civil Registry") for _ in range(20)]
+    refused = call("request_file", "bob", kind="access_to_information", body=BODY)
+    assert refused["kind"] == "conflict" and "at most 20 wait at once" in refused["error"]
+    assert file_request("alice")  # another filer's are their own
+    ok("request_decide", "clerk", request=filed[0], decision="granted")
+    assert file_request()  # a decided request frees its place
+
+
+def test_an_export_gives_a_requests_body_and_reply_only_to_who_reads_it_whole():
+    registry()
+    world.profile("archivist", "db.export")
+    world.person("archie", "archivist")
+    r = file_request(department="Civil Registry")
+    ok("request_decide", "clerk", request=r, decision="granted", reply="DOC-14")
+
+    def exported(who):
+        return {x["id"]: (x["body"], x["reply"]) for x in ok("realm_export", who, entity="Request")["rows"]}
+    assert exported("ctl")[r] == (BODY, "DOC-14")  # a holder of all decides it
+    assert exported("archie")[r] == (None, "")
+
+
+def test_an_organization_has_at_most_a_hundred_requests_waiting_and_its_admin_their_own_twenty():
+    registry()
+    for _ in range(100):
+        file_request("dr-ana", organization="clinic-b")
+    refused = call("request_file", "dr-ana", kind="access_to_information", body=BODY, organization="clinic-b")
+    assert refused["kind"] == "conflict" and "at most 100 wait at once" in refused["error"]
+    for _ in range(20):
+        file_request("dr-ana")  # their own, counted apart
+    assert "at most 20 wait at once" in call("request_file", "dr-ana", kind="petition", body=BODY)["error"]

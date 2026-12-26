@@ -6,6 +6,7 @@ import json
 import fake_chain
 import pytest
 import world
+from core import letters
 from fake_chain import Peer
 from ggg import CensusRecord, Department, Event, FederationMessage, Human, Identity, Invite, Member, Quarter, RealmSecret
 from kit import call, denied, later, ok
@@ -38,6 +39,18 @@ def test_whoever_joins_with_a_letter_is_verified():
     assert (proof["kind"], proof["status"], "subject" in proof) == ("registry", "verified", False)
     found = ok("census_record_get", "dana", record=MARIA)
     assert (found["status"], found["user"], found["quarter"]) == ("joined", "maria", fake_chain.SELF)
+
+
+def test_an_exported_census_record_names_its_letter_by_the_invites_handle():
+    """The letter's invite is named by its handle in an export, as census_record_get names it: never by its id, the
+    digest of its code."""
+    import hashlib
+
+    world.build()
+    made = letter()
+    exported = ok("realm_export", "ctl", entity="CensusRecord", count=500)
+    assert [row["invite"] for row in exported["rows"]] == [made["id"]]
+    assert hashlib.sha256(made["code"].encode()).hexdigest() not in json.dumps(exported)
 
 
 def test_an_ordinary_invite_verifies_nobody():
@@ -97,6 +110,7 @@ def test_only_who_may_vouch_for_people_makes_a_letter():
     assert "invite.manage" in denied("identity_invite_create", "carla", record=MARIA)  # she may review identities
     assert "identity.review" in denied("census_record_get", "bob", record=MARIA)
     assert Invite.count() == 0 and CensusRecord.count() == 0
+    assert not letters.has_key()  # a refused letter leaves the realm without the key of its letters, as it was
 
 
 def test_no_agent_no_delegate_and_no_vote_makes_a_letter():

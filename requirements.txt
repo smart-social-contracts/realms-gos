@@ -1,11 +1,17 @@
-ic-basilisk==0.15.1
-    # via ic-basilisk-toolkit
-ic-basilisk-toolkit==0.6.1
+ic-basilisk==0.15.2
+    # via
+    #   -r realms/requirements.in
+    #   ic-basilisk-toolkit
+ic-basilisk-toolkit==0.6.4
     # via -r realms/requirements.in
 ic-python-db==0.17.0
-    # via ic-basilisk-toolkit
+    # via
+    #   -r realms/requirements.in
+    #   ic-basilisk-toolkit
 ic-python-logging==0.3.4
-    # via ic-basilisk-toolkit
+    # via
+    #   -r realms/requirements.in
+    #   ic-basilisk-toolkit
 ic-python-repo @ git+https://github.com/smart-social-contracts/ic-python-repo@ea71c559dceab249df326a33c4ece4c8ee0b6b0fb405fa06d284d2b1f043ca52
     # via -r realms/requirements.in
 

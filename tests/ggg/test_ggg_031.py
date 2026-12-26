@@ -452,3 +452,68 @@ def test_a_contract_and_a_fiscal_period_written_before_ggg_0_3_1_read_the_same_d
         assert FiscalPeriod["FY2028"].ends_at == day_start("2029-01-01")
     finally:
         localtime.use("UTC")
+
+
+def test_a_claim_to_be_someones_guardian_waits_for_review_one_at_a_time_and_a_rejected_one_is_not_listed():
+    reviewer()
+    first = ok("dependant_register", "alice", ref="file:birth-certificate")["attribute"]
+    child = Attribute[first].value
+    claim = ok("attribute_submit", "mallory", kind="guardian_of", value=child, ref="file:x")["attribute"]
+    again = call("attribute_submit", "mallory", kind="guardian_of", value=child, ref="file:y")
+    assert again["kind"] == "conflict" and "waits for review" in again["error"]
+    assert Human[child].guardian_attributes == [first, claim]
+    ok("attribute_review", "hector", attribute=claim, status="rejected")
+    assert Human[child].guardian_attributes == [first]
+    later = ok("attribute_submit", "mallory", kind="guardian_of", value=child, ref="file:z")["attribute"]
+    assert Human[child].guardian_attributes == [first, later]
+
+
+def test_a_persons_list_stored_with_many_claims_keeps_one_waiting_claim_per_claimant():
+    """Stored before claims waited one at a time: a person's row listing many claims of one member. The next claim
+    named on it leaves the verified ones and one waiting claim of each claimant."""
+    reviewer()
+    first = ok("dependant_register", "alice", ref="file:birth-certificate")["attribute"]
+    child = Attribute[first].value
+    ok("attribute_review", "hector", attribute=first, status="verified")
+    mallory = ok("attribute_submit", "mallory", kind="guardian_of", value=child, ref="file:x")["attribute"]
+    copies = [Attribute(id=f"ATTR-9{n}", human=Attribute[mallory].human, kind="guardian_of", value=child, ref="file:x").id
+              for n in range(40)]
+    Human[child].guardian_attributes = [first, mallory, *copies]
+    bob = ok("attribute_submit", "bob", kind="guardian_of", value=child, ref="file:court-order")["attribute"]
+    assert Human[child].guardian_attributes == [first, mallory, bob]
+    from api.entitlements import guardians
+
+    assert guardians(child) == {"alice"}
+
+
+def test_a_person_has_at_most_ten_attributes_waiting_for_review_dependants_included():
+    reviewer()
+    first = ok("dependant_register", "alice", ref="file:birth-certificate")["attribute"]
+    for n in range(9):
+        ok("attribute_submit", "alice", kind=f"note-{n}", value="v", ref=f"file:{n}")
+    for refused in (call("attribute_submit", "alice", kind="large_family", value="general", ref="file:x"),
+                    call("dependant_register", "alice", ref="file:another-child")):
+        assert refused["kind"] == "conflict" and "at most 10 wait at once" in refused["error"], refused
+    humans = Human.count()
+    ok("attribute_review", "hector", attribute=first, status="verified")
+    ok("attribute_submit", "alice", kind="large_family", value="general", ref="file:x")
+    assert Human.count() == humans and ok("attribute_submit", "bob", kind="note", value="v", ref="file:b")["ok"]
+
+
+@pytest.mark.parametrize("missing", ["kind", "value", "ref"])
+def test_an_attribute_refused_for_a_missing_argument_writes_nothing(missing):
+    world.build()
+    args = {k: v for k, v in {"kind": "large_family", "value": "general", "ref": "file:x"}.items() if k != missing}
+    humans, attributes = Human.count(), Attribute.count()
+    assert not call("attribute_submit", "mallory", **args)["ok"]  # a member with no Human yet
+    assert (Human.count(), Attribute.count()) == (humans, attributes)
+
+
+def test_an_attribute_refused_for_too_many_waiting_writes_nothing():
+    reviewer()
+    for n in range(10):
+        ok("attribute_submit", "alice", kind=f"note-{n}", value="v", ref=f"file:{n}")
+    humans, attributes = Human.count(), Attribute.count()
+    assert not call("dependant_register", "alice", ref="file:child")["ok"]
+    assert not call("attribute_submit", "alice", kind="large_family", value="general", ref="file:x")["ok"]
+    assert (Human.count(), Attribute.count()) == (humans, attributes)

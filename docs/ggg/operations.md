@@ -16,7 +16,8 @@ The operations Realms GOS adds are in [spec.md](spec.md#5-operations-realms-gos-
 
 The Permission column takes one of four forms:
 
-- **— (public)**: anyone may call the operation, signed in or not.
+- **— (public)**: anyone may call the operation, signed in or not, as themselves. No power of attorney covers a
+  public operation, so a delegate calls it in their own name.
 - **— (public); `perm` for more**: anyone may call it, and a holder of that permission reads more.
 - **—** alone: the operation decides who may call it, as its note says.
 - **`perm`**: the permission the caller needs.
@@ -41,7 +42,7 @@ Flags:
 | `attribute_pending_list` | `attribute.review` | read, confirm |  |
 | `delegable_operations` | `self.data_view` | read, delegable |  |
 | `delegation_groups` | `self.data_view` | read, delegable |  |
-| `delegation_activity` | `self.data_view` | read, delegable |  |
+| `delegation_activity` | `self.data_view` | read, delegable | The grant's delegate reads it with `self.join` alone. |
 | `action_get` | `self.join` | read, delegable |  |
 | `action_list` | `self.join` | read, delegable |  |
 | `read_for` | `self.join` | read |  |
@@ -59,7 +60,7 @@ Flags:
 | `attribute_submit` | `attribute.submit` | confirm |  |
 | `dependant_register` | `attribute.submit` | confirm | a guardian registers a person with no account of their own |
 | `attribute_review` | `attribute.review` | confirm, signing |  |
-| `invite_create` | `invite.manage` | delegable |  |
+| `invite_create` | `invite.manage` | delegable | an invite to a seat also takes `org.appoint` and the seat's department's decision: where that department votes, the call is refused and a proposal in it carries the invite, with its code |
 | `invite_revoke` | `invite.manage` | delegable |  |
 | `profile_create` | `permission.grant` | delegable, governed |  |
 | `profile_edit` | `permission.grant` | delegable, governed |  |
@@ -349,15 +350,15 @@ Flags:
 
 | Operation | Permission | Flags | Note |
 |---|---|---|---|
-| `crypto_envelope` | `self.data_manage` | read, delegable |  |
+| `crypto_envelope` | `self.data_manage` | read, delegable | The envelope's holder reads it with `self.join` alone. |
 | `crypto_scopes` | `self.data_manage` | read, delegable |  |
-| `crypto_access` | `self.data_manage` | read, delegable |  |
+| `crypto_access` | `self.data_manage` | read, delegable | at a document's key scope (`dept:<department>:doc:<id>`) it takes `document.manage`, as the document's own operations do |
 | `document_list` | `document.manage` | read, delegable |  |
 | `document_get` | — (public); `self.data_view` for more | read, delegable |  |
 | `crypto_public_key` | `self.data_manage` | delegable |  |
-| `crypto_derive_key` | `self.data_manage` | confirm |  |
-| `crypto_grant` | `self.data_manage` | confirm |  |
-| `crypto_revoke` | `self.data_manage` | confirm |  |
+| `crypto_derive_key` | `self.data_manage` | confirm | at most 30 a day for each member and 1,000 a day for all of them together; once they had 500 of them, a member who had 3 that day waits until the next (the reply says so, "try again tomorrow"), and none while the realm holds less than 1 T cycles: each is a vetKD derivation the realm pays for |
+| `crypto_grant` | `self.data_manage` | confirm | at a document's key scope (`dept:<department>:doc:<id>`) it takes `document.manage`, as the document's own operations do |
+| `crypto_revoke` | `self.data_manage` | confirm | at a document's key scope (`dept:<department>:doc:<id>`) it takes `document.manage`, as the document's own operations do |
 | `document_store` | `document.manage` | delegable |  |
 | `document_share` | `document.manage` | confirm |  |
 | `document_publish` | `document.manage` | confirm |  |

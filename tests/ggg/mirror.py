@@ -188,6 +188,88 @@ UNARGS_OK = {"delegation_list": ("from_grantor", "from_delegate"), "notification
              "setup_step": ("journal_signing",), "realm_configure": ("journal_signing",)}
 
 
+NS = 10**9
+
+
+def ggg_values(v):
+    """The values of a GGG reply, each as the set of forms a Realms GOS reply could hold it in: a Ref as its id or as
+    ``Kind:id``, a time in nanoseconds as seconds, a Date as the second the realm keeps it as, a blob as hex. A
+    boolean, 0, an empty text and a variant's case (a key) are not counted: they say too little to tell."""
+    if isinstance(v, dict):
+        if isinstance(v.get("method"), str) and v["method"].startswith("ggg_") and "arg" in v:
+            return [{v["method"], v["method"][4:]}]  # a call: its arguments, in Candid, are the ones the realm shows
+        if set(v) == {"kind", "id"} and isinstance(v["id"], str):
+            return [{v["id"], f"{v['kind']}:{v['id']}", f"{ggg_api.REF_KINDS.get(v['kind'], v['kind'])}:{v['id']}"}] \
+                if v["id"] else []
+        return [f for x in v.values() for f in ggg_values(x)]
+    if isinstance(v, (list, tuple)):
+        return [f for x in v for f in ggg_values(x)]
+    if isinstance(v, bool) or v in (None, "", 0, b""):
+        return []
+    if isinstance(v, int):
+        return [{str(v), str(v // NS)}] if v >= NS else [{str(v)}]
+    if isinstance(v, bytes):
+        if v.startswith(b"DIDL"):
+            return []  # a call's arguments or reply in Candid, which the realm shows as JSON
+        try:
+            return ggg_values(json.loads(v.decode()))  # a reply the realm keeps as JSON
+        except (ValueError, UnicodeDecodeError):
+            return [{v.hex(), "sha256:" + v.hex(), v.decode("utf-8", "replace")}]
+    text = str(v)
+    if is_day(text):
+        from core import localtime
+        return [{text, ("day", localtime.day_number(text))}]
+    return [{text, text.lower(), ggg_api.snake(text)}]
+
+
+def realm_values(v, out=None):
+    """Every value a Realms GOS reply holds, as text: the keys of its maps too (a rubric's criteria), the id of each
+    ``Kind:id``, the seconds of a period the realm names (``monthly``), and the day of each time."""
+    from api.treasury import EPOCHS
+
+    out = set() if out is None else out
+    if isinstance(v, dict):
+        for k, x in v.items():
+            out.add(str(k))
+            realm_values(x, out)
+    elif isinstance(v, (list, tuple)):
+        for x in v:
+            realm_values(x, out)
+    elif isinstance(v, bool):
+        out.add(str(int(v)))  # GGG's Value has no boolean: a flag the realm keeps comes as a Nat
+    elif v is not None:
+        text = str(v)
+        out |= {text, text.lower()}
+        if isinstance(v, str) and text[:1] in "[{":
+            try:
+                realm_values(json.loads(text), out)  # a value the realm keeps as JSON text, such as a compliance
+            except ValueError:
+                pass
+        if ":" in text:
+            out.add(text.split(":", 1)[1])
+        if isinstance(v, float) and v.is_integer():
+            out.add(str(int(v)))
+        if text in EPOCHS:
+            out.add(str(EPOCHS[text]))
+        if isinstance(v, int) or text.isdigit():
+            seconds = int(v)
+            out |= {("day", seconds // 86400 + d) for d in (-1, 0, 1)}  # its day, in any time zone
+    return out
+
+
+def unshown(ggg_reply, realm_reply, args=None):
+    """The values of a GGG reply that the operation's own reply does not hold, nor its arguments, which the caller
+    sent (the scope they asked for)."""
+    held = realm_values(realm_reply) | realm_values(args or {})
+
+    def holds(forms):
+        if forms & held:
+            return True
+        texts = [f for f in forms if isinstance(f, str)]  # an id the reply puts together, such as a ballot's P-1:alice
+        return any(":" in t and all(part in held for part in t.removeprefix("group:").split(":")) for t in texts)
+    return sorted({min(str(f) for f in forms) for forms in ggg_values(ggg_reply) if not holds(forms)})
+
+
 def note(name, problem):
     PROBLEMS.setdefault(name, []).append(problem)
     if fake_chain.state.get("mirror") == "strict":
@@ -225,6 +307,10 @@ def call(name, caller, args, original):
             note(name, f"no value for {sorted(set(ggg_api.STRICT))}")
         if "Err" in result and seen.get("out", {}).get("ok"):
             note(name, f"the operation succeeded but the method replied {result}")
+        if isinstance(result, dict) and "Ok" in result and "out" in seen and op.ops()[name]["read"]:
+            extra = unshown(result["Ok"], seen["out"], {**args, "caller": caller})
+            if extra:  # a GGG reply gives no caller more than the operation's own reply does
+                note(name, f"values the operation's reply does not hold: {extra[:8]}")
     except AssertionError as e:
         note(name, str(e))
     except Exception as e:  # a crash in the method: note it, and let the test go on

@@ -74,6 +74,7 @@ from .utils import (
 console = Console()
 
 app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="realms",
     help="CLI tool for deploying and managing Realms GOS",
     add_completion=False,
@@ -88,7 +89,7 @@ def extension(
         ...,
         help="Action to perform (list, install-from-source, package, install, uninstall, "
         "generate-manifests, runtime-install, runtime-uninstall, runtime-list, "
-        "registry-install, publish, package-files)",
+        "registry-install, reinstall-by-list, publish, package-files)",
     ),
     extension_id: Optional[str] = typer.Option(None, "--extension-id", help="Extension ID"),
     package_path: Optional[str] = typer.Option(None, "--package-path", help="Package path"),
@@ -123,6 +124,13 @@ def extension(
         None, "--frontend-canister",
         help="Realm frontend asset canister (runtime-install: upload frontend-rt bundle same-origin)",
     ),
+    realm_registry: Optional[str] = typer.Option(
+        None, "--realm-registry",
+        help="Realm registry whose catalog keeps the sha256 of each release's list (reinstall-by-list)",
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Show the table against the release's list, install nothing (reinstall-by-list)",
+    ),
 ) -> None:
     """Manage Realm extensions."""
     extension_command(
@@ -141,6 +149,8 @@ def extension(
         namespace_prefix,
         skip_publish_marker,
         frontend_canister,
+        realm_registry,
+        dry_run,
     )
 
 
@@ -263,6 +273,7 @@ def wasm(
 # (end-to-end on-chain deploy_realm was removed; use the registry queue).
 # ---------------------------------------------------------------------------
 installer_app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="installer",
     help="realm_installer utilities (e.g. health).",
 )
@@ -395,6 +406,12 @@ def new(
         help="Allow join without invite (overrides spec to true)",
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation"),
+    install_unlisted: bool = typer.Option(
+        False, "--install-unlisted",
+        help="Realm only: where the realm's release lists no packages, install them as the file registry holds them "
+             "now, whoever published them and whether or not anyone reviewed them. Without it such a create stops; "
+             "a local network needs no flag.",
+    ),
     resume: Optional[str] = typer.Option(
         None, "--resume", help="Continue from an existing installer job_id"
     ),
@@ -457,8 +474,14 @@ def new(
 
     --deploy-mode=gaas (default) mirrors the *.gos.earth wizard: charges 5
     registry credits, enqueues request_deployment, then completes founder
-    setup (codex / token / branding / launch). --from-stage resumes after a
-    named stage (same idea as gaas new --from-phase).
+    setup (codex / token / branding), co-admin, config and data, and launches:
+    from the launch what the codex puts to a vote is only proposed.
+    --from-stage resumes after a named stage (same idea as gaas new --from-phase).
+
+    A spec's "root_policy" says how the root department decides, as the wizard
+    asks: "officer" (one officer) or "vote" (a vote of all members), over what
+    the codex declares. With none, where the codex decides nothing either, one
+    officer decides, and the summary says how to change it.
 
     --deploy-mode=standalone deploys two canisters from the Realms GitHub
     release (or --version latest). No credits, no installer, not listed on
@@ -538,6 +561,7 @@ def new(
             members=members,
             open_registration=True if open_registration else None,
             yes=yes,
+            install_unlisted=install_unlisted,
             resume=resume,
             from_stage=from_stage,
             co_admin=co_admin,
@@ -638,7 +662,7 @@ def status(
 
 
 # Create mundus subcommand group
-mundus_app = typer.Typer(name="mundus", help="A mundus: several realms, deployed (deploy) or on this machine (up)")
+mundus_app = typer.Typer(pretty_exceptions_show_locals=False, name="mundus", help="A mundus: several realms, deployed (deploy) or on this machine (up)")
 app.add_typer(mundus_app, name="mundus", rich_help_panel="Lifecycle")
 app.add_typer(prodcopy_app, name="prodcopy", rich_help_panel="Lifecycle")
 
@@ -846,7 +870,7 @@ def mundus_down(mundus: str = _MUNDUS_OPTION) -> None:
 
 
 # Create files subcommand group
-files_app = typer.Typer(name="files", help="File registry operations")
+files_app = typer.Typer(pretty_exceptions_show_locals=False, name="files", help="File registry operations")
 app.add_typer(files_app, name="files", rich_help_panel="Lifecycle")
 app.add_typer(domains_app, name="domains", rich_help_panel="Lifecycle")
 
@@ -874,12 +898,55 @@ def files_publish(
     codices_filter: str = typer.Option(
         "", "--codices", help="Specific codices to publish, comma-separated (default: all)"
     ),
+    lock: Optional[str] = typer.Option(
+        None, "--lock", help="A release's packages.lock.json: publish only packages with the digest it lists"
+    ),
 ) -> None:
     """Publish extensions and codices to the file registry."""
     ext_names = [s.strip() for s in extensions_filter.split(",") if s.strip()] if extensions_filter else None
     codex_names = [s.strip() for s in codices_filter.split(",") if s.strip()] if codices_filter else None
     files_publish_command(network, registry, identity, extensions_only, codices_only,
-                          extension_names=ext_names, codex_names=codex_names)
+                          extension_names=ext_names, codex_names=codex_names, lock=lock)
+
+
+@files_app.command("lock")
+def files_lock(
+    version: str = typer.Option(..., "--version", help="The release, without a leading v: 0.8.3, or main"),
+    out: str = typer.Option("packages.lock.json", "--out", help="Where to write the list"),
+    from_tar: Optional[str] = typer.Option(
+        None, "--from-tar", help="Compute it from a tar of `realms files pack-packages` instead of the checkout"
+    ),
+) -> None:
+    """Write the list of the packages a release offers (packages.lock.json): each codex and extension with its version
+    and the digest a realm's install computes, from the checkout (bundles built) or from its packages' tar."""
+    from .commands.files import files_lock_command
+
+    files_lock_command(version, out, from_tar)
+
+
+@files_app.command("pack-packages")
+def files_pack_packages(
+    out: str = typer.Option("packages.tar.gz", "--out", help="Where to write the tar"),
+) -> None:
+    """Write every package of the checkout, as a publish uploads it (bundles built), as one deterministic tar of
+    ext/<id>/<version>/<path>: what a release's packages are published from."""
+    from .commands.files import files_pack_packages_command
+
+    files_pack_packages_command(out)
+
+
+@files_app.command("publish-packages")
+def files_publish_packages(
+    tar: str = typer.Argument(..., help="The release's packages tar (`realms files pack-packages`)"),
+    lock: str = typer.Option(..., "--lock", help="The release's packages.lock.json"),
+    network: str = typer.Option("ic", "--network", "-n", help="network the file registry lives on (ic, local)"),
+    registry: Optional[str] = typer.Option(None, "--registry", "-r", help="File registry canister ID"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="icp identity to use"),
+) -> None:
+    """Publish a release's packages exactly as its tar holds them, once every one is checked against its list."""
+    from .commands.files import files_publish_packages_command
+
+    files_publish_packages_command(tar, lock, network, registry, identity)
 
 
 @files_app.command("publish-assistant")
@@ -956,6 +1023,11 @@ def files_publish_release(
     registry_backend: Optional[str] = typer.Option(
         None, "--registry-backend", help="realm_registry_backend canister ID (publish_version)"
     ),
+    packages_lock: Optional[str] = typer.Option(
+        None, "--packages-lock",
+        help="The release's packages.lock.json (`realms files lock`): uploaded as release/<version>/, its sha256 "
+             "sent to publish_version",
+    ),
 ) -> None:
     """Publish a realm release (backend WASM + frontend bundle) fully on-chain to
     file_registry, then optionally authorize the WASMs in Casals and record the
@@ -964,14 +1036,14 @@ def files_publish_release(
         network=network, family=family, version=version,
         backend_wasm=backend_wasm, frontend_dist=frontend_dist,
         registry=registry, identity=identity, casals=casals,
-        assets_wasm=assets_wasm, registry_backend=registry_backend,
+        assets_wasm=assets_wasm, registry_backend=registry_backend, packages_lock=packages_lock,
     )
 
 
 @files_app.command("reset")
 def files_reset(
     network: str = typer.Option(
-        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
+        "local", "--network", "-n", help="network the file registry lives on (local; another needs --allow-non-local)"
     ),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r", help="File registry canister ID (auto-resolved from network)"
@@ -979,9 +1051,21 @@ def files_reset(
     identity: Optional[str] = typer.Option(
         None, "--identity", help="icp identity to use"
     ),
+    allow_non_local: bool = typer.Option(
+        False, "--allow-non-local", help="Allow a reset on a network other than a local replica"
+    ),
+    confirm_id: Optional[str] = typer.Option(
+        None, "--confirm-id", help="The canister id, when there is no terminal to type it in"
+    ),
 ) -> None:
-    """Wipe and reinstall the file registry canister."""
-    files_reset_command(network, registry, identity)
+    """Wipe and reinstall the file registry canister, with the pinned file-registry release.
+
+    Asks for the canister id to be typed first. Only on a local replica unless --allow-non-local."""
+    try:
+        files_reset_command(network, registry, identity, allow_non_local=allow_non_local, confirm_id=confirm_id)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
 
 
 @files_app.command("build")
@@ -996,7 +1080,7 @@ def files_build(
 
 
 # Create realm subcommand group
-realm_app = typer.Typer(name="realm", help="Realm-specific operations")
+realm_app = typer.Typer(pretty_exceptions_show_locals=False, name="realm", help="Realm-specific operations")
 app.add_typer(realm_app, name="realm", rich_help_panel="Lifecycle")
 
 
@@ -1112,7 +1196,7 @@ def realm_call(
 
 
 # Create quarter subcommand group under realm
-quarter_app = typer.Typer(name="quarter", help="Manage quarters within a realm")
+quarter_app = typer.Typer(pretty_exceptions_show_locals=False, name="quarter", help="Manage quarters within a realm")
 realm_app.add_typer(quarter_app, name="quarter")
 
 
@@ -1179,18 +1263,19 @@ def realm_quarter_join_federation(
 
 
 # Create registry subcommand group
-registry_app = typer.Typer(name="registry", help="Realm registry operations")
+registry_app = typer.Typer(pretty_exceptions_show_locals=False, name="registry", help="Realm registry operations")
 app.add_typer(registry_app, name="registry", rich_help_panel="Lifecycle")
 
 # Create registry realm subgroup
-registry_realm_app = typer.Typer(name="realm", help="Manage realms in registry")
+registry_realm_app = typer.Typer(pretty_exceptions_show_locals=False, name="realm", help="Manage realms in registry")
 registry_app.add_typer(registry_realm_app, name="realm")
 
 # Create registry billing subgroup
-registry_billing_app = typer.Typer(name="billing", help="Manage credits and billing")
+registry_billing_app = typer.Typer(pretty_exceptions_show_locals=False, name="billing", help="Manage credits and billing")
 registry_app.add_typer(registry_billing_app, name="billing")
 
 registry_listing_app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="listing", help="Listings with no canister behind them (directory and globe)"
 )
 registry_app.add_typer(registry_listing_app, name="listing")
@@ -1482,7 +1567,7 @@ def registry_call(
 
 # ============== Marketplace Commands ==============
 
-marketplace_app = typer.Typer(name="marketplace", help="Extension marketplace operations")
+marketplace_app = typer.Typer(pretty_exceptions_show_locals=False, name="marketplace", help="Extension marketplace operations")
 app.add_typer(marketplace_app, name="marketplace", rich_help_panel="Lifecycle")
 
 
@@ -1506,20 +1591,31 @@ def marketplace_publish(
     marketplace: str = typer.Option(..., "--marketplace", "-m", help="marketplace_backend canister id"),
     registry: str = typer.Option(..., "--registry", "-r", help="File registry the packages were published to (`realms files publish --registry`)"),
     network: str = typer.Option("ic", "--network", "-n", help="Network (ic, local)"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="Identity licensed + reviewer on the marketplace (the sheet's operator)"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="Identity that publishes: licensed on the marketplace (the sheet's operator)"),
     extensions_only: bool = typer.Option(False, "--extensions-only"),
     codices_only: bool = typer.Option(False, "--codices-only"),
     extensions_filter: str = typer.Option("", "--extensions", help="Comma-separated extension ids (default: all)"),
     codices_filter: str = typer.Option("", "--codices", help="Comma-separated codex ids (default: all)"),
-    approve: bool = typer.Option(True, "--approve/--no-approve", help="Review-approve each listing after creating it"),
+    approve: bool = typer.Option(True, "--approve/--no-approve", help="Have each listing reviewed after creating it"),
+    reviewer_identity: Optional[str] = typer.Option(
+        None, "--reviewer-identity",
+        help="Identity that reviews the listings: a marketplace reviewer other than --identity. Without it the "
+             "listings wait for a review, and the command says how to give it"),
+    review_only: bool = typer.Option(
+        False, "--review-only", help="Only review the listings, as --reviewer-identity: from any machine with that key"),
+    packages_lock: Optional[str] = typer.Option(
+        None, "--packages-lock",
+        help="A release's packages.lock.json: each review names the digest it lists (staging, production). Without it "
+             "a review names the digest of what the registry holds now"),
 ) -> None:
-    """Create/update and approve a marketplace listing for every first-party extension and codex."""
+    """Create/update a marketplace listing for every first-party extension and codex, and have a reviewer approve it."""
     from .commands.marketplace_publish import marketplace_publish_command
 
     marketplace_publish_command(
         marketplace=marketplace, registry=registry, network=network, identity=identity,
         extensions_only=extensions_only, codices_only=codices_only,
         extensions_filter=extensions_filter, codices_filter=codices_filter, approve=approve,
+        reviewer_identity=reviewer_identity, review_only=review_only, packages_lock=packages_lock,
     )
 
 
@@ -1528,16 +1624,34 @@ def marketplace_transfer(
     marketplace: str = typer.Option(..., "--marketplace", "-m", help="marketplace_backend canister id"),
     to: str = typer.Option(..., "--to", help="Principal that becomes the owner"),
     network: str = typer.Option("ic", "--network", "-n", help="Network (ic, local)"),
-    identity: Optional[str] = typer.Option(None, "--identity", help="Current owner, or a controller of the marketplace"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="Current owner (who offers), or an admin of the marketplace (who hands over at once)"),
     extensions: str = typer.Option("", "--extensions", help="Comma-separated extension ids (default: every listing the signer owns)"),
     codices: str = typer.Option("", "--codices", help="Comma-separated codex ids"),
     assistants: str = typer.Option("", "--assistants", help="Comma-separated assistant ids"),
 ) -> None:
-    """Hand marketplace listings to another principal, keeping version and review state."""
+    """Hand marketplace listings to another principal, keeping version and review state: an admin at once, an owner by an offer the recipient accepts."""
     from .commands.marketplace_transfer import marketplace_transfer_command
 
     marketplace_transfer_command(
         marketplace=marketplace, to=to, network=network, identity=identity,
+        extensions=extensions, codices=codices, assistants=assistants,
+    )
+
+
+@marketplace_app.command("accept-transfer")
+def marketplace_accept_transfer(
+    marketplace: str = typer.Option(..., "--marketplace", "-m", help="marketplace_backend canister id"),
+    network: str = typer.Option("ic", "--network", "-n", help="Network (ic, local)"),
+    identity: Optional[str] = typer.Option(None, "--identity", help="The key the listings are offered to"),
+    extensions: str = typer.Option("", "--extensions", help="Comma-separated extension ids"),
+    codices: str = typer.Option("", "--codices", help="Comma-separated codex ids"),
+    assistants: str = typer.Option("", "--assistants", help="Comma-separated assistant ids"),
+) -> None:
+    """Take over marketplace listings their owner offered to the signer (needs a developer licence)."""
+    from .commands.marketplace_transfer import marketplace_accept_transfer_command
+
+    marketplace_accept_transfer_command(
+        marketplace=marketplace, network=network, identity=identity,
         extensions=extensions, codices=codices, assistants=assistants,
     )
 
@@ -1601,7 +1715,7 @@ def billing_redeem_voucher(
     principal_id: str = typer.Option(..., "--principal", "-p", help="User principal ID"),
     code: str = typer.Option(..., "--code", "-c", help="Voucher code to redeem"),
     billing_url: str = typer.Option(
-        "https://billing.realmsgos.dev", "--billing-url", help="Billing service URL"
+        ..., "--billing-url", help="Billing service URL (https): the environment's own, no default"
     ),
 ) -> None:
     """Redeem a voucher code to add credits to a user's balance."""
@@ -1788,7 +1902,7 @@ def _show_remote_realm_status(backend_canister_id: str, realm_name: str, network
 
 
 # Create db subcommand group
-db_app = typer.Typer(name="db", help="Database exploration and querying", invoke_without_command=True)
+db_app = typer.Typer(pretty_exceptions_show_locals=False, name="db", help="Database exploration and querying", invoke_without_command=True)
 app.add_typer(db_app, name="db", rich_help_panel="Development")
 
 
@@ -1928,6 +2042,7 @@ def db_export(
 
 
 local_app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="local",
     help="A realm on this machine (icp-cli + PocketIC, release canisters, no Casals)",
 )
@@ -1949,6 +2064,17 @@ def local_start(
         True, "--core-ui/--no-core-ui", help="Build the core extensions' UI bundles (npm, cached)"
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Install missing tools without asking"),
+    local_no_approval: bool = typer.Option(
+        False, "--local-no-approval",
+        help="Turn marketplace approval off on this local realm, so it installs any code its registry holds. "
+             "Without it, approval stays on and the realm pins the packages this tool publishes.",
+    ),
+    founder: Optional[str] = typer.Option(
+        None, "--founder",
+        help="The principal the realm's install names as founder (default: the local identity), such as a test "
+             "login of the test variant (?ti=0), so that a browser walks the setup wizard. The local identity stays "
+             "the controller.",
+    ),
 ) -> None:
     """Start the local network and deploy a realm (in setup), a file registry and core extensions.
 
@@ -1965,7 +2091,8 @@ def local_start(
     if codex:
         version = release_tag(version, fresh)
         packages = codex_packages(codex, version)
-    state = start_command(port=port, version=version, yes=yes, fresh=fresh, core_ui=core_ui)
+    state = start_command(port=port, version=version, yes=yes, fresh=fresh, core_ui=core_ui,
+                          local_no_approval=local_no_approval, founder=founder)
     if codex:
         launch_codex(state, packages)
 
@@ -1988,7 +2115,8 @@ def local_setup(
     codex: str = typer.Option(..., "--codex", help="Codex package id (published to the local registry)"),
     codex_version: Optional[str] = typer.Option(None, "--codex-version", help="Default: latest"),
     token_canister: str = typer.Option(
-        "ryjl3-tyaaa-aaaaa-aaaba-cai", "--token-canister", help="Treasury ledger (default: local ICP ledger)"
+        "ryjl3-tyaaa-aaaaa-aaaba-cai", "--token-canister",
+        help="Treasury ledger (default: the local ICP ledger, local.LOCAL_ICP_LEDGER)"
     ),
 ) -> None:
     """Run founder setup: install the codex (and its extensions), set the token, launch."""
@@ -2051,7 +2179,7 @@ def local_stop() -> None:
 
 
 # Create network subcommand group
-network_app = typer.Typer(name="network", help="Network context management")
+network_app = typer.Typer(pretty_exceptions_show_locals=False, name="network", help="Network context management")
 app.add_typer(network_app, name="network", rich_help_panel="Utility")
 
 

@@ -398,8 +398,8 @@ def test_a_proposal_that_carries_a_call_the_forbids_refuse_is_refused_at_filing_
     assert "budget_propose is forbidden by the legislation: its arguments: refused by x/town/treasury/expense_cap" in message
     assert Proposal.count() == 0 and [(Budget[b].status, Budget[b].proposal) for b in lines] == [("draft", ""), ("draft", "")]
     cheaper = draft("ROOT", "salaries", 500)  # another fund's lines, within the cap, are filed
-    filed = ok("proposal_create", "carla", title="Salaries", action={"op": "budget_propose",
-                                                                       "args": {"fund": "ROOT", "period": "FY2026"}})
+    filed = ok("proposal_create", "bob", title="Salaries", action={"op": "budget_propose",
+                                                                     "args": {"fund": "ROOT", "period": "FY2026"}})
     assert Budget[cheaper].status == "proposed" and Budget[cheaper].proposal == filed["proposal"]
 
 
@@ -495,6 +495,55 @@ def test_a_federal_vote_that_carries_a_call_the_forbids_refuse_is_refused_when_p
     assert FederalVote.count() == 0
     action["args"]["voting_threshold"] = 50_000_000
     assert ok("federal_vote_propose", "bob", title="Adopt", action=action)["vote"]
+
+
+NO_BLOCKED_FEDERAL_VOTE = LOW_THRESHOLD + """
+    no_blocked = forbid("federal_vote_propose", F.title == "blocked", legislation="no vote titled blocked")
+"""
+
+
+def test_a_federal_vote_a_quarter_passes_on_is_asked_the_capitals_forbids(agora):
+    from test_quarters import reply
+
+    ok("quarter_register", "ctl", quarter="north", name="North")
+    ok("quarter_report", "north", population=0)
+    reply("north", "federation_message", proposal="P-1", voters=1)
+    codex_of({("x/town", "local_regime"): NO_BLOCKED_FEDERAL_VOTE})
+    action = {"op": "governance_update", "args": {"voting_threshold": 60_000_000}, "title": "Adopt"}
+
+    def passed_on(action):
+        return call("federation_message", "north", topic="federal_vote.propose", body={"action": action, "proposer": "zoe"})
+
+    assert "refused by x/town/local_regime/low_threshold" in passed_on(action)["error"]
+    allowed = {**action, "args": {"voting_threshold": 50_000_000}}
+    assert "refused by x/town/local_regime/no_blocked" in passed_on({**allowed, "title": "blocked"})["error"]
+    assert FederalVote.count() == 0
+    assert passed_on(allowed)["vote"] == "FV-1"
+
+
+NO_MEMBER_REALMS_VOTE = LOW_THRESHOLD + """
+    no_member_realms = forbid("federal_vote_propose", F.voters.is_some() & (F.voters == "MemberRealms"),
+                              legislation="no vote of the member realms")
+"""
+
+
+def test_the_voters_a_quarter_names_are_among_the_facts_the_capitals_forbids_see_and_must_be_known(agora):
+    from test_quarters import reply
+
+    ok("quarter_register", "ctl", quarter="north", name="North")
+    ok("quarter_report", "north", population=0)
+    reply("north", "federation_message", proposal="P-1", voters=1)
+    codex_of({("x/town", "local_regime"): NO_MEMBER_REALMS_VOTE})
+    action = {"op": "governance_update", "args": {"voting_threshold": 50_000_000}, "title": "Adopt"}
+
+    def passed_on(**voters):
+        return call("federation_message", "north", topic="federal_vote.propose",
+                    body={"action": action, "proposer": "zoe", **voters})
+
+    assert "refused by x/town/local_regime/no_member_realms" in passed_on(voters="member_realms")["error"]
+    assert "voters is quarters or member_realms" in passed_on(voters="everyone")["error"]
+    assert FederalVote.count() == 0
+    assert passed_on(voters="quarters")["vote"] == "FV-1"
 
 
 # ── What the realm will load, and what it can say ────────────────────────────────────────────────────────────────
@@ -738,6 +787,7 @@ def test_a_forbid_refuses_a_pending_action_when_it_is_prepared_and_when_it_is_ap
     from test_pending_actions import ACCOUNT, approved, file, grant
 
     grant("payout")
+    accounts = PaymentAccount.count()
     waiting = file()  # prepared before the forbid exists
     codex_of({("x/town", "local_regime"): NO_ACCOUNTS})
     message = denied("payment_account_add", "claude-conn", on_behalf_of="alice", **ACCOUNT)
@@ -746,7 +796,7 @@ def test_a_forbid_refuses_a_pending_action_when_it_is_prepared_and_when_it_is_ap
     assert PendingAction.count() == 1  # a forbidden action is never prepared
     done = approved(waiting)  # the approval runs the call as the member, and the forbid holds then too
     assert done["status"] == "failed" and "refused by x/town/local_regime/no_accounts" in done["result"]["error"]
-    assert PaymentAccount.count() == 0
+    assert PaymentAccount.count() == accounts
 
 
 def test_a_pending_action_that_carries_a_call_the_forbids_refuse_is_never_prepared(agora):

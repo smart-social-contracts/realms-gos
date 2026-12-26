@@ -8,6 +8,7 @@
  * device keeps it across sign-outs. A person is written down as a short hash of their principal.
  */
 import { writable } from 'svelte/store';
+import { isRealmQuarter } from '$lib/realmQuarters';
 
 export type HomeQuarterStatus =
 	/** Nobody is signed in, or the quarter this browser remembers is being asked. */
@@ -126,9 +127,17 @@ async function keep(principal: string, quarter: string | null, onDevice?: boolea
 	write(device, [...(saved ? [entry] : []), ...others].slice(0, MAX_PEOPLE));
 }
 
-/** Remember this person's quarter, on the device or only for this tab; by default where it was remembered already. */
-export const rememberQuarter = (principal: string, quarter: string, onDevice?: boolean) =>
-	keep(principal, quarter, onDevice);
+/**
+ * Remember this person's quarter, on the device or only for this tab; by default where it was remembered already. Only
+ * the capital or a quarter the realm's directory lists is remembered.
+ */
+export async function rememberQuarter(principal: string, quarter: string, onDevice?: boolean): Promise<void> {
+	if (!(await isRealmQuarter(quarter))) {
+		console.warn(`${quarter || '(none)'} is not a quarter of this realm: not remembered`);
+		return;
+	}
+	await keep(principal, quarter, onDevice);
+}
 
 /** Every quarter said it does not know them. Kept for this tab, so that its pages open without asking again. */
 export const rememberNoQuarter = (principal: string) => keep(principal, '', false);

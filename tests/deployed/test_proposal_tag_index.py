@@ -272,7 +272,7 @@ def launched(realm, people):
                             ("tokens", founder, {"accounting_currency": "DOM", "accounting_currency_decimals": 8})):
         out = realm.call("setup_step", {"step": step, **args}, sender=who)
         assert out["ok"], out
-    assert realm.call("setup_launch", sender=founder)["ok"]
+    realm.launch(founder)
     assert realm.call("realm_join", sender=people["alice"])["ok"]
     return realm
 

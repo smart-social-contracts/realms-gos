@@ -63,7 +63,7 @@ if [ "${SKIP_STACK:-0}" != 1 ]; then
      CANISTER_CANDID_PATH="$PWD/src/realm_registry_backend/realm_registry_backend.did" \
        python3 -m basilisk realm_registry_backend src/realm_registry_backend/main.py
    fi
-   npm ci --legacy-peer-deps
+   npm ci --ignore-scripts --no-audit --no-fund
    GAAS_BUILD_VARIANT=test npm run build --workspace=realm_registry_frontend)
 
   say "The GaaS sheet with these builds"

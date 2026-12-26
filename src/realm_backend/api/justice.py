@@ -1,11 +1,14 @@
-from core import chain
-from core.db import Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, page_by, view, window
+import json
+
+from core import auth, chain
+from core.db import (JSON_MAX, Conflict, Fail, Forbidden, NotFound, deref, each, find, next_id, page, page_by, sized,
+                     view, window)
 from core.pending import money, quoted, you_sign
-from ggg import (Appeal, Case, Contract, Court, Department, Dispute, Judge, Member, Notification, Organization, Penalty,
-                 User, Verdict)
+from ggg import (Appeal, Case, Contract, Court, Department, Dispute, Judge, License, Member, Notification, Organization,
+                 Penalty, User, Verdict)
 from api.entitlements import active
 from core.op import op
-from api.proposals import day_of, holders, realm_wide
+from api.proposals import acting_holders, day_of, realm_wide
 from api.treasury import new_invoice
 
 LEVELS = {"first_instance": 1, "specialized": 1, "appellate": 2, "supreme": 3}
@@ -27,12 +30,12 @@ def people(ref):
     kind, _, key = (ref or "").partition(":")
     if kind == "User":
         return {key}
-    if kind == "Department" and Department[key]:
-        d = Department[key]
-        return holders(d) | ({d.head} - {""})
-    if kind == "Organization" and Organization[key]:
-        o = Organization[key]
-        return set(o.admins or []) | {a.user for p in o.positions for a in p.appointments if a.status == "active"}
+    if kind == "Department" and Department["id", key]:
+        d = Department["id", key]
+        return acting_holders(d) | ({d.head} - {""} if auth.acts_in_office(d.head) else set())
+    if kind == "Organization" and Organization["id", key]:
+        o = Organization["id", key]
+        return set(auth.admins_of(o)) | {a.user for p in o.positions for a in p.appointments if a.status == "active"}
     return set()
 
 
@@ -76,6 +79,18 @@ def sitting(case, user):
         if j.user == user and j.status == "active":
             return j
     raise Forbidden(f"you are not a judge assigned to {case.id}")
+
+
+def on_its_bench(v, user):
+    """The judge ``user`` as one who may change the verdict ``v``: one sitting on its case, for a draft or a verdict
+    the case's own court issued; for a verdict another court issued (an appeal's), an active judge of that court."""
+    court = v.issued_by.court if v.issued_by else None
+    if court is None or v.case.court is not None and court.id == v.case.court.id:
+        return sitting(v.case, user)
+    for j in each(Judge, "user", user):
+        if j.status == "active" and j.court and j.court.id == court.id:
+            return j
+    raise Forbidden(f"{v.id} was issued by {court.id}: you are no judge of that court")
 
 
 def pending(case):
@@ -141,7 +156,7 @@ def notify(recipient, topic, title, body, sender):
     return n.id
 
 
-@op("dispute.create", returns="dispute")
+@op("dispute.create", returns="dispute", secret=("description_ref",))
 def dispute_file(c, args):
     """File a dispute titled ``title`` against ``respondent`` (an ``Entity:id`` ref, or a user id), with optional
     ``subject`` (e.g. ``Contract:C-9``) and ``description_ref``. Returns ``dispute``.
@@ -169,20 +184,26 @@ def dispute_withdraw(c, args):
 def dispute_get(c, args):
     """Show ``dispute`` in full, if you filed it or act for its respondent. Returns ``dispute``."""
     d = find(Dispute, args["dispute"])
-    if c.user not in dispute_people(d):
-        raise Forbidden(f"{d.id} is not your dispute")
+    if c.user not in dispute_people(d) or (auth.is_banned(c.user) and c.user not in (d.claimant, user_of(d.respondent))):
+        raise Forbidden(f"{d.id} is not your dispute")  # a banned member reads only their own, not an organization's
     return {"dispute": view(d)}
+
+
+def user_of(ref):
+    """The principal a ``User:`` party is, or "" for an organization or a department."""
+    kind, _, key = (ref or "").partition(":")
+    return key if kind == "User" else ""
 
 
 @op("dispute.view_all", read=True, returns="disputes")
 def dispute_list_all(c, args):
     """List disputes, or only those whose ``status`` is filed, accepted, rejected or withdrawn, ``count`` rows at a time
     (default 100, at most 500) from row ``from`` (default 1). Returns ``disputes`` and ``next``, the ``from`` of the
-    next page (null at the end)."""
+    next page (null at the end). A page also ends by size (core.db.sized)."""
     status = args.get("status")
     rows, nxt = page_by(Dispute, "status", status, args) if status else page(Dispute, args)
-    return {"disputes": [view(d, "id", "claimant", "respondent", "title", "status", "case") for d in rows],
-            "next": nxt}
+    shown, nxt = sized(rows, lambda d: view(d, "id", "claimant", "respondent", "title", "status", "case"), nxt)
+    return {"disputes": shown, "next": nxt}
 
 
 def of_the_dispute(d):
@@ -243,10 +264,17 @@ def case_assign(c, args):
     return {"case": case.id}
 
 
-@op("dispute.create", returns="evidence")
+# What each side of a case, the plaintiff's and the defendant's, may file as evidence: half of what the case's record
+# keeps (Case.evidence, a Json field), less room for the statuses a judge gives it, so that neither fills it for the other.
+EVIDENCE_SIDE_MAX = (JSON_MAX - 2048) // 2
+
+
+@op("dispute.create", returns="evidence", secret=("ref",))
 def evidence_submit(c, args):
     """As a party to ``case`` (assigned or in progress), submit evidence: ``ref`` (an encrypted reference) and its
-    ``hash`` (``sha256:…``). Returns ``evidence``, its id within the case (e.g. ``E-1``)."""
+    ``hash`` (``sha256:…``). Each side, the plaintiff's and the defendant's, files at most half of what the case's
+    record keeps (EVIDENCE_SIDE_MAX characters): a Conflict past it. Returns ``evidence``, its id within the case
+    (e.g. ``E-1``)."""
     case = find(Case, args["case"])
     if c.user not in case_people(case):
         raise Forbidden(f"only a party to {case.id} submits evidence")
@@ -257,6 +285,10 @@ def evidence_submit(c, args):
     items = case.evidence or []
     item = {"id": f"E-{len(items) + 1}", "by": c.user, "ref": args["ref"], "hash": args["hash"],
             "status": "submitted", "at": chain.now()}
+    side = people(case.plaintiff) if c.user in people(case.plaintiff) else people(case.defendant)
+    if len(json.dumps([e for e in items if e.get("by") in side] + [item])) > EVIDENCE_SIDE_MAX:
+        raise Conflict(f"{case.id} keeps no more evidence from this side: each side files at most "
+                       f"{EVIDENCE_SIDE_MAX} characters of it")
     case.evidence, case.status = items + [item], "in_progress"
     return {"evidence": item["id"]}
 
@@ -383,13 +415,14 @@ def modifying_verdict(user, args, grant):
 @op("resolution.modify_terms", signing=True, parties=of_verdict, returns="verdict", summary=modifying_verdict,
     title="Change the terms of a verdict")
 def verdict_modify_terms(c, args):
-    """As a judge sitting on the case, change a draft or issued ``verdict``'s ``decision``, ``reasoning_ref`` or
-    ``penalties`` (a new list replaces them all, as in verdict_draft). Changing an issued verdict restarts its
-    14-day appeal window."""
+    """As a judge of the bench that gave it, change a draft or issued ``verdict``'s ``decision``, ``reasoning_ref`` or
+    ``penalties`` (a new list replaces them all, as in verdict_draft): a judge sitting on the case for a verdict of the
+    case's court, a judge of the appeal's court for the verdict an appeal issued. Changing an issued verdict restarts
+    its 14-day appeal window."""
     v = find(Verdict, args["verdict"])
     if v.status not in ("draft", "issued"):
         raise Conflict(f"{v.id} is {v.status} and cannot change")
-    sitting(v.case, c.user)
+    on_its_bench(v, c.user)
     terms = [penalty_terms(t) for t in args["penalties"]] if "penalties" in args else None
     v.decision = args.get("decision", v.decision)
     v.reasoning_ref = args.get("reasoning_ref", v.reasoning_ref)
@@ -402,7 +435,7 @@ def verdict_modify_terms(c, args):
     return {"verdict": v.id}
 
 
-@op("dispute.create", returns="appeal")
+@op("dispute.create", returns="appeal", secret=("grounds_ref",))
 def appeal_file(c, args):
     """As a party, appeal the issued ``verdict`` within 14 days to ``court`` (default the issuing court's parent),
     which must rank above the issuing court; optional ``grounds_ref``. Returns ``appeal`` and ``court``."""
@@ -479,8 +512,9 @@ def executing_penalty(user, args, grant):
     summary=executing_penalty, title="Carry out a penalty")
 def penalty_execute(c, args):
     """Carry out pending ``penalty`` once its verdict is final: a fine or restitution becomes an invoice (due in 30 days
-    unless set), a suspension, revocation or termination changes its target's status, other kinds are only marked
-    executed. Returns ``penalty`` and ``invoice``. The permission depends on the kind: fine.apply for a fine or
+    unless set), a suspension, revocation or termination changes its target's status as the target's own operation
+    would (``carry_out``), other kinds are only marked executed. Returns ``penalty`` and ``invoice``, and a ``note`` when
+    the target holds that status or a final one already. The permission depends on the kind: fine.apply for a fine or
     restitution, access.revoke for a suspension or revocation, contract.terminate for a termination, instrument.lock
     for a freeze, enforcement.record for an injunction or community service."""
     p = find(Penalty, args["penalty"])
@@ -491,15 +525,46 @@ def penalty_execute(c, args):
     target, now = deref(p.target), chain.now()
     if p.kind == "suspension" and isinstance(target, User):
         target = find(Member, target.id)
+    note = (yield from carry_out(p.kind, target)) if p.kind in TARGETS else ""  # refused before anything is written
+    p = find(Penalty, args["penalty"])  # read again: ending a member's move asks the capital first
+    if p.status != "pending":
+        raise Conflict(f"{p.id} is {p.status}")
     p.due_at = p.due_at or now + PAY_WITHIN
     if p.kind in ("fine", "restitution"):
         p.invoice = new_invoice(p.target, [{"concept": p.kind, "amount": p.amount}], p.symbol, p.due_at,
                                 f"Penalty:{p.id}").id
-    elif p.kind in TARGETS:
-        target.status = {"suspension": "suspended", "revocation": "revoked", "termination": "terminated"}[p.kind]
     # freeze, injunction and community service are recorded here and carried out by their own operations.
     p.status, p.executed_at = "executed", now
-    return {"penalty": p.id, "invoice": p.invoice}
+    return {"penalty": p.id, "invoice": p.invoice, **({"note": note} if note else {})}
+
+
+# What each kind of penalty makes of its target, and the statuses that leave it nothing to change: the one it gives, or
+# one that is final (a ban, a dissolution, an entitlement or a contract that has ended).
+GIVES = {"suspension": "suspended", "revocation": "revoked", "termination": "terminated"}
+SETTLED = {"Member": {"banned"}, "Organization": {"dissolved"}, "License": {"rejected", "expired"},
+           "Contract": {"fulfilled"}}
+
+
+def carry_out(kind, target):
+    """Give ``target`` the status a penalty of ``kind`` gives, by the rule of the operation that gives it otherwise
+    (user_set_status, organization_set_status, entitlement_revoke, contract_terminate), so that no penalty lowers a ban or
+    reopens what has ended. A target that holds that status or a final one already keeps it: returns why. One that
+    cannot take it now (an inactive member) is refused (Conflict), and the penalty waits. A member on the move to
+    another quarter: the move ends as for user_set_status, and the sentence that says how is returned. A generator."""
+    from api import entitlements, members, orgs, proposals  # they import this module, or what imports it
+
+    now = entitlements.status_of(target) if isinstance(target, License) else target.status
+    if now == GIVES[kind] or now in SETTLED.get(type(target).__name__, ()):
+        return f"{target.id} is {now} already, which a {kind} does not change"
+    if isinstance(target, Member):
+        return (yield from members.change_status(target, GIVES[kind]))
+    if isinstance(target, Organization):
+        orgs.change_status(target, GIVES[kind])
+    elif isinstance(target, License):
+        entitlements.revoke(target)
+    else:
+        proposals.terminate(target)
+    return ""
 
 
 def enforceable(args):
@@ -556,6 +621,21 @@ def court_create(c, args):
     court = Court(id=next_id(Court, "COURT"), name=args["name"], operator=operator, level=level,
                   jurisdiction=args.get("jurisdiction", ""), parent=parent, license=lic.id if lic else "")
     return {"court": court.id}
+
+
+COURT_SHOWN = ("id", "name", "operator", "level", "jurisdiction", "parent", "status")
+
+
+@op("dispute.create", read=True, returns="courts")
+def court_list(c, args):
+    """The realm's courts, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1), a closed one
+    too: each one's ``id``, ``name``, ``operator`` (``Department:id`` or ``Organization:id``, whoever runs it), ``level``,
+    ``jurisdiction``, ``parent`` (the court its appeals go to) and ``status``. Whoever may file a dispute reads where it
+    may go; the court that takes it is named when it is accepted (dispute_accept). Returns ``courts`` and ``next``, the
+    ``from`` of the next page (null at the end). A page also ends by size (core.db.sized)."""
+    rows, nxt = page(Court, args)
+    shown, nxt = sized(rows, lambda court: view(court, *COURT_SHOWN), nxt)
+    return {"courts": shown, "next": nxt}
 
 
 @op("org.appoint", governed=realm_wide, returns="judge")

@@ -10,13 +10,28 @@ from ggg_did import METHODS, MONEY, SCHEMA
 from ggg_ranges import RANGES
 
 SECONDS_MAX = (2**63 - 1) // 1_000_000_000  # a GGG Timestamp, in the seconds the operations take
+# The bounds of the numbers the realm's own operations take (docs/ggg/spec.md §5), and of what the realm adds to an
+# operation of GGG's, as GGG gives its own: a time in seconds, a Money in a token's smallest units, a share in
+# hundred-millionths, a count. ``bounds`` reads them beside RANGES. payroll_run's limit and withhold have none here:
+# api.treasury.batch_terms takes them within its own bounds, which a wider one here would only repeat less exactly.
+OWN = {
+    "codex_task_schedule": {"every": (0, SECONDS_MAX)},
+    "invoice_due_list": {"due_before": (0, SECONDS_MAX)},
+    "invoice_surcharge": {"amount": (0, 2**128 - 1), "due_at": "date"},
+}
 # The dates a row keeps as GGG writes them, YYYY-MM-DD: checked, not turned into seconds.
 TEXT_DATES = frozenset(("date_of_birth",))
 
 
+def bounds(op):
+    """The bounds of the arguments of ``op``: GGG's (RANGES), and the realm's own (OWN)."""
+    own = OWN.get(op)
+    return {**RANGES.get(op, {}), **own} if own else RANGES.get(op, {})
+
+
 def check(op, args):
     """Refuse a number in the arguments ``args`` of ``op`` that lies outside its range."""
-    for name, bound in RANGES.get(op, {}).items():
+    for name, bound in bounds(op).items():
         if args.get(name) is not None:
             within(name, bound, args[name])
 
@@ -58,11 +73,11 @@ def dated(op, args):
     """``args`` of ``op`` with each Date written ``YYYY-MM-DD`` as the seconds the operation keeps it in (the start of
     the day, or of the next day for an end or a deadline: core.localtime.date_seconds). Anything else is left as it
     is, for ``check`` and the operation to judge."""
-    bounds = RANGES.get(op)
-    if not bounds or not isinstance(args, dict):
+    found = bounds(op)
+    if not found or not isinstance(args, dict):
         return args
     record = METHODS.get(op, ("", None))[0] or ""  # the argument record, whose fields the dates are
-    return {k: in_seconds(f"{op}.{k}", bounds[k], v, k, record) if k in bounds and v is not None else v
+    return {k: in_seconds(f"{op}.{k}", found[k], v, k, record) if k in found and v is not None else v
             for k, v in args.items()}
 
 
@@ -143,3 +158,38 @@ def numeral(value):
         except ValueError:
             return None
     return None
+
+
+INFINITY = float("inf")
+
+
+def _not_finite(v):
+    return isinstance(v, float) and (v != v or v in (INFINITY, -INFINITY))  # NaN is not equal to itself
+
+
+def non_finite(value):
+    """Where plain data ``value`` holds, at any depth, a number that is not finite (NaN or an infinity): its path, such
+    as ``action.args.amount``, or None. JSON reads NaN, Infinity and a number too large for a float, such as 1e400, as
+    one, and no record keeps one: what reads a row expects numbers. The data is walked once; the path is worked out only
+    for one that is there."""
+    stack, found = [value], False
+    while stack and not found:
+        v = stack.pop()
+        if isinstance(v, dict):
+            stack.extend(v.values())
+        elif isinstance(v, (list, tuple)):
+            stack.extend(v)
+        else:
+            found = _not_finite(v)
+    if not found:
+        return None
+    paths = [("", value)]
+    while paths:
+        where, v = paths.pop()
+        if _not_finite(v):
+            return where or "the value"
+        if isinstance(v, dict):
+            paths.extend((f"{where}.{k}" if where else str(k), x) for k, x in v.items())
+        elif isinstance(v, (list, tuple)):
+            paths.extend((f"{where}[{i}]", x) for i, x in enumerate(v))
+    return "the value"

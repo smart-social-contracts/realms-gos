@@ -1565,6 +1565,11 @@
     "kind": "property",
     "type": "Json"
    },
+   "digest": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
    "id": {
     "has_default": false,
     "kind": "property",
@@ -1802,6 +1807,11 @@
     "kind": "property",
     "type": "Integer"
    },
+   "bound": {
+    "default": -1,
+    "kind": "property",
+    "type": "Integer"
+   },
    "codex": {
     "default": "",
     "kind": "property",
@@ -1833,6 +1843,11 @@
     "type": "Integer"
    },
    "outcome": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "owed_to": {
     "default": "",
     "kind": "property",
     "type": "String"
@@ -2323,6 +2338,46 @@
   "relationships": {},
   "version": 1
  },
+ "HomeQuarter": {
+  "alias": "id",
+  "fields": {
+   "also": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "[]",
+    "kind": "property",
+    "type": "Json"
+   },
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "moving_to": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "noted": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "quarter": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "since": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Human": {
   "alias": "id",
   "fields": {
@@ -2395,6 +2450,11 @@
     "type": "String"
    },
    "ref": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "request": {
     "default": "",
     "kind": "property",
     "type": "String"
@@ -3294,12 +3354,37 @@
  "Member": {
   "alias": "id",
   "fields": {
+   "active_since": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "email_codes": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "email_codes_day": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "id": {
     "has_default": false,
     "kind": "property",
     "type": "String"
    },
    "joined_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "moving_to": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "moving_since": {
     "default": 0,
     "kind": "property",
     "type": "Integer"
@@ -4198,6 +4283,11 @@
     "kind": "property",
     "type": "Integer"
    },
+   "electorate_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
    "filed_under": {
     "default": "",
     "kind": "property",
@@ -4238,6 +4328,16 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "next_member_row": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "next_seat_row": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    },
    "on_behalf_of": {
     "default": "",
@@ -4377,6 +4477,16 @@
     "default": "\"unknown\"",
     "kind": "property",
     "type": "String"
+   },
+   "homes_listed": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "homes_taken": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    },
    "id": {
     "has_default": false,
@@ -4941,6 +5051,23 @@
   "relationships": {},
   "version": 1
  },
+ "RetiredDepartment": {
+  "alias": "id",
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "retired_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "Row": {
   "alias": null,
   "fields": {},
@@ -5065,6 +5192,11 @@
     "kind": "property",
     "type": "String"
    },
+   "log_from": {
+    "default": -1,
+    "kind": "property",
+    "type": "Integer"
+   },
    "quarter": {
     "default": "",
     "kind": "property",
@@ -5084,6 +5216,16 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "sent_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "searched_to": {
+    "default": -1,
+    "kind": "property",
+    "type": "Integer"
    },
    "status": {
     "default": "sending",
@@ -5788,6 +5930,11 @@
     "default": "",
     "kind": "property",
     "type": "String"
+   },
+   "sent_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
    },
    "status": {
     "default": "sending",

@@ -2,7 +2,8 @@
 Its seats and its policy are whatever the admins set; this module only says which department it is, and which calls
 would change it or its seat holders, for the realm to refuse when a codex makes them (§10.3)."""
 
-from core.db import Fail, Forbidden, each
+from core import invites
+from core.db import Fail, Forbidden, NotFound, each, named
 
 # The permission the team's seat holders hold, to start ``codex_revert_fast`` (the department's own policy decides it).
 # Only the seats of the team give it: no profile may list it.
@@ -30,7 +31,7 @@ def department():
     from ggg import Department
 
     team = department_id()
-    return Department[team] if team else None
+    return Department["id", team] if team else None
 
 
 def refuse_grant(permissions):
@@ -40,9 +41,9 @@ def refuse_grant(permissions):
 
 
 def _row(cls, value):
-    """The row of ``cls`` that ``value`` names, found as the operations find it (``core.db.find``): by the key they are
-    given, the internal id before the alias, and an integer as its text. None for none."""
-    return cls[str(value)] if value not in (None, "") else None
+    """The row of ``cls`` that ``value`` names, found as the operations find it (``core.db.named``): by its alias field
+    alone, an integer as its text. None for none."""
+    return named(cls, value)
 
 
 def _seat_of(position, team):
@@ -61,15 +62,33 @@ def _held_by_team(profile, team):
     """Whether ``profile`` is one that a seat of the team gives, or that a holder of such a seat has."""
     from ggg import Department, User
 
-    department = Department[team]
+    department = Department["id", team]
     for position in department.positions if department else []:
         if position.profile and position.profile.id == profile:
             return True
         for appointment in position.appointments:
-            holder = User[appointment.user] if appointment.status == "active" else None
+            holder = User["id", appointment.user] if appointment.status == "active" else None
             if holder and any(p.id == profile for p in holder.profiles):
                 return True
     return False
+
+
+def _suspends_seat_holder(penalty, team):
+    """Whether carrying out ``penalty`` gives a member who holds a seat in the department ``team`` a status other than
+    active: it is a suspension whose target is their user (``User:<id>``), and penalty_execute suspends its member."""
+    from ggg import User
+
+    kind, _, key = (penalty.target or "").partition(":")
+    user = _row(User, key) if kind == "User" else None
+    return penalty.kind == "suspension" and user is not None and _holds_seat(user.id, team)
+
+
+def _invite(key):
+    """The invite ``key`` names, found as invite_revoke finds it (by its handle, or its id), or None."""
+    try:
+        return invites.invite_named(key)
+    except NotFound:
+        return None
 
 
 def _removes_from(profile, args):
@@ -83,8 +102,8 @@ def _changes(name, args, team):
     """Whether the call ``name`` with ``args`` designates the team, or changes its department (its policy, its seats, who
     holds them, an invite to one of them, its place in the realm, its existence), or takes something from a member who
     holds a seat in it (their status, their roles, a permission of a profile they have, the authority the team was
-    given)."""
-    from ggg import Appointment, Authority, Department, Member, Position, User, UserProfile
+    given, which deleting the department that gave it takes too)."""
+    from ggg import Appointment, Authority, Department, Member, Penalty, Position, User, UserProfile
 
     if name == "it_team_set":
         return True
@@ -92,7 +111,10 @@ def _changes(name, args, team):
         return False
     if name in BY_DEPARTMENT:
         named = _row(Department, args.get("department"))
-        return named is not None and named.id == team
+        if named is None:
+            return False
+        return named.id == team or name == "department_delete" and any(
+            a.target == f"Department:{team}" for a in named.authorities)  # its grants go with it (api.orgs)
     if name in BY_POSITION:
         return _seat_of(_row(Position, args.get("position")), team)
     if name in BY_APPOINTMENT:
@@ -104,6 +126,12 @@ def _changes(name, args, team):
         # Each operation finds its user in its own class, and a member and a user need not share an internal id.
         member = _row(Member if name == "user_set_status" else User, args.get("user"))
         return member is not None and _holds_seat(member.id, team)
+    if name == "penalty_execute":
+        penalty = _row(Penalty, args.get("penalty"))
+        return penalty is not None and _suspends_seat_holder(penalty, team)
+    if name == "invite_revoke":
+        invite = _invite(args.get("invite"))
+        return invite is not None and _seat_of(_row(Position, invite.position), team)
     if name == "profile_edit":
         profile = _row(UserProfile, args.get("profile"))
         return profile is not None and _held_by_team(profile.id, team) and _removes_from(profile, args)

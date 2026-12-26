@@ -1,7 +1,9 @@
 # Authorization
 
 Every call to every operation is decided by one [Cedar](https://www.cedarpolicy.com) policy set.
-There is no other check: no `if is_admin` in the operations, and no back door. The schema, the
+No operation asks whether its caller is an admin, and there is no back door. Where the matter is someone's record
+or an office's, the operation then checks that the caller is that someone: those checks are
+[listed below](#what-operations-check-besides-the-permission). The schema, the
 policies and the code that builds each request are in
 [`core/auth.py`](../../src/realm_backend/core/auth.py), about 220 lines; the facts of a layered codex's forbids are
 built in [`core/forbids.py`](../../src/realm_backend/core/forbids.py).
@@ -41,9 +43,11 @@ A call is allowed when at least one `permit` matches and no `forbid` matches.
 // Anyone may call a public operation.
 permit (principal, action in Realm::Action::"call", resource) when { context.public };
 
-// A user who holds the permission (or "all") may call the operation.
+// A user who holds the permission, or "all" for any permission but the Email senders' (email.deliver), may call
+// the operation.
 permit (principal, action in Realm::Action::"call", resource)
-  when { principal.permissions.contains("all") || principal.permissions.contains(context.permission) };
+  when { (principal.permissions.contains("all") && context.permission != "email.deliver")
+         || principal.permissions.contains(context.permission) };
 
 // A codex may call the operations it declared.
 permit (principal, action in Realm::Action::"call", resource)
@@ -68,11 +72,20 @@ forbid (principal, action, resource) when { context.delegated && !context.covere
 // Nobody decides a matter they are a party to.
 forbid (principal, action, resource)
   when { context.parties.contains(context.user) || context.parties.contains(context.signer) };
-// A banned member can still read, but changes nothing.
-forbid (principal, action, resource) when { principal.banned && !context.read };
+// A banned member changes nothing: neither for themselves nor as anyone's delegate.
+forbid (principal, action, resource) when { (principal.banned || context.signer_banned) && !context.read };
+// A suspended member acts for nobody: their delegates' grants from others rest, reads aside.
+forbid (principal, action, resource) when { context.delegated && context.signer_suspended && !context.read };
+// A banned member reads for nobody either: only what is public and their own records.
+forbid (principal, action, resource) when { context.delegated && context.signer_banned };
 // Extensions and codices reach only the operations their manifest declares.
 forbid (principal, action, resource)
   when { (context.origin == "extension" || context.origin == "codex") && !context.declared.contains(context.op) };
+// The Email senders' permission serves an Email sender calling for itself: never a holder of "all", a delegate, a
+// codex, an extension, the shell or a task.
+forbid (principal, action, resource)
+  when { context.permission == "email.deliver"
+         && (principal.permissions.contains("all") || context.origin != "user" || context.delegated) };
 ```
 
 `context.delegable` says the call's tier is direct, the release has switched the operation on, and, under a grant by
@@ -84,7 +97,8 @@ grant made before groups, the operation is one of the 24 it covers and its permi
 
 When Cedar says no, `reason()` turns the context into a readable message, such as
 `proposal_vote needs proposal.vote`, `resolution_issue must be done by a human, not an agent` or
-`dispute_accept: you are a party to this matter`. For a delegate it says which guardrail refused:
+`dispute_accept: you are a party to this matter` or `profile_update: bob is banned, and a banned member can only read`.
+For a delegate it says which guardrail refused:
 `payment_account_add cannot be done under this power of attorney: this grant does not cover it` (or `it asks the member
 each time`, or `it is not delegable`).
 
@@ -125,7 +139,7 @@ A refusal names the forbids that fired, their ids and citations
 | Source | Grants |
 |---|---|
 | A controller of the canister | `all` |
-| The installer canister (`Realm.installer_canister_id`) | `all` |
+| The installer canister (`Realm.installer_canister_id`), which only the host names | `all` while the realm is in setup; nothing after the launch |
 | The anonymous principal | nothing (only `public` operations work) |
 | Everyone else | `self.join` |
 | The user's profiles (`admin`, `member`, …) | each profile's `allowed_to` |
@@ -133,11 +147,25 @@ A refusal names the forbids that fired, their ids and citations
 | A guest from another quarter | `GuestUser.permissions` |
 | A canister registered as a quarter | `quarter.sync` |
 | The capital at the other side of a link this realm has voted on (`SyncSource` or `Follower`) | `link.sync` |
-| Each **active** appointment | the position's profile, the department's permissions, and the operations of `Authority` rows granted to the department |
+| A principal the realm's settings name as an Email sender (`Realm.email_senders`) | `email.deliver`, which no other source gives (below) |
+| Each **active** appointment | the position's profile, the department's permissions, and the operations of `Authority` rows granted to the department; nothing while its holder is suspended or banned |
+| A **suspended** member, instead of all the above | only what concerns themselves, of their member profile: the `self.*` permissions, `realm.data_view`, `extension.call`, `dispute.create`, `dispute.view`, `identity.submit`, `attribute.submit`, `request.file`, `tax.declare` and `license.apply` (`auth.SUSPENDED_KEEP`), whatever else the profile holds |
 
-Profiles are created at setup ([`api/setup.py`](../../src/realm_backend/api/setup.py)): `admin`
-holds `all`; `member` holds the everyday permissions; `founder` holds the setup permissions and is
-removed when the realm launches.
+`all` covers every permission but `email.deliver`. Only the realm's list of Email senders gives that one: a profile,
+seat, permission row or power of attorney that names it gives nothing, and a controller or the installer canister,
+which hold `all`, never hold it ([`core/email_senders.py`](../../src/realm_backend/core/email_senders.py)).
+
+Profiles are created at setup ([`api/setup.py`](../../src/realm_backend/api/setup.py), `PROFILES`):
+
+- `admin` holds `all`.
+- `member` holds the everyday permissions: `self.join`, `self.update_public_profile`, `self.update_private_data`,
+  `self.change_quarter`, `self.invoice_refresh`, `self.data_view`, `self.data_manage`, `self.delegate`,
+  `realm.data_view`, `proposal.create`, `proposal.vote`, `federal_vote.propose`, `dispute.create`, `dispute.view`,
+  `identity.submit`, `attribute.submit`, `license.apply`, `request.file`, `tax.declare`, `bid.submit` and
+  `extension.call`.
+- `founder` holds the setup permissions: `realm.configure` and its parts `realm.configure.branding`, `.tokens`,
+  `.infrastructure` and `.trust_policy`, `realm.register`, `codex.install`, `extension.install`, `governance.update`,
+  `it_team.set` and `org.set_policy`. It is removed when the realm launches.
 
 ## Special cases
 
@@ -152,6 +180,41 @@ removed when the realm launches.
   the operation in their manifest. An extension can never do more than the user could.
 - **Codices** call as the realm itself (origin `codex`). The third permit lets them through, but
   only for declared operations, and the guardrails still apply.
+
+## What operations check besides the permission
+
+Cedar decides whether the caller may make the call at all. Where the matter belongs to someone, the operation then
+checks that the caller is its side, and refuses (`forbidden`) otherwise; `request_get` answers `not_found`, so that
+nobody learns whose request exists. What every kind of caller gets from every operation is in the realm's access
+table, [`tests/ggg/access_table.md`](../../tests/ggg/access_table.md), which the tests check cell by cell.
+
+| The caller must be | Operations |
+|---|---|
+| the proposer | `proposal_withdraw`, `proposal_set_tags` |
+| the task's creator | `task_edit`, `task_delete`, `task_run`, `task_add_schedule`, `task_reschedule`, `task_cancel` |
+| the owner | `invoice_check`, `payment_account_remove` |
+| the vendor's representative | `bid_submit`, `bid_withdraw` |
+| living in the cell | `zone_clear` |
+| the holder, or the applicant | `entitlement_accept`, `entitlement_renew` |
+| one of the grant's parties | `delegation_activity`: its delegate needs `self.join` alone |
+| the envelope's holder, or the scope's key manager | `crypto_envelope` (with `self.join` alone), `crypto_access` |
+| the filer, or the department the filing is with | `request_get`, `filing_route`, `filing_message`, `filing_messages`; `filing_assign`: a member of that department takes it, and only its head gives it to another |
+| one of the organization's admins | `organization_edit`, `representative_add`, `representative_remove` |
+| staff of the mandate's executor department | `contract_create` under a mandate |
+| staff of the document's department | `document_list`, `document_store`, `document_share`, `document_publish`, `document_revoke`, `document_delete` |
+| a party | `dispute_get`, `evidence_submit`, `appeal_file`; `dispute_withdraw`: the claimant |
+| a judge assigned to the case | `evidence_evaluate`, `verdict_issue`, `verdict_modify_terms` |
+| a judge of the appeal's court | `appeal_decide` |
+| a seat of the issuing organization that signs the credential's schema | `credential_issue`, `credential_revoke` |
+| in the electorate: an active member, or on a department's own proposal one of its seats | `proposal_vote` |
+| the realm's host | `host_install`, `host_infrastructure`, `host_registry` |
+| a registered quarter canister | `quarter_report`, `quarter_sweep_report`, `quarter_identity_request`, `quarter_identity_answer`, `quarter_invite_redeem` |
+| a follower this realm accepted, or the capital at the other side of an accepted link | `follower_report`, `link_notify` |
+| an Email sender | `email_queue`, `email_done`, `email_sender_key` |
+| a member of this realm, on their own address | `self_change_quarter`, `email_set`, `email_verify`, `email_enable`, `email_test` |
+| a seat of the IT team: no profile carries `codex.revert_fast` | `codex_revert_fast` |
+
+`identity_invite_create` needs `invite.manage` besides its own `identity.review`.
 
 ## Signing permissions
 

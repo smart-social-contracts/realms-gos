@@ -1,10 +1,15 @@
 """A quarter sweeps what is paid in it into its capital's funds (ggg D36, I-FED-5 to I-FED-7), on the real wasm: the capital
-sends its rules with quarter_sync, the quarter pushes at the end of its treasury epoch and when asked, a ledger that does not
-answer is asked again with the same transfer, and the money is booked once on each side.
+sends its rules with quarter_sync, the quarter pushes at the end of its treasury epoch and when asked, a transfer a ledger
+without a log did not answer is never sent again and a person settles it with its block, and the money is booked once on
+each side.
 
-The mock ledger answers every transfer the same way, so a ledger is made for each answer a test needs and the quarter's
-token is pointed at it; one that is stopped stands for a ledger that does not answer. Each test starts a treasury epoch of
-its own: the end-of-epoch timer of the quarter does the sweeping in it.
+The ledger of DOM is scripted (scripted_ledger): each test sets what it answers a transfer with, and the balance the
+capital's account shows once the sweeps sent to it have arrived. It keeps no log, so it shows the capital no sweep: a
+person who found each one on the ledger confirms it there (sweep_confirm with seen, by a vote), and the quarter's next
+sweep learns it is booked. The realm keeps a token on one ledger while it holds it, so the answers change, not the
+ledger. One that is
+stopped stands for a ledger that does not answer. Each test starts a treasury epoch of its own: the end-of-epoch timer of
+the quarter does the sweeping in it.
 """
 
 import mock_ledger
@@ -12,6 +17,7 @@ import pytest
 from ic.principal import Principal
 from network import Network
 from pic import _CANISTER, _management, CONTROLLER
+from scripted_ledger import ScriptedLedger
 
 FUNDS = 1_000  # what the mock ledger reports every invoice paid with
 KEEP, FEE = 100, 10
@@ -23,12 +29,11 @@ HOUR = 3_600
 RULE = {"fund": "ROOT", "symbol": "DOM", "into": "GENERAL", "keep": KEEP}
 
 
-class Ledger:
-    """A mock ledger on the instance of the network, which the test can stop: a ledger that does not answer."""
+class Ledger(ScriptedLedger):
+    """The scripted ledger on the instance of the network, which the test can stop: a ledger that does not answer."""
 
-    def __init__(self, pic, transfer_reply=None):
-        pic.set_sender(Principal.from_str(CONTROLLER))
-        self.pic, self.id = pic, mock_ledger.install(pic, FUNDS, transfer_reply)
+    def __init__(self, pic):
+        super().__init__(pic, CONTROLLER, FUNDS)
 
     def stop(self):
         self._lifecycle("stop_canister")
@@ -48,9 +53,8 @@ def net(wasm_of, people):
 
 
 @pytest.fixture(scope="module")
-def ledgers(net):
-    return {"ok": Ledger(net.pic), "duplicate": Ledger(net.pic, mock_ledger.candid_err_duplicate(77)),
-            "too_old": Ledger(net.pic, mock_ledger.candid_err_too_old())}
+def ledger(net):
+    return Ledger(net.pic)
 
 
 def with_dom(realm, ledger):
@@ -59,15 +63,15 @@ def with_dom(realm, ledger):
 
 
 @pytest.fixture(scope="module")
-def capital(net, ledgers):
-    realm = with_dom(net.realm("capital"), ledgers["ok"])
+def capital(net, ledger):
+    realm = with_dom(net.realm("capital"), ledger)
     realm.ok("fund_create", "ctl", fund="GENERAL")
     return realm
 
 
 @pytest.fixture(scope="module")
-def north(net, ledgers, capital):
-    quarter = with_dom(net.realm("north", members=("alice",)), ledgers["ok"])  # its ROOT is the fund setup made
+def north(net, ledger, capital):
+    quarter = with_dom(net.realm("north", members=("alice",)), ledger)  # its ROOT is the fund setup made
     net.register_quarters(capital, quarter)
     capital.govern("treasury_configure", {"config": {"sweep": [RULE]}})
     quarter.ok("quarter_sync", "ctl")  # the rules arrive, and the timer is armed for the end of the epoch
@@ -89,6 +93,18 @@ def sweeps(realm, **filters):
     return {s["id"]: s for s in realm.ok("sweep_list", "ctl", query=True, **filters)["sweeps"]}
 
 
+def confirmed_at_the_capital(capital, north, *ids):
+    """The sweeps ``ids`` of North wait at the capital, whose ledger keeps no log to show them in, until a person who
+    found them on the ledger confirms them, by a vote; North's next sweep reports them again and learns they are
+    booked."""
+    for i in ids:
+        swept = sweeps(capital, quarter=north.cid)[f"{north.cid}/{i}"]
+        assert swept["status"] == "sent" and "booked once a person" in swept["reason"], swept
+        capital.govern("sweep_confirm", {"sweep": f"{north.cid}/{i}", "seen": True})
+        assert sweeps(capital, quarter=north.cid)[f"{north.cid}/{i}"]["status"] == "booked"
+    north.ok("quarter_sweep", "ctl")
+
+
 def into_the_next_epoch(net, realm):
     """Let the clock reach the start of the next treasury epoch, where the timer of the quarter sweeps, and the calls it
     makes finish."""
@@ -96,70 +112,91 @@ def into_the_next_epoch(net, realm):
     net.wait(1)
 
 
-def test_two_calls_at_once_make_one_sweep_that_the_quarter_and_the_capital_book_once(net, capital, north, people):
+def test_two_calls_at_once_make_one_sweep_that_the_quarter_and_the_capital_book_once(net, capital, north, ledger,
+                                                                                     people):
     fund(north, people)
+    ledger.shows(capital.cid, FIRST)  # where the sweep arrives
     first, second = (north.submit("quarter_sweep", {}, sender=people["ctl"]) for _ in range(2))
     for reply in north.finish(first, second):
         assert reply["ok"], reply
 
     (sweep,) = sweeps(north).values()
     assert (sweep["id"], sweep["status"], sweep["block"], sweep["amount"], sweep["fee"]) == (
-        "SW-1", "booked", "1", str(FIRST), str(FEE))  # Money: GGG's JSON writes digits
+        "SW-1", "sent", "1", str(FIRST), str(FEE))  # Money: GGG's JSON writes digits
     assert held(north, "ROOT") == KEEP  # the amount and the fee left once
+    assert held(capital, "GENERAL") == 0  # nothing booked on the balance alone
+    confirmed_at_the_capital(capital, north, "SW-1")
+    assert sweeps(north)["SW-1"]["status"] == "booked"
     booked = sweeps(capital, quarter=north.cid)
     assert list(booked) == [f"{north.cid}/SW-1"] and booked[f"{north.cid}/SW-1"]["status"] == "booked"
     assert held(capital, "GENERAL") == FIRST  # booked once
 
 
-def test_the_quarter_sweeps_when_its_treasury_epoch_ends(net, capital, north, people):
+def test_the_quarter_sweeps_when_its_treasury_epoch_ends(net, capital, north, ledger, people):
     fund(north, people)
+    ledger.shows(capital.cid, FIRST + AGAIN)
     into_the_next_epoch(net, north)
+    confirmed_at_the_capital(capital, north, "SW-2")
 
     assert sweeps(north)["SW-2"]["status"] == "booked" and held(north, "ROOT") == KEEP
     assert held(capital, "GENERAL") == FIRST + AGAIN
 
 
-def test_a_ledger_that_does_not_answer_is_asked_again_with_the_same_transfer_and_a_duplicate_is_its_block(
-        net, capital, north, ledgers, people):
+def test_a_transfer_a_ledger_did_not_answer_is_never_sent_again_and_a_person_settles_it_with_its_block(
+        net, capital, north, ledger, people):
+    """A ledger that keeps no log cannot show where a transfer without an answer went: the quarter does not send it
+    again, and a person who finds it on the ledger settles it with its block."""
     fund(north, people)
-    ledgers["ok"].stop()
+    ledger.stop()
     into_the_next_epoch(net, north)
     assert sweeps(north)["SW-3"]["status"] == "sending" and held(north, "ROOT") == KEEP + PAID  # nothing moved
 
-    ledgers["ok"].start()
-    north.ok("token_register", "ctl", symbol="DOM", ledger=ledgers["duplicate"].id)  # the ledger that applied it already
+    ledger.start()
+    asked = ledger.transfers()
     net.wait(HOUR)
     north.ok("quarter_sweep", "ctl")
-
     sweep = sweeps(north)["SW-3"]
-    assert (sweep["status"], sweep["block"]) == ("booked", "77")  # the block the ledger gave in answering Duplicate
-    assert held(north, "ROOT") == KEEP and held(capital, "GENERAL") == FIRST + 2 * AGAIN
-    assert len(sweeps(capital, quarter=north.cid)) == 3
+    assert (sweep["status"], sweep["reason"]) == ("needs_check", "no answer, and the ledger keeps no log to look in")
+    north.ok("quarter_sweep", "ctl")
+    assert sweeps(north)["SW-3"]["status"] == "needs_check" and ledger.transfers() == asked  # never sent again
+
+    north.govern("sweep_resolve", {"sweep": "SW-3", "block": 77})  # a person found it on the ledger, in block 77
+    assert sweeps(north)["SW-3"]["status"] == "sent" and held(north, "ROOT") == KEEP
+    ledger.shows(capital.cid, FIRST + 2 * AGAIN)  # where it arrived
+    north.ok("quarter_sweep", "ctl")  # reported at the next sweep
+    confirmed_at_the_capital(capital, north, "SW-3")
+    sweep = sweeps(north)["SW-3"]
+    assert (sweep["status"], sweep["block"]) == ("booked", "77")
+    assert held(north, "ROOT") == KEEP and held(capital, "GENERAL") == FIRST + 2 * AGAIN  # once on each side
+    assert len(sweeps(capital, quarter=north.cid)) == 3 and ledger.transfers() == asked
 
 
-def test_a_sweep_still_unknown_after_23_hours_needs_a_check_and_a_person_settles_it(net, capital, north, ledgers, people):
-    north.ok("token_register", "ctl", symbol="DOM", ledger=ledgers["ok"].id)
+def test_a_sweep_still_unknown_after_23_hours_needs_a_check_and_a_person_settles_it(net, capital, north, ledger, people):
+    ledger.answers(mock_ledger.candid_ok_nat(1))
     fund(north, people)
-    ledgers["ok"].stop()
+    ledger.stop()
     into_the_next_epoch(net, north)
     assert sweeps(north)["SW-4"]["status"] == "sending"
 
     net.wait(23 * HOUR)
     north.ok("quarter_sweep", "ctl")
     assert sweeps(north)["SW-4"]["status"] == "needs_check"
-    ledgers["ok"].start()
+    ledger.start()
     north.ok("quarter_sweep", "ctl")  # it is never sent again
     assert sweeps(north)["SW-4"]["status"] == "needs_check" and held(capital, "GENERAL") == FIRST + 2 * AGAIN
 
-    north.govern("sweep_resolve", {"sweep": "SW-4", "block": 9})
+    north.govern("sweep_resolve", {"sweep": "SW-4", "block": 9})  # a person found it on the ledger, in block 9
     assert sweeps(north)["SW-4"]["status"] == "sent" and held(north, "ROOT") == KEEP
+    ledger.shows(capital.cid, FIRST + 3 * AGAIN)  # where it arrived
     north.ok("quarter_sweep", "ctl")  # reported at the next sweep
+    confirmed_at_the_capital(capital, north, "SW-4")
     assert (sweeps(north)["SW-4"]["status"], sweeps(north)["SW-4"]["block"]) == ("booked", "9")
     assert held(capital, "GENERAL") == FIRST + 3 * AGAIN
 
 
-def test_a_transfer_older_than_the_ledgers_window_needs_a_check_at_once_and_resolves_as_failed(net, capital, north, ledgers, people):
-    north.ok("token_register", "ctl", symbol="DOM", ledger=ledgers["too_old"].id)
+def test_a_transfer_older_than_the_ledgers_window_needs_a_check_at_once_and_resolves_as_failed(net, capital, north, ledger,
+                                                                                               people):
+    ledger.answers(mock_ledger.candid_err_too_old())
     fund(north, people)
     into_the_next_epoch(net, north)
     assert sweeps(north)["SW-5"]["status"] == "needs_check"
@@ -167,3 +204,17 @@ def test_a_transfer_older_than_the_ledgers_window_needs_a_check_at_once_and_reso
     north.govern("sweep_resolve", {"sweep": "SW-5"})  # the ledger holds no such transfer
     assert sweeps(north)["SW-5"]["status"] == "failed"
     assert held(north, "ROOT") == KEEP + PAID and held(capital, "GENERAL") == FIRST + 3 * AGAIN
+
+
+def test_a_ledger_that_answers_a_transfer_with_duplicate_applied_it_in_that_block(net, capital, north, ledger):
+    """The answer that names the block of a transfer the ledger applied already: the sweep is sent, in that block, and
+    booked once on each side. ROOT holds what the refused sweep before left in it."""
+    ledger.answers(mock_ledger.candid_err_duplicate(88))
+    ledger.shows(capital.cid, FIRST + 4 * AGAIN)
+    asked = ledger.transfers()
+    into_the_next_epoch(net, north)
+    confirmed_at_the_capital(capital, north, "SW-6")
+    sweep = sweeps(north)["SW-6"]
+    assert (sweep["status"], sweep["block"], sweep["amount"]) == ("booked", "88", str(AGAIN)), sweep
+    assert ledger.transfers() == asked + 1
+    assert held(north, "ROOT") == KEEP and held(capital, "GENERAL") == FIRST + 4 * AGAIN

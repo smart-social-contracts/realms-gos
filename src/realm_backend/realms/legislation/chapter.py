@@ -27,11 +27,15 @@ from realms.legislation.sealed import MappingProxyType, Sealed, freeze
 from realms.legislation.subset import CLASS_BODY
 
 # Operations no chapter may hook, guard or forbid (layered-codex.md §10.4).
-RESERVED = ("codex_revert", "codex_revert_fast", "it_team_set", "sync_source_remove", "membership_remove",
-            "codex_check_config", "codex_check_now")
+RESERVED = ("codex_revert", "codex_revert_fast", "codex_uninstall", "it_team_set", "sync_source_remove",
+            "membership_remove", "codex_check_config", "codex_check_now")
 # Operations a chapter may hook but never guard or forbid: a realm must always learn that a link ended, so the source
-# of a follower that leaves hooks link_notify (on_link_notify), and nothing can refuse the notice.
-HOOK_ONLY = ("link_notify",)
+# of a follower that leaves hooks link_notify (on_link_notify), and nothing can refuse the notice; and that a mail was
+# sent, so nothing can refuse the report of an Email sender (email_done).
+HOOK_ONLY = ("link_notify", "email_done")
+# Of those, the ones made hook-only once realms could already run codices that guard them: such a codex, installed
+# before (Codex(installed=True)), still loads, and its guard never runs.
+NEWLY_HOOK_ONLY = ("email_done",)
 KINDS = (("on_", "hook"), ("check_", "guard"), ("compute_", "compute"))
 METHODS = ("hook", "guard", "compute", "helper")
 _NOTHING = object()
@@ -424,7 +428,11 @@ def _member(key, value, load, refuse):
         refuse(
             f"{key}: {op} is reserved; no chapter may hook, guard or forbid it", line
         )
-    if op in HOOK_ONLY and kind != "hook":
+    if op in NEWLY_HOOK_ONLY and kind == "guard" and load.codex.installed:
+        load.codex.ignored.append(
+            {"file": load.file, "method": key, "error": f"{op} can be hooked only: this guard does not run"}
+        )
+    elif op in HOOK_ONLY and kind != "hook":
         refuse(
             f"{key}: {op} can be hooked only; no chapter may guard or forbid it", line
         )
@@ -444,7 +452,8 @@ def _member(key, value, load, refuse):
             f'{key}: legislation="..." is a string, not {type(legislation).__name__}',
             line,
         )
-    if not key.startswith("_") and not load.own and legislation is None:
+    # A forbid applies whatever its name, so it cites its provision as a public member does.
+    if (not key.startswith("_") or kind == "forbid") and not load.own and legislation is None:
         refuse(
             f'{key} needs legislation="...": {load.source} is not the realm\'s own layer',
             line,
@@ -464,6 +473,9 @@ def _rule(member, upper, refuse):
         )
     if upper.mark == FIXED:
         refuse(f"{name} is fixed by {upper.file}{upper.cited}", line)
+    if name.startswith("_"):
+        # A private name is the layer's own: its methods, a fixed one included, call it as that layer wrote it.
+        refuse(f"{name} is private to {upper.file}: a lower layer cannot define it", line)
     if member.category != upper.category:
         refuse(
             f"{name} is a {upper.category} in {upper.file}{upper.cited}: a lower layer cannot make it a {member.category}",
@@ -520,6 +532,11 @@ class Chapter(metaclass=ChapterMeta):
         """
         raise LegislationError(
             f"self.{name}: a chapter stores nothing on self, the instance is shared by the layers of a call"
+        )
+
+    def __delattr__(self, name):
+        raise LegislationError(
+            f"self.{name}: a chapter deletes nothing on self, the instance is shared by the layers of a call"
         )
 
     @property

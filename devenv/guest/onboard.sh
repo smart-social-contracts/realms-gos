@@ -59,8 +59,23 @@ fi
 realms local --help > /dev/null
 echo "realms CLI: $(command -v realms)"
 
-step "realms local start ${REALM_VERSION:+--version $REALM_VERSION }(installs icp-cli on first use)"
-realms local start --port "$REALM_PORT" --yes ${REALM_VERSION:+--version "$REALM_VERSION"}
+# A realm release before 0.8.3 does not check a package's checksum, so this checkout's CLI stops on it
+# (require_checksum_checks in cli/realms/cli/commands/local.py) unless the realm is started with --local-no-approval.
+# The CLI of a release starts the realm of its own release and never needs it. Only X.Y.Z is compared: an rc of
+# 0.8.3 checks checksums and gets no option. An empty REALM_VERSION (the CLI's own release) gets none, and neither
+# does "latest", which the CLI resolves, not this script: a run by hand on a latest release before 0.8.3 stops as
+# the CLI says. Remove this once the latest published release is 0.8.3 or newer.
+before_checksums() {
+  local v="${1#v}"
+  v="${v%%-*}"
+  [ -n "$v" ] && [ "$v" != latest ] && [ "$v" != 0.8.3 ] \
+    && [ "$(printf '%s\n%s\n' "$v" 0.8.3 | sort -V | head -n 1)" = "$v" ]
+}
+START_EXTRA=()
+if before_checksums "$REALM_VERSION"; then START_EXTRA=(--local-no-approval); fi
+
+step "realms local start ${REALM_VERSION:+--version $REALM_VERSION }${START_EXTRA[*]:+${START_EXTRA[*]} }(installs icp-cli on first use)"
+realms local start --port "$REALM_PORT" --yes ${REALM_VERSION:+--version "$REALM_VERSION"} ${START_EXTRA[@]+"${START_EXTRA[@]}"}
 
 mkdir -p "$HOME/work"
 cd "$HOME/work"

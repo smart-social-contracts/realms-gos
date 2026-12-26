@@ -17,8 +17,10 @@ SETTINGS_TOPIC = "realm.settings"  # api.quarters
 AGR = {"accounting_currency": "AGR", "accounting_currency_decimals": 2}
 LOGO = "data:image/png;base64," + "A" * 900_000  # an image near the most a realm keeps (setup.IMAGE_MAX)
 IMAGE_MAX, TEXT_MAX = 960_000, 20_000  # api.setup
-# A quarter's or a capital's heap made to answer as the previous release does, and back again.
-OLD_QUARTER = "from api import federation, quarters\nfederation._kept = federation.TOPICS.pop(quarters.SETTINGS_TOPIC)"
+# A quarter's or a capital's heap made to answer as the previous release does, and back again: that release recorded a
+# message whose topic it did not know and answered ok, applying nothing.
+OLD_QUARTER = ("from api import federation, quarters\nfederation._kept = federation.TOPICS[quarters.SETTINGS_TOPIC]\n"
+               "federation.TOPICS[quarters.SETTINGS_TOPIC] = lambda c, body: {}")
 NEW_QUARTER = "from api import federation, quarters\nfederation.TOPICS[quarters.SETTINGS_TOPIC] = federation._kept"
 NO_IMAGE_READ = "from core import op\nop._kept = op.OPS.pop('realm_image')"
 IMAGE_READ = "from core import op\nop.OPS['realm_image'] = op._kept"
@@ -285,10 +287,10 @@ def test_a_quarter_launches_on_its_capitals_stage_once_it_knows_it_and_the_capit
     assert out["kind"] == "forbidden" and chief.cid in out["error"], out
     harbour.ok("setup_step", "founder", step="realm", open_registration=True)
 
-    chief.ok("setup_launch", "founder")  # it pushes its stage, as any change of a synced setting
+    chief.launch(net.people["founder"])  # it pushes its stage, as any change of a synced setting
     net.wait(5)
     assert (info(chief)["status"], info(harbour)["status"]) == ("alpha", "setup")  # a push does not end a setup
-    assert harbour.ok("setup_launch", "founder")["status"] == "alpha"  # the capital's, learned from its push
+    assert harbour.launch(net.people["founder"])["status"] == "alpha"  # the capital's, learned from its push
     net.wait(2)
     assert titles(harbour) == ["stage alpha"]  # setup_launch's hook gets the stage the quarter took
 

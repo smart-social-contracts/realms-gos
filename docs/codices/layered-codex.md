@@ -8,9 +8,11 @@ for it (the operation names, the links between realms, `effective_at`, the realm
 Period units) is in the GGG repository:
 [What GGG provides for a layered codex](https://github.com/smart-social-contracts/ggg/blob/main/model/codex.md).
 
-Status: approved design, November 2026. Nothing here is built yet;
-[#480](https://github.com/smart-social-contracts/realms-gos/issues/480) tracks each part (§14). Today's
-single-file codex ([Codices](README.md)) keeps working beside it.
+Status: approved design, November 2026, and built in Realms GOS: the chapter library (`realms.legislation`), the
+readable-subset check the realm runs on each chapter's compiled code before it runs (§12.2), the generated forbids
+(`core/forbids.py`), the install (§9.2, `core/layered_codex.py`) and the runtime (§9.3, `core/legislation.py`).
+[#480](https://github.com/smart-social-contracts/realms-gos/issues/480) tracks each part (§14), and what is still
+open. The single-file codex ([Codices](README.md)) keeps working beside it.
 
 The word is **legislation**, in code, docs and UI. Proper names of legal texts (Ley 39/2015, ...) are
 unchanged.
@@ -395,17 +397,26 @@ The rules (the checker enforces them, §12):
    `DataProtection`), with the base `above("<its subject matter>")`. Nothing else at module level except
    imports from the SDK and constants. The constants are frozen once the file has loaded (a list is a tuple, a
    dict read-only: write `list(CODES) + [...]` to build a longer list), so a method cannot leave a change in one
-   for the next call. An imported name is bound by its import and never assigned to.
+   for the next call. An imported name is bound by its import and never assigned to. The file holds no
+   character that a screen shows as other than it is, and a `calendar.json` holds none either: no control
+   character but tab and line feed (so no carriage return: lines end with `\n` alone, not `\r\n`; no form feed or
+   vertical tab, no U+0085, no DEL), no line or paragraph separator (U+2028, U+2029), no invisible format character
+   (U+00AD, U+180E, U+200B, U+2060 to U+2064, U+FEFF, U+E0000 to U+E007F) and no bidirectional control (U+202A to
+   U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C). The zero-width non-joiner and joiner (U+200C, U+200D) are
+   allowed: Persian and Indic text needs them. The realm refuses such a text when it stores it and when it loads it,
+   and `realms legislation check` reports it at its line.
 2. **Imports only from the SDK** (`realms.legislation`) and from `ggg`, for read-only access to GGG's
    entities (`from ggg import Land, Member`). No other import, anywhere in the file. A chapter cannot
    write an entity; it queues operations.
 3. **Public members** are hooks, guards and `compute_` methods named after GGG operations, helpers
    (other public methods), settings, or forbids. A method named `on_x`, `check_x` or `compute_x` must
-   name a GGG operation `x`. Names starting with `_` are private: other chapters can't call them.
-4. **Every public member in a layer other than the realm's own** carries `legislation="..."`, the
-   citation of the provision it implements. It is optional in the realm's own layer.
+   name a GGG operation `x`. Names starting with `_` are private: other chapters can't call them, and a
+   lower layer can't define a private name a layer above defines, so the layer's own methods call it as
+   that layer wrote it. The flattened view (§5.9) shows the public members and every forbid.
+4. **Every public member and every forbid in a layer other than the realm's own** carries
+   `legislation="..."`, the citation of the provision it implements. It is optional in the realm's own layer.
 5. **Single inheritance only.** No metaclasses, no class decorators, no nested classes, no `exec`,
-   `eval`, `compile`, `globals`, `locals`, `setattr`, `__import__`, `open`, no dunder attribute access
+   `eval`, `compile`, `globals`, `locals`, `setattr`, `delattr`, `__import__`, `open`, no dunder attribute access
    (`__class__`, `__dict__`, `__bases__`, `__subclasses__`, ...). These are the same restrictions as
    codex code today ([Design choices](../architecture/design-choices.md)). No default arguments either,
    on a method, a nested function or a lambda. An attribute is set only on the event a hook was given, by plain
@@ -553,7 +564,7 @@ forms: Spain's `local_regime` declares `uses = ["procedure"]` and calls
 
 | Call | Does |
 |---|---|
-| `self.ggg.<op>(**args)` | queues GGG operation `<op>` as an effect, as codex effects work today |
+| `self.ggg.<op>(**args)` | queues GGG operation `<op>`, one that changes the realm, as an effect, as codex effects work today |
 | `self.deny(reason)` | a guard's refusal |
 | `from ggg import ...` | read-only access to the fields of GGG's entities that legislation may read: `get(id)`, `each()` and `find(field, value)` on an indexed field. A list reads as a tuple and a mapping as `row["code"]`; values are as the realm stores them (an attribute's status is `verified`, a parcel's owner `User:<id>`) |
 | `Ref(kind, id)` | GGG's `Ref`, e.g. `Ref("external", "INE")` |
@@ -1517,8 +1528,8 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   document (only the publication of a document does); and a chapter sees the zones the realm defined and never a member's home cell, which is as
   private as `Human.h3_index` (a chapter reads a member's district as `User.home_zone`, the id of a zone the realm
   defined). The arguments and results it gets carry no key material or credential (`secret=` on the operation: a
-  code, keys, private data, a request's body and reply, the home cell `zone_set` and `zone_clear` take), and neither
-  do the replies of its effects or the call a proposal carries and the result of running it, nor any call that an
+  code and an invite's id, its digest, keys, private data, a request's body and reply, the home cell `zone_set` and
+  `zone_clear` take), and neither do the replies of its effects or the call a proposal carries and the result of running it, nor any call that an
   operation carries into a guard or a hook (the steps of a task, what `call_for` forwards, a pending action's card),
   while the personal data the audit log keeps out (`private=`) still reaches the legislation that decides on it
   (I-PRV-1); and no read is answered while the codex loads.
@@ -1612,7 +1623,11 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   whatever one fails with is the chapter's failure, never the caller's; the operation's own audit event precedes
   theirs. Refused before they run and counted against the chapter: an effect that names a reserved operation
   (§10.4), one about a proposal or a federal vote whose action is reserved (a stop, a withdrawal, a vote, a
-  quarter's report of its leg), and one that carries a `timezone` (§4.5). The security review of #512 and #544
+  quarter's report of its leg), and one that carries a `timezone` (§4.5). An effect is a write from a list, the
+  operations GGG defines that change the realm: a read, an operation of the realm's own beyond GGG's, one about a
+  proposal or a vote but the filing of one, a person's own act (a `self.*` permission: the realm is no person, nor
+  its own member) and a step of the setup are refused, in the call and in any call it carries to a vote. An effect's reply reaches a later effect
+  (`$eff:<n>:<key>`) as a plain value only (text, a number, a flag), never a record or a list. The security review of #512 and #544
   decides whether chapters get capabilities of their own, and reviews the allowlist of what they read.
 - **Facts:** the facts of a forbid are the operation's args, as GGG supplies them. The settings it
   reads with `S.` were folded in at build.
@@ -1812,8 +1827,8 @@ codex checksum, so a receiver can tell which legislation the sender ran.
   quarter reports when it is adopted, after every upgrade and at each catch-up, so a new quarter is governed from its
   adoption and one already left without a codex is repaired at its next report. This restores what the realm adopted,
   the capital's codex in force, and creates nothing else. The capital tells a quarter again after a day, or once the
-  codex in force has changed, when the quarter took it up or refused it, and at the quarter's next report when it did
-  not answer. **The repair respects a quarter's own decision:** a quarter that runs a codex, or voted to run none
+  codex in force has changed, whatever the quarter answered, or if it did not answer: however often it reports, the
+  whole codex is not built, sent and recorded again sooner. **The repair respects a quarter's own decision:** a quarter that runs a codex, or voted to run none
   (`codex_uninstall`), answers that it refuses the codex sent whole, and says why; its audit log (the
   `federation_message` event) and both records of the message keep that answer. The quarter reads non-compliant until it runs the codex, and the
   capital's `FederationMessage` of each attempt keeps its answer.
@@ -1935,14 +1950,16 @@ proposal's `effective_at` (§5.2).
    it is nested, may change the team's department (its policy, its positions, who holds them, an invite to a
    seat of it, an expulsion, its place in the realm or its deletion) or take something from a member who holds a
    seat in it: a status other than active, a role, a permission from a profile they have, the authority the team
-   was given. A department, a seat or a member is named as the operations find it, by its name or by its
+   was given. A federal vote a capital's codex files is checked against the capital's team when it is filed, and
+   its action against each quarter's own team when it runs there. A department, a seat or a member is named as the operations find it, by its name or by its
    internal id, each operation in its own class (`user_set_status` finds a member, `user_remove` and
-   `role_revoke` a user). A department that is the team cannot be deleted until another is designated. A
+   `role_revoke` a user, `penalty_execute` the user a suspension names as its target, `invite_revoke` the seat of the
+   invite it names). A department that is the team cannot be deleted until another is designated. A
    realm still in setup when it was upgraded to the release that has `it_team_set` has a founder profile
    without `it_team.set` (existing profiles are not rewritten): its admins designate the team.
-4. **Reserved operations:** `codex.revert`, `codex.revert_fast`, `it_team.set`,
-   `sync_source_remove` and `membership_remove` (no chapter can forbid leaving a realm), and `codex_check_config` and
-   `codex_check_now`, when the realm checks its sync sources (§11.2).
+4. **Reserved operations:** `codex.revert`, `codex.revert_fast`, `codex_uninstall` (no codex can keep the root from
+   removing it), `it_team.set`, `sync_source_remove` and `membership_remove` (no chapter can forbid leaving a realm),
+   and `codex_check_config` and `codex_check_now`, when the realm checks its sync sources (§11.2).
    - No chapter may forbid them, guard them or hook them. The checker refuses it, and the runtime
      never calls chapters for them.
    - A proposal whose action is a reserved operation runs no legislation at all: no chapter's guard,
@@ -1957,6 +1974,9 @@ proposal's `effective_at` (§5.2).
      operation, `link_notify`, runs on the sync source and is not reserved: a chapter may hook it
      (`on_link_notify`, reading the new `status`, such as `Ended`) and may never guard or forbid it, so a
      side always learns that a link ended. The checker refuses a guard or a forbid on it.
+   - The report of an Email sender, `email_done`, is hook-only in the same way: a realm always learns that a mail
+     was sent. A new codex with a guard on it is refused; one installed before it became hook-only still loads,
+     its guard never runs, and its failures in `codex_status` say so.
 5. **History:** every codex ever active is kept, with its chapters in `ChapterSource`, so a revert
    needs no download. A checksum names a layered codex by its id, and a legacy codex by its `checksum` or by
    the `name@version` the history lists it by; one that is not in the history is not found, and neither
@@ -1989,7 +2009,11 @@ Kept deliberately simple: no automatic proposals. Realms exchange only what the 
      [`api/sync_checks.py`](../../src/realm_backend/api/sync_checks.py).
    - **What the check found is a public read,** `codex_releases_found` (paged): every release a check
      found in a record for the first time, once, with the sync source whose record listed it and when.
-     It is what the official journal reports (§9.6).
+     It is what the official journal reports (§9.6). A release that a record relaying its layer listed
+     first takes, once, the times and notes of the record of its own layer when that lists it: a relay
+     does not set them for the layer's publisher. A check logs at most 100 releases of a record, in the
+     order it lists them, the rest at later checks, and at most 2000 in all from the records of one sync
+     source: each is kept for good, with its entry in the journal, and neither may grow without end.
 3. **The codex page shows the result,** for example: "Spain published 2.4.0, effective 1 Jan 2027.
    Last checked 3 Nov 2026 14:00. [Propose install]".
 4. **Proposing the install:** anyone with `proposal.create` can press the button. The realm builds

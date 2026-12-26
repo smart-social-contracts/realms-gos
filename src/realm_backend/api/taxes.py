@@ -1,4 +1,4 @@
-from core import chain
+from core import auth, chain
 from core.db import DRAFTS, Conflict, Fail, Forbidden, each, find, first, latest, next_id, page_by, view, window
 from ggg import Land, Member, Organization, TaxDeclaration, TaxPolicy, Token, User
 from core.op import op
@@ -206,7 +206,7 @@ def payers(entry, start, count):
         return {p.owner for p in Land.load_some(start, count) if p.status == "active" and p.owner}
     exempt = set(entry["facts"].get("exempt_profiles") or [])
     return {f"User:{m.id}" for m in Member.load_some(start, count)
-            if m.status == "active" and not (User[m.id] and exempt & {p.id for p in User[m.id].profiles})}
+            if m.status == "active" and not (User["id", m.id] and exempt & {p.id for p in User["id", m.id].profiles})}
 
 
 def taxable(entry, payer):
@@ -294,13 +294,17 @@ def tax_assess(c, args):
             "next": start + count if start + count <= last else None}
 
 
-def declarant_of(c, args):
-    """Who declares: the caller, or the ``organization`` they administer."""
+def declarant_of(c, args, acting=True):
+    """Who declares: the caller, or the ``organization`` they administer, and, for a declaration (``acting``), act for:
+    not while suspended (auth.acting_admin). A read only asks that they administer it."""
     if not args.get("organization"):
         return f"User:{c.user}"
-    if c.user not in (find(Organization, args["organization"]).admins or []):
-        raise Forbidden(f"you do not administer {args['organization']}")
-    return f"Organization:{args['organization']}"
+    org = find(Organization, args["organization"])
+    if acting:
+        auth.refuse_unless_acting_admin(org, c.user)
+    elif c.user not in auth.admins_of(org):
+        raise Forbidden(f"you do not administer {org.id}")
+    return f"Organization:{org.id}"
 
 
 @op("tax.declare")
@@ -329,7 +333,7 @@ def tax_policy_view(c, args):
     up to ten newest ``drafts``, and one page of the ``declarations`` of the caller, or of an ``organization`` they
     administer (``from``, ``count``); ``next`` continues it. Members read the policy they are taxed under: everything
     else stays with the declarant."""
-    declarant = declarant_of(c, args)
+    declarant = declarant_of(c, args, acting=False)
     current = first(TaxPolicy, "status", "adopted")
     symbol = symbol_of(current) if current else currency()
     drafts = [p for p in latest(TaxPolicy) if p.status == "draft"][:DRAFTS]

@@ -10,27 +10,25 @@
 	const DAY = 86400;
 	const SUGGESTED_DAYS = 30;
 
-	// The manual grant: the member picks the groups. "Everything" is never offered here; it is granted only by
-	// answering a request that asks for it.
+	// The manual grant: the member names the delegate and picks the groups, and nothing comes filled in from a link.
+	// "Everything" is never offered here; it is granted only by answering a request that asks for it.
 	let {
 		groups,
-		prefill,
 		ongranted
 	}: {
 		groups: Group[];
-		prefill: { delegate: string; name: string; description: string; groups: string[]; hours: number };
 		ongranted: (pending: boolean) => void;
 	} = $props();
 
 	const choices = $derived(groups.map(choiceOf));
 	const now = new Date();
 
-	let delegate = $state(prefill.delegate);
-	let name = $state(prefill.name);
-	let description = $state(prefill.description);
-	let ticked = $state<string[]>(groups.map((g) => g.id).filter((id) => prefill.groups.includes(id)));
+	let delegate = $state('');
+	let name = $state('');
+	let description = $state('');
+	let ticked = $state<string[]>([]);
 	let starts = $state(toLocalInput(now));
-	let expires = $state(toLocalInput(new Date(now.getTime() + (prefill.hours || SUGGESTED_DAYS * 24) * 3600 * 1000)));
+	let expires = $state(toLocalInput(new Date(now.getTime() + SUGGESTED_DAYS * DAY * 1000)));
 	let granting = $state(false);
 	let error = $state('');
 

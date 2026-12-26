@@ -31,8 +31,10 @@ pipx install --pip-args=--pre realms-gos
 realms local start --codex agora    # a realm governed by Agora, on your machine
 ```
 
-It ends with an address to open and an invitation code to join with. `--codex` takes any
-[first-party codex](https://github.com/smart-social-contracts/realms-codices) or a folder of your own.
+It ends with an address to open and an invitation code that joins one person as an administrator, within a day.
+`--codex` takes any [first-party codex](https://github.com/smart-social-contracts/realms-codices) or a folder of your
+own. The realm's founder is the local identity, which controls its canisters and counts for nobody in its departments:
+`--founder <principal>` names another, as [Getting started](docs/getting-started.md) explains.
 [Getting started](docs/getting-started.md) goes on from there, also with a realm you set up step by step.
 
 ## Documentation

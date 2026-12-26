@@ -8,7 +8,7 @@ from core.db import Forbidden
 from core.ratio import PERCENT
 from ggg import Appointment, Delegation, Department, Mandate, Position, Proposal, Realm, User, UserProfile, Vote
 from ic_python_db.constants import MAX_UNPAGED
-from kit import call, denied, later, ok
+from kit import call, denied, later, ok, timers_but_the_look
 
 
 @op.op("proposal.vote", delegable=True, governed=lambda a: Department["Infrastructure"])
@@ -56,7 +56,7 @@ def test_vote_is_replaced_until_deadline_then_closed():
 def test_claude_votes_for_alice():
     world.build()
     p = ok("proposal_create", "alice", title="x")["proposal"]
-    Delegation(id="d1", grantor="alice", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active",
                scope={"operations": ["proposal.vote"]}, expires_at=fake_chain.now() + 86400)
     ok("proposal_vote", "claude-conn", proposal=p, choice="yes", on_behalf_of="alice")
     v = Vote[f"{p}:alice"]
@@ -220,6 +220,7 @@ def test_I_GOV_3_a_departments_quorum_is_enforced():
 def test_I_GOV_1_governed_call_becomes_a_proposal_and_replays_once():
     world.build()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     out = ok("mandate_create", "ctl", title="Road works", scope={"max_value": 200000}, executor="Infrastructure")
     assert out["requires_vote"] and Mandate.count() == 0
     p = out["proposal"]
@@ -443,7 +444,7 @@ def test_a_governed_call_under_power_of_attorney_replays_as_the_grantor():
     world.policy(Department["Infrastructure"], 2, 3)
     Department["Infrastructure"].head = "bob"
     world.seat("infrastructure.board", "bob", Department["Infrastructure"])  # a head votes with the seat they hold
-    Delegation(id="d1", grantor="carla", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="carla", delegate="claude-conn", link="carla|claude-conn", status="active",
                scope={"operations": ["proposal.vote"]}, expires_at=fake_chain.now() + 86400)
     p = ok("t_governed_whoami", "claude-conn", on_behalf_of="carla")["proposal"]
     assert (Proposal[p].proposer, Proposal[p].on_behalf_of) == ("carla", "carla")
@@ -511,7 +512,7 @@ def test_tally_is_kept_as_votes_are_cast_and_replaced():
     out = ok("proposal_get", "alice", proposal=p)
     assert out["tally"] == {"yes": 1, "no": 1, "abstain": 0} and out["eligible"] == len(world.PEOPLE)
     ok("user_set_status", "ctl", user="mallory", status="suspended")
-    assert "not eligible" in call("proposal_vote", "mallory", proposal=p, choice="yes")["error"]
+    assert "needs proposal.vote" in call("proposal_vote", "mallory", proposal=p, choice="yes")["error"]  # no vote
     assert ok("proposal_get", "alice", proposal=p)["eligible"] == len(world.PEOPLE)  # counted when the vote opened
     after = ok("proposal_create", "alice", title="z")["proposal"]
     assert ok("proposal_get", "alice", proposal=after)["eligible"] == len(world.PEOPLE) - 1
@@ -556,7 +557,7 @@ def test_a_zero_window_closes_a_vote_once_its_outcome_is_certain_and_runs_its_ac
     ok("governance_update", "ctl", voting_window=0)
     action = {"op": "governance_update", "args": {"voting_threshold": 60 * PERCENT}}
     p = ok("proposal_create", "alice", title="Raise the threshold", action=action)["proposal"]
-    assert Proposal[p].deadline == 0 and fake_chain.state["timers"] == []
+    assert Proposal[p].deadline == 0 and timers_but_the_look() == []
     vote_all(p, "yes", "alice", "bob", "dana")
     assert Proposal[p].status == "voting"
     later(30 * 86400)

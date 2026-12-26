@@ -1,8 +1,11 @@
+import json
+import pytest
+
 from core import auth
 from core.ratio import PERCENT
 import fake_chain
 import world
-from ggg import Appointment, Authority, Department, Organization, Position, Proposal
+from ggg import Appointment, Authority, Department, Document, Organization, Position, Proposal, Realm
 from kit import call, denied, later, ok
 
 DAY = 86400
@@ -27,6 +30,7 @@ def org_admin(principal):
 def test_story_agora_departments_and_clinics():
     depts = world.build()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     p = ok("department_create", "ctl", department="Roads", description="Roads and bridges")["proposal"]
     assert Department["Roads"] is None
     pass_proposal(p, "alice", "bob")
@@ -167,6 +171,7 @@ def test_staffing_from_above_follows_the_rule_above():
     world.build()
     treasury()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     out = ok("appoint", "ctl", position="treasury.treasurer", user="alice")
     assert Proposal[out["proposal"]].department.is_root
     pass_proposal(out["proposal"], *world.PEOPLE)
@@ -275,3 +280,154 @@ def test_an_organization_has_a_kind_that_tells_a_party_from_a_company():
     assert ok("organization_get", "bob", organization="harbour-party")["organization"]["kind"] == "association"
     listed = ok("organization_list", "bob", kind="union")["organizations"]
     assert [(o["id"], o["kind"]) for o in listed] == [("harbour-union", "union")]
+
+
+@pytest.mark.parametrize("admins", ["dr-ana", ["dr-ana", []], ["dr-ana", "dr-ana"], ["dr-ana", "Not A Principal"],
+                                    ["dr-ana", fake_chain.ANONYMOUS], {"dr-ana": 1}])
+def test_an_organization_lists_its_admins_as_distinct_principals(admins):
+    world.build()
+    org_admin("dr-ana")
+    out = call("organization_edit", "dr-ana", organization="clinic-b", admins=admins)
+    assert not out["ok"] and "admins" in out["error"], out
+    assert Organization["clinic-b"].admins == ["dr-ana"]
+    ok("organization_edit", "dr-ana", organization="clinic-b", admins=["dr-ana", "carla"])
+    assert Organization["clinic-b"].admins == ["dr-ana", "carla"]
+
+
+@pytest.mark.parametrize("stored", ["dr-ana", ["dr-ana", []], ["dr-ana", None]])
+def test_admins_stored_otherwise_count_for_the_principals_they_name(stored):
+    """Stored before organization_edit checked them: an admin listed as a bare text, or among values that are no
+    principal, administers the organization and answers for it as a party; nobody else does."""
+    depts = world.build()
+    world.person("hector")
+    world.seat("health.officer", "hector", depts["Health"], "license.issue")
+    world.seat("health.officer", "dr-ana", depts["Health"], "license.issue")
+    lic = ok("entitlement_apply", "dr-ana", kind="health", holder="Organization:clinic-b", department="Health")[
+        "entitlement"]
+    Organization["clinic-b"].admins = stored
+    assert auth.acting_admin(Organization["clinic-b"], "dr-ana") and not auth.acting_admin(Organization["clinic-b"], "d")
+    assert "party" in denied("entitlement_decide", "dr-ana", entitlement=lic, approve=True)
+    assert ok("organization_get", "alice", organization="clinic-b")["organization"]["admins"] == ["dr-ana"]
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+
+
+def deleted_parks():
+    """Parks, under Infrastructure, with a grant of authority from the root and one it gave, deleted by the root; Carla
+    may create departments through her seat in Infrastructure, which decides at 1 of 1."""
+    depts = world.build()
+    world.seat("infrastructure.organiser", "carla", depts["Infrastructure"], "org.create")
+    world.policy(depts["Infrastructure"], 1, 1)
+    ok("department_create", "ctl", department="Parks", parent="Infrastructure")
+    Authority(id="AUTH-1", grantor=Department["Administration"], target="Department:Parks", operations=["user.view"])
+    Authority(id="AUTH-2", grantor=Department["Parks"], target="Department:Infrastructure", operations=["user.view"])
+    ok("department_delete", "ctl", department="Parks")
+    return depts
+
+
+def test_a_deleted_department_leaves_no_grant_of_authority_and_its_name_is_retired():
+    deleted_parks()
+    assert Authority["AUTH-1"] is None and Authority["AUTH-2"] is None
+    refused = call("department_create", "carla", department="Parks", parent="Infrastructure")
+    assert refused["kind"] == "conflict" and "only the root department can make it again" in refused["error"]
+    assert Department["Parks"] is None
+    assert ok("department_create", "carla", department="Gardens", parent="Infrastructure").get("took_over") is None
+
+
+def test_the_root_makes_a_retired_name_again_and_the_new_department_takes_over_what_names_it():
+    deleted_parks()
+    out = ok("department_create", "ctl", department="Parks", parent="Infrastructure")
+    assert out["department"] == "Parks" and out["took_over"] is True
+    ok("department_delete", "ctl", department="Parks")
+    assert "only the root" in call("department_create", "carla", department="Parks", parent="Infrastructure")["error"]
+
+
+def test_a_codex_s_own_code_makes_a_retired_name_again():
+    from test_revert import as_codex
+
+    deleted_parks()
+    out = as_codex("department_create", {"department": "Parks", "parent": "Infrastructure"})
+    assert out["ok"] and out["took_over"] is True and Department["Parks"] is not None
+
+
+def test_a_codex_installed_again_makes_the_department_it_seeds_again_after_it_was_deleted():
+    from test_codex import package
+    from test_codex_voting_rules import set_up
+
+    seed = {"departments": [{"name": "Parks", "description": "Parks and gardens"}]}
+    set_up("syntropia", seed=seed)  # Syntropia makes the departments its manifest seeds; Agora 2.0.0 makes its own in code
+    ok("department_delete", "ctl", department="Parks")
+    world.seat("infrastructure.organiser", "carla", Department["Infrastructure"], "org.create")
+    world.policy(Department["Infrastructure"], 1, 1)
+    assert "only the root" in call("department_create", "carla", department="Parks", parent="Infrastructure")["error"]
+    ok("codex_install", "frank", **package("syntropia", seed=seed, version="1.3.2"))
+    assert Department["Parks"].description == "Parks and gardens"
+
+
+@pytest.mark.parametrize("left", ["authority", "document"])
+def test_a_department_deleted_before_names_were_retired_is_retired_by_what_still_names_it(left):
+    depts = world.build()
+    world.seat("infrastructure.organiser", "carla", depts["Infrastructure"], "org.create")
+    world.policy(depts["Infrastructure"], 1, 1)
+    if left == "authority":
+        Authority(id="AUTH-9", grantor=Department["Administration"], target="Department:Archive", operations=["user.view"])
+    else:
+        Document(id="DOC-9", department="Archive", title="Minutes")
+    refused = call("department_create", "carla", department="Archive", parent="Infrastructure")
+    assert refused["kind"] == "conflict" and "deleted department" in refused["error"]
+    assert ok("department_create", "ctl", department="Archive", parent="Infrastructure")["took_over"] is True
+
+
+def test_two_thousand_retired_names_crowd_out_nothing_the_realm_keeps():
+    from api import orgs
+    from core import signing
+
+    world.build()
+    for n in range(2000):
+        orgs.retire(f"Department number {n:04d} with a long name", True)
+    assert orgs.retired("Department number 1999 with a long name")
+    ok("setup_step", "ctl", step="realm", name="Agora")  # setup's record
+    ok("governance_update", "ctl", voting_window=3 * DAY)  # the proposal rules
+    signing.keep("journal", first_day="2026-12-25")  # the signing state
+    data = Realm["1"].manifest_data
+    assert "realm" in data["setup"]["done"] and signing.state("journal")["first_day"] == "2026-12-25"
+    assert "retired" not in json.dumps(data)
+
+
+def test_a_delegate_of_a_root_holder_does_not_make_a_retired_name_again():
+    """No grant reaches department_create in this release (poa.ENABLED); were one to, the root's power to take over a
+    deleted department's filings and grants is still not the delegate's."""
+    from api import orgs
+    from core.op import Call
+
+    deleted_parks()
+    ok("delegation_grant", "ctl", delegate="claude-conn", groups=["*"], expires_in=30 * DAY)  # everything
+    assert call("department_create", "claude-conn", department="Parks", parent="Infrastructure",
+                on_behalf_of="ctl").get("denied") and Department["Parks"] is None
+    assert orgs.with_the_roots_power(Call("ctl", "ctl", "user"))
+    assert not orgs.with_the_roots_power(Call("ctl", "claude-conn", "user"))
+
+
+@pytest.mark.parametrize("name", ["Parks:North", ":", "Parks:", 7])
+def test_a_new_department_takes_no_colon_in_its_name_however_it_is_made(name):
+    from test_revert import as_codex
+
+    world.build()
+    refused = call("department_create", "ctl", department=name, parent="Infrastructure")
+    assert refused["kind"] == "invalid_argument" and "cannot be a department's name" in refused["error"], refused
+    by_codex = as_codex("department_create", {"department": name, "parent": "Infrastructure"})
+    assert not by_codex["ok"] and "cannot be a department's name" in by_codex["error"]
+    assert Department["id", name] is None if isinstance(name, str) else True
+    assert ok("department_create", "ctl", department="Parks North", parent="Infrastructure")["department"]
+
+
+def test_a_department_stored_with_a_colon_in_its_name_keeps_its_key_scopes_as_before():
+    """Made before names were checked: its key scopes, ``dept:<name>``, are read up to the first ':', so the staff of
+    the department its name begins with manage them, as they did."""
+    from api import crypto
+
+    depts = world.build()
+    Department(id="Parks", parent=depts["Infrastructure"])
+    Department(id="Parks:North", parent=depts["Infrastructure"])
+    world.seat("parks.keeper", "carla", Department["Parks"], "document.manage")
+    assert "carla" in crypto.managers("dept:Parks:North:doc:DOC-1")
+    assert "carla" in crypto.managers("dept:Parks")

@@ -15,8 +15,8 @@ from core import op, poa
 from api.proposals import day_of
 from core.pending import FSI, HIDDEN, PDI, SPACES, quoted, readable
 from ggg import (Appeal, Appointment, Attribute, Bid, Case, Contract, Court, Delegation, Department, Dispute, Event,
-                 FinancialReport, FiscalPeriod, Identity, Land, License, Notification, PendingAction, Penalty, Position,
-                 Proposal, Tender, Transfer, User, Verdict)
+                 FinancialReport, FiscalPeriod, Identity, Land, License, Notification, Organization, PendingAction,
+                 Penalty, Position, Proposal, Tender, Transfer, User, Verdict, Realm)
 from kit import denied, later, ok, rows
 from test_assets import RX, agora as land_world, license_clinic, ledger_calls, metadata_reply, order, prescribe, register
 from test_justice import PLANS, agora as court_world, trial
@@ -377,7 +377,7 @@ def test_every_signing_operation_has_a_title_and_a_summary():
 @each_act
 def test_a_delegated_signing_call_is_forbidden_whatever_the_grant(name):
     act = ACTS[name]()
-    legacy = Delegation(id="old", grantor=act.official, delegate="claude-conn", status="active",
+    legacy = Delegation(id="old", grantor=act.official, delegate="claude-conn", link=f"{act.official}|claude-conn", status="active",
                         scope={"operations": [op.ops()[name]["perm"]]}, expires_at=fake_chain.now() + DAY)
     assert "cannot be done under this power of attorney" in denied(name, "claude-conn", on_behalf_of=act.official,
                                                                   **act.args)
@@ -496,7 +496,7 @@ def test_a_party_is_refused_at_filing_and_at_approval(name, monkeypatch):
 
 def test_the_acts_without_a_party_hook_are_the_ones_that_name_no_party():
     assert set(ACTS) - set(PARTY) == {"credential_issue", "credential_revoke", "contract_terminate", "land_assess",
-                                      "report_issue", "tender_award"}
+                                      "report_issue"}
 
 
 BECOMES_A_PARTY = {
@@ -505,6 +505,7 @@ BECOMES_A_PARTY = {
     "land_freeze": lambda act: setattr(Land[act.args["land"]], "owner", f"User:{act.official}"),
     "dispute_reject": lambda act: setattr(Dispute[act.args["dispute"]], "claimant", act.official),
     "verdict_issue": lambda act: setattr(Verdict[act.args["verdict"]].case, "plaintiff", f"User:{act.official}"),
+    "tender_award": lambda act: setattr(Organization["buildco"], "admins", [*Organization["buildco"].admins, act.official]),
 }
 
 
@@ -525,6 +526,7 @@ def test_the_official_who_is_a_party_to_the_matter_signs_nothing_about_it(name):
 def test_a_governed_signing_act_files_a_proposal_when_the_department_decides_by_vote():
     act = ACTS["token_freeze"]()
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     grant("sign", grantor="bob")
     action = file("token_freeze", grantor="bob", **act.args)
     assert lines(action, "bob")["What happens next"] == "Files a proposal under Administration; the realm votes"

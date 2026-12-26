@@ -7,11 +7,13 @@ import ggg_methods as g
 import world
 from core import op
 from core.candid import Reader
-from ggg import Budget, Department, KeyEnvelope, Mandate, Procedure, Proposal, Quarter, Realm, User, UserProfile
+from ggg import (Budget, Department, FederalVote, KeyEnvelope, Mandate, Position, Procedure, Proposal, Quarter, Realm,
+                 User, UserProfile)
 from kit import ok, rows
 from mirror import FakePrincipal as P
 from test_assets import RX, agora, license_clinic, prescribe
 from test_crypto import REPORT, health
+from test_delegation_affairs import lend
 from test_treasury import draft, setup_finance
 
 
@@ -191,6 +193,14 @@ def test_a_caller_is_answered_about_itself():
     assert g.ggg_user_get(P("mallory"))["Ok"]["user"]["id"] == "mallory"
 
 
+def test_a_controller_with_no_user_record_is_answered_about_itself():
+    world.build()
+    assert User["ctl"] is None
+    caller("ctl")
+    me = g.ggg_me({"on_behalf_of": None})["Ok"]
+    assert (me["user"]["id"], me["member"], me["permissions"]) == ("ctl", None, ["all"])
+
+
 def install_args(founder="frank", **kw):
     return {"founder": P(founder), "network": "staging", "registry": None, "test_mode": False, **kw}
 
@@ -216,7 +226,7 @@ def test_the_host_installs_the_realm_once_and_names_its_canisters():
     wrong = {"frontend": None, "file_registry": None, "extra": [("monad_gos:oracle", P("x"))]}
     assert "InvalidArgument" in do(g.ggg_host_infrastructure(wrong))["Err"]
     ok("setup_step", "frank", step="realm", name="Agora")
-    ok("setup_launch", "frank")
+    world.launch("frank")
     caller("ctl")
     assert "Conflict" in do(g.ggg_host_infrastructure(canisters))["Err"]
 
@@ -242,3 +252,46 @@ def test_an_optional_record_argument_is_asked_as_the_record():
                                   ("codex_revert", "opt CodexRevertArgs", {"codex": "sha256:x"})):
         assert ggg_api.request(operation, arg_t, arg) == arg
         assert ggg_api.request(operation, arg_t, None) == {}
+
+
+CODE = "QWERTYUIOPASDFGH"  # an invite code of as many letters as one the realm draws
+INVITE = {"op": "invite_create", "args": {"code": CODE, "max_uses": 1}}
+
+
+def test_a_proposal_built_from_its_row_shows_no_secret_of_the_call_it_carries_nor_of_its_result():
+    """A reply that gives only a proposal's id (proposal_open, proposal_finalize, call_for) is a record built from the
+    row: it shows what proposal_get shows, the invite's code in neither the action nor a result an earlier release kept."""
+    world.build()
+    Proposal(id="P-1", title="Invite", proposer="alice", department=Department["Administration"], status="draft",
+             action=INVITE)
+    Proposal(id="P-2", title="Invited", proposer="alice", department=Department["Administration"], status="executed",
+             action=INVITE, result={"ok": True, "invite": {"code": CODE, "max_uses": 1}})
+    caller("ctl")
+    opened = do(g.ggg_proposal_open("P-1"))["Ok"]
+    assert opened["action"]["Call"]["method"] == "ggg_invite_create" and CODE not in repr(opened)
+    for pid in ("P-1", "P-2"):
+        record = ggg_api.to_ggg(pid, "Proposal")
+        assert record["action"]["Call"]["method"] == "ggg_invite_create" and CODE not in repr(record), pid
+    assert ggg_api.to_ggg("P-2", "Proposal")["result"]
+
+
+def test_a_federal_vote_built_from_its_row_shows_no_secret_of_the_call_it_carries():
+    world.build()
+    FederalVote(id="FV-1", action=INVITE, deadline=fake_chain.now() + 3600)
+    record = ggg_api.to_ggg("FV-1", "FederalVote")
+    assert record["action"]["Call"]["method"] == "ggg_invite_create" and CODE not in repr(record)
+
+
+def test_a_pending_action_built_from_its_row_shows_its_call_with_the_secrets_blank():
+    """Only the grantor and the delegate, calling in person, read the code of the call a pending action holds (the
+    card, core.pending): a record built from the row, with no card to go by, has it blank."""
+    world.build()
+    world.profile("reader", "user.view")
+    Position["civil-registry.clerk"].headcount = 2
+    world.grant(Department["Civil Registry"], "org.appoint")
+    ok("invite_create", "dana", profile="reader", position="civil-registry.clerk", code="SEAT-PLAIN-CODE-1")
+    lend("alice", "membership")
+    pending_id = ok("realm_join", "claude-conn", on_behalf_of="alice", code="SEAT-PLAIN-CODE-1")["pending"]
+    record = ggg_api.to_ggg(pending_id, "PendingAction")
+    assert record["call"]["method"] == "ggg_realm_join" and "SEAT-PLAIN-CODE-1" not in repr(record)
+

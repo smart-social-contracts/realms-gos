@@ -2,6 +2,7 @@
 import { DelegationChain, Ed25519KeyIdentity, Ed25519PublicKey } from '@icp-sdk/core/identity';
 import { Principal } from '@icp-sdk/core/principal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { frameInPortal, sendBridgeInit } from './test-stubs/portal-frame';
 
 /** The portal's end: what the realm sent, and a way to answer with a delegation. */
 let sent: any[];
@@ -40,11 +41,12 @@ beforeEach(async () => {
 	window.history.replaceState({}, '', '/?portal=1');
 	sent = [];
 	bridge = await import('./portal-bridge');
+	frameInPortal();
 	dispose = bridge.initPortalBridge();
 	const channel = new MessageChannel();
 	hostPort = channel.port1 as unknown as MessagePort;
 	hostPort.onmessage = (event) => sent.push(event.data);
-	window.dispatchEvent(new MessageEvent('message', { data: { type: 'bridge:init' }, ports: [channel.port2 as any] }));
+	sendBridgeInit(channel.port2 as any);
 	await settle();
 });
 afterEach(() => {
@@ -113,6 +115,18 @@ describe('the session the portal hands over in stages', () => {
 		expect(bridge.getPortalDelegationIdentity()).toBeNull();
 		await deliver({ ready: [Q1], done: true });
 		expect(bridge.getPortalDelegationIdentity()?.getPrincipal().toText()).toBe(visitor.getPrincipal().toText());
+	});
+
+	it('announces the session without handing out its identity', async () => {
+		const announced = vi.fn();
+		window.addEventListener('portal:auth', announced);
+		await deliver({ ready: [Q1], done: true });
+		window.removeEventListener('portal:auth', announced);
+		const detail = (announced.mock.calls[0][0] as CustomEvent).detail;
+		expect(detail).not.toHaveProperty('identity');
+		const held = bridge.getPortalDelegationIdentity();
+		expect(held).not.toBeNull();
+		expect(Object.values(detail)).not.toContain(held);
 	});
 
 	it('announces the session once, not on every wider delegation', async () => {

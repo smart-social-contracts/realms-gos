@@ -10,7 +10,8 @@ from core import sandbox, sync_log
 from api import assets, members, proposals
 from core.db import Conflict, Fail, Forbidden, Unavailable, each, find, next_id, page, put, view
 from core.ic_keys import TEST_NETWORKS
-from ggg import Forward, GuestUser, LayeredCodex, Member, Proposal, Quarter, Realm, User, UserProfile, Zone
+from ggg import (CensusRecord, Department, Forward, GuestUser, HomeQuarter, Human, LayeredCodex, Member, Proposal,
+                 Quarter, Realm, User, UserProfile, Zone)
 from api import codex as runtime
 from core.op import filing, op, run
 from core.pending import quoted
@@ -26,9 +27,17 @@ MAX_QUARTERS = 500
 # GGG 0.3.1 dropped splitting and merging, which nothing ever did: a quarter a release before 0.8.3 put in one of them
 # is still listed, and still goes back to active, but none goes into them.
 STATUSES = ("setup", "active", "suspended", "splitting", "merging")
+CODEX_NAME_MAX = 256  # characters of the codex id and version a quarter reports
+# A realm's stages (GGG's RealmStatus), as the realm keeps them: the ones a capital's settings may give its quarters.
+STAGES = ("setup", "alpha", "beta", "production", "deprecation", "terminated")
 MOVES = {"setup": {"active"}, "active": {"suspended"}, "suspended": {"active"}, "splitting": {"active"},
          "merging": {"active"}}
 RULE = {"kind": "majority_of_quarters", "threshold": ONE // 2, "absent": "wait"}
+# How long after a federal vote's deadline the capital takes its quarters' legs (``grace``), and how much longer a vote
+# whose rule says ``absent: wait`` waits for the legs still missing (``wait_at_most``; null: for as long as it takes),
+# unless the realm's rule says otherwise. A vote opened before a release kept them waits as its rule said, with the
+# grace (api.federation.reporting_ends, waiting_ends).
+GRACE, WAIT_AT_MOST, LONGEST = 24 * 3600, 7 * 86400, 365 * 86400
 KINDS, ABSENT = ("majority_of_quarters", "majority_of_members"), ("wait", "no", "ignore")
 FIELDS = ("id", "name", "index", "status", "population", "codex_id", "codex_version", "compliance", "last_sync")
 # What of a directory row the quarters are told of when it changes. ``last_sync`` is left out: it moves at every sync, so a
@@ -40,7 +49,7 @@ NOTABLE = ("name", "index", "status", "codex_id", "codex_version", "compliance")
 POPULATION_STEP = 100  # a quarter's population is told when it has moved by one in this many of the quarter's capacity
 # Seconds between looks at the conductor while Casals builds a quarter quarter_add asked for.
 ADOPT_EVERY = 60
-INSTALL_AGAIN = 3600  # seconds after which an install that failed in a new quarter is tried again
+INSTALL_AGAIN = 24 * 3600  # seconds after which an install that failed in a new quarter is tried again: once a day
 # What adopt() does for a quarter Casals has built, in order.
 ADOPTION = ("join", "configure", "register", "sync", "furnish", "launch")
 # The canisters a quarter installs code from, which ``furnish`` gives it from its capital's own settings. The others of
@@ -110,8 +119,15 @@ def capital():
     return realm().federation_realm_id if federated() else chain.self_id()
 
 
+def of_this_realm(cid):
+    """Whether ``cid`` is one of this realm's quarters: its capital, this canister, or a quarter its directory lists."""
+    return cid in (capital(), chain.self_id()) or Quarter["id", cid] is not None
+
+
 def population():
-    return Member.count_by("status", "active")
+    """The active members here, but for those on the move to another quarter: that quarter counts them once it has
+    taken them in."""
+    return Member.count_by("status", "active") - sum(1 for m in on_the_move() if m.status == "active")
 
 
 def codex():
@@ -219,7 +235,7 @@ def zones_of(cid):
     count singles out a person, so no reply carries one."""
     if cid == chain.self_id():
         return zones_held()
-    return None if federated() else Quarter[cid].zones
+    return None if federated() else Quarter["id", cid].zones
 
 
 def flagged(row):
@@ -229,7 +245,7 @@ def flagged(row):
 
 
 def directory():
-    return [flagged(row) for row in [me()] + [view(q, *FIELDS) for q in known()]]
+    return [flagged(row) for row in [me()] + [view(q, *FIELDS, "last_activity_at") for q in known()]]
 
 
 def shown_population(q):
@@ -247,7 +263,8 @@ def announced(q):
 
 
 def published_rule():
-    return {**RULE, "window": proposals.window(), **(realm().manifest_data or {}).get("federation", {}).get("rule", {})}
+    return {**RULE, "grace": GRACE, "wait_at_most": WAIT_AT_MOST, "window": proposals.window(),
+            **(realm().manifest_data or {}).get("federation", {}).get("rule", {})}
 
 
 def capacity():
@@ -273,14 +290,14 @@ def ask(cid, name, payload):
     """Run operation ``name`` on another realm canister. A call to a canister of this federation, the capital or a
     quarter, carries the checksum of the codex this realm runs, so that the receiver can tell which legislation the
     sender ran while a switch is under way (§9.5)."""
-    if Quarter[cid] is not None:
+    if Quarter["id", cid] is not None:
         payload = {**payload, "codex": codex()["id"]}
     reply = yield from chain.call_op(cid, name, payload)
     return json.loads(reply or '{"ok": false, "error": "no reply"}')
 
 
 def registered(principal):
-    q = Quarter[principal]
+    q = Quarter["id", principal]
     if q is None:
         raise Forbidden(f"{principal} is not a registered quarter canister")
     return q
@@ -299,11 +316,12 @@ def record(c, args):
     if federated():
         raise Conflict("quarters report to their capital")
     q = registered(c.by)
-    if args.get("leg"):
-        from api import federation
+    for key in ("codex_id", "codex_version"):  # shown to anyone by quarter_directory
+        if key in args and not (isinstance(args[key], str) and len(args[key]) <= CODEX_NAME_MAX):
+            raise Fail(f"{key} is a text of at most {CODEX_NAME_MAX} characters")
+    from api import federation, propagation  # they import this module, propagation through the install task
 
-        federation.record_leg(q, args["leg"])
-    from api import propagation  # it imports the install task, which imports this module
+    leg_recorded = bool(args.get("leg")) and federation.record_leg(q, args["leg"])
 
     now, shown = chain.now(), shown_population(q)  # what its row shows the quarters until this report
     changed = put(q, population=int(args.get("population", q.population)),
@@ -315,13 +333,14 @@ def record(c, args):
         known = q.zones  # a zone the realm defined stays defined: only the others need a look
         changed += put(q, zones={zone: int(n) for zone, n in args["zones"].items() if zone in known or held_zone(zone)})
     propagation.correct(q, args.get("codex_id"))
+    federation.tell_owed(q)  # how the federal votes it has not taken ended
     notable = bool(set(changed) & set(NOTABLE)) or drifted(q, shown)
     if notable:
         announce(q)
     full = scale_at(capacity())
     if _scale["check"] or q.population >= full or population() >= full:  # a quarter, or the capital, is full
         want_quarter()
-    return q, notable or bool(args.get("leg"))
+    return q, notable or leg_recorded
 
 
 def drifted(q, shown):
@@ -342,7 +361,7 @@ def announce(q):
 
 def held_zone(zone_id):
     """Whether the realm defines ``zone_id``: a report keeps no other."""
-    z = Zone[zone_id]
+    z = Zone["id", zone_id]
     return z is not None and z.defined
 
 
@@ -402,7 +421,7 @@ def asking():
     and a realm whose members turned down one quarter never asked for another. A realm that filed before then kept no
     proposal id: it asks again too."""
     asked = scaling().get("request")
-    p = Proposal[asked] if asked else None
+    p = Proposal["id", asked] if asked else None
     return p is not None and p.status in OPEN
 
 
@@ -435,12 +454,12 @@ def apply_directory(reply, state):
         if row["id"] == chain.self_id():
             index, flag, label = row["index"], row.get("compliance"), row["name"]
             continue
-        q = Quarter[row["id"]] or Quarter(id=row["id"])
+        q = Quarter["id", row["id"]] or Quarter(id=row["id"])
         put(q, **{k: row.get(k, getattr(q, k)) for k in FIELDS[1:]})  # a capital on the previous release sends no compliance
         seen.add(q.id)
     gone = reply.get("removed", []) if reply.get("delta") else [q.id for q in known() if q.id not in seen]
     for cid in gone:
-        q = Quarter[cid]
+        q = Quarter["id", cid]
         if q is not None:
             q.delete()
     return index, flag, label
@@ -448,13 +467,10 @@ def apply_directory(reply, state):
 
 def apply_zones(definitions):
     """Define the capital's zones here, by id: the realm's codex defines its districts on the capital alone, and a zone
-    this quarter has already is redefined in place. A zone the quarter defined itself stays; a member's home cell is
-    left as it is."""
+    this quarter has already is redefined in place. A zone the quarter defined itself stays; a member's home cell under
+    the id becomes the realm's zone, and its member is told (assets.define_zone)."""
     for d in definitions:
-        try:
-            assets.define_zone(d["zone"], d["name"], d["kind"])
-        except Conflict:  # a member's home cell
-            pass
+        assets.define_zone(d["zone"], d["name"], d["kind"])
 
 
 def remember(**values):
@@ -476,7 +492,7 @@ def quarter_register(c, args):
 
 
 def register(cid, name=None):
-    if Quarter[cid] or cid == chain.self_id():
+    if Quarter["id", cid] or cid == chain.self_id():
         raise Conflict(f"{cid} is already part of this federation")
     if Quarter.count() >= MAX_QUARTERS:
         raise Conflict(f"a federation has at most {MAX_QUARTERS} quarters")
@@ -573,11 +589,27 @@ def built(member):
     return row["canister_id"] if row and row.get("status") == "ready" and row.get("canister_id") else None
 
 
+def furnished_root_policy():
+    """The root department's policy a new quarter starts from: the capital's, without its veto holders, who hold no
+    seat in the quarter."""
+    return {k: v for k, v in (proposals.root().policy or {}).items() if k != "veto"}
+
+
+def quarter_launch_args():
+    """What the capital launches a new quarter with. A root that decides by one officer, which the quarter takes from
+    the capital, has no officer in a quarter nobody has joined yet: it launches with ``empty_root``, as setup_launch
+    asks, and only a vote of the quarter's members can then fill its root or change how it decides. A root that votes
+    launches without it."""
+    from core.op import by_one
+
+    return {"empty_root": True} if by_one(furnished_root_policy()) else {}
+
+
 def adoption_step(step, cid, name):
     """One step of ``adopt`` for the quarter ``cid``, registered here as ``name``: it fails unless the quarter says it
     is done. A generator."""
     if step == "register":
-        if not Quarter[cid]:
+        if not Quarter["id", cid]:
             register(cid, name)
         return
     if step == "furnish":
@@ -587,20 +619,32 @@ def adoption_step(step, cid, name):
     operation, args = {"join": ("quarter_join_federation", {"capital": chain.self_id()}),
                        "configure": ("setup_step", registration),
                        "sync": ("quarter_sync", {}),
-                       "launch": ("setup_launch", {})}[step]
+                       "launch": ("setup_launch", quarter_launch_args())}[step]
     reply = json.loads((yield from chain.call_op(cid, operation, args)) or "{}")
     if not reply.get("ok") and not (step == "join" and "already belongs" in str(reply.get("error"))):
         raise Fail(f"{cid} did not {step}: {reply.get('error')}")
 
 
+# Why a quarter is not furnished with an extension the capital installed before it kept package digests: nothing would
+# say which bytes the quarter should run, and what the registry holds now is not what the capital's vote approved.
+UNRECORDED = ("extension {extension} has no recorded digest on the capital: reinstall {extension} {version} with its "
+              "checksum (a vote), then the quarter is furnished at the next look")
+
+
 def furnish(cid):
     """Give the quarter ``cid`` what its capital has and no other step of ``adopt`` gives it: the file registry and
-    marketplace it installs code from, the capital's trust policy, and every extension the capital has installed, at the
-    capital's version. Without it the quarter's members see none of the realm's screens. It runs before the quarter
-    launches, while its root department still decides alone, so that each call runs at once instead of becoming a
-    proposal in a quarter that has no members yet. An extension the quarter already has at that version is left as it
-    is, so a retried step installs only what is missing. One from an address is an install task in the quarter: the step
-    is not done until the task is, and a later look asks how it went (``jobs``). A generator."""
+    marketplace it installs code from, the capital's trust policy, the capital's voting rules and its root department's
+    policy to start from (a quarter does not launch without a quorum and a decided root policy, and changes them later
+    by its own vote; the root's veto holders are left out, as they hold no seat in the quarter), and every extension
+    the capital has installed, at the capital's version and named by the package digest the capital's row keeps, so
+    that the quarter, approval on, installs exactly the code the capital runs; a row installed before the capital kept
+    digests fails the step until it is reinstalled with its checksum (``UNRECORDED``). One the capital installed from an
+    address is named by that address and checksum, which pin every byte of it: it is an install task in the quarter, the
+    step is not done until the task is, and a later look asks how it went (``jobs``). Without it the quarter's members
+    see none of the realm's
+    screens. It runs before the quarter launches, while its root department still decides alone, so that each call runs
+    at once instead of becoming a proposal in a quarter that has no members yet. An extension the quarter already has
+    at that version is left as it is, so a retried step installs only what is missing. A generator."""
     from ggg import Extension
 
     r = realm()
@@ -608,8 +652,12 @@ def furnish(cid):
     trust = {"require_marketplace_approval": bool(r.require_marketplace_approval),
              "trusted_approvers": list(r.trusted_approvers or []),
              "trusted_principals": list(r.trusted_principals or [])}
+    rule = proposals.realm_rule()
+    voting = {"voting_threshold": rule["threshold"], "voting_quorum": rule["quorum"], "voting_window": proposals.window()}
+    policy = {"department": proposals.root().id, **furnished_root_policy()}
     for operation, args in (("realm_configure_infrastructure", infrastructure),
-                            ("realm_configure_trust_policy", trust)):
+                            ("realm_configure_trust_policy", trust), ("governance_update", voting),
+                            ("department_set_policy", policy)):
         if args:
             yield from furnished(cid, operation, args)
     listed = yield from furnished(cid, "extension_list", {"count": 500})
@@ -619,10 +667,18 @@ def furnish(cid):
         rows, start = page(Extension, {"from": start, "count": 500})
         for e in rows:
             if e.status == "installed" and e.version and has.get(e.id) != e.version:
-                job = (pending().get("jobs") or {}).get(e.id) or (yield from furnished(
-                    cid, "extension_install", {"extension": e.id, "version": e.version, **(e.package or {})})).get("job")
-                if job:
-                    jobs[e.id] = job
+                if e.package:  # installed from an address: its url and checksum name every byte the capital runs
+                    # A job is the install of these files at this version: another version or package is another job.
+                    key = f"{e.id} {e.version} {e.package['checksum']}"
+                    job = (pending().get("jobs") or {}).get(key) or (yield from furnished(
+                        cid, "extension_install", {"extension": e.id, "version": e.version, **e.package})).get("job")
+                    if job:
+                        jobs[key] = job
+                    continue
+                if not e.digest:
+                    raise Fail(UNRECORDED.format(extension=e.id, version=e.version))
+                yield from furnished(cid, "extension_install",
+                                     {"extension": e.id, "version": e.version, "checksum": e.digest})
     if jobs:
         set_pending({**pending(), "jobs": jobs})
     for name, job in jobs.items():
@@ -630,7 +686,7 @@ def furnish(cid):
         if state["status"] == "failed" and chain.now() - state["finished_at"] >= INSTALL_AGAIN:
             set_pending({**pending(), "jobs": {n: j for n, j in pending()["jobs"].items() if n != name}})
         if state["status"] != "done":
-            raise Fail(f"{cid} has not installed {name}: {state['error'] or state['status']}")
+            raise Fail(f"{cid} has not installed {name.partition(' ')[0]}: {state['error'] or state['status']}")
 
 
 def furnished(cid, operation, args):
@@ -649,6 +705,7 @@ def resume():
         chain.set_timer(ADOPT_EVERY, adopt)
     if is_capital():
         sync_log.restart()
+        chain.set_timer(0, offices_step)  # a quarter ends them at its catch-ups
     if federated():
         catch_up_in(sum(chain.self_id().encode()) % RESUME_SPREAD)
         from api import sweeps  # it imports this module
@@ -676,6 +733,24 @@ def catch_up():
     except Exception as e:  # noqa: BLE001  a capital that is down or upgrading: the next catch-up tries again
         error = str(e)[:300]
     remember(catch_up_error=error)  # so that a quarter stuck behind shows why
+    try:
+        yield from list_homes()
+        error = ""
+    except Exception as e:  # noqa: BLE001  as the sync: the next catch-up goes on from where this one stopped
+        error = str(e)[:300]
+    remember(homes_error=error)
+    try:
+        yield from settle_moves()
+        error = ""
+    except Exception as e:  # noqa: BLE001  as the sync: a move not ended now is ended at the next catch-up
+        error = str(e)[:300]
+    remember(moves_error=error)
+    try:
+        end_offices_of_movers()
+        error = ""
+    except Exception as e:  # noqa: BLE001  as the sync: the next catch-up goes on from where this one stopped
+        error = str(e)[:300]
+    remember(offices_error=error)
 
 
 @op("quarter.deregister", governed=proposals.realm_wide)
@@ -704,6 +779,14 @@ def federal_rule(args):
         raise Fail(f"the threshold is in hundred-millionths: 60 % is {60 * PERCENT}")
     if rule.get("kind", RULE["kind"]) not in KINDS or rule.get("absent", "wait") not in ABSENT or not 0 <= threshold < ONE:
         raise Fail(f"a federal rule has kind {KINDS}, absent {ABSENT} and a threshold below {ONE} (100 %)")
+    window = rule.get("window", 1)
+    if not (type(window) is int and 0 < window <= LONGEST):
+        raise Fail(f"a federal rule's window is the seconds a federal vote is open: above 0, up to {LONGEST} (a year)")
+    for key in ("grace", "wait_at_most"):
+        value = rule.get(key, 0)
+        if not (value is None and key == "wait_at_most") and not (type(value) is int and 0 <= value <= LONGEST):
+            raise Fail(f"a federal rule's {key} is a number of seconds up to {LONGEST} (a year)"
+                       + (", or null to wait for as long as it takes" if key == "wait_at_most" else ""))
 
 
 def local_settings(args):
@@ -744,10 +827,12 @@ def quarter_configure(c, args):
     """Set ``quarter``'s ``name`` (its label) or ``status`` (setup→active, active⇄suspended) and its own ``timezone`` and ``welcome_message``, which the quarter applies, and realm-wide
     ``capacity``, ``auto_scale_enabled``, ``quarter_join_mode``, ``federation_codex``, ``sync_every`` (the seconds
     between a quarter's catch-up syncs, an hour to a week) and the federal vote ``rule``: kind majority_of_quarters or
-    majority_of_members, absent wait, no or ignore, threshold below 100 % (100000000), in hundred-millionths. A ``rule`` with
-    ``voters`` ``member_realms`` is the one of the votes of member realms (api.member_realms.valid_rule), none of which
-    opens before the realm has voted it: it states the ``window`` in seconds, what an ``absent`` realm counts as, and,
-    unless the codex decides which votes pass, the shares they must reach. A quarter
+    majority_of_members, absent wait, no or ignore, threshold below 100 % (100000000), in hundred-millionths, ``grace``
+    (the seconds after the deadline in which the quarters report, a day unless set) and ``wait_at_most`` (how much
+    longer a vote that waits for absent quarters waits, a week unless set; null for as long as it takes). A ``rule``
+    with ``voters`` ``member_realms`` is the one of the votes of member realms (api.member_realms.valid_rule), none of
+    which opens before the realm has voted it: it states the ``window`` in seconds, what an ``absent`` realm counts as,
+    and, unless the codex decides which votes pass, the shares they must reach. A quarter
     that refuses its own settings, does not apply them (an older release) or cannot be reached fails the call, and
     nothing changes."""
     q = find(Quarter, args["quarter"]) if args.get("quarter") else None
@@ -809,6 +894,9 @@ def quarter_secede(c, args):
         raise Forbidden("only a quarter of a federation can secede")
     old = capital()
     yield from ask(old, "federation_message", {"topic": "quarter.secede", "body": {}})
+    from api import federation  # it imports this module
+
+    federation.end_copies()  # its capital's votes, which it no longer hears the end of
     r = realm()
     r.is_quarter, r.is_capital, r.federation_realm_id, r.sync_state = False, True, "", {}
     for q in list(known()):
@@ -909,7 +997,7 @@ def quarter_directory(c, args):
 def joiner_zone(c, args):
     """The district the joiner states (``home_zone``), else the home zone of a member already known here, else None. It
     is only used to place them: no reply carries it."""
-    user = User[c.user]
+    user = User["id", c.user]
     return args.get("home_zone") or (user.home_zone if user else "") or None
 
 
@@ -941,37 +1029,202 @@ def scale_status(c, args):
 
 
 def moving(user, args, grant):
-    """What a move changes for ``user``: they become a guest here and lose their profiles in this quarter."""
-    dest = Quarter[str(args.get("quarter"))]
+    """What a move changes for ``user``: they become a guest here and lose their profiles in this quarter, and the seats
+    and headships they hold in its departments end; a passport proof stays here."""
+    dest = Quarter["id", str(args.get("quarter"))]
     return ([{"label": "Moves you to", "value": quoted(dest.name)}] if dest and dest.name else []) + [
-        {"label": "What changes", "value": "You become a guest here and your profiles in this quarter are deleted"}]
+        {"label": "What changes", "value": "You become a guest here and your profiles in this quarter are deleted"}] + (
+        office_lines(user)) + (
+        [{"label": "Your passport proof", "value": "It stays with this quarter: the verifier does not give it again "
+                                                   "for the quarter you move to"}] if passport_proof(user) else [])
+
+
+def office_lines(user):
+    """What a move ends of ``user``'s office here, in the words of the move's confirmation (orgs.office_of)."""
+    from api import orgs  # it imports api.members, which this module imports
+
+    seats, headed = orgs.office_of(user)
+    lines = []
+    own = [a for a in seats if a.user == user]
+    if own:
+        named = ", ".join(f"{quoted(a.position.title or a.position.id)} of {quoted(a.position.department.id)}"
+                          for a in own)
+        lines.append({"label": "Your seats here", "value": f"They end: {named}"})
+    agents = [a for a in seats if a.user != user]
+    if agents:
+        lines.append({"label": "Agents you supervise", "value": "Their seats end: " + ", ".join(
+            f"{quoted(a.user)} in {quoted(a.position.department.id)}" for a in agents)})
+    if headed:
+        lines.append({"label": "Departments you head", "value": "You head them no more: " + ", ".join(
+            quoted(d.id) for d in headed)})
+    return lines
+
+
+def passport_proof(user):
+    """Whether ``user`` holds an identity here that a verifier the realm trusts has given (core.verifiers): it gives one
+    answer per passport for the whole realm, whose capital is the one requester."""
+    human = next(each(Human, "user", user), None)
+    return any(i.status == "verified" and i.subject for i in (human.identities if human else []))
 
 
 @op("self.change_quarter", returns="forward", summary=moving, title="Move to another quarter")
 def self_change_quarter(c, args):
     """Move your membership to ``quarter``, another active quarter of the federation; here you become a guest.
-    Returns ``forward`` and ``home_quarter``."""
-    dest, here = args["quarter"], chain.self_id()
-    member, user = Member[c.user], User[c.user]
+    Returns ``forward`` and ``home_quarter``. You are on the move from the first call to the end of the move: a second
+    move waits and you vote nowhere (members.may_act_now). The move ends with the answer of the quarter you move to,
+    or, when there is none, as the realm's directory of homes says: at once if the capital answers, else with
+    move_cancel or at a catch-up an hour on."""
+    dest = args["quarter"]
+    member, user = Member["id", c.user], User["id", c.user]
+    if member is not None and not members.may_act_now(c.user):
+        raise Conflict(f"your move to {member.moving_to} is under way: it ends with its answer, or with move_cancel")
     if member is None or member.status != "active" or user is None:
         raise Forbidden("only an active member of this quarter can move")
-    q = Quarter[dest]
+    q = Quarter["id", dest]
     if q is None or q.status != "active":
         raise Fail(f"{dest} is not an active quarter of this federation")
-    moved_at, subject = chain.now(), f"User:{c.user}"
-    signature = digest({"subject": subject, "from": here, "to": dest, "moved_at": moved_at})
-    reply = yield from ask(dest, "federation_message", {"topic": "user.arrive", "body": {
-        "user": c.user, "nickname": user.nickname, "avatar": members.held_picture(user), "from": here,
-        "moved_at": moved_at, "signature": signature}, "census": letters.carried(c.user)})
-    if not reply.get("ok"):
+    moved_at = chain.now()
+    start_move(member, dest, moved_at)  # before any call: it holds even if no answer ever comes
+    try:
+        yield from let_move(c.user, dest)
+    except Fail:
+        member = Member["id", c.user]
+        if on_this_move(member, dest, moved_at):
+            stop_move(member)
+        raise
+    # Read again: a suspension, a ban, a removal or move_cancel may have come in meanwhile.
+    member = Member["id", c.user]
+    if not on_this_move(member, dest, moved_at) or member.status != "active":
+        yield from take_move_back(c.user)
+        member = Member["id", c.user]
+        if on_this_move(member, dest, moved_at):
+            stop_move(member)
+        raise Forbidden("only an active member of this quarter can move")
+    body = {"user": c.user, "nickname": user.nickname, "avatar": members.held_picture(user), "from": chain.self_id(),
+            "moved_at": moved_at, "signature": move_signature(c.user, dest, moved_at)}
+    try:
+        reply = yield from ask(dest, "federation_message", {"topic": "user.arrive", "body": body,
+                                                            "census": letters.carried(c.user)})
+    except Exception as e:  # noqa: BLE001  a reject: whether they were taken in there is the directory's to say
+        reply = {"ok": False, "error": NO_ANSWER, "reason": str(e)[:120]}
+    member = Member["id", c.user]
+    if not on_this_move(member, dest, moved_at):
+        return ended_meanwhile(c.user, moved_at)
+    if reply.get("ok"):
+        f, seats = end_move(member, dest)
+        if not reply.get("home_taken"):
+            yield from tell_moved(c.user, dest)
+        return {"forward": f.id, "home_quarter": dest, "seats_ended": seats}
+    try:
+        where = yield from where_now(c.user)
+    except Unavailable:
+        raise Unavailable(f"{dest} did not answer, nor did the realm's capital: your move stays under way until "
+                          "move_cancel, or a catch-up an hour on, ends it")
+    member = Member["id", c.user]
+    if not on_this_move(member, dest, moved_at):
+        return ended_meanwhile(c.user, moved_at)
+    f, seats = end_move(member, where)
+    if f is None and reply.get("error") == NO_ANSWER:
+        raise Unavailable(f"{dest} did not answer ({reply.get('reason', '')}): the move has ended, and you live here "
+                          "still")
+    if f is None:
         raise Fail(f"{dest} refused the move: {reply.get('error')}")
-    f = Forward(id=next_id(Forward, "FWD"), subject=subject, origin=here, destination=dest, moved_at=moved_at,
-                signature=signature, codex=codex()["id"], compliance=q.compliance)
-    # The destination has taken the user: record the move on the rows as they are now, read again after the call. A
-    # removal decided while the call was out may have deleted them already; refusing now would undo nothing there.
-    member, user = Member[c.user], User[c.user]
-    if member is not None:
-        member.delete()
+    return {"forward": f.id, "home_quarter": where, "seats_ended": seats}
+
+
+@op("self.change_quarter", returns="home_quarter", title="End a move that has had no answer")
+def move_cancel(c, args):
+    """End your move to another quarter while it has no answer: the realm's directory of homes says where you live now.
+    Still here, the move ends and you act here again; taken in there already, the move is made. Returns
+    ``home_quarter`` and, for a move made, ``forward``."""
+    member = Member["id", c.user]
+    if member is None or not member.moving_to:
+        raise Conflict("you have no move under way")
+    moved_at = member.moving_since
+    where = yield from where_now(c.user)
+    member = Member["id", c.user]
+    if member is None or member.moving_since != moved_at or not member.moving_to:
+        return ended_meanwhile(c.user, moved_at)
+    f, seats = end_move(member, where)
+    return {"home_quarter": where, **({"forward": f.id, "seats_ended": seats} if f else {})}
+
+
+# ---- A member on the move (Member.moving_to), from the first call of a move to its end. The capital's directory of
+# homes keeps the order of what happens to them: a move ends where it says they live, so that until the quarter they
+# move to has taken them in they are a member here alone, and from then on a member there alone.
+
+NO_ANSWER = "no reply"  # what ask answers for a call with no reply, and self_change_quarter for a reject
+MOVE_WAIT = 3600  # a move with no answer after this many seconds is ended at a catch-up, as the directory says
+SETTLED_AT_ONCE = 20  # the moves one catch-up ends at most: each is a call to the capital
+
+
+def move_signature(who, dest, moved_at):
+    return digest({"subject": f"User:{who}", "from": chain.self_id(), "to": dest, "moved_at": moved_at})
+
+
+def moves_to():
+    """The quarters members here are on the move to, whether the directory of quarters still has them or not."""
+    return list((realm().sync_state or {}).get("moves_to", []))
+
+
+def on_the_move():
+    """The members here on the move to another quarter."""
+    for cid in moves_to():
+        yield from each(Member, "moving_to", cid)
+
+
+def on_this_move(member, dest, moved_at):
+    return member is not None and member.moving_to == dest and member.moving_since == moved_at
+
+
+def start_move(member, dest, moved_at):
+    member.moving_to, member.moving_since = dest, moved_at
+    if dest not in moves_to():
+        remember(moves_to=moves_to() + [dest])
+
+
+def stop_move(member):
+    dest = member.moving_to
+    member.moving_to, member.moving_since = "", 0
+    if dest and not Member.count_by("moving_to", dest):
+        remember(moves_to=[d for d in moves_to() if d != dest])
+
+
+def where_now(who):
+    """Where the realm's directory has ``who``, on the move from here, living now; it ends their move there unless the
+    quarter they move to has taken them in already (step cancel). Here when the capital keeps no directory (one of the
+    release before) or refuses: nothing says they left. Raises Unavailable when it does not answer. A generator."""
+    if not (federated() or is_capital()):
+        return chain.self_id()
+    try:
+        reply = yield from home_step("cancel", user=who)
+    except Unavailable:
+        raise
+    except Fail:
+        return chain.self_id()
+    if reply.get("kept") is False:
+        return chain.self_id()
+    return reply.get("quarter") or chain.self_id()
+
+
+def end_move(member, where):
+    """End the move of ``member`` as the directory says: they stay here, or they live in ``where`` now and are a guest
+    here, whose department seats and headships here end (orgs.end_office_of). Returns the Forward of a move made, None
+    for one that ended here, and the seats it ended."""
+    moved_at = member.moving_since
+    stop_move(member)
+    if where == chain.self_id():
+        return None, []
+    who, here = member.id, chain.self_id()
+    from api import orgs  # it imports api.members, which this module imports
+
+    seats, _ = orgs.end_office_of(who)
+    q = Quarter["id", where]
+    f = Forward(id=next_id(Forward, "FWD"), subject=f"User:{who}", origin=here, destination=where, moved_at=moved_at,
+                signature=move_signature(who, where, moved_at), codex=codex()["id"],
+                **({"compliance": q.compliance} if q is not None else {}))
+    member.delete()
+    user = User["id", who]
     if user is not None:
         assets.leave_home(user)
         # The picture went with the member; a guest here could not remove a copy left behind.
@@ -979,11 +1232,135 @@ def self_change_quarter(c, args):
         # The address is encrypted with this canister's key, which the destination's is not: it is given again there.
         from api import email  # it imports this module
 
-        email.forget(c.user)
-        user.home_quarter, user.profiles = dest, []
-    guest = GuestUser[c.user] or GuestUser(id=c.user)
-    guest.home_quarter, guest.permissions = dest, GUEST
-    return {"forward": f.id, "home_quarter": dest}
+        email.forget(who)
+        user.home_quarter, user.profiles = where, []
+    guest = GuestUser["id", who] or GuestUser(id=who)
+    guest.home_quarter, guest.permissions = where, GUEST
+    return f, seats
+
+
+def tell_moved(who, dest):
+    """``who`` moved from here to ``dest``, a quarter of the release before, which takes nobody in at the directory: this
+    quarter, which let them go there, tells the capital that they live there now. A generator."""
+    if not (federated() or is_capital()):
+        return
+    try:
+        yield from home_step("moved", user=who, to=dest)
+    except Unavailable:  # told again at each catch-up (tell_moves)
+        remember(moved=list((realm().sync_state or {}).get("moved", [])) + [[who, dest]])
+    except Fail:  # refused: the directory has moved on since, by a removal or the destination's own word
+        pass
+
+
+def tell_moves():
+    """On a quarter, at each catch-up: tell the capital of the moves to quarters of the release before that it did not
+    hear of (``tell_moved``), SETTLED_AT_ONCE at most. A generator."""
+    told = []
+    for who, dest in list((realm().sync_state or {}).get("moved", []))[:SETTLED_AT_ONCE]:
+        try:
+            yield from home_step("moved", user=who, to=dest)
+        except Unavailable:
+            break
+        except Fail:
+            pass
+        told.append([who, dest])
+    queued = (realm().sync_state or {}).get("moved", [])  # read again: a move may have been queued meanwhile
+    left = [m for m in queued if m not in told]
+    if left != queued:
+        remember(moved=left)
+
+
+OFFICES_AT_ONCE = 200  # the Forward rows one step of end_offices_of_movers reads
+
+
+def end_offices_of_movers():
+    """Once after the upgrade, OFFICES_AT_ONCE Forward rows at a time from where the last step stopped: end the
+    department offices (orgs.end_office_of) of those who moved from here under a release that left them, which a move
+    now ends: a Forward from here, and no membership here now. Notes the departments it leaves with nobody acting in
+    their seats, for realm_monitor (``vacated_notes``). Returns whether it is done."""
+    from api import orgs  # it imports api.members, which this module imports
+
+    state = realm().sync_state or {}
+    if state.get("offices_done"):
+        return True
+    rows, more = page(Forward, {"from": int(state.get("offices_after") or 1), "count": OFFICES_AT_ONCE})
+    here, vacated = chain.self_id(), list(state.get("vacated", []))
+    for f in rows:
+        who = f.subject.split(":", 1)[-1]
+        if f.origin != here or Member["id", who] is not None:
+            continue
+        seats, _ = orgs.end_office_of(who)
+        for d in sorted({s["department"] for s in seats}):
+            department = Department["id", d]
+            if department is not None and not proposals.acting_holders(department) and d not in vacated:
+                vacated.append(d)
+    remember(offices_after=more or 0, offices_done=more is None, vacated=vacated)
+    return more is None
+
+
+def offices_step():
+    """On the capital, which has no catch-up: one step of ``end_offices_of_movers``, and a timer for the next until it is
+    done."""
+    if is_capital() and not end_offices_of_movers():
+        chain.set_timer(1, offices_step)
+
+
+def vacated_notes():
+    """For realm_monitor: the departments whose seats all ended at the upgrade, since those who held them live in other
+    quarters, while nobody acts in them still."""
+    out = []
+    for d in (realm().sync_state or {}).get("vacated", []):
+        department = Department["id", d]
+        if department is not None and not proposals.acting_holders(department):
+            out.append(f"nobody acts in the seats of {d}: those who held them live in other quarters, and their seats "
+                       "here ended with this release; fill them with org_appoint")
+    return out
+
+
+def ended_meanwhile(who, moved_at):
+    """The reply to a move that something else ended while it waited for an answer: move_cancel, a catch-up, a change
+    of status or a removal."""
+    f = next((f for f in each(Forward, "subject", f"User:{who}") if f.moved_at == moved_at), None)
+    if f is not None:
+        return {"forward": f.id, "home_quarter": f.destination}
+    if Member["id", who] is None:
+        raise Conflict("your membership here ended while the move waited for an answer")
+    raise Conflict("the move ended while it waited for an answer: you live here still")
+
+
+def status_on_the_move(member):
+    """``member``, on the move, has just been given another status here: the move ends now unless the quarter they move
+    to has taken them in already, as the directory says, and no answer from there can undo that; taken in there, they
+    live there, and the status here ended with their membership. Returns "" or a sentence that says how it ended. A
+    generator."""
+    who, moved_at = member.id, member.moving_since
+    try:
+        where = yield from where_now(who)
+    except Unavailable:
+        return ("the realm's capital did not answer: the move ends at a catch-up, as its directory says, and the "
+                "status holds here until then")
+    member = Member["id", who]
+    if member is None or member.moving_since != moved_at or not member.moving_to:
+        return ""
+    if end_move(member, where)[0] is None:
+        return ""
+    return f"{who} lives in {where} now: the membership here ended with the move, and their seats here with it"
+
+
+def settle_moves():
+    """On a quarter, at each catch-up: end the moves that have had no answer for MOVE_WAIT seconds, SETTLED_AT_ONCE at
+    most, as the directory says, and tell the capital of the moves it did not hear of (``tell_moves``). A generator."""
+    yield from tell_moves()
+    due = [m.id for m in on_the_move() if chain.now() - m.moving_since >= MOVE_WAIT][:SETTLED_AT_ONCE]
+    for who in due:
+        moved_at = Member["id", who].moving_since
+        where = yield from where_now(who)
+        member = Member["id", who]
+        if member is not None and member.moving_to and member.moving_since == moved_at:
+            end_move(member, where)
+    left = [d for d in moves_to() if Member.count_by("moving_to", d)]  # a removal ends a move without stop_move
+    if left != moves_to():
+        remember(moves_to=left)
 
 
 @op("quarter.sync")
@@ -1007,19 +1384,20 @@ def answer(q, have):
     ``have``: the changes since, or everything when it has no cursor or the log cannot serve it (``sync_log.since``). The
     answer always carries the codex in force, the quarter's index, how often to catch up, the capital's time zone and
     the capital's own row of the directory, which are small and which no change is noted for; ``rev`` is the cursor to
-    present next time."""
+    present next time. ``registered_row`` is the capital's row of the quarter: another one when it is registered again,
+    whose directory of homes it lists its members for again (``listing_for``)."""
     from api import propagation  # it imports the install task, which imports this module
 
     from api import sweeps  # it imports this module
 
     reply = {"rev": sync_log.cursor(), "codex": propagation.in_force(), "index": q.index, "sync_every": sync_every(),
-             "official_timezone": realm().timezone, "scale_at": scale_at(capacity())}
+             "official_timezone": realm().timezone, "scale_at": scale_at(capacity()), "registered_row": int(q._id)}
     changes = sync_log.since(have, reply["rev"])
     if changes is None:
         return {**reply, "directory": [flagged(me())] + [announced(q) for q in known()],
                 "zones": zone_definitions(), "settings": synced_values(), "sweep": sweeps.rules_for_quarters()}
-    rows = {cid: Quarter[cid] for cid in changes.get("quarter", [])}
-    zones = [Zone[zone] for zone in changes.get("zone", [])]
+    rows = {cid: Quarter["id", cid] for cid in changes.get("quarter", [])}
+    zones = [Zone["id", zone] for zone in changes.get("zone", [])]
     reply.update(delta=True, directory=[flagged(me())] + [announced(q) for q in rows.values() if q],
                  removed=[cid for cid, q in rows.items() if q is None],
                  zones=[zone_definition(z) for z in zones if z and z.defined])
@@ -1047,6 +1425,7 @@ def sync():
     if not reply.get("ok"):
         raise Fail(f"the capital refused to sync: {reply.get('error')}")
     apply_reply(reply)
+    listing_for(reply)
     taken = {}
     if "settings" in reply:  # a capital on the previous release sends none
         taken = yield from apply_settings(reply["settings"])
@@ -1057,6 +1436,17 @@ def sync():
     _synced.update(since_start=True, at=chain.now())
     remember(reported=request["population"])
     return reply
+
+
+def listing_for(reply):
+    """On a quarter: list its members for the directory of homes again (``list_homes``) when the capital's answer comes
+    from another capital, or from one that registered this quarter again: the directory there does not have them. A
+    capital of the release before keeps no directory, and says nothing of it."""
+    if "registered_row" not in reply:
+        return
+    listing = f"{capital()} {reply['registered_row']}"
+    if (realm().sync_state or {}).get("homes_for") != listing:
+        remember(homes_for=listing, homes_listed=False, homes_after=0)
 
 
 def official_timezone():
@@ -1141,9 +1531,10 @@ def push_settings():
 
 
 def settings_reply(reply):
-    """A quarter's reply to a settings push, as the capital records it: a quarter on an older release answers ``ok`` to
-    a topic it does not know and applies nothing, so a reply without ``configured`` is a Conflict."""
-    if reply.get("ok") and "configured" not in reply:
+    """A quarter's reply to a settings push, as the capital records it. A quarter of a release before this one answers
+    ``ok`` to a topic it does not know and applies nothing; one of this release or later refuses it, naming it
+    (``unknown_topic``, federation.UnknownTopic). Either is a Conflict that says to upgrade it."""
+    if (reply.get("ok") and "configured" not in reply) or (not reply.get("ok") and reply.get("unknown_topic")):
         return {"ok": False, "kind": Conflict.kind, "error": "it applied nothing: upgrade it to this release first"}
     return reply
 
@@ -1172,17 +1563,18 @@ def on_settings(c, body):
 def apply_settings(values):
     """On a quarter, the capital's synced settings (a push, or its answer to ``quarter_sync``): written directly. A
     quarter still in ``setup`` keeps its stage and remembers the capital's for its own ``setup_launch``; a launched one
-    takes the capital's and runs its codex's ``on_stage_change`` when it changes. The images come last, so that one
+    takes the capital's and runs its codex's ``on_stage_change`` when it changes, but never goes back to ``setup``: its
+    launch stands. A stage that is none of STAGES is not taken. The images come last, so that one
     that cannot be read now holds up none of the rest. Returns what it ``configured``, ``images`` among them once they
     are the capital's, else the ``images_error``. A generator."""
     r = realm()
     configured = [k for k in SYNCED if k in values and k != "status"]
     put(r, **{k: values[k] for k in configured})
     stage = values.get("status")
-    if stage:
+    if stage in STAGES:
         configured.append("status")
         remember(stage=stage)
-        if r.status not in ("setup", stage):
+        if r.status not in ("setup", stage) and stage != "setup":
             from api import setup  # it imports this module's own importers
 
             r.status = stage
@@ -1227,23 +1619,405 @@ def read_image(image):
 
 
 def on_arrive(c, body):
+    """A member of the quarter ``c.by`` moves here (its self_change_quarter), and the realm's directory of homes has
+    them moving from there to here. Someone who is a member here already keeps their profiles and membership: an
+    active one stays as they are, an inactive one is active again from now (as user_set_status would make them), and a
+    suspension or a ban here refuses the move. Anyone else arrives as a new active member with the member profile
+    alone. A generator."""
     who = body["user"]
-    if digest({"subject": f"User:{who}", "from": c.by, "to": chain.self_id(), "moved_at": body["moved_at"]}) \
-            != body["signature"]:
+    if body.get("from", c.by) != c.by or body["signature"] != digest(
+            {"subject": f"User:{who}", "from": c.by, "to": chain.self_id(), "moved_at": body["moved_at"]}):
         raise Forbidden("the forward's signature does not match")
-    m = Member[who]
-    if m and m.status == "banned":
-        raise Forbidden(f"{who} is banned here")
-    user = User[who] or User(id=who, nickname=body.get("nickname", ""))
+    m = Member["id", who]
+    if m is not None and m.status in ("banned", "suspended"):
+        raise Forbidden(f"{who} is {m.status} here")
+    guest = GuestUser["id", who]
+    if m is None and guest is not None and guest.home_quarter not in ("", c.by):
+        raise Forbidden(f"{who} lives in {guest.home_quarter}, not in {c.by}")
+    carried = body.get("census") or {}
+    census_held = yield from take_in(who, c.by, carried.get("record", ""))
+    if m is not None:
+        if m.status == "inactive":
+            m.status, m.active_since = "active", chain.now()  # a vote open now does not count them (in_electorate)
+        return {"member": who, "home_taken": True}
+    user = User["id", who] or User(id=who, nickname=body.get("nickname", ""))
     members.carried_picture(user, body.get("avatar", ""))
     user.home_quarter, user.profiles = chain.self_id(), [UserProfile["member"]]
-    m = m or Member(id=who, joined_at=chain.now())
-    m.status = "active"
-    if GuestUser[who]:
-        GuestUser[who].delete()
-    if body.get("census"):
-        letters.verify(who, **body["census"])
-    return {"member": who}
+    Member(id=who, joined_at=chain.now())  # a membership of its own: a vote open now does not count it (in_electorate)
+    if guest is not None:
+        guest.delete()
+    if carried.get("record") and census_held:  # the capital, which made the letter, says it is theirs
+        letters.verify(who, carried["record"], carried.get("verified_at"))
+    return {"member": who, "home_taken": True}  # the directory has them here; a quarter of the release before says nothing
+
+
+# ---- The directory of homes (HomeQuarter): on a capital, the quarter each member of its quarters lives in. GGG gives a
+# member one home quarter, and has the capital place new members; the capital keeps that home one across its
+# canisters. A quarter asks it before it takes a member in (a join, an addition, an arrival) and tells it when one
+# leaves the realm; a move is the capital changing the home, on the word of the quarter they live in. A quarter of
+# the release before keeps no directory: its members are listed by the first catch-up of the new one, and until it has
+# listed them all a member the directory does not know counts as living there. A realm without quarters keeps none.
+
+HOME_PAGE = 500  # the people one claim or release names at most
+
+
+def counted(cid):
+    """On a capital: whether ``cid`` holds homes: this canister, or a quarter registered now. One deregistered holds
+    none: the people its rows name may join another quarter."""
+    return cid == chain.self_id() or Quarter["id", cid] is not None
+
+
+def note_also(row, held):
+    """The quarters besides its home that hold a membership of ``row``'s person are ``held``."""
+    row.also, row.noted = list(held), 1 if held else 0
+
+
+def holds(cid, who):
+    """On a capital: whether quarter ``cid`` holds a membership of ``who``, as far as the directory knows: their home, one
+    noted besides, or, before ``cid`` has listed its members, that of anyone the directory does not know."""
+    row = row_of(who)
+    if row is not None:
+        return row.quarter == cid or cid in row.also
+    return home_of(who) == "" and not listed(cid)
+
+
+def known_people(cid):
+    """On a capital: the people its directory of homes has in quarter ``cid``: living there, or noted as members there
+    besides. All of them once ``cid`` has listed its members."""
+    return HomeQuarter.count_by("quarter", cid) + sum(1 for row in each(HomeQuarter, "noted", 1) if cid in row.also)
+
+
+def took(cid):
+    """The directory has taken someone into quarter ``cid``."""
+    q = Quarter["id", cid]
+    if q is not None:
+        q.homes_taken += 1
+
+
+def counted_before(cid):
+    """On a capital, before it asks quarter ``cid`` to open a federal vote: what it knows of the people there, to bound
+    the leg by once the quarter has answered (``leg_bound``)."""
+    q = Quarter["id", cid]
+    listed_then = q is not None and bool(q.homes_listed)
+    return {"listed": listed_then, "known": known_people(cid) if listed_then else 0,
+            "taken": q.homes_taken if q is not None else 0}
+
+
+def leg_bound(cid, before, named=None):
+    """On a capital: the most voters quarter ``cid``'s leg of a federal vote may count, which it fixed when it opened its
+    leg, between the capital's ``before`` (counted_before) and now. For a quarter that had listed its members, the people
+    the directory had there before, and everyone it took in there since: one who left meanwhile is still counted. For
+    one that had not, the voters it ``named`` when it opened its leg, at most what one quarter takes; one of the release
+    before names none, and gets that much."""
+    q = Quarter["id", cid]
+    if q is None:
+        return 0
+    if before["listed"]:
+        return before["known"] + max(0, q.homes_taken - before["taken"])
+    return min(named, capacity()) if type(named) is int and named >= 0 else capacity()
+
+
+def bound_now(cid):
+    """On a capital: the most voters it takes from a leg of quarter ``cid`` of a vote that opened before the capital kept
+    a bound: as many as one quarter takes, or the people its directory has there now if they are more."""
+    q = Quarter["id", cid]
+    return max(capacity(), known_people(cid) if q is not None and q.homes_listed else 0)
+
+
+def kept(row):
+    """``row`` as the directory keeps it: none for one of the capital's own members whom no quarter holds besides."""
+    if row.quarter == chain.self_id() and not row.also:
+        row.delete()
+        return None
+    return row
+
+
+def next_home(row):
+    """The home of ``row`` ends: the first quarter of ``also`` that still holds homes becomes it, and with none the row
+    goes. Returns the row, or None."""
+    held = [q for q in row.also if counted(q)]
+    if not held:
+        row.delete()
+        return None
+    row.quarter, row.moving_to, row.since = held[0], "", chain.now()
+    note_also(row, held[1:])
+    return kept(row)
+
+
+def row_of(principal):
+    """On a capital: ``principal``'s row of the directory, moved on to their next home (``next_home``) when the quarter
+    it names was deregistered."""
+    row = HomeQuarter["id", principal]
+    return row if row is None or counted(row.quarter) else next_home(row)
+
+
+def home_of(principal):
+    """On a capital: the quarter ``principal`` lives in, this canister for one of its own members, "" for nobody."""
+    row = row_of(principal)
+    if row is not None:
+        return row.quarter
+    return chain.self_id() if Member["id", principal] is not None else ""
+
+
+def listed(cid):
+    """On a capital: whether the quarter ``cid`` has listed all its members, so that the directory knows them all."""
+    q = Quarter["id", cid]
+    return cid == chain.self_id() or (q is not None and bool(q.homes_listed))
+
+
+def names(value):
+    if not (isinstance(value, list) and len(value) <= HOME_PAGE and all(chain.is_principal(p) for p in value)):
+        raise Fail(f"users is a list of at most {HOME_PAGE} principals")
+    return value
+
+
+def claim(cid, users, listing=False, done=False):
+    """``users`` join ``cid``, or are listed by it as its members from before (``listing``): each with no home lives there
+    from now on. A join is refused whole, recording nothing, when one of them lives elsewhere. A listing answers those
+    in ``elsewhere`` and notes ``cid`` on their row for the realm's people to settle: nobody is moved or removed.
+    ``done``: ``cid`` has listed all its members."""
+    elsewhere = {}
+    for p in names(users):
+        where = home_of(p)  # a row that names a deregistered quarter moves on, or goes, first (row_of)
+        if where in ("", cid):
+            if cid != chain.self_id() and HomeQuarter["id", p] is None:  # the capital's own members need no row
+                HomeQuarter(id=p, quarter=cid, since=chain.now())
+                took(cid)
+            continue
+        if not listing:
+            raise Conflict(f"{p} is a member of the quarter {where} already: a move from there brings them here")
+        elsewhere[p] = where
+        row = HomeQuarter["id", p] or HomeQuarter(id=p, quarter=where, since=chain.now())
+        if cid not in row.also:
+            note_also(row, list(row.also) + [cid])
+            took(cid)
+    if done and Quarter["id", cid] is not None:
+        Quarter["id", cid].homes_listed = chain.now()
+    return {"elsewhere": elsewhere}
+
+
+def let_go(cid, who, to):
+    """``cid``, where ``who`` lives, lets them move to ``to``, which takes them in with ``take_in``."""
+    where = home_of(who) or ("" if listed(cid) else cid)
+    if where != cid:
+        raise Forbidden(f"the realm's directory has {who} living in {where or 'no quarter'}, not in {cid}")
+    if to != chain.self_id() and (Quarter["id", to] is None or Quarter["id", to].status != "active"):
+        raise Fail(f"{to} is not an active quarter of this federation")
+    row = HomeQuarter["id", who] or HomeQuarter(id=who, quarter=cid, since=chain.now())
+    row.moving_to = to
+    return {"quarter": cid}
+
+
+def come_in(cid, who, source, census=""):
+    """``who`` moves into ``cid`` from ``source``, which let them go there. Refused for a move the directory does not
+    have, but from another quarter registered here that has not listed its members yet. ``census``: the fingerprint of
+    the census record the move carries; the answer's ``census`` says whether it is the one ``who`` joined the realm with
+    (core.letters)."""
+    row = row_of(who)
+    if row is None and source != cid and Quarter["id", source] is not None and not listed(source):
+        row = HomeQuarter(id=who, quarter=source, moving_to=cid, since=chain.now())
+    if row is None or row.quarter != source or row.moving_to != cid:
+        raise Forbidden(f"the realm's directory has no move of {who} from {source} to {cid}")
+    row.quarter, row.moving_to, row.since = cid, "", chain.now()
+    note_also(row, [q for q in row.also if q != cid])
+    took(cid)
+    kept(row)  # the capital's own members need no row of their own: its Member rows answer for them
+    if not census:
+        return {"quarter": cid}
+    record = CensusRecord["id", census]
+    if record is not None and record.user == who:
+        record.quarter = cid
+    return {"quarter": cid, "census": record is not None and record.user == who}
+
+
+def moved_on(cid, who, to):
+    """``cid``, where ``who`` lives, let them go ``to``, a quarter registered here, which took them in without asking the
+    directory, as a quarter of the release before does: they live there now. Taken in there already, it changes
+    nothing."""
+    if Quarter["id", to] is None:
+        raise Forbidden(f"{to} is not a registered quarter of this federation")
+    row = row_of(who)
+    if row is not None and row.quarter == to and not row.moving_to:
+        return {"quarter": to}
+    if row is None or row.quarter != cid or row.moving_to != to:
+        raise Forbidden(f"the realm's directory has no move of {who} from {cid} to {to}")
+    return come_in(to, who, cid)
+
+
+def take_back(cid, who):
+    """``cid`` takes back the move of ``who``. Answers ``quarter``, where they live now: the quarter they moved to, when it
+    took them in already."""
+    row = row_of(who)
+    if row is not None and row.quarter == cid:
+        row.moving_to = ""
+        row = kept(row)
+    return {"quarter": row.quarter if row is not None else home_of(who)}
+
+
+def release(cid, users):
+    """``users`` left the realm from ``cid``. Where it was their home, the next quarter that holds a membership of theirs
+    (``also``) becomes it (``next_home``); where it was not, it is no longer noted."""
+    for p in names(users):
+        row = row_of(p)
+        if row is not None and row.quarter == cid:
+            next_home(row)
+        elif row is not None and cid in row.also:
+            note_also(row, [q for q in row.also if q != cid])
+            kept(row)
+    return {}
+
+
+STEPS = {"claim": lambda cid, a: claim(cid, a.get("users"), bool(a.get("listing")), bool(a.get("done"))),
+         "move": lambda cid, a: let_go(cid, a.get("user"), a.get("to")),
+         "arrive": lambda cid, a: come_in(cid, a.get("user"), a.get("from"), a.get("census") or ""),
+         "cancel": lambda cid, a: take_back(cid, a.get("user")),
+         "moved": lambda cid, a: moved_on(cid, a.get("user"), a.get("to")),
+         "release": lambda cid, a: release(cid, a.get("users"))}
+
+
+@op("quarter.sync")
+def quarter_home(c, args):
+    """On the capital, for one of its quarters (the caller): keep the realm's directory of homes. ``step``: ``claim``
+    ``users`` (at most HOME_PAGE) who join there, refused whole when one lives in another quarter, or who are its
+    members from before (``listing``), answering in ``elsewhere`` those who live in another quarter (``done``: it has
+    listed all its members); ``move`` ``user`` ``to`` another quarter, from the caller, where
+    they live; ``arrive`` ``user`` ``from`` the quarter that let them go to the caller; ``moved``: ``user``, whom the
+    caller let go ``to`` a quarter of the release before, lives there now; ``cancel`` ``user``'s move, which answers
+    ``quarter``, where they live now; ``release`` ``users`` (at most HOME_PAGE) who left the realm there."""
+    if federated():
+        raise Forbidden("only the capital keeps the directory of homes")
+    q = registered(c.by)
+    step = STEPS.get(args.get("step"))
+    if step is None:
+        raise Fail(f"step is one of {', '.join(STEPS)}")
+    return step(q.id, args)
+
+
+@op("user.view", read=True, returns="homes")
+def home_conflicts(c, args):
+    """On the capital: one page (``from``, ``count``) of the people more than one quarter holds a membership of, each with
+    the quarter the realm's directory has them living in (``quarter``) and the others (``also``). The realm removes
+    nobody by itself: its people settle each one. Returns ``homes`` and ``next``."""
+    rows, more = page(HomeQuarter, args, lambda h: len(holding(h)) > 1)
+    return {"homes": [{**view(h), "quarter": holding(h)[0], "also": holding(h)[1:]} for h in rows], "next": more}
+
+
+def holding(row):
+    """The quarters that hold a membership of ``row``'s person, the home first, but for those deregistered: what
+    ``row_of`` keeps of it, read without a write."""
+    return [q for q in [row.quarter] + list(row.also) if counted(q)]
+
+
+def keep_home(step, **args):
+    """On a quarter: ask the capital to keep the directory of homes (quarter_home). Raises Unavailable when it does not
+    answer; a capital of the release before keeps none, and the answer is then ``kept`` false. A generator."""
+    try:
+        reply = yield from ask(capital(), "quarter_home", {"step": step, **args})
+    except Exception as e:  # noqa: BLE001  a capital that is stopped or upgrading: the caller says to try again
+        raise Unavailable(f"the realm's capital did not answer ({str(e)[:120]}): try again in a moment")
+    if not reply.get("ok") and "unknown operation 'quarter_home'" in reply.get("error", ""):
+        return {"ok": True, "kept": False}
+    if reply.get("error") == "no reply":
+        raise Unavailable("the realm's capital did not answer: try again in a moment")
+    return reply
+
+
+def home_step(step, **args):
+    """Run directory step ``step`` for this canister: here, on a capital; at the capital, from a quarter. Raises Forbidden
+    with the capital's reason when it refuses. A generator."""
+    if not federated():
+        return STEPS[step](chain.self_id(), args)
+    reply = yield from keep_home(step, **args)
+    if not reply.get("ok"):
+        raise Forbidden(reply.get("error") or "the realm's capital refused it")
+    return reply
+
+
+def take_home(principal):
+    """Before ``principal`` becomes a member here, by a join or an addition: the realm's directory gives them this home.
+    Raises Conflict when they live in another quarter, Unavailable when the capital does not answer. A realm without
+    quarters asks nobody. A generator."""
+    yield from take_homes([principal])
+
+
+def take_homes(principals):
+    """``take_home`` for at most HOME_PAGE ``principals`` at once, all or none. A generator."""
+    if federated() or is_capital():
+        yield from home_step("claim", users=principals)
+
+
+def let_move(principal, to):
+    """``principal`` moves from here to ``to``: the directory lets them go. A generator."""
+    if federated() or is_capital():
+        yield from home_step("move", user=principal, to=to)
+
+
+def take_move_back(principal):
+    """``principal``'s move was refused: the directory keeps them here. A generator."""
+    if federated() or is_capital():
+        yield from home_step("cancel", user=principal)
+
+
+def take_in(principal, source, census=""):
+    """``principal`` moves in from ``source``, which the directory must have let them leave for here. Returns whether
+    the census record ``census`` (a fingerprint) the move carries is the one they joined the realm with: as before when
+    the capital keeps no directory, which cannot tell. A generator."""
+    if not (federated() or is_capital()):
+        return True
+    reply = yield from home_step("arrive", user=principal, **{"from": source}, **({"census": census} if census else {}))
+    return reply.get("kept") is False or bool(reply.get("census"))
+
+
+def leave_home(principal):
+    """``principal`` left the realm from here: ``leave_homes``. A generator."""
+    return (yield from leave_homes([principal]))
+
+
+def leave_homes(principals):
+    """``principals`` left the realm from here, or are no members here after all. Leaving never waits for the capital:
+    a quarter whose capital does not answer, or refuses, tells it again at each catch-up. Returns "", or the sentence
+    that says so. A generator."""
+    if not principals or not (federated() or is_capital()):
+        return ""
+    try:
+        yield from home_step("release", users=principals)
+        return ""
+    except Fail as e:  # Unavailable, or a refusal such as that of a capital that deregistered this quarter
+        remember(released=list((realm().sync_state or {}).get("released", [])) + list(principals))
+        return f"the realm's capital has not let go of the home yet ({e}): this quarter tells it at each catch-up"
+
+
+def refused_after_claim(principals):
+    """A join or an addition here claimed the homes of ``principals`` and was then refused: the directory lets go again
+    of those of them who are no members here after all. Only a trap, which undoes this canister's writes but not the
+    capital's, leaves a home behind. A generator."""
+    yield from leave_homes([p for p in principals if Member["id", p] is None])
+
+
+def list_homes():
+    """On a quarter, at each catch-up: tell the capital those who left while it did not answer, and list this quarter's
+    members for the directory of homes, HOME_PAGE at a time from where the last catch-up stopped, until all are. A
+    capital of the release before keeps no directory. A generator."""
+    sent = [p for p in (realm().sync_state or {}).get("released", []) if Member["id", p] is None][:HOME_PAGE]
+    told = set()
+    if sent:  # those back since are members here again, and keep the home
+        reply = yield from keep_home("release", users=sent)
+        told = set(sent) if reply.get("ok") else told
+    queued = (realm().sync_state or {}).get("released", [])  # read again: a removal may have come in meanwhile
+    left = [p for p in queued if Member["id", p] is None and p not in told]
+    if left != queued:
+        remember(released=left)
+    state = realm().sync_state or {}
+    if state.get("homes_listed"):
+        return
+    after, listing = int(state.get("homes_after", 0)), state.get("homes_for")
+    rows = Member.load_some(after + 1, HOME_PAGE)
+    done = len(rows) < HOME_PAGE
+    reply = yield from keep_home("claim", users=[m.id for m in rows], listing=True, done=done)
+    if reply.get("kept") is False or not reply.get("ok"):
+        return
+    if (realm().sync_state or {}).get("homes_for") == listing:  # not started again for another capital meanwhile
+        remember(homes_after=int(rows[-1]._id) if rows else after, homes_listed=done)
 
 
 def arrival_record(body):
@@ -1257,10 +2031,3 @@ def on_secede(c, body):
     find(Quarter, c.by).delete()
     sync_log.note("quarter", c.by)
     return {"removed": c.by}
-
-
-def on_codex(c, body):
-    from_capital(c)
-    r = realm()
-    r.sync_state = {**(r.sync_state or {}), "codex": {"id": body["id"], "version": body["version"]}}
-    return {"drifting": drifting(codex()["version"])}

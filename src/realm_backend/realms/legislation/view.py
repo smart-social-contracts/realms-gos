@@ -1,7 +1,9 @@
 """The flattened view of one subject matter as it applies in a realm (layered-codex.md §5.9), as plain data: what
 the UI (D8) shows a member and the analysis (C4) compares before and after a change.
 
-Each row is one public member of the subject matter's resolved class::
+Each row is one public member of the subject matter's resolved class, or one of its forbids, whatever the forbid's
+name: every forbid applies. A private member (``_`` name) is not shown; it belongs to the layer that defines it, which
+no lower layer changes::
 
     {"name": "ibi_bonus", "kind": "helper", "mark": None,
      "layers": [{"source": "eu/es", "legislation": "TRLRHL Art. 74"},
@@ -19,7 +21,7 @@ from realms.legislation.context import plain
 
 def flatten(codex, subject_matter):
     """``{"subject_matter", "path", "members"}``: the layers of ``subject_matter`` in this realm and a row for each of
-    its public members, in the order the layers declare them."""
+    its public members and forbids, in the order the layers declare them."""
     lowest = codex.resolved(
         subject_matter
     )  # refuses a subject matter this realm has no chapter in
@@ -30,7 +32,7 @@ def flatten(codex, subject_matter):
         "members": [
             _row(name, member, chain)
             for name, member in lowest.__members__.items()
-            if not name.startswith("_")
+            if not name.startswith("_") or member.kind == "forbid"
         ],
     }
 

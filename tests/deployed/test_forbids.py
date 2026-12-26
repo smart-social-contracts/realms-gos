@@ -48,12 +48,13 @@ def drafted(*entries):
     return {"document": {"symbol": "DOM"}, "taxes": list(entries)}
 
 
-def call(realm, op, who, **args):
-    return realm.call(op, args, sender=realm.network.people.get(who, who))
+def call(realm, op, who, query=False, **args):
+    """``op`` with ``args`` as ``who``: a read through ``read`` when ``query`` is true, as a read is made."""
+    return realm.call(op, args, sender=realm.network.people.get(who, who), query=query)
 
 
-def ok(realm, op, who, **args):
-    out = call(realm, op, who, **args)
+def ok(realm, op, who, query=False, **args):
+    out = call(realm, op, who, query=query, **args)
     assert out["ok"], out
     return out
 

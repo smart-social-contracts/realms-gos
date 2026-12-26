@@ -1,16 +1,38 @@
 from core import auth, chain, ic_keys, language
+from core.candid import quote
 from core.db import Conflict, Fail, Forbidden, Unavailable, deref, find, next_id, page_by, view
 from ggg import Department, Dispatch, Document, External, KeyEnvelope
 from core.op import op
 from core.pending import named, principals, quoted
 from api.external import queue
-from api.proposals import appointed, holders, root
+from api.proposals import acting_holders, acting_seats, root
 
 MGMT = "aaaaa-aa"
 CONTEXT = (bytes([len(b"realms")]) + b"realms").hex()  # one root context; recipients differ by vetKD input
+HEX_DIGITS = set("0123456789abcdefABCDEF")
+DAY = 86400
+# A member's keys a day: each is a vetKD derivation the realm pays for, about 26 billion cycles on key_1. The browser
+# keeps the key it derived for as long as its tab stays signed in as the member (sharing.ts), so a day of sessions and
+# reloads, on more than one device, fits in this.
+KEYS_A_DAY = 30
+# The keys a day for all the members together, about 26 T cycles: however many members the realm has, a day of
+# derivations spends no more.
+KEYS_A_DAY_IN_ALL = 1_000
+# The keys a day a member has once the members had half of KEYS_A_DAY_IN_ALL today: the other half is kept for those
+# who had few, so that some members cannot spend every member's day.
+KEYS_A_DAY_PAST_HALF = 3
+# What the realm keeps for its own running: under it, it derives nobody's key, since a canister that runs out of
+# cycles stops answering and is later deleted with its data.
+KEY_FLOOR = 1_000_000_000_000
+# The keys each member had derived today, and all of them together, on the heap: an upgrade starts the day's count again.
+derived = {"day": -1, "by": {}, "total": 0}
 
 
-def blob(hex_text):
+def blob(hex_text, name="a blob"):
+    """``hex_text`` as the bytes of a Candid blob, to write between quotes. Only whole bytes in hex are accepted: a
+    member gives the ``transport_public_key`` written here."""
+    if not (isinstance(hex_text, str) and hex_text and len(hex_text) % 2 == 0 and set(hex_text) <= HEX_DIGITS):
+        raise Fail(f"{name} is hex, two digits to a byte")
     return "".join("\\" + hex_text[i:i + 2] for i in range(0, len(hex_text), 2))
 
 
@@ -31,7 +53,7 @@ def blob_hex(decoded):
 
 
 def key_id():
-    return f'record {{ curve = variant {{ bls12_381_g2 = null }}; name = "{ic_keys.key_name()}" }}'
+    return f'record {{ curve = variant {{ bls12_381_g2 = null }}; name = {quote(ic_keys.key_name())} }}'
 
 
 def managers(scope):
@@ -43,7 +65,7 @@ def managers(scope):
     if kind not in ("dept", "realm"):
         raise Fail(f"unknown scope kind '{kind}'")
     d = find(Department, rest.split(":")[0]) if kind == "dept" else root()
-    return holders(d) | ({d.head} - {""})
+    return acting_holders(d) | ({d.head} - {""} if auth.acts_in_office(d.head) else set())
 
 
 def manager(scope, principal):
@@ -51,9 +73,21 @@ def manager(scope, principal):
         raise Forbidden(f"you do not manage keys at {scope}")
 
 
+def of_a_document(scope):
+    """Whether ``scope`` is written as the key scope of a document (``scope_of``): ``dept:<department>:doc:<id>``."""
+    parts = scope.split(":") if isinstance(scope, str) else []
+    return parts[:1] == ["dept"] and parts[2:3] == ["doc"]
+
+
+def key_permission(args):
+    """The permission a key call at ``scope`` needs: at a document's key scope, ``document.manage``, as the document's
+    own operations (document_share, document_revoke) ask; elsewhere ``self.data_manage``."""
+    return "document.manage" if of_a_document(args.get("scope")) else "self.data_manage"
+
+
 def grant(scope, keys, by):
     for principal, wrapped in keys.items():
-        e = KeyEnvelope[f"{scope}|{principal}"] or KeyEnvelope(id=f"{scope}|{principal}", scope=scope,
+        e = KeyEnvelope["id", f"{scope}|{principal}"] or KeyEnvelope(id=f"{scope}|{principal}", scope=scope,
                                                                principal=principal)
         e.wrapped_dek, e.granted_by, e.at = wrapped, by, chain.now()
     return sorted(keys)
@@ -61,7 +95,7 @@ def grant(scope, keys, by):
 
 def revoke(scope, principals):
     for p in principals:
-        e = KeyEnvelope[f"{scope}|{p}"]
+        e = KeyEnvelope["id", f"{scope}|{p}"]
         if e:
             e.delete()
     return sorted(principals)
@@ -80,7 +114,7 @@ def vetkey(identity, transport_public_key):
     generator."""
     reply = yield from chain.call(MGMT, "vetkd_derive_key", f'(record {{ input = blob "{blob(identity.hex())}"; '
                                   f'context = blob "{blob(CONTEXT)}"; key_id = {key_id()}; transport_public_key = '
-                                  f'blob "{blob(transport_public_key)}" }})', 54_000_000_000)
+                                  f'blob "{blob(transport_public_key, "transport_public_key")}" }})', 54_000_000_000)
     return blob_hex(reply)
 
 
@@ -100,10 +134,37 @@ def deriving(user, args, grant):
                       "opens everything that was ever wrapped for you"}]
 
 
+def count_key(user):
+    """Count one more key derived for ``user`` today, or refuse it (Unavailable): once they had KEYS_A_DAY today, once
+    the members had KEYS_A_DAY_IN_ALL today together, once the members had half of that and ``user`` had
+    KEYS_A_DAY_PAST_HALF today, and while the realm holds less than KEY_FLOOR cycles. The day's limit is the realm's,
+    for all its member accounts together, and bounds the cycles it spends. Who may derive keys, and after how long as
+    a member, is the codex's to say."""
+    if chain.cycles() < KEY_FLOOR:
+        raise Unavailable("the realm is short of cycles and derives no key until it is topped up: try again later")
+    today = chain.now() // DAY
+    if derived["day"] != today:
+        derived.update(day=today, by={}, total=0)
+    if derived["by"].get(user, 0) >= KEYS_A_DAY:
+        raise Unavailable(f"a member's key is derived at most {KEYS_A_DAY} times a day: try again tomorrow")
+    if derived["total"] * 2 >= KEYS_A_DAY_IN_ALL and derived["by"].get(user, 0) >= KEYS_A_DAY_PAST_HALF:
+        raise Unavailable(f"the members had half of today's {KEYS_A_DAY_IN_ALL} keys, and the rest is kept for those "
+                          f"who had fewer than {KEYS_A_DAY_PAST_HALF}: try again tomorrow")
+    if derived["total"] >= KEYS_A_DAY_IN_ALL:
+        raise Unavailable(f"the realm derives at most {KEYS_A_DAY_IN_ALL} keys a day for all its members together: "
+                          "try again tomorrow")
+    derived["by"][user] = derived["by"].get(user, 0) + 1
+    derived["total"] += 1
+
+
 @op("self.data_manage", returns="encrypted_key", secret=("encrypted_key",), delivers=("encrypted_key",),
     summary=deriving, title="Hand over a copy of your key")
 def crypto_derive_key(c, args):
-    """Your vetKey, encrypted to ``transport_public_key`` (hex). It opens only what was wrapped for you."""
+    """Your vetKey, encrypted to ``transport_public_key`` (hex). It opens only what was wrapped for you. At most
+    KEYS_A_DAY a day for each member and KEYS_A_DAY_IN_ALL for all of them together, and none while the realm holds
+    less than KEY_FLOOR cycles: each one costs it a vetKD derivation."""
+    blob(args["transport_public_key"], "transport_public_key")  # a key that cannot be sent is not counted
+    count_key(c.user)
     return {"encrypted_key": (yield from vetkey(c.user.encode(), args["transport_public_key"]))}
 
 
@@ -118,9 +179,11 @@ def granting(user, args, grant):
     return [{"label": "Keys go to", "value": names}, {"label": "What changes", "value": effect}]
 
 
-@op("self.data_manage", returns="granted", secret=("keys",), summary=granting, title="Give someone a key")
+@op("self.data_manage", perm_for=key_permission, returns="granted", secret=("keys",), summary=granting,
+    title="Give someone a key")
 def crypto_grant(c, args):
-    """Store wrapped keys at ``scope``: ``keys`` maps principal to wrapped key. Replaces earlier wraps."""
+    """Store wrapped keys at ``scope``: ``keys`` maps principal to wrapped key. Replaces earlier wraps. At a document's
+    key scope it takes ``document.manage``, as document_share does."""
     manager(args["scope"], c.user)
     return {"granted": grant(args["scope"], args["keys"], c.user)}
 
@@ -134,9 +197,10 @@ def revoking(user, args, grant):
             {"label": "What changes", "value": f"{names} lose their key to {quoted(args['scope'])}{you}"}]
 
 
-@op("self.data_manage", returns="revoked", summary=revoking, title="Take keys away")
+@op("self.data_manage", perm_for=key_permission, returns="revoked", summary=revoking, title="Take keys away")
 def crypto_revoke(c, args):
-    """Delete the wrapped keys of ``principals`` at ``scope`` (managers only). Returns ``revoked``."""
+    """Delete the wrapped keys of ``principals`` at ``scope`` (managers only). Returns ``revoked``. At a document's key
+    scope it takes ``document.manage``, as document_revoke does."""
     manager(args["scope"], c.user)
     return {"revoked": revoke(args["scope"], args["principals"])}
 
@@ -151,6 +215,8 @@ def own_envelope(args):
 def crypto_envelope(c, args):
     """Your wrapped key at ``scope``: nobody can read another principal's envelope."""
     e = find(KeyEnvelope, f"{args['scope']}|{c.user}")
+    if not kept(e.scope, c.user):
+        raise Forbidden(f"{c.user} is banned, and keeps only the keys of their own records")
     return {"envelope": e.id, "wrapped_dek": e.wrapped_dek, "granted_by": e.granted_by, "at": e.at}
 
 
@@ -159,13 +225,14 @@ def crypto_scopes(c, args):
     """The scopes where you hold a wrapped key, ``count`` at a time (default 100, at most 500) from row ``from``
     (default 1). Returns ``scopes`` and ``next`` (null at the end)."""
     rows, nxt = page_by(KeyEnvelope, "principal", c.user, args)
-    return {"scopes": [e.scope for e in rows], "next": nxt}
+    return {"scopes": [e.scope for e in rows if kept(e.scope, c.user)], "next": nxt}
 
 
-@op("self.data_manage", read=True, returns="principals")
+@op("self.data_manage", read=True, perm_for=key_permission, returns="principals")
 def crypto_access(c, args):
     """Who holds a key at ``scope`` (managers only), ``count`` at a time (default 100, at most 500) from row
-    ``from`` (default 1). Returns ``principals`` and ``next`` (null at the end)."""
+    ``from`` (default 1). Returns ``principals`` and ``next`` (null at the end). At a document's key scope it takes
+    ``document.manage``, as the document's own operations do."""
     manager(args["scope"], c.user)
     rows, nxt = page_by(KeyEnvelope, "scope", args["scope"], args)
     return {"principals": [e.principal for e in rows], "next": nxt}
@@ -269,7 +336,7 @@ def document_share(c, args):
 
 def sent_to(doc, journal):
     """Whether a dispatch of ``doc`` to ``journal`` is queued or confirmed. A failed one may be sent again."""
-    return any(p["journal"] == journal.id and Dispatch[p["dispatch"]].status != "failed" for p in doc.publications)
+    return any(p["journal"] == journal.id and Dispatch["id", p["dispatch"]].status != "failed" for p in doc.publications)
 
 
 def publishing(user, args, grant):
@@ -366,11 +433,18 @@ def on_staff(department, principal):
     """Whether ``principal`` is among ``managers("dept:<department>")``: its head or the holder of a seat in it. Found from
     their own seats, not by listing the department's: a reply that holds hundreds of documents asks this of each."""
     d = find(Department, department)
-    return principal == d.head or any(a.position.department == d for a in appointed(principal))
+    return any(a.position.department == d for a in acting_seats(principal)) or (
+        principal == d.head and auth.acts_in_office(principal))
 
 
 def holds_key(doc, principal):
-    return KeyEnvelope[f"{scope_of(doc)}|{principal}"] is not None
+    return KeyEnvelope["id", f"{scope_of(doc)}|{principal}"] is not None and kept(scope_of(doc), principal)
+
+
+def kept(scope, principal):
+    """Whether ``principal`` uses the key they hold at ``scope``: a banned member only the keys of their own records, at a
+    ``user:`` scope of theirs, not those given to them in an office or by another member."""
+    return not auth.is_banned(principal) or (scope.partition(":")[0] == "user" and managers(scope) == {principal})
 
 
 def reads_ciphertext(doc, principal):
@@ -390,6 +464,6 @@ def document_get(c, args):
                 raise auth.SignIn("sign in first")
             raise Forbidden(f"{doc.id} was not shared with you")
         return {"document": {**view(doc), **CONCEALED}, "scope": scope_of(doc), "wrapped_dek": "", "envelope": None}
-    mine = KeyEnvelope[f"{scope_of(doc)}|{c.user}"]
+    mine = KeyEnvelope["id", f"{scope_of(doc)}|{c.user}"]
     return {"document": view(doc), "scope": scope_of(doc), "wrapped_dek": mine.wrapped_dek if mine else "",
             "envelope": mine.id if mine else None}

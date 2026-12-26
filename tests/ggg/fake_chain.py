@@ -62,7 +62,12 @@ def self_id():
 
 
 def now():
-    return state["now"]
+    return state["now"] if state.get("pinned") is None else state["pinned"]
+
+
+def pin(seconds):
+    """As core.chain.pin: ``now`` reads ``seconds``, or the clock again with None."""
+    state["pinned"] = seconds
 
 
 def instructions():
@@ -176,6 +181,7 @@ def trap(message):
 
 def set_timer(secs, cb):
     state["timers"].append((secs, cb))
+    state["outbound"] = outbound() + 1
 
 
 Failure = namedtuple("Failure", "kind message")
@@ -249,6 +255,7 @@ def send(cid, method, recorded, given, default):
     """One call to another canister, which ends the message. ``recorded`` is what ``state["calls"]`` keeps and
     ``given`` what a peer is handed; a canister that is no peer answers with ``state["replies"]``, or ``default``."""
     state["calls"].append((cid, method, recorded))
+    state["outbound"] = outbound() + 1
     try:
         if cid in state["peers"]:
             return state["peers"][cid].receive(method, given)
@@ -260,9 +267,22 @@ def send(cid, method, recorded, given, default):
         end_message()
 
 
+def outbound():
+    """As core.chain.outbound: the calls to other canisters, HTTPS outcalls and timers made; it only grows."""
+    return state.get("outbound", 0)
+
+
 def call(cid, method, candid="()", cycles=0):
     state["attached"].append((cid, method, cycles))
     return send(cid, method, candid, candid, raw_rand() if (cid, method) == ("aaaaa-aa", "raw_rand") else "()")
+    yield
+
+
+def call_encoded(cid, method, arg, cycles=0):
+    """chain.call_encoded: the call kept, and handed to a peer, as the text the IC writes for ``arg``."""
+    state["attached"].append((cid, method, cycles))
+    text = candid_decode(arg)
+    return send(cid, method, text, text, "()")
     yield
 
 
@@ -295,6 +315,7 @@ def own_hook_effects(effects):
     from core import legislation
 
     state["calls"].append((SELF, "hook_effects", effects))
+    state["outbound"] = outbound() + 1
     caller, state["caller"] = state["caller"], SELF
     end_message()
     try:
@@ -324,6 +345,7 @@ def http_get(url, max_bytes):
     """An HTTPS outcall, answered from ``serve``, which ends the message; recorded in ``state["calls"]`` as
     ``("https", url, max_bytes)``."""
     state["calls"].append(("https", url, max_bytes))
+    state["outbound"] = outbound() + 1
     end_message()
     answer = state["web"].get(url, (404, b"not found"))
     if isinstance(answer, Failure):

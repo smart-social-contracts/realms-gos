@@ -145,7 +145,7 @@ from kit import ok
 
 def test_town_in_a_realm():
     world.build()
-    Realm["1"].require_marketplace_approval = False    # trust any code, as a local realm does
+    Realm["1"].require_marketplace_approval = False    # this test trusts any code; a local realm keeps approval on
     ok("codex_install", "ctl", manifest=MANIFEST, source=SOURCE)
     assert Department["Works"] and Department["Library"]
     Realm["1"].status = "beta"

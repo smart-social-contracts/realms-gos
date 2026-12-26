@@ -203,7 +203,7 @@ def test_well_typed_arguments_get_past_the_check_to_the_reason_of_their_own():
     assert "code sha256:" in denied("codex_install", "ctl", manifest=MANIFEST, source="def hook(): pass")
     assert "no layer of its own yet" in denied("codex_install", "ctl", **RELEASE)
     assert "no file registry is configured" in denied("codex_install", "ctl", codex="lex", version="1.0")
-    assert "fetched over https" in denied("codex_install", "ctl", checksum=CHECKSUM, url="http://example.test/a.json")
+    assert "url is an https address" in denied("codex_install", "ctl", checksum=CHECKSUM, url="http://example.test/a.json")
 
 
 def test_a_package_of_well_typed_arguments_installs_as_before():

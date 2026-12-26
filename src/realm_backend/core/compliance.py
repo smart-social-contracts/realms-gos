@@ -138,7 +138,7 @@ def of_follower(to):
     from ggg import Follower
 
     kind, _, capital = (to or "").partition(":")
-    follower = Follower[capital] if kind == "Follower" else None
+    follower = Follower["id", capital] if kind == "Follower" else None
     return tag(of(follower.compliance)) if follower is not None and follower.status == "active" else "Unknown"
 
 
@@ -147,5 +147,5 @@ def of_reporting_quarter():
     caller that is not one."""
     from ggg import Quarter
 
-    quarter = Quarter[chain.caller()]
+    quarter = Quarter["id", chain.caller()]
     return tag(of(quarter.compliance)) if quarter is not None else "Unknown"

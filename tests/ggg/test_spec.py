@@ -62,9 +62,12 @@ def registered():
 
 
 def flags_of(s):
-    """``delegable`` and ``confirm`` are GGG's tiers, direct and ask-each-time: never a decorator's flag."""
+    """``delegable`` and ``confirm`` are GGG's tiers, direct and ask-each-time: never a decorator's flag. ``governed``
+    is a call that may be filed as a proposal, as a Governed reply says: one refused where it would be (``unfiled``)
+    is not."""
+    filed = s["governed"] is not None and not s["unfiled"]
     return {"read": s["read"], "delegable": s["tier"] == "direct", "confirm": s["tier"] == "confirm",
-            "governed": s["governed"] is not None, "signing": s["signing"], "public": s["public"]}
+            "governed": filed, "signing": s["signing"], "public": s["public"]}
 
 
 def test_the_ggg_table_lists_every_method_of_ggg_did_and_nothing_else():

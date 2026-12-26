@@ -9,11 +9,158 @@ marketplace canister's controller list is curated by Smart Social
 Contracts. Admins may manage the reviewer list.
 """
 
+import json
 from typing import Dict, Optional
 
 from _cdk import ic
-from core.models import MarketplaceConfigEntity
+from core.models import MarketplaceConfigEntity, by_alias
 from ic_python_logging import get_logger
+
+# The principal of a caller who is not signed in. Every call that writes refuses it, unless
+# tests/backend/marketplace/access_table.md says why the call is open.
+ANONYMOUS = "2vxsx-fae"
+
+
+# The text form of a principal: lower-case base32 of the CRC-32 of its bytes followed by the bytes, in groups of five
+# letters joined by dashes. Checked in plain Python, since ``base64``, ``binascii`` and ``zlib`` are stubs or C modules
+# in a canister, and its ``Principal`` gives back whatever text it is handed.
+_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567"
+_INDEX = {letter: i for i, letter in enumerate(_ALPHABET)}
+_CRC_BYTES = 4
+_MAX_BYTES = 29  # a principal is at most 29 bytes
+MANAGEMENT = "aaaaa-aa"
+
+
+def _crc32(data: bytes) -> int:
+    crc = 0xFFFFFFFF
+    for byte in data:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ (0xEDB88320 if crc & 1 else 0)
+    return crc ^ 0xFFFFFFFF
+
+
+def _text_of(raw: bytes) -> str:
+    data = _crc32(raw).to_bytes(_CRC_BYTES, "big") + raw
+    count = (len(data) * 8 + 4) // 5
+    bits = int.from_bytes(data, "big") << (count * 5 - len(data) * 8)
+    letters = "".join(_ALPHABET[(bits >> 5 * (count - 1 - i)) & 31] for i in range(count))
+    return "-".join(letters[i:i + 5] for i in range(0, count, 5))
+
+
+def _principal_bytes(text: str) -> Optional[bytes]:
+    """The bytes of the principal ``text`` names, or None when it is not the text form of one: the right checksum,
+    groups and letters, and nothing that merely looks like them."""
+    if not isinstance(text, str) or not 0 < len(text) <= 63:
+        return None
+    letters = text.replace("-", "")
+    if not all(letter in _INDEX for letter in letters):
+        return None
+    bits = 0
+    for letter in letters:
+        bits = bits << 5 | _INDEX[letter]
+    size, spare = divmod(len(letters) * 5, 8)
+    if not _CRC_BYTES <= size <= _CRC_BYTES + _MAX_BYTES:
+        return None
+    raw = (bits >> spare).to_bytes(size, "big")[_CRC_BYTES:]
+    return raw if _text_of(raw) == text else None
+
+
+def is_principal_text(text: str) -> bool:
+    """Whether ``text`` is a principal in its textual form."""
+    return _principal_bytes(text) is not None
+
+
+def is_canister_id(text: str) -> bool:
+    """Whether ``text`` is a canister's principal: an opaque id, whose last byte is 1."""
+    raw = _principal_bytes(text)
+    return bool(raw) and raw[-1] == 1
+
+
+def canister_refusal(field: str, value: str) -> Optional[str]:
+    """Why ``value`` may not stand in ``field``, a canister id: it is neither empty nor a canister's principal."""
+    if value and not is_canister_id(value):
+        return f"{field} must be a canister id (a principal), not {str(value)[:80]!r}"
+    return None
+
+
+# basilisk's CPython has no `re` (its import hook hands back an empty stub).
+_ALNUM = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+
+
+def is_id_segment(segment: str) -> bool:
+    """Letters, digits, '_', '-' and '.', starting with a letter or digit: one segment of a listing's id, which
+    neither adds a segment to a registry namespace nor takes one away ('', '.' and '..' are none)."""
+    return bool(segment) and segment[0] in _ALNUM and all(c in _ALNUM or c in "_.-" for c in segment)
+
+
+def is_semver(version: str) -> bool:
+    """1.2.3, optionally followed by -pre or +build of [0-9A-Za-z.-]: a version, which makes one segment of a registry
+    namespace."""
+    if not isinstance(version, str):
+        return False
+    cut = min([i for i in (version.find("-"), version.find("+")) if i >= 0], default=len(version))
+    core, suffix = version[:cut], version[cut + 1:]
+    nums = core.split(".")
+    if len(nums) != 3 or not all(n and all(c in "0123456789" for c in n) for n in nums):
+        return False
+    return cut == len(version) or (bool(suffix) and all(c in _ALNUM or c in ".-" for c in suffix))
+
+
+def version_refusal(version: str) -> Optional[str]:
+    """Why ``version`` may not be a listing's version, or None: it is not semver."""
+    if is_semver(version):
+        return None
+    return f"version must be semver, such as 1.0.0 or 1.0.0-beta.1, not {str(version)[:40]!r}"
+
+
+def file_path_refusal(field: str, path: str) -> Optional[str]:
+    """Why ``path`` may not stand in ``field``, a file path in a package, or None: the realm's rule for the paths it
+    takes, so no control character (U+0000 to U+001F, U+007F to U+009F), no lone surrogate, and no empty, '.' or '..'
+    part, which also rules out an empty path and a leading or trailing slash."""
+    parts = path.split("/") if isinstance(path, str) else [""]
+    if any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F or 0xD800 <= ord(ch) <= 0xDFFF for ch in path or "\0") \
+            or "" in parts or "." in parts or ".." in parts:
+        return (f"{field} must be file paths within the package (no control characters, no empty, '.' or '..' part, "
+                f"no leading or trailing slash), not {str(path)[:80]!r}")
+    return None
+
+
+def unwrap_call_result(result) -> str:
+    """Normalize a basilisk inter-canister call result to its text payload."""
+    if isinstance(result, str):
+        return result
+    if isinstance(result, dict):
+        return result.get("Ok", result.get("ok", str(result)))
+    if hasattr(result, "Ok"):
+        return result.Ok
+    return str(result)
+
+
+def principal_refusal(field: str, value: str) -> Optional[str]:
+    """Why ``value`` may not stand in ``field``, a caller's principal: it is neither empty nor a principal that signs,
+    which the anonymous principal and the management canister are not."""
+    if value and (not is_principal_text(value) or value in (ANONYMOUS, MANAGEMENT)):
+        return f"{field} must be a principal that signs its calls, not {str(value)[:80]!r}"
+    return None
+
+
+def https_refusal(field: str, value: str) -> Optional[str]:
+    """Why ``value`` may not stand in ``field``, an address: it is neither empty nor an https:// URL with a host."""
+    if not value:
+        return None
+    rest = value[len("https://"):] if value.startswith("https://") else None
+    host = (rest or "").split("/")[0].split("?")[0].split("#")[0]
+    if rest is None or not host or any(ch.isspace() for ch in value):
+        return f"{field} must be an https:// address, not {str(value)[:80]!r}"
+    return None
+
+
+def anonymous_refusal(caller: str) -> Optional[str]:
+    """Why a call that writes refuses ``caller``, or None: it is not signed in."""
+    if not caller or caller == ANONYMOUS:
+        return "Sign in first: this call is not open to an anonymous caller"
+    return None
 
 logger = get_logger("api.config")
 
@@ -39,7 +186,7 @@ def _require_controller() -> Dict:
 
 
 def _ensure_config() -> MarketplaceConfigEntity:
-    cfg = MarketplaceConfigEntity[CONFIG_ID]
+    cfg = by_alias(MarketplaceConfigEntity, CONFIG_ID)
     if cfg is None:
         cfg = MarketplaceConfigEntity(
             id=CONFIG_ID,
@@ -92,15 +239,20 @@ def get_reviewers() -> list:
 
 
 def is_reviewer(principal: str) -> bool:
-    """Controllers and admins are implicitly reviewers, so a fresh marketplace
-    is usable before anyone has been appointed."""
-    if is_admin(principal):
+    """Controllers are implicitly reviewers, so a fresh marketplace is usable
+    before anyone has been appointed; anyone else only once a controller
+    appoints them. An admin is not a reviewer for being an admin: an admin
+    can hand a listing over at once (transfer_listing), so the key that
+    publishes a package could otherwise also approve it. ``principal`` must be
+    the caller: the controller check is made against ``ic.caller()``."""
+    if _is_controller():
         return True
     return (principal or "").strip() in get_reviewers()
 
 
 def add_reviewer(principal: str) -> Dict:
-    err = _require_admin()
+    """Appoint a reviewer: a controller's decision, as appointing an admin is."""
+    err = _require_controller()
     if not err["success"]:
         return err
     principal = (principal or "").strip()
@@ -112,6 +264,18 @@ def add_reviewer(principal: str) -> Dict:
         _ensure_config().reviewers = ",".join(reviewers)
         logger.info(f"add_reviewer -> {principal}")
     return {"success": True, "reviewers": reviewers}
+
+
+def add_reviewer_from_json(args: str) -> Dict:
+    """add_reviewer from one JSON argument, {"principal": str}: the shape a Casals sheet config row sends through the
+    conductor. A reviewer seat and nothing else: no developer licence."""
+    try:
+        params = json.loads(args or "{}")
+    except (TypeError, ValueError) as exc:
+        return {"success": False, "error": f"args must be JSON: {exc}"}
+    if not isinstance(params, dict):
+        return {"success": False, "error": "args must be a JSON object"}
+    return add_reviewer(str(params.get("principal") or ""))
 
 
 def remove_reviewer(principal: str) -> Dict:
@@ -204,6 +368,9 @@ def set_casals_frontend_canister_id(canister_id: str) -> Dict:
     err = _require_controller()
     if not err["success"]:
         return err
+    bad = canister_refusal("canister_id", (canister_id or "").strip())
+    if bad:
+        return {"success": False, "error": bad}
     cfg = _ensure_config()
     cfg.casals_frontend_canister_id = canister_id.strip()
     logger.info(
@@ -219,6 +386,9 @@ def set_file_registry_canister_id(canister_id: str) -> Dict:
     err = _require_controller()
     if not err["success"]:
         return err
+    bad = canister_refusal("canister_id", (canister_id or "").strip())
+    if bad:
+        return {"success": False, "error": bad}
     cfg = _ensure_config()
     cfg.file_registry_canister_id = canister_id.strip()
     logger.info(f"set_file_registry_canister_id -> {cfg.file_registry_canister_id!r}")
@@ -234,6 +404,9 @@ def set_billing_service_principal(principal: str) -> Dict:
     err = _require_controller()
     if not err["success"]:
         return err
+    bad = principal_refusal("principal", (principal or "").strip())
+    if bad:
+        return {"success": False, "error": bad}
     cfg = _ensure_config()
     cfg.billing_service_principal = principal.strip()
     logger.info(f"set_billing_service_principal -> {cfg.billing_service_principal!r}")
@@ -294,9 +467,11 @@ def set_purchases_enabled(enabled: bool) -> Dict:
 
 
 def purchase_refusal(price_e8s: int) -> Optional[Dict]:
-    """The error result for buying a listing at ``price_e8s`` while purchases
-    are off, or None when the purchase may go ahead. Free listings always may."""
-    if int(price_e8s or 0) > 0 and not purchases_enabled():
+    """The error result for buying a listing at ``price_e8s``, or None when the
+    purchase may go ahead. Free listings always may. A paid one may not, whatever
+    ``purchases_enabled`` says: nothing checks a payment yet, so a buy would
+    record a sale no money backs."""
+    if int(price_e8s or 0) > 0:
         return {"success": False, "error": PURCHASES_COMING_SOON}
     return None
 

@@ -24,6 +24,7 @@ When the model, this page and the code disagree, the code is wrong.
 | Guardrails (I-ALL-2) | the `GUARDRAILS` Cedar policies in [`core/auth.py`](../../src/realm_backend/core/auth.py) |
 | Private content (GGG domain 12) | vetKeys, with the [`api/crypto.py`](../../src/realm_backend/api/crypto.py) operations |
 | Personal data in clear (I-PRV-1) | an attribute's `kind` and `value` are read by `attribute_list` (the person's own) and by the reviewer's `attribute_review` reply; no operation lists another person's, and `realm_export` of `Attribute` takes `attribute.review` besides `db.export`. An `@op`'s `private` arguments are left out of the audit log (I-ALL-5): an attribute's kind and value, a request's `body` and `reply`, a share's wrapped `keys` |
+| GGG replies | a `ggg_*` method's reply is its operation's own reply in GGG's shape: a record holds what the operation showed that caller and nothing else (`ggg_api.record`). A list shows each record as its get shows it to everybody who may call the list, so a list never needs a get to complete a row. A field GGG requires that the realm shows only to some callers is the empty value of its type to the others (`ggg_api.NOT_SHOWN`). `tests/ggg/test_ggg_reads_show_no_more.py` and the mirror (`GGG_MIRROR`) check that a GGG reply holds no value the operation's reply does not |
 | Signing policy (`SigningPolicy` of `ggg_codex_status`, GGG domain 10) | not read from the codex yet: Realms GOS applies its defaults, which `ggg_codex_status` reports. A Cedar guardrail refuses `signing` operations to agents, and no delegation covers a `signing` permission |
 
 The canister exposes every operation through two methods: `read(name, args)` for `read` operations
@@ -86,7 +87,10 @@ Otherwise they predate the model's Internet Computer conventions (decision D6), 
   `tally.seats`, whoever sits in them: the default needs exactly `m` yes votes, a stricter `t` needs ceil(`t` · `n`), a
   direct policy needs one, and a vacancy never makes a vote easier (a departure from the model, which words it over the
   eligible seats). The electorate is counted when the vote opens, in `tally.eligible`, for the quorum and for the end
-  when everyone has voted. The realm's casting vote is set with `governance_update` (`casting_vote`: the principal of an active
+  when everyone has voted, and only those it counts may vote (I-GOV-2): the members active then who are active
+  still, or for a department the holders of the seats filled then. A member who joins, joins again or becomes active
+  again after the vote opened, and a seat filled after it, vote on the next proposal; a second vote keeps the first's
+  electorate. The realm's casting vote is set with `governance_update` (`casting_vote`: the principal of an active
   member or `""`, as `department_edit` names a head, kept with the other voting rules, outside the `Realm` row) and copied onto a realm-wide proposal when it is
   filed; a department's proposals have none;
 - a proposal settles itself: the deciding vote, the last vote of every eligible member, or its deadline
@@ -121,7 +125,8 @@ Otherwise they predate the model's Internet Computer conventions (decision D6), 
 - a limit in time may be given as `expires_in` seconds instead of `expires_at`, and a delegation's
   permissions are `operations` where the model has `scope`;
 - `mandate_create` takes the approving `proposal` as an argument, and a mandate's limit is
-  `max_value` inside its `scope`;
+  `max_value` inside its `scope`, an amount in the scope's `symbol` (the realm's currency when it names none): a
+  contract under the mandate in another token is refused while the mandate has a limit;
 - governed operations reply with the operation's own result or the filed proposal, not `Governed`;
 - a tax policy's `taxes` are `TaxEntry` maps whose `subject` is `User` (every active member), `Land` (the owners of
   active parcels) or `Declaration` (what the taxpayer declares: `tax_declare` bills it, `tax_assess` does not). An
@@ -154,8 +159,10 @@ Otherwise they predate the model's Internet Computer conventions (decision D6), 
   `ggg_budget_propose` proposes every fund's lines; the operation takes it. The lines are fixed when the proposal is
   filed, by the governed call or by `proposal_create`: they are `proposed`, with the proposal, a later `budget_propose`
   takes only the draft lines left (`Conflict` when there are none), and the vote adopts exactly those, in the order
-  they were drafted, so a later line of a fund, period and category amends an earlier one. A proposal that ends without
-  adopting them (`rejected`, `expired`, `withdrawn`, stopped or `failed`) gives them back as `draft`, with no proposal.
+  they were drafted, so a later line of a fund, period and category amends an earlier one. Only a proposal whose
+  proposer holds `org.manage_budget` fixes them: anyone else's is filed and voted on, fixes none and so adopts none
+  (`failed` with a `Conflict` if it is accepted). A proposal that ends without adopting them (`rejected`, `expired`,
+  `withdrawn`, stopped or `failed`) gives them back as `draft`, with no proposal.
   A department that decides alone files no proposal and adopts the draft lines at once. `years` is a fact for
   legislation and is not kept. `budget_extend` copies a period's budget as it stood at the end of the
   period before into the period as `extended` lines, for each fund that has no extended, proposed or adopted line
@@ -204,7 +211,9 @@ Otherwise they predate the model's Internet Computer conventions (decision D6), 
   every task of the scheduler as a `Task` made of its first step and first schedule, with the step's arguments as the
   audit log keeps them (without the secrets and the operation's private arguments), and filters by `op` and by `status`
   (`scheduled`, `run`, `failed`, `cancelled`). `task_cancel` of a task `task_schedule` made that already ran or failed
-  is `Conflict`; any other task cancels. A task with several steps, or a repeat, is made with `task_create` and
+  is `Conflict`; any other task cancels. `task_cancel` is for the task's creator, a controller, or a holder of `all`:
+  it stops a task and runs nothing in its creator's name, whereas running, scheduling, rescheduling, editing or
+  deleting it is the creator's or a controller's alone. A task with several steps, or a repeat, is made with `task_create` and
   `task_add_schedule`;
 - a tender's `kind`, `procedure` and `estimated_value` are optional on `tender_create`; `tender_notice` appends a
   notice to the tender in the order recorded, and the derived fact `published_in` of `tender_award` is the journals of
@@ -257,11 +266,12 @@ Realms GOS also differs from the model in what it keeps:
   `host_install` and `host_infrastructure` do, which run the same code; the GaaS installer still
   calls the steps. The host is a controller or the installer the canister was created with, and
   the marketplace, installer and Casals baton canisters go in `extra` as `realms_gos:marketplace`,
-  `realms_gos:installer` and `realms_gos:baton`. `host_install`'s `registry` is kept for
+  `realms_gos:installer` and `realms_gos:baton`. Only the host names the installer, which holds `all` while the realm
+  is in setup and nothing after the launch. `host_install`'s `registry` is kept for
   `realm_register`, and the realm keeps its listing in that registry up to date: it publishes its name, members,
   stage and (an https) logo when it launches and from a timer that looks once a day and calls only when one of them
   changed (`api/listing.py`). `host_registry` is the Realms GOS operation that tells a realm its registry at any
-  time, for a realm made before it did; `realm_numbers` is its public count of members, proposals and votes;
+  time, for a realm made before it did (after the launch, only a controller holds `realm.host`); `realm_numbers` is its public count of members, proposals and votes;
 - a federal vote's title is kept inside its action;
 - calls between realms (a link's notices and reports, and the reads of the check for a cycle) are not bounded-wait:
   basilisk 0.15 has no call with a timeout, so a canister that never answers holds the message of the vote that
@@ -438,6 +448,15 @@ Flags are those of [operations.md](operations.md): `delegable` is the direct tie
 each time. These operations get their tier and group in `core/poa.py` (`OWN`), as the model's get theirs in
 `ggg/delegation.json`. An operation with no flag is the member's own, the founder's or needs no power of attorney.
 
+They are Realms GOS's own additions: other GGG realms may not have them. A codex makes and reads only GGG's operations,
+with these exceptions, the realm's own that a codex needs from a hook to follow up its own work (`CODEX_OWN` and
+`CODEX_OWN_READS` in `core/legislation.py`): it makes `codex_task_schedule`, `codex_remember`, `invoice_surcharge` and
+`realm_stage_set`, and reads `invoice_due_list`, `member_standing` and `profile_get`, of which it sees the fields the
+list names. Each only when the codex's manifest names it in `capabilities` (`all` names none), with every other limit of
+an effect. A codex that sets the realm's stage hears of it in its own `on_stage_change`, in a message of its own. Every
+other operation of this section is refused to a codex. Of GGG's own reads, a codex reads `department_get`, which no view
+of an entity gives whole, as the department and its seats with the number of them taken, without who holds them.
+
 | Operation | Permission | Flags | Example |
 |---|---|---|---|
 | `task_create`, `task_edit`, `task_delete`, `task_run` (only the task's creator, or a controller; a cancelled task stays cancelled; under a grant, only the tasks made under that grant, whose steps run as the delegate and stop when the grant ends) | `task.*` | delegable | Create a daily invoice check |
@@ -455,6 +474,7 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `member_standing` (the status of a membership and the reason it was set for) | `user.view` | read, delegable | Agora asks whether Alice is suspended for a debt |
 | `invoice_due_list` (unpaid invoices due before a time, filtered by status, kind, payer and whether they had a surcharge) | `treasury.view` | read, delegable | The taxes 30 days late |
 | `invoice_surcharge` (bills the payer of an overdue invoice a surcharge, once, as an invoice of its own) | `treasury.manage` | delegable | 5 % on Alice's overdue tax |
+| `court_list` (the realm's courts, a closed one too: who runs each, its level and jurisdiction, and the court its appeals go to) | `dispute.create` | read, delegable | Alice reads the courts she may file her dispute with |
 | `ops_list` | — (public) | read | geister reads it to build MCP tools |
 | `license_list` (deprecated since 0.8.3: `entitlement_list` under the name GGG 0.2 gave it, replying `licenses`; the `land_registry` and `admin_dashboard` extensions still call it) | — (public) | read | The land registry marks the parcels that hold a building permit |
 | `license_verify` (deprecated since 0.8.3: `entitlement_verify` under the name GGG 0.2 gave it, taking and replying `license`; no extension calls it) | — (public) | read | A patient checks that Clinic B holds an active `health` entitlement |
@@ -477,13 +497,17 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `token_catalog` | — (public) | read | The ICRC-1 ledgers this GOS ships with, not the realm's registered tokens |
 | `scale_status` | — (public) | read | Quarter populations against this GOS's auto-scale capacity |
 | `realm_numbers` | — (public) | read | The realm's own count of its members (every quarter's), proposals and votes: what the public dashboard shows |
-| `host_registry` | `realm.host` (the host only) | | The host names a realm registry that lists the realm, at any time: the realm keeps its listing there up to date and publishes it at once (the installer says it of a new realm, `host_install`'s `registry` does too) |
+| `host_registry` | `realm.host` (the host only: after the launch, a controller) | | The host names a realm registry that lists the realm, at any time (after the launch, a controller does): the realm keeps its listing there up to date and publishes it at once (the installer says it of a new realm, `host_install`'s `registry` does too) |
 | `quarter_add` (on the capital: Casals grows the realm's stand by <stand>-quarter-<n>, then the capital makes that canister a quarter and registers it; filed by the realm itself once a quarter is wanted) | `quarter.register` | governed, delegable | The members vote for a fourth quarter → Casals builds `agora-quarter-4` |
 | `quarter_extension_call` (on the capital: run an extension's function on one of its quarters as the capital, a controller of each quarter it grows, which nobody else administers) | `quarter.configure` | governed, confirm | The setup script starts demo_simulator's schedule on Quarter 4, which fills it |
 | `quarter_invite_redeem` (on the capital, called by one of its quarters: a newcomer the join page sent to that quarter brought a code the quarter does not hold; a code that gives a seat is refused, its holder joins the capital; the code of a registration letter also returns the fingerprint of the census record it verifies) | `quarter.sync` (a registered quarter) | | Quarter 1 has the capital redeem `ARDENIA-MEMBER` for its newcomer: the use is counted once, on the capital, and the quarter gives the profile the code names |
+| `quarter_home` (on the capital, called by one of its quarters: keep the realm's directory of homes, the quarter each member of its quarters lives in; a join or an addition there claims the home and is refused when the person lives in another quarter; a move is let go by the quarter they live in and taken in by the one they move to, or reported by the quarter left when the one they move to is of the release before; a move without an answer ends where the directory says they live; a quarter lists the members it had before, and those in two quarters are noted, not moved; a removal releases the home) | `quarter.sync` (a registered quarter) | | Quarter 2 claims the home of its newcomer; Bob moves from Quarter 2 to Quarter 3 and the capital changes his home |
+| `home_conflicts` (on the capital: the people more than one quarter holds a membership of, with the quarter the directory has them living in and the others; the realm removes nobody by itself) | `user.view` | read, delegable | The Civil Registry finds that Ana is a member of Quarter 1 and Quarter 4 from before the directory |
+| `move_cancel` (end your own move to another quarter while it has had no answer: the realm's directory of homes says where you live now; still here, the move ends and you act here again; taken in there already, the move is made) | `self.change_quarter` | | Bob's move to Quarter 3 had no answer; he ends it and is a member of Quarter 2 again |
+| `sweep_confirm` (on the capital: look on the ledger again for a sweep a quarter reported, which the ledger did not show yet, and book it once it does: its block, by ICRC-3, is that quarter's transfer of the amount to the capital's account with the sweep's id as memo; on a ledger without ICRC-3, which shows nothing, `seen` books it on the word of a person who found the transfer there, decided by the department that owns the fund it enters) | `treasury.manage` | governed, delegable | The treasurer books North's sweep once the ledger has its block |
 | `identity_invite_create` (on the capital: the code of a registration letter for `record`, the census's own id of a person; whoever joins with it gets a verified identity of kind `registry`; it also takes `invite.manage`; an earlier letter that still works is cancelled only with `replace`, and once a member joined with one there are no more; the realm keeps only a fingerprint of the record) | `identity.review` | signing | Dana, of the Civil Registry, makes the letter of census record `C-1042`; Zoe joins with its code and is verified |
 | `census_record_get` (on the capital: what became of the letter of `record`, and the account that joined with it) | `identity.review` | read | Maria's letter was stolen: the Civil Registry finds the account that used it |
-| `realm_configure_infrastructure` | `realm.configure.infrastructure` | governed, delegable | Frontend, file-registry, marketplace, installer and Casals baton canister ids |
+| `realm_configure_infrastructure` | `realm.configure.infrastructure` | governed, delegable | Frontend, file-registry, marketplace and Casals baton canister ids; the installer's is the host's to name, in setup |
 | `frontend_pin` (pin the folders the realm writes on its own frontend, `/ext/` for extension bundles and `/custom/` for its branding images, so that a deploy of its website keeps them; pinning again changes nothing; returns the prefixes the frontend lists; the installer calls it, and a controller through the realm's `frontend_pin` method of one text, as a Casals multisig's CallCanister) | `realm.configure.infrastructure` | | The installer pins a new realm's folders; the gaas multisig pins a realm made before it |
 | `realm_export` | `db.export` | read, delegable | One page of an entity's rows, as stored, for a backup. An entity with large rows (`ChapterSource`: up to 256 KB each) returns fewer rows than `count` asks for: follow `next` |
 | `codex_install_resume` (an admin resumes the install of a layered codex that an upgrade paused: the step it stopped in runs again, for the change list the vote approved; nothing else can change) | `codex.install` | delegable | After an upgrade in the middle of an install, the admin resumes `J-3` |
@@ -505,8 +529,8 @@ each time. These operations get their tier and group in `core/poa.py` (`OWN`), a
 | `email_configure` (the Email senders, at most 5 principals that are no member, controller or installer of the realm, each with the name members see; and the notice topics mailed, `*` for all; removing a sender raises the epoch, and the senders encrypt the earlier addresses again; a capital keeps both in sync for its quarters, which refuse it) | `realm.configure.trust_policy` | governed | The realm votes to name the sending program of gos.earth its Email sender |
 | `email_test` (a test mail with the senders' fixed text, only to the caller's own verified address; 5 a day) | `realm.configure` | | An admin checks that mail arrives |
 | `email_invite_send` (a join link with the senders' fixed text: an invite that can still be used, and its recipient and code encrypted for the senders, who mail it only if the code is the invite's; 50 a day) | `invite.manage` | | Bob, of the Civil Registry, mails Zoe her invitation |
-| `email_queue` (for an Email sender, calling for itself: the codes, test mails and join links to send, with the addresses encrypted for the senders; the notices to mail, as a title and a link into the realm; the addresses to encrypt again for the current epoch; on a capital, its quarters) | `email.deliver` | read | The sending program reads what Quarter 2 has to mail |
-| `email_done`, `email_sender_key` (for an Email sender, calling for itself: what became of each mail, with a mailed code's hash, and the addresses encrypted again; the senders' vetKey of an epoch, encrypted to a transport key, with the canister's vetKD public key, 20 a day) | `email.deliver` | | The sending program reports Alice's code as sent, and fetches Quarter 2's key once |
+| `email_queue` (for an Email sender, calling for itself: the codes, test mails and join links to send, with the addresses encrypted for the senders; the notices to mail, as a title and a link into the realm; the addresses to encrypt again for the current epoch; the realm's capital, itself unless it is a quarter; on a capital, its quarters) | `email.deliver` | read | The sending program reads what Quarter 2 has to mail |
+| `email_done`, `email_sender_key` (for an Email sender, calling for itself: what became of each mail, with a mailed code's hash, and the addresses encrypted again, a malformed entry skipped and named; the senders' vetKey of an epoch, encrypted to a transport key, with the canister's vetKD public key, 20 a day) | `email.deliver` | | The sending program reports Alice's code as sent, and fetches Quarter 2's key once |
 
 Permissions these add: `extension.install`, `extension.uninstall`, `extension.call`, `task.create`, `task.edit`, `task.delete`, `task.run`, `task.view`,
 `orchestration.approve`, `shell.execute`, `it_team.set`, `codex.revert_fast` (held by the seat holders of the IT admin team),

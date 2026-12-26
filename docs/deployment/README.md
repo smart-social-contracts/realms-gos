@@ -122,7 +122,9 @@ local installs the token from ic-python-token, production still from ic-tokens (
 
 Each artifact is a row of the sheet's `registry`, sourced from a release (for example
 `release:smart-social-contracts/realms-gos@v0.7.0:marketplace-backend-v0.7.0.wasm.gz`) and
-optionally pinned by `sha256`. Ship a new version by changing the row. The Casals runbook
+optionally pinned by `sha256`. Ship a new version by changing the row. The local sheet alone takes two rows from the
+checkout: the marketplace backend and its page, as `local:` rows of what `scripts/up.sh -e local` has just built, so a
+local run tests the marketplace of the same commit. The Casals runbook
 (`Casals/docs/OPERATIONS.md`) is the reference for every `casals` command.
 
 ### One command
@@ -132,18 +134,20 @@ Every phase is idempotent, so it is safe to re-run.
 
 ```bash
 scripts/up.sh -e local --yes                                   # a local replica (CI does this)
-scripts/up.sh -e production --identity prod-session --yes      # production
-scripts/up.sh -e production --identity prod-session --publish-only   # only the catalog changed
+# production: the release's signed files (the tar, its list and the signed checksums, from the release's assets)
+scripts/up.sh -e production --identity prod-session --reviewer-identity <reviewer> \
+  --packages-tar packages-<tag>.tar.gz --packages-lock packages-<tag>.lock.json --checksums checksums-<tag>.txt --yes
+scripts/up.sh -e production … --publish-only                   # only the catalog changed, same release files
 ```
 
 | Phase | Does | Skip or narrow |
 |---|---|---|
-| preflight | Tools, the CLI from this checkout (`pip install -e cli`), the identity and secrets | |
-| build | Pinned Python deps, the file registry, the backends and frontends | `--skip-build`, `--build-only` |
+| preflight | Tools, the CLI from this checkout (`pip install -e cli`, on local only), the identity and secrets; off local also the release's files: the checksums file signed by the release key, the tar and the list listed in it with their sha256 | |
+| build | Local only: pinned Python deps, the file registry, the backends and frontends. The local sheet takes the realm's and the marketplace's builds; the file registry it installs, as every other file, from a signed release. Off local nothing is built: the sheet takes every file from a release | `--skip-build`, `--build-only` |
 | up | `casals up` (locally, through the Casals e2e harness: fresh and idempotent scenarios) | `--publish-only` |
 | export | `casals export`: the live canister ids. Ids are never kept in the repo. | |
 | domains | `realms domains apply`, when the environment has a DNS provider | `--no-domains` |
-| publish | `realms files publish` (packages to the fleet registry), `realms marketplace publish` (listings) | `--skip-publish`, `--extensions a,b`, `--codices x` |
+| publish | Local: `realms files publish` from the checkout. Off local: `realms files publish-packages` from the release's tar and list. Then `realms marketplace publish` (listings) | `--skip-publish`, `--extensions a,b`, `--codices x` (off local these narrow the listings only) |
 | verify | The registry lists namespaces; one marketplace listing is `verified` | |
 
 It needs sibling checkouts of Casals and file-registry (`CASALS_DIR`, `FILE_REGISTRY_DIR`, default
@@ -160,27 +164,98 @@ With a touch-policy hardware key, pass a short-lived session identity made with
 `icp identity delegation` (one touch) as `--identity`, not the key itself (runbook: "Hardware
 keys").
 
+Off local, `scripts/up.sh` installs and builds nothing, since `DFX_HSM_PIN` is in its environment and an install or a
+build runs others' code: install the CLI from this checkout first, in a shell without the PIN
+(`python3 -m pip install -e cli`), or it stops. It also needs the release's assets `packages-<tag>.tar.gz`,
+`packages-<tag>.lock.json` and `checksums-<tag>.txt` with its signature `checksums-<tag>.txt.asc` beside it
+(`--checksums-sig` names another place). Before anything runs it checks, with gpg, that the checksums file carries a
+good signature by the release key (`6B7B038DEB77849F1F615E67CA38831314D6AA09`, the key `release-verify.yml` checks;
+import it into your keyring once) and lists the tar and the list with the sha256 they have
+([`scripts/verify_release_files.py`](../../scripts/verify_release_files.py)). Anything else stops it with nothing built,
+deployed or published.
+
 ### Content
 
 `casals up` creates canisters; it does not fill them. The sheet grants the **operator**
-(`environments.<env>.principals.operator`) what publishing needs:
+(`environments.<env>.principals.operator`) what publishing needs, and the **reviewer**
+(`environments.<env>.principals.reviewer`), another key, what reviewing needs: nobody reviews a listing of their own.
 
-| Canister | Grant | So the operator can |
+| Canister | Grant | So |
 |---|---|---|
-| `fleet-file-registry` | `grant_publish {namespace: "*"}` | Upload every package |
-| `fleet-file-registry` | `grant_publish {namespace: "_approvers"}` to the marketplace | Let `review_listing` stamp approvals on the registry |
-| `marketplace-backend` | `admin_grant_publisher {reviewer: true}` | Hold a developer licence and a reviewer seat |
+| `fleet-file-registry` | `grant_publish {namespace: "*"}` | the operator can upload every package |
+| `fleet-file-registry` | `grant_publish {namespace: "_approvers"}` to the marketplace | `review_package` can stamp approvals on the registry |
+| `marketplace-backend` | `admin_grant_publisher {reviewer: false}` to the operator | the operator holds a developer licence, and no reviewer seat |
+| `marketplace-backend` | `admin_add_reviewer {principal}` to the reviewer | the reviewer holds a reviewer seat, and no licence |
 
-```bash
-realms files publish -n ic --registry <fleet-file-registry> --identity <operator>
-realms marketplace publish -n ic --marketplace <marketplace-backend> --registry <fleet-file-registry> --identity <operator>
+The sheets of staging, test, demo and production have these two rows; what the release lead still fills in is the
+reviewer's principal. Until then each holds the placeholder below, which is no principal: Casals refuses to apply it,
+and `scripts/up.sh` stops on it before it builds anything (`tests/scripts/test_sheet_reviewer_form.py` holds the
+form).
+
+```json
+"principals": {
+  "operator": "$deployer",
+  "reviewer": "<the reviewer's principal: fill in before casals up>"
+}
 ```
 
-`files publish` uploads the first-party extensions and codices from the `extensions/` and
-`codices/` submodules; unchanged files are skipped. `marketplace publish` creates or updates a
-listing for each and approves it as reviewer. A listing is `verified` only once the registry
-accepted the approval stamp. Realms check that stamp before installing
-([Trust](../architecture/trust-and-registry.md)).
+```json
+{
+  "method": "admin_grant_publisher",
+  "args": {"principal": "$principal:operator", "duration_seconds": 315360000, "note": "operator (sheet)", "reviewer": false},
+  "converged_when": {"query": "admin_status", "contains": {"licensed": ["$principal:operator"]}}
+},
+{
+  "method": "admin_add_reviewer",
+  "args": {"principal": "$principal:reviewer"},
+  "converged_when": {"query": "admin_status", "contains": {"reviewers": ["$principal:reviewer"]}}
+}
+```
+
+`admin_grant_publisher {reviewer: false}` does not take away a seat the operator already holds, and a row cannot say
+"not in the list". On a marketplace that ran before this form (staging, production), the old row left the operator in
+the stored reviewers, and it keeps that seat until it is removed. Once the upgrade and the sheet have converged, the
+operator (an admin, who may remove a reviewer) removes itself, and `admin_status` must then list only
+`principals.reviewer` under `reviewers`:
+
+```bash
+icp canister call <marketplace-backend> remove_reviewer '("<operator principal>")' -n ic --identity <operator>
+icp canister call <marketplace-backend> admin_status '()' --query -n ic --identity <operator>
+```
+
+`scripts/up.sh` warns at its end while `admin_status` lists the operator among the reviewers; it removes nobody.
+
+```bash
+python3 scripts/verify_release_files.py --checksums checksums-<tag>.txt \
+  --fingerprint 6B7B038DEB77849F1F615E67CA38831314D6AA09 packages-<tag>.tar.gz packages-<tag>.lock.json
+realms files publish-packages packages-<tag>.tar.gz --lock packages-<tag>.lock.json -n ic \
+  --registry <fleet-file-registry> --identity <operator>
+realms marketplace publish -n ic --marketplace <marketplace-backend> --registry <fleet-file-registry> \
+  --identity <operator> --reviewer-identity <reviewer> --packages-lock packages-<tag>.lock.json
+```
+
+On staging, test, demo and production the fleet registry gets only the packages the release signed: `files
+publish-packages` uploads them as the release's tar holds them, after checking them against its list, once the
+checksums file is known to carry the release key's signature and to list both. No package comes from the checkout
+there, and no codex is published again as `ext/<id>/main`. The one exception is `--branding`: it also publishes the demo
+realm branding from the checkout (`realms files publish-branding`), and only when it is given. On a local replica, `realms files publish` uploads the first-party extensions
+and codices from the `extensions/` and `codices/` submodules; unchanged files are skipped. `marketplace publish`
+creates or updates a listing for each, as the
+operator, and has the reviewer approve the version it lists. The review names the package digest the release's list
+(`packages-<tag>.lock.json`, a release asset) has for it, and the registry records the approval only if its files have
+that digest: the form for staging and production. Without `--packages-lock` a review names the digest of whatever the
+registry holds at that moment, and the command says so. Without `--reviewer-identity` the listings are published and
+wait for a review; the command prints the `--review-only` command that gives it, from any machine that holds the
+reviewer's key. A listing is `verified` only once the registry accepted the approval stamp. Realms check that stamp
+before installing ([Trust](../architecture/trust-and-registry.md)).
+
+`scripts/up.sh` takes the two keys as `--identity` and `--reviewer-identity` (or `REVIEWER_IDENTITY`), the list as
+`--packages-lock` (or `PACKAGES_LOCK`), the tar as `--packages-tar` (or `PACKAGES_TAR`) and the signed checksums as
+`--checksums`; outside local all three are required. Outside local it stops before the build without a reviewer, with
+`local-reviewer`, with a reviewer named as the operator, or with a sheet whose `principals.reviewer` is no principal
+or the local replica's reviewer. It compares names and the sheet's text; the marketplace compares principals. A local
+run reviews as `local-reviewer`, an icp identity it imports from a public seed (`scripts/local_reviewer_key.py`) and
+that counts on a local replica only; your default identity stays as it is.
 
 Realms created through GaaS install from the GaaS orchestra's own file registry, so first-party
 packages are published there too.
@@ -267,6 +342,22 @@ answers. The older [ic-tokens](https://github.com/smart-social-contracts/ic-toke
 ledger therefore stays `unconfirmed`: its tokens may have left, so it is never refunded and never booked as paid,
 and nothing reverts it.
 
+A payout whose ledger call has no answer (a reject, a timeout among them) is `unconfirmed` too. It carries its id as
+memo and the second it went out as `created_at_time`, so that a ledger that knows a repeat says so. `transfer_revert`
+then looks for it in the ledger's ICRC-3 log (`icrc3_get_blocks`), back to before it was sent, as the realm's transfer
+of its amount with its id as memo, whatever account the payee has now.
+- If its block is there, the payout is completed and nothing is given back.
+- If the log shows it is not there, the money goes back to its fund, but only once ten minutes have passed since it
+  went out, when no answer can come any more.
+- A log that cannot be read completely decides nothing: a ledger without ICRC-3 (ic-python-token until its next
+  release), a part it has archived or does not give, or a block in a form the realm does not read. A person who
+  checked the ledger then states what they saw, in the same `transfer_revert`: `block`, the block it arrived in
+  (checked against the log where the log shows that block), or `not_there: true`. The fund's owner decides it, as any
+  revert, and the audit log keeps the statement.
+- A payout the release before left `pending` is reverted as before.
+
+A fiscal period does not close while it holds an unconfirmed payout: settle each first.
+
 **Rule: do not install a `realm_backend` with this treasury on a realm whose token ledger is still ic-tokens.**
 
 A ledger cannot be moved by upgrading it. Tested on PocketIC: after upgrading the same canister from the
@@ -287,8 +378,9 @@ on staging still use ic-tokens ledgers and keep the earlier `realm_backend` rele
 
 The production, staging, demo and test sheets still pin the ic-tokens `token-backend@0.1.0`. Repoint a sheet's row at
 ic-python-token (as `casals.local.json` does) before that environment's next build, or the build creates another
-ic-tokens ledger ([#452](https://github.com/smart-social-contracts/realms-gos/issues/452)). The NFT ledger
-(`nft-backend`) is not affected: it stays on ic-tokens.
+ic-tokens ledger ([#452](https://github.com/smart-social-contracts/realms-gos/issues/452)). Land NFTs and
+credentials do not work with the shipped NFT ledger, ic-tokens `nft-backend` 0.1.0, which takes another mint
+argument and cannot transfer or freeze a token: they wait for its next release.
 
 A long-lived local replica that already has the `realms-product` orchestra would get its `token-backend` upgraded in
 place by `scripts/up.sh -e local` and lose its balances (see above). Use a fresh replica, the default.

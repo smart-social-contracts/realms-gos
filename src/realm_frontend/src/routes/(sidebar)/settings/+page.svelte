@@ -20,7 +20,7 @@
 	import MemberEmail from '$lib/components/MemberEmail.svelte';
 	import { applyResolvedLocale } from '$lib/i18n';
 	import { localeLabel } from '$lib/i18n/realmLocales';
-	import { localeFromPrivateData, userLocale } from '$lib/stores/userLocale';
+	import { memberLocale, saveMemberLanguage, userLocale } from '$lib/stores/userLocale';
 
 	const path: string = '/settings';
 	const description: string = 'Settings example - Smart Social Contracts';
@@ -31,7 +31,6 @@
 	let nickname = $state('');
 	let avatar = $state('');
 	let profiles = $state<string[]>([]);
-	let privateData: Record<string, any> = $state({});
 	let loadingUserStatus = $state(true);
 	let userStatusError = $state('');
 	let selectedLocale = $state('');
@@ -84,12 +83,7 @@
 		nickname = me.user.nickname || '';
 		avatar = me.user.avatar || '';
 		profiles = me.user.profiles || [];
-		try {
-			privateData = JSON.parse(me.private_data || '{}');
-		} catch {
-			privateData = {};
-		}
-		selectedLocale = localeFromPrivateData(privateData);
+		selectedLocale = memberLocale(me.user, me.private_data);
 		userLocale.set(selectedLocale);
 		applyResolvedLocale({
 			userLocale: selectedLocale,
@@ -125,26 +119,18 @@
 			if (selectedLocale && !allowed.includes(selectedLocale)) {
 				throw new Error('Locale must be one of the realm languages.');
 			}
-			const updated = {
-				...privateData,
-				locale: selectedLocale
-			};
-			const response = await quarter.run('private_data_update', { private_data: JSON.stringify(updated) });
-			if (response.ok) {
-				privateData = updated;
-				userLocale.set(selectedLocale);
-				applyResolvedLocale({
-					userLocale: selectedLocale,
-					languages: $realmInfo.languages,
-					primaryLanguage: $realmInfo.primaryLanguage
-				});
-				void showBridgeNotice({
-					title: $_('buttons.save', { default: 'Saved' }),
-					body: $_('settings.locale_saved', { default: 'Language preference saved.' })
-				});
-			} else {
-				throw new Error(response.error || 'Could not save language preference.');
-			}
+			// The language is the profile's; the member's private data is never touched for it.
+			await saveMemberLanguage(quarter.run, selectedLocale, $realmInfo.primaryLanguage);
+			userLocale.set(selectedLocale);
+			applyResolvedLocale({
+				userLocale: selectedLocale,
+				languages: $realmInfo.languages,
+				primaryLanguage: $realmInfo.primaryLanguage
+			});
+			void showBridgeNotice({
+				title: $_('buttons.save', { default: 'Saved' }),
+				body: $_('settings.locale_saved', { default: 'Language preference saved.' })
+			});
 		} catch (e: any) {
 			void showBridgeAlert({ body: e.message || 'Failed to save language preference.' });
 		} finally {

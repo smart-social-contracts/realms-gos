@@ -462,6 +462,15 @@ def test_the_generated_facts_reach_the_edges_and_both_decisions():
         assert 20 < fired < 980, (f.id, fired)
 
 
+def test_a_range_that_reaches_the_64_bit_extremes_draws_its_edges_and_nothing_past_them():
+    """A money field runs from 0 to 2**63 - 1: past its edge is no number a Cedar Long holds, nor a fact a realm has."""
+    draw = Draw(2026, [])
+    up = {draw.long((0, I64_MAX)) for _ in range(5000)}
+    down = {draw.long((I64_MIN, 0)) for _ in range(5000)}
+    assert all(I64_MIN <= v <= I64_MAX for v in up | down)
+    assert {0, I64_MAX, -1} <= up and {I64_MIN, 0, 1} <= down
+
+
 # ── Periods (§6, the Period row and polarity) ─────────────────────────────────
 
 

@@ -39,8 +39,8 @@ ME_ARGS = Types.Record({"on_behalf_of": Types.Opt(Types.Principal)})
 # What a filing and an approval cost in the canister, measured by the controller's shell.
 FILING = """
 from core.op import call
-out = call("payment_account_add", {{"network": "ICP", "address": "aaaaa-bbbbb", "symbol": "REALM", "label": "Savings",
-                                   "on_behalf_of": "{alice}"}}, user="{claude}")
+out = call("payment_account_add", {{"network": "ICP", "address": "ciav6-hltmf-3gs3t-hom", "symbol": "REALM",
+                                   "label": "Savings", "on_behalf_of": "{alice}"}}, user="{claude}")
 assert out["ok"], out
 """
 APPROVAL = """
@@ -64,12 +64,12 @@ def realm(wasm_of, people):
     return realm
 
 
-def account(address="aaaaa-bbbbb"):
+def account(address="ciav6-hltmf-3gs3t-hom"):
     value = {"network": "ICP", "address": address, "symbol": ["REALM"], "label": ["Savings"], "organization": []}
     return encode([{"type": ACCOUNT_ARGS, "value": value}])
 
 
-def prepare(realm, claude, alice, address="aaaaa-bbbbb"):
+def prepare(realm, claude, alice, address="ciav6-hltmf-3gs3t-hom"):
     call = {"method": "ggg_payment_account_add", "arg": account(address), "on_behalf_of": alice,
             "note": ["for the savings"]}
     out = realm.ggg("ggg_call_for", CALL_FOR, call, CALL_FOR_REPLY, claude)
@@ -88,7 +88,7 @@ def test_prepare_through_ggg_call_for_approve_through_ggg_action_approve_and_rea
     assert next(iter(action["status"])) == "Pending" and action["note"] == ["for the savings"]
     assert str(action["grantor"]) == alice and str(action["delegate"]) == claude
     assert counts(realm) == [0, 0]  # nothing ran
-    assert {"label": "address", "value": "aaaaa-bbbbb"} in action["summary"]
+    assert {"label": "address", "value": "ciav6-hltmf-3gs3t-hom"} in action["summary"]
 
     wrong = realm.ggg("ggg_action_approve", APPROVE, {"action": action["id"], "hash": "0" * 64, "on_behalf_of": []},
                       ACTION, alice)
@@ -124,14 +124,14 @@ def test_prepare_through_ggg_call_for_approve_through_ggg_action_approve_and_rea
 
 def test_the_actions_and_their_states_survive_an_upgrade(realm, people):
     alice, claude = people["alice"], people["claude-conn"]
-    waiting = prepare(realm, claude, alice, address="after-the-upgrade")
+    waiting = prepare(realm, claude, alice, address="ld4k2-a3bmz-2gk4r-aorug-kidvo-btxey-lemu")
     done = ok(realm, "action_list", alice, query=True, status="done")["actions"]
     assert done
     realm.wait(600)
     realm.upgrade()
     again = ok(realm, "action_get", alice, query=True, action=waiting["id"])["action"]
     assert again["status"] == "pending" and again["hash"] == waiting["hash"] and again["args"] == {
-        "network": "ICP", "address": "after-the-upgrade", "symbol": "REALM", "label": "Savings"}
+        "network": "ICP", "address": "ld4k2-a3bmz-2gk4r-aorug-kidvo-btxey-lemu", "symbol": "REALM", "label": "Savings"}
     kept = ok(realm, "action_get", claude, query=True, action=done[0]["id"])["action"]
     assert kept["status"] == "done" and kept["result"] == done[0]["result"]
     after = ok(realm, "action_approve", alice, action=waiting["id"], hash=waiting["hash"])["action"]
@@ -147,7 +147,9 @@ def net(wasm_of, people):
 
 def test_a_second_approval_sent_while_the_first_waits_on_another_canister_is_refused(net, people):
     alice, claude = people["alice"], people["claude-conn"]
-    capital, north, south = net.realm("capital"), net.realm("north", members=("alice",)), net.realm("south")
+    # Alice lives in north alone: the realm's directory gives each person one home, and a move leaves from it.
+    capital, north = net.realm("capital", members=("bob",)), net.realm("north", members=("alice",))
+    south = net.realm("south", members=("bob",))
     net.register_quarters(capital, north, south)
     north.ok("delegation_grant", "alice", delegate=claude, groups=["membership"], expires_in=30 * DAY)
     filed = north.ok("self_change_quarter", claude, quarter=south.cid, on_behalf_of=alice)

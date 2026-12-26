@@ -1,11 +1,11 @@
-from core import chain, language, poa
+from core import chain, language, legislation, poa
 from core.db import Fail, Forbidden, deref, find, next_id, page_by, ref, view
 from ggg import Delegation, Event, External, Follower, Membership, MemberRealm, Notification, Quarter, Realm, SyncSource, User
-from core.op import op, ops
+from core.op import op, ops, redacted
 from api.external import queue
-from api.proposals import appointed
+from api.proposals import acting_seats, appointed
 
-SHOWN = ("id", "topic", "title", "body", "href", "sender", "at")
+SHOWN = ("id", "recipient", "topic", "title", "body", "href", "sender", "visibility", "at")
 
 
 def notify(recipient, title, body="", href="", topic="", sender="", translations=(), sent_as=""):
@@ -17,8 +17,8 @@ def notify(recipient, title, body="", href="", topic="", sender="", translations
 
 
 def seats(user):
-    """The departments and organizations where ``user`` holds a seat, as refs ("Department:Economy")."""
-    return {ref(a.position.department or a.position.organization) for a in appointed(user)}
+    """The departments and organizations where ``user`` acts in a seat, as refs ("Department:Economy")."""
+    return {ref(a.position.department or a.position.organization) for a in acting_seats(user)}
 
 
 def sender_card(sender, sent_as=""):
@@ -37,16 +37,16 @@ def sender_card(sender, sent_as=""):
     realm = Realm["1"]
     if not sender or sender == chain.self_id():
         return {"kind": "realm", "name": realm.name or ""}
-    user = User[sender]
+    user = User["id", sender]
     if user and sent_as:
         return {"kind": "office", "name": sent_as.partition(":")[2], "by": (user.nickname or "").strip()}
     if user:
         titles = sorted({a.position.title for a in appointed(sender) if a.position and a.position.title})
         return {"kind": "user", "name": (user.nickname or "").strip(), "seats": titles}
-    quarter = Quarter[sender]
+    quarter = Quarter["id", sender]
     if quarter:
         return {"kind": "quarter", "name": quarter.name or f"Quarter {quarter.index}"}
-    for link in (Membership[sender], MemberRealm[sender], SyncSource[sender], Follower[sender]):
+    for link in (Membership["id", sender], MemberRealm["id", sender], SyncSource["id", sender], Follower["id", sender]):
         if link:
             return {"kind": "realm", "name": link.name or ""}
     if sender == (realm.federation_realm_id or ""):
@@ -66,7 +66,7 @@ def addressed_to(c):
     the inboxes of an office belong to the people who hold its seats."""
     held = seats(c.user)
     if c.delegated:
-        return {f"User:{c.user}"} | {r for r in held if poa.reads_inbox(Delegation[c.grant], r)}
+        return {f"User:{c.user}"} | {r for r in held if poa.reads_inbox(Delegation["id", c.grant], r)}
     return {f"User:{c.user}"} | held
 
 
@@ -86,10 +86,11 @@ def notification_list(c, args):
     notification's ``from`` says who sent it (sender_card)."""
     rows, nxt = page_by(Notification, "recipient", inbox(c, args), args)
     rows = [n for n in rows if not (args.get("unread") and c.user in n.read_by)]
-    reader = User[c.user]
+    reader = User["id", c.user]
     tag = reader.language if reader else ""
     cards = {k: sender_card(*k) for k in {(n.sender, n.sent_as) for n in rows}}
     return {"notifications": [{**view(n, *SHOWN), **in_language(n, tag), "read": c.user in n.read_by,
+                               "read_by": [c.user] if c.user in n.read_by else [],  # who else read it is theirs
                                "from": cards[(n.sender, n.sent_as)]} for n in rows],
             "next": nxt}
 
@@ -150,14 +151,29 @@ def notification_send(c, args):
                                    args.get("topic", ""), c.user, args.get("translations") or [], office)}
 
 
+def shown_event(e):
+    """The audit event ``e`` as a read shows it: without its operation's secret and private arguments and reply fields,
+    and without the secrets of the calls it carries, such as a proposal's action (core.op.redacted). The audit log
+    keeps none of them; this hides them in an event an earlier release kept as well, before the operation named them."""
+    row = view(e)
+    args = row.get("args") if isinstance(row.get("args"), dict) else {}
+    if isinstance(row.get("args"), dict):
+        row["args"] = redacted(e.op, row["args"])
+    if isinstance(row.get("result"), dict):
+        row["result"] = redacted(e.op, row["result"], args)
+    return legislation.carried(row)
+
+
 @op("realm.monitor", read=True, returns="events")
 def events(c, args):
     """The audit log, newest first: ``count`` events (default 100, at most 500) from id ``from`` (default the latest)
-    down; ``next`` continues it."""
+    down; ``next`` continues it. An event shows no secret of its operation nor of the calls it carries, such as a
+    proposal's action, also one an earlier release kept (``shown_event``)."""
     start = int(args.get("from") or Event.max_id())
     count = min(int(args.get("count") or 100), 500)
     rows = [Event[str(i)] for i in range(start, max(start - count, 0), -1)]
-    return {"events": [view(e) for e in rows if e], "next": start - count if start > count else None}
+    return {"events": [shown_event(e) for e in rows if e],
+            "next": start - count if start > count else None}
 
 
 @op(None, read=True, public=True)

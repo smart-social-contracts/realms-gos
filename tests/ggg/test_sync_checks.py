@@ -14,7 +14,7 @@ from core import change_list, compliance, legislation, op
 from fake_chain import peer, rejects
 from fixtures import legislation as arcadia
 from ggg import FoundRelease, InstallJob, LayeredCodex, Notification, Proposal, Quarter, Realm, SyncSource
-from kit import denied, fire_timers, later, ok
+from kit import denied, fire_timers, later, ok, rows
 from test_installs import FOUR, WEB, active_id, fire_due, job, run_job, status
 from test_installs import change_list as listing
 
@@ -101,6 +101,12 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def checks_set():
+    """The delays of the codex checks set as timers: those of api.sync_checks, not another module's, such as the
+    realm's daily listing look (api.listing)."""
+    return [secs for secs, then in fake_chain.state["timers"] if then.__module__ == sync_checks.__name__]
+
+
 def stale_since(at):
     return {"NonCompliant": {"since": at, "stale": ["arcadia"]}}
 
@@ -120,7 +126,7 @@ def realm():
 def test_the_realm_checks_from_its_first_sync_source_on_every_interval_the_admins_set():
     assert status()["check"] == {"interval": 24, "due": 0}  # no sync source, no check
     assert ok("codex_check_config", "ctl", interval=6) == {"ok": True, "interval": 6, "due": 0}  # kept for later
-    assert fake_chain.state["timers"] == []
+    assert checks_set() == []
     capital = source(entry("1.0.0", 6))
     link()
     assert status()["check"] == {"interval": 6, "due": fake_chain.now() + 6 * HOUR}
@@ -155,7 +161,7 @@ def test_the_next_check_is_set_again_at_the_realms_start_for_its_time():
     fake_chain.state["timers"].clear()  # an upgrade drops the timers
     later(HOUR)
     setup.start()
-    assert [secs for secs, _ in fake_chain.state["timers"]] == [due - fake_chain.now()]
+    assert checks_set() == [due - fake_chain.now()]
     fire_timers()
     assert len(capital.sent("legislation_releases")) == 1
 
@@ -163,7 +169,7 @@ def test_the_next_check_is_set_again_at_the_realms_start_for_its_time():
 def test_a_realm_that_had_sync_sources_before_it_had_checks_starts_them_at_its_start():
     SyncSource(id=SRC, name="Arcadia", status="active")
     setup.start()
-    assert status()["check"]["due"] == fake_chain.now() + DAY and len(fake_chain.state["timers"]) == 1
+    assert status()["check"]["due"] == fake_chain.now() + DAY and len(checks_set()) == 1
 
 
 def test_a_quarter_checks_nothing_and_calls_no_other_realm():
@@ -794,3 +800,44 @@ def test_a_scheduled_propose_install_stages_at_acceptance_and_switches_at_its_ti
     fire_timers()
     assert Proposal[p.id].status == "executed" and running() == {"1.0.0"}
 
+
+
+def test_a_release_is_placed_by_the_record_of_its_own_layer_over_the_record_that_relayed_it_first():
+    from ggg import JournalEntry
+
+    source(entry("2.0.0", 100, published=1), publisher="harbor", cid="relay")  # harbor relays arcadia's 2.0.0
+    ok("sync_source_add", "ctl", source={"Realm": "relay"}, name="Harbor")
+    check_now()
+    assert (FoundRelease["arcadia@2.0.0"].published, FoundRelease["arcadia@2.0.0"].found_in) == (1, "relay")
+    found_at, entries = FoundRelease["arcadia@2.0.0"].found_at, JournalEntry.count()
+    assert [e.kind for e in JournalEntry.load_some(1, entries)] == ["release_found"]
+    source(entry("2.0.0", 100, published=5))  # arcadia's own record
+    link()
+    later(HOUR)
+    check_now()
+    found = FoundRelease["arcadia@2.0.0"]
+    assert (found.published, found.found_in, found.found_at) == (5, SRC, found_at)
+    source(entry("2.0.0", 100, published=9), publisher="harbor", cid="relay")
+    source(entry("2.0.0", 100, published=7), cid="other")  # another record of a layer named arcadia
+    ok("sync_source_add", "ctl", source={"Realm": "other"}, name="Other")
+    check_now()
+    assert FoundRelease["arcadia@2.0.0"].published == 5 and JournalEntry.count() == entries
+
+
+def test_what_a_sync_source_lists_is_logged_a_bounded_number_at_a_time_and_in_all(monkeypatch):
+    from ggg import JournalEntry
+
+    monkeypatch.setattr(sync_checks, "FOUND_AT_ONCE", 2, raising=False)
+    monkeypatch.setattr(sync_checks, "FOUND_PER_SOURCE", 3, raising=False)
+    source(*(entry("1.0.0", 100 + n, as_version=f"{n}.0.0", published=n) for n in range(1, 5)))
+    link()
+    check_now()
+    assert [r.version for r in rows(FoundRelease)] == ["1.0.0", "2.0.0"]
+    check_now()
+    check_now()
+    assert [r.version for r in rows(FoundRelease)] == ["1.0.0", "2.0.0", "3.0.0"]
+    assert [e.kind for e in rows(JournalEntry)].count("release_found") == 3
+    source(entry("1.0.0", 109, as_version="9.0.0", published=9), publisher="harbor", cid="relay")
+    ok("sync_source_add", "ctl", source={"Realm": "relay"}, name="Harbor")
+    check_now()
+    assert [r.id for r in rows(FoundRelease)][3:] == ["arcadia@9.0.0"]  # another source logs what it lists
