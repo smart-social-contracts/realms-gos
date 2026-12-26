@@ -173,9 +173,10 @@ keys").
 | `marketplace-backend` | `admin_grant_publisher {reviewer: false}` to the operator | the operator holds a developer licence, and no reviewer seat |
 | `marketplace-backend` | `admin_add_reviewer {principal}` to the reviewer | the reviewer holds a reviewer seat, and no licence |
 
-For staging, test, demo and production the release lead fills in the reviewer's principal, changes the operator's row
-and adds the reviewer's in one edit of the sheet. Until then the sheet holds the placeholder below, which is no
-principal: Casals refuses to apply it, and `scripts/up.sh` stops on it before it builds anything.
+The sheets of staging, test, demo and production have these two rows; what the release lead still fills in is the
+reviewer's principal. Until then each holds the placeholder below, which is no principal: Casals refuses to apply it,
+and `scripts/up.sh` stops on it before it builds anything (`tests/scripts/test_sheet_reviewer_form.py` holds the
+form).
 
 ```json
 "principals": {
@@ -198,8 +199,17 @@ principal: Casals refuses to apply it, and `scripts/up.sh` stops on it before it
 ```
 
 `admin_grant_publisher {reviewer: false}` does not take away a seat the operator already holds, and a row cannot say
-"not in the list": on a marketplace that has one, call `remove_reviewer` for the operator once, after the sheet has
-converged. Nothing goes wrong in between, since the marketplace refuses the operator's review of its own listings.
+"not in the list". On a marketplace that ran before this form (staging, production), the old row left the operator in
+the stored reviewers, and it keeps that seat until it is removed. Once the upgrade and the sheet have converged, the
+operator (an admin, who may remove a reviewer) removes itself, and `admin_status` must then list only
+`principals.reviewer` under `reviewers`:
+
+```bash
+icp canister call <marketplace-backend> remove_reviewer '("<operator principal>")' -n ic --identity <operator>
+icp canister call <marketplace-backend> admin_status '()' --query -n ic --identity <operator>
+```
+
+`scripts/up.sh` warns at its end while `admin_status` lists the operator among the reviewers; it removes nobody.
 
 ```bash
 realms files publish -n ic --registry <fleet-file-registry> --identity <operator>

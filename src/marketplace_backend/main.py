@@ -1958,7 +1958,8 @@ def admin_grant_publisher(args: text) -> text:
     argument, so a Casals sheet config row can do it through the conductor
     (the controller; a human is not). Args (JSON): {"principal",
     "duration_seconds", "note", "reviewer"}. Admin only, controllers included:
-    whoever add_admin makes an admin can grant licences and reviewer seats."""
+    whoever add_admin makes an admin can grant licences; a reviewer seat
+    ("reviewer": true) only a controller grants."""
     try:
         return json.dumps(grant_publisher_from_json_impl(args))
     except Exception as e:

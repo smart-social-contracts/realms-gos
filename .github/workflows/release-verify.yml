@@ -101,6 +101,53 @@ jobs:
 
       - run: ls -l dist
 
+      # The release key, from smart-social-contracts/.github at the commit the verify job's workflow is pinned to.
+      - name: Check out the release key
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: smart-social-contracts/.github
+          ref: 2af93c7c80c384bfa28abf363f25f2f181df172e
+          path: org
+          persist-credentials: false
+          sparse-checkout: pgp-key.asc
+          sparse-checkout-cone-mode: false
+
+      # Just before the upload, in this job: the files about to go are the realms_gos-* files the release's checksum
+      # file lists, signed by the release key alone, byte for byte, and nothing else is in dist/.
+      - name: The CLI files are the ones the signed checksum file lists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          FPR: 6B7B038DEB77849F1F615E67CA38831314D6AA09
+        run: |
+          set -euo pipefail
+          mkdir signed
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D signed -p "checksums-$TAG.txt" -p "checksums-$TAG.txt.asc"
+          export GNUPGHOME=$(mktemp -d)
+          gpg --batch --quiet --import org/pgp-key.asc
+          gpg --batch --status-fd 3 --verify "signed/checksums-$TAG.txt.asc" "signed/checksums-$TAG.txt" 3>status
+          # gpg exits 0 for a signature by an expired key: read its status lines.
+          refused=$(grep -E '^\[GNUPG:\] (EXPSIG|EXPKEYSIG|REVKEYSIG|BADSIG|ERRSIG|KEYEXPIRED|KEYREVOKED|SIGEXPIRED)( |$)' status || true)
+          if [ -n "$refused" ]; then
+            echo "::error::checksums-$TAG.txt.asc is not a valid signature: $refused"
+            exit 1
+          fi
+          if ! grep -qE '^\[GNUPG:\] GOODSIG ' status; then
+            echo "::error::checksums-$TAG.txt.asc holds no good signature"
+            exit 1
+          fi
+          signer=$(awk '$2 == "VALIDSIG" { print $NF }' status | sort -u)
+          if [ "$signer" != "$FPR" ]; then
+            echo "::error::checksums-$TAG.txt is not signed by $FPR alone (got '${signer:-none}')"
+            exit 1
+          fi
+          listed=$(grep -E '^[0-9a-f]{64}  realms_gos-' "signed/checksums-$TAG.txt")
+          if [ "$(echo "$listed" | awk '{print $2}' | sort | xargs)" != "$(cd dist && printf '%s\n' * | sort | xargs)" ]; then
+            echo "::error::dist/ does not hold exactly the realms_gos-* files checksums-$TAG.txt lists"
+            exit 1
+          fi
+          (cd dist && echo "$listed" | sha256sum --check --strict)
+
       # Checks the metadata (twine check) before it uploads, and attests each file.
       - name: Publish the CLI to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3 (release/v1)

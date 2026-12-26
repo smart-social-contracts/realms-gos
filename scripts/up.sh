@@ -427,6 +427,27 @@ if [[ " ${PUBLISH_FILTER[*]:-} " != *" --codices-only "* ]]; then
   fi
 fi
 
+# A marketplace from before the reviewer form keeps the operator in its stored reviewers (the old sheet row appointed
+# it), and no row of the sheet takes it out (docs/deployment/README.md, "Content"). Say so; change nothing.
+if [ "$ENV" != local ] && [ -n "$MARKETPLACE" ]; then
+  operator="$(icp identity principal --identity "$IDENTITY" 2>/dev/null || true)"
+  roles="$(icp canister call "$MARKETPLACE" admin_status "()" --query "${icp_net[@]}" --identity "$IDENTITY" 2>&1 || true)"
+  seat=0
+  python3 - "$roles" "$operator" <<'PY' || seat=$?
+import re, sys
+roles, operator = sys.argv[1], sys.argv[2]
+listed = re.search(r'reviewers\\?"\s*:\s*\[([^\]]*)\]', roles)
+if not operator or not listed:
+    sys.exit(2)
+sys.exit(1 if operator in re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)+", listed.group(1)) else 0)
+PY
+  case "$seat" in
+    0) ;;
+    1) printf '\033[1;33mwarning:\033[0m %s\n' "the marketplace still lists the operator ($operator) among its reviewers: remove it with remove_reviewer, then check admin_status (docs/deployment/README.md, \"Content\")" >&2 ;;
+    *) printf '\033[1;33mwarning:\033[0m %s\n' "could not read the marketplace's reviewers from admin_status: check by hand that the operator is not among them (docs/deployment/README.md, \"Content\")" >&2 ;;
+  esac
+fi
+
 say "Done: $ORCHESTRA -e $ENV"
 [ -n "$MARKETPLACE_FE" ] && note "marketplace            $(url_of "$MARKETPLACE_FE")"
 [ -n "$REGISTRY_FE" ]    && note "fleet file registry UI $(url_of "$REGISTRY_FE")"

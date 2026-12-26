@@ -7,6 +7,7 @@ import { isAuthenticated, principalStore } from "$lib/auth";
 import { uploadAndPublish } from "$lib/file-registry-client";
 import { marketplaceClient, type ItemKind } from "$lib/marketplace-client";
 import { checkPackage, type PackageProblem } from "$lib/packageCheck";
+import { icpToE8s } from "$lib/format";
 let step = 1;
 let kind: ItemKind = "ext";
 let id = "";
@@ -14,7 +15,7 @@ let realmType = "";
 let name = "";
 let description = "";
 let version = "0.1.0";
-let priceUsdCents = 0;
+let priceIcp = "";  // in ICP, as the listing pages show it; stored as price_e8s
 let icon = "";
 let categoriesStr = "other";
 let extLanguages = "en";
@@ -164,6 +165,11 @@ function totalBytes() {
 }
 async function startUpload() {
   if (!ns || pickedFiles.length === 0 || uploading) return;
+  const priceE8s = icpToE8s(priceIcp);
+  if (priceE8s === null) {  // before anything is uploaded
+    uploadError = $_('upload.price_invalid');
+    return;
+  }
   uploading = true;
   uploadError = "";
   uploadProgress = {};
@@ -176,7 +182,6 @@ async function startUpload() {
     await uploadAndPublish(registryCanisterId, ns, items, (p) => {
       uploadProgress = { ...uploadProgress, [p.path]: p };
     });
-    const priceE8s = BigInt(Math.max(0, Math.round(priceUsdCents / 100 * 1e8)));
     if (kind === "ext") {
       await marketplaceClient.createExtension({
         extension_id: id,
@@ -330,7 +335,7 @@ function reset() {
           {/if}
           <label>
             <span>{$_('upload.price')}</span>
-            <input type="number" min="0" step="50" bind:value={priceUsdCents} />
+            <input type="text" inputmode="decimal" placeholder="0" bind:value={priceIcp} />
           </label>
         </div>
 

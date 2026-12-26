@@ -12,6 +12,37 @@ export function packageNamespace(kind: PackageKind, id: string, version: string)
   return `${kind === 'assistant' ? 'assistant' : 'ext'}/${id}/${version}`;
 }
 
+/**
+ * Where a listing's screenshots are: in its own package, at the namespace of the version on offer, among the files a
+ * review vouches for. Not in the namespace the listing names, which is free text and can be another listing's. Returns
+ * that namespace and the paths of its comma-separated ``screenshots``, or none without an id and a version.
+ */
+export function screenshotFiles(
+  kind: PackageKind,
+  item: { extension_id?: string; codex_id?: string; assistant_id?: string; version?: string; screenshots?: string },
+): { namespace: string; paths: string[] } {
+  const id = item.extension_id ?? item.codex_id ?? item.assistant_id ?? '';
+  if (!id || !item.version) return { namespace: '', paths: [] };
+  const paths = (item.screenshots ?? '').split(',').map((p) => p.trim()).filter(Boolean);
+  return { namespace: packageNamespace(kind, id, item.version), paths };
+}
+
+/** What a reviewer reads of a file: its text, or, for bytes that are not UTF-8, that it is binary and how it starts. */
+export type FileContent = { text: string } | { binary: true; head: string };
+
+/**
+ * ``data`` as the review panel shows it: decoded from the very bytes that were hashed, not fetched again, so that what
+ * the reviewer reads is what the approval's digest names. Bytes that are not valid UTF-8 are shown as binary, with
+ * the hex of their first 32 bytes.
+ */
+export function fileContent(data: Uint8Array): FileContent {
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(data) };
+  } catch {
+    return { binary: true, head: [...data.subarray(0, 32)].map((b) => b.toString(16).padStart(2, '0')).join(' ') };
+  }
+}
+
 /** Whether a realm's install takes the file at `path` of a package whose manifest is `manifest`. */
 export function taken(path: string, manifest: Record<string, unknown>): boolean {
   if (path === 'manifest.json') return true;

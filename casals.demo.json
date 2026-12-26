@@ -17,6 +17,7 @@
       "casals_host": "casals.demo.realmsgos.org",
       "principals": {
         "operator": "$deployer",
+        "reviewer": "<the reviewer's principal: fill in before casals up>",
         "$comment_operator_code": "Unclaimed access-code slot with full access. casals up mints the code and prints it once.",
         "operator_code": "$new_access_code",
         "$comment_deployer": "The identity that ran casals up. It is a controller of the governance multisig only.",
@@ -206,16 +207,28 @@
                     "principal": "$principal:operator",
                     "duration_seconds": 315360000,
                     "note": "operator (sheet)",
-                    "reviewer": true
+                    "reviewer": false
                   },
                   "converged_when": {
                     "query": "admin_status",
                     "contains": {
                       "licensed": [
                         "$principal:operator"
-                      ],
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$comment": "Another key reviews what the operator publishes: nobody reviews a listing of their own. principals.reviewer is filled in by the release lead before casals up; until then casals refuses the placeholder and scripts/up.sh stops on it.",
+                  "method": "admin_add_reviewer",
+                  "args": {
+                    "principal": "$principal:reviewer"
+                  },
+                  "converged_when": {
+                    "query": "admin_status",
+                    "contains": {
                       "reviewers": [
-                        "$principal:operator"
+                        "$principal:reviewer"
                       ]
                     }
                   }

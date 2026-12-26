@@ -1,6 +1,7 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n';
   import { visiblePath } from '$lib/package-digest';
+  import { reviewerAction } from '$lib/admin-pages';
   import Spinner from '$lib/components/Spinner.svelte';
   import { isAuthenticated } from '$lib/auth';
   import { roles, refreshRoles } from '$lib/roles';
@@ -95,6 +96,11 @@
   // An approval is of what the reviewer saw: the panel reads the version's package from the registry, shows its
   // namespace, version, files and digest, and the approval names that digest.
   let reviewing: { listing: AdminListing; pkg: PackageForReview | null; error: string; note: string } | null = null;
+  // The files whose content the reviewer opened, by path: shown from the bytes the digest was computed from.
+  let opened = new Set<string>();
+  function toggleContent(path: string) {
+    opened = new Set(opened.has(path) ? [...opened].filter((p) => p !== path) : [...opened, path]);
+  }
 
   async function review(l: AdminListing, approve: boolean) {
     if (!approve) {
@@ -104,6 +110,7 @@
       return;
     }
     reviewing = { listing: l, pkg: null, error: '', note: '' };
+    opened = new Set();
     try {
       const pkg = await marketplaceClient.packageForReview(l.item_kind, l.item_id, l.version);
       if (reviewing?.listing === l) reviewing = { ...reviewing, pkg };
@@ -283,10 +290,23 @@
               <dt>{$_('admin.review_digest')}</dt><dd><code data-testid="review-digest">{reviewing.pkg.digest}</code></dd>
             </dl>
             <h3>{$_('admin.review_files')}</h3>
+            <p class="muted small">{$_('admin.review_content_note')}</p>
             <table class="review-files">
               <tbody>
                 {#each reviewing.pkg.files as f (f.path)}
-                  <tr><td><code>{visiblePath(f.path)}</code></td><td>{f.size}</td><td><code>{f.sha256}</code></td></tr>
+                  <tr>
+                    <td><code>{visiblePath(f.path)}</code></td><td>{f.size}</td><td><code>{f.sha256}</code></td>
+                    <td><button class="btn tiny ghost" on:click={() => toggleContent(f.path)}>{opened.has(f.path) ? $_('admin.review_hide') : $_('admin.review_show')}</button></td>
+                  </tr>
+                  {#if opened.has(f.path)}
+                    <tr class="review-content-row"><td colspan="4">
+                      {#if 'text' in f.content}
+                        <pre class="review-content" data-testid="review-content">{f.content.text}</pre>
+                      {:else}
+                        <p class="muted small">{$_('admin.review_binary', { values: { head: f.content.head } })}</p>
+                      {/if}
+                    </td></tr>
+                  {/if}
                 {/each}
               </tbody>
             </table>
@@ -403,7 +423,7 @@
                         {u.is_suspended ? $_('admin.reinstate') : $_('admin.suspend')}
                       </button>
                     {/if}
-                    {#if !u.is_admin}
+                    {#if reviewerAction(u, $roles)}
                       <button class="btn tiny ghost" disabled={!!busy} on:click={() => toggleReviewer(u.principal, u.is_reviewer)}>
                         {u.is_reviewer ? $_('admin.remove_reviewer') : $_('admin.make_reviewer')}
                       </button>
@@ -468,10 +488,13 @@ icp canister call &lt;marketplace_backend id&gt; remove_admin '("&lt;principal&g
           {/each}
         </ul>
       {/if}
-      <div class="inline-form">
-        <input type="text" placeholder={$_('admin.principal')} bind:value={newReviewer} />
-        <button class="btn primary" disabled={!newReviewer.trim() || !!busy} on:click={addReviewerByPrincipal}>{$_('admin.add_reviewer')}</button>
-      </div>
+      <!-- Only a controller appoints a reviewer; an admin may remove one (the list above). -->
+      {#if $roles.is_controller}
+        <div class="inline-form">
+          <input type="text" placeholder={$_('admin.principal')} bind:value={newReviewer} />
+          <button class="btn primary" disabled={!newReviewer.trim() || !!busy} on:click={addReviewerByPrincipal}>{$_('admin.add_reviewer')}</button>
+        </div>
+      {/if}
     </section>
 
     {#if status}
@@ -496,6 +519,8 @@ icp canister call &lt;marketplace_backend id&gt; remove_admin '("&lt;principal&g
   .review-facts dt { color: var(--text-muted); }
   .review-facts dd { margin: 0; word-break: break-all; }
   .review-files td { padding: 0.2rem 0.6rem 0.2rem 0; font-size: 0.8rem; word-break: break-all; }
+  .review-content { max-height: 28rem; overflow: auto; margin: 0.2rem 0 0.6rem; padding: 0.5rem; font-size: 0.75rem;
+    white-space: pre; background: var(--surface-2, #f6f6f6); border-radius: 4px; }
   .review-note { display: flex; gap: 0.5rem; align-items: center; margin: 0.8rem 0; }
   .review-note input { flex: 1; }
   .head h1 { margin: 0 0 0.25rem; font-size: 1.8rem; }
