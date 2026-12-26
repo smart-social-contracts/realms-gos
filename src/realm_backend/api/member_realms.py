@@ -33,6 +33,21 @@ OPEN_MAX = 50  # votes of one realm this one is a member of that it has open at 
 WITHDRAW_BATCH = 20  # of a membership that ended, the open votes withdrawn in one message
 VISIT_STUCK = 6 * HOUR  # a visit of one membership still under way after this long is taken for dead
 INVOICES_MAX = 50  # of another realm's invoices, the newest page kept to be shown
+HEX = frozenset("0123456789abcdef")
+# The fields of an invoice another realm bills this one that are kept to be shown, each checked for its type.
+INVOICE_FIELDS = {
+    "id": lambda v: isinstance(v, str) and 0 < len(v) <= 100,
+    "status": lambda v: v in ("pending", "overdue"),
+    "amount": lambda v: (type(v) is int and v >= 0) or (isinstance(v, str) and 0 < len(v) <= 40 and v.isdigit()),
+    "symbol": lambda v: isinstance(v, str) and len(v) <= 32,
+    "due_at": lambda v: type(v) is int and v >= 0,
+    "reason": lambda v: isinstance(v, str) and len(v) <= 200,
+    "pay_to": lambda v: (isinstance(v, dict) and set(v) == {"owner", "subaccount"} and isinstance(v["owner"], str)
+                         and len(v["owner"]) <= 100 and isinstance(v["subaccount"], str) and len(v["subaccount"]) <= 64
+                         and set(v["subaccount"]) <= HEX),
+    "decimals": lambda v: type(v) is int and 0 <= v <= 36,
+    "ledger": lambda v: isinstance(v, str) and len(v) <= 100,
+}
 MEASURES = ("realms", "population", "votes", "weight")
 ABSENT = ("no", "ignore", "wait")
 PASSED = ("accepted", "executed", "execution_scheduled")
@@ -97,17 +112,24 @@ def member_realm_accept(c, args):
         raise Conflict("a realm is not a member of itself")
     links.refuse_standing(MemberRealm["id", key], key, "member realm")
     out = yield from links.vote_link(MemberRealm, key, (chain.self_id(), key))
-    try:
-        info = yield from records.ask_realm(key, "realm_info", {})
-        name = str((info.get("realm") or {}).get("name") or "")[:links.NAME_MAX]
-    except Fail:
-        name = ""  # it is read again from nobody: the id names the realm
-    MemberRealm["id", key].name = name
+    MemberRealm["id", key].name = yield from name_of(key)
     arm()
     return out
 
 
 @op("follower.manage", governed=proposals.realm_wide, check=valid_member)
+def name_of(key):
+    """The name realm ``key`` gives itself in realm_info, cut to NAME_MAX; "" when it does not answer, or answers no realm
+    with a name in text: the id names the realm, and an answer of another kind changes nothing else. A generator."""
+    try:
+        info = yield from records.ask_realm(key, "realm_info", {})
+    except Fail:
+        return ""
+    named = info.get("realm")
+    name = named.get("name") if isinstance(named, dict) else None
+    return name[:links.NAME_MAX] if isinstance(name, str) else ""
+
+
 def member_realm_remove(c, args):
     """End the membership of ``member``: ended by this realm and now, and the member realm is told. The votes it had not
     cast here are withdrawn; invoices already billed to it stay."""
@@ -632,9 +654,19 @@ def visit(key):
             pass  # its ledger does not answer: it is asked again at the next look
     billed = (yield from records.ask_realm(key, "my_invoices", {"count": INVOICES_MAX})).get("invoices")
     if isinstance(billed, list) and len(json.dumps(billed)) <= 50_000:
-        Membership["id", key].invoices = [i for i in billed if isinstance(i, dict) and isinstance(i.get("id"), str) and i.get("status") in ("pending", "overdue")]
+        kept = [invoice_kept(i) for i in billed[:INVOICES_MAX]]
+        Membership["id", key].invoices = [i for i in kept if i is not None]
     if refused:
         raise Fail(refused)  # noted by the look
+
+
+def invoice_kept(invoice):
+    """An invoice another realm lists as billed to this one, as this realm keeps it to show: its ``id`` and its ``status``
+    (pending or overdue, else None), and of its other INVOICE_FIELDS those of their type; nothing else it sent."""
+    if not (isinstance(invoice, dict) and INVOICE_FIELDS["id"](invoice.get("id"))
+            and INVOICE_FIELDS["status"](invoice.get("status"))):
+        return None
+    return {field: invoice[field] for field, right in INVOICE_FIELDS.items() if field in invoice and right(invoice[field])}
 
 
 def population():
