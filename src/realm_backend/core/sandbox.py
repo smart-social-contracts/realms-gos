@@ -131,9 +131,12 @@ def plain(value):
     return json.loads(json.dumps(value))
 
 
-# What a legacy codex's effect, which acts as the realm, never does: link the realm to another or publish its record
-# (api.links), which only the realm's own vote may do.
-VOTED = ("sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish")
+# What an effect that acts as the realm, a legacy codex's or one of a chapter's ``acts``, never does: link the realm to
+# another or publish its record (api.links), and install, activate, restore or remove a codex, its own rules included. Only
+# a vote may, and a codex can file the proposal.
+VOTED = ("codex_install", "codex_activate", "codex_revert", "codex_revert_fast", "codex_uninstall",
+         "sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish",
+         "membership_add", "membership_remove", "member_realm_accept", "member_realm_remove")
 
 
 def execute(source, fn, kwargs, rpc, allowed=()):
@@ -175,8 +178,9 @@ def local(source, fn, kwargs, rpc):
     return space[fn](**kwargs)
 
 
-def call(source, fn, args, context, declared):
-    """Run a codex hook, then apply the effects it returned, as the realm with codex authority.
+def call(source, fn, args, context, declared, question=False):
+    """Run a codex hook, then apply the effects it returned, as the realm with codex authority. A ``question`` is only
+    answered: one whose function queues an effect fails, and none is applied.
 
     A generator: an effect may call other canisters. Returns ``{ok, result, effects}`` with one
     ``{op, ok, ...}`` per effect, or ``{ok: false, error}`` when the hook itself failed.
@@ -186,6 +190,8 @@ def call(source, fn, args, context, declared):
                        lambda action, kw: read(action, kw, declared), reads)
     if not envelope["ok"]:
         return envelope
+    if question and envelope["effects"]:
+        return {"ok": False, "error": f"{fn} asks for {envelope['effects'][0][0]}: it only answers"}
     results = []
     for name, kwargs in envelope["effects"]:
         results.append((yield from apply(name, resolve(kwargs, results), declared, legacy=True)))
@@ -212,7 +218,7 @@ def apply(name, args, declared, legacy=False):
     if name not in ops():
         return {"ok": False, "error": f"unknown operation '{name}'"}
     if legacy and name in VOTED:
-        return {"ok": False, "error": f"{name} takes the realm's vote, which a legacy codex does not hold"}
+        return {"ok": False, "error": f"{name} takes the realm's vote, which no codex holds"}
     if legacy and "timezone" in args:
         return {"ok": False, "error": "a codex never sets a time zone"}
     reply = yield from dispatch(name, json.dumps(args), origin="codex", signer=chain.self_id(), declared=declared,

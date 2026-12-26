@@ -350,7 +350,7 @@ def test_j_what_each_step_costs(net, site, people, costs):
         costs.measure(lab, f"install step 3: receive a {size} chapter (hash, store)",
                       RECEIVE_CHAPTER % {**args, "index": index, "body": body})
     costs.measure(lab, "install step 4: check the sources (plan, records)", LAB % args + "installs.check_sources(job)")
-    costs.measure(lab, "install step 5: build (fresh sandbox, 4 chapters, the pending row)", LAB % args + "installs.build(job)")
+    costs.measure(lab, "install step 5: build (fresh sandbox, 4 chapters, the pending row)", LAB % args + "from core.op import run\nrun(installs.build(job))")
     costs.measure(lab, "install step 6: switch (load, the statuses)", LAB % args + "installs.finish(job)")
     costs.measure(lab, "install step 6: the realm hook, in its own message",
                   LAB % args + "from api import codex\nfrom core.op import run\nrun(codex.hooks(job.staged['codex']))")

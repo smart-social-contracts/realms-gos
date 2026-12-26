@@ -7,7 +7,7 @@ from core import compliance, localtime, ranges, sync_log
 from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, next_id, page, page_by,
                      view, window)
 from ggg import (AllocationRule, Budget, Contract, Department, External, FinancialReport, FiscalPeriod, Fund, Invoice,
-                 LedgerEntry, Loan, Member, NFTToken, Organization, PaymentAccount, Realm, TaxDeclaration, Token,
+                 LedgerEntry, Loan, Member, MemberRealm, NFTToken, Organization, PaymentAccount, Realm, TaxDeclaration, Token,
                  Transfer, Treasury)
 from ggg.finance.budget import KINDS
 from core.op import op
@@ -295,7 +295,7 @@ def address(to, symbol):
         for a in each(PaymentAccount, "owner", owner):
             if a.symbol == symbol:
                 return a.address
-    return to.removeprefix("User:").removeprefix("Follower:")  # a user, or a follower realm, is paid at its principal
+    return to.removeprefix("User:").removeprefix("Follower:").removeprefix("MemberRealm:")  # a user, or a linked realm, is paid at its principal
 
 
 def not_the_fee(args):
@@ -587,7 +587,7 @@ def show(inv):
 
 def owns(inv, user):
     kind, _, key = inv.payer.partition(":")
-    if kind == "User":
+    if kind in ("User", "MemberRealm"):
         return key == user
     org = Organization[key] if kind == "Organization" else None
     return bool(org and user in (org.admins or []))
@@ -999,8 +999,9 @@ def invoice_fee_rebook(c, args):
 @op("self.data_view", read=True)
 def my_invoices(c, args):
     """One page of your ``invoices`` (``from``, ``count``), each with its status and ``pay_to``, the ledger account to
-    pay it into; ``next`` continues it."""
-    rows, nxt = page_by(Invoice, "payer", f"User:{c.user}", args)
+    pay it into; ``next`` continues it. For the capital of a member realm, the invoices of that realm."""
+    kind = "MemberRealm" if MemberRealm[c.user] else "User"
+    rows, nxt = page_by(Invoice, "payer", f"{kind}:{c.user}", args)
     return {"invoices": [show(i) for i in rows], "next": nxt}
 
 

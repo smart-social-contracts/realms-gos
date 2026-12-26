@@ -19,9 +19,13 @@ from core import layered_codex as store
 from core.db import Conflict, Fail, Forbidden, Unavailable, each, find, page, view, window
 from core.op import op
 from core.records import MOST_CHAPTERS, MOST_LAYERS, NOTES_MAX, VERSION_MAX, is_realm_key, no_at, pinned
-from ggg import ChapterSource, Follower, Release, SyncSource
+from ggg import ChapterSource, Follower, Membership, MemberRealm, Release, SyncSource
 
-SIDES = {SyncSource: "follower", Follower: "sync_source"}  # what a link's owner is to the realm it notifies
+# What a link's owner is to the realm it notifies. A membership (api.member_realms) is a link of its own, made and ended
+# as one of legislation is.
+SIDES = {SyncSource: "follower", Follower: "sync_source", Membership: "member_realm", MemberRealm: "membership"}
+KEPT_AS = {"sync_source": SyncSource, "follower": Follower, "membership": Membership, "member_realm": MemberRealm}
+MEMBERSHIPS = (Membership, MemberRealm)
 CLOCK_TOLERANCE = 5 * 60  # seconds a subnet's clock may differ from this one's
 WALK_LIMIT = 32  # realms read by one check for a cycle
 RETRY = 60  # seconds before a notice nobody answered is sent again
@@ -140,17 +144,19 @@ def open_followers():
 
 
 def open_links():
-    """The links that have not ended, as ``sync source <id>`` and ``follower <id>``."""
-    return [f"sync source {s.id}" for s in sources() if s.status != "ended"] + [f"follower {f.id}" for f in open_followers()]
+    """The links that have not ended, as ``sync source <id>``, ``follower <id>``, ``membership <id>`` and ``member realm <id>``."""
+    return [f"{side.replace('_', ' ') if side != 'member_realm' else 'member realm'} {link.id}" for side, cls in KEPT_AS.items()
+            for link in links_of(cls) if link.status != "ended"]
 
 
-def takes_legislation_from(start, target):
-    """Whether realm ``start`` takes legislation from ``target``, directly or through other realms, over links that
-    have not ended, as each realm says now. A realm that cannot be read, or a walk past WALK_LIMIT realms, fails the
+def takes_legislation_from(start, target, membership=False):
+    """Whether realm ``start`` takes legislation from ``target`` (or with ``membership``, is a member of it), directly or
+    through other realms, over links that have not ended, as each realm says now. A realm that cannot be read, or a walk past WALK_LIMIT realms, fails the
     check with Unavailable: never an open link. The followers of this realm take legislation from it, whatever their
     own realm_info says yet: their vote may not have reached it. A generator."""
     todo, seen = [start], set()
-    followers = {f.id for f in open_followers()} if target == chain.self_id() else set()
+    below = MemberRealm if membership else Follower
+    followers = {f.id for f in links_of(below) if f.status != "ended"} if target == chain.self_id() else set()
     while todo:
         realm = todo.pop()
         if realm == target or realm in followers:
@@ -160,17 +166,22 @@ def takes_legislation_from(start, target):
         seen.add(realm)
         if len(seen) > WALK_LIMIT:
             raise Unavailable("too many realms to check for a cycle")
-        found = yield from sources_of(realm)
+        found = yield from sources_of(realm, membership)
         todo += found
     return False
 
 
-def sources_of(realm):
-    """The capitals of the realms ``realm`` takes legislation from over links that have not ended. A generator."""
+def sources_of(realm, membership=False):
+    """The capitals of the realms ``realm`` takes legislation from, or is a member of, over links that have not ended. A
+    generator."""
+    if realm == chain.self_id() and membership:
+        return [m.id for m in links_of(Membership) if m.status != "ended"]
     if realm == chain.self_id():
         return [s.id for s in sources() if is_realm(s) and s.status != "ended"]
     try:
         info = yield from quarters.ask(realm, "realm_info", {})
+        if membership:  # a release before member realms lists none, and has none
+            return [capital_of(m["realm"]) for m in info.get("memberships") or [] if not isinstance(m["status"], dict)]
         return [capital_of(s["source"]["Realm"]) for s in info["sync_sources"]
                 if "Realm" in s["source"] and not isinstance(s["status"], dict)]
     except Exception:  # noqa: BLE001  rejected (stopped, gone, no realm), refused, or an answer that is no realm's
@@ -182,9 +193,9 @@ def vote_link(cls, key, cycle, **fields):
     record when it fails, and told to the other side. A generator."""
     link, before = open_link(cls, key, **fields)
     try:
-        if (yield from takes_legislation_from(*cycle)):
-            raise Conflict(f"{key} and this realm would take legislation from each other, directly or through other "
-                           f"realms: a cycle")
+        if (yield from takes_legislation_from(*cycle, membership=cls in MEMBERSHIPS)):
+            what = "be members of" if cls in MEMBERSHIPS else "take legislation from"
+            raise Conflict(f"{key} and this realm would {what} each other, directly or through other realms: a cycle")
     except Exception:  # noqa: BLE001  whatever stops the vote, the record written before the first call goes
         undo(cls[key], before)  # read again: the walk's calls ended the message
         raise
@@ -207,7 +218,16 @@ def notify(link):
     link.unsent = False
     if isinstance(reply, dict) and reply.get("ok") and reply.get("status") == "active" and link.status == "requested":
         link.status = "active"
+        told_of(link)
     return True
+
+
+def told_of(link):
+    """A membership link became active, or ended: what follows from it (api.member_realms)."""
+    if type(link) in MEMBERSHIPS:
+        from api import member_realms  # it imports this module
+
+        member_realms.changed(link)
 
 
 def tell(link):
@@ -251,6 +271,7 @@ def end_link(cls, key):
     if link.status == "ended":
         raise Conflict("this link has ended")
     link.status, link.ended_by, link.ended_at = "ended", chain.self_id(), chain.now()
+    told_of(link)
     if is_realm(link):
         yield from tell(link)
     return {}
@@ -328,6 +349,7 @@ def received(link, caller, status):
         return
     if not ended:
         link.status = "active"
+        told_of(link)  # also for a link that was active: how a realm tells a member realm to look at its votes
         return
     by, at = status["Ended"]["by"], status["Ended"]["at"]
     if by != caller:
@@ -335,6 +357,7 @@ def received(link, caller, status):
     if at > chain.now() + CLOCK_TOLERANCE:
         raise Fail("a notice that a link ended is not dated ahead of this realm's clock")
     link.status, link.ended_by, link.ended_at, link.unsent = "ended", by, at, False
+    told_of(link)
 
 
 def valid_status(status):
@@ -347,20 +370,19 @@ def valid_status(status):
 
 
 def valid_notice(args):
-    if args.get("side") not in ("sync_source", "follower"):
-        raise Fail('side is "sync_source" or "follower": what the caller is to this realm')
+    if args.get("side") not in KEPT_AS:
+        raise Fail(f"side is one of {', '.join(KEPT_AS)}: what the caller is to this realm")
     valid_status(args.get("status"))
 
 
 @op("link.sync", returns="status", check=valid_notice)
 def link_notify(c, args):
     """From the capital at the other side of a link this realm has voted on (a vote still being checked for a cycle
-    counts as not voted yet): its ``side`` to this realm (``sync_source``
-    or ``follower``) and the link's new ``status`` after its vote (``requested`` or ``active``: its vote is in) or
+    counts as not voted yet): its ``side`` to this realm (``sync_source``,
+    ``follower``, ``membership``, a realm this one is a member of, or ``member_realm``) and the link's new ``status`` after its vote (``requested`` or ``active``: its vote is in) or
     ``{"Ended": {"by": <its capital>, "at": <seconds>}}``. Replies this realm's status of the link: ``active`` tells the
     caller its vote completed the link. Legislation may hook it (``on_link_notify``) and never guard or forbid it."""
-    cls = Follower if args["side"] == "follower" else SyncSource
-    link = cls[c.by]
+    link = KEPT_AS[args["side"]][c.by]
     if link is None or link.checking:
         raise Forbidden(f"{c.by} is not the capital at the other side of a link this realm has voted on")
     received(link, c.by, args["status"])
@@ -545,42 +567,3 @@ def relay_release(release, order):
     kept.insert(max(above, default=0), new)
     for rank, row in enumerate(kept, 1):
         row.rank = rank
-
-
-# ---- Member realms (GGG 0.3.1): a realm that is itself a member of another, which votes as one of its members. Not in
-# this release: each operation is registered as GGG specifies it and answers Unavailable, before anything is filed.
-
-
-def member_realms_not_yet(args):
-    raise Unavailable("member realms are not implemented in this release of Realms GOS")
-
-
-@op("sync_source.manage", governed=proposals.realm_wide, check=member_realms_not_yet)
-def membership_add(c, args):
-    """Not in this release: make this realm a member of the realm whose capital is ``realm``."""
-
-
-@op("sync_source.manage", governed=proposals.realm_wide, check=member_realms_not_yet)
-def membership_remove(c, args):
-    """Not in this release: end this realm's membership of ``realm``."""
-
-
-@op("follower.manage", governed=proposals.realm_wide, check=member_realms_not_yet)
-def member_realm_accept(c, args):
-    """Not in this release: accept the realm whose capital is ``member`` as a member of this one."""
-
-
-@op("follower.manage", governed=proposals.realm_wide, check=member_realms_not_yet)
-def member_realm_remove(c, args):
-    """Not in this release: remove the member realm ``member``."""
-
-
-@op("link.sync", check=member_realms_not_yet, returns="member")
-def member_realm_report(c, args):
-    """Not in this release: a member realm's capital reports its ``population`` and its ``leg`` of an open vote."""
-
-
-@op("realm.data_view", read=True, returns="members")
-def member_realm_list(c, args):
-    """The realms that are members of this one: none in this release. Returns ``members`` and ``next``."""
-    return {"members": [], "next": None}

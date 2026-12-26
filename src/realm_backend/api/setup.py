@@ -143,10 +143,11 @@ def start(installer=""):
     legislation.warm()  # the active layered codex's sandbox is gone after an upgrade, and a query could not keep one
     installs.pause_after_upgrade()
     tasks.rearm()
-    from api import links, listing, proposals, quarters, sync_checks, treasury
+    from api import links, listing, member_realms, proposals, quarters, sync_checks, treasury
 
     links.resume()
     listing.resume()
+    member_realms.resume()
     proposals.resume()
     proposals.relist_tags()
     quarters.resume()
@@ -175,9 +176,9 @@ def realm_info(c, args):
     its decimals, whether registration is open and whether it is a capital, whether it is ``unlisted`` (off its
     registries' directory and globe), its network, time zone and languages, and its test mode and test flags, and its
     ``sync_sources``: the realms it takes legislation from, each with the status
-    of its link. ``official_timezone`` is the zone of the realm's official time: its own, or on a quarter its
+    of its link, and its ``memberships``, the realms it is a member of. ``official_timezone`` is the zone of the realm's official time: its own, or on a quarter its
     capital's as of the last sync (``timezone`` is the quarter's own)."""
-    from api import links, quarters
+    from api import links, member_realms, quarters
 
     realm = Realm["1"]
     return {"realm": {**view(realm, "name", "manifesto", "terms", "welcome_message", "status", "logo_url",
@@ -185,7 +186,8 @@ def realm_info(c, args):
                              "accounting_currency_decimals", "open_registration", "is_capital", "network", "timezone",
                              "languages", "journal_signing", "test_mode", "test_flags", "unlisted"),
                       "official_timezone": quarters.official_timezone()} if realm else {},
-            "sync_sources": [links.source_view(s) for s in links.sources()]}
+            "sync_sources": [links.source_view(s) for s in links.sources()],
+            "memberships": [member_realms.membership_view(m) for m in links.links_of(links.Membership)]}
 
 
 @op(None, read=True, public=True)

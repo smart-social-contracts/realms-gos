@@ -10,9 +10,10 @@ from core import signing
 from core.db import Conflict, Fail, Forbidden, NotFound, find, first, latest, view, window
 from ggg import Codex, CodexMemory, Department, InstallJob, LayeredCodex, Realm, Task, TaskExecution, TaskSchedule
 from core.op import op
-from api import extensions
+from api import extensions, update_rules
 from api.extensions import checksum, trust
 from api.proposals import realm_wide, rule_to_record, settings
+from api.update_rules import deciding
 
 API = 2  # the hook contract codices declare as `codex_api_version`
 SHOWN = ("id", "version", "status", "checksum", "capabilities", "installed_at", "previous")
@@ -85,8 +86,9 @@ def cut_error(text):
     return text if len(text) <= ERROR_MAX else f"{text[:ERROR_MAX]}… [cut, {len(text)} characters in all]"
 
 
-def hook(name, context=None):
-    """Run hook ``name`` of the active codex with ``context`` and apply its effects.
+def hook(name, context=None, question=False):
+    """Run hook ``name`` of the active codex with ``context`` and apply its effects. A ``question`` is a function that the
+    realm asks for an answer: one that queues an effect fails, and no effect is applied (core.sandbox.call).
 
     A generator (``out = yield from codex.hook(...)``). Returns None when no codex is active or it has no such
     hook, else ``{ok, result, effects}`` or ``{ok: false, error}``. A failing hook never fails the caller; it
@@ -98,10 +100,11 @@ def hook(name, context=None):
     if codex is None or name not in (codex.manifest or {}).get("hooks", []):
         return None
     facts = {"codex": codex.id, "config": config(codex), "now": chain.now(), "today": localtime.today(),
-             "voting": {**settings(), "voting_window": rule_to_record()["window"]}, "memory": memory(family(codex)),
+             "voting": {**settings(), "voting_window": rule_to_record()["window"]}, "memory": memory(),
              "realm": {**view(Realm["1"], *REALM_FIELDS), "stages": Realm["1"].manifest_data.get("stages", {})}}
     try:
-        out = yield from sandbox.call(codex.source, name, context or {}, facts, codex.capabilities or [])
+        out = yield from sandbox.call(codex.source, name, context or {}, facts, codex.capabilities or [],
+                                      question)
     except Exception as e:  # noqa: BLE001  the hook's own failure, whatever it is, is the codex's: never the caller's
         out = {"ok": False, "error": f"{type(e).__name__}: {e}"}
     failed = [e for e in out.get("effects", []) if not e.get("ok")]
@@ -120,9 +123,31 @@ def hook(name, context=None):
 
 
 FIRED = ("init", "on_user_register", "on_stage_change", "assign_quarter", "on_seats_change", "on_invoice_paid",
-         "check_appointment")  # the hooks the realm fires itself
+         "check_appointment", "member_realm_vote", "federal_vote_outcome")  # the hooks the realm fires itself
 TASK_EVERY = 3600  # seconds: the shortest time between two runs of a codex's function
 RUNS_KEPT = 100  # of each function a codex schedules
+
+
+def chapter_schedules(codex):
+    """``{"<subject matter>.<name>": seconds}`` of what the chapters of the realm's own layer in the running layered
+    ``codex`` list in ``schedules``. The realm runs each as ``codex_task_run``, whose hooks (``on_codex_task_run``) read which
+    one from ``event.args["hook"]``. Legislation from above has no schedule here, as it does nothing by itself."""
+    found = {}
+    for subject_matter, view in legislation.views().items():
+        listed = legislation.setting(view, "schedules") if legislation.own_only(codex, subject_matter) else None
+        if isinstance(listed, dict):
+            found.update({f"{subject_matter}.{name}": every for name, every in listed.items()
+                          if type(every) is int and every >= TASK_EVERY})
+    return found
+
+
+def schedule_chapters(codex_id):
+    """Start what the layered codex now in force schedules (chapter_schedules): in the message after the switch, in the
+    capital, in each quarter and after a revert alike."""
+    row = LayeredCodex[codex_id]
+    if row is not None and row.status == "active":
+        for fn, every in chapter_schedules(row).items():
+            start_task(fn, every)
 
 
 def task_name(fn):
@@ -142,6 +167,8 @@ def codex_task_schedule(c, args):
     if not (c.origin == "codex" and c.legacy):
         raise Forbidden("only the active codex schedules its functions")
     fn, every, codex = args["hook"], args["every"], active_legacy()
+    if codex is None:
+        raise Fail("a layered codex lists its functions in the schedules of a chapter")
     if fn in FIRED or fn not in (codex.manifest or {}).get("hooks", []):
         raise Fail(f"{fn} is not a function the codex's manifest lists in hooks for the codex to schedule")
     if type(every) is not int or every < TASK_EVERY:
@@ -180,6 +207,8 @@ def codex_task_run(c, args):
     c.quiet, task = True, find(Task, task_name(args["hook"]))
     for run in tasks.children(task, "executions")[:-RUNS_KEPT]:
         TaskExecution.load(str(run)).delete()
+    if isinstance(active(), LayeredCodex) and args["hook"] in chapter_schedules(active()):  # its hook runs after this operation (core.legislation.run)
+        return {"ran": True}
     out = yield from hook(args["hook"])
     if out is None:
         tasks.unschedule(find(Task, task_name(args["hook"])))
@@ -195,23 +224,43 @@ def family(codex):
     return (codex.manifest or {}).get("id") or codex.id.partition("@")[0]
 
 
-def memory(name):
-    """What the codex whose versions share ``name`` keeps."""
-    kept = CodexMemory[name]
+def memory_key():
+    """Whose memory the active codex keeps: its family's, or, for a layered codex, its realm's own layer's."""
+    codex = active()
+    return family(codex) if isinstance(codex, Codex) else codex.layers[-1]
+
+
+def memory():
+    """What the active codex keeps."""
+    kept = CodexMemory[memory_key()]
     return kept.memory if kept else {}
 
 
 @op(None, public=True)
 def codex_remember(c, args):
     """Keep ``memory``, a record, for the later runs and versions of the active codex, in place of what it kept before: its
-    hooks read it as ``realm.memory``. Only that codex may ask, as the effect of a hook."""
+    hooks read it as ``realm.memory``. With ``part``, a name, only that part of it: each chapter of a layered codex keeps
+    its own. Only that codex may ask, as the effect of a hook."""
     if not (c.origin == "codex" and c.legacy):
         raise Forbidden("only the active codex keeps its memory")
     kept = args["memory"]
+    if args.get("part"):
+        kept = {**memory(), str(args["part"]): kept}
     if not isinstance(kept, dict) or len(json.dumps(kept)) > MEMORY_MAX:
         raise Fail(f"a codex's memory is a record of at most {MEMORY_MAX} characters of JSON")
-    c.quiet, name = True, family(active_legacy())
-    (CodexMemory[name] or CodexMemory(id=name)).memory = kept
+    c.quiet, key = True, memory_key()
+    (CodexMemory[key] or CodexMemory(id=key)).memory = kept
+
+
+@op("realm.data_view", read=True)
+def codex_facts(c, args):
+    """What a chapter's hook needs of the realm besides its entities: the ``memory`` the codex keeps (codex_remember), the
+    ``voting`` rules in force, as somebody set them, with the ``voting_window``, the date the realm first entered each
+    of its ``stages``, and whether it is a ``capital``."""
+    realm = Realm["1"]
+    return {"memory": memory() if active() else {},
+            "voting": {**settings(), "voting_window": rule_to_record()["window"]},
+            "stages": realm.manifest_data.get("stages", {}), "capital": bool(realm.is_capital)}
 
 
 def parameter(args):
@@ -260,6 +309,8 @@ def switch_to(row, replaced):
     rule and window with it: what will decide a vote to revert to this codex (§10.1)."""
     record = rule_to_record()
     row.previous, row.status, row.voting_rule = replaced.id if replaced else "", "active", record
+    if isinstance(row, LayeredCodex):
+        chain.set_timer(0, lambda codex_id=row.id: schedule_chapters(codex_id))
     if replaced:
         replaced.status = "inactive"
         if not replaced.voting_rule:  # it became active before the realm recorded rules: the rule in force until now
@@ -467,10 +518,13 @@ def filed_install(args, proposal):
         installs.release_of(args)
 
 
-@op("codex.install", governed=realm_wide, returns="codex", fixes=filed_install, check=check_install_args)
+@op("codex.install", governed=deciding, by_seat=True, returns="codex", fixes=filed_install, check=check_install_args)
 def codex_install(c, args):
     """Install and activate a codex: ``manifest`` and ``source``, or ``codex`` and ``version`` from the file registry.
     The code must pass the trust policy; the replaced codex is kept to revert to. Returns ``codex`` and ``init``.
+    The whole realm votes, or the ``department`` named, for the files the codex in force lets it change (its update
+    rules, api.update_rules): it is asked again before the switch. Whoever holds ``codex.install`` through no seat in that
+    department only proposes there.
     A change list's ``url`` and ``checksum`` (``sha256:<hex>``, GGG's Code action) install a layered codex instead:
     the install task fetches, checks and builds it step by step (api.installs), and the call returns its ``job``; a
     proposal with an ``effective_at`` stages it at acceptance and switches at that time. One install at a time.
@@ -499,6 +553,8 @@ def codex_install(c, args):
     key, current = f"{manifest['id']}@{manifest['version']}", active()
     if current and current.id == key:
         raise Conflict(f"{key} is already active")
+    update_rules.refuse_unusable(manifest=manifest)
+    yield from update_rules.check(current, update_rules.single(manifest, source), c.proposal, args.get("department", ""))
     row = Codex[key] or Codex(id=key)
     row.version, row.checksum, row.manifest, row.source = manifest["version"], digest, manifest, source
     row.capabilities, row.installed_at, row.schedules = manifest.get("capabilities", []), chain.now(), {}
@@ -594,6 +650,8 @@ def restore(target, proposal=""):
     if isinstance(target, Codex):
         for fn, every in target.schedules.items():
             start_task(fn, every)
+    else:
+        chain.set_timer(0, lambda: schedule_chapters(target.id))
     if isinstance(current, LayeredCodex) or isinstance(target, LayeredCodex):
         legislation.warm(target if isinstance(target, LayeredCodex) else None)
     store.remember_in_force(chain.now())

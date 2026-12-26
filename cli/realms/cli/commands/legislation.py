@@ -35,6 +35,7 @@ from realms.cli.commands.legislation_report import (
     render,
 )
 from realms.cli.commands.legislation_propose import (
+    adopted,
     change_list,
     chapter_entry,
     code_to_submit,
@@ -78,6 +79,8 @@ INTERIM_OPERATIONS = frozenset(
         "link_notify",
         "legislation_releases",
         "legislation_chapter",
+        "codex_task_run",
+        "realm_stage_set",
     }
 )
 
@@ -311,6 +314,11 @@ def propose_command(
         "--set",
         help="A chapter of the realm's own layer to set, <realm>/<subject_matter> or <realm>/calendar; repeat for more",
     ),
+    adopt: Optional[str] = typer.Option(
+        None,
+        "--adopt",
+        help="A model source, such as agora: every chapter in its folder becomes the realm's own, <realm>/<subject_matter>",
+    ),
     remove: List[str] = typer.Option(
         [],
         "--remove",
@@ -372,7 +380,8 @@ def propose_command(
         data = change_list(
             realm,
             replaced_codex(replaces, network, canister, identity),
-            [chapter_entry(tree, at, repo, realm, c) for c in set_chapters],
+            [chapter_entry(tree, at, repo, realm, c) for c in set_chapters]
+            + (adopted(tree, at, repo, realm, adopt) if adopt else []),
             remove,
             report_entry(report, report_url) if report else None,
             parse_summary(summary),

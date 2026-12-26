@@ -957,3 +957,57 @@ def test_a_codex_cannot_refuse_the_messages_that_carry_a_codex_across_the_quarte
     assert [n["title"] for n in ok("notification_list", "alice")["notifications"]] == []  # no hook saw them
     assert legislation.is_reserved("federation_message", {"topic": "codex.revert", "body": {}})
     assert not legislation.is_reserved("federation_message", {"topic": "ping", "body": {}})
+
+
+def test_a_quarter_knows_which_chapters_are_a_departments_word(federation, monkeypatch):
+    """The capital says so with the codex, and what that department holds in the capital."""
+    from ggg import UserProfile
+    from test_update_rules import CONSTITUTION, FINANCES, judges, text
+
+    install(change_list({"arcadia/constitution": text(CONSTITUTION), "arcadia/finances": text(FINANCES % 5)}))
+    judge = UserProfile["justice.judge"]
+    judge.allowed_to, Realm["1"].status = [*judge.allowed_to, "codex.install"], "alpha"
+    assert "decided_by" not in staged(federation[0])[-1]
+    assert judges({"arcadia/finances": text(FINANCES % 7)}) == ""
+    word = staged(federation[0])[-1]["decided_by"]["arcadia/finances"]
+    assert word["department"] == "Justice" and "codex.install" in word["held"] and "treasury.manage" not in word["held"]
+    federation[1].calls.clear()
+    report("south", "")
+    fire_due()
+    assert staged(federation[1])[-1]["decided_by"] == {"arcadia/finances": word}  # the codex sent whole
+
+
+@pytest.mark.parametrize("own_justice", [True, False])
+@pytest.mark.parametrize("held, sent", [(["notification.send"], 1), (["case.view"], 0)])
+def test_a_quarter_holds_a_departments_word_to_what_it_may_do_in_the_capital(monkeypatch, held, sent, own_justice):
+    from ggg import Department, Notification, UserProfile
+
+    quarter(monkeypatch, "north")
+    layer = {"arcadia/fees": b"""
+from realms.legislation import above
+
+class Fees(above("fees")):
+    def on_profile_update(self, event):
+        self.ggg.notification_send(recipient="User:alice", topic="fees", title="Fee", body="")
+"""}
+    listed = change_list(layer)
+    capital_serving(layer, listed, running=expected_id(layer))
+    at = fake_chain.now() + HOUR
+    word = {"department": "Justice", "held": held}
+    for wrong in (["Justice"], {"arcadia/fees": "Justice"}, {"arcadia/fees": {**word, "held": "all"}}):
+        assert "decided_by is" in announce(layer, listed, at, decided_by=wrong)["error"]
+    announce(layer, listed, at, decided_by={"arcadia/fees": word, "arcadia/gone": word})
+    run_job()
+    later(HOUR)
+    for _ in range(2):  # the capital confirms the codex, and the quarter switches to it
+        fire_timers()
+        run_job()
+    assert LayeredCodex[expected_id(layer)].status == "active"
+    judge = UserProfile["justice.judge"]
+    judge.allowed_to = [p for p in judge.allowed_to if p != "notification.send"] + ["notification.send"] * (not sent)
+    if not own_justice:  # what the quarter's own Justice may do, or that it has none, says nothing
+        Department["Justice"].delete()
+    ok("profile_update", "bob", bio="x")
+    fire_timers()
+    assert len([n for n in rows(Notification) if n.topic == "fees"]) == sent
+    assert ("fees is the word of Justice alone" in json.dumps(ok("codex_status", "alice")["failures"])) == (not sent)
