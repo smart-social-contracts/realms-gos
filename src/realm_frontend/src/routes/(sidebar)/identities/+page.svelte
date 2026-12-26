@@ -10,9 +10,15 @@
 	import { onMount, untrack } from 'svelte';
 	import { get } from 'svelte/store';
 	import { isAuthenticated, principal } from '$lib/stores/auth';
-	import { decryptPrivateData } from '$lib/crypto/vetkeys';
-	import { decryptScopeData, userScope } from '$lib/crypto/sharing';
-	import { checkEncryption, saveEncryptedPrivateData, type SaveOutcome } from '$lib/crypto/privateData';
+	import {
+		checkEncryption,
+		openStoredPrivateData,
+		readyToSave,
+		saveEncryptedPrivateData,
+		type SaveOutcome,
+		type StoredPrivateData
+	} from '$lib/crypto/privateData';
+	import { userScope } from '$lib/crypto/sharing';
 	import { audienceStates, holdersOf, shareRecipients, type ShareState } from '$lib/crypto/shareAudiences';
 	import { _ } from 'svelte-i18n';
 
@@ -57,8 +63,13 @@
 	let encryptionError = $state('');
 	/** Only a realm without vetKeys keeps private data unencrypted (checkEncryption). */
 	let plaintextAllowed = $state(false);
-	/** The private data the realm holds, as stored: what a save writes back if it cannot share the key. */
-	let storedPrivateData = '';
+	/**
+	 * The private data the realm holds, as the page read it: what a save writes back if it cannot share the key. Not
+	 * known (``stored`` null) or not opened, nothing is saved over it (readyToSave).
+	 */
+	let current: StoredPrivateData = $state({ stored: null, opened: false, encrypted: false, data: {} });
+	/** The member asked to replace data that cannot be opened, and is asked to confirm. */
+	let confirmReplace = $state(false);
 	const ANON_PRINCIPAL = '2vxsx-fae';
 
 	// Data sharing (consent-based, via vetKey crypto groups — issue #215)
@@ -196,9 +207,17 @@
 		}
 	}
 
+	/** Show the private data as read: its fields when the page could open it, an empty form otherwise. */
+	function showStored(found: StoredPrivateData) {
+		current = found;
+		privateData = found.opened ? { ...found.data } : {};
+		if (found.encrypted) encryptionAvailable = true;
+	}
+
 	async function loadPrivateData() {
 		encryptionAvailable = null;
 		encryptionError = '';
+		confirmReplace = false;
 		try {
 			const owner = signedInPrincipal();
 			if (!owner) {
@@ -206,40 +225,7 @@
 				encryptionError = t('identities.not_signed_in');
 				return;
 			}
-			const me = await read('me');
-			storedPrivateData = (me.ok && me.private_data) || '';
-			if (me.ok && me.private_data) {
-				// 1. Preferred: DEK + envelope model (supports sharing).
-				const decrypted = await decryptScopeData<Record<string, string>>(
-					backend,
-					userScope(owner),
-					owner,
-					me.private_data
-				);
-				if (decrypted) {
-					privateData = decrypted;
-					encryptionAvailable = true;
-				} else {
-					// 2. Legacy: data encrypted directly with the user's vetKey.
-					let legacy: Record<string, string> | null = null;
-					try {
-						legacy = await decryptPrivateData(backend, me.private_data);
-					} catch (decErr) {
-						console.warn('Legacy vetKeys decryption failed:', decErr);
-					}
-					if (legacy) {
-						privateData = legacy;
-						encryptionAvailable = true;
-					} else {
-						// 3. Plaintext / unknown — surface raw JSON if parseable.
-						try {
-							privateData = JSON.parse(me.private_data);
-						} catch {
-							privateData = {};
-						}
-					}
-				}
-			}
+			showStored(await openStoredPrivateData(backend, owner, read));
 			if (encryptionAvailable !== true) {
 				encryptionAvailable = await probeEncryption();
 			}
@@ -344,8 +330,17 @@
 		}
 	}
 
-	/** Returns whether the data was saved, and shared as chosen. */
-	async function savePrivateData(): Promise<boolean> {
+	const NOT_READY = {
+		not_known: 'identities.private_unread_notice',
+		not_opened: 'identities.private_locked_notice',
+		loaded: 'identities.private_loaded_check'
+	} as const;
+
+	/**
+	 * Returns whether the data was saved, and shared as chosen. ``replace``: the member confirmed replacing stored data
+	 * the page cannot open.
+	 */
+	async function savePrivateData(replace = false): Promise<boolean> {
 		privateSaving = true;
 		privateMessage = '';
 		try {
@@ -353,6 +348,18 @@
 				privateMessage = t('identities.encryption_checking');
 				return false;
 			}
+			const owner = signedInPrincipal();
+			if (!owner) {
+				privateMessage = t('identities.not_signed_in');
+				return false;
+			}
+			const readiness = await readyToSave(current, () => openStoredPrivateData(backend, owner, read), replace);
+			if (readiness.current !== current) showStored(readiness.current);
+			if (!readiness.ready) {
+				privateMessage = t(NOT_READY[readiness.why]);
+				return false;
+			}
+			confirmReplace = false;
 			// A failure to encrypt may have passed: ask again before saving anything.
 			if (encryptionAvailable === false) encryptionAvailable = await probeEncryption();
 			if (encryptionAvailable !== true) {
@@ -362,27 +369,25 @@
 				}
 				const plain = JSON.stringify(privateData);
 				const response = await run('private_data_update', { private_data: plain });
-				if (response.ok) storedPrivateData = plain;
+				if (response.ok) current = { stored: plain, opened: true, encrypted: false, data: { ...privateData } };
 				privateMessage = response.ok
 					? t('identities.private_saved_unencrypted')
 					: t('identities.private_update_failed');
 				return response.ok;
 			}
 
-			const owner = signedInPrincipal();
-			if (!owner) {
-				privateMessage = t('identities.not_signed_in');
-				return false;
-			}
 			const recipients = selectedRecipients(owner);
 			const outcome = await saveEncryptedPrivateData(backend, run, {
 				owner,
 				recipients,
 				data: privateData,
-				previous: storedPrivateData,
+				previous: current.stored ?? '',
 				holders: currentlySharedWith
 			});
-			storedPrivateData = outcome.stored;
+			// Unless nothing changed, the realm now holds what the form shows.
+			if (outcome.status !== 'not_saved') {
+				current = { stored: outcome.stored, opened: true, encrypted: true, data: { ...privateData } };
+			}
 			if (outcome.status === 'saved' || outcome.status === 'revoke_failed') {
 				currentlySharedWith = outcome.holders;
 				showSharing(owner);
@@ -396,6 +401,11 @@
 		} finally {
 			privateSaving = false;
 		}
+	}
+
+	async function replacePrivateData() {
+		confirmReplace = false;
+		await savePrivateData(true);
 	}
 
 	async function saveSharingSettings() {
@@ -475,6 +485,34 @@
 					</p>
 				</div>
 			{/if}
+			{#if current.stored === null || !current.opened}
+				<div class="mb-4 p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">
+					<p class="text-sm text-red-800 dark:text-red-200">
+						{$_(current.stored === null ? 'identities.private_unread_notice' : 'identities.private_locked_notice')}
+					</p>
+					<div class="mt-2 flex flex-wrap items-center gap-2">
+						<Button size="xs" color="alternative" on:click={loadPrivateData} disabled={privateSaving}>
+							{$_('identities.try_again')}
+						</Button>
+						{#if current.stored !== null && !confirmReplace}
+							<Button size="xs" color="red" outline on:click={() => (confirmReplace = true)} disabled={privateSaving}>
+								{$_('identities.replace_private')}
+							</Button>
+						{/if}
+					</div>
+					{#if current.stored !== null && confirmReplace}
+						<p class="mt-2 text-sm text-red-800 dark:text-red-200">{$_('identities.replace_confirm')}</p>
+						<div class="mt-2 flex items-center gap-2">
+							<Button size="xs" color="red" on:click={replacePrivateData} disabled={privateSaving}>
+								{$_('identities.replace_confirm_button')}
+							</Button>
+							<Button size="xs" color="alternative" on:click={() => (confirmReplace = false)} disabled={privateSaving}>
+								{$_('buttons.cancel')}
+							</Button>
+						</div>
+					{/if}
+				</div>
+			{/if}
 			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 				{#each privateDataFields as field}
 					<div>
@@ -499,7 +537,7 @@
 				<p class="mt-3 text-sm {privateMessage.includes('success') ? 'text-green-600' : 'text-red-600'}">{privateMessage}</p>
 			{/if}
 			<div class="mt-4">
-				<Button size="sm" color="alternative" on:click={savePrivateData} disabled={privateSaving || encryptionAvailable === null}>
+				<Button size="sm" color="alternative" on:click={() => savePrivateData()} disabled={privateSaving || encryptionAvailable === null}>
 					{privateSaving ? $_('identities.saving') : $_('buttons.save')}
 				</Button>
 			</div>

@@ -2,13 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Reply = { ok: boolean; error?: string; [key: string]: unknown };
 
-const { ops, sharing } = vi.hoisted(() => ({
+const { ops, sharing, vetkeys } = vi.hoisted(() => ({
 	ops: {} as Record<string, (args: Record<string, any>) => Reply>,
 	sharing: {
 		buildSharePlan: vi.fn(),
 		getSharingRootPublicKey: vi.fn(),
-		deriveMySharingVetKey: vi.fn()
-	}
+		deriveMySharingVetKey: vi.fn(),
+		decryptScopeData: vi.fn()
+	},
+	vetkeys: { decryptPrivateData: vi.fn() }
 }));
 
 vi.mock('$lib/canisters', () => ({ quarterBackend: {}, quarterBackendStore: { subscribe: () => () => {} } }));
@@ -30,8 +32,16 @@ vi.mock('$lib/realm', () => {
 	};
 });
 vi.mock('./sharing', async (original) => ({ ...(await original<typeof import('./sharing')>()), ...sharing }));
+vi.mock('./vetkeys', () => vetkeys);
 
-import { checkEncryption, saveEncryptedPrivateData } from './privateData';
+import {
+	checkEncryption,
+	openStoredPrivateData,
+	readyToSave,
+	saveBlocked,
+	saveEncryptedPrivateData,
+	type StoredPrivateData
+} from './privateData';
 
 const OWNER = 'owner-principal';
 const backend = {};
@@ -130,5 +140,100 @@ describe('saveEncryptedPrivateData', () => {
 		ops.private_data_update = () => ({ ok: false, error: 'refused' });
 		const out = await saveEncryptedPrivateData(backend, run, opts);
 		expect(out).toEqual({ status: 'not_saved', stored: 'enc:v=3:old', reason: 'refused' });
+	});
+});
+
+describe('openStoredPrivateData', () => {
+	const read = async (name: string) => ops[name]({});
+	const stored = (private_data: string) => (ops.me = () => ({ ok: true, user: {}, private_data }));
+
+	it('keeps data it could not read apart from empty data', async () => {
+		ops.me = () => ({ ok: false, error: 'IC0503' });
+		expect(await openStoredPrivateData(backend, OWNER, read)).toMatchObject({ stored: null, opened: false });
+		ops.me = () => {
+			throw new Error('network down');
+		};
+		expect(await openStoredPrivateData(backend, OWNER, read)).toMatchObject({ stored: null, opened: false });
+		stored('');
+		expect(await openStoredPrivateData(backend, OWNER, read)).toEqual({ stored: '', opened: true, encrypted: false, data: {} });
+	});
+
+	it('opens data with the scope key, then the older key, then as plain JSON', async () => {
+		stored('enc:v=2:iv=00:d=11');
+		sharing.decryptScopeData.mockResolvedValueOnce({ email: 'a@b.c' });
+		expect(await openStoredPrivateData(backend, OWNER, read)).toEqual({
+			stored: 'enc:v=2:iv=00:d=11',
+			opened: true,
+			encrypted: true,
+			data: { email: 'a@b.c' }
+		});
+		sharing.decryptScopeData.mockResolvedValueOnce(null);
+		vetkeys.decryptPrivateData.mockResolvedValueOnce({ phone: '1' });
+		expect(await openStoredPrivateData(backend, OWNER, read)).toMatchObject({ opened: true, data: { phone: '1' } });
+		stored('{"locale":"es"}');
+		sharing.decryptScopeData.mockResolvedValueOnce(null);
+		vetkeys.decryptPrivateData.mockResolvedValueOnce(null);
+		expect(await openStoredPrivateData(backend, OWNER, read)).toEqual({
+			stored: '{"locale":"es"}',
+			opened: true,
+			encrypted: false,
+			data: { locale: 'es' }
+		});
+	});
+
+	it('does not open ciphertext that no key opens right now, and shows no empty form for it', async () => {
+		stored('enc:v=2:iv=00:d=11');
+		sharing.decryptScopeData.mockResolvedValueOnce(null);
+		vetkeys.decryptPrivateData.mockRejectedValueOnce(new Error('you derived 30 keys today: try again tomorrow'));
+		expect(await openStoredPrivateData(backend, OWNER, read)).toEqual({
+			stored: 'enc:v=2:iv=00:d=11',
+			opened: false,
+			encrypted: false,
+			data: {}
+		});
+	});
+});
+
+describe('saveBlocked', () => {
+	it('saves nothing over data that is not known', () => {
+		expect(saveBlocked({ stored: null, opened: false })).toBe('not_known');
+		expect(saveBlocked({ stored: null, opened: false }, true)).toBe('not_known');
+	});
+
+	it('saves nothing over data it could not open, unless the member chose to replace it', () => {
+		expect(saveBlocked({ stored: 'enc:v=2:iv=00:d=11', opened: false })).toBe('not_opened');
+		expect(saveBlocked({ stored: 'enc:v=2:iv=00:d=11', opened: false }, true)).toBeNull();
+	});
+
+	it('saves over data it opened, or over none', () => {
+		expect(saveBlocked({ stored: 'enc:v=2:iv=00:d=11', opened: true })).toBeNull();
+		expect(saveBlocked({ stored: '', opened: true })).toBeNull();
+	});
+});
+
+describe('readyToSave', () => {
+	const unread: StoredPrivateData = { stored: null, opened: false, encrypted: false, data: {} };
+	const locked: StoredPrivateData = { stored: 'enc:v=2:iv=00:d=11', opened: false, encrypted: false, data: {} };
+	const empty: StoredPrivateData = { stored: '', opened: true, encrypted: false, data: {} };
+
+	it('reads the stored data again before saving over data that was not known, and saves nothing if it still cannot', async () => {
+		const readAgain = vi.fn(async () => unread);
+		expect(await readyToSave(unread, readAgain)).toMatchObject({ ready: false, why: 'not_known' });
+		expect(readAgain).toHaveBeenCalledOnce();
+		expect(writes).toEqual([]);
+	});
+
+	it('shows the data the realm holds before anything is saved over it', async () => {
+		const held: StoredPrivateData = { stored: 'enc:v=2:iv=00:d=11', opened: true, encrypted: true, data: { email: 'a@b.c' } };
+		expect(await readyToSave(unread, async () => held)).toEqual({ ready: false, why: 'loaded', current: held });
+		expect(await readyToSave(unread, async () => locked)).toMatchObject({ ready: false, why: 'not_opened' });
+		expect(await readyToSave(unread, async () => empty)).toEqual({ ready: true, current: empty });
+	});
+
+	it('saves nothing over data it could not open, until the member confirms replacing it', async () => {
+		const readAgain = vi.fn(async () => empty);
+		expect(await readyToSave(locked, readAgain)).toMatchObject({ ready: false, why: 'not_opened' });
+		expect(await readyToSave(locked, readAgain, true)).toEqual({ ready: true, current: locked });
+		expect(readAgain).not.toHaveBeenCalled();
 	});
 });

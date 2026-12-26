@@ -2,16 +2,19 @@
  * Saving a member's private data under their sharing key. On a realm with
  * vetKeys the data is never saved in the clear: a key that cannot be derived
  * right now (the daily limits of api/crypto.py, the realm's cycles, a passing
- * error) is a reason to try again, not to save it unencrypted.
+ * error) is a reason to try again, not to save it unencrypted. Nor is anything
+ * saved over private data the page could not read, or could not open.
  */
 import {
 	buildSharePlan,
+	decryptScopeData,
 	deriveMySharingVetKey,
 	getSharingRootPublicKey,
 	grantScopeData,
 	RevokeFailed,
 	userScope
 } from './sharing';
+import { decryptPrivateData } from './vetkeys';
 
 /** The IC's answer when the realm asks for a vetKD key it does not have: such a realm has no vetKeys. */
 const NO_VETKEYS = /unknown (or disabled )?threshold key/i;
@@ -46,6 +49,96 @@ export async function checkEncryption(backend: unknown, owner: string): Promise<
 }
 
 type Run = (operation: string, args: Record<string, unknown>) => Promise<{ ok: boolean; error?: string }>;
+type Read = (operation: string, args?: Record<string, unknown>) => Promise<{ ok: boolean; [key: string]: any }>;
+
+/**
+ * The member's private data as the page read it. ``stored`` is the text the realm holds, null when it could not be
+ * read; ``opened`` whether the page could open it (empty, plain JSON, or decrypted), and then ``data`` holds its
+ * fields; ``encrypted`` whether it was opened with the member's key.
+ */
+export interface StoredPrivateData {
+	stored: string | null;
+	opened: boolean;
+	encrypted: boolean;
+	data: Record<string, string>;
+}
+
+function plainObject(text: string): Record<string, string> | null {
+	try {
+		const value = JSON.parse(text);
+		return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Read the member's private data (``read('me')``) and open it: with the data key of their scope, else with their own
+ * vetKey (the older way), else as plain JSON. Ciphertext that neither key opens now (the daily limits, low cycles, a
+ * passing error) is not opened: it is kept apart from empty data.
+ */
+export async function openStoredPrivateData(backend: unknown, owner: string, read: Read): Promise<StoredPrivateData> {
+	const unread: StoredPrivateData = { stored: null, opened: false, encrypted: false, data: {} };
+	let stored: string;
+	try {
+		const me = await read('me');
+		if (!me.ok) return unread;
+		stored = me.private_data || '';
+	} catch (e) {
+		console.warn('Reading private data failed:', e);
+		return unread;
+	}
+	if (!stored) return { stored, opened: true, encrypted: false, data: {} };
+	const scoped = await decryptScopeData<Record<string, string>>(backend, userScope(owner), owner, stored).catch(
+		() => null
+	);
+	if (scoped && typeof scoped === 'object') return { stored, opened: true, encrypted: true, data: scoped };
+	const legacy = await decryptPrivateData(backend, stored).catch((e) => {
+		console.warn('Legacy vetKeys decryption failed:', e);
+		return null;
+	});
+	if (legacy && typeof legacy === 'object') return { stored, opened: true, encrypted: true, data: legacy };
+	const plain = plainObject(stored);
+	return plain ? { stored, opened: true, encrypted: false, data: plain } : { stored, opened: false, encrypted: false, data: {} };
+}
+
+/**
+ * Why a save must not go ahead now: the stored data is not known (``not_known``), or the page could not open it
+ * (``not_opened``), so a save would write over data the member has not seen. null when it may. ``replace`` is the
+ * member's confirmed choice to replace data that cannot be opened.
+ */
+export function saveBlocked(
+	current: Pick<StoredPrivateData, 'stored' | 'opened'>,
+	replace = false
+): 'not_known' | 'not_opened' | null {
+	if (current.stored === null) return 'not_known';
+	if (!current.opened && !replace) return 'not_opened';
+	return null;
+}
+
+export type SaveReadiness =
+	| { ready: true; current: StoredPrivateData }
+	| { ready: false; why: 'not_known' | 'not_opened' | 'loaded'; current: StoredPrivateData };
+
+/**
+ * Whether a save may go ahead over ``current``. Data that was not known is read again first (``readAgain``): when it
+ * still cannot be read, nothing is saved; when the realm holds data the form did not show, it is shown first
+ * (``loaded``) rather than saved over. ``current`` in the answer is the state the page shows from now on.
+ */
+export async function readyToSave(
+	current: StoredPrivateData,
+	readAgain: () => Promise<StoredPrivateData>,
+	replace = false
+): Promise<SaveReadiness> {
+	if (current.stored === null) {
+		const fresh = await readAgain();
+		if (fresh.stored === null) return { ready: false, why: 'not_known', current: fresh };
+		if (fresh.stored !== '') return { ready: false, why: fresh.opened ? 'loaded' : 'not_opened', current: fresh };
+		current = fresh;
+	}
+	const blocked = saveBlocked(current, replace);
+	return blocked ? { ready: false, why: blocked, current } : { ready: true, current };
+}
 
 /** What a save did. ``stored`` is the private data the realm now holds; ``holders`` who hold its key, the owner aside. */
 export type SaveOutcome =
