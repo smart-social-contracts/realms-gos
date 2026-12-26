@@ -32,22 +32,48 @@ def _inside(name: str) -> str:
     return norm
 
 
+def _parts(path: str) -> list:
+    """The parts of a path, without empty ones and ".": ``a/./b//c`` is a, b, c."""
+    return [p for p in path.replace("\\", "/").split("/") if p not in ("", ".")]
+
+
 def check_members(members: list) -> None:
-    """Plain files and folders inside the folder; links whose target, read from the link's own folder, stays inside;
-    no member written through a link; nothing else."""
-    links = set()
+    """Plain files and folders inside the folder, and links that keep it so:
+
+    - a symbolic link's target is relative, has ".." only at its start (never after another part, which could be a
+      link that leads elsewhere), and, read from the link's own folder, stays inside;
+    - a hard link's target, read from the top of the folder, has no ".." and goes through no symbolic link;
+    - no member is written through a symbolic link, so a link's own folder is always a real one.
+
+    Each link then stays inside on its own, and so does any chain of them. Nothing else is taken."""
+    symlinks = {_inside(m.name) for m in members if m.issym()}
+
+    def through(path: str):
+        return next((link for link in symlinks if path == link or path.startswith(link + "/")), None)
+
     for m in members:
         name = _inside(m.name)
-        if any(name == link or name.startswith(link + "/") for link in links):
-            raise UnsafeArchive(f"{m.name}: written through the link {next(l for l in links if name.startswith(l))}")
+        via = next((link for link in symlinks if name.startswith(link + "/")), None)
+        if via:
+            raise UnsafeArchive(f"{m.name}: written through the link {via}")
         if m.issym():
-            if m.linkname.startswith(("/", "\\")):
-                raise UnsafeArchive(f"{m.name}: links to the absolute path {m.linkname}")
-            _inside(posixpath.join(posixpath.dirname(name), m.linkname))
-            links.add(name)
+            target = m.linkname
+            if target.startswith(("/", "\\")):
+                raise UnsafeArchive(f"{m.name}: links to the absolute path {target}")
+            seen = False
+            for part in _parts(target):
+                if part != "..":
+                    seen = True
+                elif seen:
+                    raise UnsafeArchive(f"{m.name}: links to {target}, which goes up after a folder")
+            _inside(posixpath.join(posixpath.dirname(name), target))
         elif m.islnk():
-            _inside(m.linkname)
-            links.add(name)
+            target = m.linkname
+            if target.startswith(("/", "\\")) or ".." in _parts(target):
+                raise UnsafeArchive(f"{m.name}: a hard link to {target}, which is not a path from the top down")
+            link = through(_inside(target))
+            if link:
+                raise UnsafeArchive(f"{m.name}: a hard link to {target}, through the link {link}")
         elif not (m.isfile() or m.isdir()):
             raise UnsafeArchive(f"{m.name}: a device or other special file")
 

@@ -56,6 +56,12 @@ HOSTILE = {
     "through a link": [("index.html", "file", b"<html>"), ("inner", "dir", None), ("sub", "symlink", "inner"),
                        ("sub/x.txt", "file", b"x")],
     "hard link out": [("index.html", "file", b"<html>"), ("hard", "hardlink", "../outside.txt")],
+    "symlink chain": [("index.html", "file", b"<html>"), ("a", "dir", None), ("a/x", "symlink", ".."),
+                      ("leak", "symlink", "a/x/../outside/file.txt")],
+    "hard link through a symlink": [("index.html", "file", b"<html>"), ("a", "dir", None), ("a/x", "symlink", ".."),
+                                    ("leak", "hardlink", "a/x/../outside/file.txt")],
+    "hard link onto a symlink": [("index.html", "file", b"<html>"), ("up", "symlink", "."),
+                                 ("leak", "hardlink", "up")],
 }
 
 
