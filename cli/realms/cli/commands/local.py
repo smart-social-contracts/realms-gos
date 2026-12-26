@@ -12,6 +12,7 @@ local network.
 """
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -157,12 +158,13 @@ def cli_release_tag() -> str:
     return tag
 
 
-def _open(req: urllib.request.Request, timeout: int):
-    """``urlopen``, tried twice more when GitHub is busy (5xx) or the connection fails."""
+def _read(req: urllib.request.Request, timeout: int) -> bytes:
+    """The answer to ``req``, asked for twice more when GitHub is busy (5xx) or the connection fails."""
     for wait in (5, 20, None):
         try:
-            return urllib.request.urlopen(req, timeout=timeout)
-        except urllib.error.URLError as e:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except (OSError, http.client.HTTPException) as e:
             if wait is None or getattr(e, "code", 500) < 500:
                 raise
             console.print(f"  {e}: trying again in {wait} s")
@@ -174,8 +176,7 @@ def latest_release_tag(repo: str) -> str:
         f"https://api.github.com/repos/{repo}/releases/latest",
         headers={"Accept": "application/vnd.github+json", "User-Agent": "realms-cli"},
     )
-    with _open(req, 60) as resp:
-        return json.loads(resp.read())["tag_name"]
+    return json.loads(_read(req, 60))["tag_name"]
 
 
 def _download(url: str, dest: Path) -> Path:
@@ -186,8 +187,7 @@ def _download(url: str, dest: Path) -> Path:
     tmp = dest.with_suffix(dest.suffix + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": "realms-cli"})
     try:
-        with _open(req, 300) as resp, open(tmp, "wb") as fh:
-            shutil.copyfileobj(resp, fh)
+        tmp.write_bytes(_read(req, 300))
     except Exception as exc:
         tmp.unlink(missing_ok=True)
         _fail(f"download failed: {url}: {exc}")
@@ -253,8 +253,7 @@ def _github_get(url: str) -> bytes:
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if token and url.startswith("https://api.github.com/"):
         headers["Authorization"] = f"Bearer {token}"
-    with _open(urllib.request.Request(url, headers=headers), 300) as resp:
-        return resp.read()
+    return _read(urllib.request.Request(url, headers=headers), 300)
 
 
 def core_extension_ids(tag: str) -> List[str]:

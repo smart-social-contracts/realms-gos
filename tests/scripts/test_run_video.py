@@ -54,7 +54,7 @@ def an_artifact(number, name, created, expired=False):
 @pytest.fixture
 def github(monkeypatch):
     """A run with an artifact, the one of its first attempt, and one expired. Returns what ran and the parts downloaded."""
-    seen = SimpleNamespace(commands=[], ranges=[], fail=[], status=302, opened=[],
+    seen = SimpleNamespace(commands=[], ranges=[], fail=[], lookups_fail=[], status=302, opened=[],
                            conclusion="failure", artifacts=[
                                an_artifact(1, "ui", "2026-02"), an_artifact(3, "ui", "2026-01"),
                                an_artifact(2, "old", "2026-01", expired=True)])
@@ -85,6 +85,8 @@ def github(monkeypatch):
             assert path.endswith("/actions/artifacts/1/zip") and headers["Authorization"] == "Bearer secret"
 
         def getresponse(self):
+            if seen.lookups_fail:
+                raise seen.lookups_fail.pop()
             return SimpleNamespace(status=seen.status, reason="Gone", headers={"Location": "https://blob/zip"})
 
     def urlopen(asked, timeout):
@@ -110,12 +112,17 @@ def test_every_test_with_a_video_is_in_the_order_it_ran_under_its_result(github,
     assert [Path(line.split("'")[1]).stem for line in github.clips.splitlines()] == [
         "intro", "0-card", "0-0", "1-card", "1-0", "1-1"]
     assert " ".join(github.texts["intro.title"].split()) == (
-        "PR, the whole run: failure. In this video: 1 passed, 1 failed, and 1 without a video failed")
+        "PR, the whole run: failure. In this video: 1 passed, 1 failed or not finished, and 1 without a video failed")
     assert github.texts["intro.detail"].endswith("people › no page")
     assert github.texts["1-card.detail"] == "FAILED Error: no button"
     assert github.texts["1-1.label"] == "FAILED (window 2 of 2) 2. people › second"
     assert "1 passed, 1 failed" in capsys.readouterr().out
     assert github.opened == [["xdg-open", tmp_path / "new" / "v.mp4"]]
+
+
+def test_a_test_that_was_cut_off_did_not_pass():
+    cut, = rv.report_tests(report(a_test("cut", "2026-01", "skipped", ["data/a.webm"])))
+    assert not cut["passed"] and not cut["failed"]
 
 
 @pytest.mark.parametrize("conclusion, color", [("success", rv.GREEN), ("failure", rv.RED), (None, rv.RED)])
@@ -136,7 +143,7 @@ def test_only_the_failed_tests_in_the_videos_folder(github, tmp_path, monkeypatc
 
 def test_a_part_that_fails_is_asked_for_again_three_times_at_most(github):
     remote = rv.RemoteZip("repos/o/r/actions/artifacts/1/zip", len(ARTIFACT))
-    github.fail = [ConnectionResetError(), TimeoutError()]
+    github.fail, github.lookups_fail = [ConnectionResetError()], [TimeoutError()]
     assert remote.read(4) == ARTIFACT[:4] and github.ranges == [(0, 3)]
     remote.seek(0, io.SEEK_END)
     assert remote.read(4) == b""

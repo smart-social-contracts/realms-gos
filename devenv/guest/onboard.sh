@@ -83,7 +83,7 @@ start_realm() {
 if ! start_realm; then
   grep "failed to fetch latest network launcher version from GitHub" "$ARTIFACTS/start.log"
   sleep 30
-  start_realm
+  start_realm || false
 fi
 
 mkdir -p "$HOME/work"

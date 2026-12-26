@@ -66,8 +66,8 @@ class RemoteZip(io.RawIOBase):
         if last < self.at:
             return 0
         for attempt in range(3):
-            self.url = self.url or self.locate()
             try:
+                self.url = self.url or self.locate()
                 asked = urllib.request.Request(self.url, headers={"Range": f"bytes={self.at}-{last}"})
                 with urllib.request.urlopen(asked, timeout=60) as reply:
                     data = reply.read()
@@ -100,7 +100,8 @@ def report_tests(html: str) -> list:
                 tests.append({
                     "title": " › ".join([*test["path"], test["title"]]),
                     "start": min((r["startTime"] for r in results), default=""),
-                    "passed": test["outcome"] != "unexpected",
+                    "passed": test["outcome"] in ("expected", "flaky"),
+                    "failed": test["outcome"] == "unexpected",
                     "error": re.sub(r"\x1b\[[0-9;]*m", "", errors[0]).strip().split("\n")[0] if errors else "",
                     "videos": [a["path"] for r in results for a in r["attachments"]
                                if a["contentType"] == "video/webm" and a.get("path")]})
@@ -170,7 +171,7 @@ def collect(repo: str, run: str, work: Path, only_failed: bool) -> list:
         with open_artifact(artifact, repo) as packed:
             for index in (n for n in packed.namelist() if n.endswith("index.html") and "report" in n):
                 ran = report_tests(packed.read(index).decode())
-                unseen += [t["title"] for t in ran if not t["passed"] and not t["videos"]]
+                unseen += [t["title"] for t in ran if t["failed"] and not t["videos"]]
                 tests = [t for t in ran if t["videos"] and not (only_failed and t["passed"])]
                 if tests:
                     print(f"{artifact['name']}: {len(tests)} tests with a video", flush=True)
@@ -204,7 +205,7 @@ def main(argv=None) -> None:
         if not tests:
             sys.exit(f"this run ({result}) has no videos{' of failed tests' * opts.failed}")
         failed = sum(not t["passed"] for t in tests)
-        summary = f"{len(tests) - failed} passed, {failed} failed"
+        summary = f"{len(tests) - failed} passed, {failed} failed or not finished"
         if unseen:
             summary += f", and {len(unseen)} without a video failed"
         what = f"{about['display_title']} · {about['head_branch']} · {about['created_at'][:10]}"
@@ -213,7 +214,7 @@ def main(argv=None) -> None:
                             " · ".join([what, *unseen])[:600])
         jobs = [("Summary", [intro])]
         for i, test in enumerate(tests):
-            color, mark = (GREEN, "PASSED") if test["passed"] else (RED, "FAILED")
+            color, mark = (GREEN, "PASSED") if test["passed"] else (RED, "FAILED" if test["failed"] else "NOT FINISHED")
             title = f"{i + 1}. {test['title']}"
             clips = [pool.submit(card, work, f"{i}-card", color, title, f"{mark} {test['error']}")]
             for j, video in enumerate(test["files"]):
