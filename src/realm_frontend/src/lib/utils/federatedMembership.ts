@@ -23,6 +23,7 @@ import {
 	rememberedQuarter,
 	saveOnDevice
 } from '$lib/homeQuarter';
+import { isRealmQuarter, noteDirectory } from '$lib/realmQuarters';
 import { formatQuarterLabel } from './quarterLabels';
 
 const TRY_TIMEOUT_MS = 20_000;
@@ -110,12 +111,17 @@ async function caller(): Promise<string> {
 
 /**
  * A user record's `assigned_quarter` is only a hint (it can point at a quarter
- * that never received the record). Returns a hit for it only when that quarter
- * recognizes the caller; otherwise the caller should stay where they were found.
+ * that never received the record). Returns a hit for it only when it is one of the
+ * realm's quarters and recognizes the caller; otherwise the caller should stay where
+ * they were found.
  */
 export async function verifyAssignedQuarter(primary: MembershipHit): Promise<MembershipHit | null> {
 	const assigned = String(primary.response?.data?.userGet?.assigned_quarter || '').trim();
 	if (!assigned || assigned === primary.canisterId) return null;
+	if (!(await isRealmQuarter(assigned))) {
+		console.warn(`assigned_quarter ${assigned} is not a quarter of this realm; staying on ${primary.canisterId}`);
+		return null;
+	}
 	// @ts-ignore
 	const { createQuarterActor } = await import('$lib/canisters');
 	const { requestQuarterFirst, whenPortalCovers } = await import('$lib/portal-bridge');
@@ -175,6 +181,7 @@ async function readFederation(): Promise<Federation> {
 	const calls = { read, createQuarterActor };
 	try {
 		const directory = await must(read('quarter_directory'));
+		noteDirectory(directory);
 		return {
 			...calls,
 			capitalId: directory.capital,
@@ -236,7 +243,9 @@ export async function recognizeVisitor(): Promise<MembershipHit | null> {
 	knownQuarters(quarters);
 	// Before 0.8.3 the browser kept one quarter, for whoever signed in last: the first person after the upgrade tries it.
 	const earlier = mine === null ? earlierQuarter() : '';
-	const remembered = mine ?? (earlier || null);
+	const kept = mine ?? (earlier || null);
+	// Only a quarter the realm lists is asked: one it no longer lists, or never did, is as good as none.
+	const remembered = kept && !(await isRealmQuarter(kept)) ? null : kept;
 
 	const asked: QuarterRef = remembered
 		? (quarters.find((q) => q.id === remembered) ?? { id: remembered, is_capital: false, index: -1, name: '' })
@@ -255,7 +264,10 @@ export async function recognizeVisitor(): Promise<MembershipHit | null> {
 		homeQuarter.set({ status: 'known' });
 		return hit;
 	}
-	if (remembered && !earlier) {
+	if (mine && !remembered && !capitalId) {
+		// The realm's directory could not be read, so the quarter remembered for them could not be checked.
+		homeQuarter.set({ status: 'needed', problem: { quarter: mine, why: 'silent' } });
+	} else if (remembered && !earlier) {
 		if (answer === 'stranger') await forgetQuarter(who);
 		const why = answer === 'stranger' ? 'left' : 'silent';
 		homeQuarter.set({ status: 'needed', problem: { quarter: formatQuarterLabel(asked), why } });

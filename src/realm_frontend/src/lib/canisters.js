@@ -334,11 +334,27 @@ let _currentQuarterId = null;
 
 /**
  * Switch the quarterBackend to a specific quarter canister, or back to the
- * main realm backend when quarterId is null.
+ * main realm backend when quarterId is null. Only the capital or a quarter the
+ * realm's directory lists is switched to: any other id leaves the page on the
+ * main realm backend.
  */
 export async function setActiveQuarter(quarterId) {
 	if (quarterId === _currentQuarterId) return;
 	_currentQuarterId = quarterId;
+
+	if (quarterId && !buildingOrTesting) {
+		const { isRealmQuarter } = await import('$lib/realmQuarters');
+		if (!(await isRealmQuarter(quarterId))) {
+			if (_currentQuarterId !== quarterId) return;
+			console.warn(`${quarterId} is not a quarter of this realm; staying on the main realm`);
+			const { activeQuarterId } = await import('$lib/stores/quarters');
+			activeQuarterId.set(null);
+			_currentQuarterId = null;
+			quarterBackendStore.set(get(backendStore) || backend);
+			return;
+		}
+		if (_currentQuarterId !== quarterId) return;
+	}
 
 	if (!quarterId) {
 		// Revert to main realm backend

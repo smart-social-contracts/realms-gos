@@ -118,6 +118,11 @@ def capital():
     return realm().federation_realm_id if federated() else chain.self_id()
 
 
+def of_this_realm(cid):
+    """Whether ``cid`` is one of this realm's quarters: its capital, this canister, or a quarter its directory lists."""
+    return cid in (capital(), chain.self_id()) or Quarter["id", cid] is not None
+
+
 def population():
     """The active members here, but for those on the move to another quarter: that quarter counts them once it has
     taken them in."""

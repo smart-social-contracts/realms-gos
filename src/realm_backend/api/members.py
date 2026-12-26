@@ -452,11 +452,22 @@ def joined():
     quarters.joined()
 
 
-@op("user.edit", check=check_choices, returns="user")
+def check_edit(args):
+    """As ``check_choices``, and refuse a ``home_quarter`` that is neither "" nor one of the realm's quarters: a member's
+    pages talk to their home quarter."""
+    from api import quarters  # it imports this module
+
+    check_choices(args)
+    if args.get("home_quarter", "") != "" and not quarters.of_this_realm(args["home_quarter"]):
+        raise Fail(f"'{args['home_quarter']}' is not a quarter of this realm: a home quarter is its capital, this "
+                   "canister or a quarter its directory lists")
+
+
+@op("user.edit", check=check_edit, returns="user")
 def user_edit(c, args):
-    """Edit ``user``'s ``nickname``, ``home_quarter``, ``language`` (a BCP 47 tag) or ``home_zone`` (a zone of the
-    realm), or remove their picture with ``avatar`` ""; only the fields given change. A member sets their own picture
-    (profile_update): whoever edits users may only take one down."""
+    """Edit ``user``'s ``nickname``, ``home_quarter`` ("" or one of the realm's quarters), ``language`` (a BCP 47 tag) or
+    ``home_zone`` (a zone of the realm), or remove their picture with ``avatar`` ""; only the fields given change. A
+    member sets their own picture (profile_update): whoever edits users may only take one down."""
     user = find(User, args["user"])
     if args.get("avatar") not in (None, "", user.avatar):
         raise Forbidden("a member sets their own picture: user_edit may only remove it, with avatar \"\"")

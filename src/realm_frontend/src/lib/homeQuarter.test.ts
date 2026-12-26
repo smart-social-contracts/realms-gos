@@ -2,6 +2,16 @@
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+/** The realm's directory, as the canister this page belongs to reports it: the capital and quarters q0 to q49. */
+const directory = vi.hoisted(() => ({
+	capital: 'cap',
+	quarters: [{ id: 'cap' }, ...Array.from({ length: 50 }, (_, i) => ({ id: `q${i}` }))]
+}));
+vi.mock('$lib/realm', () => ({
+	read: async (name: string) =>
+		name === 'quarter_directory' ? { ok: true, ...directory } : { ok: false, error: 'not here' }
+}));
+
 let home: typeof import('./homeQuarter');
 /** What a reload does: the module starts again, the browser's storage stays. */
 const reload = async () => {
@@ -123,6 +133,18 @@ describe('the quarter a browser remembers', () => {
 		expect(await home.rememberedQuarter('ana')).toBe('q43');
 		home.signedOut();
 		expect(await home.rememberedQuarter('ana')).toBeNull();
+	});
+
+	it('is only ever the capital or a quarter the realm lists', async () => {
+		await home.rememberQuarter('ana', 'q43', true);
+		await home.rememberQuarter('ana', 'aaaaa-aa', true);
+		expect(await home.rememberedQuarter('ana')).toBe('q43');
+		await home.rememberQuarter('berta', 'aaaaa-aa', false);
+		expect(await home.rememberedQuarter('berta')).toBeNull();
+		await home.rememberQuarter('berta', 'cap', false);
+		expect(await home.rememberedQuarter('berta')).toBe('cap');
+		expect(localStorage.getItem('home_quarter') ?? '').not.toContain('aaaaa-aa');
+		expect(sessionStorage.getItem('home_quarter') ?? '').not.toContain('aaaaa-aa');
 	});
 
 	it('signing out leaves nothing decided for the next visitor', async () => {
