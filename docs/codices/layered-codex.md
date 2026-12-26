@@ -1479,8 +1479,9 @@ The job's other rules:
   paused until an admin of the realm resumes it by hand with `codex_install_resume { job }` (permission
   `codex.install`, not governed: it only re-runs the step the job stopped in and cannot change what the
   vote approved); the step it stopped in then runs again.
-- **One job at a time:** a second install while one runs is refused with `Conflict("an install is
-  running")`, the legacy path included. A staged install holds that place until its switch time; stopping its
+- **One job at a time:** a second install of a codex while one runs is refused with `Conflict("an install is
+  running")`, the legacy path included. An extension's job does not count: several run beside each other and beside a
+  codex's. A staged install holds that place until its switch time; stopping its
   proposal frees it. A revert is not an install and stays allowed.
 - **Timeout:** a job not finished within 24 hours fails.
 - **Status:** `ggg_codex_status` shows the job, its step and its error.

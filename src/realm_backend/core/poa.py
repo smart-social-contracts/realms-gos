@@ -55,6 +55,9 @@ OWN = {
     "codex_check_now": ("direct", "admin", None, None),
     "extension_install": ("direct", "setup", "admin", None),
     "extension_uninstall": ("direct", "setup", "admin", None),
+    # What a member reads of an install before and after the vote: as codex_status, which shows a codex's job.
+    "package_seal": ("direct", "see", None, None),
+    "install_job": ("direct", "see", None, None),
     "extension_set_access": ("direct", "setup", "admin", None),
     "sidebar_configure": ("direct", "setup", "admin", None),
     "realm_configure_infrastructure": ("direct", "setup", "admin", "in_setup"),

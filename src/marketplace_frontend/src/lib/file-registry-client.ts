@@ -23,6 +23,7 @@ import { IDL } from '@icp-sdk/core/candid';
 import { getIdentity } from './auth';
 import { CONFIG } from './config';
 import { screenshots as parseScreenshots } from './format';
+import { withPackageList } from './package-list';
 
 // ---------------------------------------------------------------------------
 // URL helpers
@@ -229,14 +230,14 @@ export interface UploadFolderItem {
   file: File | Blob;
 }
 
-/** Upload a folder of files into a single namespace, then publish it. */
+/** Upload a folder of files, with their list, into a single namespace, then publish it. */
 export async function uploadAndPublish(
   canisterId: string,
   namespace: string,
   files: UploadFolderItem[],
   onProgress?: ProgressCallback,
 ): Promise<void> {
-  for (const item of files) {
+  for (const item of await withPackageList(files)) {
     await uploadFile(canisterId, { namespace, path: item.path, file: item.file }, onProgress);
   }
   const actor = await getRegistryActor(canisterId);

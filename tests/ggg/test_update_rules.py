@@ -11,6 +11,7 @@ from core import op, sandbox
 from core.db import Fail
 from ggg import Event, Fund, InstallJob, Invoice, LayeredCodex, Proposal, Realm, Task, TaskSchedule, User, UserProfile
 from kit import denied, fire_schedules, fire_timers, later, ok, rows
+from test_packages import package as served
 from test_installs import FOUR, active_id, change_list, install, job, realm, run_job  # noqa: F401  realm: a fixture
 
 CONSTITUTION = '''
@@ -459,6 +460,35 @@ def test_a_departments_single_file_codex_never_acts_beyond_the_department(realm)
     assert "it decides for the whole realm" in error
     ok("codex_install", "elena", department="Justice", **solo("1.1.0", rules={"*": "text"}))
     assert active_id() == "solo@1.1.0"
+
+
+def test_a_single_file_codex_from_an_address_asks_the_rules_too(realm):  # noqa: F811
+    """The install task has no caller: it hands the rules the proposal, or the department, its job was started for."""
+    source = SINGLE.replace('change["whole_realm"]', 'change["department"] == "Justice" or change["whole_realm"]')
+
+    def listed(version, code):
+        manifest = {"id": "solo", "version": version, "codex_api_version": 2, "hooks": ["code", "text"], "capabilities": [],
+                    "update_rules": {"backend/hooks.py": "code", "*": "text"}}
+        return served({"manifest.json": json.dumps(manifest).encode(), "backend/hooks.py": code.encode()},
+                      f"https://raw.example.test/solo/{version}/")
+
+    Realm["1"].require_marketplace_approval = False
+    ok("codex_install", "ctl", **listed("1.0.0", source))
+    run_job()
+    assert active_id() == "solo@1.0.0"
+    Realm["1"].status = "alpha"
+    p = ok("proposal_create", "alice", title="Codex",
+           action={"op": "codex_install", "args": listed("1.1.0", source + "\n")})["proposal"]
+    for voter in FOUR:
+        if Proposal[p].status == "voting":
+            ok("proposal_vote", voter, proposal=p, choice="yes")
+    run_job()
+    assert "five must agree" in job_error(rows(InstallJob)[-1].id) and active_id() == "solo@1.0.0"
+    judge = UserProfile["justice.judge"]
+    judge.allowed_to = [*judge.allowed_to, "codex.install"]
+    ok("codex_install", "elena", department="Justice", **listed("1.2.0", source + "\n\n"))
+    run_job()
+    assert job_error(rows(InstallJob)[-1].id) == "" and active_id() == "solo@1.2.0"
 
 
 # ---- acts

@@ -88,7 +88,7 @@ def extension(
         ...,
         help="Action to perform (list, install-from-source, package, install, uninstall, "
         "generate-manifests, runtime-install, runtime-uninstall, runtime-list, "
-        "registry-install, publish)",
+        "registry-install, publish, package-files)",
     ),
     extension_id: Optional[str] = typer.Option(None, "--extension-id", help="Extension ID"),
     package_path: Optional[str] = typer.Option(None, "--package-path", help="Package path"),

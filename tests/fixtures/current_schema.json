@@ -1586,6 +1586,14 @@
     "kind": "property",
     "type": "Json"
    },
+   "package": {
+    "constraints": {
+     "max_length": 65536
+    },
+    "default": "{}",
+    "kind": "property",
+    "type": "Json"
+   },
    "sidebar": {
     "constraints": {
      "max_length": 65536
@@ -1610,8 +1618,9 @@
     "type": "String"
    }
   },
+  "has_migrate": true,
   "relationships": {},
-  "version": 1
+  "version": 2
  },
  "External": {
   "alias": "id",
