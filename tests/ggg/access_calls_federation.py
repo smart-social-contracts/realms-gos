@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 import fake_chain
 from api import treasury
 from core import journal_signing, op
-from ggg import FederalVote, Follower, InstallJob, Invoice, Member, Quarter, Realm, Sweep, SyncSource, VerifierRequest
+from ggg import (FederalVote, Follower, InstallJob, Invoice, Member, Membership, MemberRealm, Quarter, Realm, Sweep,
+                 SyncSource, VerifierRequest)
 from kit import later, ok
 from signing_kit import management
 from test_identity_verifiers import REGISTRY, VERIFIER, registry, result
@@ -160,6 +161,36 @@ def follower_answers():
 def active_follower():
     Follower(id=FOLLOWER, status="active")
     follower_answers()
+
+
+def info(name):
+    """A realm's realm_info, as the other realm of a link reads it."""
+    return {"ok": True, "realm": {"name": name}, "sync_sources": [], "memberships": []}
+
+
+def membership_answers():
+    """The realm whose capital is CAPITAL, which this one asks to be a member of: it answers and takes the notice."""
+    fake_chain.peer(CAPITAL, realm_info=info("Capital"), link_notify=ok_reply(status="requested"))
+
+
+def active_membership():
+    Membership(id=CAPITAL, name="Capital", status="active")
+    membership_answers()
+
+
+def member_answers():
+    """FOLLOWER, a realm that asks to be a member of this one: it answers and takes the notice."""
+    fake_chain.peer(FOLLOWER, realm_info=info("Harbor"), link_notify=ok_reply(status="requested"))
+
+
+def active_member():
+    MemberRealm(id=FOLLOWER, name="Harbor", status="active")
+    member_answers()
+
+
+def done_job():
+    InstallJob(id="J-1", step="done", status="done", started_at=fake_chain.now(),
+               change_list={"url": "https://example.org/realms-package.json", "checksum": "sha256:" + "c" * 64})
 
 
 def accepted_follower():
@@ -314,11 +345,15 @@ CALLS = {
     "follower_remove": (active_follower, {"follower": FOLLOWER}, "Administration"),
     "follower_report": (active_follower, {"layers": [], "compliance": "compliant", "population": 40}, None),
     "link_notify": (accepted_follower, {"side": "follower", "status": "active"}, None),
-    "membership_add": (None, {"realm": CAPITAL}, "Administration"),
-    "membership_remove": (None, {"realm": CAPITAL}, "Administration"),
-    "member_realm_accept": (None, {"member": FOLLOWER}, "Administration"),
-    "member_realm_remove": (None, {"member": FOLLOWER}, "Administration"),
-    "member_realm_report": (None, {"population": 40}, None),
+    "membership_add": (membership_answers, {"realm": CAPITAL, "name": "Capital"}, "Administration"),
+    "membership_remove": (active_membership, {"realm": CAPITAL}, "Administration"),
+    "member_realm_accept": (member_answers, {"member": FOLLOWER}, "Administration"),
+    "member_realm_remove": (active_member, {"member": FOLLOWER}, "Administration"),
+    "member_realm_report": (active_member, {"population": 40}, None),
+    "membership_vote_cast": (active_membership, {"realm": CAPITAL, "vote": "FV-1"}, "Administration"),
+    "membership_vote_list": (active_membership, {}, None),
+    "install_job": (done_job, {"job": "J-1"}, None),
+    "package_seal": (None, {"url": "https://example.org/realms-package.json", "checksum": "sha256:" + "c" * 64}, None),
     "member_realm_list": (None, {}, None),
     # spec.md §5
     "codex_switch_staged": (staged_job, {"job": "J-1"}, None),

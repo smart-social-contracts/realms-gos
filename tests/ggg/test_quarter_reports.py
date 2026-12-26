@@ -297,6 +297,10 @@ def test_the_realm_sets_the_grace_and_the_wait_and_a_new_vote_keeps_what_it_open
     assert (FederalVote[v].rule["grace"], FederalVote[v].rule["wait_at_most"]) == (3600, None)
     ok("quarter_configure", "ctl", rule={"grace": 60})
     assert FederalVote[v].rule["grace"] == 3600 and federation.reporting_ends(FederalVote[v]) == FederalVote[v].deadline + 3600
+    ok("quarter_configure", "ctl", rule={"voters": "quarters", "grace": 120, "wait_at_most": 86400})
+    assert (quarters.published_rule()["grace"], quarters.published_rule()["wait_at_most"]) == (120, 86400)
+    member_rule = {"voters": "member_realms", "window": 86400, "absent": "no", "at_least": {"realms": 50_000_000}}
+    assert "has no grace" in call("quarter_configure", "ctl", rule={**member_rule, "grace": 120})["error"]
 
 
 def opened_here(monkeypatch):

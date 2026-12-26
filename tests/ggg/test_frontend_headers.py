@@ -8,6 +8,7 @@ from core import frontend
 from ggg import Extension
 from kit import call, ok
 from test_package_digest import serve
+from test_packages import realm  # noqa: F401  the fixture: a realm in setup that asks nobody to vouch for code
 
 SANDBOXED = ('opt vec { record { "Content-Security-Policy"; "sandbox allow-scripts allow-modals" }; '
              'record { "X-Content-Type-Options"; "nosniff" } }')
@@ -72,3 +73,54 @@ def test_an_upload_that_fails_leaves_the_files_already_there_as_they_are():
     assert not out["ok"] and "did not store the files under /ext/board/1.0.0/" in out["error"]
     assert stored.sent("commit_batch") == []  # nothing was deleted, created or replaced
     assert Extension["board"].digest == installed
+
+
+# ---- a package installed from an address goes through the same writer, and the frontend checks each file's bytes
+
+
+def address_install(more):
+    """Install the extension ``voting`` from an address, with ``more`` files beside its manifest and backend, onto an
+    asset canister that takes every batch. Returns the canister, played by the test, and the job's final state."""
+    from test_packages import job, voting
+    from test_installs import run_job
+    from ggg import Realm
+
+    Realm["1"].frontend_canister_id = "frontend"
+    peer = asset_canister.frontend()
+    ok("extension_install", "ctl", **voting(more=more))
+    run_job()
+    return peer, job()
+
+
+def test_a_package_from_an_address_is_served_as_a_sandboxed_page_and_each_file_carries_its_checksum(realm):
+    from test_packages import SCRIPT, sha
+
+    page = b"<script src=index.js></script>"
+    peer, done = address_install({"frontend/dist/index.js": SCRIPT, "frontend/dist/index.html": page})
+    assert done["status"] == "done", done
+    files = asset_canister.stored(peer)
+    assert {f["key"] for f in files} == {"/ext/voting/2.1.0/frontend/dist/index.js", "/ext/voting/2.1.0/frontend/dist/index.html"}
+    assert {f["headers"] for f in files} == {SANDBOXED}
+    contents = " ".join(batch for batch in peer.sent("commit_batch") if "SetAssetContent" in batch)
+    for body in (SCRIPT, page):
+        expected = "".join("\\" + sha(body)[i:i + 2] for i in range(0, 64, 2))
+        assert f'sha256 = opt blob "{expected}"' in contents
+
+
+def test_a_file_the_frontend_finds_other_bytes_in_fails_the_install_and_installs_nothing(realm):
+    """The realm does not hash a package's frontend files: the asset canister does, against the checksum the list gives
+    each, and refuses the batch when they differ."""
+    from test_packages import SCRIPT
+
+    from ggg import Realm
+    from test_packages import job, voting
+    from test_installs import run_job
+
+    Realm["1"].frontend_canister_id = "frontend"
+    asset_canister.frontend(commit_batch=lambda arg: fake_chain.traps("sha256 mismatch") if "SetAssetContent" in arg
+                            else "()")
+    ok("extension_install", "ctl", **voting(more={"frontend/dist/index.js": SCRIPT}))
+    run_job()
+    done = job()
+    assert done["status"] == "failed" and "sha256 mismatch" in done["error"], done
+    assert Extension["voting"] is None
