@@ -34,14 +34,6 @@ export type SandboxExtensionDeps = Omit<SandboxBridgeDeps, 'extensionId'> & {
   manifest: SandboxBridgeDeps['manifest'];
 };
 
-export interface ExtensionManifest {
-  id?: string;
-  name: string;
-  version?: string;
-  description?: string;
-  [key: string]: unknown;
-}
-
 export {
   extensionHref,
   resolveMemberHomeHref,

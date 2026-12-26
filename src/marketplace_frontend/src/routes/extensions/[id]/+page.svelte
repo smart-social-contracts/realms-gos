@@ -1,5 +1,4 @@
 <script lang="ts">import { page } from "$app/stores";
-import { onMount } from "svelte";
 import { _ } from "svelte-i18n";
 import { visiblePath } from "$lib/package-digest";
 import LikeButton from "$lib/components/LikeButton.svelte";
@@ -30,7 +29,6 @@ let filesError = "";
 let approved = null;
 let liked = false;
 let purchased = false;
-let busy = false;
 let busyAudit = false;
 let auditMsg = "";
 let activeTab = "overview";
@@ -111,19 +109,6 @@ async function refreshPurchased(_a, principal, extId) {
     purchased = await marketplaceClient.hasPurchasedExtension(principal, extId);
   } catch {
     purchased = false;
-  }
-}
-async function doBuy() {
-  if (!item || busy) return;
-  busy = true;
-  try {
-    await marketplaceClient.buyExtension(item.extension_id);
-    purchased = true;
-    item = await marketplaceClient.getExtensionDetails(item.extension_id);
-  } catch (e) {
-    alert($_("detail.purchase_failed", { values: { error: e?.message ?? e } }));
-  } finally {
-    busy = false;
   }
 }
 async function doRequestAudit() {
@@ -380,9 +365,6 @@ function isOwner() {
   }
   .btn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
   .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-  .btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
-  .btn.big { padding: 0.7rem 1.4rem; font-size: 0.95rem; }
   .tabs {
     display: flex; gap: 0.5rem;
     border-bottom: 1px solid var(--border);
