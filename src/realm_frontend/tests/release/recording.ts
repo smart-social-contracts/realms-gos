@@ -1,5 +1,5 @@
 // A journey filmed as scenes: how each one ended, its recordings uncut, and the spans of them the short video shows.
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type Browser, type Page } from '@playwright/test';
@@ -70,12 +70,18 @@ export class Film {
 	constructor(
 		private readonly browser: Browser,
 		private readonly target: Target,
-		names: string[]
+		private readonly order: string[]
 	) {
+		const { out, scenes: chosen = order } = target;
+		const unknown = chosen.filter((words) => !order.some((name) => name.startsWith(words)));
+		if (unknown.length) throw new Error(`no scene is called ${unknown.join(', ')}`);
+		if (existsSync(join(out, 'journey.json'))) throw new Error(`${out} already holds a take`);
 		this.secrets = target.invitation_code ? [target.invitation_code] : [];
 		const reason = 'the run stopped before this scene';
-		this.scenes = names.map((name) => ({ name, status: 'not run', reason, spans: [] }));
-		mkdirSync(join(target.out, 'recordings'), { recursive: true });
+		this.scenes = order
+			.filter((name) => chosen.some((words) => name.startsWith(words)))
+			.map((name) => ({ name, status: 'not run', reason, spans: [] }));
+		mkdirSync(join(out, 'recordings'), { recursive: true });
 		this.save();
 	}
 
@@ -89,21 +95,23 @@ export class Film {
 	}
 
 	private save() {
-		const film = JSON.stringify({ scenes: this.scenes }, null, 1);
+		const film = JSON.stringify({ order: this.order, scenes: this.scenes }, null, 1);
 		writeFileSync(join(this.target.out, 'journey.json'), film);
 	}
 
 	/**
-	 * Runs one scene and keeps how it ended; it never throws. It is not run when the target lacks one of its `needs`, or
-	 * when a scene it comes `after` did not pass.
+	 * Runs one scene, if it is chosen, and keeps how it ended; it never throws. It is not run when the target lacks one of its `needs`, or
+	 * when a scene it comes `after` did not pass; one that is not chosen takes the inputs in `instead`.
 	 */
 	async scene(
 		name: string,
-		{ needs, after = [] }: { needs: string[]; after?: string[] },
+		{ needs, after = [], instead = [] }: { needs: string[]; after?: string[]; instead?: string[] },
 		run: () => Promise<void>
 	) {
-		const scene = this.scenes.find((s) => s.name === name)!;
-		const lacking = missing(this.target, needs);
+		const scene = this.scenes.find((s) => s.name === name);
+		if (!scene) return;
+		const apart = after.some((earlier) => !this.scenes.some((s) => s.name === earlier));
+		const lacking = missing(this.target, apart ? [...needs, ...instead] : needs);
 		const stopped = this.scenes.find((s) => after.includes(s.name) && s.status !== 'pass');
 		if (lacking.length) scene.reason = `not given: ${lacking.join(', ')}`;
 		else if (stopped) scene.reason = `it needs "${stopped.name}", which did not pass`;

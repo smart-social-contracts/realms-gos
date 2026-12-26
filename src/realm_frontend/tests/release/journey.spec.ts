@@ -2,6 +2,7 @@
 // JOURNEY_JSON says what to run against (target.ts), a local stack or staging. scripts/release_video.py makes the video.
 import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import type { SignIdentity } from '@icp-sdk/core/agent';
+import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { launchFromPortal, signIn } from '../gaas/portal';
 import type { ExtensionPage } from '../standalone/fixtures/extension';
 import { balanceOf, mint, symbolOf, transfer } from '../standalone/fixtures/ledger';
@@ -10,17 +11,20 @@ import { readOp, runOp, type StandaloneRealm } from '../standalone/fixtures/real
 import { submitProposal, voteYes, type ProposalForm } from '../standalone/fixtures/voting';
 import { LAUNCH_TIMEOUT, launchThroughWizard, passDemoNotice } from '../standalone/fixtures/wizard';
 import { Film, type Say } from './recording';
-import { loadKey, loadTarget } from './target';
+import { loadKey, loadTarget, type Key } from './target';
 
-const VERSIONS = 'Versions under test';
+const VERSIONS = 'Versions: what is running';
 const PORTAL = 'Portal: sign in and invitation';
 const NEW_REALM = 'New realm: set up and launch';
-const JOIN = 'A second member joins';
+const JOIN = 'Second member: joins by invitation';
 const VOTING = 'Voting: propose, vote, carry out';
 const MARKETPLACE = 'Marketplace: find, install, use';
 const UPGRADED = 'Upgraded realm: members and votes';
 const UPGRADED_BALANCE = 'Upgraded realm: balance';
 const MONEY = 'Money: a treasury payment';
+
+/** What stands in for the scenes that make the realm, when an earlier sitting filmed them. */
+const REALM_MADE = ['realm_url', 'realm_name', 'founder_key', 'member_key', 'token_ledger'];
 
 const SLOW = { timeout: 120_000 };
 const FUND = 'ROOT';
@@ -29,8 +33,6 @@ const PAID_OUT = 1_000_000n;
 
 const T = loadTarget();
 const PORTAL_URL = T.portal_url!;
-const founder = () => loadKey(T.founder_key!);
-const member = () => loadKey(T.member_key!);
 const idOf = (who: SignIdentity) => who.getPrincipal().toText();
 
 /** The realm the journey makes; its address and its backend are known once it is launched. */
@@ -70,6 +72,15 @@ const holdings = (vault: ExtensionPage, symbol: string) =>
 	vault.locator('.tabular-nums', { hasText: symbol }).first();
 
 test('the release journey', async ({ browser }) => {
+	const person = (key?: Key) => (key ? loadKey(key) : Ed25519KeyIdentity.generate());
+	const founder = await person(T.founder_key);
+	const member = await person(T.member_key);
+	if (T.realm_url) {
+		realm.realm_url = T.realm_url;
+		const page = await browser.newPage();
+		realm.realm_backend = await backendOf(await openRealm(page, T.realm_url, '/'));
+		await page.close();
+	}
 	const film = new Film(browser, T, [
 		VERSIONS,
 		PORTAL,
@@ -94,12 +105,12 @@ test('the release journey', async ({ browser }) => {
 		};
 		let id = '';
 		await film.visit(async (page, say) => {
-			await signIn(page, PORTAL_URL, founder());
+			await signIn(page, PORTAL_URL, founder);
 			id = await file(page, say);
 			await vote(page, say, id, 'The founder');
 		});
 		await film.visit(async (page, say) => {
-			await signIn(page, PORTAL_URL, member());
+			await signIn(page, PORTAL_URL, member);
 			const card = await vote(page, say, id, 'The second member');
 			await expect(async () => {
 				if (!(await card.getByText('Executed').isVisible())) await page.reload();
@@ -124,7 +135,7 @@ test('the release journey', async ({ browser }) => {
 		}
 	});
 
-	const portalNeeds = ['portal_url', 'founder_key', 'invitation_code'];
+	const portalNeeds = ['portal_url', 'invitation_code'];
 	await film.scene(PORTAL, { needs: portalNeeds }, () =>
 		film.visit(async (page, say) => {
 			await page.goto(PORTAL_URL);
@@ -132,9 +143,9 @@ test('the release journey', async ({ browser }) => {
 			await page.goto(`${PORTAL_URL}/deploy-gos`);
 			await expect(page.getByRole('heading', { name: 'Sign In Required' })).toBeVisible(SLOW);
 			await say('Launching a realm asks to sign in');
-			await signIn(page, PORTAL_URL, founder());
+			await signIn(page, PORTAL_URL, founder);
 			await page.goto(`${PORTAL_URL}/my-dashboard`);
-			await expect(page.locator('.principal-text')).toHaveText(idOf(founder()), SLOW);
+			await expect(page.locator('.principal-text')).toHaveText(idOf(founder), SLOW);
 			await say('Signed in, with a test key in place of Internet Identity');
 			await page.goto(`${PORTAL_URL}/deploy-gos`);
 			await expect(page.getByRole('heading', { name: 'Invitation Required' })).toBeVisible(SLOW);
@@ -147,58 +158,61 @@ test('the release journey', async ({ browser }) => {
 	);
 
 	const realmNeeds = ['network_url', 'token_ledger', 'realm_name', 'codex'];
-	await film.scene(NEW_REALM, { needs: realmNeeds, after: [PORTAL] }, () =>
-		film.visit(
-			async (page, say) => {
-				const captions: Record<string, string> = {
-					'portal-basics': 'The new realm gets its name',
-					'portal-review': 'Its price, in credits',
-					'portal-deployment': 'The portal builds the realm',
-					welcome: 'The realm opens on its setup wizard',
-					codex: `The founder picks its rules: ${T.codex}`,
-					token: 'Its currency',
-					branding: 'Its welcome message and manifesto',
-					languages: 'Its languages',
-					review: 'The last look before the launch',
-					launching: 'The realm launches',
-					launched: 'Every launch step is done'
-				};
-				const snap = (_: Page, label: string) => say(captions[label]);
-				await signIn(page, PORTAL_URL, founder());
-				await launchFromPortal(page, PORTAL_URL, realm.name, snap);
-				const visit = page.getByRole('link', { name: /Visit Realm/ });
-				const failed = page.getByText('Deployment did not complete');
-				await expect(visit.or(failed).first()).toBeVisible({ timeout: 30 * 60_000 });
-				await expect(failed).toHaveCount(0);
-				await say('The realm is built');
-				const slug = /\/r\/([^/]+)/.exec((await visit.getAttribute('href')) ?? '')?.[1];
-				const named = realm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-				realm.realm_url = `${PORTAL_URL}/r/${slug ?? named}`;
-				const frame = await openRealm(page, realm.realm_url, '/setup');
-				realm.realm_backend = await backendOf(frame);
-				await launchThroughWizard(page, frame, realm, {
-					codex: T.codex!,
-					symbol: await symbolOf(realm),
-					welcome: `Welcome to ${realm.name}`,
-					manifesto: 'A realm made to rehearse a release.',
-					votingWindowDays: 0,
-					snap
-				});
-				const dashboard = await openExtension(page, realm.realm_url, 'public_dashboard');
-				await expect(dashboard.getByText(`Welcome to ${realm.name}`)).toBeVisible(SLOW);
-				await say('The new realm is open');
-			},
-			40 + LAUNCH_TIMEOUT / 60_000
-		)
+	await film.scene(
+		NEW_REALM,
+		{ needs: realmNeeds, after: [PORTAL], instead: ['founder_key'] },
+		() =>
+			film.visit(
+				async (page, say) => {
+					const captions: Record<string, string> = {
+						'portal-basics': 'The new realm gets its name',
+						'portal-review': 'Its price, in credits',
+						'portal-deployment': 'The portal builds the realm',
+						welcome: 'The realm opens on its setup wizard',
+						codex: `The founder picks its rules: ${T.codex}`,
+						token: 'Its currency',
+						branding: 'Its welcome message and manifesto',
+						languages: 'Its languages',
+						review: 'The last look before the launch',
+						launching: 'The realm launches',
+						launched: 'Every launch step is done'
+					};
+					const snap = (_: Page, label: string) => say(captions[label]);
+					await signIn(page, PORTAL_URL, founder);
+					await launchFromPortal(page, PORTAL_URL, realm.name, snap);
+					const visit = page.getByRole('link', { name: /Visit Realm/ });
+					const failed = page.getByText('Deployment did not complete');
+					await expect(visit.or(failed).first()).toBeVisible({ timeout: 30 * 60_000 });
+					await expect(failed).toHaveCount(0);
+					await say('The realm is built');
+					const slug = /\/r\/([^/]+)/.exec((await visit.getAttribute('href')) ?? '')?.[1];
+					const named = realm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+					realm.realm_url = `${PORTAL_URL}/r/${slug ?? named}`;
+					const frame = await openRealm(page, realm.realm_url, '/setup');
+					realm.realm_backend = await backendOf(frame);
+					await launchThroughWizard(page, frame, realm, {
+						codex: T.codex!,
+						symbol: await symbolOf(realm),
+						welcome: `Welcome to ${realm.name}`,
+						manifesto: 'A realm made to rehearse a release.',
+						votingWindowDays: 0,
+						snap
+					});
+					const dashboard = await openExtension(page, realm.realm_url, 'public_dashboard');
+					await expect(dashboard.getByText(`Welcome to ${realm.name}`)).toBeVisible(SLOW);
+					await say('The new realm is open');
+				},
+				40 + LAUNCH_TIMEOUT / 60_000
+			)
 	);
 
-	await film.scene(JOIN, { needs: ['member_key'], after: [NEW_REALM] }, async () => {
-		const invited = await runOp(realm, 'invite_create', { max_uses: 1 }, founder());
+	await film.scene(JOIN, { needs: [], after: [NEW_REALM], instead: REALM_MADE }, async () => {
+		const invited = await runOp(realm, 'invite_create', { max_uses: 1 }, founder);
 		expectDone('invite_create', invited);
 		const { code } = invited.invite as { code: string };
 		film.hide(code);
 		await film.visit(async (page, say) => {
-			await signIn(page, PORTAL_URL, member());
+			await signIn(page, PORTAL_URL, member);
 			const frame = await openRealm(page, realm.realm_url, `/join?code=${code}`);
 			const agree = frame.locator('#join-terms-agree');
 			await passDemoNotice(frame, agree.or(frame.getByRole('button', { name: 'Join Realm' })));
@@ -221,7 +235,7 @@ test('the release journey', async ({ browser }) => {
 		});
 	});
 
-	await film.scene(VOTING, { needs: [], after: [JOIN] }, async () => {
+	await film.scene(VOTING, { needs: [], after: [JOIN], instead: REALM_MADE }, async () => {
 		const welcome = `${realm.name}: this message was voted by its members`;
 		await carryOut(async (page, say) => {
 			const settings = await openExtension(page, realm.realm_url, 'realm_settings');
@@ -242,47 +256,51 @@ test('the release journey', async ({ browser }) => {
 		});
 	});
 
-	await film.scene(MARKETPLACE, { needs: ['marketplace_url'], after: [JOIN] }, async () => {
-		let version = '';
-		await film.visit(async (page, say) => {
-			await page.goto(`${T.marketplace_url}/extensions`);
-			const search = page.getByPlaceholder('Search extensions…');
-			await expect(search).toBeVisible(SLOW);
-			await say('The marketplace lists the verified extensions');
-			await search.fill('hello');
-			await page.locator('a.card[href="/extensions/hello_world"]').click();
-			await page.waitForURL('**/extensions/hello_world');
-			const meta = page.locator('.meta').first();
-			await expect(meta).toContainText(/v\d+\.\d+\.\d+/, SLOW);
-			version = /v(\d+\.\d+\.\d+)/.exec(await meta.innerText())![1];
-			await say(`One of them: hello_world ${version}`);
-		});
-		await propose(
-			{
-				type: 'upgrade',
-				title: `Install hello_world ${version}`,
-				description: 'An extension from the marketplace.',
-				upgrade: { target: 'extension', packageId: 'hello_world', version }
-			},
-			'The founder proposes to install it in the realm'
-		);
-		await film.visit(async (page, say) => {
-			await signIn(page, PORTAL_URL, member());
-			const hello = await openExtension(page, realm.realm_url, 'hello_world');
-			await say('The extension is installed; a member uses it');
-			await hello.locator('#hw-name').fill('staging');
-			await hello.getByRole('button', { name: 'Say Hello' }).click();
-			await expect(hello.getByText('Hello, staging!')).toBeVisible(SLOW);
-			await say('It answers');
-		});
-	});
+	await film.scene(
+		MARKETPLACE,
+		{ needs: ['marketplace_url'], after: [JOIN], instead: REALM_MADE },
+		async () => {
+			let version = '';
+			await film.visit(async (page, say) => {
+				await page.goto(`${T.marketplace_url}/extensions`);
+				const search = page.getByPlaceholder('Search extensions…');
+				await expect(search).toBeVisible(SLOW);
+				await say('The marketplace lists the verified extensions');
+				await search.fill('hello');
+				await page.locator('a.card[href="/extensions/hello_world"]').click();
+				await page.waitForURL('**/extensions/hello_world');
+				const meta = page.locator('.meta').first();
+				await expect(meta).toContainText(/v\d+\.\d+\.\d+/, SLOW);
+				version = /v(\d+\.\d+\.\d+)/.exec(await meta.innerText())![1];
+				await say(`One of them: hello_world ${version}`);
+			});
+			await propose(
+				{
+					type: 'upgrade',
+					title: `Install hello_world ${version}`,
+					description: 'An extension from the marketplace.',
+					upgrade: { target: 'extension', packageId: 'hello_world', version }
+				},
+				'The founder proposes to install it in the realm'
+			);
+			await film.visit(async (page, say) => {
+				await signIn(page, PORTAL_URL, member);
+				const hello = await openExtension(page, realm.realm_url, 'hello_world');
+				await say('The extension is installed; a member uses it');
+				await hello.locator('#hw-name').fill('staging');
+				await hello.getByRole('button', { name: 'Say Hello' }).click();
+				await expect(hello.getByText('Hello, staging!')).toBeVisible(SLOW);
+				await say('It answers');
+			});
+		}
+	);
 
 	const old = T.upgraded!;
 	const oldNeeds = ['url', 'key', 'version', 'members', 'proposal', 'yes', 'no'];
 	const upgradedNeeds = ['portal_url', 'network_url', ...oldNeeds.map((n) => `upgraded.${n}`)];
 	await film.scene(UPGRADED, { needs: upgradedNeeds }, () =>
 		film.visit(async (page, say) => {
-			await signIn(page, PORTAL_URL, loadKey(old.key!));
+			await signIn(page, PORTAL_URL, await loadKey(old.key!));
 			const dashboard = await openExtension(page, old.url!, 'public_dashboard');
 			const frame = page.frameLocator('iframe.realm-frame');
 			const upgraded = { ...realm, realm_backend: await backendOf(frame) };
@@ -308,54 +326,58 @@ test('the release journey', async ({ browser }) => {
 	const balanceNeeds = ['portal_url', 'upgraded.url', 'upgraded.key', 'upgraded.balance'];
 	await film.scene(UPGRADED_BALANCE, { needs: balanceNeeds }, () =>
 		film.visit(async (page, say) => {
-			await signIn(page, PORTAL_URL, loadKey(old.key!));
+			await signIn(page, PORTAL_URL, await loadKey(old.key!));
 			const vault = await openExtension(page, old.url!, 'vault');
 			await expect(vault.locator('.tabular-nums').first()).toHaveText(old.balance!, SLOW);
 			await say(`Its treasury still holds ${old.balance}`);
 		})
 	);
 
-	await film.scene(MONEY, { needs: ['payer_key|mint'], after: [JOIN] }, async () => {
-		const symbol = await symbolOf(realm);
-		const amount = Number(PAID_IN);
-		const items = [{ concept: 'treasury', amount }];
-		const bill = { payer: idOf(founder()), amount, items };
-		const billed = await runOp(realm, 'invoice_create', bill, founder());
-		expectDone('invoice_create', billed);
-		const account = billed.pay_to as { owner: string; subaccount: string };
-		if (T.payer_key) await transfer(realm, loadKey(T.payer_key), account, PAID_IN);
-		else await mint(realm, account, PAID_IN);
-		const paid = await runOp(realm, 'invoice_refresh', { invoice: billed.invoice }, founder());
-		expect(paid.paid, `the realm booked the payment: ${paid.error}`).toBe(1);
+	await film.scene(
+		MONEY,
+		{ needs: ['payer_key|mint'], after: [JOIN], instead: REALM_MADE },
+		async () => {
+			const symbol = await symbolOf(realm);
+			const amount = Number(PAID_IN);
+			const items = [{ concept: 'treasury', amount }];
+			const bill = { payer: idOf(founder), amount, items };
+			const billed = await runOp(realm, 'invoice_create', bill, founder);
+			expectDone('invoice_create', billed);
+			const account = billed.pay_to as { owner: string; subaccount: string };
+			if (T.payer_key) await transfer(realm, await loadKey(T.payer_key), account, PAID_IN);
+			else await mint(realm, account, PAID_IN);
+			const paid = await runOp(realm, 'invoice_refresh', { invoice: billed.invoice }, founder);
+			expect(paid.paid, `the realm booked the payment: ${paid.error}`).toBe(1);
 
-		const to = { owner: idOf(member()) };
-		const before = await balanceOf(realm, to);
-		let held = '';
-		await film.visit(async (page, say) => {
-			await signIn(page, PORTAL_URL, founder());
-			const vault = await openExtension(page, realm.realm_url, 'vault');
-			await expect(holdings(vault, symbol)).toBeVisible(SLOW);
-			held = await holdings(vault, symbol).innerText();
-			await say(`The realm's treasury holds ${held}`);
-		});
-		await propose(
-			{
-				type: 'transaction',
-				title: 'Pay the second member',
-				description: 'A payment from the treasury.',
-				transaction: { fund: FUND, token: symbol, amount: String(PAID_OUT), to: to.owner }
-			},
-			'The founder proposes to pay the second member'
-		);
-		await expect.poll(() => balanceOf(realm, to), SLOW).toBe(before + PAID_OUT);
-		await film.visit(async (page, say) => {
-			await signIn(page, PORTAL_URL, founder());
-			const vault = await openExtension(page, realm.realm_url, 'vault');
-			await expect(holdings(vault, symbol)).toBeVisible(SLOW);
-			await expect(holdings(vault, symbol)).not.toHaveText(held, SLOW);
-			await say(`Paid: the treasury now holds ${await holdings(vault, symbol).innerText()}`);
-		});
-	});
+			const to = { owner: idOf(member) };
+			const before = await balanceOf(realm, to);
+			let held = '';
+			await film.visit(async (page, say) => {
+				await signIn(page, PORTAL_URL, founder);
+				const vault = await openExtension(page, realm.realm_url, 'vault');
+				await expect(holdings(vault, symbol)).toBeVisible(SLOW);
+				held = await holdings(vault, symbol).innerText();
+				await say(`The realm's treasury holds ${held}`);
+			});
+			await propose(
+				{
+					type: 'transaction',
+					title: 'Pay the second member',
+					description: 'A payment from the treasury.',
+					transaction: { fund: FUND, token: symbol, amount: String(PAID_OUT), to: to.owner }
+				},
+				'The founder proposes to pay the second member'
+			);
+			await expect.poll(() => balanceOf(realm, to), SLOW).toBe(before + PAID_OUT);
+			await film.visit(async (page, say) => {
+				await signIn(page, PORTAL_URL, founder);
+				const vault = await openExtension(page, realm.realm_url, 'vault');
+				await expect(holdings(vault, symbol)).toBeVisible(SLOW);
+				await expect(holdings(vault, symbol)).not.toHaveText(held, SLOW);
+				await say(`Paid: the treasury now holds ${await holdings(vault, symbol).innerText()}`);
+			});
+		}
+	);
 
 	const failed = film.scenes
 		.filter((s) => s.status === 'fail')

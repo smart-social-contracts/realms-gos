@@ -1,7 +1,7 @@
 // The GaaS portal as the gos.earth specs use it: signed in without Internet Identity, and a realm launched from it.
 import { expect, type Page } from '@playwright/test';
 import type { PublicKey, SignIdentity } from '@icp-sdk/core/agent';
-import { DelegationChain, Ed25519KeyIdentity } from '@icp-sdk/core/identity';
+import { DelegationChain, DelegationIdentity, Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { Principal } from '@icp-sdk/core/principal';
 
 const SESSION_MS = 2 * 60 * 60 * 1000;
@@ -52,14 +52,17 @@ function storeSession({ slots, chains, state }: Stored) {
 
 /**
  * Signs ``user`` in on the portal at ``portalUrl``, as Internet Identity would: their key delegates to the browser's
- * session keys. The session is kept for both libraries a portal may be built with: @dfinity/auth-client (`identity`,
+ * session keys (for a session of `user`, one more link of its chain). The session is kept for both libraries a portal may be built with: @dfinity/auth-client (`identity`,
  * `delegation`) and @icp-sdk/auth v11 (`session`, which may only call Internet Identity, `app`, and who is signed in).
  */
 export async function signIn(page: Page, portalUrl: string, user: SignIdentity) {
-	const until = new Date(Date.now() + SESSION_MS);
+	const previous = user instanceof DelegationIdentity ? user.getDelegation() : undefined;
+	const ends = previous?.delegations.map((d) => Number(d.delegation.expiration / 1_000_000n)) ?? [];
+	const until = new Date(Math.min(Date.now() + SESSION_MS, ...ends));
 	const chain = async (der: Uint8Array, targets?: Principal[]) => {
 		const key = { toDer: () => der } as PublicKey;
-		return JSON.stringify((await DelegationChain.create(user, key, until, { targets })).toJSON());
+		const signed = await DelegationChain.create(user, key, until, { targets, previous });
+		return JSON.stringify(signed.toJSON());
 	};
 	const session = Ed25519KeyIdentity.generate();
 	await page.goto(portalUrl);

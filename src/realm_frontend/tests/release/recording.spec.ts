@@ -1,14 +1,14 @@
 // What films the release journey, tested on pages of its own: no network, no canister, no JOURNEY_JSON.
-import { createPrivateKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
+import { generateKeyPairSync, type KeyObject } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
+import { DelegationChain, Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { Secp256k1KeyIdentity } from '@icp-sdk/core/identity/secp256k1';
 import { buildSync } from 'esbuild';
 import { signIn } from '../gaas/portal';
 import { Film, type Scene } from './recording';
-import { loadKey, loadTarget, missing, type Target } from './target';
+import { loadKey, loadTarget, missing, type Key, type Target } from './target';
 
 const PORTAL = 'http://localhost:4999';
 const CODE = 'ABCD-1234';
@@ -26,34 +26,50 @@ const target = (out: string, more: Partial<Target> = {}): Target => ({
 	...more
 });
 
-test('keys are read from every kind of file, and anything else is refused', () => {
+test('keys are read from every kind of file, and anything else is refused', async () => {
 	const file = (text: string) => {
 		const path = test.info().outputPath('key');
 		writeFileSync(path, text);
 		return path;
 	};
-	const principal = (text: string) => loadKey(file(text)).getPrincipal().toText();
+	const principal = async (text: string) => (await loadKey(file(text))).getPrincipal().toText();
 	const pem = (key: KeyObject, type: 'pkcs8' | 'sec1' = 'pkcs8') =>
 		key.export({ format: 'pem', type }) as string;
 	const secret = (key: KeyObject) => Buffer.from(key.export({ format: 'jwk' }).d!, 'base64url');
 
 	const ed = generateKeyPairSync('ed25519').privateKey;
 	const edPrincipal = Ed25519KeyIdentity.generate(secret(ed)).getPrincipal().toText();
-	expect(principal(pem(ed))).toBe(edPrincipal);
-	expect(principal(secret(ed).toString('hex'))).toBe(edPrincipal);
+	expect(await principal(pem(ed))).toBe(edPrincipal);
+	expect(await principal(secret(ed).toString('hex'))).toBe(edPrincipal);
 
 	const k1 = generateKeyPairSync('ec', { namedCurve: 'secp256k1' }).privateKey;
 	const k1Principal = Secp256k1KeyIdentity.fromSecretKey(secret(k1)).getPrincipal().toText();
-	expect(principal(pem(k1))).toBe(k1Principal);
-	expect(principal(pem(k1, 'sec1'))).toBe(k1Principal);
+	expect(await principal(pem(k1))).toBe(k1Principal);
+	expect(await principal(pem(k1, 'sec1'))).toBe(k1Principal);
 
 	const phrase = `${'abandon '.repeat(11)}about`;
 	const phrased = Secp256k1KeyIdentity.fromSeedPhrase(phrase).getPrincipal().toText();
-	expect(principal(`${phrase}\n`)).toBe(phrased);
+	expect(await principal(`${phrase}\n`)).toBe(phrased);
 
-	const p256 = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey;
-	expect(() => principal(pem(createPrivateKey(pem(p256))))).toThrow(/no Ed25519 or secp256k1 key/);
+	const p384 = generateKeyPairSync('ec', { namedCurve: 'P-384' }).privateKey;
+	await expect(principal(pem(p384))).rejects.toThrow('holds no key this reads');
 });
+
+/** A session of `account` as the icp CLI leaves it: a throwaway P-256 key, and the chain `delegation sign` prints. */
+async function sessionOf(account: Ed25519KeyIdentity, minutes: number): Promise<Key> {
+	const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+	const der = publicKey.export({ type: 'spki', format: 'der' });
+	const until = new Date(Date.now() + minutes * 60_000);
+	const signed = await DelegationChain.create(account, { toDer: () => der } as never, until);
+	const chain = JSON.parse(JSON.stringify(signed.toJSON()));
+	for (const { delegation } of chain.delegations) delegation.targets = null;
+	const paths = { session: 'session.pem', delegation: 'chain.json' };
+	const key = test.info().outputPath(paths.session);
+	const delegation = test.info().outputPath(paths.delegation);
+	writeFileSync(key, privateKey.export({ format: 'pem', type: 'pkcs8' }));
+	writeFileSync(delegation, JSON.stringify(chain));
+	return { session: key, delegation };
+}
 
 test('the target names what it lacks', () => {
 	expect(() => loadTarget('')).toThrow('JOURNEY_JSON');
@@ -91,9 +107,17 @@ test('a portal finds the session signIn stores, with either library', async ({ p
 	});
 	await serve(page, `<body><script type="module">${outputFiles[0].text}</script></body>`);
 	const user = Ed25519KeyIdentity.generate();
+	const signedInAs = `true ${user.getPrincipal().toText()}`;
+	await signIn(page, PORTAL, await loadKey(await sessionOf(user, 30)));
+	await page.goto(PORTAL);
+	await expect(page).toHaveTitle(signedInAs);
+	const state = await page.evaluate(() => localStorage.getItem('ic-session-state')!);
+	const left = Number(state.split('|')[1]) / 1e6 - Date.now();
+	expect(left, 'the session ends when the account said').toBeLessThanOrEqual(30 * 60_000);
+
 	await signIn(page, PORTAL, user);
 	await page.goto(PORTAL);
-	await expect(page).toHaveTitle(`true ${user.getPrincipal().toText()}`);
+	await expect(page).toHaveTitle(signedInAs);
 
 	const old = await page.evaluate(
 		() =>
@@ -112,8 +136,10 @@ test('a portal finds the session signIn stores, with either library', async ({ p
 });
 
 test('codes and email addresses are covered wherever a page shows them', async ({ browser }) => {
+	let shots = 0;
 	const shot = async (code: string, email: string) => {
-		const film = new Film(browser, target(test.info().outputPath('film')), ['Masks']);
+		const out = test.info().outputPath(`film${++shots}`);
+		const film = new Film(browser, target(out), ['Masks']);
 		film.hide(code);
 		let picture = '';
 		await film.scene('Masks', { needs: [] }, () =>
@@ -194,4 +220,29 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 	expect(lacking).toMatchObject({ status: 'not run', reason: 'not given: founder_key' });
 	expect(dependent.reason).toBe('it needs "Bad", which did not pass');
 	expect(never.reason).toBe(reason);
+});
+
+test('a sitting films the scenes chosen, in a folder of its own', async ({ browser }) => {
+	const order = ['Portal: in', 'Realm: made', 'Realm: used', 'Vote'];
+	const sitting = (out: string, more: Partial<Target>) =>
+		new Film(browser, target(test.info().outputPath(out), more), order);
+	const scenes = ['Realm: used', 'Vote'];
+	const film = sitting('second', { scenes });
+	expect(film.scenes.map((s) => s.name)).toEqual(scenes);
+	const kept = JSON.parse(readFileSync(test.info().outputPath('second/journey.json'), 'utf8'));
+	expect(kept.order).toEqual(order);
+
+	let runs = 0;
+	const run = async () => void runs++;
+	await film.scene('Portal: in', { needs: [] }, run);
+	const after = ['Realm: made'];
+	await film.scene('Realm: used', { needs: [], after, instead: ['realm_url'] }, run);
+	expect(film.scenes[0]).toMatchObject({ status: 'not run', reason: 'not given: realm_url' });
+	await film.scene('Vote', { needs: [], after, instead: ['invitation_code'] }, run);
+	expect(film.scenes[1].status).toBe('pass');
+	expect(runs).toBe(1);
+
+	expect(() => sitting('second', { scenes })).toThrow('already holds a take');
+	expect(() => sitting('third', { scenes: ['Votes'] })).toThrow('no scene is called Votes');
+	expect(sitting('fourth', { scenes: ['Realm'] }).scenes).toHaveLength(2);
 });
