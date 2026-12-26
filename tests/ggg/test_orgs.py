@@ -354,12 +354,12 @@ def test_a_codex_installed_again_makes_the_department_it_seeds_again_after_it_wa
     from test_codex_voting_rules import set_up
 
     seed = {"departments": [{"name": "Parks", "description": "Parks and gardens"}]}
-    set_up("agora", seed=seed)
+    set_up("syntropia", seed=seed)  # Syntropia makes the departments its manifest seeds; Agora 2.0.0 makes its own in code
     ok("department_delete", "ctl", department="Parks")
     world.seat("infrastructure.organiser", "carla", Department["Infrastructure"], "org.create")
     world.policy(Department["Infrastructure"], 1, 1)
     assert "only the root" in call("department_create", "carla", department="Parks", parent="Infrastructure")["error"]
-    ok("codex_install", "frank", **package("agora", seed=seed, version="1.1.1"))
+    ok("codex_install", "frank", **package("syntropia", seed=seed, version="1.3.2"))
     assert Department["Parks"].description == "Parks and gardens"
 
 

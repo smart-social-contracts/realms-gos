@@ -298,7 +298,11 @@ def test_rewritten_codex_hooks_run_against_the_world(name):
     runs = [ok("codex_install", "ctl", **pkg)["init"], hook("on_user_register", {"user": "bob"})]
     if "on_stage_change" in hooks:
         runs.append(hook("on_stage_change", {"stage": "beta"}))
-        assert runs[-1]["result"]["invoiced"] >= len(world.PEOPLE) - 1
+        # On beta the codex schedules its billing, a page of members a run (bill_beta): one run bills them here.
+        assert "codex_task_schedule" in [e["op"] for e in runs[-1]["effects"]]
+        runs.append(hook("bill_beta", {}))
+        billed = {i.payer for i in Invoice.load_some(1, 1000) if i.reason == "membership"}
+        assert len(billed) >= len(world.PEOPLE) - 1
     if "assign_quarter" in hooks:
         quarters = [{"id": "north", "population": 5}, {"id": "south", "population": 2}]
         assert hook("assign_quarter", {"user": "bob", "quarters": quarters})["result"] == {"quarter": "south"}
@@ -616,13 +620,13 @@ def test_a_department_an_earlier_codex_made_keeps_its_policy_when_the_next_codex
     from api import orgs
 
     in_setup_with({"m": 2, "n": 3})
-    assert Department["Economy"].policy["m"] == 2  # Agora's seed made it 2 of 5
+    assert Department["Economy"].policy["m"] == 3  # Agora's own code made it 3 of its 5 seats
     pkg = another(package("agora"))
     seed = pkg["manifest"]["seed"]
     pkg["manifest"]["seed"] = {**seed, "departments": [d for d in seed["departments"] if d["name"] != "Economy"]}
     ok("codex_install", "frank", **pkg)
     economy = Department["Economy"]
-    assert (economy.policy["m"], economy.policy["n"], orgs.policy_chosen_by(economy)) == (2, 5, "codex")
+    assert (economy.policy["m"], economy.policy["n"], orgs.policy_chosen_by(economy)) == (3, 5, "codex")
     third = agora_declaring({"m": 2, "n": 3})
     seed = third["manifest"]["seed"]
     economy_policy = [{**d, "policy": {"m": 3, "n": 5}} if d["name"] == "Economy" else d for d in seed["departments"]]
