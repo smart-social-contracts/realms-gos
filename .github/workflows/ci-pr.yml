@@ -139,10 +139,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+      # ic-py: tests/ggg/test_principal.py checks core/principal.py against its Principal, and tests/scripts makes the
+      # local reviewer's key with it. Those tests skip without it, so the job stops here when it does not import.
       - run: |
           pip install -e cli/
           pip install -r requirements.txt
-          pip install pytest pytest-cov cedarpy==4.12.2
+          pip install pytest pytest-cov cedarpy==4.12.2 ic-py==1.0.1
+          python3 -c "import ic.principal, ic.identity"
       - name: Extension sandbox ratchet
         # The list of extensions that still import host modules may only shrink.
         run: python3 scripts/declare_extension_runtime.py --check
@@ -261,6 +264,14 @@ jobs:
       - run: |
           pip install -r requirements.txt
           pip install pytest pocket-ic==3.1.2 cryptography cbor2
+      # The release ships src/realm_backend/realm_backend.did and embeds it in the wasm as candid:service. basilisk
+      # writes it from every type under src/, so a type added anywhere there changes it: the committed file must be
+      # what the pack of this tree writes, with this job's dependencies (requirements.txt), as release.yml packs.
+      - name: The pack writes the committed realm_backend.did
+        run: |
+          PYTHONHASHSEED=0 python3 scripts/pack_realm_backend.py --variant production
+          git diff --exit-code -- src/realm_backend/realm_backend.did \
+            || { echo "::error::src/realm_backend/realm_backend.did is not what the pack writes: commit the pack's .did, then run scripts/generate_declarations.py"; exit 1; }
       # The verify page's tests (tests/deployed/test_verify_page.py) run its script under Node: 22 or later, for WebCrypto's
       # Ed25519.
       - uses: actions/setup-node@v4

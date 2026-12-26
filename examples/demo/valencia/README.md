@@ -52,21 +52,24 @@ it with; geister makes it from the seed, the name and this machine's secret file
 Everyone else is a key of the **kept key file**, `~/.config/ssc-demo-recording/valencia-keys.json` (mode 600, never
 in git), made at random on first use: the cast, the residents, the citizen's wallet, the secret behind the sealed bids'
 nonces, and the invite codes. So the cast has the same principals on both targets, and nobody who reads this
-repository can act as them (geister's own keys come from a public formula). The courts and judges a run made are kept
-beside it, one file per network.
+repository can act as them. The courts and judges a run made are kept beside it, one file per network.
 
 ## The members, and where they live
 
-València has **850,000 members, every one a row**: the capital's 36 named people and 849,964 keyless members in 85
+València has **850,000 members, every one a row**: the capital's 36 named people and 849,964 simulated residents in 85
 quarters of 10,000, the last taking what is left (the user, 1 Dec 2026). With fewer quarters (`--quarters 3
 --capacity 2000`), `population` sets a simulated head count instead, `demo_population`
 ([realms-gos#840](https://github.com/smart-social-contracts/realms-gos/pull/840)): the public page then says "Members
 (simulated)" (public_dashboard 1.4.2). Only a test build of the realm on a local, test or demo network takes it.
 
 The **capital** holds the named people only, so its turnout ("about half the members voted") and its lists are
-theirs. The other members are **keyless**: the demo_simulator extension adds them to a quarter in batches of 1,000.
-No key exists for them, so nobody can act as one. Measured on a local network (28 Nov 2026): one message adds 2,000
-members, and 3,000 go over the IC's limit of 40 billion instructions. A batch of 1,000 takes 5.4 s from 4,000 to
+theirs. The other members are **geister's roster** of AI-simulated residents (geister#9): member `i` of the quarters
+is the agent `resident-<i+1>`. geister makes each one's key from València's seed (105), its name and this machine's
+secret file (`~/.local/share/geister/agents.secret`, or `GEISTER_SECRET`), so the `swarm` step can act as any of
+them, and so can whoever holds that file: keep it as you keep the kept key file. The script adds them to a quarter
+through the capital (`quarter_extension_call` of the demo_simulator extension's `import_members`), in batches of
+1,000. Measured on a local network (28 Nov 2026): one message adds 2,000 members, and 3,000 go over the IC's limit of
+40 billion instructions. A batch of 1,000 takes 5.4 s from 4,000 to
 10,000 members, so a quarter fills in about a minute.
 
 The **quarters** are the realm's own:

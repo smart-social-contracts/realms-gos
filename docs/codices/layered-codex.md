@@ -8,9 +8,11 @@ for it (the operation names, the links between realms, `effective_at`, the realm
 Period units) is in the GGG repository:
 [What GGG provides for a layered codex](https://github.com/smart-social-contracts/ggg/blob/main/model/codex.md).
 
-Status: approved design, November 2026. Nothing here is built yet;
-[#480](https://github.com/smart-social-contracts/realms-gos/issues/480) tracks each part (§14). Today's
-single-file codex ([Codices](README.md)) keeps working beside it.
+Status: approved design, November 2026, and built in Realms GOS: the chapter library (`realms.legislation`), the
+readable-subset check the realm runs on each chapter's compiled code before it runs (§12.2), the generated forbids
+(`core/forbids.py`), the install (§9.2, `core/layered_codex.py`) and the runtime (§9.3, `core/legislation.py`).
+[#480](https://github.com/smart-social-contracts/realms-gos/issues/480) tracks each part (§14), and what is still
+open. The single-file codex ([Codices](README.md)) keeps working beside it.
 
 The word is **legislation**, in code, docs and UI. Proper names of legal texts (Ley 39/2015, ...) are
 unchanged.

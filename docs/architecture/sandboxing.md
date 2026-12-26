@@ -108,19 +108,31 @@ def extension_call(c, args):
     ext = find(Extension, args["extension"])
     if not ext.source:
         raise Fail(f"{ext.id} has no backend")
-    if not available(ext, holds(c.user)):
+    if not (chain.is_controller(c.user) or available(ext, holds(c.user))):
         raise Forbidden(f"{ext.id} is not available to you")
+    declared = ext.operations
 
     def rpc(name, payload):
-        return json.loads(run(dispatch(name, json.dumps(payload), origin="extension", signer=c.user,
-                                       declared=ext.operations)))
+        # It acts for the member who called it, whoever it names: it holds no power of attorney to lend.
+        args = {k: v for k, v in payload.items() if k != "on_behalf_of"}
+        try:
+            return json.loads(run(dispatch(name, json.dumps(on_behalf(c.user, c.by, args)), origin="extension",
+                                           signer=c.by, declared=declared, root=c.root, extension=ext.id)))
+        except WouldWait:  # it stopped at a wait this message cannot make, with what it wrote before still written
+            chain.trap(f"{ext.id}: {name} has to wait for another canister, which an extension's backend cannot; "
+                       "nothing of this call stands")
 
-    return {"result": sandbox.execute(ext.source, args["function"], args.get("args") or {}, rpc, ext.operations)}
+    return {"result": sandbox.execute(ext.source, args["function"], args.get("args") or {}, rpc, declared)}
 ```
 
-Unlike a codex, an extension acts **as the user** who called it. Each `rpc(...)` is a full
-operation call: Cedar checks that the user holds the permission and that the extension declared
-the operation. An extension can do less than its user, never more.
+(`src/realm_backend/api/extensions.py`, without its docstring.) Unlike a codex, an extension acts **as the user** who
+called it. Each `rpc(...)` is a full operation call: Cedar checks that the user holds the permission and that the
+extension declared the operation. An extension can do less than its user, never more. The extension must be available
+to the user, or the user a controller, who holds every permission.
+
+The call is signed by whoever signed the outer call (`signer=c.by`). Called by the member, that is the member. Called
+by a delegate, `on_behalf` names the member, so every inner operation goes through the same check of the grant as the
+outer one did. The backend cannot name a member of its own: `rpc` drops any `on_behalf_of` from the payload first.
 
 A backend runs in the message that called it and cannot wait for another canister. An operation that has to (a payment
 to a ledger, a vote whose action calls one) traps that message: nothing the operation or the backend did stands, and
