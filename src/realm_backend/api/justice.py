@@ -156,7 +156,7 @@ def notify(recipient, topic, title, body, sender):
     return n.id
 
 
-@op("dispute.create", returns="dispute")
+@op("dispute.create", returns="dispute", secret=("description_ref",))
 def dispute_file(c, args):
     """File a dispute titled ``title`` against ``respondent`` (an ``Entity:id`` ref, or a user id), with optional
     ``subject`` (e.g. ``Contract:C-9``) and ``description_ref``. Returns ``dispute``.
@@ -269,7 +269,7 @@ def case_assign(c, args):
 EVIDENCE_SIDE_MAX = (JSON_MAX - 2048) // 2
 
 
-@op("dispute.create", returns="evidence")
+@op("dispute.create", returns="evidence", secret=("ref",))
 def evidence_submit(c, args):
     """As a party to ``case`` (assigned or in progress), submit evidence: ``ref`` (an encrypted reference) and its
     ``hash`` (``sha256:…``). Each side, the plaintiff's and the defendant's, files at most half of what the case's
@@ -435,7 +435,7 @@ def verdict_modify_terms(c, args):
     return {"verdict": v.id}
 
 
-@op("dispute.create", returns="appeal")
+@op("dispute.create", returns="appeal", secret=("grounds_ref",))
 def appeal_file(c, args):
     """As a party, appeal the issued ``verdict`` within 14 days to ``court`` (default the issuing court's parent),
     which must rank above the issuing court; optional ``grounds_ref``. Returns ``appeal`` and ``court``."""
