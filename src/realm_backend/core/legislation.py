@@ -2,10 +2,10 @@
 resident codex subinterpreter, never in the realm's own interpreter, and the realm asks it around every GGG operation.
 
 - ``build(plan, sources)``: the install's step 5 (§9.2): every chapter of a codex loaded into a fresh sandbox, top
-  to bottom, the in-canister checks of §12.2 run, the generated Cedar validated by the realm's Cedar engine, and the
-  flattened view, the Cedar and the errors returned.
+  to bottom, the in-canister checks of §12.2 run, the forbids checked again by the realm against its own fact schema,
+  and the flattened view, the forbids' text and the errors returned.
 - ``load(codex)``, then ``activate(codex)``: at the switch (§9.2 step 6): the codex becomes the running one, its
-  generated forbids parsed once and put in force (core.auth), which fails before the switch when it does not load, and
+  forbids rebuilt once and put in force (core.auth), which fails before the switch when it does not load, and
   then the ``on_codex_activate`` hooks run, once per realm (not in a quarter). A revert, and the realm's start, call
   ``warm`` instead, which runs no hook and never raises.
 - ``run(op, ...)``: around a GGG operation: the guards ``check_<op>`` before it, the hooks ``on_<op>`` after it
@@ -38,7 +38,7 @@ from core.db import PAGE, Fail, Forbidden, first, named, next_id, view
 from core.federal_legs import leg_of
 from core.op import FORWARDING, GENERATOR, Call, awaitable, beyond_department, filing, ops
 import core.legislation_sandbox  # bundled with the realm for its text (core.sandbox.module_source); the realm runs only its pure ``readable``
-import ggg_facts  # GGG's fact schema: the sandbox imports it from text, and the realm builds the Cedar schema from it
+import ggg_facts  # GGG's fact schema: the sandbox imports it from text, and the realm checks the forbids against it
 
 # The operations no chapter may hook, guard or forbid, and those it may only hook, as realms.legislation.chapter lists
 # them; written here too because the realm compiles the library in its own interpreter only when an install checks a
@@ -200,20 +200,18 @@ def load(codex):
 def build(plan, sources):
     """Install step 5 (§9.2): load every chapter of ``plan`` (realms.legislation's ``Plan``, or a dict with its
     ``realm``, ``layers``, ``chapters`` and ``calendars``) from ``sources`` (checksum to text) into a fresh sandbox,
-    top to bottom, and run the in-canister checks (§12.2), among them that the realm's Cedar engine accepts the
-    forbids it generates (§9.4). Returns ``{"views", "cedar", "errors"}``: the flattened view per subject matter, the
-    generated Cedar, and the errors (the first refusal; nothing else is loaded after it)."""
+    top to bottom, and run the in-canister checks (§12.2), among them that the realm, against its own fact schema,
+    accepts the forbids the codex binds (§9.4). Returns ``{"views", "forbids", "errors"}``: the flattened view per
+    subject matter, the forbids' canonical text, and the errors (the first refusal; nothing else is loaded after it)."""
     box = None
     try:
         box = _spawn(plan if isinstance(plan, dict) else vars(plan), sources)
         generated = _generated(box)
-        if generated is not None:
-            auth.check_forbids(generated)
-        out = {"views": box.call("views"), "cedar": generated["policies"] if generated else "", "errors": []}
+        out = {"views": box.call("views"), "forbids": generated["text"] if generated else "", "errors": []}
     except Fail as e:
-        out = {"views": {}, "cedar": None, "errors": [str(e)]}
+        out = {"views": {}, "forbids": None, "errors": [str(e)]}
     except RuntimeError as e:  # the sandbox itself failed on a call: the budget, or a chapter that broke it
-        out = {"views": {}, "cedar": None, "errors": [f"the codex failed while building: {e}"]}
+        out = {"views": {}, "forbids": None, "errors": [f"the codex failed while building: {e}"]}
     finally:
         if box is not None:
             box.close()
@@ -232,23 +230,6 @@ def activate(codex):
         return
     realm = chain.self_id()
     yield from _hooks("codex_activate", {"codex": codex.id}, {"codex": codex.id}, Call(realm, realm, "codex"), None)
-
-
-def firing(action, facts):
-    """The forbids of the running codex that refuse ``facts`` on Cedar ``action``, ``[{"id", "legislation"}]``, asked of
-    the sandbox once a request has been refused (core.auth.refuse_forbidden). The reason is a courtesy and the sandbox
-    is not trusted with it: whatever goes wrong, or comes back that is not a short list of ids and citations, it is
-    empty and the plain reason stands."""
-    try:
-        found = _call("fired", action=action, facts=facts)
-    except Exception:  # noqa: BLE001  the refusal does not depend on it
-        return []
-    if not isinstance(found, list) or not all(
-        isinstance(f, dict) and isinstance(f.get("id"), str) and (f.get("legislation") is None or isinstance(f["legislation"], str))
-        for f in found
-    ):
-        return []
-    return [{"id": f["id"][:200], "legislation": (f["legislation"] or "")[:200]} for f in found[:8]]
 
 
 def run(op, call, args, department, perform, record, read=False):
@@ -932,39 +913,45 @@ def _spawn(plan, sources):
 
 
 def _generated(box):
-    """The forbids of the codex loaded in ``box`` as the realm's Cedar engine takes them: ``{"schema", "policies",
-    "targeted", "types"}`` (core.auth.use_forbids), or None when its legislation forbids nothing, so that it costs the
-    engine nothing. Only the policy text comes from the sandbox, and it is read, not trusted (core.forbids.targets):
-    the schema and the fact types the realm validates it against and builds its requests from are the realm's own,
-    from GGG's fact schema and the context of core.auth. Fail when a generated policy names a reserved operation or a
-    hook-only one, which the library refuses too (§10.4)."""
+    """The forbids of the codex loaded in ``box``, as the realm puts them in force: ``{"forbids", "targeted", "types",
+    "text"}`` (core.auth.use_forbids), or None when its legislation forbids nothing, so that it costs the realm
+    nothing. The sandbox hands them over as data, which is read, not trusted: the realm rebuilds each tree and checks
+    it against its own fact schema (realms.legislation.binding.load), and which operations they may name against its
+    own (core.forbids.targets). Fail when a forbid does not check, or names a reserved operation or a hook-only one,
+    which the library refuses too (§10.4)."""
     try:
-        out = _ok(box.call("cedar", secret=_secrets()))
+        out = _ok(box.call("forbids", secret=_secrets()))
     except RuntimeError as e:  # the sandbox itself failed on the call
         raise Fail(f"the codex does not load: {e}")
-    if not out["cedar"]:
+    if not out["forbids"]:
         return None
     from core.forbids import targets  # compiled when a codex forbids something, not at every start
-
-    known = core.legislation_sandbox.readable(ggg_facts.FACTS, _secrets())
-    targeted = targets(out["cedar"], known, ops(), RESERVED + HOOK_ONLY)
-    schema, types = _schema_of({a: known[a] for actions in targeted.values() for a in actions})
-    return {"schema": schema, "policies": out["cedar"], "targeted": targeted, "types": types}
-
-
-def _schema_of(facts):
-    """The Cedar schema for the actions in ``facts`` (GGG's fact schema of just those), and the type of each of their
-    facts, ``{action: {fact: [type, optional]}}``, written by the library as the sandbox once wrote them. Fail when the
-    actions are not a closed set (a forbid on one runs on its ``also`` too), which the generator never writes."""
-    from realms.legislation import cedar as generator
+    from realms.legislation import binding
     from realms.legislation.errors import LegislationError
 
+    known = core.legislation_sandbox.readable(ggg_facts.FACTS, _secrets())
     try:
-        schema = generator.FactSchema(facts)
-        text = generator.schema(schema, (), auth.CONTEXT, sorted(facts))
+        schema = binding.FactSchema(_closed(out["forbids"], known))
+        loaded = binding.load(out["forbids"], schema)
     except LegislationError as e:
-        raise Fail(f"a generated forbid does not fit GGG's fact schema: {e}")
-    return text, {a: {n: [f.type, f.optional] for n, f in schema.actions[a].facts.items()} for a in facts}
+        raise Fail(f"a forbid does not fit GGG's fact schema: {e}")
+    targeted = targets(loaded, ops(), RESERVED + HOOK_ONLY)
+    types = {a: {n: [f.type, f.optional] for n, f in schema.actions[a].facts.items()}
+             for actions in targeted.values() for a in actions}
+    return {"forbids": loaded, "targeted": targeted, "types": types, "text": binding.listing(loaded)}
+
+
+def _closed(items, known):
+    """GGG's fact schema of the actions the forbids ``items`` name and those their ``also`` reaches: the realm checks
+    them against just these, as the schema of every operation is some 100 KB to read."""
+    named = {item.get("action") for item in items if isinstance(item, dict)} if isinstance(items, list) else set()
+    todo, found = [a for a in named if isinstance(a, str) and a in known], {}
+    while todo:
+        action = todo.pop()
+        if action not in found:
+            found[action] = known[action]
+            todo += [a for a in known[action].get("also", ()) if a in known]
+    return found
 
 
 def _ok(reply):

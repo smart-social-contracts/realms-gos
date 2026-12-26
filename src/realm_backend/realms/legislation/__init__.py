@@ -29,8 +29,8 @@ A forbid's rule is an ``F`` expression (§6)::
         each="taxes", legislation="TRLRHL Art. 72.3")
 
 ``Codex.forbids()`` binds every forbid to the realm (its settings folded, its tree checked against
-GGG's fact schema), ``Codex.cedar()`` writes the canonical Cedar of §5.8 and ``Codex.cedar_schema()``
-the schema it validates against; ``BoundForbid.evaluate(facts)`` is the same rule in plain Python.
+GGG's fact schema), ``Codex.listing()`` writes their canonical text (§5.8), and
+``BoundForbid.evaluate(facts)`` decides the rule in plain Python.
 
 The module is self-contained: it imports nothing from the CLI or the canister, so the same code runs
 on a laptop and in the realm. In the realm, ``Codex.load`` runs inside the subinterpreter sandbox

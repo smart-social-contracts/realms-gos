@@ -1,5 +1,5 @@
-"""The generated forbids on the real wasm (docs/codices/layered-codex.md §9.4, realms-gos#489): a layered codex's
-forbids become Cedar that the realm's engine parses once, when the codex becomes the running one, and that then judges
+"""The forbids on the real wasm (docs/codices/layered-codex.md §9.4, realms-gos#489): a layered codex's forbids reach
+the realm as data, which it rebuilds and checks once, when the codex becomes the running one, and which then judge
 `tax_policy_draft` and `tax_policy_propose` entry by entry, an accepted proposal's replay, and every call after an
 upgrade. A legacy realm decides as before. The costs of §9.4 are measured here and printed at the end of the session.
 """
@@ -64,7 +64,7 @@ def capital(wasm_of, people):
     return Network(wasm_of("production"), people).realm("capital")
 
 
-# The cost of what the realm asks of its Cedar engine for one call: the permission decision, and the forbids.
+# The cost of one call's checks: the permission decision, and the forbids.
 DECISION = '''
 import json
 from core import auth, chain, op
@@ -78,7 +78,7 @@ t2 = ic.performance_counter(0)
 print(json.dumps({"permission": t1 - t0, "forbids": t2 - t1, "in_force": auth.live["forbids"] is not None}))
 '''
 # Where the cost of putting a codex's forbids in force goes: the sandbox (the library, the fact schema, the chapters),
-# the Cedar text it generates and the schema the realm builds for it, and the realm's engine parsing and validating it.
+# and the forbids, bound in the sandbox and rebuilt and checked by the realm.
 LOAD = '''
 import json
 from core import auth, legislation
@@ -89,73 +89,28 @@ t0 = ic.performance_counter(0)
 box = legislation._spawn(plan, texts)
 t1 = ic.performance_counter(0)
 generated = legislation._generated(box)
-auth.use_forbids(None)  # the same forbids again are not parsed again: start from the realm's own policies
 t2 = ic.performance_counter(0)
-auth.use_forbids(generated)
-t3 = ic.performance_counter(0)
 box.close()
-print(json.dumps({"sandbox": t1 - t0, "generate": t2 - t1, "engine": t3 - t2,
-                  "policies": len(generated["policies"]) if generated else 0,
-                  "schema": len(generated["schema"]) if generated else 0}))
+print(json.dumps({"sandbox": t1 - t0, "forbids": t2 - t1,
+                  "count": len(generated["forbids"]) if generated else 0}))
 '''
-# What the schema of every operation, instead of those the forbids name, would cost (§9.4): the engine parsing and
-# validating it with the same policies.
-FULL = '''
-import json
-from core import auth
-from ggg_facts import FACTS
-from realms.legislation import cedar as generator
-schema = generator.schema(generator.FactSchema(FACTS), (), auth.CONTEXT)
-policies = auth.live["policies"]
-t0 = ic.performance_counter(0)
-auth.load(schema, policies)
-t1 = ic.performance_counter(0)
-auth.load(auth.live["schema"], policies)
-print(json.dumps({"engine": t1 - t0, "schema": len(schema)}))
-'''
-# What a refusal costs, with and without naming the forbid that fired (one more call to the sandbox, only then).
-REFUSAL = '''
-import json
-from core import auth, chain, legislation, op
-name, args = %(name)r, %(args)r
-spec, me = op.ops()[name], chain.caller()
-
-
-def refused():
-    before = ic.performance_counter(0)
-    try:
-        auth.refuse_forbidden(me, name, spec, args, "")
-        message = ""
-    except auth.Denied as e:
-        message = str(e)
-    return ic.performance_counter(0) - before, message
-
-
-named, message = refused()
-real, legislation.firing = legislation.firing, lambda action, facts: []
-unnamed, _ = refused()
-legislation.firing = real
-print(json.dumps({"named": named, "unnamed": unnamed, "message": message}))
-'''
-# The boundary on the wasm: a policy set the sandbox hands over is read as the grammar the generator writes. The text of
-# a citation may say "permit"; a `//` comment that ends at `\\r`, a permit, a forbid of `call` or of one person may not.
+# The boundary on the wasm: what the sandbox hands over is data the realm rebuilds and checks, and nothing else.
 BOUNDARY = '''
 import json
-from core import forbids
-forbid = 'forbid (principal, action == Realm::Action::"a", resource)\\n  when { true };\\n'
-cases = {
-    "string": '@legislation("a permit (x); // /*")\\n' + forbid,
-    "review": forbid + '// "\\rpermit (principal, action, resource);\\r// "\\n',
-    "crlf": forbid + "\\r\\npermit (principal, action, resource);\\r\\n",
-    "block": forbid + "/* permit (principal, action, resource); */",
-    "plain": forbid + "permit (principal, action, resource);\\n",
-    "call": 'forbid (principal, action == Realm::Action::"call", resource)\\n  when { true };\\n',
-    "person": 'forbid (principal == Realm::User::"alice", action == Realm::Action::"a", resource)\\n  when { true };\\n',
-}
+from ggg_facts import FACTS
+from realms.legislation import binding
+schema = binding.FactSchema({"tax_policy_draft.taxes": FACTS["tax_policy_draft.taxes"]})
+good = {"id": "x/t/cap", "legislation": None, "action": "tax_policy_draft.taxes", "subject_matter": "tax",
+        "expression": ["compare", "==", ["fact", "code"], ["literal", "ibi_urban"]], "settings": {}}
+deep = ["literal", True]
+for _ in range(100):
+    deep = ["not", deep]
+cases = {"good": good, "field": dict(good, permit=True), "tag": dict(good, expression=["permit"]),
+         "call": dict(good, action="call"), "deep": dict(good, expression=deep), "text": "permit (principal, action, resource);"}
 got = {}
-for name, text in cases.items():
+for name, item in cases.items():
     try:
-        got[name] = forbids.targets(text, {"a": {}, "call": {}}, {"a"}, ())
+        got[name] = [f.evaluate({"code": "ibi_urban", "kind": "tax", "subject": "Land"}) for f in binding.load([item], schema)]
     except Exception as e:
         got[name] = str(e)
 print(json.dumps(got))
@@ -181,15 +136,15 @@ def test_a_a_legacy_realm_decides_as_before(capital, costs):
     capital.legacy = legacy
 
 
-def test_b_the_install_checks_the_generated_cedar_without_touching_the_policies_in_force(capital, costs):
+def test_b_the_install_checks_the_forbids_without_putting_them_in_force(capital, costs):
     built = run(capital, BUILD % {"chapters": CODEX, "calendars": [], "realm": TOWN, "layers": [SPAIN, TOWN]})
     assert built["errors"] == [] and built["subject_matters"] == ["tax"]
     assert capital.shell(IN_FORCE).strip() == "False []"  # step 5 validated them; the switch puts them in force
-    costs.report("install step 5 (build) of a codex with forbids, Cedar validated", built["cost"])
+    costs.report("install step 5 (build) of a codex with forbids, checked", built["cost"])
     print(f"install step 5, build of a codex with forbids: {built['cost']:,} instructions")
 
 
-def test_c_the_forbids_are_parsed_once_when_the_codex_becomes_the_running_one(capital, costs):
+def test_c_the_forbids_are_rebuilt_once_when_the_codex_becomes_the_running_one(capital, costs):
     # a proposal to adopt an over-cap draft, filed while the realm had no forbids, and one vote in
     filed = ok(capital, "proposal_create", "founder", title="adopt",
                action={"op": "tax_policy_propose", "args": {"policy": capital.legacy}})["proposal"]
@@ -200,22 +155,18 @@ def test_c_the_forbids_are_parsed_once_when_the_codex_becomes_the_running_one(ca
     stored = capital.shell(f"from ggg import LayeredCodex\nprint(LayeredCodex[{got['codex']!r}].forbids)").strip()
     assert stored == "['tax_policy_draft', 'tax_policy_propose']"  # kept for a day the codex does not load
     boundary = run(capital, BOUNDARY)
-    assert boundary["string"] == {"a": ["a"]}, boundary
-    for refused in ("review", "crlf", "block", "plain", "call", "person"):
-        assert isinstance(boundary[refused], str) and "generated" in boundary[refused], (refused, boundary)
+    assert boundary["good"] == [True], boundary
+    for refused, why in (("field", "a forbid is {id"), ("tag", "is not a node"), ("call", "has no facts"),
+                         ("deep", "levels deep"), ("text", "a forbid is {id")):
+        assert isinstance(boundary[refused], str) and why in boundary[refused], (refused, boundary)
     capital.filed = filed
-    costs.report("install a codex with forbids: load (sandbox, generated Cedar, engine) and activate", got["load"] + got["activate"])
+    costs.report("install a codex with forbids: load (sandbox, forbids) and activate", got["load"] + got["activate"])
     parts = run(capital, LOAD % {"codex": got["codex"]})
-    assert parts["sandbox"] + parts["generate"] + parts["engine"] < 3_000_000_000, parts
-    print(f"load of a codex with forbids: sandbox {parts['sandbox']:,}, generated Cedar and the realm's schema "
-          f"{parts['generate']:,} ({parts['policies']} + {parts['schema']} characters), engine parse and validation "
-          f"{parts['engine']:,}")
-    for what, count in (("sandbox, spawn to finish", "sandbox"), ("Cedar generation and the realm's schema", "generate"),
-                        ("Cedar engine: parse and validate", "engine")):
+    assert parts["count"] == 3 and parts["sandbox"] + parts["forbids"] < 3_000_000_000, parts
+    print(f"load of a codex with forbids: sandbox {parts['sandbox']:,}, the forbids bound, rebuilt and checked "
+          f"{parts['forbids']:,}")
+    for what, count in (("sandbox, spawn to finish", "sandbox"), ("the forbids, bound, rebuilt and checked", "forbids")):
         costs.report(f"load of a codex with forbids: {what}", parts[count])
-    full = run(capital, FULL)
-    costs.report("schema of every operation: engine parse and validation", full["engine"])
-    print(f"the schema of every operation ({full['schema']:,} characters): engine {full['engine']:,}")
 
 
 def test_d_the_entries_the_forbids_refuse_are_refused_at_draft_and_at_propose(capital, costs):
@@ -233,9 +184,9 @@ def test_d_the_entries_the_forbids_refuse_are_refused_at_draft_and_at_propose(ca
     assert ok(capital, "tax_policy_propose", "ctl", policy=saved)["status"] == "adopted"
 
 
-def test_e_a_decision_reuses_what_the_engine_holds(capital, costs):
-    """Each decision costs a few million instructions and no more after the first: nothing parses again."""
-    load = costs.samples["load of a codex with forbids: Cedar engine: parse and validate"][-1]
+def test_e_a_decision_reuses_the_forbids_in_force(capital, costs):
+    """Each decision costs the same after the first: nothing is rebuilt."""
+    load = costs.samples["load of a codex with forbids: the forbids, bound, rebuilt and checked"][-1]
     counts = []
     for n in (1, 2, 5, 5, 5, 20):
         got = measure(capital, "tax_policy_draft", drafted(*[entry(f"tax{i}", 5) for i in range(n)]))
@@ -243,26 +194,13 @@ def test_e_a_decision_reuses_what_the_engine_holds(capital, costs):
     print("(entries, permission decision, forbids check):", ", ".join(f"({n}, {p:,}, {f:,})" for n, p, f in counts))
     again = [f for n, _, f in counts if n == 5]
     assert max(again) - min(again) < 0.05 * min(again), again  # the same cost every time
-    assert counts[0][2] < load / 10, (counts, load)  # one request is far below one parse of the set
+    assert counts[0][2] < load, (counts, load)  # one request is below one rebuild of the forbids
     for n, permission, forbids in counts:
         costs.report(f"forbids check of a draft of {n} entries (a request per entry)", forbids)
     costs.report("a permission decision with the forbids in force", counts[0][1])
     saved = measure(capital, "tax_policy_propose", {"policy": capital.saved})  # the saved policy's two entries
     assert saved["in_force"] and 0 < saved["forbids"] < load
     costs.report("forbids check of a proposal of a saved policy of 2 entries", saved["forbids"])
-
-
-def test_f_naming_the_forbid_costs_something_only_when_a_request_is_refused(capital, costs):
-    refused = run(capital, REFUSAL % {"name": "tax_policy_draft",
-                                      "args": drafted(entry("ibi_urban", CAP), entry("ibi_urban", CAP + 1))})
-    assert refused["message"].endswith("taxes[1]: refused by eu/es/tax/ibi_urban_cap (TRLRHL Art. 72.3)"), refused
-    extra = refused["named"] - refused["unnamed"]
-    print(f"a refused draft of 2 entries: {refused['named']:,} instructions, of which naming the forbid {extra:,}")
-    assert 0 < extra < 50_000_000, refused
-    costs.report("a refused draft of 2 entries, forbid named", refused["named"])
-    costs.report("naming the forbids that refused an element (the sandbox, only on a refusal)", extra)
-    allowed = measure(capital, "tax_policy_draft", drafted(entry("ibi_urban", CAP), entry("water", 5)))
-    assert allowed["forbids"] < refused["named"]  # an allowed call never asks the sandbox
 
 
 def test_g_a_forbid_installed_between_filing_and_execution_refuses_the_execution(capital):
@@ -283,13 +221,13 @@ def test_h_the_forbids_are_in_force_again_after_an_upgrade(capital):
     assert ok(capital, "tax_policy_draft", "ctl", **drafted(entry("ibi_urban", CAP)))["policy"]
 
 
-def test_i_a_codex_without_forbids_costs_the_engine_and_the_fact_schema_nothing(capital, costs):
-    """The next codex forbids nothing: the realm's own policies come back, and its load never reads GGG's fact schema."""
+def test_i_a_codex_without_forbids_costs_the_fact_schema_nothing(capital, costs):
+    """The next codex forbids nothing: none are in force, and its load never reads GGG's fact schema."""
     got = install(capital, [(TOWN, "tax", TOWN_TAX)], layers=(TOWN,), calendars=(), previous="")
     assert capital.shell(IN_FORCE).strip() == "False []"
     parts = run(capital, LOAD % {"codex": got["codex"]})
-    assert parts["generate"] < 5_000_000 and parts["engine"] < 1_000_000 and parts["policies"] == 0, parts
-    costs.report("load of a codex without forbids: Cedar generation and the realm's schema", parts["generate"])
+    assert parts["forbids"] < 5_000_000 and parts["count"] == 0, parts
+    costs.report("load of a codex without forbids: the forbids", parts["forbids"])
     costs.report("load of a codex without forbids: sandbox, spawn to finish", parts["sandbox"])
     assert ok(capital, "tax_policy_draft", "ctl", **drafted(entry("ibi_urban", CAP + 1)))["policy"]
 

@@ -1,17 +1,22 @@
-"""The generated forbids in force (docs/codices/layered-codex.md §9.4, realms-gos#489), in process: the Cedar a layered
-codex's forbids become is parsed once when the codex becomes the running one and judges the operation's facts, each
-element of a list a forbid ranges over, and the replay of an accepted proposal. tests/deployed/test_forbids.py runs the
+"""The forbids in force (docs/codices/layered-codex.md §9.4, realms-gos#489), in process: a layered codex's forbids,
+handed over by the sandbox as data, are rebuilt and checked by the realm when the codex becomes the running one, and
+judge the operation's facts, each element of a list a forbid ranges over, and the replay of an accepted proposal. tests/deployed/test_forbids.py runs the
 same on the real wasm and measures what it costs."""
+
+import re
+from types import SimpleNamespace
 
 import pytest
 
 import world
 from core import auth, forbids, layered_codex as store, legislation, localtime, op, sandbox
 from core.db import Fail
-from ggg import Budget, FederalVote, LayeredCodex, PaymentAccount, PendingAction, Proposal, TaxPolicy
+from ggg import Budget, FederalVote, PaymentAccount, PendingAction, Proposal, TaxPolicy
 from kit import call, denied, ok, rows
 from realms.legislation import RESERVED
-from realms.legislation.cedar import FactSchema
+from realms.legislation import binding
+from realms.legislation.binding import FactSchema
+from realms.legislation.errors import LegislationError
 from test_budget_proposal import file_roads_budget, infrastructure_decides, vote
 from test_legislation_runtime import activate, layered
 from test_treasury import draft, setup_finance
@@ -70,21 +75,21 @@ def valencia():
 
 
 class Requests:
-    """The Cedar requests the realm makes: (action, facts) of each, in order."""
+    """The requests the realm asks its forbids, (action, facts) of each, in order, and the forbids it rebuilds."""
 
     def __init__(self, monkeypatch):
-        self.asked, self.loads, decide, load = [], [], auth.decide, auth.load
+        self.asked, self.loads, firing, load = [], [], forbids.firing, binding.load
 
-        def counting(principal, action, resource, entities, context):
-            self.asked.append((action.split("::")[-1].strip('"'), context.get("facts")))
-            return decide(principal, action, resource, entities, context)
+        def counting(loaded, action, facts):
+            self.asked.append((action, facts))
+            return firing(loaded, action, facts)
 
-        def loading(schema, policies):
-            self.loads.append(policies)
-            return load(schema, policies)
+        def loading(items, schema):
+            self.loads.append(items)
+            return load(items, schema)
 
-        monkeypatch.setattr(auth, "decide", counting)
-        monkeypatch.setattr(auth, "load", loading)
+        monkeypatch.setattr(forbids, "firing", counting)
+        monkeypatch.setattr(binding, "load", loading)
 
     def during(self, *call_args, **call_kwargs):
         before = len(self.asked)
@@ -120,7 +125,7 @@ def test_the_fact_schema_the_realm_bundles_is_one_the_library_reads():
     schema = FactSchema(FACTS)
     taxes = schema.actions["tax_policy_propose.taxes"]
     assert sorted(taxes.facts) == ["amount", "code", "kind", "rate", "subject"]  # TaxEntry.facts is a Value: no fact
-    assert (taxes.facts["rate"].type, taxes.facts["rate"].optional, taxes.facts["rate"].range) == ("Long", True, (0, 2**63 - 1))  # a Rate is above 100 % at will: Cedar bounds it
+    assert (taxes.facts["rate"].type, taxes.facts["rate"].optional, taxes.facts["rate"].range) == ("Long", True, (0, 2**63 - 1))  # a Rate is above 100 % at will: a 64-bit integer bounds it
     assert taxes.also == ("tax_policy_draft.taxes",)
     assert schema.actions["tax_policy_draft.taxes"].shape() == taxes.shape()
     revenue = schema.actions["budget_propose"].facts["revenue"]  # derived by the realm, so a fact like any other
@@ -131,73 +136,54 @@ def test_the_fact_schema_the_realm_bundles_is_one_the_library_reads():
     assert (basis.type, basis.optional) == ("Record", True) and "facts" not in schema.actions["tax_policy_draft.taxes"].facts
 
 
-def test_facts_are_cedar_values():
-    assert forbids.cedar_value("String", {"Cast": None}, "x") == "Cast"  # a variant's tag
-    assert forbids.cedar_value("Set<String>", ["b", "a", "b"], "x") == ["a", "b"]
-    assert forbids.cedar_value("Period", {"count": 3, "unit": {"Month": None}}, "x") == {"count": 3, "unit": "Month"}
-    assert forbids.cedar_value("Record", {"legal_basis": "consent"}, "x") == {}  # a forbid only tests that it is there
+def test_facts_are_values_a_forbid_compares():
+    assert forbids.fact_value("String", {"Cast": None}, "x") == "Cast"  # a variant's tag
+    assert forbids.fact_value("Set<String>", ["b", "a", "b"], "x") == ["a", "b"]
+    assert forbids.fact_value("Period", {"count": 3, "unit": {"Month": None}}, "x") == {"count": 3, "unit": "Month"}
+    assert forbids.fact_value("Record", {"legal_basis": "consent"}, "x") == {}  # a forbid only tests that it is there
     for kind, value in (("Long", True), ("Long", 2**63), ("Long", "5"), ("Bool", 1), ("String", 5), ("Set<String>", "ab"), ("Record", "x")):
         with pytest.raises(Fail):
-            forbids.cedar_value(kind, value, "x")
+            forbids.fact_value(kind, value, "x")
 
 
 OPERATIONS = {"tax_policy_propose", "tax_policy_draft", "codex_revert", "a"}
 
 
-def test_targets_name_the_actions_the_policies_forbid_and_refuse_a_reserved_operation():
-    facts = {"tax_policy_propose.taxes": {}, "tax_policy_draft.taxes": {}, "codex_revert": {}}
-    two = 'forbid (principal,\n        action in [Realm::Action::"tax_policy_propose.taxes",\n' \
-          '                   Realm::Action::"tax_policy_draft.taxes"],\n        resource)\n  when { true };\n'
-    assert forbids.targets(two, facts, OPERATIONS, RESERVED) == {"tax_policy_draft": ["tax_policy_draft.taxes"],
-                                                                 "tax_policy_propose": ["tax_policy_propose.taxes"]}
-    reserved = 'forbid (principal, action == Realm::Action::"codex_revert", resource)\n  when { true };\n'
+def bound(*actions):
+    return SimpleNamespace(actions=actions)
+
+
+def test_targets_name_the_actions_the_forbids_name_and_refuse_a_reserved_operation():
+    two = bound("tax_policy_propose.taxes", "tax_policy_draft.taxes")
+    assert forbids.targets([two], OPERATIONS, RESERVED) == {"tax_policy_draft": ["tax_policy_draft.taxes"],
+                                                            "tax_policy_propose": ["tax_policy_propose.taxes"]}
     with pytest.raises(Fail, match="no chapter may forbid codex_revert"):
-        forbids.targets(reserved, facts, OPERATIONS, RESERVED)
-    with pytest.raises(Fail, match="not scoped as the generator writes one"):  # it would forbid every operation
-        forbids.targets("forbid (principal, action, resource)\n  when { true };\n", facts, OPERATIONS, RESERVED)
-    with pytest.raises(Fail, match="has no facts"):
-        forbids.targets(two.replace("tax_policy_draft.taxes", "tax_policy_draft.nowhere"), facts, OPERATIONS, RESERVED)
-    assert forbids.targets("", facts, OPERATIONS, RESERVED) == {}
+        forbids.targets([bound("codex_revert")], OPERATIONS, RESERVED)
+    assert forbids.targets([], OPERATIONS, RESERVED) == {}
 
 
 def test_a_forbid_reaches_no_further_than_the_operations_it_names():
-    """The realm's own registry decides what an action is, not the sandbox: `call` is the action of every permission
-    decision, a forbid of one person is not what the generator writes, and a list of one is not either."""
-    facts = {"call": {}, "a": {}, "a.b": {}, "x": {}}
-    scope = 'forbid (%s, resource)\n  when { true };\n'
-    for head, why in (
-        ('principal, action == Realm::Action::"call"', "no operation of this realm"),
-        ('principal, action == Realm::Action::"x"', "no operation of this realm"),
-        ('principal, action == Realm::Action::"a.b.c"', "no operation of this realm"),
-        ('principal, action == Realm::Action::"a."', "no operation of this realm"),
-        ('principal == Realm::User::"alice", action == Realm::Action::"a"', "not scoped as the generator writes one"),
-        ('principal, action in [Realm::Action::"a"]', "not scoped as the generator writes one"),
-        ('principal, action == Realm::Action::"a" || action == Realm::Action::"a.b"', "not scoped"),
-        ('principal, action == Realm::Action::"a", resource == Realm::Realm::"1"', "not scoped"),
-    ):
-        with pytest.raises(Fail, match=why):
-            forbids.targets(scope % head, facts, OPERATIONS, RESERVED)
-    assert forbids.targets(scope % 'principal, action == Realm::Action::"a.b"', facts, OPERATIONS, RESERVED) == \
-        {"a": ["a.b"]}
+    """The realm's own registry decides what an action is, not the sandbox."""
+    for action in ("call", "x", "a.b.c", "a."):
+        with pytest.raises(Fail, match="no operation of this realm"):
+            forbids.targets([bound(action)], OPERATIONS, RESERVED)
+    assert forbids.targets([bound("a.b")], OPERATIONS, RESERVED) == {"a": ["a.b"]}
 
 
-def test_a_condition_never_names_the_principal_or_the_resource():
-    """The scope leaves both unconstrained so that no forbid is of one person; a condition that names one would be."""
-    facts = {"a": {}}
-    forbid = 'forbid (principal, action == Realm::Action::"a", resource)\n  when { %s };\n'
-    for condition in ('principal == Realm::User::"alice"', 'resource == Realm::Realm::"1"', "principal.banned",
-                      "!(principal.banned)", "context.facts.x && principal in Realm::User::\"a\"",
-                      "true && resource has x", "principal"):
-        with pytest.raises(Fail, match="names the principal or the resource"):
-            forbids.targets(forbid % condition, facts, OPERATIONS, RESERVED)
-        with pytest.raises(Fail, match="names the principal or the resource"):  # the next policy's, too
-            forbids.targets(forbid % "true" + forbid % condition, facts, OPERATIONS, RESERVED)
-    # the words inside a string, an annotation of the policy or a longer word are no use of them
-    notes = '@id("principal resource")\n@legislation("the principal, the resource")\n'
-    fine = forbid % "true" + notes + forbid % 'context.facts["principal"] == "resource"'
-    assert forbids.targets(fine, facts, OPERATIONS, RESERVED) == {"a": ["a"]}
-    assert forbids.targets(forbid % "context.principals.contains(1) && context.resources", facts, OPERATIONS,
-                           RESERVED) == {"a": ["a"]}
+def test_a_forbid_that_cannot_judge_the_facts_refuses():
+    class Breaks:
+        actions = ("a",)
+
+        def evaluate(self, facts):
+            raise LegislationError("no")
+
+    assert forbids.firing([Breaks()], "a", {}) and forbids.firing([Breaks()], "b", {}) == []
+
+
+def test_a_refusal_names_at_most_eight_of_the_forbids_that_fired():
+    fired = [SimpleNamespace(id=f"x/{i}", legislation="" if i else "Art. 1") for i in range(20)]
+    text = auth.refused_by(fired)
+    assert text.startswith(": refused by x/0 (Art. 1), x/1, ") and text.count("x/") == 8
 
 
 # ── What the legislation never sees ──────────────────────────────────────────────────────────────────────────────
@@ -209,7 +195,7 @@ def secret_rule(operation, expression, each=""):
 
 
 def test_a_forbid_cannot_read_what_an_operation_keeps_from_the_legislation(agora):
-    """realm_join's `code`, invite_create's `code` and request_decide's `reply` are text, so Cedar could compare them:
+    """realm_join's `code`, invite_create's `code` and request_decide's `reply` are text, so a forbid could compare them:
     their `secret=` keeps them out of the facts, and a forbid that names one is refused when the codex is built."""
     for operation, fact in (("realm_join", "code"), ("invite_create", "code"), ("request_decide", "reply")):
         chapters = {("x/town", "realm"): secret_rule(operation, f"F.{fact}.is_some()")}
@@ -229,7 +215,7 @@ def test_a_forbid_on_an_operation_with_a_secret_reads_the_facts_that_are_left(ag
     assert auth.live["forbids"]["types"]["realm_join"].keys() == {"nickname", "language", "home_zone"}
     out, asked = requests.during("realm_join", "dana", code="the invite code", nickname="root")
     assert "forbidden by the legislation" in out["error"]
-    assert asked[-1] == ("realm_join", {"nickname": "root"})  # the code never reached Cedar
+    assert asked[-1] == ("realm_join", {"nickname": "root"})  # the code never reached the forbids
     _, asked = requests.during("realm_join", "dana", code="the invite code", nickname="dana")
     assert asked[-1] == ("realm_join", {"nickname": "dana"})  # asked, and not refused by this rule
 
@@ -273,44 +259,41 @@ def test_one_request_asks_each_element_on_the_action_of_its_list(agora, requests
     valencia()
     out, asked = requests.during("tax_policy_draft", "bob", **drafted(entry("ibi_urban", CAP), entry("water", 5)))
     assert out["ok"]
-    assert asked == [("call", None),
-                     ("tax_policy_draft.taxes", {"code": "ibi_urban", "kind": "tax", "subject": "Land", "rate": CAP}),
+    assert asked == [("tax_policy_draft.taxes", {"code": "ibi_urban", "kind": "tax", "subject": "Land", "rate": CAP}),
                      ("tax_policy_draft.taxes", {"code": "water", "kind": "tax", "subject": "Land", "rate": 5})]
     policy = out["policy"]
     out, asked = requests.during("tax_policy_propose", "bob", policy=policy)
-    assert [action for action, _ in asked] == ["call", "tax_policy_propose.taxes", "tax_policy_propose.taxes"]
-    assert asked[1][1]["code"] == "ibi_urban" and asked[2][1]["rate"] == 5  # the saved policy's entries
+    assert [action for action, _ in asked] == ["tax_policy_propose.taxes", "tax_policy_propose.taxes"]
+    assert asked[0][1]["code"] == "ibi_urban" and asked[1][1]["rate"] == 5  # the saved policy's entries
 
 
-def test_an_operation_no_forbid_names_is_asked_once_on_call_as_before(agora, requests):
+def test_an_operation_no_forbid_names_asks_the_forbids_nothing(agora, requests):
     valencia()
     out, asked = requests.during("user_list", "bob")
-    assert out["ok"] and asked == [("call", None)]
+    assert out["ok"] and asked == []
 
 
 # ── In force once, until the codex goes ──────────────────────────────────────────────────────────────────────────
 
 
-def test_the_forbids_are_parsed_once_when_the_codex_becomes_the_running_one(agora, requests):
+def test_the_forbids_are_rebuilt_once_when_the_codex_becomes_the_running_one(agora, requests):
     codex = valencia()
-    assert len(requests.loads) == 1 and "ibi_urban_cap" in requests.loads[0]
+    assert len(requests.loads) == 1 and "ibi_urban_cap" in str(requests.loads[0])
     for rate in (CAP, CAP + 1, CAP):
         call("tax_policy_draft", "bob", **drafted(entry("ibi_urban", rate)))
-    assert len(requests.loads) == 1  # decisions reuse what the engine holds
-    legislation.warm(LayeredCodex[codex.id])  # a reload of the same forbids finds them parsed already
-    assert len(requests.loads) == 1
-    codex_of({(SPAIN, "tax"): SPAIN_TAX}, previous=codex.id)  # other forbids are parsed, once
+    assert len(requests.loads) == 1  # decisions reuse the forbids in force
+    codex_of({(SPAIN, "tax"): SPAIN_TAX}, previous=codex.id)  # other forbids are rebuilt, once
     assert len(requests.loads) == 2
 
 
 def test_a_realm_without_a_layered_codex_asks_and_loads_as_it_did(agora, requests):
-    assert auth.live["forbids"] is None and auth.live["policies"] == auth.GUARDRAILS + auth.POLICIES
+    assert auth.live == {"forbids": None, "unloaded": frozenset()}
     out, asked = requests.during("tax_policy_draft", "bob", **drafted(entry("ibi_urban", CAP + 1)))
-    assert out["ok"] and asked == [("call", None)]
+    assert out["ok"] and asked == []
     assert requests.loads == []
 
 
-def test_a_codex_whose_legislation_forbids_nothing_leaves_the_policies_alone(agora, requests):
+def test_a_codex_whose_legislation_forbids_nothing_rebuilds_nothing(agora, requests):
     codex_of({("x/town", "procedure"): "from realms.legislation import above\nclass Procedure(above('procedure')):\n    pass\n"})
     assert auth.live["forbids"] is None and requests.loads == []
 
@@ -323,37 +306,37 @@ def test_a_codex_that_goes_takes_its_forbids_with_it(agora, requests):
     assert ok("tax_policy_draft", "bob", **drafted(entry("ibi_urban", CAP + 1)))["policy"]
 
 
-def test_a_codex_the_engine_refuses_does_not_load_and_the_running_one_stays(agora, monkeypatch):
+def refuses(items, schema):
+    raise LegislationError("no")
+
+
+def test_a_codex_the_realms_checks_refuse_does_not_load_and_the_running_one_stays(agora, monkeypatch):
     first = valencia()
     running = auth.live["forbids"]
-
-    def refuses(schema, policies):
-        raise Fail("the Cedar policies do not validate: no")
-
-    monkeypatch.setattr(auth, "load", refuses)
+    monkeypatch.setattr(binding, "load", refuses)
     other = layered({(SPAIN, "tax"): SPAIN_TAX}, layers=[SPAIN])
-    with pytest.raises(Fail, match="do not validate"):
+    with pytest.raises(Fail, match="does not fit GGG's fact schema: no"):
         legislation.load(other)
     assert auth.live["forbids"] is running and legislation._state["codex"] == first.id
 
 
-def test_a_sandbox_that_fails_generating_the_cedar_does_not_load_the_codex(agora, monkeypatch):
+def test_a_sandbox_that_fails_binding_the_forbids_does_not_load_the_codex(agora, monkeypatch):
     first = valencia()
     running = auth.live["forbids"]
     call_in_box = sandbox.Resident.call
 
-    def fails_on_cedar(self, fn, **kwargs):
-        if fn == "cedar":
+    def fails_on_forbids(self, fn, **kwargs):
+        if fn == "forbids":
             raise RuntimeError("BudgetExceeded")
         return call_in_box(self, fn, **kwargs)
 
-    monkeypatch.setattr(sandbox.Resident, "call", fails_on_cedar)
+    monkeypatch.setattr(sandbox.Resident, "call", fails_on_forbids)
     with pytest.raises(Fail, match="the codex does not load: BudgetExceeded"):
         legislation.load(layered({(SPAIN, "tax"): SPAIN_TAX}, layers=[SPAIN]))
     assert auth.live["forbids"] is running and legislation._state["codex"] == first.id
 
 
-def test_build_validates_the_cedar_without_replacing_the_running_policies(agora, monkeypatch):
+def test_build_checks_the_forbids_without_replacing_the_running_ones(agora, monkeypatch):
     valencia()
     running = dict(auth.live)
     chapters = {(SPAIN, "tax"): SPAIN_TAX}
@@ -361,14 +344,10 @@ def test_build_validates_the_cedar_without_replacing_the_running_policies(agora,
     plan = {"realm": SPAIN, "layers": [SPAIN], "calendars": [],
             "chapters": [{"source": s, "subject_matter": d, "sha256": store.checksum(t)} for (s, d), t in chapters.items()]}
     out = legislation.build(plan, sources)
-    assert out["errors"] == [] and '@id("eu/es/tax/ibi_rate_required")' in out["cedar"]
+    assert out["errors"] == [] and "@id('eu/es/tax/ibi_rate_required')" in out["forbids"]
     assert auth.live == running
-
-    def refuses(schema, policies):
-        raise Fail("the Cedar policies do not validate: no")
-
-    monkeypatch.setattr(auth, "load", refuses)
-    assert legislation.build(plan, sources)["errors"] == ["the Cedar policies do not validate: no"]
+    monkeypatch.setattr(binding, "load", refuses)
+    assert legislation.build(plan, sources)["errors"] == ["a forbid does not fit GGG's fact schema: no"]
 
 
 # ── Facts the operation derives, and the replay ──────────────────────────────────────────────────────────────────
@@ -421,8 +400,8 @@ def test_a_replay_the_forbids_allow_runs_and_a_legacy_realms_replay_is_untouched
     draft("ROADS", "capital", 300)
     filed = file_roads_budget()
     vote(filed, "carla")
-    assert Proposal[filed].status == "executed"  # no layered codex: the replay asks Cedar nothing
-    assert {action for action, _ in requests.asked} <= {"call"} and auth.live["forbids"] is None
+    assert Proposal[filed].status == "executed"  # no layered codex: the replay asks the forbids nothing
+    assert requests.asked == [] and auth.live["forbids"] is None
 
     draft("ROADS", "capital", 200)
     codex_of({("x/town", "treasury"): BUDGET_CAP})
@@ -548,181 +527,80 @@ def test_the_voters_a_quarter_names_are_among_the_facts_the_capitals_forbids_see
 
 # ── What the realm will load, and what it can say ────────────────────────────────────────────────────────────────
 
-FORBID = 'forbid (principal, action == Realm::Action::"a", resource)\n  when { true };\n'
-
-
-def test_the_realm_loads_forbids_and_nothing_else_from_the_sandbox():
-    facts = {"a": {}}
-
-    def targets(text):
-        return forbids.targets(text, facts, OPERATIONS, RESERVED)
-
-    assert targets("@id(\"x\")\n" + FORBID) == {"a": ["a"]}
-    # what is inside a string is not code, whatever it says; an escaped quote does not close it
-    quoted = '@legislation("a permit (principal, action, resource); \\" forbid (// /* ")\n@id("x \\\\")\n' + FORBID
-    assert targets(quoted) == {"a": ["a"]}
-    assert targets('@legislation("Ley Orgánica 3/2018 \\u{1f600} \\n")\n' + FORBID) == {"a": ["a"]}  # text is free
-    smuggles = (
-        ("permit (principal, action, resource);\n", "permits"),
-        ("@id(\"p\")\npermit (principal, action == Realm::Action::\"a\", resource) when { context.public };\n", "permits"),
-        ("forbid(principal, action, resource);\n", "not a forbid written as"),  # a head the scan of heads would miss
-        ("//\nforbid (principal, action, resource) when { true }\n;", "never writes"),
-        ("\nforbid (principal, action, resource) when { true }\n;\n", "not scoped"),
-        # a comment ends at `\n` and at `\r`, and a quote in one opens a string for any reader that skips comments
-        ('// "\rpermit (principal, action, resource);\r// "\n', "control character|never writes"),  # the review's
-        ('// "\npermit (principal, action, resource);\n// "\n', "control character|never writes"),
-        ("\rpermit (principal, action, resource);\r", "never writes"),
-        ("\r\npermit (principal, action, resource);\r\n", "never writes"),
-        ("/* permit (principal, action, resource); */", "never writes"),
-        ('/* " */ permit (principal, action, resource); /* " */', "never writes"),
-        ("// permit (principal, action, resource);\n", "never writes"),
-        ("#permit (principal, action, resource);\n", "never writes"),
-        ("\u2028permit (principal, action, resource);\n", "never writes"),
-        ("\u0085permit (principal, action, resource);\n", "never writes"),
-        ("\\\"permit (principal, action, resource);\n", "never writes|does not close"),
-        ("\tpermit (principal, action, resource);\n", "never writes"),
-        ("\x00permit (principal, action, resource);\n", "never writes"),
-        ('@id("u\n")\n', "control character"),
-        ('@id("u\r")\n', "control character"),
-        ('@id("u\x7f")\n', "control character"),
-        ('@id("u)\n', "does not close"),
-    )
-    for smuggled, why in smuggles:
-        with pytest.raises(Fail, match=why):
-            targets(FORBID + smuggled)
-        with pytest.raises(Fail, match=why):
-            targets(smuggled + FORBID)  # first or last, it makes no difference
-
-
-def test_a_request_of_the_forbids_origin_is_never_the_permission_decision(agora):
-    """The permit that lets a forbids request through (auth.FORBIDS_ONLY) covers every action in `call`, so that only
-    a forbid can refuse an operation's facts; `call` itself is the permission decision and must never be let through."""
-    valencia()
-    entities = [{"uid": {"type": "Realm::User", "id": "bob"}, "attrs": {"permissions": [], "banned": False}, "parents": []},
-                {"uid": {"type": "Realm::Realm", "id": "1"}, "attrs": {}, "parents": []}]
-    context = {**auth.BLANK, "origin": "forbids"}
-
-    def decide(action, **more):
-        return auth.decide('Realm::User::"bob"', f'Realm::Action::"{action}"', 'Realm::Realm::"1"', entities,
-                           {**context, **more})
-
-    assert not decide("call")
-    assert decide("tax_policy_propose.taxes", facts={"code": "other", "kind": "tax", "subject": "Land"})  # no forbid fires
-    assert not decide("tax_policy_propose.taxes", facts={"code": "ibi_urban", "kind": "tax", "subject": "Land"})  # one does
-
-
-def test_the_comment_that_hides_a_permit_from_a_scan_is_real_to_the_engine():
-    """Cedar ends a `//` comment at `\\r` as at `\\n`, so a quote in one that is read as the start of a string hides the
-    `permit` after it: the engine grants what no scan that follows only `\\n` sees. The realm refuses such text."""
-    import cedarpy
-
-    hidden = FORBID + '// "\rpermit (principal, action, resource);\r// "\n'
-    request = {"principal": 'Realm::User::"u"', "action": 'Realm::Action::"other"', "resource": 'Realm::Realm::"1"',
-               "context": {}}
-    assert cedarpy.is_authorized(request, hidden, []).decision == cedarpy.Decision.Allow  # the permit works
-    assert cedarpy.is_authorized(request, FORBID, []).decision == cedarpy.Decision.Deny
-    with pytest.raises(Fail):
-        forbids.targets(hidden, {"a": {}}, OPERATIONS, RESERVED)
-
-
-def test_a_codex_whose_generated_cedar_smuggles_a_permit_is_not_loaded_nor_built(agora, monkeypatch):
-    first = valencia()
-    running = dict(auth.live)
+def tampered(monkeypatch, change):
     call_in_box = sandbox.Resident.call
 
-    def smuggles(self, fn, **kwargs):
+    def doctors(self, fn, **kwargs):
         reply = call_in_box(self, fn, **kwargs)
-        if fn == "cedar" and reply["cedar"]:
-            reply["cedar"] += "permit (principal, action, resource);\n"
+        if fn == "forbids" and reply.get("forbids"):
+            change(reply["forbids"])
         return reply
 
-    monkeypatch.setattr(sandbox.Resident, "call", smuggles)
-    other = layered({(SPAIN, "tax"): SPAIN_TAX}, layers=[SPAIN])
-    with pytest.raises(Fail, match="permits"):
-        legislation.load(other)
+    monkeypatch.setattr(sandbox.Resident, "call", doctors)
+
+
+@pytest.mark.parametrize("change, why", [
+    (lambda items: items[0].update(action="call"), "names 'call', which has no facts"),
+    (lambda items: items[0].update(action="codex_revert", expression=["literal", True]), "no chapter may forbid"),
+    (lambda items: items[0].update(permit=True), "a forbid is {id"),
+    (lambda items: items[0].update(expression=["permit"]), "is not a node"),
+    (lambda items: items[0].update(expression=["fact", "code"]), "is a condition"),
+    (lambda items: items[0].update(expression=["not", ["fact", "nowhere"]]), "has no fact nowhere"),
+    (lambda items: items[0]["settings"].update(capital=False), "the settings its tree reads"),
+    (lambda items: items.append(dict(items[0])), "share the id"),
+    (lambda items: items[0].update(id="x\n"), "printable text"),
+    (lambda items: items.__setitem__(0, "permit (principal, action, resource);"), "a forbid is {id"),
+], ids=["call", "reserved", "field", "tag", "not-a-condition", "unknown-fact", "settings", "same-id", "id",
+        "text"])
+def test_a_codex_whose_sandbox_hands_over_forbids_the_realm_does_not_check_is_not_loaded_nor_built(
+        agora, monkeypatch, change, why):
+    first = valencia()
+    running = dict(auth.live)
+    tampered(monkeypatch, change)
+    with pytest.raises(Fail, match=re.escape(why)):
+        legislation.load(layered({(SPAIN, "tax"): SPAIN_TAX}, layers=[SPAIN]))
     chapters = {(SPAIN, "tax"): SPAIN_TAX}
     plan = {"realm": SPAIN, "layers": [SPAIN], "calendars": [],
             "chapters": [{"source": s, "subject_matter": d, "sha256": store.checksum(t)} for (s, d), t in chapters.items()]}
     built = legislation.build(plan, {store.checksum(t): t for t in chapters.values()})
-    assert any("permits" in e for e in built["errors"])
+    assert built["forbids"] is None and any(why in e for e in built["errors"]), built["errors"]
     assert auth.live == running and legislation._state["codex"] == first.id
 
 
-def test_the_sandbox_hands_over_policy_text_and_the_realm_builds_the_schema_and_the_fact_types_itself(agora, monkeypatch):
-    """What the realm validates the codex's forbids against, and builds its requests from, is its own: a reply that
-    carries another schema or other fact types (which the sandbox no longer sends) changes nothing."""
+def test_the_sandbox_hands_over_forbids_and_the_realm_reads_the_fact_types_itself(agora, monkeypatch):
+    """What the realm checks the codex's forbids against, and builds its requests from, is its own: a reply that
+    carries a schema or fact types of its own changes nothing."""
     row = valencia()
-    schema, types = auth.live["schema"], auth.live["forbids"]["types"]
+    types = auth.live["forbids"]["types"]
     legislation.load(None)
     call_in_box = sandbox.Resident.call
 
     def doctors(self, fn, **kwargs):
         reply = call_in_box(self, fn, **kwargs)
-        if fn == "cedar":
-            reply["schema"] = "namespace Realm { entity User; }"  # nothing the policies could validate against
+        if fn == "forbids":
+            reply["schema"] = {"tax_policy_draft.taxes": {"facts": {}}}
             reply["facts"] = {action: {fact: ["Bool", True] for fact in facts} for action, facts in types.items()}
         return reply
 
     monkeypatch.setattr(sandbox.Resident, "call", doctors)
     legislation.load(row)
-    assert auth.live["schema"] == schema and auth.live["forbids"]["types"] == types
+    assert auth.live["forbids"]["types"] == types
     plan = {"realm": SPAIN, "layers": [SPAIN], "calendars": [], "chapters": [
         {"source": SPAIN, "subject_matter": "tax", "sha256": store.checksum(SPAIN_TAX)}]}
     assert legislation.build(plan, {store.checksum(SPAIN_TAX): SPAIN_TAX})["errors"] == []
     assert "forbidden by the legislation" in denied("tax_policy_draft", "bob", **drafted(entry("ibi_urban", CAP + 1)))
 
 
-def test_the_schema_the_realm_builds_is_the_one_the_library_writes_over_all_of_ggg_facts(agora):
+def test_the_fact_types_the_realm_reads_are_ggg_facts_of_the_actions_named(agora):
     from core.legislation_sandbox import readable
     from ggg_facts import FACTS
-    from realms.legislation.cedar import schema
 
     valencia()
     named = sorted(action for actions in auth.live["forbids"]["targeted"].values() for action in actions)
     assert named == ["tax_policy_draft.taxes", "tax_policy_propose.taxes"]
     whole = FactSchema(readable(FACTS, legislation._secrets()))
-    assert auth.live["schema"] == schema(whole, (), auth.CONTEXT, named)
-
-
-def test_a_forbid_text_that_names_part_of_what_a_forbid_runs_on_is_not_loaded(agora, monkeypatch):
-    """A forbid on tax_policy_propose.taxes runs on tax_policy_draft.taxes too and the generator names both actions:
-    a text that names one alone does not fit the fact schema the realm builds from."""
-    first = valencia()
-    running = dict(auth.live)
-    call_in_box = sandbox.Resident.call
-
-    def narrows(self, fn, **kwargs):
-        reply = call_in_box(self, fn, **kwargs)
-        if fn == "cedar":
-            reply["cedar"] = f"forbid ({forbids.head_of(['tax_policy_propose.taxes'])}\n  when {{ true }};\n"
-        return reply
-
-    monkeypatch.setattr(sandbox.Resident, "call", narrows)
-    with pytest.raises(Fail, match="does not fit GGG's fact schema"):
-        legislation.load(layered({(SPAIN, "tax"): SPAIN_TAX}, layers=[SPAIN]))
-    assert auth.live == running and legislation._state["codex"] == first.id
-
-
-def test_the_reason_is_a_courtesy_and_the_sandbox_is_not_trusted_with_it(agora, monkeypatch):
-    valencia()
-    answers = [RuntimeError("boom"), Fail("not loaded"), None, "x", {"id": "a"}, [{"id": 1, "legislation": "c"}],
-               [{"id": "a", "legislation": 3}], ["a"], [{"legislation": "c"}]]
-    for answer in answers:
-        def ask(fn, **kwargs):
-            if isinstance(answer, Exception):
-                raise answer
-            return answer
-
-        with monkeypatch.context() as m:
-            m.setattr(legislation, "_call", ask)
-            assert legislation.firing("tax_policy_draft.taxes", {}) == []
-            message = denied("tax_policy_draft", "bob", **drafted(entry("ibi_urban", CAP + 1)))
-        assert message.endswith("tax_policy_draft is forbidden by the legislation: taxes[0]"), (answer, message)
-    many = [{"id": "x" * 500, "legislation": None}] * 20
-    with monkeypatch.context() as m:
-        m.setattr(legislation, "_call", lambda fn, **kwargs: many)
-        found = legislation.firing("tax_policy_draft.taxes", {})
-    assert len(found) == 8 and found[0] == {"id": "x" * 200, "legislation": ""}
+    assert auth.live["forbids"]["types"] == {a: {n: [f.type, f.optional] for n, f in whole.actions[a].facts.items()}
+                                             for a in named}
 
 
 # ── A codex that does not load, and the lists the forbids judge ──────────────────────────────────────────────────
@@ -861,10 +739,10 @@ def test_a_reserved_operation_and_a_proposal_about_one_meet_no_forbid(agora, req
     revert = {"op": "codex_revert", "args": {"codex": earlier.id}}
     before = len(requests.asked)
     blocked = ok("proposal_create", "alice", title="blocked", action=revert)["proposal"]  # filing: no forbid
-    assert {action for action, _ in requests.asked[before:]} == {"call"}
+    assert requests.asked[before:] == []
     for voter in world.PEOPLE:  # voting and executing: none either
         call("proposal_vote", voter, proposal=blocked, choice="yes")
     assert Proposal[blocked].status in ("executed", "failed")
-    assert {action for action, _ in requests.asked[before:]} == {"call"}
+    assert requests.asked[before:] == []
     out, asked = requests.during("codex_revert", "ctl")  # the operation itself
-    assert [action for action, _ in asked] == ["call"] and out["kind"] != "forbidden"
+    assert asked == [] and out["kind"] != "forbidden"

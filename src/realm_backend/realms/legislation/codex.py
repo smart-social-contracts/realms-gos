@@ -137,13 +137,13 @@ def chapter_line(error, file):
     return line
 
 
-def _cedar():
-    """The Cedar generator, imported when a codex is built or installed: hooks and guards never need
+def _binding():
+    """The binding of forbids, imported when a codex is built or installed: hooks and guards never need
     it, and compiling a bundled module costs the realm tens of millions of instructions on first use.
     """
-    from realms.legislation import cedar
+    from realms.legislation import binding
 
-    return cedar
+    return binding
 
 
 class Codex(metaclass=Sealed):
@@ -152,7 +152,7 @@ class Codex(metaclass=Sealed):
     checked against; ``modules`` what a chapter's ``from ggg import ...`` resolves to: the read-only view of
     GGG's entities the realm supplies (D3, #488), any object whose attributes are the entity names with
     their read methods. Without one, importing ``ggg`` is refused. ``facts`` is GGG's fact schema, as
-    ``cedar.FactSchema`` reads it: the forbids are checked against it, and the Cedar is generated from it.
+    ``binding.FactSchema`` reads it: the forbids are checked against it.
     ``installed``: the chapters passed the checks of an install already, so a guard of an operation that became
     hook-only since (chapter.NEWLY_HOOK_ONLY) is listed in ``ignored`` instead of refused.
     """
@@ -165,7 +165,7 @@ class Codex(metaclass=Sealed):
             self.index(realm)
         self.realm = realm
         self.operations = None if operations is None else frozenset(operations)
-        self.facts = None if facts is None else _cedar().FactSchema(facts)
+        self.facts = None if facts is None else _binding().FactSchema(facts)
         self.modules = dict(modules or {})
         self.chapters = {}  # subject matter -> classes, top to bottom
         self.calendars = {}  # source -> its calendar.json
@@ -378,15 +378,15 @@ class Codex(metaclass=Sealed):
         )
 
     def use_facts(self, facts):
-        """Check the forbids against GGG's fact schema ``facts`` (as ``cedar.FactSchema`` reads it) from now on. The
+        """Check the forbids against GGG's fact schema ``facts`` (as ``binding.FactSchema`` reads it) from now on. The
         realm gives it to a codex that holds forbids only: building it costs some 400 M instructions in its sandbox.
         """
-        self.facts = _cedar().FactSchema(facts)
+        self.facts = _binding().FactSchema(facts)
 
     def forbids(self):
         """Every forbid of every chapter, bound to this realm (layered-codex.md §6, §9.4): its ``S.``
         settings read from the subject matter as it resolves here, and its tree checked against the fact
-        schema. In a fixed order, so the Cedar is canonical: layers top to bottom, subject matters by name,
+        schema. In a fixed order, so their text is canonical: layers top to bottom, subject matters by name,
         and each chapter's forbids as written. A forbid the checks refuse raises ``Refused``.
         """
         if self.facts is None:
@@ -402,21 +402,12 @@ class Codex(metaclass=Sealed):
                     resolved = self.resolved(subject_matter)
                     for member in cls.__own__.values():
                         if member.kind == "forbid":
-                            bound.append(_cedar().bind(member, resolved, self.facts))
+                            bound.append(_binding().bind(member, resolved, self.facts))
         return bound
 
-    def cedar(self, generic=False):
-        """The generated Cedar of every forbid (§5.8): settings folded to their values in this realm, or
-        left open as ``context.settings`` for the analysis (``generic``, §12.3)."""
-        return _cedar().policies(self.forbids(), generic)
-
-    def cedar_schema(self, generic=False, context=None, only=None):
-        """The Cedar schema the generated policies validate against: every action of the fact schema (or
-        those ``only`` names), with ``context`` (the realm's context fields and their Cedar types) plus
-        ``facts``, and the open ``settings`` in the generic mode."""
-        return _cedar().schema(
-            self.facts, self.forbids() if generic else (), context, only
-        )
+    def listing(self):
+        """The canonical text of every forbid (§5.8), settings folded to their values in this realm."""
+        return _binding().listing(self.forbids())
 
     def context(self, now=0, approvals=(), local_day=None, read=None):
         """A call's context: the time, the approvals the operation carries and the realm's local-day function

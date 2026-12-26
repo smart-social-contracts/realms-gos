@@ -19,7 +19,7 @@ from ggg_ranges import RANGES
 from kit import call, ok
 
 DID = (pathlib.Path(__file__).resolve().parents[2] / "ggg" / "ggg.did").read_text()
-LONG = 2**63 - 1  # Cedar's: GGG bounds a Rate and a plain number no lower
+LONG = 2**63 - 1  # a 64-bit integer's: GGG bounds a Rate and a plain number no lower
 MONEY = 2**128 - 1
 
 

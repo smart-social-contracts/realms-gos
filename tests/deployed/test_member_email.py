@@ -1,4 +1,4 @@
-"""Member email (realms-gos#893, api.email) in the packed wasm: the realm's own Cedar engine keeps ``email.deliver``
+"""Member email (realms-gos#893, api.email) in the packed wasm: the realm's permission check keeps ``email.deliver``
 from every holder of ``all``, and the senders' vetKey is derived for ``email-senders:<epoch>`` on a subnet that holds
 the key. tests/ggg/test_email.py has the flows; this checks what only the built canister shows.
 """

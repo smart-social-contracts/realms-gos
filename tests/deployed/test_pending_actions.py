@@ -51,7 +51,7 @@ assert out["ok"] and out["action"]["status"] == "done", out
 """
 COUNT = "from ggg import PaymentAccount, Forward\nprint(PaymentAccount.count(), Forward.count())"
 # The instructions of a filing and of an approval, with margin: measured on PocketIC at about 100M and 150M (a filing
-# writes a record, an audit event and a notice and meets one Cedar decision; an approval meets two and runs the call).
+# writes a record, an audit event and a notice and meets one permission decision; an approval meets two and runs the call).
 FILING_BUDGET = APPROVAL_BUDGET = 300_000_000
 
 
