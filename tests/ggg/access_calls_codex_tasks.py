@@ -39,4 +39,6 @@ CALLS = {
     "member_standing": (None, {"user": "alice"}, None),
     "invoice_due_list": (overdue, {"status": "overdue", "due_before": 2_000_000_000}, None),
     "invoice_surcharge": (overdue, lambda: {"invoice": made["overdue"], "amount": 50, "due_at": 2_000_000_000}, None),
+    "codex_update_rules": (None, {}, None),
+    "codex_facts": (None, {}, None),
 }
