@@ -44,3 +44,48 @@ def test_no_codex_refuses_a_seat_of_the_root_department():
     ok("position_create", "ctl", department=top.id, position="root.officer", headcount=2)
     assert ok("appoint", "ctl", user="bob", position="root.officer")["appointment"]
     assert asked() == []
+
+
+VOTES = '''
+from ggg_sdk import hook, realm
+
+
+@hook
+def member_realm_vote(args):
+    realm.effect("notification_send", recipient="User:alice", title="asked about " + args["vote"])
+    return {"department": "Infrastructure"}
+
+
+@hook
+def federal_vote_outcome(args):
+    realm.effect("notification_send", recipient="User:alice", title="asked about the outcome")
+    return {"passed": []}
+'''
+
+
+def install_votes():
+    manifest = {"id": "votes", "version": "1.0.0", "codex_api_version": 2,
+                "hooks": ["member_realm_vote", "federal_vote_outcome"], "capabilities": ["notification_send"]}
+    ok("codex_install", "ctl", manifest=manifest, source=VOTES)
+
+
+def test_a_codex_asked_who_gives_the_realms_word_on_a_vote_of_another_changes_nothing():
+    from api import member_realms
+    from core.op import run
+
+    build()
+    install_votes()
+    chosen = run(member_realms.deciding("eu", "FV-1", {"op": "governance_update", "args": {}}))
+    assert chosen.id == "Infrastructure"  # its answer stands
+    assert asked() == []  # what it asked to do was not done
+
+
+def test_a_function_the_realm_asks_only_for_an_answer_fails_if_it_asks_for_an_effect():
+    from api import codex
+    from core.op import run
+
+    build()
+    install_votes()
+    out = run(codex.hook("federal_vote_outcome", {"votes": []}, effects="refuse"))
+    assert not out["ok"] and "asks for notification_send: it only answers" in out["error"]
+    assert asked() == []
