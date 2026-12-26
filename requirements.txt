@@ -2,7 +2,7 @@ ic-basilisk==0.15.2
     # via
     #   -r realms/requirements.in
     #   ic-basilisk-toolkit
-ic-basilisk-toolkit==0.6.1
+ic-basilisk-toolkit==0.6.4
     # via -r realms/requirements.in
 ic-python-db==0.17.0
     # via
