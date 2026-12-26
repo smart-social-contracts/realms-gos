@@ -392,9 +392,11 @@ The rules (the checker enforces them, §12):
    write an entity; it queues operations.
 3. **Public members** are hooks, guards and `compute_` methods named after GGG operations, helpers
    (other public methods), settings, or forbids. A method named `on_x`, `check_x` or `compute_x` must
-   name a GGG operation `x`. Names starting with `_` are private: other chapters can't call them.
-4. **Every public member in a layer other than the realm's own** carries `legislation="..."`, the
-   citation of the provision it implements. It is optional in the realm's own layer.
+   name a GGG operation `x`. Names starting with `_` are private: other chapters can't call them, and a
+   lower layer can't define a private name a layer above defines, so the layer's own methods call it as
+   that layer wrote it. The flattened view (§5.9) shows the public members and every forbid.
+4. **Every public member and every forbid in a layer other than the realm's own** carries
+   `legislation="..."`, the citation of the provision it implements. It is optional in the realm's own layer.
 5. **Single inheritance only.** No metaclasses, no class decorators, no nested classes, no `exec`,
    `eval`, `compile`, `globals`, `locals`, `setattr`, `__import__`, `open`, no dunder attribute access
    (`__class__`, `__dict__`, `__bases__`, `__subclasses__`, ...). These are the same restrictions as

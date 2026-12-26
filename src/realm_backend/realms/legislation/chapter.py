@@ -450,7 +450,8 @@ def _member(key, value, load, refuse):
             f'{key}: legislation="..." is a string, not {type(legislation).__name__}',
             line,
         )
-    if not key.startswith("_") and not load.own and legislation is None:
+    # A forbid applies whatever its name, so it cites its provision as a public member does.
+    if (not key.startswith("_") or kind == "forbid") and not load.own and legislation is None:
         refuse(
             f'{key} needs legislation="...": {load.source} is not the realm\'s own layer',
             line,
@@ -470,6 +471,9 @@ def _rule(member, upper, refuse):
         )
     if upper.mark == FIXED:
         refuse(f"{name} is fixed by {upper.file}{upper.cited}", line)
+    if name.startswith("_"):
+        # A private name is the layer's own: its methods, a fixed one included, call it as that layer wrote it.
+        refuse(f"{name} is private to {upper.file}: a lower layer cannot define it", line)
     if member.category != upper.category:
         refuse(
             f"{name} is a {upper.category} in {upper.file}{upper.cited}: a lower layer cannot make it a {member.category}",

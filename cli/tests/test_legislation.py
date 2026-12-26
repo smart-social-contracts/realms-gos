@@ -718,6 +718,56 @@ def test_public_members_above_the_realm_carry_a_citation_and_the_realm_need_not(
     assert cls.capital is True
 
 
+CEILING = (
+    "from realms.legislation import above, fixed\nclass Tax(above('tax')):\n"
+    "    _limit = 100\n"
+    "    @fixed(legislation='TRLRHL Art. 72')\n    def check_tax_assess(self, args):\n"
+    "        if args['amount'] > self._ceiling():\n            return self.deny('above the ceiling')\n"
+    "    def _ceiling(self):\n        return self._limit\n"
+)
+LOWER_PRIVATE = {
+    "_ceiling": "    def _ceiling(self):\n        return 1000000000000\n",
+    "_limit": "    _limit = 1000000000000\n",
+}
+
+
+@pytest.mark.parametrize("source", ["eu/es/vc", VALENCIA])
+@pytest.mark.parametrize("name", sorted(LOWER_PRIVATE))
+def test_a_private_name_belongs_to_the_layer_that_defines_it(source, name):
+    """No lower layer, another source's or the realm's own, defines a ``_`` name a layer above defines: the fixed guard
+    above runs with the helper and the setting its own layer wrote."""
+    from realms.legislation.context import Args
+
+    c = codex()
+    c.load("eu/es", "tax", CEILING)
+    text = "from realms.legislation import above\nclass Tax(above('tax')):\n" + LOWER_PRIVATE[name]
+    assert refused(c, source, "tax", text) == (
+        f"{source}/tax.py:3: {name} is private to eu/es/tax.py: a lower layer cannot define it"
+    )
+    c.load(VALENCIA, "tax", "from realms.legislation import above\nclass Tax(above('tax')):\n    _other = 1\n")
+    guard = c.instance("tax", c.context()).check_tax_assess
+    assert repr(guard(Args({"amount": 5000}))) == "deny('above the ceiling')"
+
+
+def test_a_forbid_cites_its_provision_whatever_its_name_and_the_view_shows_it():
+    """A forbid applies whatever its name: outside the realm's own layer it cites its provision, and the flattened view
+    lists it with the public members. The private helper and setting stay out of the view."""
+    from realms.legislation.view import flatten
+
+    rule = "from realms.legislation import F, above, forbid\nclass Tax(above('tax')):\n    _cap = forbid('tax_policy_propose', F.code == 'ibi_urban'{})\n"
+    c = codex()
+    assert refused(c, "eu/es", "tax", rule.format("")) == (
+        'eu/es/tax.py:3: _cap needs legislation="...": eu/es is not the realm\'s own layer'
+    )
+    c.load("eu/es", "tax", rule.format(", legislation='TRLRHL Art. 72.3'") + "    _limit = 1\n    def _helper(self):\n        return 1\n")
+    c.load(VALENCIA, "tax", "from realms.legislation import F, above, forbid\nclass Tax(above('tax')):\n"
+           "    _own = forbid('tax_policy_propose', F.code == 'ibi_rustic')\n")
+    assert flatten(c, "tax")["members"] == [
+        {"name": "_cap", "kind": "forbid", "mark": None, "layers": [{"source": "eu/es", "legislation": "TRLRHL Art. 72.3"}]},
+        {"name": "_own", "kind": "forbid", "mark": None, "layers": [{"source": VALENCIA, "legislation": None}]},
+    ]
+
+
 @pytest.mark.parametrize(
     "text, reason",
     [
