@@ -233,7 +233,9 @@ test('a member files a case against another member', async ({ page }) => {
 		await app.getByRole('button', { name: 'Create litigation', exact: true }).click();
 		await app.locator('#jl-defendant').fill(principal(defendant));
 		await app.locator('#jl-title').fill(title);
-		await app.locator('#jl-desc').fill('The fence of the square stands on the wrong side.');
+		// The page shares a description only with the people of the courts the member chooses. Both courts here are run
+		// by the Justice department, where no seat is filled (a judge's seat is the court's), so nobody could read one:
+		// the case is filed without a description, as the page offers.
 		await app.getByRole('button', { name: 'Create Litigation', exact: true }).click();
 		const created = app.getByText(/Litigation case \S+ created!/);
 		await expect(created).toBeVisible({ timeout: 120_000 });
