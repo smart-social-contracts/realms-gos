@@ -45,7 +45,8 @@ def voting(at=SITE, more=None, source=VOTING, **changes):
 
 
 def codex_package(at=SITE, version="1.0.0"):
-    return package({"manifest.json": json.dumps(manifest(version)).encode(), "backend/hooks.py": SOURCE.encode()}, at)
+    return package({"manifest.json": json.dumps(manifest(version, kind="codex")).encode(),
+                    "backend/hooks.py": SOURCE.encode()}, at)
 
 
 def job(job_id="J-1"):
@@ -83,7 +84,8 @@ def registry(realm):
         return [{"path": path, "sha256": sha(body)} for (at, path), body in held.items() if at == namespace]
 
     fake_chain.peer("registry", list_files=files,
-                    get_file_size=lambda arg: {"sha256": sha(of(arg))} if of(arg) else {"error": "not found"},
+                    get_file_size=lambda arg: {"sha256": sha(of(arg)), "sha256_source": "registry"} if of(arg)
+                    else {"error": "not found"},
                     get_file=lambda arg: {"content_b64": base64.b64encode(of(arg)).decode()} if of(arg) else {"error": "not found"},
                     get_namespace_approval_icc=lambda ns: approvals.get(ns, {"approved": False, "status": "unapproved"}))
     r = Realm["1"]
@@ -93,12 +95,21 @@ def registry(realm):
 
 
 def seal(registry, args, namespace="ext/voting/2.1.0", approver="market"):
-    """The file registry holds the package of ``args`` in ``namespace``, as it is served, and ``approver`` approved it."""
+    """The file registry holds the package of ``args`` in ``namespace``, as it is served, and ``approver`` approved it,
+    for the package digest of the files it holds there."""
     held, approvals = registry
     at = args["url"].rpartition("/")[0] + "/"
     held.update({(namespace, url.removeprefix(at)): body for url, (_, body) in fake_chain.state["web"].items()
                  if url.startswith(at)})
-    approvals[namespace] = {"approved": True, "approver": approver}
+    approvals[namespace] = {"approved": True, "approver": approver, "digest": approved_digest(held, namespace)}
+
+
+def approved_digest(held, namespace):
+    """The package digest a file registry names in its approval of ``namespace``: of the bytes it holds there itself, of
+    the files an install takes."""
+    files = {path: body for (at, path), body in held.items() if at == namespace}
+    taken = json.loads(files["manifest.json"])
+    return extensions.package_digest({path: sha(body) for path, body in files.items() if packages.taken(path, taken)})
 
 
 # ---- the same two arguments install an extension, a single-file codex and a layered one
@@ -190,8 +201,19 @@ def test_a_package_of_another_kind_or_name_is_refused(realm):
     assert Extension.count() == 0 and Codex.count() == 0
 
 
+@pytest.mark.parametrize("changes", [{"id": ""}, {"id": "../agora"}, {"id": "."}, {"version": ""}, {"version": "1/0"}])
+def test_a_codex_package_is_known_by_an_id_and_a_version_that_are_one_part_of_a_path(realm, changes):
+    """A codex is known by its id, whatever its name: one that names none would install under another name than the one
+    its voters were shown."""
+    served = {**manifest("1.0.0", name="casals", kind="codex"), **changes}
+    args = package({"manifest.json": json.dumps(served).encode(), "backend/hooks.py": SOURCE.encode()})
+    failing("codex_install", "names no id and version", **args)
+    assert Codex.count() == 0
+
+
 @pytest.mark.parametrize("args, reason", [
-    ({"url": "http://a.test/x"}, "over https"), ({"url": 5}, "over https"), ({"checksum": "sha256:zz"}, "64 hex digits"),
+    ({"url": "http://a.test/x"}, "an https address"), ({"url": 5}, "an https address"),
+    ({"checksum": "sha256:zz"}, "64 hex digits"),
     ({"checksum": None}, "64 hex digits"), ({"extension": 5}, "extension is text")])
 def test_an_extension_install_that_cannot_run_is_refused_before_a_vote(realm, args, reason):
     world.policy(root(), 2, 3)
@@ -235,7 +257,7 @@ def test_a_realm_that_requires_the_seal_installs_only_what_the_marketplace_vouch
     args = make(f"https://registry-id.icp0.io/{namespace}/")
     unsealed = ok("package_seal", "alice", **args)
     assert not unsealed["sealed"] and unsealed["required"] and "nobody vouches" in unsealed["reason"]
-    failing(op, "nobody vouches for", **args)
+    failing(op, "is not approved by the marketplace", **args)
     seal(registry, args, namespace, approver="someone-else")
     assert "does not trust" in ok("package_seal", "alice", **args)["reason"]
     failing(op, "whom this realm does not trust", **args)
@@ -250,9 +272,9 @@ def test_the_seal_is_on_the_bytes_not_on_the_address(registry):
     seal(registry, voting(SEALED))
     forged = voting(SEALED, source=VOTING + "\n# other")
     assert "is sha256:" in ok("package_seal", "alice", **forged)["reason"]
-    failing("extension_install", "is sha256:", **forged)
+    failing("extension_install", "ext/voting/2.1.0 is approved for sha256:", **forged)
     elsewhere = voting("https://evil.example/ext/voting/2.1.0/", source=VOTING + "\n# other")
-    failing("extension_install", "is sha256:", **elsewhere)
+    failing("extension_install", "ext/voting/2.1.0 is approved for sha256:", **elsewhere)
     assert Extension["voting"] is None
 
 
@@ -262,6 +284,21 @@ def test_a_realm_can_pin_a_package_nobody_else_vouches_for(registry):
     ok("extension_install", "ctl", **args)
     run_job()
     assert job()["approved_by"] == args["checksum"]
+
+
+def test_a_pin_of_the_package_digest_vouches_for_the_same_files_under_any_list(registry):
+    """The digest covers the files an install takes: a list that adds a file the install does not take names the same."""
+    pinned = voting(more={"frontend/dist/a.js": b"a"})
+    files = packages.parse(fake_chain.state["web"][pinned["url"]][1].decode(), pinned["url"])
+    digest = extensions.listed_digest(files, MANIFEST)
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[digest])
+    relisted = voting("https://raw.example.test/org/repo/ffff/voting/", more={"frontend/dist/a.js": b"a", "README.md": b"hi"})
+    assert relisted["checksum"] != pinned["checksum"]
+    ok("extension_install", "ctl", **relisted)
+    run_job()
+    assert job()["status"] == "done" and job()["approved_by"] == digest
+    other = voting("https://raw.example.test/org/repo/eeee/voting/", more={"frontend/dist/a.js": b"b"})
+    failing("extension_install", "nobody vouches for it", **other)
 
 
 def test_a_realm_that_requires_no_seal_still_shows_its_voters_whether_there_is_one(registry):
@@ -282,16 +319,41 @@ def test_a_layered_codexs_change_list_can_carry_the_seal(registry):
     assert ok("package_seal", "alice", **args)["sealed"]
 
 
-def test_a_sealed_list_vouches_only_for_the_files_of_its_own_namespace(registry):
-    """The marketplace approves the files it finds in a namespace, and a list among them can name any others."""
-    held, _ = registry
-    args = voting("https://evil.example/ext/voting/2.1.0/", source=VOTING + "\n# nobody looked at this")
+def test_a_change_lists_seal_takes_only_the_hash_the_registry_computed(registry):
+    """A file the registry names by path vouches for its bytes by the hash the registry took of them, not one an uploader
+    stated."""
+    args = change_list(own_layer(), url="https://registry-id.icp0.io/changes/arcadia/first/list.json")
+    held, approvals = registry
+    held[("changes/arcadia/first", "list.json")] = fake_chain.state["web"][args["url"]][1]
+    approvals["changes/arcadia/first"] = {"approved": True, "approver": "market"}
+    registry_peer = fake_chain.state["peers"]["registry"]
+    registry_peer.replies["get_file_size"] = {"sha256": args["checksum"].removeprefix("sha256:"), "sha256_source": "uploader"}
+    sealed = ok("package_seal", "alice", **args)
+    assert not sealed["sealed"] and "did not hash changes/arcadia/first/list.json itself" in sealed["reason"]
+
+
+def test_an_approval_vouches_only_for_the_package_digest_it_names(registry):
+    """The marketplace approves the files it finds in a namespace, and the registry names their package digest, hashed
+    from the bytes it holds. A list served beside them, or a hash its records state as an uploader gave it, lends that
+    approval to no other bytes."""
+    held, approvals = registry
+    other = VOTING + "\n# nobody looked at this"
+    args = voting("https://evil.example/ext/voting/2.1.0/", source=other)
     seal(registry, args)
     held[("ext/voting/2.1.0", "backend/entry.py")] = VOTING.encode()  # what the marketplace looked at
-    assert "backend/entry.py is not the one" in ok("package_seal", "alice", **args)["reason"]
-    failing("extension_install", "backend/entry.py is not the one ext/voting/2.1.0 holds", **args)
-    del held[("ext/voting/2.1.0", "backend/entry.py")]
-    failing("extension_install", "nobody vouches for it", **args)
+    approvals["ext/voting/2.1.0"]["digest"] = approved_digest(held, "ext/voting/2.1.0")
+    stated = {"backend/entry.py": sha(other.encode())}  # what an uploader stated, unchecked
+    registry_peer = fake_chain.state["peers"]["registry"]
+    registry_peer.replies["list_files"] = lambda arg: [
+        {"path": path, "sha256": stated.get(path) or sha(body), "sha256_source": "uploader" if path in stated else "registry"}
+        for (at, path), body in held.items() if at == json.loads(arg)["namespace"]]
+    reason = ok("package_seal", "alice", **args)["reason"]
+    assert "ext/voting/2.1.0 is approved for sha256:" in reason
+    failing("extension_install", "ext/voting/2.1.0 is approved for sha256:", **args)
+    assert Extension["voting"] is None
+    del approvals["ext/voting/2.1.0"]["digest"]  # an approval that names no digest names no files
+    assert "approved without a package digest" in ok("package_seal", "alice", **args)["reason"]
+    failing("extension_install", "approved without a package digest", **args)
     assert Extension["voting"] is None
 
 
@@ -384,6 +446,78 @@ def test_a_page_too_large_is_refused_before_any_is_stored(realm, frontend):
     assert frontend[0] == {}
 
 
+# ---- one install at a time changes an extension's row
+
+
+OTHER = "https://raw.example.test/org/repo/ffff/other/"
+THIRD = "https://raw.example.test/org/repo/eeee/third/"
+
+
+def slow(at=SITE):
+    """The voting extension with six frontend files: its job takes a message for each."""
+    return voting(at, more={f"frontend/dist/f{i}.js": b"x" * 10 for i in range(6)})
+
+
+def test_an_install_that_ends_after_a_newer_one_does_not_bring_its_older_version_back(realm):
+    asset_canister.frontend()
+    Realm["1"].frontend_canister_id = "frontend"
+    older = ok("extension_install", "ctl", **slow())["job"]
+    for _ in range(3):
+        fire_due()
+    newer = ok("extension_install", "ctl", **voting(OTHER, version="3.0.0"))["job"]
+    for _ in range(6):
+        fire_due()
+    assert job(newer)["status"] == "done" and Extension["voting"].version == "3.0.0"
+    run_job()
+    assert job(older)["status"] == "failed" and "stale: voting was not installed" in job(older)["error"]
+    assert "is 3.0.0" in job(older)["error"] and Extension["voting"].version == "3.0.0"
+
+
+def test_uninstalling_an_extension_ends_the_install_of_it_that_is_running(realm):
+    asset_canister.frontend()
+    Realm["1"].frontend_canister_id = "frontend"
+    ok("extension_install", "ctl", **voting(THIRD, version="0.1.0"))
+    run_job()
+    running = ok("extension_install", "ctl", **{**slow(), "extension": "voting", "version": "2.1.0"})["job"]
+    fire_due()
+    ok("extension_uninstall", "ctl", extension="voting")
+    assert job(running)["status"] == "failed" and "voting was uninstalled while this install ran" in job(running)["error"]
+    run_job()
+    assert Extension["voting"] is None
+
+
+def test_an_install_whose_list_is_not_read_yet_does_not_stop_another_uninstall(realm):
+    """A job that has stored a list it will refuse, and not checked it yet, is known by the name its call gave."""
+    ok("extension_install", "ctl", **voting(THIRD, version="0.1.0"))
+    run_job()
+    listed = json.dumps({"kind": "realms-gos/package", "format": 1, "files": "not a list"}).encode()
+    fake_chain.serve(OTHER + "realms-package.json", listed)
+    running = ok("extension_install", "ctl", url=OTHER + "realms-package.json", checksum="sha256:" + sha(listed),
+                 extension="board", version="1.0.0")["job"]
+    fire_due()
+    assert job(running)["status"] == "running" and job(running)["step"] == "check_change_list"
+    ok("extension_uninstall", "ctl", extension="voting")
+    assert Extension["voting"] is None and job(running)["status"] == "running"
+    run_job()
+    assert job(running)["status"] == "failed" and "files is a list of files" in job(running)["error"]
+
+
+def test_an_approval_withdrawn_while_the_files_are_published_installs_nothing(registry):
+    asset_canister.frontend()
+    Realm["1"].frontend_canister_id = "frontend"
+    args = slow("https://registry-id.icp0.io/ext/voting/2.1.0/")
+    seal(registry, args)
+    running = ok("extension_install", "ctl", **args)["job"]
+    while job(running)["step"] != "publish_package":
+        fire_due()
+    fire_due()
+    _, approvals = registry
+    approvals["ext/voting/2.1.0"] = {"approved": False, "status": "revoked"}
+    run_job()
+    assert job(running)["status"] == "failed" and "is not approved by the marketplace (revoked)" in job(running)["error"]
+    assert Extension["voting"] is None
+
+
 # ---- who decides
 
 
@@ -433,7 +567,33 @@ def test_who_holds_no_seat_in_the_department_only_proposes_there(realm, who):
 
 def test_a_proposal_to_install_from_no_address_is_refused_when_it_is_filed(realm):
     action = {"op": "extension_install", "args": {**voting(), "url": "http://plain.test/x"}}
-    assert "over https" in denied("proposal_create", "alice", title="Voting", action=action)
+    assert "an https address" in denied("proposal_create", "alice", title="Voting", action=action)
+
+
+@pytest.mark.parametrize("url", [
+    "https://raw.githubusercontent.com/smart-social-contracts\u2215evil/x/realms-package.json",  # a slash that is not one
+    "https://raw.githubusercontent.com/smart-social-contracts/\u202etxt.lave/realms-package.json",  # right-to-left
+    "https://example.test/\u200b/realms-package.json",  # a character that shows as nothing
+    "https://example.test/a b/realms-package.json",
+    "https://user:pass@example.test/realms-package.json",
+    "https://a.example\\@b.example/realms-package.json",  # a browser reads the backslash as a slash
+    "https:///realms-package.json", "https://?x", "https://#x",
+    "https://example.test/" + "a" * 2028 + "/realms-package.json",
+])
+def test_an_address_reads_one_way_only_and_names_no_user(realm, url):
+    """An address a voter is shown is the one the realm fetches: printable ASCII, a host, no user or password."""
+    args = {"url": url, "checksum": "sha256:" + "0" * 64, "extension": "voting", "version": "2.1.0"}
+    assert "url is an https address" in denied("extension_install", "ctl", **args)
+    assert "url is an https address" in denied("package_seal", "alice", url=url, checksum=args["checksum"])
+    assert InstallJob.count() == 0
+
+
+def test_an_address_of_at_most_2048_printable_characters_is_taken(realm):
+    url = "https://example.test/" + "a" * (2048 - len("https://example.test/") - len("/p.json")) + "/p.json"
+    assert len(url) == 2048
+    packages.check_named({"url": url, "checksum": "sha256:" + "0" * 64})
+    with pytest.raises(Fail, match="an https address"):
+        packages.check_named({"url": url + "x", "checksum": "sha256:" + "0" * 64})
 
 
 def test_a_codex_package_with_a_time_waits_for_it(realm):

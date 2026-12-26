@@ -54,7 +54,7 @@ from core import records
 from core.db import JSON_MAX, Conflict, Fail, each, find, first, next_id, view
 from core.frontend import EXT_HEADERS, store_files
 from core.op import GENERATOR, audit, op
-from ggg import ChapterSource, InstallJob, LayeredCodex, Proposal, Quarter, Realm
+from ggg import ChapterSource, Extension, InstallJob, LayeredCodex, Proposal, Quarter, Realm
 
 STEPS = ("fetch_change_list", "check_change_list", "fetch_chapters", "check_sources", "build", "switch")
 WAIT = "wait"  # staged: the pending codex waits for its proposal's effective_at, which switches it
@@ -745,6 +745,10 @@ def manifest_of(job, files):
     else:
         manifest = codex.read_manifest(text, "the package")
         name, version = manifest["id"], manifest["version"]
+        if not all(packages.safe(part) for part in (name, version)):  # a codex is known by its id alone, never its name
+            raise Fail("the package's manifest names no id and version: each is one part of a path, not empty")
+        if manifest.get("kind") != "codex":  # the files an approval's digest covers are a codex's only by this mark
+            raise Fail('the package\'s manifest does not say "kind": "codex": extension_install installs it')
         codex.runnable(manifest)
     wanted_name, wanted_version = named.get("name", name), named.get("version", version)
     if (wanted_name, wanted_version) != (name, version):
@@ -752,11 +756,12 @@ def manifest_of(job, files):
     return manifest, name, version
 
 
-def sealed(job, files):
-    """Who vouches for the package and its ``files``, or a Fail when the realm requires it and nobody does
-    (api.extensions.trust)."""
+def sealed(job, files, manifest):
+    """Who vouches for the package of ``files`` and ``manifest``, or a Fail when the realm requires it and nobody does
+    (api.extensions.trust_package): the approval must name the digest of the files the install takes."""
     named = job.change_list
-    return (yield from extensions.trust(named["checksum"].removeprefix("sha256:"), *extensions.place(named["url"]), files))
+    namespace, _ = extensions.place(named["url"])
+    return (yield from extensions.trust_package(named["checksum"], namespace, files, manifest))
 
 
 def publishing(name, version, checksum, but=""):
@@ -782,11 +787,55 @@ def fetch_package(job):
     for path in files:
         if path.startswith("frontend/") and files[path]["size"] > extensions.FRONTEND_FILE_MAX:
             raise Fail(f"{path} is larger than the {extensions.FRONTEND_FILE_MAX} bytes the realm copies to its frontend")
-    approver = yield from sealed(job, files)
+    approver = yield from sealed(job, files, manifest)
     job = InstallJob["id", job.id]
+    if job.status != "running":
+        return None
     extensions.refuse_overwrite(name, version, job.change_list["checksum"], job.id)
-    job.staged = {**job.staged, "approved_by": approver, "publishing": f"{name}@{version}"}
+    row = job.staged["row"] if "row" in job.staged else row_of(name)  # a step run twice keeps what it found first
+    job.staged = {**job.staged, "approved_by": approver, "publishing": f"{name}@{version}", "row": row}
     return "publish_package"
+
+
+def row_of(name):
+    """What the realm runs as extension ``name`` now: its ``version`` and the identity of its ``files`` (the checksum of
+    the package's list when it came from an address, else its package digest), or None when it is not installed."""
+    ext = Extension["id", name]
+    if ext is None or ext.status != "installed":
+        return None
+    return {"version": ext.version, "files": (ext.package or {}).get("checksum") or ext.digest or ""}
+
+
+def stale_row(job, name):
+    """Refuse to switch an extension whose row is no longer the one ``job`` found when it fetched its package: another
+    install finished in between, or an uninstall. A job that ended later than a newer one would otherwise bring back
+    the older version, and one that ended after an uninstall would install the extension again."""
+    found, now = job.staged.get("row"), row_of(name)
+    if now != found:
+        def said(row):
+            return f"{row['version']} ({row['files'] or 'no recorded files'})" if row else "not installed"
+
+        raise Fail(f"stale: {name} was {said(found)} when this install began and is {said(now)} now")
+
+
+def stop_installs_of(name, reason):
+    """End every running install of extension ``name``, with ``reason``."""
+    for job in list(each(InstallJob, "status", "running")):
+        if store.of_extension(job) and name in extension_of(job):
+            fail(job, reason)
+
+
+def extension_of(job):
+    """The names the running install ``job`` is known by: the one its call gave, the one it publishes, and the one its
+    package's manifest gives once it is fetched."""
+    names = {job.change_list.get("name"), job.staged.get("publishing", "").partition("@")[0]}
+    try:  # a list or a manifest the job has not checked yet may be one it refuses: then it is known by the rest
+        files = package_of(job)
+        if files is not None and text_of(files, packages.MANIFEST) is not None:
+            names.add(manifest_of(job, files)[1])
+    except Fail:
+        pass
+    return names - {None, ""}
 
 
 def fetch_text(job, files, path):
@@ -832,10 +881,17 @@ def finish_package(job):
     source = text_of(files, code) if code else ""
     named = {key: job.change_list[key] for key in ("url", "checksum")}
     if store.of_extension(job):
+        stale_row(job, name)
+        # Asked again: the files took messages to publish, and an approval or the trust policy may have changed since.
+        approver = yield from sealed(job, files, manifest)
+        job = InstallJob["id", job.id]
+        if job.status != "running":
+            return
+        stale_row(job, name)
         extensions.adopt(name, version, manifest, source, named)
-        done = {"approved_by": job.staged.get("approved_by", ""), "installed": f"{name}@{version}"}
+        done = {"approved_by": approver, "installed": f"{name}@{version}"}
     else:
-        approver = yield from sealed(job, files)
+        approver = yield from sealed(job, files, manifest)
         if InstallJob["id", job.id].status != "running":
             return
         out = yield from codex.adopt(manifest, source, codex.digest_of(manifest, source), job.proposal,

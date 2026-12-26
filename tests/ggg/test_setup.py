@@ -266,7 +266,7 @@ def release(sha256="aa", approval=APPROVED):
     """A realm with a file registry whose release wasm hashes to ``sha256``, approved as ``approval`` says."""
     world.build()
     ok("realm_configure_infrastructure", "ctl", file_registry_canister_id="registry", marketplace_canister_id="market")
-    fake_chain.state["replies"][("registry", "get_file_size")] = json.dumps({"sha256": sha256})
+    fake_chain.state["replies"][("registry", "get_file_size")] = json.dumps({"sha256": sha256, "sha256_source": "registry"})
     fake_chain.state["replies"][("registry", "get_namespace_approval_icc")] = approval
 
 
@@ -290,6 +290,17 @@ def test_I_ADM_3_the_approval_covers_only_the_release_wasm_hash():
     out = call("realm_upgrade", "ctl", version="0.9.1", module_hash="sha256:bb")
     assert "is sha256:aa, not sha256:bb" in out["error"] and "upgrade" not in Realm["1"].manifest_data
     assert ok("realm_upgrade", "ctl", version="0.9.1", module_hash="aa")["approved_by"] == "market"
+
+
+def test_I_ADM_3_the_approval_covers_the_release_wasm_by_the_hash_the_registry_took():
+    """A hash the registry's record states as an uploader gave it vouches for no bytes: the approval holds for the wasm
+    the registry hashed itself."""
+    release(sha256="aa")
+    for source in ({"sha256_source": "uploader"}, {}):
+        fake_chain.state["replies"][("registry", "get_file_size")] = json.dumps({"sha256": "aa", **source})
+        out = call("realm_upgrade", "ctl", version="0.9.1", module_hash="sha256:aa")
+        assert "did not hash wasm/realm-backend/0.9.1/realm_backend.wasm.gz itself" in out["error"]
+        assert "upgrade" not in Realm["1"].manifest_data
 
 
 def test_I_ADM_3_a_pinned_module_needs_no_approval():

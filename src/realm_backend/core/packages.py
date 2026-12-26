@@ -14,7 +14,7 @@ names the same package on a file registry, on GitHub or on any other host.
 import json
 
 from core import layered_codex as store
-from core.change_list import HEX, no_repeats
+from core.change_list import HEX, URL_RULE, https_address, no_repeats
 from core.db import Fail
 
 KIND, FORMAT = "realms-gos/package", 1
@@ -27,14 +27,27 @@ TYPES = {"json": "application/json", "js": "application/javascript", "mjs": "app
          "md": "text/plain", "woff2": "font/woff2"}
 
 
+def taken(path, manifest):
+    """Whether an install takes the file ``path`` of a package whose manifest is ``manifest``: of a codex (``"kind":
+    "codex"``), ``manifest.json`` and ``backend/hooks.py``; of an extension, ``manifest.json``, ``backend/entry.py`` when
+    the manifest sets ``backend``, and every ``frontend/`` file. The same rule as the CLI's (cli/realms/cli/package_digest.py
+    ``taken``) and the file registry's, so that the package digest the realm computes over these files
+    (api.extensions.package_digest) is the one an approval names."""
+    if path == MANIFEST:
+        return True
+    if manifest.get("kind") == "codex":
+        return path == HOOKS
+    return path.startswith("frontend/") or (path == ENTRY and bool(manifest.get("backend")))
+
+
 def check_named(args):
     """The ``url`` and ``checksum`` of a call that names a package or a change list by them, or a Fail."""
     checksum, url = args.get("checksum"), args.get("url")
     if not (isinstance(checksum, str) and checksum.startswith("sha256:") and len(checksum) == 71
             and all(ch in HEX for ch in checksum[7:])):
         raise Fail("checksum is sha256:<64 hex digits>")
-    if not isinstance(url, str) or not url.startswith("https://"):
-        raise Fail("url is fetched over https")
+    if not https_address(url):
+        raise Fail(f"url is {URL_RULE}")
 
 
 def is_package(text):
