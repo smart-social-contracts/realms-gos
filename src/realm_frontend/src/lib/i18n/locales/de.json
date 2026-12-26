@@ -487,6 +487,7 @@
     "no_share_audiences": "Es gibt noch keine Administratoren oder Abteilungen, mit denen geteilt werden kann.",
     "department": "(Abteilung)",
     "members_gain_access": "{count} Mitglied(er) erhielten Lesezugriff.",
+    "partly_shared": "Teilweise geteilt: {holding} von {of} Mitgliedern haben deine Daten. Ausgeschaltet kommt niemand hinzu; schalte es ein, um mit allen zu teilen.",
     "save_sharing": "Freigabeeinstellungen speichern",
     "updating": "Aktualisieren…",
     "sharing_updated": "Freigabeeinstellungen aktualisiert.",

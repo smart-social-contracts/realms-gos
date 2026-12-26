@@ -488,6 +488,7 @@
     "no_share_audiences": "There are no administrators or departments available to share with yet.",
     "department": "(department)",
     "members_gain_access": "{count} member(s) would gain read access.",
+    "partly_shared": "Partly shared: {holding} of {of} members hold your data. Left off, it gains no one; turn it on to share with all of them.",
     "save_sharing": "Save sharing settings",
     "updating": "Updating…",
     "sharing_updated": "Sharing settings updated.",

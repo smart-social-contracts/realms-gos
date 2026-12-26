@@ -487,6 +487,7 @@
     "no_share_audiences": "Il n'y a pas encore d'administrateurs ou de départements avec qui partager.",
     "department": "(département)",
     "members_gain_access": "{count} membre(s) obtiendraient un accès en lecture.",
+    "partly_shared": "Partagé en partie : {holding} membre(s) sur {of} ont vos données. Désactivé, personne n'est ajouté ; activez-le pour partager avec tous.",
     "save_sharing": "Enregistrer les paramètres de partage",
     "updating": "Mise à jour…",
     "sharing_updated": "Paramètres de partage mis à jour.",

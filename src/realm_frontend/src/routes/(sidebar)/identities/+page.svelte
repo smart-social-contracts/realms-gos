@@ -18,6 +18,7 @@
 		grantScopeData,
 		userScope
 	} from '$lib/crypto/sharing';
+	import { audienceStates, holdersOf, shareRecipients, type ShareState } from '$lib/crypto/shareAudiences';
 	import { _ } from 'svelte-i18n';
 
 	function t(key: string, values?: Record<string, unknown>) {
@@ -73,6 +74,7 @@
 	let sharingMessage = $state('');
 	let audiences: ShareAudience[] = $state([]);
 	let selectedAudiences: Record<string, boolean> = $state({});
+	let audienceState: Record<string, ShareState> = $state({});
 	let currentlySharedWith: string[] = $state([]);
 
 	const privateDataFields = $derived([
@@ -281,15 +283,7 @@
 				from = page.next;
 			}
 			audiences = found.filter((a) => a.principals.length > 0);
-
-			// An audience is shown as selected if at least one of its members
-			// (other than the owner) currently holds an envelope for this scope.
-			const sharedSet = new Set(currentlySharedWith);
-			const sel: Record<string, boolean> = {};
-			for (const a of audiences) {
-				sel[a.id] = a.principals.some((p) => p !== owner && sharedSet.has(p));
-			}
-			selectedAudiences = sel;
+			showSharing(owner);
 		} catch (e) {
 			console.warn('loadSharingStatus failed:', e);
 		} finally {
@@ -297,14 +291,15 @@
 		}
 	}
 
+	// A department is shown as selected only when every member holds an envelope; one where only some do is shown
+	// as partly shared, and a save adds no one to it unless the member turns it on.
+	function showSharing(owner: string) {
+		audienceState = audienceStates(audiences, currentlySharedWith, owner);
+		selectedAudiences = Object.fromEntries(audiences.map((a) => [a.id, audienceState[a.id] === 'shared']));
+	}
+
 	function selectedRecipients(owner: string): string[] {
-		const set = new Set<string>();
-		for (const a of audiences) {
-			if (selectedAudiences[a.id]) {
-				for (const p of a.principals) if (p && p !== owner) set.add(p);
-			}
-		}
-		return Array.from(set);
+		return shareRecipients(audiences, audienceState, selectedAudiences, currentlySharedWith, owner);
 	}
 
 	async function savePublicProfile() {
@@ -366,6 +361,7 @@
 				keep: [owner]
 			});
 			currentlySharedWith = granted.filter((p) => p !== owner);
+			showSharing(owner);
 
 			privateMessage =
 				recipients.length > 0
@@ -576,7 +572,11 @@
 								{/if}
 							</p>
 							<p class="text-xs text-gray-500 dark:text-gray-400">
-								{$_('identities.members_gain_access', { values: { count: audience.principals.length } })}
+								{#if audienceState[audience.id] === 'partial'}
+									{$_('identities.partly_shared', { values: holdersOf(audience, currentlySharedWith, signedInPrincipal()) })}
+								{:else}
+									{$_('identities.members_gain_access', { values: { count: audience.principals.length } })}
+								{/if}
 							</p>
 						</div>
 						<Toggle bind:checked={selectedAudiences[audience.id]} disabled={sharingSaving || privateSaving} />

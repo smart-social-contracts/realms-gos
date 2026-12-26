@@ -487,6 +487,7 @@
     "no_share_audiences": "Encara no hi ha administradors ni departaments amb qui compartir.",
     "department": "(departament)",
     "members_gain_access": "{count} membre(s) obtindrien accés de lectura.",
+    "partly_shared": "Compartit en part: {holding} de {of} membres tenen les teues dades. Apagat, no s'hi afig ningú; encén-lo per a compartir amb tots.",
     "save_sharing": "Guardar ajustos de compartició",
     "updating": "Actualitzant…",
     "sharing_updated": "Ajustos de compartició actualitzats.",

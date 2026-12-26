@@ -487,6 +487,7 @@
     "no_share_audiences": "尚无管理员或部门可供共享。",
     "department": "（部门）",
     "members_gain_access": "{count} 位成员将获得读取权限。",
+    "partly_shared": "部分共享：{of} 位成员中有 {holding} 位持有你的数据。保持关闭不会新增任何人；打开即与所有成员共享。",
     "save_sharing": "保存共享设置",
     "updating": "更新中…",
     "sharing_updated": "共享设置已更新。",
