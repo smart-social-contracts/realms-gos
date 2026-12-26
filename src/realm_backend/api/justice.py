@@ -180,13 +180,39 @@ def dispute_withdraw(c, args):
     return {"dispute": d.id}
 
 
+def concerns(user, d, behind=people):
+    """Whether ``user`` filed the dispute ``d`` or acts for its respondent (``behind`` gives a party's people); a banned
+    member's own only, not an organization's."""
+    if auth.is_banned(user):
+        return user in (d.claimant, user_of(d.respondent))
+    return user == d.claimant or user in behind(d.respondent)
+
+
 @op("dispute.view", read=True, returns="dispute")
 def dispute_get(c, args):
     """Show ``dispute`` in full, if you filed it or act for its respondent. Returns ``dispute``."""
     d = find(Dispute, args["dispute"])
-    if c.user not in dispute_people(d) or (auth.is_banned(c.user) and c.user not in (d.claimant, user_of(d.respondent))):
-        raise Forbidden(f"{d.id} is not your dispute")  # a banned member reads only their own, not an organization's
+    if not concerns(c.user, d):
+        raise Forbidden(f"{d.id} is not your dispute")
     return {"dispute": view(d)}
+
+
+@op("dispute.view", read=True, returns="disputes")
+def dispute_list_mine(c, args):
+    """The disputes dispute_get shows you, in full: those you filed and those against a party you act for, from the
+    rows ``from`` (default 1) to ``from + count - 1`` (``count`` default 100, at most 500). Returns ``disputes`` and
+    ``next``, the ``from`` of the next rows (null at the end); a page can be short or empty, so follow ``next``. A page
+    also ends by size (core.db.sized)."""
+    seen = {}
+
+    def behind(ref):
+        if ref not in seen:
+            seen[ref] = people(ref)
+        return seen[ref]
+
+    rows, nxt = page(Dispute, args, keep=lambda d: concerns(c.user, d, behind))
+    shown, nxt = sized(rows, view, nxt)
+    return {"disputes": shown, "next": nxt}
 
 
 def user_of(ref):

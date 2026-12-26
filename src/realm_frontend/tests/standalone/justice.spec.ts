@@ -241,8 +241,6 @@ test('a member files a case against another member', async ({ page }) => {
 		await expect(created).toBeVisible({ timeout: 120_000 });
 		dispute = /case (\S+) created!/.exec(await created.innerText())![1];
 		await snap(page, 'filed');
-
-		await expect(app.getByText(title).first()).toBeVisible();
 	} finally {
 		await close();
 	}
@@ -253,6 +251,31 @@ test('a member files a case against another member', async ({ page }) => {
 		status: 'filed',
 		case: ''
 	});
+});
+
+test('the member finds the case in their list', async ({ page }) => {
+	const { app, close } = await justiceOf(page, claimant);
+	try {
+		await expect(app.getByText(title).first()).toBeVisible();
+	} finally {
+		await close();
+	}
+});
+
+// The defendant above is a court clerk, who lists every case: a member who is not finds a case against them too.
+test('a member finds the case against them in their list', async ({ page }) => {
+	const against = `The hedge ${RUN}`;
+	const filed = await done('dispute_file', { respondent: principal(claimant), title: against }, defendant);
+	const { disputes } = await readOp(realm, 'dispute_list_mine', {}, claimant);
+	expect((disputes as Dispute[]).map((d) => d.id)).toEqual(expect.arrayContaining([dispute, filed.dispute]));
+	const { app, close } = await justiceOf(page, claimant);
+	try {
+		await expect(app.getByText(against).first()).toBeVisible();
+		await expect(app.getByText(title).first()).toBeVisible();
+		await snap(page, 'the member lists the case against them');
+	} finally {
+		await close();
+	}
 });
 
 test('a non-member cannot file a case', async () => {

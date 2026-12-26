@@ -192,6 +192,7 @@ call and checks every cell.
 | filing_message | refused | refused | allowed | refused | allowed | refused | refused | refused | refused | refused | public; only the filer and the department the filing is with |
 | dispute_get | refused | refused | allowed | refused | allowed | refused | refused | refused | refused | refused | `dispute.view`; only the parties; the officer column is a party |
 | dispute_list_all | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `dispute.view_all` |
+| dispute_list_mine | refused | refused | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | `dispute.view`; only the disputes dispute_get shows the caller |
 | resolution_query | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `resolution.query` |
 | dispute_file | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `dispute.create` |
 | court_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `dispute.create` |
