@@ -457,13 +457,17 @@ def codex_remember(c, args):
 
 @op("realm.data_view", read=True)
 def codex_facts(c, args):
-    """What a chapter's hook needs of the realm besides its entities: the ``memory`` the codex keeps (codex_remember), the
-    ``voting`` rules in force, as somebody set them, with the ``voting_window``, the date the realm first entered each
-    of its ``stages``, and whether it is a ``capital``."""
+    """What a chapter's hook needs of the realm besides its entities: the ``voting`` rules in force, as somebody set them,
+    with the ``voting_window``, the date the realm first entered each of its ``stages``, and whether it is a ``capital``;
+    and to the codex alone (origin ``codex``) the ``memory`` it keeps (codex_remember). A member, a delegate, an
+    extension's backend and a controller read the rest, and so does a chapter that could not write the memory itself
+    (core.legislation.writes_memory)."""
     realm = Realm["1"]
-    return {"memory": memory() if active() else {},
-            "voting": {**settings(), "voting_window": rule_to_record()["window"]},
-            "stages": realm.manifest_data.get("stages", {}), "capital": bool(realm.is_capital)}
+    facts = {"voting": {**settings(), "voting_window": rule_to_record()["window"]},
+             "stages": realm.manifest_data.get("stages", {}), "capital": bool(realm.is_capital)}
+    if c.origin == "codex":
+        facts["memory"] = memory() if active() else {}
+    return facts
 
 
 def parameter(args):

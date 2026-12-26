@@ -602,6 +602,7 @@ def build(job):
         raise Conflict(f"{codex_id} is already the active codex")
     if not announced(job):  # a quarter runs what its capital decided
         own = planned.layers[-1]
+        legislation.refuse_acts(out["views"], planned.paths, own)
         update_rules.refuse_unusable(out["views"], own)
         yield from update_rules.check(current, update_rules.chapters(entries, own), job.proposal,
                                       job.change_list.get("department", ""), out["views"], own)

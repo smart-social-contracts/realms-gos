@@ -408,6 +408,13 @@ def decided_by(codex, subject_matter):
     return codex.chapters.get(f"{codex.layers[-1]}/{subject_matter}", {}).get("decided_by", "")
 
 
+def writes_memory(by):
+    """Whether the hooks of the subject matters ``by`` (each with its ``acts``) could write the codex's memory themselves,
+    as an effect ``codex_remember`` is let through (``_effect``): each lists it in its acts, and none is a department's
+    word alone (``beyond``). Only then do they read it in ``codex_facts``: whoever may not write it does not read it."""
+    return not lacking("codex_remember", by) and not beyond("codex_remember", by)
+
+
 def lacking(op, by):
     """Which of the subject matters ``by``, those whose methods were running, each with its ``acts``, do not list ``op``: a
     hook does it by itself when none is missing. A chapter that another uses may be another body's word, or from above,
@@ -645,6 +652,7 @@ CODEX_OWN_READS = {
     "invoice_due_list": ("Invoice", ("id", "payer", "amount", "symbol", "due_at", "status", "reason")),
     "member_standing": (None, ("status", "reason")),
     "profile_get": (None, ("profile", "description", "allowed_to")),
+    "codex_facts": (None, ("memory", "voting", "stages", "capital")),
 }
 
 
@@ -693,6 +701,13 @@ def refused_effect(name, args=None):
         perm = next((p for p in perms if isinstance(p, str) and p.startswith("self.")), None)
         if perm:  # the operation's own permission, or the one this call needs
             return f"{called} is a person's own act ({perm}): a codex acts as the realm, which is no person"
+    return refused_kind(name, spec)
+
+
+def refused_kind(name, spec):
+    """Why no codex makes the operation ``name`` (of ``spec``) as an effect, whatever its arguments, or None: a read, a
+    step of the setup, a part in a proposal or a vote but the filing of one, or an operation of the realm's own beyond
+    GGG's and CODEX_OWN."""
     if spec["read"] or spec["only_reads"]:
         return f"{name} reads: a codex reads through its reads, never as an effect"
     if name in SETUP:
@@ -702,6 +717,43 @@ def refused_effect(name, args=None):
     if name not in effect_ops() and name not in CODEX_OWN and realms_own(name):
         return f"{name} is not an operation of GGG's: no codex makes it"
     return None
+
+
+def refused_act(name):
+    """Why a chapter may not list ``name`` in its ``acts``, or None. A read, which the chapter makes through
+    ``realm_read``, is one a codex reads (``codex_reads``: VIEWS, CODEX_OWN_READS, CODEX_SHAPED_READS); any other
+    operation is an effect it runs as the realm, which must be one a codex makes (``refused_kind``), not reserved, no
+    person's own act and no step that takes the realm's vote (core.sandbox.VOTED). What depends on a call's arguments
+    (the permission it needs, a time zone, the calls it carries to a vote) is asked again when it runs (``_effect``)."""
+    spec = ops().get(name) if isinstance(name, str) else None
+    if spec is None:
+        return f"{name!r} is no operation of this realm"
+    if spec["read"]:
+        return None if codex_reads(name) else (f"{name} is no read a codex makes: a chapter reads GGG's entities as the "
+                                               "realm's views show them")
+    if name in RESERVED or is_reserved(name, {}):
+        return f"{name} is a reserved operation: no chapter may call it"
+    if name in sandbox.VOTED:
+        return f"{name} takes the realm's vote, which no codex holds"
+    if name == "realm_join":
+        return f"{name} would make the realm its own member: a codex acts as the realm, and no member of it"
+    if isinstance(spec["perm"], str) and spec["perm"].startswith("self."):
+        return f"{name} is a person's own act ({spec['perm']}): a codex acts as the realm, which is no person"
+    return refused_kind(name, spec)
+
+
+def refuse_acts(views, paths, own):
+    """Fail when a chapter of the realm's own layer ``own``, in a codex of the flattened ``views`` whose ``paths`` give
+    the layers that write on each subject matter, lists in its ``acts`` an operation no chapter may run
+    (``refused_act``), naming the chapter and the operation. Only a subject matter that the realm's own layer alone
+    writes on acts (``acts_of``); what a layer from above lists never runs here."""
+    for name, view in sorted(views.items()):
+        if paths.get(name) != [own]:
+            continue
+        for act in acts_in(view):
+            why = refused_act(act)
+            if why:
+                raise Fail(f"{own}/{name} lists {act} in its acts: {why}")
 
 
 def carried_calls(name, args):
@@ -1041,7 +1093,10 @@ def _answer(action, kw):
         reply = sandbox.read(kw["op"], kw["args"], (kw["op"],))
         if not reply.get("ok"):
             raise Fail(f"{kw['op']}: {reply.get('error')}")
-        return _public(reply, _secret(kw["op"]))
+        shown = _public(reply, _secret(kw["op"]))
+        if kw["op"] == "codex_facts" and not writes_memory(kw["by"]):
+            shown = {key: value for key, value in shown.items() if key != "memory"}
+        return shown
     raise Fail(f"a chapter cannot ask the realm for {action!r}")
 
 
