@@ -253,8 +253,8 @@ test('a member files a case against another member', async ({ page }) => {
 	});
 });
 
-// realms-extensions#39: "My litigations" finds a case by the member's key to its description, so one filed without a
-// description is in no member's list.
+// "My litigations" finds a case by the member's key to its description, so one filed without a description is in no
+// member's list. The defendant misses it for the same reason (realms-extensions#39).
 test.fixme('the member finds the case in their list', async ({ page }) => {
 	const { app, close } = await justiceOf(page, claimant);
 	try {

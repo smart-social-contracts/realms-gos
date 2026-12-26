@@ -18,7 +18,6 @@ import subprocess
 import sys
 import tempfile
 import textwrap
-import urllib.error
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -73,7 +72,7 @@ class RemoteZip(io.RawIOBase):
                 with urllib.request.urlopen(asked, timeout=60) as reply:
                     data = reply.read()
                 break
-            except (urllib.error.URLError, http.client.HTTPException, TimeoutError):
+            except (OSError, http.client.HTTPException):
                 self.url = ""
                 if attempt == 2:
                     raise
@@ -101,7 +100,7 @@ def report_tests(html: str) -> list:
                 tests.append({
                     "title": " › ".join([*test["path"], test["title"]]),
                     "start": min((r["startTime"] for r in results), default=""),
-                    "passed": test["outcome"] in ("expected", "flaky"),
+                    "passed": test["outcome"] != "unexpected",
                     "error": re.sub(r"\x1b\[[0-9;]*m", "", errors[0]).strip().split("\n")[0] if errors else "",
                     "videos": [a["path"] for r in results for a in r["attachments"]
                                if a["contentType"] == "video/webm" and a.get("path")]})
@@ -157,10 +156,12 @@ def join(work: Path, chapters: list, out: Path) -> None:
 
 
 def collect(repo: str, run: str, work: Path, only_failed: bool) -> list:
-    """The run's tests that have a video, with their videos downloaded to ``work``."""
-    found = []
+    """The run's tests that have a video, with their videos downloaded to ``work``, and those that failed without one."""
+    found, unseen = [], []
     pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/actions/runs/{run}/artifacts?per_page=100"))
-    artifacts = [a for page in pages for a in page["artifacts"]]
+    # A run that was run again keeps the artifacts of each attempt: the newest of each name.
+    every = sorted((a for page in pages for a in page["artifacts"]), key=lambda a: a["created_at"])
+    artifacts = list({a["name"]: a for a in every}.values())
     if artifacts and all(a["expired"] for a in artifacts):
         sys.exit("GitHub has already deleted this run's videos")
     for artifact in artifacts:
@@ -168,8 +169,9 @@ def collect(repo: str, run: str, work: Path, only_failed: bool) -> list:
             continue
         with open_artifact(artifact, repo) as packed:
             for index in (n for n in packed.namelist() if n.endswith("index.html") and "report" in n):
-                tests = [t for t in report_tests(packed.read(index).decode())
-                         if t["videos"] and not (only_failed and t["passed"])]
+                ran = report_tests(packed.read(index).decode())
+                unseen += [t["title"] for t in ran if not t["passed"] and not t["videos"]]
+                tests = [t for t in ran if t["videos"] and not (only_failed and t["passed"])]
                 if tests:
                     print(f"{artifact['name']}: {len(tests)} tests with a video", flush=True)
                 for test in tests:
@@ -178,7 +180,7 @@ def collect(repo: str, run: str, work: Path, only_failed: bool) -> list:
                         files.append(work / f"{len(found)}-{len(files)}.webm")
                         files[-1].write_bytes(packed.read(index.removesuffix("index.html") + path))
                     found.append({**test, "files": files})
-    return found
+    return found, unseen
 
 
 def main(argv=None) -> None:
@@ -196,14 +198,19 @@ def main(argv=None) -> None:
 
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(3) as pool:
         work = Path(folder)
-        tests = collect(repo, run, work, opts.failed)
+        tests, unseen = collect(repo, run, work, opts.failed)
+        about = json.loads(gh("api", f"repos/{repo}/actions/runs/{run}"))
+        result = about["conclusion"] or about["status"]
         if not tests:
-            sys.exit("this run has no videos" + " of failed tests" * opts.failed)
+            sys.exit(f"this run ({result}) has no videos{' of failed tests' * opts.failed}")
         failed = sum(not t["passed"] for t in tests)
         summary = f"{len(tests) - failed} passed, {failed} failed"
-        about = json.loads(gh("api", f"repos/{repo}/actions/runs/{run}"))
-        intro = pool.submit(card, work, "intro", RED if failed else GREEN, f"{about['name']}: {summary}",
-                            f"{about['display_title']} · {about['head_branch']} · {about['created_at'][:10]}")
+        if unseen:
+            summary += f", and {len(unseen)} without a video failed"
+        what = f"{about['display_title']} · {about['head_branch']} · {about['created_at'][:10]}"
+        intro = pool.submit(card, work, "intro", GREEN if result == "success" else RED,
+                            f"{about['name']}, the whole run: {result}. In this video: {summary}",
+                            " · ".join([what, *unseen])[:600])
         jobs = [("Summary", [intro])]
         for i, test in enumerate(tests):
             color, mark = (GREEN, "PASSED") if test["passed"] else (RED, "FAILED")

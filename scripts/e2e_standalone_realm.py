@@ -12,8 +12,8 @@ officer decides for the root department, and makes the invite code the specs' pe
 Then it installs the extensions, as an operator does with `realms extension install`: the core ones
 and the ``--codex``'s dependencies, each at the version and digest the list of the realm's release gives
 (``extension_install``), with their registry ``frontend/`` files served from the frontend under
-``/ext/<id>/<version>/``. Where the local registry holds no such list, the script writes the one of this checkout, as
-`realms local` does: without it the realm's page runs no extension inside itself. The realm pins the list's digests.
+``/ext/<id>/<version>/``. On a local network the script first writes the list of this checkout, as `realms local`
+does: without it the realm's page runs no extension inside itself. The realm pins the list's digests.
 ``extension_install`` keeps only the manifest and backend; the bundles are the installer's job.
 
     python3 scripts/e2e_standalone_realm.py --out /tmp/e2e/realm.json
@@ -275,12 +275,10 @@ def main() -> None:
         status = call_op(ids["realm_backend"], "status", {}, network=url, identity=opts.identity, read=True)
         release = bare_version(status["version"])
         call = registry_caller(registry, url, opts.identity)
-        listed = registry_lock(call, release)
+        listed = write_list(registry, release, url, opts.identity) if is_local_network(url) else registry_lock(call, release)
         if listed is None:
-            if not is_local_network(url):
-                sys.exit(f"release {release} lists no packages, and {url} is no local replica: this checkout's list "
-                         "would vouch for nothing")
-            listed = write_list(registry, release, url, opts.identity)
+            sys.exit(f"release {release} lists no packages, and {url} is no local replica: this checkout's list "
+                     "would vouch for nothing")
         step(step="trust_policy",
              trusted_approvers=sorted({entry["digest"] for entry in listed.values()}) + RELEASES_OF_THE_SPECS)
         for ext in wanted:

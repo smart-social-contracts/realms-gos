@@ -102,7 +102,7 @@ ready extensions
 
 step "Create the realm, with each extension as soon as it is published"
 python3 -u scripts/e2e_standalone_realm.py --identity "$ID" --project "$E2E_DIR/standalone-realm" \
-  --codex "$E2E_CODEX" --out "$E2E_DIR/realm.json" --wait 180
+  --codex "$E2E_CODEX" --out "$E2E_DIR/realm.json" --wait 180 || { cat "$E2E_DIR/packages.log"; exit 1; }
 ready packages
 
 step "Run the @basic tests"
