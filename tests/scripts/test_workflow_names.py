@@ -3,8 +3,7 @@ every workflow by its name and file.
 
 A called workflow sees the caller's name in github.workflow, so a workflow that compares it with its own name knows
 whether it runs on its own (a pull request, a night) or inside release.yml. Rename the workflow without that string
-and the test is false on every run: the concurrency group falls back to the run id, and realms-gaas-e2e.yml's issue
-job never runs, without a red run anywhere.
+and the test is false on every run: the concurrency group falls back to the run id, without a red run anywhere.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ def name_of(path: Path) -> str:
 
 
 def test_there_are_workflows():
-    assert len(WORKFLOWS) >= 10
+    assert len(WORKFLOWS) >= 6
 
 
 def test_each_self_test_names_its_own_workflow():
@@ -34,9 +33,8 @@ def test_each_self_test_names_its_own_workflow():
         for compared in re.findall(r"github\.workflow\s*==\s*'([^']*)'", path.read_text()):
             seen += 1
             assert compared == own, f"{path.name} compares github.workflow with {compared!r}, its name is {own!r}"
-    # ci-pr, devenv, marketplace-frontend, realms-e2e and realms-gaas-e2e (twice) compare: a regex that finds none
-    # would pass whatever the names.
-    assert seen >= 6
+    # ci-pr compares: a regex that finds none would pass whatever the names.
+    assert seen >= 1
 
 
 def test_ci_doc_lists_every_workflow():

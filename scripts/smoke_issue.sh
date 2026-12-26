@@ -33,7 +33,7 @@ issue_body() {
     echo "The run failed before any check ran."
   fi
   echo
-  echo "Kept up to date by \`.github/workflows/prod-smoke.yml\`; it closes itself when a run is green."
+  echo "Kept up to date by \`.github/workflows/daily.yml\`; it closes itself when a run is green."
 }
 
 open_issue=$(gh issue list --state open --limit 200 --json number,title \

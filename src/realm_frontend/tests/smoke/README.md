@@ -15,7 +15,7 @@ cd src/realm_frontend && npm run test:smoke
 `SMOKE_ENV=production` or `SMOKE_ENV=staging` checks one environment only.
 
 Screenshots and video of every test land in `test-results/smoke/`; the HTML report in
-`playwright-report/smoke/`. The GitHub workflow `prod-smoke.yml` (manual, and nightly)
+`playwright-report/smoke/`. The GitHub workflow `daily.yml` (manual, and daily)
 runs the same command once for production and once for staging, and uploads both.
 
 ## When it is red

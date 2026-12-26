@@ -1,0 +1,136 @@
+name: The gos.earth journey
+description: >-
+  The gos.earth journey in a browser, on a local replica (scripts/e2e_gaas.sh): a visitor signs in on the portal,
+  launches a realm (Alpha, credits only), the founder finishes the setup wizard, members join through the Terms, vote a
+  proposal and the next quarter through, and the next member lands in the new quarter; then the Alpha invitation gate.
+  The caller checks this repository out at `realms`, with its submodules, on ubuntu-24.04.
+
+runs:
+  using: composite
+  steps:
+    # What the journey runs against, pinned, so that a change in another repository cannot turn it red. To bump: one
+    # pin in a PR of its own, then run "[GOS] Check: live sites, PyPI, journey, daily" on its branch. Casals at the commit of tag v0.8.1-rc2,
+    # file-registry at release v0.1.2, gos-as-a-service at its main of 22 Dec 2026.
+    - name: Pinned versions
+      shell: bash
+      env:
+        TOKEN: ${{ github.token }}
+      run: |
+        {
+          echo "PYTHON_VERSION=3.11"
+          echo "NODE_VERSION=22"
+          echo "CASALS_VERSION=d3548d39d2090bd67e1f5aa564fbad34ea1fad39"
+          echo "FILE_REGISTRY_VERSION=v0.1.2"
+          echo "GAAS_VERSION=0a41e3e7768150bff2018267d224b072f34bb22f"
+          echo "ICP_CLI_VERSION=1.11.0"
+          echo "IC_WASM_VERSION=1.0.0"
+          echo "CASALS_HOME=$GITHUB_WORKSPACE/casals-home"
+          echo "E2E_DIR=$GITHUB_WORKSPACE/realms-gaas-e2e"
+          echo "ICP_CLI_GITHUB_TOKEN=$TOKEN"
+        } >> "$GITHUB_ENV"
+
+    - name: Checkout Casals (conductor + CLI + e2e harness)
+      uses: actions/checkout@v4
+      with:
+        repository: smart-social-contracts/Casals
+        ref: ${{ env.CASALS_VERSION }}
+        path: Casals
+        submodules: recursive
+
+    - name: Checkout file-registry (fleet file registry wasm)
+      uses: actions/checkout@v4
+      with:
+        repository: smart-social-contracts/file-registry
+        ref: ${{ env.FILE_REGISTRY_VERSION }}
+        path: file-registry
+
+    - name: Checkout gos-as-a-service (the GaaS sheet)
+      uses: actions/checkout@v4
+      with:
+        repository: smart-social-contracts/gos-as-a-service
+        ref: ${{ env.GAAS_VERSION }}
+        path: gos-as-a-service
+
+    - name: Record the checked-out commits
+      shell: bash
+      run: |
+        {
+          echo "### Checked-out commits"
+          for checkout in realms Casals file-registry gos-as-a-service; do
+            echo "- ${checkout}: $(git -C "${checkout}" rev-parse HEAD)"
+          done
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+
+    - name: Install icp-cli and ic-wasm
+      shell: bash
+      run: |
+        npm install -g "@icp-sdk/icp-cli@${ICP_CLI_VERSION}" "@icp-sdk/ic-wasm@${IC_WASM_VERSION}"
+        icp --version
+
+    - name: Install Python toolchain (Casals CLI + Basilisk + realms)
+      shell: bash
+      run: |
+        python3 -m pip install --upgrade pip
+        python3 -m pip install -r Casals/requirements-dev.txt
+        python3 -m pip install -r realms/requirements.txt
+        python3 -m pip install -r gos-as-a-service/requirements-dev.txt
+
+    # A throwaway key for the local replica. Its seed phrase goes to a file that is deleted, not into this public log.
+    - name: Create the local-dev identity
+      shell: bash
+      run: |
+        icp identity new local-dev --storage plaintext --output-seed "$RUNNER_TEMP/local-dev.seed"
+        rm "$RUNNER_TEMP/local-dev.seed"
+        icp identity principal --identity local-dev
+
+    - name: Install Playwright chromium
+      shell: bash
+      working-directory: realms
+      run: |
+        npm ci --ignore-scripts --no-audit --no-fund
+        cd src/realm_frontend
+        npx playwright install --with-deps chromium
+
+    - name: GaaS journey UI e2e (scripts/e2e_gaas.sh)
+      shell: bash
+      working-directory: realms
+      run: scripts/e2e_gaas.sh
+
+    - name: Upload the UI e2e report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: realms-gaas-ui-e2e
+        path: |
+          realms/src/realm_frontend/playwright-report/gaas
+          realms/src/realm_frontend/test-results/gaas
+          realms/src/realm_frontend/playwright-report/gaas-alpha
+          realms/src/realm_frontend/test-results/gaas-alpha
+        if-no-files-found: ignore
+        retention-days: 14
+
+    - name: Show orchestra state on failure
+      if: failure()
+      shell: bash
+      working-directory: Casals
+      run: |
+        export TERM=xterm
+        export CASALS_HOME="$CASALS_HOME/gaas"
+        python3 -m casals_cli.main -e local --identity local-dev show "$E2E_DIR/casals.local-build.json" || true
+        python3 -m casals_cli.main -e local --identity local-dev events "$E2E_DIR/casals.local-build.json" || true
+
+    - name: Stop local replica
+      if: always()
+      shell: bash
+      working-directory: Casals
+      run: |
+        export TERM=xterm
+        icp network stop -e local || true

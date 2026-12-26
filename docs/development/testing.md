@@ -121,7 +121,7 @@ It needs sibling checkouts of Casals, file-registry and gos-as-a-service, both C
 (or `CASALS_DIR`, `FILE_REGISTRY_DIR`, `GAAS_DIR`), and the tools of [`scripts/local_up.sh`](../../scripts/local_up.sh).
 It builds in those checkouts (`.basilisk`, `node_modules`, `dist`, regenerated `.did` files in gos-as-a-service), so
 use clean ones. Every test records screenshots and video into `src/realm_frontend/test-results/gaas`, and the HTML report is in `playwright-report/gaas`. A step the
-spec had to repeat (a reloaded join page) is a `workaround` annotation in the report. The workflow [`realms-gaas-e2e.yml`](../../.github/workflows/realms-gaas-e2e.yml) runs the same script nightly and on
+spec had to repeat (a reloaded join page) is a `workaround` annotation in the report. The workflow [`daily.yml`](../../.github/workflows/daily.yml) runs the same script every day on `main` and on
 demand, and uploads both folders.
 
 ## In CI
@@ -136,9 +136,8 @@ tools), the extension sandbox ratchet and the generated GGG methods and zone dat
 `src/realm_backend`. `tests/backend/marketplace` runs in the realm's environment, not on the marketplace's own pins
 (`src/marketplace_backend/requirements.txt`). Its `unit` job runs the CLI tests and every realm frontend test file, each
 with a coverage floor, and the svelte-check ratchet (`npm run check:ratchet` in `src/realm_frontend`, against
-`svelte-check-baseline.json`); `lint`, the packed wasms on PocketIC (`realm-wasm`) and e2e (`realms-e2e.yml`) complete
-it, the last two on pull requests only. `realms-e2e.yml` can also be run by hand. `scripts/loc_budget.py` is not in CI
-yet. Run the unit gate before a pull request:
+`svelte-check-baseline.json`); `lint`, the packed wasms on PocketIC (`realm-wasm`), e2e, the marketplace and the onboarding
+VM (`vm`) complete it, all at once. `scripts/loc_budget.py` is not in CI yet. Run the unit gate before a pull request:
 
 ```bash
 pip install -r requirements.txt -e cli/ cedarpy==4.12.2 ic-py==1.0.1 pytest

@@ -1,0 +1,129 @@
+# daily.yml — what changes without a commit of ours, and the one test too long for a pull request.
+#
+#   smoke    the production and staging sites in a browser, read-only (src/realm_frontend/tests/smoke)
+#   install  `pipx install realms-gos` from PyPI and the developer onboarding, in a fresh VM
+#   journey  the gos.earth journey on main (scripts/e2e_gaas.sh), 30 minutes and more
+#
+# A red check opens (or updates) one issue and a green one closes it (scripts/smoke_issue.sh, scripts/daily_issue.sh).
+
+name: "[GOS] Check: live sites, PyPI, journey, daily"
+
+on:
+  schedule:
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      rebuild_base:
+        description: "install: rebuild the VM's base image even if cached"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.env }})
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [production, staging]
+    # Playwright 1.55 has no chromium for ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The token can write issues, so every action is pinned by commit (# the version it is).
+    permissions:
+      contents: read
+      issues: write
+    env:
+      SMOKE_ENV: ${{ matrix.env }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies and chromium
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+
+      - name: Smoke test
+        working-directory: src/realm_frontend
+        run: npm run test:smoke
+
+      - name: Upload screenshots, video and report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-results-${{ matrix.env }}
+          path: |
+            src/realm_frontend/test-results/smoke
+            src/realm_frontend/playwright-report/smoke
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Open, update or close the tracking issue
+        if: always() && job.status != 'cancelled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ENVIRONMENT: ${{ matrix.env }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPORT: src/realm_frontend/test-results/smoke/report.json
+        run: scripts/smoke_issue.sh
+
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/onboarding-vm
+        with:
+          cli-source: pypi
+          rebuild-base: ${{ inputs.rebuild_base && 'true' || 'false' }}
+
+  journey:
+    # Playwright 1.55 has no chromium for ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: realms
+          submodules: recursive
+      - uses: ./realms/.github/actions/gaas-journey
+
+  # The issues of install and journey, in jobs of their own, so that the long jobs' token stays read-only.
+  issue:
+    name: issue (${{ matrix.check }})
+    needs: [install, journey]
+    if: ${{ always() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [install, journey]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: scripts/daily_issue.sh
+          sparse-checkout-cone-mode: false
+      - name: Open, update or close the tracking issue
+        if: needs[matrix.check].result != 'cancelled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHECK: ${{ matrix.check }}
+          JOB_STATUS: ${{ needs[matrix.check].result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/daily_issue.sh

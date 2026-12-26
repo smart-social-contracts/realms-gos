@@ -3,7 +3,7 @@ name: "[GOS] Release: 2 verify, upload to PyPI"
 # Runs when a signed draft is published (sign-release.sh publishes it). The
 # checksum file must carry a valid signature by the release key, and every
 # asset must match it. Then a fresh VM runs the developer onboarding with the
-# release's own wheel (devenv.yml), and only if that passes are the CLI's wheel
+# release's own wheel (.github/actions/onboarding-vm), and only if that passes are the CLI's wheel
 # and sdist, the files it tested, uploaded to PyPI. Run by hand with a tag, it
 # checks that release again and uploads what PyPI does not have yet: for a
 # release whose upload failed.
@@ -64,12 +64,16 @@ jobs:
   # v0.8.2) stops the upload. It hands the files it tested on as the artifact `cli-dist`.
   devenv:
     needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
     permissions:
       contents: read
-    uses: ./.github/workflows/devenv.yml
-    with:
-      cli_source: release
-      cli_version: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/onboarding-vm
+        with:
+          cli-source: release
+          cli-version: ${{ github.event.release.tag_name || inputs.tag }}
 
   # PyPI Trusted Publishing: PyPI takes this job's OIDC token instead of a
   # password. Its publisher for realms-gos names this repo, this workflow and the

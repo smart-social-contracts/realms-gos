@@ -35,14 +35,14 @@ A release starts from a tag on main. Nothing writes to main but a merged PR, so 
      with a table of every test job, its result and a link to it.
 
    Only then does it build and attach the assets below to a draft release. The tests take about an hour (the GaaS
-   journey is the longest). Not in the gate, on purpose: the live-site smoke test (`prod-smoke.yml`), and how far
-   the pins are behind main (`pin-lag.yml`).
+   journey is the longest). Not in the gate, on purpose: the live sites and the install from PyPI
+   ([`daily.yml`](../../.github/workflows/daily.yml)).
 5. The release key signs the draft's checksum file
    (`scripts/sign-release.sh smart-social-contracts/realms-gos v0.8.2` in
    [smart-social-contracts/.github](https://github.com/smart-social-contracts/.github)), which publishes it. PyPI
    follows by itself: [`release-verify.yml`](../../.github/workflows/release-verify.yml) checks the signature and
    every asset against the checksum file, runs the developer onboarding in a fresh VM with the release's own wheel
-   ([`devenv.yml`](../../.github/workflows/devenv.yml)), and only if it passes uploads the CLI's wheel and sdist,
+   ([`onboarding-vm`](../../.github/actions/onboarding-vm/action.yml)), and only if it passes uploads the CLI's wheel and sdist,
    the signed files themselves, to PyPI by Trusted Publishing (no password; each file goes with a signed
    attestation). A red onboarding keeps a final release off PyPI: a broken quickstart needs a new release. A release
    candidate goes to PyPI, as a pre-release, whatever the onboarding says. Before any of that, release-verify checks

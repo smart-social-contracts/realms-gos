@@ -10,14 +10,13 @@ name: "[GOS] Release: 1 build"
 # is signed (smart-social-contracts/.github scripts/sign-release.sh), and
 # release-verify.yml then uploads those signed CLI files to PyPI.
 #
-# Before anything is built, every test runs on the tagged commit: ci-pr.yml (lint, the unit suites, the realm wasms on
-# PocketIC, and realms-e2e.yml), devenv.yml (the onboarding, with the checkout's CLI), marketplace-frontend.yml,
-# realms-gaas-e2e.yml (the gos.earth journey), and whether every submodule pin is on its repository's default branch.
+# Before anything is built, every test runs on the tagged commit: ci-pr.yml (every test of a pull request), the
+# gos.earth journey (.github/actions/gaas-journey), and whether every submodule pin is on its repository's default branch.
 # The gate job then reads how each did (scripts/release_gate.py):
 #   final (v0.8.3)          built only when every test passed. Failed, cancelled, skipped or missing: no build, no
 #                           draft. Nothing skips the gate: re-run the failed jobs, or fix and tag again.
 #   candidate (v0.8.3-rc1)  built whatever the tests say, with a table of how each did in the draft's text.
-# Out of the gate on purpose: the live-site smoke test (prod-smoke.yml) and how far the pins are behind (pin-lag.yml).
+# Out of the gate on purpose: daily.yml's live sites and install from PyPI.
 
 on:
   push:
@@ -130,29 +129,24 @@ jobs:
     needs: tag
     uses: ./.github/workflows/ci-pr.yml
 
-  devenv:
-    name: devenv
-    needs: tag
-    uses: ./.github/workflows/devenv.yml
-    with:
-      cli_source: checkout
-
-  marketplace:
-    name: Marketplace frontend
-    needs: tag
-    uses: ./.github/workflows/marketplace-frontend.yml
-
+  # The gos.earth journey, the one test too long for a pull request (daily.yml runs it on main).
   gaas:
     name: Realms GaaS E2E
     needs: tag
-    # Its issue job, which does not run here, asks for issues: write, and a called workflow is refused (the whole run
-    # fails to start) when one of its jobs asks for more than its caller gives. The long job keeps contents: read.
+    # Playwright 1.55 has no chromium for ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
     permissions:
       contents: read
-      issues: write
-    uses: ./.github/workflows/realms-gaas-e2e.yml
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
+          path: realms
+          submodules: recursive
+      - uses: ./realms/.github/actions/gaas-journey
 
-  # Every submodule pin a commit on its repository's default branch, however far behind (that is pin-lag.yml's).
+  # Every submodule pin a commit on its repository's default branch, however far behind.
   submodules:
     name: Submodule pins
     needs: tag
@@ -173,7 +167,7 @@ jobs:
   # and hands on the table for the draft's text, unless a BLOCKING test (the submodule pins) did not pass.
   gate:
     name: Every test of the commit passed
-    needs: [tag, ci, devenv, marketplace, gaas, submodules]
+    needs: [tag, ci, gaas, submodules]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
@@ -211,13 +205,8 @@ jobs:
           # Each test: its job id above = its name.
           TESTS: |
             ci=CI (PR)
-            devenv=devenv
-            marketplace=Marketplace frontend
             gaas=Realms GaaS E2E
             submodules=Submodule pins
-          # realms-gaas-e2e.yml's tracking issue, which only its own runs update.
-          SKIP_ALLOWED: |
-            Realms GaaS E2E / issue
           # Held back by these, a release candidate is not built either: it would pack work not on a default branch.
           BLOCKING: |
             submodules
@@ -350,7 +339,7 @@ jobs:
           cache: npm
 
       # scripts/pack_realm_backend.py --gzip embeds candid:service metadata with
-      # ic-wasm (scripts/embed_candid_metadata.py); same install as realms-e2e.yml.
+      # ic-wasm (scripts/embed_candid_metadata.py); same install as ci-pr.yml's e2e job.
       - name: Install ic-wasm
         run: |
           npm install -g @icp-sdk/ic-wasm@1.0.0

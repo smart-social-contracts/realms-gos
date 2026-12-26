@@ -2,9 +2,9 @@
 
 A fresh Ubuntu 24.04 + GNOME (minimal) VM that walks through the developer
 journey end to end, driven entirely from the command line. The same entry
-point runs on a laptop and in GitHub Actions (`.github/workflows/devenv.yml`):
+point runs on a laptop and in GitHub Actions (`.github/actions/onboarding-vm`):
 with this checkout's CLI on every pull request and push to `main`, with the CLI
-from PyPI weekly, and with a release's own wheel before that wheel goes to PyPI
+from PyPI daily, and with a release's own wheel before that wheel goes to PyPI
 (`release-verify.yml` uploads it only if this run passes).
 
 ```bash

@@ -1,21 +1,24 @@
-# ci-pr.yml — the checks of every pull request, and of every push to main.
+# ci-pr.yml — every test of every pull request and of every push to main, all jobs at once.
 #
-#   lint        ruff (syntax errors, undefined names), actionlint, no canister ids in code
-#   backend     the Python unit suites (tests/ggg, tests/backend, tests/scripts, the layered codex library), the
-#               extension sandbox ratchet, the GGG checks, and the backend's coverage floors
-#   unit        the CLI tests and every realm frontend test, each with its coverage floor, and the svelte-check
-#               ratchet
-#   realm-wasm  the packed realm wasms on PocketIC
-#   e2e         realms-e2e.yml: casals up on a local replica, then the realm UI in a browser
+#   lint               ruff (syntax errors, undefined names), actionlint, no canister ids in code
+#   backend            the Python unit suites (tests/ggg, tests/backend, tests/scripts, the layered codex library), the
+#                      extension sandbox ratchet, the GGG checks, and the backend's coverage floors
+#   unit               the CLI tests and every realm frontend test, each with its coverage floor, and the svelte-check
+#                      ratchet
+#   realm-wasm         the packed realm wasms on PocketIC
+#   e2e                casals up on a local replica, then the realm UI in a browser
+#   marketplace-unit   the marketplace web app's tests
+#   marketplace-smoke  its release build, and a browser check of that build
+#   vm                 the developer onboarding in a fresh VM
+#   test               green only when every job above is
 #
-# None of them needs a secret. A push to main runs lint, backend and unit; realm-wasm and e2e run on pull requests,
-# by hand, and in release.yml, which calls this workflow on the commit it releases. main's ruleset requires backend,
-# lint, unit and realm-wasm by job name: keep the names.
+# None of them needs a secret. release.yml calls this workflow on the commit it releases. main's ruleset requires
+# backend, lint, unit and realm-wasm by job name: keep the names, or require `test` instead.
 #
 # The coverage floors are ratchets, not targets: each is the level reached when it was set, rounded down. Raise one
 # by hand when its number grows; never lower one to let a change through.
 
-name: "[GOS] Test: lint, backend, web, CLI, build, per PR"
+name: "[GOS] Test: everything, per PR"
 
 on:
   pull_request:
@@ -37,7 +40,7 @@ permissions:
 concurrency:
   # Called by release.yml, github.workflow and github.ref are the release's: the run's own id keeps a release's tests
   # out of the group of the pull request and main runs, where one would cancel or hold up the other.
-  group: "ci-pr-${{ github.workflow == '[GOS] Test: lint, backend, web, CLI, build, per PR' && github.ref || github.run_id }}"
+  group: "ci-pr-${{ github.workflow == '[GOS] Test: everything, per PR' && github.ref || github.run_id }}"
   # A newer push to a pull request makes the older run pointless; a push to main is checked whatever comes after it.
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
@@ -253,8 +256,6 @@ jobs:
   # canister, so only the built artifact shows how the production and the test
   # variant behave (production refuses every test flag, realms-gos#395).
   realm-wasm:
-    # Not on a push to main. A release is a push too (of a tag), and runs it.
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -351,10 +352,267 @@ jobs:
       - name: Realm wasms on PocketIC
         run: pytest -q -n 4 --dist loadfile tests/deployed
 
-  # casals up from an empty replica, one extension put on the marketplace and verified, then the
-  # standalone realm UI suite in a browser. The job body is realms-e2e.yml (also runnable by hand via
-  # workflow_dispatch).
+  # casals up from an empty replica, one extension put on the marketplace and verified, then the standalone realm UI
+  # suite in a browser.
   e2e:
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
-    needs: [lint, unit]
-    uses: ./.github/workflows/realms-e2e.yml
+    # Playwright 1.55 has no chromium for ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PYTHON_VERSION: "3.11"
+      NODE_VERSION: "22"
+      # What this e2e runs against, pinned, so that a change in another repository cannot turn a PR red. To bump: change
+      # one pin in a PR of its own, and this job shows whether the new version works.
+      # Casals: the commit of the signed release v0.8.1-rc7, whose CLI and e2e harness up.sh runs; casals.local.json
+      # installs the same release's conductor, UI and multisig.
+      CASALS_VERSION: 5a6df65c7a35fe8354301aca078b952cb55b0df4
+      # file-registry: the signed release v0.2.0-rc1 (71cf078f), the one casals.local.json installs by its release asset.
+      FILE_REGISTRY_VERSION: v0.2.0-rc1
+      # icp-cli: an npm version (npm view @icp-sdk/icp-cli versions). 1.11.0 was the latest, green here on 22 Dec 2026.
+      ICP_CLI_VERSION: "1.11.0"
+      IC_WASM_VERSION: "1.0.0"
+      CASALS_HOME: ${{ github.workspace }}/casals-home
+      CASALS_E2E_ENV: local
+      CASALS_E2E_IDENTITY: local-dev
+      REPLICA_URL: http://127.0.0.1:8000
+    steps:
+      # The sheet resolves `local:` sources against its own directory, and the
+      # Casals CLI builds the conductor wasms from its own checkout, so the two
+      # repos must be siblings.
+      - uses: actions/checkout@v4
+        with:
+          path: realms
+          submodules: recursive
+
+      - name: Checkout Casals (conductor + CLI + e2e harness)
+        uses: actions/checkout@v4
+        with:
+          repository: smart-social-contracts/Casals
+          ref: ${{ env.CASALS_VERSION }}
+          path: Casals
+          submodules: recursive
+
+      # The fleet file registry (realm branding, extensions, catalogs) is the
+      # standalone file-registry canister. casals.local.json installs the signed
+      # release asset of FILE_REGISTRY_VERSION; up.sh still builds this checkout.
+      - name: Checkout file-registry (fleet file registry wasm)
+        uses: actions/checkout@v4
+        with:
+          repository: smart-social-contracts/file-registry
+          ref: ${{ env.FILE_REGISTRY_VERSION }}
+          path: file-registry
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install icp-cli and ic-wasm
+        run: |
+          npm install -g "@icp-sdk/icp-cli@${ICP_CLI_VERSION}" "@icp-sdk/ic-wasm@${IC_WASM_VERSION}"
+          icp --version
+
+      - name: Install Python toolchain (Casals CLI + Basilisk + realms)
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r Casals/requirements-dev.txt
+          python3 -m pip install -r realms/requirements.txt
+          python3 -m pip install cryptography   # scripts/e2e_standalone_realm.py: founder Ed25519 key
+          python3 -m basilisk --version || true
+
+      # A throwaway key for the local replica. Its seed phrase goes to a file that is deleted, not into this public log.
+      - name: Create the local-dev identity
+        run: |
+          icp identity new local-dev --storage plaintext --output-seed "$RUNNER_TEMP/local-dev.seed"
+          rm "$RUNNER_TEMP/local-dev.seed"
+          icp identity principal --identity local-dev
+
+      # ── the product builds casals.local.json takes as `local:` ───────────────────
+      # scripts/up.sh owns the build recipes (realm backend/frontend as the
+      # variant environments.local.build_variant declares, the marketplace
+      # backend and its page as the test variant, and the file registry, which
+      # the sheet does not install: it takes the signed release asset) so that
+      # CI, local_up.sh and a production deploy build the same way. The `local` environment enables
+      # test flags and asserts build_variant=test in converged_when, so the
+      # realm halves are built as the test variant here (see docs/deployment/build-variants.md).
+      - name: Build everything the sheet references (scripts/up.sh --build-only)
+        working-directory: realms
+        run: |
+          export TERM=xterm
+          scripts/up.sh -e local --build-only
+
+      # ── the orchestra: casals up from an empty replica, graded, populated ───
+      # The same script, remaining phases: the Casals harness starts the local
+      # replica, funds `local-dev`, then grades the sheet (fresh: converges from
+      # nothing, plan empty, oracle PASS; idempotent: a second up changes
+      # nothing) and leaves it up; the product CLI then publishes one package to
+      # the fleet registry and lists it on the marketplace, and the script
+      # asserts the listing ends `verified` — which only happens if the whole
+      # chain works: registry ACL → create_extension (license) → review_package
+      # (reviewer) → set_namespace_approval on the registry (marketplace is
+      # _approvers). One extension keeps the step short; production publishes all.
+      - name: casals up + publish + verify (scripts/up.sh)
+        working-directory: realms
+        env:
+          SCENARIOS: fresh,idempotent
+        run: |
+          export TERM=xterm
+          scripts/up.sh -e local --skip-build --yes --extensions-only --extensions hello_world
+
+      # ── standalone realm UI e2e (no gaas) ────────────────────────────────────
+      # One realm_backend + realm_frontend beside the orchestra, installed the
+      # way the installer would (scripts/e2e_standalone_realm.py); Playwright
+      # logs in as the founder through the portal bridge, walks the setup
+      # wizard (codex, custom token = the orchestra's token-backend, branding,
+      # languages, launch) and checks the launched realm in the UI and on chain.
+      # The realm gets the core extensions and the codex's dependencies, frontends
+      # included, so build every extension bundle and publish them with the codex.
+      - name: Publish the extensions and the codex under test (syntropia)
+        working-directory: realms
+        run: |
+          export TERM=xterm
+          realms files build
+          scripts/up.sh -e local --publish-only --yes --codices syntropia
+
+      - name: Install Playwright chromium
+        working-directory: realms/src/realm_frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Standalone realm UI e2e (scripts/e2e_ui.sh)
+        working-directory: realms
+        env:
+          E2E_DIR: ${{ runner.temp }}/realms-e2e
+          E2E_CODEX: syntropia
+        run: |
+          export TERM=xterm
+          scripts/e2e_ui.sh
+
+      - name: Upload the UI e2e report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: realms-standalone-ui-e2e
+          path: |
+            realms/src/realm_frontend/playwright-report/standalone
+            realms/src/realm_frontend/test-results/standalone
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Show orchestra state on failure
+        if: failure()
+        working-directory: Casals
+        env:
+          CASALS_HOME: ${{ env.CASALS_HOME }}/realms-product
+        run: |
+          export TERM=xterm
+          python3 -m casals_cli.main -e local --identity local-dev show ../realms/casals.local.json || true
+          python3 -m casals_cli.main -e local --identity local-dev events ../realms/casals.local.json || true
+
+      - name: Stop local replica
+        if: always()
+        working-directory: Casals
+        run: |
+          export TERM=xterm
+          icp network stop -e local || true
+
+  # Not named `unit`: that is the job above, and a required check is matched by name.
+  marketplace-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # The tests are .ts files run by node itself (--experimental-strip-types),
+      # which needs node 22.6 or later. csp.test.ts imports @icp-sdk/core, so
+      # the dependencies come first, installed from the repo root as in
+      # marketplace-smoke.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Unit tests
+        working-directory: src/marketplace_frontend
+        run: npm run test:unit
+
+  marketplace-smoke:
+    # Playwright 1.55 has no chromium for ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same node as the build in release.yml.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # The build recipe of release.yml. Install from the repo root: installing
+      # inside src/marketplace_frontend hoists @sveltejs/kit to the root while
+      # vite stays nested, and kit then cannot resolve vite.
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # VITE_ACCOUNT_ALPHA=true is what release.yml ships: the account pages are
+      # not open yet.
+      - name: Build marketplace frontend (release flavour)
+        working-directory: src/marketplace_frontend
+        run: |
+          VITE_ACCOUNT_ALPHA=true npm run build
+          test -f dist/index.html
+
+      - name: Install Playwright chromium
+        working-directory: src/marketplace_frontend
+        run: npx playwright install --with-deps chromium
+
+      # The spec asserts layout and sign-in gates only, so it needs no backend and
+      # no /canister_ids.js. `vite preview` serves the JS, CSS and other files of
+      # dist/ but renders each page's HTML shell itself, so dist/index.html is not
+      # loaded here; the build step only checks that it exists.
+      - name: Smoke spec against the build
+        working-directory: src/marketplace_frontend
+        run: |
+          npx vite preview --port 4173 &
+          curl --fail --silent --retry 30 --retry-delay 1 --retry-all-errors \
+            --output /dev/null http://localhost:4173/
+          PLAYWRIGHT_BASE_URL=http://localhost:4173 npm run test:e2e
+
+      - name: Upload Playwright traces and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: marketplace-frontend-test-results
+          path: src/marketplace_frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The developer onboarding in a fresh VM, with this checkout's CLI and the realm of the latest published release.
+  vm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/onboarding-vm
+        with:
+          cli-source: checkout
+
+  # The one result of the workflow: green only when every job above is.
+  test:
+    if: ${{ always() }}
+    needs: [lint, backend, unit, realm-wasm, e2e, marketplace-unit, marketplace-smoke, vm]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done

@@ -1,4 +1,4 @@
-"""scripts/pin_lag.py and scripts/pin_lag_issue.sh, on repositories built here with known commits and times.
+"""scripts/pin_lag.py, on repositories built here with known commits and times.
 
 Each submodule repository is a real git repository whose commits have set commit times, and the clock is fixed
 (PIN_LAG_NOW), so both verdicts and both boundaries (10 commits, 2 days) are tested, not only whatever the real
@@ -12,7 +12,6 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).parent.parent.parent
 PIN_LAG = REPO_ROOT / "scripts" / "pin_lag.py"
-PIN_LAG_ISSUE = REPO_ROOT / "scripts" / "pin_lag_issue.sh"
 
 NOW = 1_800_000_000
 HOUR, DAY = 3600, 86400
@@ -150,51 +149,3 @@ def test_one_lagging_pin_fails_the_run_and_every_pin_is_listed(tmp_path):
     lines = out.splitlines()
     assert lines[0].startswith(f"- **`behind` (pinned at `{behind_shas[0][:8]}`) lags**")
     assert lines[1] == f"- `current` (pinned at `{current_shas[-1][:8]}`): at main of {current}"
-
-
-# pin_lag_issue.sh, with a gh that records what it is asked and answers `issue list` with OPEN_ISSUE.
-FAKE_GH = """#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "$GH_CALLS"
-if [ "$1 $2" = "issue list" ]; then echo "${OPEN_ISSUE:-}"; fi
-"""
-
-
-def issue_upkeep(tmp_path, status, open_issue="", report="- **`ggg` (pinned at `54196732`) lags**: 34 commits"):
-    """pin_lag_issue.sh after a run that ended ``status``: the gh commands it ran, one per line."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "gh").write_text(FAKE_GH)
-    (bin_dir / "gh").chmod(0o755)
-    (tmp_path / "pin-lag.md").write_text(report)
-    calls = tmp_path / "gh-calls"
-    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "GH_CALLS": str(calls), "OPEN_ISSUE": open_issue,
-           "JOB_STATUS": status, "RUN_URL": "https://example.org/run/1", "REPORT": str(tmp_path / "pin-lag.md")}
-    subprocess.run(["bash", str(PIN_LAG_ISSUE)], env=env, check=True, capture_output=True, text=True)
-    return calls.read_text()
-
-
-def test_a_lagging_run_opens_the_issue_with_the_report(tmp_path):
-    calls = issue_upkeep(tmp_path, "failure")
-    assert "issue create --title Submodule pins lag behind main --body" in calls
-    assert "34 commits" in calls and "https://example.org/run/1" in calls
-
-
-def test_a_lagging_run_updates_the_open_issue_instead_of_opening_another(tmp_path):
-    calls = issue_upkeep(tmp_path, "failure", open_issue="7")
-    assert "issue edit 7 --body" in calls and "34 commits" in calls
-    assert "issue create" not in calls
-
-
-def test_a_quiet_run_closes_the_open_issue(tmp_path):
-    calls = issue_upkeep(tmp_path, "success", open_issue="7")
-    assert calls.splitlines()[-1] == "issue close 7 --comment No pin lags: https://example.org/run/1"
-
-
-def test_a_quiet_run_with_no_open_issue_opens_none(tmp_path):
-    calls = issue_upkeep(tmp_path, "success").splitlines()
-    assert len(calls) == 1 and calls[0].startswith("issue list --state open"), calls
-
-
-def test_a_run_that_died_before_comparing_says_so(tmp_path):
-    calls = issue_upkeep(tmp_path, "failure", report="")
-    assert "issue create" in calls and "The run failed before it compared any pin." in calls
