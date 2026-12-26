@@ -34,6 +34,7 @@ function framePage(name: string): string {
 		loads: `<script src="${OTHER}/script.js"></script><script src="loads.js"></script>`,
 		away: '<script src="away.js"></script>',
 		form: '<script src="form.js"></script>',
+		reload: '<script src="reload.js"></script>',
 	};
 	return `<!doctype html><html><body>${scripts[name]}</body></html>`;
 }
@@ -43,6 +44,8 @@ function frameScript(name: string): string {
 		'own.js': "parent.postMessage({ own: getComputedStyle(document.body).color }, '*');",
 		'loads.js': `fetch('${OTHER}/fetch').catch(() => {}); new Image().src = '${OTHER}/image.png'; parent.postMessage('tried', '*');`,
 		'away.js': `location.href = '${OTHER}/landing?read=secret';`,
+		// Once loaded, as an extension that reloads itself does.
+		'reload.js': "addEventListener('load', () => setTimeout(() => { if (!location.search) location.replace(location.pathname + '?again=1'); }, 50));",
 		'form.js': `const f = document.createElement('form'); f.method = 'post'; f.action = '${OTHER}/form';
 			const i = document.createElement('input'); i.name = 'read'; i.value = 'secret'; f.append(i); document.body.append(f); f.submit();`,
 	}[name]!;
@@ -66,6 +69,17 @@ function serveRealm(req: IncomingMessage, res: ServerResponse) {
 	if (url.pathname === '/ext/mod/1.0.0/frontend/dist/lib.js') return send('application/javascript', 'self.LIB = "worker";', EXT_POLICY);
 	if (url.pathname === '/realm.js') {
 		return send('application/javascript', `window.got = []; addEventListener('message', (e) => window.got.push(e.data));
+			// A frame made as lib/extension-loader.ts makes it, and the loads it fires.
+			window.loadsOf = async (page) => {
+				const frame = document.createElement('iframe');
+				frame.setAttribute('sandbox', 'allow-scripts allow-modals');
+				frame.src = '/ext/board/1.0.0/frontend/dist/' + page + '.html';
+				let loads = 0;
+				frame.addEventListener('load', () => (loads += 1));
+				document.body.appendChild(frame);
+				await new Promise((resolve) => setTimeout(resolve, 1500));
+				return loads;
+			};
 			window.inPage = async () => {
 				const { loaded } = await import('/ext/mod/1.0.0/frontend/dist/index.js');
 				const code = "importScripts('${REALM}/ext/mod/1.0.0/frontend/dist/lib.js'); postMessage(self.LIB);";
@@ -142,4 +156,10 @@ test('a frame that sends its data by form is refused', async ({ page }) => {
 test("an in-page extension's module, and a worker it starts from a blob: URL, load under the realm page's policy", async ({ page }) => {
 	await page.goto(`${REALM}/realm.html?frame=own`);
 	expect(await page.evaluate(() => (window as any).inPage())).toEqual(['module', 'worker']);
+});
+
+test('a frame made as the loader makes it loads once; one that reloads its page loads again', async ({ page }) => {
+	await page.goto(`${REALM}/realm.html?frame=own`);
+	expect(await page.evaluate(() => (window as any).loadsOf('own'))).toBe(1);
+	expect(await page.evaluate(() => (window as any).loadsOf('reload'))).toBe(2);
 });
