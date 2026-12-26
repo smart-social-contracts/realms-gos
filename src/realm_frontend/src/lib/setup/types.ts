@@ -138,6 +138,7 @@ export type SetupDraftPartial = {
 	branding?: SetupDraftSaveBranding | null;
 	identity?: SetupIdentity | null;
 	languages?: SetupLanguages | null;
+	governance?: SetupGovernance | null;
 };
 
 export interface SetupDraftSaveResult {

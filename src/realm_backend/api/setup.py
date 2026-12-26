@@ -13,7 +13,7 @@ from api import codex, installs, proposals
 from core.op import audit, by_one, call, op, ops
 from core.ratio import ONE
 from core.pending import quoted, without_secrets
-from api.members import give, in_charge
+from api.members import give, has, in_charge
 from api.proposals import root
 
 VERSION = "VERSION_PLACEHOLDER"
@@ -560,8 +560,9 @@ def setup_launch(c, args):
     """Open the realm (status ``alpha``; a quarter takes its capital's stage). Configuration is governed from now on, and
     the setup rights end. Where one officer decides for the root department, as in every realm until its codex or
     somebody in setup says otherwise, the founder becomes the realm's administrator and goes on deciding alone; where the
-    root votes, the founder is a member like the others. The codex's ``on_stage_change`` runs after, and may change
-    either. Returns ``realm`` and its ``status``."""
+    root votes, also when the codex's ``on_stage_change`` puts it to a vote now, the launch makes nobody administrator.
+    That hook may also give the founder's place to somebody else. An administrator the host named in setup stays one.
+    Returns ``realm`` and its ``status``."""
     realm, d = Realm["1"], draft()
     if realm.status != "setup":
         raise Conflict("the realm has already launched")
@@ -570,12 +571,19 @@ def setup_launch(c, args):
     stage = launch_stage()
     if not proposals.quorum_decided():
         raise Conflict(proposals.UNDECIDED_QUORUM)
-    for holder in founder_holders():  # the recorded founder, and whoever else was given the profile in setup
+    holders, admin = {u.id: u for u in founder_holders()}, UserProfile["admin"]
+    for holder in holders.values():
         holder.profiles = [p for p in holder.profiles if p.id != "founder"]
-        if holder.id == d.get("founder") and by_one(root().policy):
-            give(holder, UserProfile["admin"])
+    # The recorded founder or, where the host took the profile from them, whoever holds it and launches
+    founder = holders.get(d.get("founder")) or holders.get(c.by)
+    made = founder is not None and by_one(root().policy) and not has(founder, admin)
+    if made:
+        give(founder, admin)
     remember("setup", {**d, "launched_at": chain.now()})
     yield from enter(stage)
+    if made and not by_one(root().policy):  # the codex put the root to a vote as the realm launched
+        founder = User["id", founder.id]
+        founder.profiles = [p for p in founder.profiles if p.id != "admin"]
     return {"realm": realm.id, "status": stage}
 
 

@@ -424,8 +424,11 @@ def profiles(who):
     return sorted(p.id for p in User["id", who].profiles)
 
 
-def test_a_new_realm_starts_with_its_founder_who_decides_alone_and_can_hand_that_on():
+@pytest.mark.parametrize("chosen", [False, True])  # nobody chose the root's policy, or the founder set 1 of 1
+def test_a_new_realm_starts_with_its_founder_who_decides_alone_and_can_hand_that_on(chosen):
     ready_to_launch()
+    if chosen:
+        ok("department_set_policy", "frank", department="Administration", m=1, n=1)
     assert ok("setup_launch", "frank") == {"ok": True, "realm": "1", "status": "alpha"}
     assert profiles("frank") == ["admin", "member"]
     assert "requires_vote" not in ok("realm_configure", "frank", welcome_message="Hello")
@@ -453,26 +456,40 @@ def test_a_founder_whose_setup_rights_the_host_took_is_no_administrator_after_th
     assert profiles("frank") == ["member"]
 
 
-ONE_RULER = '''
-from ggg_sdk import hook, realm
+def test_whoever_the_host_gave_the_founders_profile_instead_launches_and_decides():
+    ready_to_launch()
+    ok("role_assign", "ctl", user="alice", profile="founder")
+    ok("role_assign", "ctl", user="bob", profile="founder")
+    ok("role_revoke", "ctl", user="frank", profile="founder")
+    ok("setup_launch", "alice")
+    assert [profiles(who) for who in ("alice", "bob", "frank")] == [["admin", "member"], ["member"], ["member"]]
 
 
-@hook
-def on_stage_change(args):
-    realm.effect("role_assign", user="alice", profile="admin")
-    realm.effect("role_revoke", user="frank", profile="admin")
-    return {}
-'''
+def launch_with(*effects):
+    """Launch as frank with a codex whose on_stage_change has these ``effects``."""
+    Realm["1"].require_marketplace_approval = False
+    manifest = {"id": "ruler", "version": "1.0.0", "codex_api_version": 2, "hooks": ["on_stage_change"],
+                "capabilities": sorted({name for name, _ in effects})}
+    source = "from ggg_sdk import hook, realm\n\n\n@hook\ndef on_stage_change(args):\n" + "".join(
+        f"    realm.effect({name!r}, **{args!r})\n" for name, args in effects) + "    return {}\n"
+    ok("codex_install", "frank", manifest=manifest, source=source)
+    ok("setup_launch", "frank")
 
 
 def test_a_codex_may_give_the_founders_place_to_somebody_else_as_the_realm_launches():
     ready_to_launch()
-    Realm["1"].require_marketplace_approval = False
-    manifest = {"id": "ruler", "version": "1.0.0", "codex_api_version": 2, "hooks": ["on_stage_change"],
-                "capabilities": ["role_assign", "role_revoke"]}
-    ok("codex_install", "frank", manifest=manifest, source=ONE_RULER)
-    ok("setup_launch", "frank")
+    launch_with(("role_assign", {"user": "alice", "profile": "admin"}),
+                ("role_revoke", {"user": "frank", "profile": "admin"}))
     assert (profiles("alice"), profiles("frank")) == (["admin", "member"], ["member"])
+
+
+@pytest.mark.parametrize("host_named, after", [(False, ["member"]), (True, ["admin", "member"])])
+def test_a_codex_that_puts_the_root_to_a_vote_at_the_launch_leaves_the_founder_as_setup_did(host_named, after):
+    ready_to_launch()
+    if host_named:
+        ok("role_assign", "ctl", user="frank", profile="admin")
+    launch_with(("department_set_policy", {"department": "Administration", "m": 2, "n": 2}))
+    assert Department["Administration"].policy["m"] == 2 and profiles("frank") == after
 
 
 def test_a_controller_that_founds_the_realm_is_refused_a_role_assign_on_itself_in_setup():
