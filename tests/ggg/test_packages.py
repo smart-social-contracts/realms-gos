@@ -827,6 +827,77 @@ def test_files_a_by_name_install_stored_while_an_uninstall_ran_are_noted_again(r
     ok("extension_install", "ctl", **BY_NAME)
     assert stored == {A: blob(b"a2")}
 
+# ---- a job read again after every wait
+
+
+def stopped_while(job_id, reason):
+    """A wait (an outcall, a hook) during which the job ``job_id`` is stopped."""
+    from api import installs
+
+    def waits(*args, **kwargs):
+        installs.fail(InstallJob["id", job_id], reason)
+        return
+        yield
+
+    return waits
+
+
+def test_a_codex_whose_job_ended_while_the_update_rules_were_asked_does_not_switch(realm, monkeypatch):
+    from api import update_rules
+
+    monkeypatch.setattr(update_rules, "check", stopped_while("J-1", "stopped while the rules were asked"))
+    ok("codex_install", "ctl", **codex_package())
+    run_job()
+    assert job()["status"] == "failed" and job()["error"] == "stopped while the rules were asked"
+    assert Codex.count() == 0 and ok("codex_status", "alice")["codex"] is None
+
+
+def test_a_codex_job_ends_done_where_it_switches_and_a_later_stop_changes_nothing(realm, monkeypatch):
+    from api import codex
+
+    real = codex.hook
+
+    def init_then_stop(name, *args, **kwargs):
+        out = yield from real(name, *args, **kwargs)
+        if name == "init":
+            yield from stopped_while("J-1", "stopped while init ran")()
+        return out
+
+    monkeypatch.setattr(codex, "hook", init_then_stop)
+    ok("codex_install", "ctl", **codex_package())
+    run_job()
+    assert job()["status"] == "done" and job()["installed"] == "test@1.0.0" and job()["error"] == ""
+
+
+def test_a_job_stopped_while_a_file_is_stored_keeps_its_reason_and_stores_no_more(realm, frontend, monkeypatch):
+    from api import installs
+
+    stored, _ = frontend
+    monkeypatch.setattr(installs, "store_files", stopped_while("J-1", "stopped while a file was stored"))
+    ok("extension_install", "ctl", **voting(more=pages("1")))
+    run_job()
+    assert job()["status"] == "failed" and job()["error"] == "stopped while a file was stored"
+    assert stored == {} and Extension["voting"] is None
+
+
+def test_a_job_stopped_while_a_file_is_fetched_keeps_nothing_of_it(realm, monkeypatch):
+    from ggg import ChapterSource
+
+    args = voting()
+    real = packages.fetch
+
+    def fetch(files, path, most):
+        body = yield from real(files, path, most)
+        if path == "backend/entry.py":
+            yield from stopped_while("J-1", "stopped while a file was fetched")()
+        return body
+
+    monkeypatch.setattr(packages, "fetch", fetch)
+    ok("extension_install", "ctl", **args)
+    run_job()
+    assert job()["status"] == "failed" and job()["error"] == "stopped while a file was fetched"
+    assert ChapterSource["sha256", "sha256:" + sha(VOTING.encode())] is None
+
 
 # ---- who decides
 

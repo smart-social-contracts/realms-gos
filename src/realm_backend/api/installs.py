@@ -218,6 +218,9 @@ def switch(job):
     except Fail as e:
         fail(InstallJob["id", job.id], str(e))
         raise
+    ended_as = InstallJob["id", job.id]
+    if ended_as.status != "done":  # it ended while the switch waited: it says why, and nothing switched
+        raise Fail(f"the install {ended_as.id} failed in {ended_as.step}: {ended_as.error}")
 
 
 def prepare(proposal):
@@ -843,6 +846,8 @@ def extension_of(job):
 
 def fetch_text(job, files, path):
     body = yield from packages.fetch(files, path, MAX_CHAPTER)
+    if InstallJob["id", job.id].status != "running":  # stopped while the file was fetched
+        return None
     url = files[path]["url"]
     text = store.decoded(url, 200, body, MAX_CHAPTER, is_json=path == packages.MANIFEST)
     try:
@@ -874,7 +879,7 @@ def publish_package(job):
     except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
         raise Fail(f"the realm's frontend did not store {key}: {str(e)[:200]}")
     job = InstallJob["id", job.id]
-    if job.status != "running":  # an uninstall ended it while the file was on its way: the file is noted again
+    if job.status != "running":  # stopped while the file was on its way: the reason stays, the file is noted again
         extensions.renote(name, version, digest, keys)
         return None
     job.staged = {**job.staged, "published": done + 1}
@@ -903,10 +908,22 @@ def finish_package(job):
         approver = yield from sealed(job, files, manifest)
         if InstallJob["id", job.id].status != "running":
             return
-        out = yield from codex.adopt(manifest, source, codex.digest_of(manifest, source), job.proposal,
-                                     job.change_list.get("department", ""))
-        done = {"approved_by": approver, "codex": out["codex"]}
-    job = InstallJob["id", job.id]
+        job_id = job.id
+
+        def running():
+            return InstallJob["id", job_id].status == "running"
+
+        def switched(key):  # the job ends done in the message that switches, so a later failure finds it ended
+            ended(InstallJob["id", job_id], {"approved_by": approver, "codex": key})
+
+        yield from codex.adopt(manifest, source, codex.digest_of(manifest, source), job.proposal,
+                               job.change_list.get("department", ""), still=running, switched=switched)
+        return
+    ended(InstallJob["id", job.id], done)
+
+
+def ended(job, done):
+    """``job`` is done, with what it installed (``done``)."""
     job.staged, job.step, job.status, job.finished_at = done, "switch", "done", chain.now()
 
 

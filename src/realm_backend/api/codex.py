@@ -788,12 +788,14 @@ def codex_install(c, args):
                              package.digest() if package else ""))
 
 
-def adopt(manifest, source, digest, proposal, department, package_digest=""):
+def adopt(manifest, source, digest, proposal, department, package_digest="", still=None, switched=None):
     """Make the single-file codex ``manifest`` and ``source``, whose checksum is ``digest``, the active one, once the trust
     policy has accepted it, and run its ``init``. ``package_digest`` is that of the file registry's package it came in
     (``extensions.package_digest``), "" for code that came otherwise. The update rules of the codex in force are asked
-    about ``proposal`` or the ``department`` that decided it. A generator; returns ``codex``, ``init``, ``governance`` and
-    ``policies``."""
+    about ``proposal`` or the ``department`` that decided it. For an install task: ``still`` says, after the update rules
+    were asked, whether the task is still running, and nothing switches when it is not (the call returns None);
+    ``switched(codex)`` is told in the message that switches, before ``init`` runs. A generator; returns ``codex``,
+    ``init``, ``governance`` and ``policies``."""
     check_hooks(manifest, compiled(source))  # after the trust policy: it does not compile what it would refuse
     if len(sandbox.readable(manifest.get("capabilities", []))) > sandbox.MAX_ACTIONS:
         raise Fail(f"a codex may declare at most {sandbox.MAX_ACTIONS} read operations")
@@ -802,6 +804,12 @@ def adopt(manifest, source, digest, proposal, department, package_digest=""):
         raise Conflict(f"{key} is already active")
     update_rules.refuse_unusable(manifest=manifest)
     yield from update_rules.check(current, update_rules.single(manifest, source), proposal, department)
+    if still is not None and not still():  # the task ended while the rules were asked: it switches nothing
+        return None
+    now = active()
+    if (now.id if now else None) != (current.id if current else None):
+        raise Conflict(f"stale: the active codex became {now.id if now else 'none'} while the update rules of "
+                       f"{current.id if current else 'none'} were asked")
     rules = setup_voting_rules(manifest)
     from api import orgs  # it imports this module through api.members
 
@@ -811,6 +819,8 @@ def adopt(manifest, source, digest, proposal, department, package_digest=""):
     row.digest = package_digest
     row.capabilities, row.installed_at, row.schedules = manifest.get("capabilities", []), chain.now(), {}
     switch_to(row, current)
+    if switched is not None:
+        switched(key)
     left = []  # the rules an earlier codex brought that this one does not declare: its init still sees them
     if rules is not None:
         left = [name for name, by in chosen_by().items() if by == "codex" and name not in rules]
