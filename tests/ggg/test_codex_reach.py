@@ -102,7 +102,7 @@ def test_a_legacy_codex_reads_a_request_as_views_show_it():
 def test_a_legacy_codex_reads_a_user_as_views_show_the_user_and_its_membership():
     legacy()
     users = {u["id"]: u for u in hook("users")["result"]["users"]}
-    shown = set(legislation.VIEWS["User"]) | {"status", "joined_at"}
+    shown = set(legislation.VIEWS["User"]) | set(legislation.VIEWS["Member"]) - {"id"}
     assert users["alice"]["status"] == "active" and set(users["alice"]) == shown
 
 

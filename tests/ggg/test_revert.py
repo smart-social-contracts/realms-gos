@@ -31,10 +31,15 @@ def installed(*versions):
 
 
 def installed_by_vote_result(version):
-    """Install ``test@<version>`` as an accepted proposal's replay would: whatever the root department's policy is."""
+    """Install ``test@<version>`` as the replay of an accepted proposal of the root department would, whatever the root's
+    policy is: the replay names its proposal, as proposals.run and federation.execute do."""
+    from api.proposals import root
+
+    accepted = Proposal(id=f"P-install-{version}", title=f"install {version}", department=root(), status="accepted",
+                        tally={"yes": 1, "eligible": 1})
     out = op.run(op.dispatch("codex_install", json.dumps({"manifest": manifest(version), "source": SOURCE}),
-                             origin="replay", signer="ctl"))
-    assert json.loads(out)["ok"]
+                             origin="replay", signer="ctl", proposal=accepted.id))
+    assert json.loads(out)["ok"], out
 
 
 def statuses(*versions):
