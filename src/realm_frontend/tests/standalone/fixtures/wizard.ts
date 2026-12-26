@@ -119,6 +119,11 @@ export async function launchThroughWizard(
 		if (choices.votingWindowDays != null) {
 			await frame.locator('#voting-window-days').fill(String(choices.votingWindowDays));
 		}
+		// The launch waits until somebody has decided how the root department decides: where nobody has, all members do.
+		const root = frame.locator('input[name="root-policy"]');
+		if ((await root.count()) && !(await root.and(frame.locator(':checked')).count())) {
+			await root.and(frame.locator('[value="vote"]')).check();
+		}
 		await snap(page, 'review');
 		await toolbarButton(frame, 'Launch realm').click();
 

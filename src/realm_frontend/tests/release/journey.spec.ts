@@ -230,10 +230,10 @@ test('the release journey', async ({ browser }) => {
 			await settings.getByRole('button', { name: 'Save Settings' }).click();
 			const frame = page.frameLocator('iframe.realm-frame');
 			await frame.getByRole('button', { name: 'Continue' }).click();
-			const filed = settings.getByText(/Submitted as proposal P\d+/);
+			const filed = settings.getByText(/Submitted as proposal P-\d+/).first();
 			await expect(filed).toBeVisible(SLOW);
 			await say('It needs a vote: the realm files it as a proposal');
-			return /proposal (P\d+)/.exec(await filed.innerText())![1];
+			return /proposal (P-\d+)/.exec(await filed.innerText())![1];
 		});
 		await film.visit(async (page, say) => {
 			const dashboard = await openExtension(page, realm.realm_url, 'public_dashboard');
