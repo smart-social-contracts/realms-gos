@@ -84,7 +84,11 @@ def test_a_transfer_and_a_codex_install_take_effect_at_their_time_across_an_upgr
     before = active_codex(realm, ctl)
     effective_at = realm.now() + HOUR
     transfer = file_and_pass(realm, people, "Pay Bob", pay(realm, bob, 400), effective_at)
-    install = file_and_pass(realm, people, "Adopt the Agora codex", {"op": "codex_install", "args": codex_of("agora")},
+    # Another codex under which the controller still decides alone for the root department, as later tests need: Agora
+    # and others put that to a vote once the realm has launched.
+    second = codex_of("dominion")
+    second["manifest"] = {**second["manifest"], "id": "second", "name": "second"}
+    install = file_and_pass(realm, people, "Adopt a second codex", {"op": "codex_install", "args": second},
                             effective_at)
     for scheduled in (transfer, install):
         assert proposal(realm, alice, scheduled)["status"] == "execution_scheduled"
@@ -105,7 +109,7 @@ def test_a_transfer_and_a_codex_install_take_effect_at_their_time_across_an_upgr
     assert proposal(realm, alice, transfer)["result"]["status"] == "completed"
     assert root_balance(realm, ctl) == FUNDS - 400
     assert proposal(realm, alice, install)["status"] == "executed"
-    assert active_codex(realm, ctl).startswith("agora@")
+    assert active_codex(realm, ctl).startswith("second@")
 
 
 def test_a_second_proposal_stops_a_scheduled_one(realm, people):

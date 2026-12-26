@@ -444,7 +444,7 @@ const ROWS: Row[] = [
 			await app.getByRole('button', { name: 'New request for proposal' }).click();
 			await app.getByLabel('Title').fill('Benches for the square');
 			await app.getByLabel('Description').fill('Twelve wooden benches.');
-			await app.getByLabel('Requesting department').selectOption({ index: 1 });
+			await app.getByLabel('Requesting department').selectOption('Administration');
 			await app.getByRole('button', { name: 'Create draft' }).click();
 			await expect(app.getByText('Benches for the square').first()).toBeVisible();
 			expect((await rows('Tender')).map((t) => t.title)).toContain('Benches for the square');
