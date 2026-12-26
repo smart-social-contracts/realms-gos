@@ -380,10 +380,27 @@ def store_frontend(package, prefix):
     if not frontend or not package.frontend:
         return 0
     name, version = prefix.strip("/").split("/")[1:3]
-    claim_folder(name, version, package.digest(), [prefix + path for path, *_ in package.frontend])
+    digest, keys = package.digest(), [prefix + path for path, *_ in package.frontend]
+    owner, ext = folders_of(name).get(version), Extension["id", name]
+    by_name = ext is not None and ext.status == "installed" and ext.version == version and not (ext.package or {}).get("url")
+    if owner is not None and (owner["digest"] == digest or by_name):
+        # The same files again, or the installed one by name replaced by other files at its version (a release's list that
+        # names another digest for it): the note covers both until the old keys the new package has not are deleted.
+        note_keys(name, version, digest, noted_keys(owner) + keys)
+    else:
+        claim_folder(name, version, digest, keys)
     try:
         yield from store_files(frontend, [(prefix + path, content_type, data)
                                           for path, content_type, data in package.frontend], EXT_HEADERS)
+        if not renote(name, version, digest, noted_keys(folders_of(name).get(version)) or keys):
+            raise Conflict(f"{name} was uninstalled while this install ran: its files under {prefix} are noted again, "
+                           "for the next install or uninstall")
+        extra = sorted(set(noted_keys(folders_of(name)[version])) - set(keys))
+        if extra:
+            yield from delete_keys(frontend, extra)
+            note_keys(name, version, digest, keys)
+    except Fail:
+        raise
     except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
         raise Fail(f"the realm's frontend did not store the files under {prefix}: {str(e)[:200]}")
     return len(package.frontend)
@@ -630,10 +647,36 @@ def claim_folder(name, version, digest, keys):
         raise Conflict(f"the realm's frontend holds the files of another package of {name} {version} "
                        f"({owner['digest']}) under /ext/{name}/{version}/: {why}, which deletes the files of every "
                        "version of it, or give this package another version")
-    text = json.dumps(sorted(keys))
+    note_keys(name, version, digest, keys)
+
+
+def note_keys(name, version, digest, keys):
+    """Note that /ext/<name>/<version>/ holds files of the package of ``digest``, and that ``keys`` are those that can lie
+    there: the list of them is kept by its checksum, the note stays small."""
+    text = json.dumps(sorted(set(keys)))
     ref = layered_codex.checksum(text)
     layered_codex.store_text(ref, text)
     note_folder(name, version, {"digest": digest, "keys": ref})
+
+
+def noted_keys(entry):
+    """The keys the note ``entry`` says can lie in its folder."""
+    stored = ChapterSource["sha256", entry["keys"]] if entry else None
+    return json.loads(stored.source) if stored is not None else []
+
+
+def delete_keys(frontend, keys):
+    """Delete ``keys`` from the realm's frontend, in one batch. A generator; raises when the frontend refuses."""
+    yield from commit(frontend, [f"variant {{ DeleteAsset = record {{ key = {quote(key)} }} }}" for key in keys])
+
+
+def renote(name, version, digest, keys):
+    """After files went to /ext/<name>/<version>/: note them again when an uninstall forgot the folder meanwhile, so that
+    the next install or uninstall deals with them. Returns whether the folder is still this package's."""
+    entry = folders_of(name).get(version)
+    if entry is None:
+        note_keys(name, version, digest, keys)
+    return entry is not None and entry["digest"] == digest
 
 
 def clear_folders(name):
@@ -642,12 +685,10 @@ def clear_folders(name):
     left."""
     frontend, left = Realm["1"].frontend_canister_id, []
     for version, entry in sorted(folders_of(name).items()):
-        stored = ChapterSource["sha256", entry["keys"]]
-        keys = json.loads(stored.source) if stored is not None else []
+        keys = noted_keys(entry)
         try:
             if frontend and keys:
-                yield from commit(frontend, [f"variant {{ DeleteAsset = record {{ key = {quote(key)} }} }}"
-                                             for key in keys])
+                yield from delete_keys(frontend, keys)
         except Exception as e:  # noqa: BLE001  the realm's frontend refused, or ran out of cycles
             note_folder(name, version, {**entry, "left": str(e)[:200]})
             left.append(version)

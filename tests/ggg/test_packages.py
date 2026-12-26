@@ -732,6 +732,102 @@ def test_a_by_name_install_keeps_to_the_files_of_its_name_and_version_too(realm)
     assert ok("extension_install", "ctl", extension="voting", version="2.1.0")["extension"] == "voting"
 
 
+def blob(data):
+    """The Candid text of ``data`` as the realm's frontend is given it."""
+    return 'blob "' + "".join("\\%02x" % byte for byte in data) + '"'
+
+
+def registry_holds(files):
+    """The file registry holds voting 2.1.0, to install by name: its manifest and ``files``, its frontend."""
+    held = {"manifest.json": json.dumps({**MANIFEST, "backend": False}).encode(), **files}
+
+    def chunk(arg):
+        asked = json.loads(arg)
+        data = held[asked["path"]][asked["offset"]:asked["offset"] + 128 * 1024]
+        return {"content_b64": base64.b64encode(data).decode(), "length": len(data),
+                "eof": asked["offset"] + len(data) >= len(held[asked["path"]])}
+
+    fake_chain.peer("registry", get_file=lambda arg: {"content_b64": base64.b64encode(held[json.loads(arg)["path"]]).decode()},
+                    get_file_chunk=chunk, list_files=lambda arg: [{"path": path} for path in held])
+    Realm["1"].file_registry_canister_id = "registry"
+
+
+BY_NAME = {"extension": "voting", "version": "2.1.0"}
+A, B = "/ext/voting/2.1.0/frontend/dist/a.js", "/ext/voting/2.1.0/frontend/dist/b.js"
+
+
+def test_an_extension_installed_by_name_is_replaced_at_its_version_by_other_files(realm, frontend):
+    """What a release's list does that names another digest for an installed version (realms extension
+    reinstall-by-list): the row keeps who sees it and its place in the menu, the frontend holds the new files only."""
+    stored, _ = frontend
+    registry_holds({"frontend/dist/a.js": b"a1", "frontend/dist/b.js": b"b1"})
+    first = ok("extension_install", "ctl", **BY_NAME)["digest"]
+    ok("extension_set_access", "ctl", extension="voting", profiles=["member"], departments=[])
+    ok("sidebar_configure", "ctl", extension="voting", sidebar={"sidebar_label": "Votes"})
+    access, sidebar = Extension["voting"].access, Extension["voting"].sidebar
+    registry_holds({"frontend/dist/a.js": b"a2"})  # a file fewer, and one changed
+    out = ok("extension_install", "ctl", **BY_NAME)
+    assert out["digest"] != first and Extension["voting"].digest == out["digest"]
+    assert (Extension["voting"].access, Extension["voting"].sidebar) == (access, sidebar)
+    assert stored == {A: blob(b"a2")}
+
+
+def test_a_replacement_by_name_that_the_frontend_stopped_half_way_can_be_tried_again(realm, frontend):
+    stored, refused = frontend
+    registry_holds({"frontend/dist/a.js": b"a1", "frontend/dist/b.js": b"b1"})
+    ok("extension_install", "ctl", **BY_NAME)
+    registry_holds({"frontend/dist/a.js": b"a2"})
+    refused.add(B)  # the new file goes; the old one, which the new package has not, is not deleted
+    assert "did not store the files under /ext/voting/2.1.0/" in denied("extension_install", "ctl", **BY_NAME)
+    assert stored == {A: blob(b"a2"), B: blob(b"b1")}
+    refused.clear()
+    out = ok("extension_install", "ctl", **BY_NAME)
+    assert stored == {A: blob(b"a2")} and Extension["voting"].digest == out["digest"]
+
+
+def test_files_an_address_install_stored_while_an_uninstall_ran_are_noted_again(realm, frontend, monkeypatch):
+    from api import installs
+
+    stored, _ = frontend
+    real, calls = installs.store_files, []
+
+    def uninstall_on_the_second(frontend_id, files, headers):
+        calls.append(files[0][0])
+        if len(calls) == 2:  # the uninstall comes while this file is on its way
+            assert ok("extension_uninstall", "ctl", extension="voting")["left"] == []
+        yield from real(frontend_id, files, headers)
+
+    monkeypatch.setattr(installs, "store_files", uninstall_on_the_second)
+    failing("extension_install", "voting was uninstalled while this install ran", **voting(more=pages("1")))
+    assert stored == {B: blob(b"b1")}  # deleted by the uninstall but the file on its way
+    monkeypatch.setattr(installs, "store_files", real)
+    failing("extension_install", "holds the files of another package of voting 2.1.0", **voting(OTHER, more=pages("2")))
+    ok("extension_uninstall", "ctl", extension="voting")
+    ok("extension_install", "ctl", **voting(OTHER, more=pages("2")))
+    run_job()
+    assert stored == {A: blob(b"a2"), B: blob(b"b2")}
+
+
+def test_files_a_by_name_install_stored_while_an_uninstall_ran_are_noted_again(realm, frontend, monkeypatch):
+    stored, _ = frontend
+    real = extensions.store_files
+
+    def uninstall_first(frontend_id, files, headers):
+        assert ok("extension_uninstall", "ctl", extension="voting")["left"] == []
+        yield from real(frontend_id, files, headers)
+
+    registry_holds({"frontend/dist/a.js": b"a1", "frontend/dist/b.js": b"b1"})
+    monkeypatch.setattr(extensions, "store_files", uninstall_first)
+    assert "voting was uninstalled while this install ran" in denied("extension_install", "ctl", **BY_NAME)
+    assert Extension["voting"] is None and stored == {A: blob(b"a1"), B: blob(b"b1")}
+    monkeypatch.setattr(extensions, "store_files", real)
+    registry_holds({"frontend/dist/a.js": b"a2"})
+    assert "holds the files of another package of voting 2.1.0" in denied("extension_install", "ctl", **BY_NAME)
+    ok("extension_uninstall", "ctl", extension="voting")
+    ok("extension_install", "ctl", **BY_NAME)
+    assert stored == {A: blob(b"a2")}
+
+
 # ---- who decides
 
 
