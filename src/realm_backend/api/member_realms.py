@@ -377,6 +377,8 @@ def valid_report(args):
     if not (isinstance(leg, dict) and isinstance(leg.get("vote"), str) and leg.get("outcome") in ("passed", "failed")
             and all(type(leg.get(k)) is int and leg[k] >= 0 for k in ("yes", "no", "abstain", "eligible"))):
         raise Fail("a leg has its vote, its outcome (passed or failed) and its yes, no, abstain and eligible counts")
+    if leg["yes"] + leg["no"] + leg["abstain"] > leg["eligible"]:
+        raise Fail("a leg's yes, no and abstain add up to no more than its eligible")
 
 
 @op("link.sync", check=valid_report, returns="member")
@@ -384,7 +386,9 @@ def member_realm_report(c, args):
     """From the capital of an active member realm: its ``population``, its own count of its members, and optionally its
     ``leg`` of an open vote (``vote``, ``outcome``, ``yes``, ``no``, ``abstain``, ``eligible`` and the vote's ``hash``),
     once: a leg is not changed after it is cast. The last leg ends the vote. A population reported while a vote is open
-    counts from the next vote on. Returns ``member``."""
+    counts from the next vote on. The population and a leg's eligible are the member realm's own word, which this realm
+    cannot check: a leg's yes, no and abstain add up to no more than its eligible, and eligible is not bounded by the
+    population reported, which may be old. Returns ``member``."""
     member = MemberRealm["id", c.by]
     if member is None:
         raise Forbidden(f"{c.by} is not a member realm this realm has accepted")
