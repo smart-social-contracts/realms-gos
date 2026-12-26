@@ -28,9 +28,9 @@ What the script does
 
    Same shape as `core.runtime_extensions.get_all_extension_manifests`'s
    "no baked-in" path expects.
-3. Packs via the leftover-free Cedar path (`scripts/pack_realm_backend.py`
-   equivalent: ``python -m basilisk`` with ``BASILISK_TEMPLATE_WASM`` forced
-   to ``cpython_canister_template_cedar.wasm``).
+3. Packs as `scripts/pack_realm_backend.py` does: ``python -m basilisk``
+   with ``BASILISK_TEMPLATE_WASM`` forced to the pinned, checked template
+   (`scripts/basilisk_template.py`).
 4. Optionally gzips the resulting WASM.
 5. Optionally restores the original `extension_packages/` tree on success.
 
@@ -66,7 +66,7 @@ _SCRIPTS = Path(__file__).resolve().parent
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
-from basilisk_cedar_template import apply_cedar_template_env, require_cedar_build  # noqa: E402
+from basilisk_template import apply_realm_template_env  # noqa: E402
 
 
 # ── Stub source — must stay in sync with what ─────────────────────────────────
@@ -167,7 +167,7 @@ def _run_basilisk(repo_root: Path, *, dry_run: bool) -> Path:
     # named "src" on the entry's path, which an absolute path below another "src" directory would move.
     cmd = [sys.executable, "-m", "basilisk", "realm_backend", "src/realm_backend/main.py"]
     print(f"   🐍 {' '.join(cmd)}")
-    env = apply_cedar_template_env()
+    env = apply_realm_template_env()
     print(f"   🌲 template: {env['BASILISK_TEMPLATE_WASM']}")
     if dry_run:
         print("   (dry-run: skipping basilisk invocation)")
@@ -181,7 +181,6 @@ def _run_basilisk(repo_root: Path, *, dry_run: bool) -> Path:
     wasm_path = repo_root / ".basilisk" / "realm_backend" / "realm_backend.wasm"
     if not wasm_path.is_file():
         raise SystemExit(f"basilisk did not produce {wasm_path}")
-    require_cedar_build(wasm_path)
 
     did_path = Path(env.get("CANISTER_CANDID_PATH") or wasm_path.with_suffix(".did"))
     if not did_path.is_file():

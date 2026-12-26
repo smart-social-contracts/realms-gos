@@ -77,10 +77,9 @@ def packed_tree(packer, tmp_path, monkeypatch):
     shutil.copy(BACKEND / "realm_backend.did", src / "realm_backend.did")
     monkeypatch.setattr(packer, "SRC", src)
     monkeypatch.setattr(packer, "snapshot_version", lambda: SNAPSHOT)
-    monkeypatch.setattr(packer, "apply_cedar_template_env", dict)
+    monkeypatch.setattr(packer, "apply_realm_template_env", dict)
     monkeypatch.setattr(packer, "select_build_variant", lambda variant: None)
     monkeypatch.setattr(packer, "verify_build_variant", lambda wasm, variant: None)
-    monkeypatch.setattr(packer, "require_cedar_build", lambda wasm: None)
     return src / "api" / "setup.py"
 
 

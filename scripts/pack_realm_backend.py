@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the realm backend wasm on the Cedar template and check it exports ``read`` and ``run``.
+"""Build the realm backend wasm on the pinned basilisk template and check it exports ``read`` and ``run``.
 
     python3 scripts/pack_realm_backend.py [--version vX.Y.Z] [--variant production|test] [--gzip]
 
@@ -34,7 +34,7 @@ TEST_ONLY_SYMBOLS = (b"REALMS_TEST_BUILD_AUTH_BYPASS", b"NON_PRODUCTION_NETWORKS
                      b"test_mode_user_self_registration")
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from basilisk_cedar_template import apply_cedar_template_env, require_cedar_build  # noqa: E402
+from basilisk_template import apply_realm_template_env  # noqa: E402
 from embed_candid_metadata import embed_candid_service_metadata  # noqa: E402
 
 
@@ -78,7 +78,7 @@ def pack(version=None, variant=DEFAULT_VARIANT):
     try:
         setup.write_text(stamp_version(original, version or snapshot_version()))
         select_build_variant(variant)
-        env = apply_cedar_template_env()
+        env = apply_realm_template_env()
         env["CANISTER_CANDID_PATH"] = str(SRC / "realm_backend.did")
         # The entry relative to the checkout: basilisk reads its types from every file under the first directory
         # named "src" on the entry's path, so an absolute path in a checkout below another "src" directory
@@ -92,7 +92,6 @@ def pack(version=None, variant=DEFAULT_VARIANT):
     missing = [e for e in ENDPOINTS if e not in did]
     if missing:
         sys.exit(f"not exported: {missing}")
-    require_cedar_build(WASM)
     verify_build_variant(WASM, variant)
     return WASM
 
