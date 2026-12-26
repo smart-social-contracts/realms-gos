@@ -137,6 +137,10 @@ jobs:
           cd src/realm_frontend
           npx playwright install --with-deps chromium
 
+      - name: Test what films the release journey (no network)
+        working-directory: realms/src/realm_frontend
+        run: npx playwright test -c playwright.release.config.ts recording.spec.ts
+
       # The whole journey is one script, so anyone can run it on their own machine
       # (scripts/e2e_gaas.sh): builds, GaaS sheet, local stack, portal test mode, Playwright.
       - name: GaaS journey UI e2e (scripts/e2e_gaas.sh)

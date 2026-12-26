@@ -1,8 +1,7 @@
 // The realm's token ledger, ic-python-token in test mode (scripts/e2e_standalone_realm.py): anyone may mint.
-import { Actor, HttpAgent } from '@icp-sdk/core/agent';
-import type { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
+import { Actor, HttpAgent, type SignIdentity } from '@icp-sdk/core/agent';
 import { Principal } from '@icp-sdk/core/principal';
-import type { StandaloneRealm } from './realm';
+import { needsRootKey, type StandaloneRealm } from './realm';
 
 interface Account {
 	owner: string;
@@ -23,6 +22,7 @@ const ledgerIdl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) 
 		InsufficientFunds: IDL.Record({ balance: IDL.Nat })
 	});
 	return IDL.Service({
+		icrc1_symbol: IDL.Func([], [IDL.Text], ['query']),
 		icrc1_balance_of: IDL.Func([Account], [IDL.Nat], ['query']),
 		icrc1_transfer: IDL.Func(
 			[
@@ -47,16 +47,17 @@ const ledgerIdl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) 
 };
 
 interface Ledger {
+	icrc1_symbol: () => Promise<string>;
 	icrc1_balance_of: (a: unknown) => Promise<bigint>;
 	icrc1_transfer: (a: unknown) => Promise<{ Ok: bigint } | { Err: Record<string, unknown> }>;
 	mint: (a: unknown) => Promise<{ success: boolean; error: [] | [string] }>;
 }
 
-async function ledger(realm: StandaloneRealm, identity?: Ed25519KeyIdentity) {
+async function ledger(realm: StandaloneRealm, identity?: SignIdentity) {
 	const agent = await HttpAgent.create({
 		host: realm.network_url,
 		identity,
-		shouldFetchRootKey: true
+		shouldFetchRootKey: needsRootKey(realm.network_url)
 	});
 	return Actor.createActor<Ledger>(ledgerIdl as never, { agent, canisterId: realm.token_ledger });
 }
@@ -73,6 +74,8 @@ export async function mint(realm: StandaloneRealm, to: Account, amount: bigint) 
 	if (!reply.success) throw new Error(`the ledger refused the mint: ${reply.error[0]}`);
 }
 
+export const symbolOf = async (realm: StandaloneRealm) => (await ledger(realm)).icrc1_symbol();
+
 export async function balanceOf(realm: StandaloneRealm, to: Account): Promise<bigint> {
 	return (await ledger(realm)).icrc1_balance_of(toAccount(to));
 }
@@ -80,7 +83,7 @@ export async function balanceOf(realm: StandaloneRealm, to: Account): Promise<bi
 /** `from` pays `amount` to `to` with the ledger's default fee, as a wallet would. */
 export async function transfer(
 	realm: StandaloneRealm,
-	from: Ed25519KeyIdentity,
+	from: SignIdentity,
 	to: Account,
 	amount: bigint
 ) {

@@ -14,6 +14,8 @@ import { Actor, HttpAgent } from '@icp-sdk/core/agent';
 import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { exposeSigner, needsRootKey, openInPortal, readOp, type StandaloneRealm } from '../standalone/fixtures/realm';
 import { LAUNCH_TIMEOUT, launchThroughWizard } from '../standalone/fixtures/wizard';
+import { symbolOf } from '../standalone/fixtures/ledger';
+import { launchFromPortal } from './portal';
 
 interface Gaas {
 	network_url: string;
@@ -122,41 +124,6 @@ async function job(id: string): Promise<Job> {
 	const out = await installer.get_deployment_job_status(id);
 	if ('Err' in out) throw new Error(`job ${id}: ${out.Err}`);
 	return out.Ok;
-}
-
-/**
- * The portal's launch wizard for a realm called ``realmName``: platform, basics (the name), subnet, review & deploy.
- * Alpha has no payment step: the review shows the realm's price in credits and nothing to pay. (A registry in
- * can_test_mode, as on every local stack, launches without taking the credits, so the balance is not checked
- * here.) Returns the job id.
- */
-async function launchFromPortal(page: Page, realmName: string): Promise<string> {
-	await page.goto(`${G.portal_url}/deploy-gos`, { waitUntil: 'networkidle' });
-	const next = page.getByRole('button', { name: 'Continue' });
-	const name = page.locator('#name');
-	// The first click can land before the wizard has hydrated: click until the next step shows.
-	await expect(async () => {
-		await next.click();
-		await expect(name).toBeVisible({ timeout: 2_000 });
-	}).toPass({ timeout: 60_000 });
-	await name.fill(realmName);
-	await snap(page, 'portal-basics');
-	await next.click();
-	await next.click();
-	const launch = page.getByRole('button', { name: 'Launch realm' });
-	// The credits load after the page: refresh them until the launch button shows.
-	const refresh = page.getByRole('button', { name: 'Refresh' });
-	await expect(async () => {
-		if (await refresh.isVisible()) await refresh.click();
-		await expect(launch).toBeVisible({ timeout: 3_000 });
-	}).toPass({ timeout: 60_000 });
-	await snap(page, 'portal-review');
-	await expect(page.locator('.deploy-cost')).toHaveText(/Cost: \d+ credits/);
-	await expect(page.getByText(/pay with card|stripe/i), 'Alpha has no payment step').toHaveCount(0);
-	await launch.click();
-	await page.waitForURL(/\/my-dashboard\/deployments\?job=/, { timeout: 120_000 });
-	await snap(page, 'portal-deployment');
-	return new URL(page.url()).searchParams.get('job')!;
 }
 
 let realm: StandaloneRealm;
@@ -339,7 +306,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 
 	if (!REUSE) await test.step('the founder launches the realm from the portal', async () => {
 		expect((await redeemVoucher(founder, G.voucher_code)).success, 'the voucher pays for one realm').toBe(true);
-		const id = await launchFromPortal(page, G.realm_name);
+		const id = await launchFromPortal(page, G.portal_url, G.realm_name, snap);
 		let done: Job | undefined;
 		await expect
 			.poll(
@@ -377,7 +344,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 		try {
 			await launchThroughWizard(page, frame, realm, {
 				codex: CODEX,
-				symbol: await ledgerSymbol(),
+				symbol: await symbolOf(realm),
 				welcome: WELCOME,
 				manifesto: MANIFESTO,
 				votingWindowDays: 0,
@@ -491,7 +458,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 // its frontend serves. A realm of its own, with a voucher of its own, so this test runs alone too.
 test('#58: a realm is live only after its frontend has finished uploading', async ({ page }) => {
 	expect((await redeemVoucher(testIdentity(0), G.live_voucher_code)).success, 'the voucher pays for one realm').toBe(true);
-	const id = await launchFromPortal(page, `${G.realm_name}-live`);
+	const id = await launchFromPortal(page, G.portal_url, `${G.realm_name}-live`, snap);
 	const visitRealm = page.getByRole('link', { name: /Visit Realm/ });
 	const deadline = Date.now() + 20 * 60 * 1000;
 	for (;;) {
@@ -508,14 +475,4 @@ test('#58: a realm is live only after its frontend has finished uploading', asyn
 	}
 	await expect(visitRealm, 'the portal shows the completed realm').toBeVisible({ timeout: 60_000 });
 });
-
-async function ledgerSymbol(): Promise<string> {
-	const idl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) =>
-		IDL.Service({ icrc1_symbol: IDL.Func([], [IDL.Text], ['query']) });
-	const ledger = Actor.createActor<{ icrc1_symbol: () => Promise<string> }>(idl as never, {
-		agent: await agentAs(),
-		canisterId: G.token_ledger
-	});
-	return ledger.icrc1_symbol();
-}
 

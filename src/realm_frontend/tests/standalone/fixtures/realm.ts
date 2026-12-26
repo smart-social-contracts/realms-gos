@@ -5,7 +5,7 @@ import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { test, type FrameLocator, type Page } from '@playwright/test';
-import { Actor, HttpAgent } from '@icp-sdk/core/agent';
+import { Actor, HttpAgent, type SignIdentity } from '@icp-sdk/core/agent';
 import { DelegationChain, Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 
 export interface StandaloneRealm {
@@ -173,7 +173,7 @@ async function callOp(
 	realm: StandaloneRealm,
 	name: string,
 	args: Record<string, unknown>,
-	identity?: Ed25519KeyIdentity
+	identity?: SignIdentity
 ): Promise<Record<string, unknown>> {
 	const agent = await HttpAgent.create({
 		host: realm.network_url,
@@ -192,7 +192,7 @@ export function readOp(
 	realm: StandaloneRealm,
 	name: string,
 	args: Record<string, unknown> = {},
-	identity?: Ed25519KeyIdentity
+	identity?: SignIdentity
 ) {
 	return callOp('read', realm, name, args, identity);
 }
@@ -202,7 +202,7 @@ export function runOp(
 	realm: StandaloneRealm,
 	name: string,
 	args: Record<string, unknown>,
-	identity: Ed25519KeyIdentity
+	identity: SignIdentity
 ) {
 	return callOp('run', realm, name, args, identity);
 }

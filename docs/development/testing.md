@@ -124,6 +124,24 @@ use clean ones. Every test records screenshots and video into `src/realm_fronten
 spec had to repeat (a reloaded join page) is a `workaround` annotation in the report. The workflow [`realms-gaas-e2e.yml`](../../.github/workflows/realms-gaas-e2e.yml) runs the same script nightly and on
 demand, and uploads both folders.
 
+### The release video
+
+One spec plays a release rehearsal and films the platform's own pages: portal, new realm, second member, vote,
+marketplace, an upgraded realm and a treasury payment. The same spec runs on a local stack and on staging; only the JSON
+file differs. [`target.ts`](../../src/realm_frontend/tests/release/target.ts) lists its fields. Keys are paths to files
+(PEM, hex seed or seed phrase). A scene that lacks an input is "not run", with the reason.
+
+```bash
+cd src/realm_frontend
+JOURNEY_JSON=target.json npx playwright test -c playwright.release.config.ts journey.spec.ts
+../../scripts/release_video.py OUT --result result.json --staging-pass ../../../dot-github/scripts/staging_pass.py
+```
+
+`OUT` is the JSON's `out`: it keeps `journey.json` (each scene's result) and the uncut `recordings`. The second command
+writes `OUT/release.mp4` and prints its length and sha256, and refuses more than 10 minutes. Each run needs a founder key
+that was never used, an unused invitation code and a new realm name. Codes and email addresses are masked in every
+recording. `npx playwright test -c playwright.release.config.ts recording.spec.ts` tests the filming, without a network.
+
 ## In CI
 
 [The GitHub workflows](ci.md) lists every workflow, when it runs and what to do when it is red.
