@@ -132,18 +132,20 @@ Every phase is idempotent, so it is safe to re-run.
 
 ```bash
 scripts/up.sh -e local --yes                                   # a local replica (CI does this)
-scripts/up.sh -e production --identity prod-session --yes      # production
-scripts/up.sh -e production --identity prod-session --publish-only   # only the catalog changed
+# production: the release's signed files (the tar, its list and the signed checksums, from the release's assets)
+scripts/up.sh -e production --identity prod-session --reviewer-identity <reviewer> \
+  --packages-tar packages-<tag>.tar.gz --packages-lock packages-<tag>.lock.json --checksums checksums-<tag>.txt --yes
+scripts/up.sh -e production … --publish-only                   # only the catalog changed, same release files
 ```
 
 | Phase | Does | Skip or narrow |
 |---|---|---|
-| preflight | Tools, the CLI from this checkout (`pip install -e cli`), the identity and secrets | |
-| build | Pinned Python deps, the file registry, the backends and frontends | `--skip-build`, `--build-only` |
+| preflight | Tools, the CLI from this checkout (`pip install -e cli`, on local only), the identity and secrets; off local also the release's files: the checksums file signed by the release key, the tar and the list listed in it with their sha256 | |
+| build | Local only: pinned Python deps, the file registry, the backends and frontends. Off local nothing is built: the sheet takes every file from a release | `--skip-build`, `--build-only` |
 | up | `casals up` (locally, through the Casals e2e harness: fresh and idempotent scenarios) | `--publish-only` |
 | export | `casals export`: the live canister ids. Ids are never kept in the repo. | |
 | domains | `realms domains apply`, when the environment has a DNS provider | `--no-domains` |
-| publish | `realms files publish` (packages to the fleet registry), `realms marketplace publish` (listings) | `--skip-publish`, `--extensions a,b`, `--codices x` |
+| publish | Local: `realms files publish` from the checkout. Off local: `realms files publish-packages` from the release's tar and list. Then `realms marketplace publish` (listings) | `--skip-publish`, `--extensions a,b`, `--codices x` (off local these narrow the listings only) |
 | verify | The registry lists namespaces; one marketplace listing is `verified` | |
 
 It needs sibling checkouts of Casals and file-registry (`CASALS_DIR`, `FILE_REGISTRY_DIR`, default
@@ -159,6 +161,16 @@ It needs sibling checkouts of Casals and file-registry (`CASALS_DIR`, `FILE_REGI
 With a touch-policy hardware key, pass a short-lived session identity made with
 `icp identity delegation` (one touch) as `--identity`, not the key itself (runbook: "Hardware
 keys").
+
+Off local, `scripts/up.sh` installs and builds nothing, since `DFX_HSM_PIN` is in its environment and an install or a
+build runs others' code: install the CLI from this checkout first, in a shell without the PIN
+(`python3 -m pip install -e cli`), or it stops. It also needs the release's assets `packages-<tag>.tar.gz`,
+`packages-<tag>.lock.json` and `checksums-<tag>.txt` with its signature `checksums-<tag>.txt.asc` beside it
+(`--checksums-sig` names another place). Before anything runs it checks, with gpg, that the checksums file carries a
+good signature by the release key (`6B7B038DEB77849F1F615E67CA38831314D6AA09`, the key `release-verify.yml` checks;
+import it into your keyring once) and lists the tar and the list with the sha256 they have
+([`scripts/verify_release_files.py`](../../scripts/verify_release_files.py)). Anything else stops it with nothing built,
+deployed or published.
 
 ### Content
 
@@ -202,13 +214,20 @@ principal: Casals refuses to apply it, and `scripts/up.sh` stops on it before it
 converged. Nothing goes wrong in between, since the marketplace refuses the operator's review of its own listings.
 
 ```bash
-realms files publish -n ic --registry <fleet-file-registry> --identity <operator>
+python3 scripts/verify_release_files.py --checksums checksums-<tag>.txt \
+  --fingerprint 6B7B038DEB77849F1F615E67CA38831314D6AA09 packages-<tag>.tar.gz packages-<tag>.lock.json
+realms files publish-packages packages-<tag>.tar.gz --lock packages-<tag>.lock.json -n ic \
+  --registry <fleet-file-registry> --identity <operator>
 realms marketplace publish -n ic --marketplace <marketplace-backend> --registry <fleet-file-registry> \
   --identity <operator> --reviewer-identity <reviewer> --packages-lock packages-<tag>.lock.json
 ```
 
-`files publish` uploads the first-party extensions and codices from the `extensions/` and
-`codices/` submodules; unchanged files are skipped. `marketplace publish` creates or updates a listing for each, as the
+On staging, test, demo and production the fleet registry gets only what the release signed: `files publish-packages`
+uploads the packages as the release's tar holds them, after checking them against its list, once the checksums file
+is known to carry the release key's signature and to list both. Nothing comes from the checkout there, and no codex
+is published again as `ext/<id>/main`. On a local replica, `realms files publish` uploads the first-party extensions
+and codices from the `extensions/` and `codices/` submodules; unchanged files are skipped. `marketplace publish`
+creates or updates a listing for each, as the
 operator, and has the reviewer approve the version it lists. The review names the package digest the release's list
 (`packages-<tag>.lock.json`, a release asset) has for it, and the registry records the approval only if its files have
 that digest: the form for staging and production. Without `--packages-lock` a review names the digest of whatever the
@@ -217,8 +236,9 @@ wait for a review; the command prints the `--review-only` command that gives it,
 reviewer's key. A listing is `verified` only once the registry accepted the approval stamp. Realms check that stamp
 before installing ([Trust](../architecture/trust-and-registry.md)).
 
-`scripts/up.sh` takes the two keys as `--identity` and `--reviewer-identity` (or `REVIEWER_IDENTITY`), and the list as
-`--packages-lock` (or `PACKAGES_LOCK`). Outside local it stops before the build without a reviewer, with
+`scripts/up.sh` takes the two keys as `--identity` and `--reviewer-identity` (or `REVIEWER_IDENTITY`), the list as
+`--packages-lock` (or `PACKAGES_LOCK`), the tar as `--packages-tar` (or `PACKAGES_TAR`) and the signed checksums as
+`--checksums`; outside local all three are required. Outside local it stops before the build without a reviewer, with
 `local-reviewer`, with a reviewer named as the operator, or with a sheet whose `principals.reviewer` is no principal
 or the local replica's reviewer. It compares names and the sheet's text; the marketplace compares principals. A local
 run reviews as `local-reviewer`, an icp identity it imports from a public seed (`scripts/local_reviewer_key.py`) and

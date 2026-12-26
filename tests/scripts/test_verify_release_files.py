@@ -100,6 +100,4 @@ def test_up_sh_and_release_verify_pin_the_same_release_key():
     workflow = (REPO / ".github" / "workflows" / "release-verify.yml").read_text()
     pinned = workflow.split("fingerprint:", 1)[1].split()[0]
     up = (REPO / "scripts" / "up.sh").read_text()
-    if "RELEASE_KEY_FINGERPRINT=" not in up:
-        pytest.skip("up.sh does not check the release files yet")
     assert up.split("RELEASE_KEY_FINGERPRINT=", 1)[1].split()[0] == pinned
