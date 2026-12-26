@@ -16,6 +16,25 @@ MAX_CHAPTERS = 50
 MAX_MIRRORS = 4  # every URL tried is an outcall the realm pays for
 CALENDAR = "calendar"  # a layer's calendar.json is set under <source>/calendar (§7)
 HEX = "0123456789abcdef"
+URL_MAX = 2048  # characters of an address the realm fetches
+URL_RULE = ("an https address: printable ASCII with no space or backslash, at most 2,048 characters, with a host and no "
+            "user or password")
+
+
+def https_address(url):
+    """Whether ``url`` is an address the realm fetches (``URL_RULE``): it starts with ``https://``; every character is
+    printable ASCII (0x21 to 0x7E) but the backslash, which a browser reads as a slash; it is at most ``URL_MAX``
+    characters; and its host, the part after ``https://`` up to the first "/", "?" or "#", is not empty and has no "@",
+    so names no user or password. The pages that show an install check the same (realms-extensions
+    extensions/_shared/frontend/packages.ts, ``isHttps``), so an address reads the same to a voter and to the realm."""
+    if not isinstance(url, str) or not url.startswith("https://") or len(url) > URL_MAX:
+        return False
+    if any(not 0x21 <= ord(ch) <= 0x7E or ch == "\\" for ch in url):
+        return False
+    host = url[len("https://"):]
+    for end in "/?#":
+        host = host.partition(end)[0]
+    return bool(host) and "@" not in host
 
 
 def parse(text):
@@ -137,8 +156,8 @@ def _urls(chapter, entry):
         raise Fail(f"{chapter}: at most {MAX_MIRRORS} mirrors, not {len(mirrors)}")
     urls = [entry.get("url")] + mirrors
     for url in urls:
-        if not isinstance(url, str) or not url.startswith("https://"):
-            raise Fail(f"{chapter}: a chapter is fetched over https, not {url!r}")
+        if not https_address(url):
+            raise Fail(f"{chapter}: a chapter is fetched from {URL_RULE}, not {str(url)[:200]!r}")
     return urls
 
 

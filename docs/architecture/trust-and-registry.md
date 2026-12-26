@@ -54,7 +54,11 @@ An extension, a single-file codex and a layered codex install the same way: an h
              { "path": "backend/entry.py", "sha256": "<hex>", "size": 2210 } ] }
 ```
 
-The package can be at any https address, such as a folder of a GitHub repository at a commit. `realms extension
+The package can be at any https address, such as a folder of a GitHub repository at a commit. An address is
+printable ASCII (0x21 to 0x7E) with no backslash, at most 2,048 characters, and has a host, the part after `https://` up
+to the first `/`, `?` or `#`, that is not empty and holds no `@` (no user or password): the same rule for a package's
+list, a change list, and the chapters' addresses and mirrors in a change list, and the pages that show an install check
+it too, so a voter reads the address the realm fetches. `realms extension
 publish` and the marketplace's upload write the list into the file registry;
 `realms extension package-files --source-dir ./hello --package-path ./out` writes the package and its list to a folder
 and prints the checksum. A call may also name the `extension` or `codex` and its `version`, for its voters: the install

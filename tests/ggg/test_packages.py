@@ -202,7 +202,8 @@ def test_a_package_of_another_kind_or_name_is_refused(realm):
 
 
 @pytest.mark.parametrize("args, reason", [
-    ({"url": "http://a.test/x"}, "over https"), ({"url": 5}, "over https"), ({"checksum": "sha256:zz"}, "64 hex digits"),
+    ({"url": "http://a.test/x"}, "an https address"), ({"url": 5}, "an https address"),
+    ({"checksum": "sha256:zz"}, "64 hex digits"),
     ({"checksum": None}, "64 hex digits"), ({"extension": 5}, "extension is text")])
 def test_an_extension_install_that_cannot_run_is_refused_before_a_vote(realm, args, reason):
     world.policy(root(), 2, 3)
@@ -484,7 +485,33 @@ def test_who_holds_no_seat_in_the_department_only_proposes_there(realm, who):
 
 def test_a_proposal_to_install_from_no_address_is_refused_when_it_is_filed(realm):
     action = {"op": "extension_install", "args": {**voting(), "url": "http://plain.test/x"}}
-    assert "over https" in denied("proposal_create", "alice", title="Voting", action=action)
+    assert "an https address" in denied("proposal_create", "alice", title="Voting", action=action)
+
+
+@pytest.mark.parametrize("url", [
+    "https://raw.githubusercontent.com/smart-social-contracts\u2215evil/x/realms-package.json",  # a slash that is not one
+    "https://raw.githubusercontent.com/smart-social-contracts/\u202etxt.lave/realms-package.json",  # right-to-left
+    "https://example.test/\u200b/realms-package.json",  # a character that shows as nothing
+    "https://example.test/a b/realms-package.json",
+    "https://user:pass@example.test/realms-package.json",
+    "https://a.example\\@b.example/realms-package.json",  # a browser reads the backslash as a slash
+    "https:///realms-package.json", "https://?x", "https://#x",
+    "https://example.test/" + "a" * 2028 + "/realms-package.json",
+])
+def test_an_address_reads_one_way_only_and_names_no_user(realm, url):
+    """An address a voter is shown is the one the realm fetches: printable ASCII, a host, no user or password."""
+    args = {"url": url, "checksum": "sha256:" + "0" * 64, "extension": "voting", "version": "2.1.0"}
+    assert "url is an https address" in denied("extension_install", "ctl", **args)
+    assert "url is an https address" in denied("package_seal", "alice", url=url, checksum=args["checksum"])
+    assert InstallJob.count() == 0
+
+
+def test_an_address_of_at_most_2048_printable_characters_is_taken(realm):
+    url = "https://example.test/" + "a" * (2048 - len("https://example.test/") - len("/p.json")) + "/p.json"
+    assert len(url) == 2048
+    packages.check_named({"url": url, "checksum": "sha256:" + "0" * 64})
+    with pytest.raises(Fail, match="an https address"):
+        packages.check_named({"url": url + "x", "checksum": "sha256:" + "0" * 64})
 
 
 def test_a_codex_package_with_a_time_waits_for_it(realm):

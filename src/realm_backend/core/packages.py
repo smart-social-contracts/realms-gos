@@ -14,7 +14,7 @@ names the same package on a file registry, on GitHub or on any other host.
 import json
 
 from core import layered_codex as store
-from core.change_list import HEX, no_repeats
+from core.change_list import HEX, URL_RULE, https_address, no_repeats
 from core.db import Fail
 
 KIND, FORMAT = "realms-gos/package", 1
@@ -46,8 +46,8 @@ def check_named(args):
     if not (isinstance(checksum, str) and checksum.startswith("sha256:") and len(checksum) == 71
             and all(ch in HEX for ch in checksum[7:])):
         raise Fail("checksum is sha256:<64 hex digits>")
-    if not isinstance(url, str) or not url.startswith("https://"):
-        raise Fail("url is fetched over https")
+    if not https_address(url):
+        raise Fail(f"url is {URL_RULE}")
 
 
 def is_package(text):
