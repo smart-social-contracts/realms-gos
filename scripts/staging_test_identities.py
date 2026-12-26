@@ -7,7 +7,6 @@ Canister ids are passed on the command line (`--frontend <frontend>:<backend>`,
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import os
 import re
@@ -24,69 +23,29 @@ def _load_config(path: Path) -> dict:
         return json.load(fh)
 
 
-def _load_pem(index: int) -> str:
-    """Load PEM for identity number (1-based). Env wins over file."""
-    env_key = f"STAGING_TEST_IDENTITY_PEM_{index}"
-    env_val = os.environ.get(env_key, "").strip()
-    if env_val:
-        if "BEGIN" in env_val:
-            return env_val
-        try:
-            return base64.b64decode(env_val).decode("utf-8")
-        except Exception:
-            return env_val
-    pem_path = PEM_DIR / f"identity-{index}.pem"
-    if pem_path.is_file():
-        return pem_path.read_text(encoding="utf-8").strip()
-    return ""
-
-
-def _verify_pem_principal(pem: str, expected: str) -> None:
-    """Verify PEM derives expected principal via node + @dfinity/identity."""
-    if not pem or not expected:
-        return
-    script = REPO_ROOT / "src" / "realm_frontend"
-    if not (script / "node_modules" / "@dfinity" / "identity").is_dir():
-        raise RuntimeError(
-            "Cannot verify PEM principal: run npm install in src/realm_frontend first"
-        )
-    code = f"""
-const {{ Ed25519KeyIdentity, Secp256k1KeyIdentity }} = require('@dfinity/identity');
-const pem = {json.dumps(pem)};
-let id;
-try {{ id = Secp256k1KeyIdentity.fromPem(pem); }} catch {{
-  try {{ id = Ed25519KeyIdentity.fromPem(pem); }} catch (e) {{ console.error('PEM_PARSE_FAIL'); process.exit(2); }}
-}}
-console.log(id.getPrincipal().toText());
-"""
-    out = subprocess.check_output(["node", "-e", code], cwd=script, text=True).strip()
-    if out != expected:
-        raise ValueError(f"PEM principal mismatch: got {out}, expected {expected}")
+def _private_keys_named(count: int) -> list[str]:
+    """Where a private key for a test identity is offered (STAGING_TEST_IDENTITY_PEM_<n>, tests/.../pem/): none is
+    ever used, since /canister_ids.js is public. Named so that the operator knows."""
+    named = [f"STAGING_TEST_IDENTITY_PEM_{n}" for n in range(1, count + 1)
+             if os.environ.get(f"STAGING_TEST_IDENTITY_PEM_{n}", "").strip()]
+    if PEM_DIR.is_dir():
+        named += [str(p) for p in sorted(PEM_DIR.glob("*.pem"))]
+    return named
 
 
 def build_test_identity_js(config: dict | None = None, config_path: Path = DEFAULT_CONFIG) -> str:
-    """Return JS assignments for globalThis.__TEST_IDENTITY_* arrays."""
+    """Return the JS assignment of globalThis.__TEST_IDENTITY_PRINCIPALS: the roster's principals only. The page derives
+    each identity from its public deterministic seed; no private key is written into the public /canister_ids.js."""
     cfg = config or _load_config(config_path)
     identities = cfg.get("identities") or []
-    principals: list[str] = []
-    pems: list[str] = []
-    for entry in identities:
-        principals.append(str(entry.get("principal") or ""))
-        num = int(entry.get("number") or len(pems) + 1)
-        pem = _load_pem(num)
-        if pem:
-            _verify_pem_principal(pem, principals[-1])
-        pems.append(pem)
-
-    parts = []
+    principals = [str(entry.get("principal") or "") for entry in identities]
+    offered = _private_keys_named(len(identities))
+    if offered:
+        print(f"warning: {', '.join(offered)} not published: /canister_ids.js is public, so the test identities are "
+              "the deterministic ones", file=sys.stderr)
     if any(principals):
-        parts.append(f"globalThis.__TEST_IDENTITY_PRINCIPALS={json.dumps(principals)};")
-    if any(pems):
-        # JSON.parse keeps escaping safe for multiline PEM strings in JS.
-        parts.append(
-            f"globalThis.__TEST_IDENTITY_PEms=JSON.parse({json.dumps(json.dumps(pems))});"
-        )
-    return "".join(parts)
+        return f"globalThis.__TEST_IDENTITY_PRINCIPALS={json.dumps(principals)};"
+    return ""
 
 
 # Sync hints for portal iframe boot before backend status() loads (see config.js).
@@ -116,12 +75,12 @@ def build_canister_ids_js(
         fields["derivation_origin"] = derivation_origin
     if portal_url:
         fields["portal_url"] = portal_url
-    parts = [f'{k}:"{v}"' for k, v in fields.items()]
     merged_bools = dict(_STAGING_CANISTER_ID_BOOLS) if network == "staging" else {}
     if bool_fields:
         merged_bools.update(bool_fields)
-    parts.extend(f"{k}:{'true' if v else 'false'}" for k, v in merged_bools.items())
-    js = "globalThis.__CANISTER_IDS={" + ",".join(parts) + "};"
+    fields.update({k: bool(v) for k, v in merged_bools.items()})
+    # JSON for every value, so none can end its string and add script to the realm's origin.
+    js = "globalThis.__CANISTER_IDS=" + json.dumps(fields, separators=(",", ":")) + ";"
     if test_identity_config is not None or test_identity_config_path.is_file():
         js += build_test_identity_js(test_identity_config, test_identity_config_path)
     return js

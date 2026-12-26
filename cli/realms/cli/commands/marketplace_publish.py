@@ -18,6 +18,7 @@ own makes the reviewer one. Everything here is a plain ingress call.
 from __future__ import annotations
 
 import json
+import shlex
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
@@ -245,10 +246,21 @@ def listed_digest(lock: dict, lst: Listing) -> str:
     return entry["digest"]
 
 
-def review_command_for(marketplace: str, registry: str, network: str, filters: str = "") -> str:
-    """The command that gives the reviews the listings wait for, from a machine that holds the reviewer's key."""
+def review_command_for(marketplace: str, registry: str, network: str, filters: str = "",
+                       packages_lock: Optional[str] = None) -> str:
+    """The command that gives the reviews the listings wait for, from a machine that holds the reviewer's key. It
+    names the release's list the reviews must follow: the publisher's, or a place for it."""
+    lock = shlex.quote(packages_lock) if packages_lock else "<release packages.lock.json>"
     return (f"realms marketplace publish --review-only -m {marketplace} -r {registry} -n {network}{filters} "
-            f"--reviewer-identity <reviewer>")
+            f"--packages-lock {lock} --reviewer-identity <reviewer>")
+
+
+def lock_required(network: str, approve: bool, review_only: bool) -> bool:
+    """A review names a release's digest, not what the registry holds when it runs: so --review-only always needs the
+    release's list, and so does any run that reviews off a local replica."""
+    from ..package_digest import is_local_network
+
+    return review_only or (approve and not is_local_network(network))
 
 
 def publish_listings(
@@ -349,6 +361,11 @@ def marketplace_publish_command(
     if review_only and reviewer_identity is None:
         console.print("[red]--review-only needs --reviewer-identity: the key that reviews[/red]")
         raise typer.Exit(code=2)
+    if not packages_lock and lock_required(network, approve, review_only):
+        why = "--review-only" if review_only else f"a review on {network}"
+        console.print(f"[red]{why} needs --packages-lock <packages.lock.json>: the reviews name the digests a "
+                      "release lists, not what the registry holds when they run[/red]")
+        raise typer.Exit(code=2)
     lock = None
     if packages_lock:
         try:
@@ -384,7 +401,7 @@ def marketplace_publish_command(
             ("codices", [lst.item_id for lst in waiting if lst.kind == "codex"])) if names)
         names = ", ".join(f"{lst.kind} {lst.item_id} {lst.fields.get('version', '')}" for lst in waiting)
         console.print(f"[yellow]{len(waiting)} listing(s) published, {WAITING}: {names}[/yellow]")
-        console.print(f"Review them with: {review_command_for(marketplace, registry, network, filters)}")
+        console.print(f"Review them with: {review_command_for(marketplace, registry, network, filters, packages_lock)}")
         return
     if approve:
         console.print(f"[green]{ok} listing(s) verified[/green]")

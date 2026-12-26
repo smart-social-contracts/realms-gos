@@ -893,10 +893,12 @@ class TestDeployMode:
         "realms.cli.commands.new.resolve_identity_principal",
         return_value="aaaaa-aaaaa-aaaaa-aaaaa-aaa",
     )
+    @patch("realms.cli.release_assets.latest_tag", return_value="v0.8.3")
     @patch("realms.cli.commands.new.assert_identity_is_ii_linked")
     def test_standalone_skips_credits_and_installer(
         self,
         _linked,
+        _latest,
         _principal,
         mock_deploy,
         mock_enter,

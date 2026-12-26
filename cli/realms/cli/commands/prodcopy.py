@@ -27,7 +27,7 @@ from realms.cli.commands import prodcopy_describe as describe_mod
 from realms.cli.commands import prodcopy_local as local_mod
 
 console = Console()
-prodcopy_app = typer.Typer(name="prodcopy", help="A minimum copy of prod: describe it, build it locally, compare")
+prodcopy_app = typer.Typer(pretty_exceptions_show_locals=False, name="prodcopy", help="A minimum copy of prod: describe it, build it locally, compare")
 
 
 @prodcopy_app.command("describe")

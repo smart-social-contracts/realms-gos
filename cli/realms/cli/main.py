@@ -74,6 +74,7 @@ from .utils import (
 console = Console()
 
 app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="realms",
     help="CLI tool for deploying and managing Realms GOS",
     add_completion=False,
@@ -272,6 +273,7 @@ def wasm(
 # (end-to-end on-chain deploy_realm was removed; use the registry queue).
 # ---------------------------------------------------------------------------
 installer_app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="installer",
     help="realm_installer utilities (e.g. health).",
 )
@@ -660,7 +662,7 @@ def status(
 
 
 # Create mundus subcommand group
-mundus_app = typer.Typer(name="mundus", help="A mundus: several realms, deployed (deploy) or on this machine (up)")
+mundus_app = typer.Typer(pretty_exceptions_show_locals=False, name="mundus", help="A mundus: several realms, deployed (deploy) or on this machine (up)")
 app.add_typer(mundus_app, name="mundus", rich_help_panel="Lifecycle")
 app.add_typer(prodcopy_app, name="prodcopy", rich_help_panel="Lifecycle")
 
@@ -868,7 +870,7 @@ def mundus_down(mundus: str = _MUNDUS_OPTION) -> None:
 
 
 # Create files subcommand group
-files_app = typer.Typer(name="files", help="File registry operations")
+files_app = typer.Typer(pretty_exceptions_show_locals=False, name="files", help="File registry operations")
 app.add_typer(files_app, name="files", rich_help_panel="Lifecycle")
 app.add_typer(domains_app, name="domains", rich_help_panel="Lifecycle")
 
@@ -1041,7 +1043,7 @@ def files_publish_release(
 @files_app.command("reset")
 def files_reset(
     network: str = typer.Option(
-        "ic", "--network", "-n", help="network the file registry lives on (ic, local)"
+        "local", "--network", "-n", help="network the file registry lives on (local; another needs --allow-non-local)"
     ),
     registry: Optional[str] = typer.Option(
         None, "--registry", "-r", help="File registry canister ID (auto-resolved from network)"
@@ -1049,9 +1051,21 @@ def files_reset(
     identity: Optional[str] = typer.Option(
         None, "--identity", help="icp identity to use"
     ),
+    allow_non_local: bool = typer.Option(
+        False, "--allow-non-local", help="Allow a reset on a network other than a local replica"
+    ),
+    confirm_id: Optional[str] = typer.Option(
+        None, "--confirm-id", help="The canister id, when there is no terminal to type it in"
+    ),
 ) -> None:
-    """Wipe and reinstall the file registry canister."""
-    files_reset_command(network, registry, identity)
+    """Wipe and reinstall the file registry canister, with the pinned file-registry release.
+
+    Asks for the canister id to be typed first. Only on a local replica unless --allow-non-local."""
+    try:
+        files_reset_command(network, registry, identity, allow_non_local=allow_non_local, confirm_id=confirm_id)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
 
 
 @files_app.command("build")
@@ -1066,7 +1080,7 @@ def files_build(
 
 
 # Create realm subcommand group
-realm_app = typer.Typer(name="realm", help="Realm-specific operations")
+realm_app = typer.Typer(pretty_exceptions_show_locals=False, name="realm", help="Realm-specific operations")
 app.add_typer(realm_app, name="realm", rich_help_panel="Lifecycle")
 
 
@@ -1182,7 +1196,7 @@ def realm_call(
 
 
 # Create quarter subcommand group under realm
-quarter_app = typer.Typer(name="quarter", help="Manage quarters within a realm")
+quarter_app = typer.Typer(pretty_exceptions_show_locals=False, name="quarter", help="Manage quarters within a realm")
 realm_app.add_typer(quarter_app, name="quarter")
 
 
@@ -1249,18 +1263,19 @@ def realm_quarter_join_federation(
 
 
 # Create registry subcommand group
-registry_app = typer.Typer(name="registry", help="Realm registry operations")
+registry_app = typer.Typer(pretty_exceptions_show_locals=False, name="registry", help="Realm registry operations")
 app.add_typer(registry_app, name="registry", rich_help_panel="Lifecycle")
 
 # Create registry realm subgroup
-registry_realm_app = typer.Typer(name="realm", help="Manage realms in registry")
+registry_realm_app = typer.Typer(pretty_exceptions_show_locals=False, name="realm", help="Manage realms in registry")
 registry_app.add_typer(registry_realm_app, name="realm")
 
 # Create registry billing subgroup
-registry_billing_app = typer.Typer(name="billing", help="Manage credits and billing")
+registry_billing_app = typer.Typer(pretty_exceptions_show_locals=False, name="billing", help="Manage credits and billing")
 registry_app.add_typer(registry_billing_app, name="billing")
 
 registry_listing_app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="listing", help="Listings with no canister behind them (directory and globe)"
 )
 registry_app.add_typer(registry_listing_app, name="listing")
@@ -1552,7 +1567,7 @@ def registry_call(
 
 # ============== Marketplace Commands ==============
 
-marketplace_app = typer.Typer(name="marketplace", help="Extension marketplace operations")
+marketplace_app = typer.Typer(pretty_exceptions_show_locals=False, name="marketplace", help="Extension marketplace operations")
 app.add_typer(marketplace_app, name="marketplace", rich_help_panel="Lifecycle")
 
 
@@ -1887,7 +1902,7 @@ def _show_remote_realm_status(backend_canister_id: str, realm_name: str, network
 
 
 # Create db subcommand group
-db_app = typer.Typer(name="db", help="Database exploration and querying", invoke_without_command=True)
+db_app = typer.Typer(pretty_exceptions_show_locals=False, name="db", help="Database exploration and querying", invoke_without_command=True)
 app.add_typer(db_app, name="db", rich_help_panel="Development")
 
 
@@ -2027,6 +2042,7 @@ def db_export(
 
 
 local_app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="local",
     help="A realm on this machine (icp-cli + PocketIC, release canisters, no Casals)",
 )
@@ -2136,7 +2152,7 @@ def local_stop() -> None:
 
 
 # Create network subcommand group
-network_app = typer.Typer(name="network", help="Network context management")
+network_app = typer.Typer(pretty_exceptions_show_locals=False, name="network", help="Network context management")
 app.add_typer(network_app, name="network", rich_help_panel="Utility")
 
 

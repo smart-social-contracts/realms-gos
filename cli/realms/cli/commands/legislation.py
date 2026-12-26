@@ -55,6 +55,7 @@ from realms.legislation.resolver import check_uses
 
 console = Console()
 legislation_app = typer.Typer(
+    pretty_exceptions_show_locals=False,
     name="legislation", help="Tools of the layered codex: check a legislation/ tree"
 )
 
@@ -183,7 +184,11 @@ def check_command(
         "cedarpy, the Cedar CLI and cvc5 (scripts/cedar_tools.sh)",
     ),
 ) -> None:
-    """Hold the tree to the layout of §3, then load every realm's chapters as the realm does and report what it refuses."""
+    """Hold the tree to the layout of §3, then load every realm's chapters as the realm does and report what it refuses.
+
+    Runs the tree's code: the chapters' class bodies, settings checks and test cases run in this process, with
+    your files and credentials and without the realm's sandbox. Run it only on chapters you trust.
+    """
     if not tree.is_dir():
         console.print(f"[red]{tree} is not a folder[/red]")
         raise typer.Exit(2)
@@ -266,6 +271,9 @@ def resolve_command(
     """Print a realm's codex id, layer paths, flattened view (§5.9) and generated Cedar (§5.8), as the realm works them out.
 
     Reads the tree with git and calls no network.
+
+    Runs the tree's code: the chapters' class bodies, settings checks and test cases run in this process, with
+    your files and credentials and without the realm's sandbox. Run it only on chapters you trust.
     """
     try:
         operations = ggg_operations()
@@ -421,6 +429,9 @@ def diff_command(
     failure: a forbid that can error, a nothing-permitted operation, a forbid that never fires, a query the solver did
     not decide, a codex that does not load, a realm the --budget left no time for, or a test case that fails.
     Exits 2 for a refusal: a realm or commit that is not there, missing tools.
+
+    Runs the tree's code: the chapters' class bodies, settings checks and test cases run in this process, with
+    your files and credentials and without the realm's sandbox. Run it only on chapters you trust.
     """
     try:
         tools = cedar_tools("analysis of a change")

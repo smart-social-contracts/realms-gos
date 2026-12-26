@@ -406,3 +406,37 @@ def test_a_monitor_that_asks_for_no_key_is_read_as_before(monkeypatch):
     seen = _monitor(monkeypatch, None)
     assert d.ProdReader("https://monitor.test").monitor("cond-1") == {"canisters": []}
     assert seen == [{}]
+
+
+class TestTheCopyStaysInItsFolders:
+    """A manifest someone else made cannot write outside the copy's folder nor take files from outside the checkout."""
+
+    @pytest.mark.parametrize("name", ["../elsewhere", "/tmp/prodcopy-elsewhere", "Realms Product", ""])
+    def test_an_orchestra_name_that_is_not_a_plain_folder_name_is_refused(self, manifest, name):
+        bad = copy.deepcopy(manifest)
+        bad["orchestras"][0]["sheet"]["document"]["name"] = name
+        with pytest.raises(ValueError, match="is not a-z, 0-9 and '-'"):
+            local.plan_copy(bad)
+
+    @pytest.mark.parametrize("source", ["local:../../outside", "local:/etc/hostname", "local:a/../../outside"])
+    def test_a_local_source_outside_the_checkout_is_refused(self, tmp_path, source):
+        (tmp_path / "outside").mkdir()
+        (tmp_path / "outside" / "secret").write_text("key")
+        checkout = tmp_path / "checkouts" / "casals"
+        checkout.mkdir(parents=True)
+        plan = local.OrchestraPlan("casals", {}, [local.Fetch(source, "bundles/x")])
+        with pytest.raises(ValueError, match="not a path inside the checkout|leads out of"):
+            local.fetch_all([plan], tmp_path / "work", {"casals": checkout}, None, None)
+        assert not (tmp_path / "work" / "casals" / "bundles" / "x").exists()
+
+    def test_a_link_in_a_local_source_is_refused(self, tmp_path):
+        (tmp_path / "outside").mkdir()
+        (tmp_path / "outside" / "id_ed25519").write_text("key")
+        checkout = tmp_path / "checkout"
+        (checkout / "dist").mkdir(parents=True)
+        (checkout / "dist" / "index.html").write_text("<html>")
+        (checkout / "dist" / "ssh").symlink_to(tmp_path / "outside")
+        plan = local.OrchestraPlan("casals", {}, [local.Fetch("local:dist", "bundles/dist")])
+        with pytest.raises(ValueError, match="symbolic link"):
+            local.fetch_all([plan], tmp_path / "work", {"casals": checkout}, None, None)
+        assert not list((tmp_path / "work").rglob("id_ed25519"))

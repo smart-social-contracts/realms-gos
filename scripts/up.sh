@@ -171,6 +171,8 @@ fi
 [ -z "$REVIEWER_IDENTITY" ] || [ "$REVIEWER_IDENTITY" != "$IDENTITY" ] \
   || die "--reviewer-identity is --identity ($IDENTITY): nobody reviews a listing of their own, so the reviewer is another key"
 [ -z "$PACKAGES_LOCK" ] || [ -f "$PACKAGES_LOCK" ] || die "--packages-lock $PACKAGES_LOCK: no such file"
+[ "$ENV" = local ] || [ -n "$PACKAGES_LOCK" ] \
+  || die "--packages-lock is required on -e $ENV: the reviews name the digests the release's packages.lock.json lists"
 mkdir -p "$ORCH_HOME"
 
 casals() { (cd "$CASALS_DIR" && CASALS_HOME="$ORCH_HOME" python3 -m casals_cli.main -e "$ENV" --identity "$IDENTITY" "$@"); }
@@ -226,9 +228,10 @@ else
     die "$DNS_TOKEN_ENV is not set (dns.provider=$DNS_PROVIDER); export it or pass --no-domains"
   fi
 fi
-# The `realms` product CLI, from this checkout (editable, so a re-run is a no-op check).
+# The `realms` product CLI, from this checkout (editable, so a re-run is a no-op check). The probe drops the current
+# folder from its sys.path (python -c puts it first), so no realms/ in the folder this runs in is imported.
 if ! command -v realms >/dev/null 2>&1 || \
-   [ "$(cd /tmp && python3 -c 'import realms.cli.main as m; print(m.__file__)' 2>/dev/null)" != "$REALMS_DIR/cli/realms/cli/main.py" ]; then
+   [ "$(python3 -c 'import sys; sys.path.pop(0); import realms.cli.main as m; print(m.__file__)' 2>/dev/null)" != "$REALMS_DIR/cli/realms/cli/main.py" ]; then
   say "Preflight: pip install -e cli (the realms CLI from this checkout)"
   python3 -m pip install -q -e "$REALMS_DIR/cli" >/dev/null
 fi

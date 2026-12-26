@@ -15,7 +15,7 @@ from rich.table import Table
 from ..realm_api import call_op
 
 console = Console()
-app = typer.Typer()
+app = typer.Typer(pretty_exceptions_show_locals=False)
 
 
 @app.command("register")

@@ -104,9 +104,17 @@ def test_a_packages_lock_that_is_not_there_is_refused(tmp_path):
 
 
 def test_a_production_run_with_its_reviewer_goes_on_to_the_preflight(tmp_path):
-    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "reviewer-key")
+    lock = tmp_path / "packages.lock.json"
+    lock.write_text("{}")
+    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "reviewer-key", "--packages-lock", str(lock))
     assert proc.returncode == 1 and "missing tool: node" in proc.stderr  # the first tool the stubs leave out
     assert "reviewer" not in proc.stderr
+
+
+def test_a_production_run_without_the_releases_list_stops_before_anything_runs(tmp_path):
+    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "reviewer-key")
+    assert proc.returncode == 1 and "--packages-lock is required on -e production" in proc.stderr
+    assert called == []
 
 
 def test_no_other_sheet_may_name_the_local_replicas_reviewer(tmp_path):
