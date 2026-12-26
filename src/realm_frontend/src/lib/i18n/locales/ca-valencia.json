@@ -511,9 +511,6 @@
     "pending": "Pendent"
   },
   "delegation": {
-    "acting_on_behalf": "Actuant en nom de {grantor}",
-    "your_identity": "la teua identitat {you}",
-    "stop_acting": "Deixar d'actuar",
     "action": {
       "member": {
         "asks": "{name} asks you to approve one action",
@@ -667,8 +664,7 @@
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
-      "to_me_none": "None active.",
-      "act_as": "Act as them"
+      "to_me_none": "None active."
     },
     "form": {
       "title": "Grant power of attorney",

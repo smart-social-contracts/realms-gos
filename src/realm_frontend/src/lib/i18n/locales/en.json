@@ -511,9 +511,6 @@
     "currently_shared": "Currently shared with ({count})"
   },
   "delegation": {
-    "acting_on_behalf": "Acting on behalf of {grantor}",
-    "your_identity": "your identity {you}",
-    "stop_acting": "Stop acting",
     "action": {
       "member": {
         "asks": "{name} asks you to approve one action",
@@ -667,8 +664,7 @@
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
-      "to_me_none": "None active.",
-      "act_as": "Act as them"
+      "to_me_none": "None active."
     },
     "form": {
       "title": "Grant power of attorney",

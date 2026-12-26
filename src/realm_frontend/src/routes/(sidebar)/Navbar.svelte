@@ -1,6 +1,5 @@
 <script>
 	import AuthButton from '$lib/components/AuthButton.svelte';
-	import DelegationSwitcher from '$lib/components/DelegationSwitcher.svelte';
 	import { REALM_DEFAULT_MARK, resolveRealmMarkSrc } from '$lib/branding/realmMark';
 	import { realmInfo, realmName } from '$lib/stores/realmInfo';
 	import { unreadCount } from '$lib/stores/notifications';
@@ -79,9 +78,6 @@
 		</div>
 
 		<div class="flex min-w-0 items-center justify-end gap-1 text-gray-500 sm:gap-2">
-			{#if showRealmControls}
-				<DelegationSwitcher />
-			{/if}
 			<AuthButton {showRealmControls} />
 		</div>
 	</div>

@@ -13,8 +13,7 @@
 		loadDelegations,
 		pendingDelegations,
 		revokeAllDelegations,
-		revokeDelegation,
-		setActingOnBehalfOf
+		revokeDelegation
 	} from '$lib/stores/delegation.js';
 	import { scopeLabels, type Group, type Scope } from '$lib/utils/authorizeChoices';
 	import { fmtTime } from '$lib/utils/dates';
@@ -242,9 +241,6 @@
 								<p class="text-xs text-gray-500">{period(d)}</p>
 							</div>
 							<div class="flex gap-2">
-								<Button size="sm" color="alternative" onclick={() => setActingOnBehalfOf(d.grantor)}>
-									{$_('delegation.page.act_as')}
-								</Button>
 								<Button size="sm" color="light" onclick={() => revoke(d.id)}>{$_('delegation.grants.revoke')}</Button>
 							</div>
 						</li>
