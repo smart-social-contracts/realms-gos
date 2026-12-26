@@ -1,0 +1,133 @@
+# What people use now: the live sites, the CLI on PyPI, the signature-check page. What each job does:
+# docs/development/ci.md. The page is at https://smart-social-contracts.github.io/realms-gos/verify/, the address in the QR
+# code of every sheet of a realm's journal: it must not change.
+
+name: Live sites
+
+on:
+  schedule:
+    - cron: "0 5 * * 0,2-6"
+    - cron: "0 5 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - docs/verify/index.html
+  workflow_dispatch:
+    inputs:
+      page:
+        description: "Publish the signature-check page too (from main)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  smoke:
+    if: github.event_name != 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [production, staging]
+    # Playwright 1.55 has no chromium for ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 20
+    env:
+      SMOKE_ENV: ${{ matrix.env }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      # The workspace exactly as package-lock.json says, from the root (installing inside src/realm_frontend hoists
+      # @sveltejs/kit to the root while vite stays nested). The browser must be the one the pinned
+      # @playwright/test wants, so it is installed after.
+      - name: Install dependencies and chromium
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+
+      - name: Smoke test
+        working-directory: src/realm_frontend
+        run: npm run test:smoke
+
+      - name: Upload screenshots, video and report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-results-${{ matrix.env }}
+          path: |
+            src/realm_frontend/test-results/smoke
+            src/realm_frontend/playwright-report/smoke
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Open, update or close the issue
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Live-site smoke is red: ${{ matrix.env }}"
+          JOB_STATUS: ${{ job.status }}
+          REPORT: src/realm_frontend/test-results/smoke/report.json
+        run: scripts/red_issue.sh
+
+  install:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 5 * * 1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/onboarding
+        with:
+          cli-source: pypi
+
+  install-issue:
+    needs: install
+    if: ${{ !cancelled() && needs.install.result != 'skipped' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: A new developer cannot install the CLI from PyPI
+          JOB_STATUS: ${{ needs.install.result }}
+        run: scripts/red_issue.sh
+
+  page:
+    if: github.event_name == 'push' || inputs.page
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}verify/
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Assemble the site, the page alone under verify/
+        run: |
+          mkdir -p _site/verify
+          cp docs/verify/index.html _site/verify/index.html
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

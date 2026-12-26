@@ -13,6 +13,8 @@ export default defineConfig({
 	reporter: [['list'], ['html', { outputFolder: 'playwright-report/gaas', open: 'never' }]],
 	use: {
 		trace: 'on',
+		// A click, fill or selection waits at most 2 minutes for its element, not the whole test.
+		actionTimeout: 2 * 60 * 1000,
 		screenshot: 'on',
 		video: 'on',
 		headless: true,

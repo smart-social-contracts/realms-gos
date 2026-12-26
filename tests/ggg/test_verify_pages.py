@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-WORKFLOW = ROOT / ".github" / "workflows" / "verify-pages.yml"
+WORKFLOW = ROOT / ".github" / "workflows" / "live.yml"
 PAGE = ROOT / "docs" / "verify" / "index.html"
 ADDRESS = "https://smart-social-contracts.github.io/realms-gos/verify/"
 

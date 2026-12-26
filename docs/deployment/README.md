@@ -21,36 +21,36 @@ A release starts from a tag on main. Nothing writes to main but a merged PR, so 
    release's summary as `.github/release-notes/<tag>.md` (the draft's text; without it the draft has none). Merge it
    on green.
 3. Tag the merge commit and push the tag: `git tag v0.8.2 <merge commit> && git push origin v0.8.2`.
-4. The tag runs the *[GOS] Release: 1 build* workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml)).
-   It refuses a tag that is not the version in all three files, or not on main
-   ([`scripts/check_release_tag.py`](../../scripts/check_release_tag.py)). Then every test runs on the tagged commit,
-   as release.yml calls each test workflow (by the names its jobs carry in that run): CI (PR) (lint, the unit suites, the realm wasms on PocketIC, Realms E2E),
-   devenv, Marketplace frontend, the GaaS journey (Realms GaaS E2E), and a check that every submodule pin is a commit
-   on its repository's default branch ([`scripts/check_submodule_pins.py`](../../scripts/check_submodule_pins.py)).
-   The gate job reads how each did ([`scripts/release_gate.py`](../../scripts/release_gate.py)):
-   - **A final release** (`v0.8.3`) is built only when every test passed, including every job inside a test. A failed,
-     cancelled or skipped test means no build and no draft. Nothing skips the gate: re-run the failed jobs (*Re-run
-     failed jobs* on the run) or fix it and tag again.
-   - **A release candidate** (`v0.8.3-rc1`) runs the same tests and is built whatever they say. The draft's text ends
-     with a table of every test job, its result and a link to it.
+4. The tag runs the *Release* workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml)), the
+   same for a final release and a release candidate. It refuses a tag that is not the version in all three files, or
+   not on main ([`scripts/check_release_tag.py`](../../scripts/check_release_tag.py)). Then, on the tagged commit:
+   - every test we have runs ([`nightly.yml`](../../.github/workflows/nightly.yml), which includes a pull request's);
+   - every submodule pin must be a commit on its repository's default branch
+     ([`scripts/check_submodule_pins.py`](../../scripts/check_submodule_pins.py));
+   - the files of the release are built, and a new developer's first hour runs in a fresh virtual machine with those
+     very files (the CLI's wheel, the realm's backend and page), before anyone else can have them.
 
-   Only then does it build and attach the assets below to a draft release. The tests take about an hour (the GaaS
-   journey is the longest). Not in the gate, on purpose: the live-site smoke test (`prod-smoke.yml`), and how far
-   the pins are behind main (`pin-lag.yml`).
+   The gate job reads how each did ([`scripts/release_gate.py`](../../scripts/release_gate.py)):
+   - **A final release** (`v0.8.3`) gets a draft only when every one passed, including every job inside a test.
+     Failed, cancelled and skipped all mean no draft. Nothing skips the gate: re-run the failed jobs (*Re-run failed
+     jobs* on the run) or fix it and tag again.
+   - **A release candidate** (`v0.8.3-rc1`) gets a draft whatever the tests and the installation say. The draft's text
+     ends with a table of every test job, its result and a link to it. Only a wrong tag, submodule pin, tz database
+     or build stops it.
+
+   The assets below are then attached to a draft release. It takes about an hour (the GaaS journey is the longest).
+   Not in the gate, on purpose: the live sites (`live.yml`), and how far the pins are behind main (`pins` of
+   `nightly.yml`).
 5. The release key signs the draft's checksum file
    (`scripts/sign-release.sh smart-social-contracts/realms-gos v0.8.2` in
    [smart-social-contracts/.github](https://github.com/smart-social-contracts/.github)), which publishes it. PyPI
-   follows by itself: [`release-verify.yml`](../../.github/workflows/release-verify.yml) checks the signature and
-   every asset against the checksum file, runs the developer onboarding in a fresh VM with the release's own wheel
-   ([`devenv.yml`](../../.github/workflows/devenv.yml)), and only if it passes uploads the CLI's wheel and sdist,
-   the signed files themselves, to PyPI by Trusted Publishing (no password; each file goes with a signed
-   attestation). A red onboarding keeps a final release off PyPI: a broken quickstart needs a new release. A release
-   candidate goes to PyPI, as a pre-release, whatever the onboarding says. Before any of that, release-verify checks
-   that a run of release.yml made the draft past its gate
-   ([`scripts/check_release_run.py`](../../scripts/check_release_run.py)): for a final release, a run in which every
-   test passed. A release whose draft was made by hand, or by a release.yml from before the gate, does not go to
-   PyPI. If the upload fails, or the onboarding failed for a reason outside the release, run *Verify release
-   signature* by hand with the tag: it checks the release again and uploads what PyPI does not have yet.
+   follows by itself: [`release-verify.yml`](../../.github/workflows/release-verify.yml) checks that a run of
+   release.yml made the draft past its gate ([`scripts/check_release_run.py`](../../scripts/check_release_run.py)): for
+   a final release, a run in which every test passed. It checks the signature and every asset against the checksum
+   file, and uploads the CLI's wheel and sdist, the signed files themselves, to PyPI by Trusted Publishing (no
+   password; each file goes with a signed attestation), a release candidate as a pre-release. A release whose draft
+   was made by hand, or by a release.yml from before the gate, does not go to PyPI. If the upload fails, run *PyPI* by
+   hand with the tag: it checks the release again and uploads what PyPI does not have yet.
 
 The upload rests on a one-off setup outside the repository. A fork or a new repository does its own:
 
@@ -70,8 +70,8 @@ is refused): `gh workflow run release.yml --ref v0.8.2 -f tag=v0.8.2 -f allow_st
 
 To try the gate without releasing, run it with `dry_run` on any branch:
 `gh workflow run release.yml --ref <branch> -f tag=v0.8.3-rc9 -f dry_run=true`. It runs every test and the gate on
-the branch's commit, judged as the tag would be (`-rcN`: a candidate, otherwise a final), then the build when the
-gate lets it. It skips the tag check (the commit needs neither a tag nor to be on main, but its version files must
+the branch's commit, judged as the tag would be (`-rcN`: a candidate, otherwise a final), builds the files and installs
+them (the tag must exist for that: the core extensions come from GitHub at the tag). It skips the tag check (the commit needs neither a tag nor to be on main, but its version files must
 say the tag, or the CLI build fails), the check for an existing release, and the draft: nothing is uploaded and no
 release is made. release-verify does not count a dry run, as it made no draft.
 

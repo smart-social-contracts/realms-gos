@@ -1,17 +1,16 @@
-name: "[GOS] Release: 2 verify, upload to PyPI"
+name: PyPI
 
 # Runs when a signed draft is published (sign-release.sh publishes it). The
 # checksum file must carry a valid signature by the release key, and every
-# asset must match it. Then a fresh VM runs the developer onboarding with the
-# release's own wheel (devenv.yml), and only if that passes are the CLI's wheel
-# and sdist, the files it tested, uploaded to PyPI. Run by hand with a tag, it
-# checks that release again and uploads what PyPI does not have yet: for a
-# release whose upload failed.
+# asset must match it. Then the CLI's wheel and sdist, the files release.yml
+# installed in a fresh VM before it made the draft, are uploaded to PyPI. Run by
+# hand with a tag, it checks that release again and uploads what PyPI does not
+# have yet: for a release whose upload failed.
 #
 # Nothing goes to PyPI unless release.yml made the draft past its gate (the built job): a final release only from a
 # run in which every test passed, a release candidate from a run whose gate and draft succeeded. A release made by
-# hand, or before the gate existed, stays off PyPI however it is signed. A release candidate goes to PyPI (as a
-# pre-release) whatever the onboarding says; a final release only when it passed.
+# hand, or before the gate existed, stays off PyPI however it is signed. A release candidate goes to PyPI as a
+# pre-release. PyPI knows this workflow by its file name: do not rename it.
 #
 # Every action and reusable workflow is pinned by commit (# its version): the PyPI job holds the publishing token,
 # and verify writes. To bump: the commit of the new version (for smart-social-contracts/.github, a commit of its
@@ -34,9 +33,6 @@ jobs:
     permissions:
       contents: read
       actions: read
-    outputs:
-      # true for a final release, false for a release candidate (-rcN).
-      final: ${{ steps.run.outputs.final }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -44,7 +40,6 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: A run of release.yml made the draft past its gate
-        id: run
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -60,46 +55,24 @@ jobs:
       fingerprint: 6B7B038DEB77849F1F615E67CA38831314D6AA09
       revert_on_failure: ${{ github.event_name == 'release' }}
 
-  # The new-developer journey with the wheel PyPI is about to get: a quickstart that is broken (as in v0.8.0 to
-  # v0.8.2) stops the upload. It hands the files it tested on as the artifact `cli-dist`.
-  devenv:
-    needs: verify
-    permissions:
-      contents: read
-    uses: ./.github/workflows/devenv.yml
-    with:
-      cli_source: release
-      cli_version: ${{ github.event.release.tag_name || inputs.tag }}
-
   # PyPI Trusted Publishing: PyPI takes this job's OIDC token instead of a
   # password. Its publisher for realms-gos names this repo, this workflow and the
   # environment `pypi`, which GitHub lets only a v* tag or main deploy to.
-  # It needs the jobs before it, each by name: built and verify must have succeeded, and so must the onboarding for
-  # a final release. A release candidate goes on when the onboarding failed (its files were still checked against
-  # the checksum file and handed on), not when it was skipped or cancelled. Cancelled run: nothing goes.
   pypi:
-    needs: [built, verify, devenv]
-    if: >-
-      ${{ !cancelled()
-          && needs.built.result == 'success'
-          && needs.verify.result == 'success'
-          && (needs.devenv.result == 'success'
-              || (needs.built.outputs.final == 'false' && needs.devenv.result == 'failure')) }}
+    needs: [built, verify]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       contents: read
       id-token: write
     steps:
-      # The CLI's wheel and sdist as the devenv job checked them against the signed checksum file (and, for a final
-      # release, tested them).
-      - name: Download the tested CLI files
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: cli-dist
-          path: dist
-
-      - run: ls -l dist
+      - name: Download the CLI files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D dist -p 'realms_gos-*'
+          ls -l dist
 
       # The release key, from smart-social-contracts/.github at the commit the verify job's workflow is pinned to.
       - name: Check out the release key

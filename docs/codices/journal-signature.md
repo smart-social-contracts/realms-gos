@@ -183,7 +183,7 @@ Python's `cryptography`; it carries no curve code of its own.
 
 **Where it is published.** Not from a realm's own frontend: the signer must not serve its own verifier. On GitHub Pages of
 the organization, at `https://smart-social-contracts.github.io/realms-gos/verify/`, deployed by
-`.github/workflows/verify-pages.yml` from `main` with the page alone in the site; the same file can be attached to each
+`.github/workflows/live.yml` from `main` with the page alone in the site; the same file can be attached to each
 release so it runs from disk. A sheet's QR code points to it with `?canister=…&code=…`, so the address must not change.
 
 ## 8. Costs

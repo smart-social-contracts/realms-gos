@@ -268,7 +268,7 @@ fi
 need realms "pip install -e $REALMS_DIR/cli"
 
 # ── build ─────────────────────────────────────────────────────────────────────
-# The exact recipes CI runs (.github/workflows/realms-e2e.yml). Every artifact
+# The exact recipes CI runs (.github/workflows/nightly.yml). Every artifact
 # is a `local:` source of the local sheet; a missing one makes `casals up` refuse. Off local nothing is built: the
 # sheet takes every file from a release, and no pip, make or npm runs where DFX_HSM_PIN is set.
 if [ "$ENV" != local ] && [ "$PUBLISH_ONLY" = 0 ]; then

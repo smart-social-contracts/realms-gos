@@ -12,6 +12,9 @@ export interface WizardChoices {
 	manifesto: string;
 	/** Days new realm-wide proposals stay open; 0 keeps them open until certain. Left as is when unset. */
 	votingWindowDays?: number;
+	/** Who decides for the root department after the launch, for a realm whose setup has not decided it: one officer
+	 * (then the founder, an administrator, is that officer) or a vote of all members. Left as is when unset. */
+	rootChoice?: 'officer' | 'vote';
 	snap: (page: Page, label: string) => Promise<void>;
 }
 
@@ -119,8 +122,22 @@ export async function launchThroughWizard(
 		if (choices.votingWindowDays != null) {
 			await frame.locator('#voting-window-days').fill(String(choices.votingWindowDays));
 		}
+		if (choices.rootChoice) {
+			const row = frame.getByTestId('review-root-policy');
+			await row.locator(`input[name="root-policy"][value="${choices.rootChoice}"]`).check();
+			if (choices.rootChoice === 'officer') {
+				await expect(row.getByTestId('review-root-policy-officer')).toHaveText('The officer: you.');
+			}
+		}
+		// A root that one officer decides for, where nobody could be that officer once the founder's profile ends at the
+		// launch, launches only if the founder asks for an empty root: then a vote of all members fills it or changes how
+		// it decides, which proposals.spec.ts does.
+		const emptyRoot = frame.getByTestId('review-root-policy-empty-root');
+		if (await emptyRoot.isVisible()) await emptyRoot.check();
 		await snap(page, 'review');
-		await toolbarButton(frame, 'Launch realm').click();
+		const launch = toolbarButton(frame, 'Launch realm');
+		await expect(launch, 'nothing holds the launch back').toBeEnabled({ timeout: 30_000 });
+		await launch.click();
 
 		const steps = frame.locator('.setup-wizard__launch-step');
 		await expect(steps).toHaveCount(LAUNCH_PHASES.length, { timeout: 30_000 });

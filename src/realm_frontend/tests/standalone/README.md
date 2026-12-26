@@ -19,7 +19,9 @@ setup it chooses that one officer decides for the root department (the codex wou
 output: the realm takes members by invitation.
 
 The wizard has no extension step: its launch installs the realm's core extensions (`core-extensions.json`) and the
-codex's dependencies. `scripts/e2e_standalone_realm.py` installs the same list first, frontends included.
+codex's dependencies. `scripts/e2e_standalone_realm.py` installs the same list first, frontends included. Before that it
+writes this checkout's list of packages (`packages.lock.json`) to the local registry: a realm's page runs
+only the extensions its release lists inside itself.
 
 ## Run it
 
@@ -40,4 +42,5 @@ only learns where the replica is), and pass the same `CASALS_HOME` and an `E2E_D
 
 Every test records a screenshot and a video, and a failed test also a trace, into `test-results/standalone`, and the HTML report goes to
 `playwright-report/standalone` (`npx playwright show-report playwright-report/standalone`). CI runs the same
-commands in the `[GOS] Test: E2E whole product` workflow (`realms-e2e.yml`) and uploads both folders, whether the run passes or not.
+commands every night (`browser` in `nightly.yml`) and uploads both folders, whether the run passes or not. The tests tagged
+`@basic` also run on every pull request, on a small setup without Casals: `scripts/e2e_basic.sh`.

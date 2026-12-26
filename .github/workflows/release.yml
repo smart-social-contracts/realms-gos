@@ -1,4 +1,4 @@
-name: "[GOS] Release: 1 build"
+name: Release
 
 # A release starts from a tag on main, and this workflow never pushes to a branch.
 # The version is set by an ordinary PR (version.txt, cli/pyproject.toml,
@@ -10,14 +10,8 @@ name: "[GOS] Release: 1 build"
 # is signed (smart-social-contracts/.github scripts/sign-release.sh), and
 # release-verify.yml then uploads those signed CLI files to PyPI.
 #
-# Before anything is built, every test runs on the tagged commit: ci-pr.yml (lint, the unit suites, the realm wasms on
-# PocketIC, and realms-e2e.yml), devenv.yml (the onboarding, with the checkout's CLI), marketplace-frontend.yml,
-# realms-gaas-e2e.yml (the gos.earth journey), and whether every submodule pin is on its repository's default branch.
-# The gate job then reads how each did (scripts/release_gate.py):
-#   final (v0.8.3)          built only when every test passed. Failed, cancelled, skipped or missing: no build, no
-#                           draft. Nothing skips the gate: re-run the failed jobs, or fix and tag again.
-#   candidate (v0.8.3-rc1)  built whatever the tests say, with a table of how each did in the draft's text.
-# Out of the gate on purpose: the live-site smoke test (prod-smoke.yml) and how far the pins are behind (pin-lag.yml).
+# A final release gets a draft only when every test passed and the built files install; a release candidate gets one
+# anyway, with a table of how each did. What each job does: docs/development/ci.md and docs/deployment/README.md.
 
 on:
   push:
@@ -85,10 +79,10 @@ jobs:
         run: |
           if [[ "$RELEASE_TAG" =~ -rc[0-9]+$ ]]; then
             echo "final=false" >> "$GITHUB_OUTPUT"
-            echo "$RELEASE_TAG is a release candidate: it is built whatever the tests say"
+            echo "$RELEASE_TAG is a release candidate: it gets a draft whatever the tests say"
           else
             echo "final=true" >> "$GITHUB_OUTPUT"
-            echo "$RELEASE_TAG is a final release: it is built only when every test passed"
+            echo "$RELEASE_TAG is a final release: it gets a draft only when every test passed"
           fi
 
       - name: Checkout code
@@ -122,37 +116,16 @@ jobs:
         id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-
-  # The tests, on the commit this run is on (the tagged one: see the tag job). Each is the workflow pull requests run,
-  # called here. A job's name is the name its jobs carry in this run ("CI (PR) / lint"): the gate's TESTS lists them.
-  ci:
-    name: CI (PR)
+  # GitHub refuses to start a called workflow whose jobs, skipped ones too, ask for more than its caller gives.
+  tests:
+    name: Tests
     needs: tag
-    uses: ./.github/workflows/ci-pr.yml
-
-  devenv:
-    name: devenv
-    needs: tag
-    uses: ./.github/workflows/devenv.yml
-    with:
-      cli_source: checkout
-
-  marketplace:
-    name: Marketplace frontend
-    needs: tag
-    uses: ./.github/workflows/marketplace-frontend.yml
-
-  gaas:
-    name: Realms GaaS E2E
-    needs: tag
-    # Its issue job, which does not run here, asks for issues: write, and a called workflow is refused (the whole run
-    # fails to start) when one of its jobs asks for more than its caller gives. The long job keeps contents: read.
     permissions:
+      actions: read
       contents: read
       issues: write
-    uses: ./.github/workflows/realms-gaas-e2e.yml
+    uses: ./.github/workflows/nightly.yml
 
-  # Every submodule pin a commit on its repository's default branch, however far behind (that is pin-lag.yml's).
   submodules:
     name: Submodule pins
     needs: tag
@@ -168,63 +141,8 @@ jobs:
           set -o pipefail
           python3 scripts/check_submodule_pins.py | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # Runs whatever the tests did, unless the run was cancelled: then it is skipped, and so is the release job, which
-  # needs it to have succeeded. A final: exits 1 unless every test, and every job inside one, succeeded. A candidate: passes,
-  # and hands on the table for the draft's text, unless a BLOCKING test (the submodule pins) did not pass.
-  gate:
-    name: Every test of the commit passed
-    needs: [tag, ci, devenv, marketplace, gaas, submodules]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      passed: ${{ steps.gate.outputs.passed }}
-      table: ${{ steps.gate.outputs.table }}
-    steps:
-      - name: Checkout the gate
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          sparse-checkout: scripts/release_gate.py
-          sparse-checkout-cone-mode: false
-
-      # The latest attempt of each job, so a re-run of the failed jobs is judged on what it re-ran. If the list
-      # cannot be read, the file is left out and the gate says so.
-      - name: This run's jobs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
-               --jq '.jobs[] | {name, status, conclusion, html_url}' > "$RUNNER_TEMP/jobs.jsonl"; then
-            echo "::error::Could not list this run's jobs"
-            rm -f "$RUNNER_TEMP/jobs.jsonl"
-          fi
-
-      - name: Every test of the commit passed
-        id: gate
-        env:
-          FINAL: ${{ needs.tag.outputs.final }}
-          NEEDS: ${{ toJSON(needs) }}
-          SHA: ${{ needs.tag.outputs.sha }}
-          JOBS_FILE: ${{ runner.temp }}/jobs.jsonl
-          # Each test: its job id above = its name.
-          TESTS: |
-            ci=CI (PR)
-            devenv=devenv
-            marketplace=Marketplace frontend
-            gaas=Realms GaaS E2E
-            submodules=Submodule pins
-          # realms-gaas-e2e.yml's tracking issue, which only its own runs update.
-          SKIP_ALLOWED: |
-            Realms GaaS E2E / issue
-          # Held back by these, a release candidate is not built either: it would pack work not on a default branch.
-          BLOCKING: |
-            submodules
-        run: python3 scripts/release_gate.py
-
   # The release job needs this one, so a stale tz database stops the workflow before
-  # anything is built or a release created.
+  # a release is created.
   tzdata:
     name: The realm bundles the latest tz database
     needs: tag
@@ -256,13 +174,14 @@ jobs:
   # The release's packages (docs/architecture/trust-and-registry.md): every codex and extension, as a publish uploads
   # them, in one deterministic tar, and the list of their digests (packages.lock.json). The extension bundles are built
   # here, each from its committed package-lock.json with `npm ci --ignore-scripts` (realms files build); the job can
-  # still read and nothing more: no write permission, no token kept in the checkout. The release job takes the tar and
-  # the list as an artifact, builds no package bundle, and signs them only if the list it computes from the tar is the
-  # same. (It does build the two frontends with npm; moving those builds to a job like this one is still to do.)
+  # still read and nothing more: no write permission, no token kept in the checkout. The build job takes the tar and
+  # the list as an artifact, builds no package bundle, and goes on only if the list it computes from the tar is the same.
   packages:
     name: The release's packages and their list
     needs: tag
     runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.tar.outputs.sha256 }}
     permissions:
       contents: read
     steps:
@@ -284,12 +203,14 @@ jobs:
           node-version: '22'
 
       - name: Build the bundles, the tar and the list
+        id: tar
         run: |
           pip install -e cli/
           realms files build
           realms files pack-packages --out "packages-${RELEASE_TAG}.tar.gz"
           realms files lock --version "${RELEASE_TAG#v}" --from-tar "packages-${RELEASE_TAG}.tar.gz" \
             --out "packages-${RELEASE_TAG}.lock.json"
+          echo "sha256=$(sha256sum "packages-${RELEASE_TAG}.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -299,37 +220,16 @@ jobs:
             packages-${{ env.RELEASE_TAG }}.lock.json
           if-no-files-found: error
 
-  # Runs only when tag, tzdata and the gate each succeeded: not when one failed, was skipped or was cancelled, and not
-  # in a cancelled run. Each by name, because the default rule (success()) also looks at the jobs before the gate:
-  # a release candidate's failed test would skip its build.
-  release:
-    needs: [tag, tzdata, gate, packages]
-    if: >-
-      ${{ !cancelled()
-          && needs.tag.result == 'success'
-          && needs.tzdata.result == 'success'
-          && needs.gate.result == 'success'
-          && needs.packages.result == 'success' }}
+  build:
+    name: Every file of the release
+    needs: [tag, packages]
     runs-on: ubuntu-latest
-    # contents: write for the draft release and its assets; nothing here writes packages. The checkout keeps no token,
-    # and the release tools are installed at fixed versions.
+    outputs:
+      # Another job of the run could replace the artifact, not this output.
+      sha256: ${{ steps.files.outputs.sha256 }}
     permissions:
-      contents: write
-
+      contents: read
     steps:
-      # The gate's own verdict, read again: a final goes on only if the gate says every test passed, so a gate that
-      # was made to pass some other way (continue-on-error, an `if:` here) still stops it.
-      - name: A final release passed every test
-        env:
-          FINAL: ${{ needs.tag.outputs.final }}
-          PASSED: ${{ needs.gate.outputs.passed }}
-        run: |
-          if [ "$FINAL" != false ] && [ "$PASSED" != true ]; then
-            echo "::error::$RELEASE_TAG is a final release and the gate did not say every test passed"
-            exit 1
-          fi
-          echo "final=$FINAL, every test passed: $PASSED"
-
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -350,7 +250,7 @@ jobs:
           cache: npm
 
       # scripts/pack_realm_backend.py --gzip embeds candid:service metadata with
-      # ic-wasm (scripts/embed_candid_metadata.py); same install as realms-e2e.yml.
+      # ic-wasm (scripts/embed_candid_metadata.py); same install as nightly.yml.
       - name: Install ic-wasm
         run: |
           npm install -g @icp-sdk/ic-wasm@1.0.0
@@ -362,18 +262,6 @@ jobs:
           pip install build==1.6.1 twine==7.0.0
           pip install -r requirements.txt
           pip install -e cli/
-
-      - name: Check if release already exists
-        if: ${{ !inputs.dry_run }}
-        run: |
-          TAG="$RELEASE_TAG"
-          if gh release view "$TAG" &>/dev/null; then
-            echo "❌ ERROR: Release $TAG already exists!"
-            exit 1
-          fi
-          echo "✅ Release $TAG does not exist yet, proceeding..."
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Build artifacts. The base build defaults to the Cedar template, so the
       # release WASM a new realm pulls from the registry authorizes too.
@@ -421,7 +309,10 @@ jobs:
           name: packages
 
       - name: The release's list of packages, computed again from its tar
+        env:
+          PACKED: ${{ needs.packages.outputs.sha256 }}
         run: |
+          echo "$PACKED  packages-${RELEASE_TAG}.tar.gz" | sha256sum --check --strict
           realms files lock --version "${RELEASE_TAG#v}" --from-tar "packages-${RELEASE_TAG}.tar.gz" \
             --out "$RUNNER_TEMP/packages.lock.json"
           if ! cmp "$RUNNER_TEMP/packages.lock.json" "packages-${RELEASE_TAG}.lock.json"; then
@@ -431,7 +322,7 @@ jobs:
 
       - name: Build frontend
         run: |
-          # Workspace install from the repo root, exactly as package-lock.json says (the unit job of ci-pr.yml
+          # Workspace install from the repo root, exactly as package-lock.json says (the unit job of pr.yml
           # installs the same way): installing inside src/realm_frontend hoists @sveltejs/kit to the root
           # while vite stays nested, and kit then cannot resolve vite. The
           # frontend imports @realmsgos/extension-bridge from its dist/, so build
@@ -590,6 +481,170 @@ jobs:
           echo "Backend checksum: ${BACKEND_HASH}"
           echo "Frontend tarball checksum: ${FRONTEND_HASH}"
 
+      - name: Put the files together
+        id: files
+        run: |
+          mkdir files
+          mv ./*"-${RELEASE_TAG}".* token-backend-*.wasm.gz nft-backend-*.wasm.gz cli-dist/realms_gos-* files/
+          echo "sha256=$(sha256sum "files/checksums-${RELEASE_TAG}.txt" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-files
+          path: files/
+          if-no-files-found: error
+          retention-days: 7
+
+  install:
+    name: Install the built files
+    needs: [tag, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: files
+
+      - name: The files are the ones the build job made, and no other
+        id: wheel
+        working-directory: files
+        env:
+          BUILT: ${{ needs.build.outputs.sha256 }}
+        run: |
+          echo "$BUILT  checksums-${RELEASE_TAG}.txt" | sha256sum --check --strict
+          grep -E '^[0-9a-f]{64}  [^ ]+$' "checksums-${RELEASE_TAG}.txt" > "$RUNNER_TEMP/listed"
+          sha256sum --check --strict "$RUNNER_TEMP/listed"
+          diff <({ awk '{print $2}' "$RUNNER_TEMP/listed"; echo "checksums-${RELEASE_TAG}.txt"; } | sort) <(printf '%s\n' * | sort)
+          echo "path=$(ls "$PWD"/realms_gos-*.whl)" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/onboarding
+        with:
+          cli-source: wheel
+          cli-wheel: ${{ steps.wheel.outputs.path }}
+          realm-files: ${{ github.workspace }}/files
+
+  # Runs whatever the tests did, unless the run was cancelled: then it is skipped, and so is the release job, which
+  # needs it to have succeeded. A final: exits 1 unless every test, and every job inside one, succeeded. A candidate: passes,
+  # and hands on the table for the draft's text, unless a BLOCKING test (the submodule pins) did not pass.
+  gate:
+    name: Every test of the commit passed
+    needs: [tag, tests, submodules, install]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.gate.outputs.passed }}
+      table: ${{ steps.gate.outputs.table }}
+    steps:
+      - name: Checkout the gate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: scripts/release_gate.py
+          sparse-checkout-cone-mode: false
+
+      # The latest attempt of each job, so a re-run of the failed jobs is judged on what it re-ran. If the list
+      # cannot be read, the file is left out and the gate says so.
+      - name: This run's jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+               --jq '.jobs[] | {name, status, conclusion, html_url}' > "$RUNNER_TEMP/jobs.jsonl"; then
+            echo "::error::Could not list this run's jobs"
+            rm -f "$RUNNER_TEMP/jobs.jsonl"
+          fi
+
+      - name: Every test of the commit passed
+        id: gate
+        env:
+          FINAL: ${{ needs.tag.outputs.final }}
+          NEEDS: ${{ toJSON(needs) }}
+          SHA: ${{ needs.tag.outputs.sha }}
+          JOBS_FILE: ${{ runner.temp }}/jobs.jsonl
+          # Each test: its job id above = its name.
+          TESTS: |
+            tests=Tests
+            submodules=Submodule pins
+            install=Install the built files
+          SKIP_ALLOWED: |
+            Tests / pins
+            Tests / issue
+          BLOCKING: |
+            submodules
+        run: python3 scripts/release_gate.py
+
+  # Runs only when tag, tzdata, build and the gate each succeeded, each by name, because the default rule (success())
+  # also looks at the jobs before the gate: a release candidate's failed test would skip its draft.
+  release:
+    needs: [tag, tzdata, build, gate]
+    if: >-
+      ${{ !cancelled()
+          && needs.tag.result == 'success'
+          && needs.tzdata.result == 'success'
+          && needs.build.result == 'success'
+          && needs.gate.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      # The gate's own verdict, read again: a final goes on only if the gate says every test passed, so a gate that
+      # was made to pass some other way (continue-on-error, an `if:` here) still stops it.
+      - name: A final release passed every test
+        env:
+          FINAL: ${{ needs.tag.outputs.final }}
+          PASSED: ${{ needs.gate.outputs.passed }}
+        run: |
+          if [ "$FINAL" != false ] && [ "$PASSED" != true ]; then
+            echo "::error::$RELEASE_TAG is a final release and the gate did not say every test passed"
+            exit 1
+          fi
+          echo "final=$FINAL, every test passed: $PASSED"
+
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/release-notes
+
+      - name: Check if release already exists
+        if: ${{ !inputs.dry_run }}
+        run: |
+          TAG="$RELEASE_TAG"
+          if gh release view "$TAG" &>/dev/null; then
+            echo "❌ ERROR: Release $TAG already exists!"
+            exit 1
+          fi
+          echo "✅ Release $TAG does not exist yet, proceeding..."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: files
+
+      - name: The files are the ones the build job made, and no other
+        working-directory: files
+        env:
+          BUILT: ${{ needs.build.outputs.sha256 }}
+        run: |
+          echo "$BUILT  checksums-${RELEASE_TAG}.txt" | sha256sum --check --strict
+          grep -E '^[0-9a-f]{64}  [^ ]+$' "checksums-${RELEASE_TAG}.txt" > "$RUNNER_TEMP/listed"
+          sha256sum --check --strict "$RUNNER_TEMP/listed"
+          diff <({ awk '{print $2}' "$RUNNER_TEMP/listed"; echo "checksums-${RELEASE_TAG}.txt"; } | sort) <(printf '%s\n' * | sort)
+
       # The version PR adds the release's summary as .github/release-notes/<tag>.md.
       # Named by the tag, so an older release's notes are never taken by mistake.
       # A release candidate's text also says how each test did (the gate's table), as its tests do not hold it back.
@@ -627,26 +682,26 @@ jobs:
           draft: true
           fail_on_unmatched_files: true
           files: |
-            realm-backend-${{ env.RELEASE_TAG }}.wasm.gz
-            realm-backend-test-${{ env.RELEASE_TAG }}.wasm.gz
-            realm-backend-${{ env.RELEASE_TAG }}.did
-            realm-frontend-${{ env.RELEASE_TAG }}.tar.gz
-            realm-frontend-${{ env.RELEASE_TAG }}.manifest.json
-            token-backend-${{ env.TOKEN_RELEASE }}.wasm.gz
-            nft-backend-${{ env.NFT_RELEASE }}.wasm.gz
-            marketplace-backend-${{ env.RELEASE_TAG }}.wasm.gz
-            marketplace-frontend-${{ env.RELEASE_TAG }}.tar.gz
-            marketplace-frontend-${{ env.RELEASE_TAG }}.manifest.json
-            cli-dist/realms_gos-*
-            packages-${{ env.RELEASE_TAG }}.lock.json
-            packages-${{ env.RELEASE_TAG }}.tar.gz
-            checksums-${{ env.RELEASE_TAG }}.txt
+            files/realm-backend-${{ env.RELEASE_TAG }}.wasm.gz
+            files/realm-backend-test-${{ env.RELEASE_TAG }}.wasm.gz
+            files/realm-backend-${{ env.RELEASE_TAG }}.did
+            files/realm-frontend-${{ env.RELEASE_TAG }}.tar.gz
+            files/realm-frontend-${{ env.RELEASE_TAG }}.manifest.json
+            files/token-backend-${{ env.TOKEN_RELEASE }}.wasm.gz
+            files/nft-backend-${{ env.NFT_RELEASE }}.wasm.gz
+            files/marketplace-backend-${{ env.RELEASE_TAG }}.wasm.gz
+            files/marketplace-frontend-${{ env.RELEASE_TAG }}.tar.gz
+            files/marketplace-frontend-${{ env.RELEASE_TAG }}.manifest.json
+            files/realms_gos-*
+            files/packages-${{ env.RELEASE_TAG }}.lock.json
+            files/packages-${{ env.RELEASE_TAG }}.tar.gz
+            files/checksums-${{ env.RELEASE_TAG }}.txt
 
       - name: Dry run summary
         if: ${{ inputs.dry_run }}
         run: |
           echo "Dry run of $RELEASE_TAG on $GITHUB_SHA: tested and built. No draft, nothing uploaded. Built:"
-          cat "checksums-${RELEASE_TAG}.txt"
+          cat "files/checksums-${RELEASE_TAG}.txt"
 
       - name: Summary
         if: ${{ !inputs.dry_run }}

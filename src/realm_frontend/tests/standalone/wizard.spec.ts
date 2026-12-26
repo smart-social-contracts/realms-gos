@@ -39,7 +39,7 @@ async function ledgerSymbol(ledger: string): Promise<string> {
 	return actor.icrc1_symbol();
 }
 
-test('the founder sets up and launches a realm through the wizard', async ({ page }) => {
+test('the founder sets up and launches a realm through the wizard', { tag: '@basic' }, async ({ page }) => {
 	test.setTimeout(LAUNCH_TIMEOUT + 5 * 60 * 1000);
 	const founder = founderIdentity(realm);
 	expect(founder.getPrincipal().toText(), 'the founder key matches the installed founder').toBe(
@@ -98,6 +98,10 @@ test('the founder sets up and launches a realm through the wizard', async ({ pag
 			if (await proceed.isVisible().catch(() => false)) await proceed.click();
 			await expect(frame.locator('.setup-wizard')).toHaveCount(0, { timeout: 60_000 });
 			await expect(frame.getByText(WELCOME).first()).toBeVisible({ timeout: 120_000 });
+			// The wizard's preview shows the same words: the page must have left the setup, for good.
+			expect(page.frames().map((f) => new URL(f.url(), 'about:blank').pathname)).toContain(
+				'/extensions/public_dashboard'
+			);
 			await snap(page, 'public-dashboard');
 		});
 	} catch (err) {
@@ -124,7 +128,7 @@ test('after launch /setup sends the founder to the public dashboard', async ({ p
 	expect(status.status).not.toBe('setup');
 });
 
-test('a second member joins through the Terms step', async ({ page }) => {
+test('a second member joins through the Terms step', { tag: '@basic' }, async ({ page }) => {
 	const member = memberIdentity();
 	await exposeSigner(page, member);
 	// The realm takes members by invitation: the second member follows a join link with the code setup made.

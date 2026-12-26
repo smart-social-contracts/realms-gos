@@ -15,7 +15,7 @@ cd src/realm_frontend && npm run test:smoke
 `SMOKE_ENV=production` or `SMOKE_ENV=staging` checks one environment only.
 
 Screenshots and video of every test land in `test-results/smoke/`; the HTML report in
-`playwright-report/smoke/`. The GitHub workflow `prod-smoke.yml` (manual, and nightly)
+`playwright-report/smoke/`. The GitHub workflow `live.yml` (manual, and daily)
 runs the same command once for production and once for staging, and uploads both.
 
 ## When it is red
@@ -23,7 +23,7 @@ runs the same command once for production and once for staging, and uploads both
 Each environment is its own job, so staging stays green while production is red. A red job
 opens one issue, "Live-site smoke is red: production" (or staging), listing the checks that
 failed and their errors, and updates it on every later run; the first green run closes it
-(`scripts/smoke_issue.sh`). Watch the repository's issues to hear about it.
+(`scripts/red_issue.sh`). Watch the repository's issues to hear about it.
 
 ## What it checks
 
@@ -58,5 +58,6 @@ SMOKE_TARGETS_FILE=/path/to/demo-targets.json npm run test:smoke
 ## Known gap
 
 Production (gos.earth) has no registered realm yet, so there is no production realm
-target; the realm checks run on staging.gos.earth (`valencia`). Add a `realm` entry
+target; the realm checks run on demo.gos.earth (`valencia`), and staging.gos.earth
+lists no public realm either. Add a `realm` entry
 for gos.earth once one is live.

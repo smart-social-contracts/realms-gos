@@ -18,7 +18,7 @@ from pocket_ic import PocketIC
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-# POCKET_IC_BIN names the PocketIC server (CI pins pocket-ic-server 13.0.0, see ci-pr.yml).
+# POCKET_IC_BIN names the PocketIC server (CI pins pocket-ic-server 13.0.0, see pr.yml).
 
 CHUNK = 1_000_000
 UPGRADE_ATTEMPTS = 10
