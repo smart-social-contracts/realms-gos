@@ -88,7 +88,7 @@ def test_a_payment_stays_booked_when_the_rest_of_the_code_fails(realm, people):
     bob = people["bob"]
     invoice = ok(realm, "invoice_create", people["ctl"], payer=bob, amount=TAX, items=[{"concept": "Fee", "amount": TAX}])
     code = f"print(ggg.invoice_check(invoice={invoice['invoice']!r})['status'])\nwhile True: pass"
-    with pytest.raises(Exception, match="budget"):
+    with pytest.raises(Exception, match=r"budget.*done, so do not send them again: invoice_check \(1\)"):
         shell_as(realm, bob, code)
     events = realm.call("events", {"op": "invoice_check"}, sender=people["ctl"], query=True)["events"]
     assert len([e for e in events if invoice["invoice"] in str(e["args"])]) == 1
@@ -101,10 +101,12 @@ def test_code_inside_code_is_refused_so_waits_do_not_multiply(realm, people):
     assert "a console runs code for the person who sends it" in out
 
 
-@pytest.mark.parametrize("code", ["x = 10**5000", "x = [[0] * 30_000]", "raise SystemExit", "print('\\ud800')",
+@pytest.mark.parametrize("code", ["x = 10**5000", "x = [[0] * 30_000]", "raise SystemExit", "x = 'a' * 5_000_000",
+                                  "type(ggg).__getattr__.__globals__['repr'] = lambda v: 'x' * 30_000", "print('\\ud800')",
                                   "print('\\U0001f600' * 1_000_000)"])
 def test_a_console_still_answers_after_what_could_break_it(realm, people, code):
     shell_as(realm, people["alice"], code)
+    shell_as(realm, people["alice"], "0")
     assert shell_as(realm, people["alice"], "1 + 1") == "2"
 
 

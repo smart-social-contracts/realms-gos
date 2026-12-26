@@ -428,8 +428,8 @@ def test_a_console_says_why_a_call_is_refused_and_code_can_catch_it(consoles):
 
 
 def test_a_console_keeps_the_plain_values_of_its_own_user(consoles):
-    typed("alice", "seen, _hidden = {'n': [1, 2.5, None, True, float('inf')], 'who': 'Zoë'}, 1\nf = lambda: 1\nggg = 3")
-    assert typed("alice", "seen['n'][4] > 1, seen['who']") == "(True, 'Zoë')\n"
+    typed("alice", "seen, _hidden = {'n': [1, 2.5, None, True, -3], 'who': 'Zoë'}, 1\nf = lambda: 1\nggg = 3")
+    assert typed("alice", "seen['n'][4], seen['who']") == "(-3, 'Zoë')\n"
     for name in ("_hidden", "f"):
         assert typed("alice", name).startswith("NameError")
     assert typed("alice", "len(ggg.proposal_list()['proposals'])") == "0\n"
@@ -522,8 +522,20 @@ def test_a_console_whose_commit_is_rejected_runs_nothing_more_and_says_what_is_d
         yield
     monkeypatch.setattr(fake_chain, "own_hook_effects", rejected)
     shown = typed("alice", "ggg.look()\nggg.proposal_create(title='Park')")
-    assert shown == "Unavailable: look is done, and the rest of the code did not run: the canister is stopping"
+    assert shown == ("Unavailable: the rest of the code did not run: the canister is stopping. These calls are done, so do not "
+                     "send them again: look (1)")
     assert len(waits) == 2 and Proposal.count() == 0
+
+
+def test_code_that_fails_after_a_wait_says_which_calls_are_done(waits):
+    code = "ggg.look()\nggg.look()\nclass Bad(Exception):\n    def __str__(self): raise ValueError('no text')\nraise Bad"
+    with pytest.raises(fake_chain.Trap, match=r"no text. These calls are done, so do not send them again: look \(2\)"):
+        typed("alice", code)
+
+
+def test_an_expression_that_hides_a_wait_traps(waits):
+    with pytest.raises(fake_chain.Trap, match="look waits for another canister, which expr cannot do: use code"):
+        call("shell", "alice", expr="ops.look()")
 
 
 def test_only_a_persons_own_call_runs_code(consoles):
@@ -536,13 +548,15 @@ def test_only_a_persons_own_call_runs_code(consoles):
 
 
 def test_a_console_survives_what_its_code_leaves_and_raises(consoles):
-    for code in ("x = 10**5000", "x = [[0] * 30_000]", "globals()[1] = 1", "x = '\\ud800'", "import sys\nsys.exit(3)"):
+    for code in ("x = 10**5000", "x = [[0] * 30_000]", "globals()[1] = 1", "x = float('nan')", "x = {1: 2}", f"x = 'a' * {setup.KEPT_MAX}", "x = '\\ud800'", "import sys\nsys.exit(3)"):
         typed("alice", code)
         assert typed("alice", "1 + 1") == "2\n", code
     assert typed("alice", "raise SystemExit('bye')") == "SystemExit: bye\n"
     assert typed("alice", "print('a\\ud800b')") == "a?b\n"
-    setup.consoles["alice alice"] = "(("
-    assert typed("alice", "1").startswith("SyntaxError") and typed("alice", "1") == "1\n"
+    for broken in ('{"print": 1, "ggg": 1}', '{"__builtins__": 1}', "1"):
+        setup.consoles["alice alice"] = broken
+        typed("alice", "0")
+        assert typed("alice", "print(len(ggg.proposal_list()['proposals']))") == "0\n"
 
 
 def test_a_console_cuts_an_output_too_long_for_a_reply(consoles):

@@ -117,8 +117,12 @@ def plain(value, room, depth=0):
     if type(value) in (list, tuple):
         return all(plain(v, room, depth + 1) for v in value)
     if type(value) is dict:
-        return all(plain(v, room, depth + 1) for pair in value.items() for v in pair)
-    return value is None or type(value) in (str, float, bool) or type(value) is int and abs(value) < 2**63
+        return all(type(k) is str and plain(k, room) and plain(v, room, depth + 1) for k, v in value.items())
+    if type(value) is str:
+        return value.encode("utf-8", "replace").decode() == value
+    if type(value) is float:
+        return value - value == 0
+    return value is None or type(value) is bool or type(value) is int and abs(value) < 2**63
 
 
 def where(error):
@@ -129,8 +133,8 @@ def where(error):
     return " (line %d)" % line if line > 1 else ""
 
 
-def main(code, kept, most):
-    shown, room = [], [20_000]
+def main(code, kept, most, keep):
+    shown, room = [], [keep]
 
     def show(*values, sep=" ", end="\\n", **_):
         shown.append(sep.join(map(str, values)) + end)
@@ -138,7 +142,7 @@ def main(code, kept, most):
     space = {"__name__": "__console__", "print": show, "ggg": GGG(), "Refused": Refused}
     given = set(space)
     try:
-        space.update(eval(kept, {"inf": float("inf"), "nan": float("nan")}))
+        space.update(kept)
         try:
             line = compile(code.strip(), "<console>", "eval")
         except SyntaxError:
@@ -153,7 +157,7 @@ def main(code, kept, most):
     output = "".join(shown).encode("utf-8", "replace").decode()
     if len(output) > most:
         output = output[:most] + "\\n(the output is longer than %d characters: the rest is not shown)\\n" % most
-    return {"output": output, "kept": repr(left) if room[0] >= 0 else None}
+    return {"output": output, "kept": left if room[0] >= 0 and len(repr(left)) <= keep else None}
 """
 OUTPUT_MAX = 150_000  # characters: a reply holds 2 MiB, and JSON may write one character in 12 bytes
 KEPT_MAX = 20_000
@@ -1109,7 +1113,10 @@ def shell(c, args):
     expression instead, where ``ops.<name>(args)`` calls an operation, and the reply's ``result`` its value.
     Example: ``{"code": "for p in ggg.proposal_list(status='voting')['proposals']: print(p['title'])"}``."""
     def as_caller(_, kw):
-        return call(kw["name"], kw["args"], user=c.user, origin="shell", by=c.by, root=c.root)
+        try:
+            return call(kw["name"], kw["args"], user=c.user, origin="shell", by=c.by, root=c.root)
+        except WouldWait:
+            chain.trap(f"{kw['name']} waits for another canister, which expr cannot do: use code")
 
     if "code" in args:
         if c.origin != "user":
@@ -1127,7 +1134,8 @@ def console(c, code):
     who, made = f"{c.user} {c.by}", []
     kept = consoles.get(who, "{}")
     for left in range(WAITS_MAX, -1, -1):
-        past, waiting = iter(list(made)), []
+        stays, waiting = ran(made), []
+        past = iter(list(made))
 
         def as_caller(_, kw):
             if waiting:
@@ -1135,7 +1143,7 @@ def console(c, code):
             asked, before = json.dumps(kw), next(past, None)
             if before:
                 if before[0] != asked:
-                    chain.trap("the code did not repeat the calls it made before it waited for another canister")
+                    chain.trap(f"the code did not repeat the calls it made before it waited for another canister{stays}")
                 return before[1]
             if not left:
                 return {"ok": False, "kind": Unavailable.kind,
@@ -1149,7 +1157,11 @@ def console(c, code):
                 return made[-1][1]
             raise WouldWait("the console waits for another canister")
 
-        out = sandbox.execute(CONSOLE, "main", {"code": code, "kept": kept, "most": OUTPUT_MAX}, as_caller, ("op",))
+        try:
+            out = sandbox.execute(CONSOLE, "main", {"code": code, "kept": json.loads(kept), "most": OUTPUT_MAX,
+                                                    "keep": KEPT_MAX}, as_caller, ("op",))
+        except Exception as e:  # noqa: BLE001
+            chain.trap(f"shell: {e}{stays}")
         if not waiting:
             return {"output": out["output"] + keep(who, out["kept"])}
         asked, gen, item = waiting.pop()
@@ -1157,16 +1169,24 @@ def console(c, code):
         try:
             yield from chain.call_text(chain.self_id(), "hook_effects", "[]")
         except Exception as e:  # noqa: BLE001
-            raise Unavailable(f"{json.loads(asked)['name']} is done, and the rest of the code did not run: {e}")
+            raise Unavailable(f"the rest of the code did not run: {e}{ran(made)}")
+
+
+def ran(made):
+    """What to add to the error of code that ends early: the calls of ``made`` that are done, whatever comes after."""
+    names = [json.loads(asked)["name"] for asked, reply in made if reply["ok"]]
+    done = ", ".join(f"{name} ({names.count(name)})" for name in dict.fromkeys(names))
+    return f". These calls are done, so do not send them again: {done}" if done else ""
 
 
 def keep(who, kept):
     """Keep the values a console left for its next line, dropping the console used longest ago when there are more than
     ``CONSOLES_MAX``; what to tell its user when the values are too long to keep."""
     consoles.pop(who, None)
-    if type(kept) is not str or len(kept) > KEPT_MAX:
+    text = json.dumps(kept, ensure_ascii=False)
+    if type(kept) is not dict or len(text) > KEPT_MAX:
         return f"(your variables are longer than {KEPT_MAX} characters: none is kept)\n"
-    consoles[who] = kept
+    consoles[who] = text
     if len(consoles) > CONSOLES_MAX:
         del consoles[next(iter(consoles))]
     return ""
