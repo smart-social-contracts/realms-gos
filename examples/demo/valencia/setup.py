@@ -402,6 +402,28 @@ def scale(r: Realm) -> None:
              {"capacity": r.capacity, "auto_scale_enabled": True})
 
 
+def window(r: Realm, seconds: str = "") -> None:
+    """The voting window a viewer should see (Realm Settings, #117-123): a week, as a city votes. The setup keeps
+    ``VOTING_WINDOW`` (180 s) so its own proposals pass, and Settings would read "0.0020833 days" (the local rehearsal,
+    2 Dec 2026). Run it after the last scene that needs a proposal to pass; ``window 180`` sets it back."""
+    seconds = int(seconds or 7 * 24 * 3600)
+    r.govern("window", f"voting window {seconds} s", "governance_update", {"voting_window": seconds})
+
+
+# Hours between a quarter's catch-up syncs with its capital (quarter_configure ``sync_every``; the realm's default is
+# one). Measured on the IC, 6 Dec 2026, València full (85 quarters, idle overnight): hourly syncs cost each quarter
+# ~0.4 G a sync, 1.1 T/day for the 85, and the capital ~0.35 T/day answering them. A catch-up only fetches what a
+# quarter missed while it was down (the capital pushes a settings change at once), so a demo that sits idle between
+# filming days syncs every 6 hours. A quarter takes the new interval from its next sync's answer.
+SYNC_HOURS = 6
+
+
+def sync(r: Realm, hours: str = "") -> None:
+    """The quarters' catch-up sync: every ``hours`` (default ``SYNC_HOURS``). Run once the quarters are in."""
+    hours = int(hours or SYNC_HOURS)
+    r.govern("sync", f"quarters sync every {hours} h", "quarter_configure", {"sync_every": hours * 3600})
+
+
 # València's barris, district by district, the names quarters carry (the user, 3 Dec 2026: quarters should have a
 # name, displayed in the website and the footage). Their official names, from the city's statistics office (valencia.es,
 # Barrios2026.zip, the user's yes to download it): 19 districts, 87 barris and the Port (11.0, no residents). The realm
@@ -1556,7 +1578,7 @@ STEPS = {"scale": scale, "branding": branding, "extensions": extensions, "passpo
          "population": population, "quarter-names": quarter_names,
          "procurement": procurement, "proposals": proposals, "land": land, "money": money, "justice": justice,
          "invites": invites, "listing": listing}
-LATER = {"member": member, "pay": pay, "daily": daily, "swarm": swarm, "offices": offices,
+LATER = {"member": member, "pay": pay, "daily": daily, "swarm": swarm, "offices": offices, "sync": sync, "window": window,
          "install-votes": install_votes, "install-reset": install_reset}  # not part of the setup: run on their own
 
 
