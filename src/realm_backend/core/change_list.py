@@ -124,6 +124,50 @@ def names_both(args):
     return names_release(args) and ("checksum" in args or "url" in args)
 
 
+DEPTH_MAX = 100  # levels of objects and arrays a package's list or a manifest may nest, the top one counted as 1
+
+
+def nests_deeper_than(value, limit):
+    """Whether the JSON ``value`` nests objects and arrays more than ``limit`` levels deep, the top one counted as 1.
+    Read without recursion."""
+    todo = [(value, 1)]
+    while todo:
+        item, level = todo.pop()
+        if isinstance(item, (dict, list)):
+            if level > limit:
+                return True
+            todo.extend((child, level + 1) for child in (item.values() if isinstance(item, dict) else item))
+    return False
+
+
+def read_json(text, what, depth=DEPTH_MAX):
+    """``text``, a package's list or a manifest, parsed by the rules the realm and the pages that show an install share
+    (docs/architecture/trust-and-registry.md, "What the realm reads"), or a Fail that names ``what``: refused are text
+    that is not JSON, a control character in a string and anything after the first value among them; a number that is not finite (``NaN``, ``Infinity``, ``-Infinity``, or one such as ``1e400`` whose
+    value overflows); an object that gives a key twice, at any depth; and more than ``depth`` levels of objects and
+    arrays (None: the caller checks the same limit, api.codex.MANIFEST_DEPTH). Bytes that are not UTF-8 and lone
+    surrogates are refused where the text is decoded (core.layered_codex.decoded)."""
+    def constant(name):
+        raise Fail(f"{what} holds {name}, which is not a number JSON writes")
+
+    def finite(lexeme):
+        value = float(lexeme)
+        if value != value or value in (float("inf"), float("-inf")):
+            raise Fail(f"{what} holds the number {lexeme[:40]}, which is not finite")
+        return value
+
+    try:
+        data = json.loads(text, object_pairs_hook=lambda pairs: no_repeats(pairs, what), parse_constant=constant,
+                          parse_float=finite, strict=True)  # core.fastjson honours all four, as CPython's json
+    except Fail:
+        raise
+    except (ValueError, RecursionError) as e:
+        raise Fail(f"{what} is not JSON: {str(e)[:200]}")
+    if depth is not None and nests_deeper_than(data, depth):
+        raise Fail(f"{what} nests lists or records more than {depth} levels deep")
+    return data
+
+
 def no_repeats(pairs, what="the change list"):
     """A JSON object whose keys are all different: one that repeats a key reads as its last value here and as its
     first in a tool that stops at the first, so what voters were shown could differ from what is installed. ``what``
