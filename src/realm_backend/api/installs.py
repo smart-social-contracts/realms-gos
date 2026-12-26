@@ -884,7 +884,7 @@ def finish_package(job):
         stale_row(job, name)
         # Asked again: the files took messages to publish, and an approval or the trust policy may have changed since.
         approver = yield from sealed(job, files, manifest)
-        job = InstallJob[job.id]
+        job = InstallJob["id", job.id]
         if job.status != "running":
             return
         stale_row(job, name)
