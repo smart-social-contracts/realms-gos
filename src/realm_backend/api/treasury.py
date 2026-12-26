@@ -55,12 +55,24 @@ def blob(data):
     return 'blob "' + "".join(f"\\{b:02x}" for b in data) + '"'
 
 
+# The principals no payment may go to, and why: what is sent there is lost.
+NOWHERE = {"aaaaa-aa": "the management canister, which can never send it on again",
+           "2vxsx-fae": "the anonymous principal, which nobody controls"}
+PRINCIPAL_TEXT = "the text of a principal, groups of letters and digits joined by dashes"
+
+
+def lost(address):
+    """Why money sent to ``address`` could never be spent again, or "" for an address it could."""
+    return f"{address} is {NOWHERE[address]}: what the realm sent there would be lost" if address in NOWHERE else ""
+
+
 def account_id(value):
-    """``value``, the owner of a ledger account, when it is a valid account id: the text of a principal. Anything else
-    is refused, so that what a ledger call names as an account is always a principal."""
+    """``value``, the owner of a ledger account, when it is a valid account id: the text of a principal that somebody
+    can spend from (``lost``). Anything else is refused, so that what a ledger call names as an account is always one."""
     if not chain.is_principal(value):
-        raise Fail(f"{quoted(str(value)[:60])} is not a valid account id: a ledger account is named by the text of a "
-                   "principal, such as aaaaa-aa")
+        raise Fail(f"{quoted(str(value)[:60])} is not a valid account id: a ledger account is named by {PRINCIPAL_TEXT}")
+    if lost(value):
+        raise Fail(f"{lost(value)}, so it is no account a payment goes to")
     return value
 
 
@@ -495,13 +507,20 @@ def refuse_over_contract(args):
 
 
 def refuse_invalid_payout_account(to, symbol):
-    """A payee whose payout account for ``symbol`` does not hold a valid account id, as one saved by an earlier release
-    may not, is not paid until its owner replaces it. Only the saved account is checked here: a payee with none is paid
-    at its own principal, and ``send`` fails that one payment if it is not one."""
+    """A payee whose payout account for ``symbol`` does not hold a valid account id, or holds one where money would be
+    lost (``lost``), as one saved by an earlier release may, is not paid until its owner replaces it; nor is a payee
+    with none whose own principal is one of those. Any other payee with no account is paid at its own principal, and
+    ``send`` fails that one payment if it is not one."""
     saved = payout_account(to, symbol)
     if saved is not None and not chain.is_principal(saved.address):
         raise Fail(f"the payout account {saved.id} of {to} is not a valid account id: its owner replaces it with the "
                    "text of a principal before it can be paid")
+    if saved is not None and lost(saved.address):
+        raise Fail(f"the payout account {saved.id} of {to} cannot be paid: {lost(saved.address)}. Its owner replaces it "
+                   "with the principal of an account they can spend from")
+    own = to.removeprefix("User:").removeprefix("Follower:").removeprefix("MemberRealm:")  # paid at its principal
+    if saved is None and lost(own):
+        raise Fail(f"{lost(own)}: a payment names an account somebody can spend from")
 
 
 def refuse_unpayable(args):
@@ -2158,12 +2177,15 @@ def removing_account(user, args, grant):
 
 
 def valid_address(args):
-    """The ``address`` of a payout account is a valid account id, the text of a principal: the realm pays it by an
-    ICRC-1 transfer to that principal, so the address of another network, such as a Bitcoin address, cannot be paid."""
+    """The ``address`` of a payout account is a valid account id, the text of a principal that somebody can spend from
+    (``lost``): the realm pays it by an ICRC-1 transfer to that principal, so the address of another network, such as a
+    Bitcoin address, cannot be paid."""
     if not chain.is_principal(args["address"]):
         raise Fail(f"{quoted(str(args['address'])[:60])} is not a valid account id: enter the principal of the account "
-                   "that should receive the token, as text such as aaaaa-aa. The realm pays by ICRC-1 transfer, so "
-                   "an address on another network, such as a Bitcoin address, cannot be paid")
+                   f"that should receive the token, as {PRINCIPAL_TEXT}. The realm pays by ICRC-1 transfer, so an "
+                   "address on another network, such as a Bitcoin address, cannot be paid")
+    if lost(args["address"]):
+        raise Fail(f"{lost(args['address'])}. Enter the principal of an account you can spend from")
 
 
 @op("self.data_manage", returns="account", check=valid_address, summary=adding_account, title="Add a payout account")

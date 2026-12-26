@@ -25,6 +25,8 @@ NOT_ACCOUNT_IDS = [
     "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
 ]
 QUOTED = NOT_ACCOUNT_IDS[0]
+ALICE_PAYS, CLINIC_PAYS = "r7inp-6aaaa-aaaaa-aaabq-cai", "rrkah-fqaaa-aaaaa-aaaaq-cai"  # principals somebody spends from
+LOST = [("aaaaa-aa", "the management canister"), ("2vxsx-fae", "the anonymous principal")]
 
 
 def saved_by_an_earlier_release(owner, address, symbol="REALM"):
@@ -62,12 +64,12 @@ def test_a_payout_address_that_is_a_principal_is_saved_and_paid():
     setup_finance()
     receive(10_000)
     ledger_ok()
-    ok("payment_account_add", "alice", network="ICP", address="aaaaa-aa", symbol="REALM")
-    ok("payment_account_add", "dr-ana", organization="clinic-b", network="ICP", address="2vxsx-fae", symbol="REALM")
+    ok("payment_account_add", "alice", network="ICP", address=ALICE_PAYS, symbol="REALM")
+    ok("payment_account_add", "dr-ana", organization="clinic-b", network="ICP", address=CLINIC_PAYS, symbol="REALM")
     assert ok("transfer_create", "ctl", fund="ROOT", to="alice", amount=100)["status"] == "completed"
-    assert 'owner = principal "aaaaa-aa"' in payouts()[-1][2]
+    assert f'owner = principal "{ALICE_PAYS}"' in payouts()[-1][2]
     assert ok("transfer_create", "ctl", fund="ROOT", to="Organization:clinic-b", amount=100)["status"] == "completed"
-    assert 'owner = principal "2vxsx-fae"' in payouts()[-1][2]
+    assert f'owner = principal "{CLINIC_PAYS}"' in payouts()[-1][2]
 
 
 def test_a_payee_whose_saved_address_is_not_valid_is_refused_when_the_payment_is_made_out():
@@ -93,7 +95,7 @@ def roads_decided_by_vote():
 
 def test_a_proposal_to_pay_an_address_that_is_no_longer_valid_fails_without_paying():
     roads_decided_by_vote()
-    saved = ok("payment_account_add", "alice", network="ICP", address="aaaaa-aa", symbol="REALM")["account"]
+    saved = ok("payment_account_add", "alice", network="ICP", address=ALICE_PAYS, symbol="REALM")["account"]
     p = ok("transfer_create", "carla", fund="ROADS", to="alice", amount=100)["proposal"]
     PaymentAccount[saved].address = QUOTED  # as only an earlier release, or a hand on the database, could write it
     before, held = len(payouts()), funds()["ROADS"]
@@ -106,10 +108,10 @@ def test_a_payee_with_no_payout_account_yet_can_be_voted_a_payment_and_is_paid_a
     roads_decided_by_vote()
     Organization(id="Build Co", description="a contractor whose name is not a principal", admins=["bob"])
     p = ok("transfer_create", "carla", fund="ROADS", to="Organization:Build Co", amount=100)["proposal"]
-    ok("payment_account_add", "bob", organization="Build Co", network="ICP", address="2vxsx-fae", symbol="REALM")
+    ok("payment_account_add", "bob", organization="Build Co", network="ICP", address=CLINIC_PAYS, symbol="REALM")
     ok("proposal_vote", "carla", proposal=p, choice="yes")
     assert Proposal[p].status == "executed" and Proposal[p].result["status"] == "completed"
-    assert 'owner = principal "2vxsx-fae"' in payouts()[-1][2]
+    assert f'owner = principal "{CLINIC_PAYS}"' in payouts()[-1][2]
 
 
 def test_a_payment_to_a_payee_with_no_valid_account_id_fails_on_its_own_and_gives_the_money_back():
@@ -128,7 +130,7 @@ def test_a_scheduled_payment_to_an_address_that_became_invalid_fails_clearly_and
     setup_finance()
     receive(10_000)
     ledger_ok()
-    saved = ok("payment_account_add", "alice", network="ICP", address="aaaaa-aa", symbol="REALM")["account"]
+    saved = ok("payment_account_add", "alice", network="ICP", address=ALICE_PAYS, symbol="REALM")["account"]
     held = funds()["ROOT"]
     t = ok("transfer_create", "ctl", fund="ROOT", to="alice", amount=100, due_at=fake_chain.now() + 86_400)["transfer"]
     assert funds()["ROOT"] < held  # the payment is owed: its fund has set it aside
@@ -154,13 +156,13 @@ def seat_two_salaries():
 def test_one_payee_with_no_valid_address_fails_its_own_payment_and_the_rest_of_a_payroll_is_paid():
     seat_two_salaries()
     saved_by_an_earlier_release("User:carla", QUOTED)
-    ok("payment_account_add", "dana", network="ICP", address="aaaaa-aa", symbol="REALM")
+    ok("payment_account_add", "dana", network="ICP", address=ALICE_PAYS, symbol="REALM")
     before, held = len(payouts()), funds()["ROADS"]
     out = ok("payroll_run", "bob", department="Infrastructure", period="2026-11")
     by_status = {r["status"]: r for r in out["transfers"]}
     assert sorted(by_status) == ["completed", "failed"], out
     assert "not a valid account id" in by_status["failed"]["error"]
-    assert len(payouts()) == before + 1 and 'owner = principal "aaaaa-aa"' in payouts()[-1][2]
+    assert len(payouts()) == before + 1 and f'owner = principal "{ALICE_PAYS}"' in payouts()[-1][2]
     assert funds()["ROADS"] == held - 2_000 - Token["REALM"].fee  # the failed salary and its fee are back in the fund
 
 
@@ -203,7 +205,7 @@ def test_freezing_names_a_principal():
 
 
 def test_an_account_is_written_with_its_principal_quoted(monkeypatch):
-    assert treasury.account("aaaaa-aa") == 'record { owner = principal "aaaaa-aa"; subaccount = null }'
+    assert treasury.account(ALICE_PAYS) == f'record {{ owner = principal "{ALICE_PAYS}"; subaccount = null }}'
     for address in NOT_ACCOUNT_IDS:
         with pytest.raises(Fail, match="not a valid account id"):
             treasury.account(address)
@@ -277,3 +279,53 @@ def test_a_salary_goes_to_the_seat_holders_own_account_whatever_organization_sha
     assert [r["status"] for r in out["transfers"]] == ["completed", "completed"]
     sent = " ".join(c[2] for c in payouts())
     assert 'owner = principal "carla"' in sent and "mallory" not in sent
+
+
+@pytest.mark.parametrize("address, what", LOST, ids=["management canister", "anonymous principal"])
+def test_an_address_where_money_would_be_lost_is_never_saved(address, what):
+    setup_finance()
+    accounts = PaymentAccount.count()
+    out = call("payment_account_add", "alice", network="ICP", address=address, symbol="REALM")
+    assert out["kind"] == "invalid_argument" and what in out["error"] and "would be lost" in out["error"], out
+    assert PaymentAccount.count() == accounts
+
+
+@pytest.mark.parametrize("address, what", LOST, ids=["management canister", "anonymous principal"])
+def test_a_payment_to_where_money_would_be_lost_is_refused_when_it_is_made_out(address, what):
+    setup_finance()
+    receive(10_000)
+    ledger_ok()
+    saved_by_an_earlier_release("User:bob", address)
+    held, before = funds()["ROOT"], len(payouts())
+    for to in (address, "bob"):
+        out = call("transfer_create", "ctl", fund="ROOT", to=to, amount=100)
+        assert out["kind"] == "invalid_argument" and what in out["error"], (to, out)
+    assert (Transfer.count(), funds()["ROOT"], len(payouts())) == (0, held, before)
+
+
+@pytest.mark.parametrize("address, what", LOST, ids=["management canister", "anonymous principal"])
+def test_a_scheduled_payment_to_where_money_would_be_lost_fails_on_its_own_and_gives_the_money_back(address, what):
+    setup_finance()
+    receive(10_000)
+    ledger_ok()
+    saved = ok("payment_account_add", "alice", network="ICP", address=ALICE_PAYS, symbol="REALM")["account"]
+    held = funds()["ROOT"]
+    t = ok("transfer_create", "ctl", fund="ROOT", to="alice", amount=100, due_at=fake_chain.now() + 86_400)["transfer"]
+    PaymentAccount[saved].address = address  # as only an earlier release, or a hand on the database, could write it
+    later(86_400)
+    before = len(payouts())
+    out = ok("transfer_pay", "ctl", transfer=t)
+    assert out["status"] == "failed" and what in out["error"], out
+    assert Transfer[t].status == "failed" and len(payouts()) == before and funds()["ROOT"] == held
+
+
+def test_what_a_refusal_says_of_an_address_names_no_real_principal_as_an_example():
+    setup_finance()
+    out = call("payment_account_add", "alice", network="ICP", address=NOT_ACCOUNT_IDS[-1], symbol="REALM")
+    assert "groups of letters and digits joined by dashes" in out["error"] and "aaaaa-aa" not in out["error"], out
+    Organization(id="Build Co", description="a contractor whose name is not a principal", admins=["bob"])
+    receive(10_000)
+    ledger_ok()
+    out = ok("transfer_create", "ctl", fund="ROOT", to="Build Co", amount=1)
+    assert out["status"] == "failed" and "aaaaa-aa" not in out["error"], out
+
