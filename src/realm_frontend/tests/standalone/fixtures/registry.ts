@@ -40,3 +40,27 @@ export function publishNextVersion(realm: StandaloneRealm, dir: string, installe
 	);
 	return version;
 }
+
+/** The package digest of what the realm's file registry holds in `namespace` (`ext/<id>/<version>`), read and hashed as
+ * the realm will, by the CLI's own code (cli/realms/cli/package_digest.py): what a proposal names as its `checksum`
+ * to install a package nobody reviewed on the marketplace, as `realms local publish --install` does after the launch. */
+export function packageDigest(realm: StandaloneRealm, namespace: string): string {
+	if (!realm.identity)
+		throw new Error('the realm file names no identity to read the registry with');
+	const code = [
+		'import sys',
+		"sys.path.insert(0, 'cli')",
+		'from realms.cli.package_digest import registry_caller, registry_package_digest',
+		'registry, network, identity, namespace = sys.argv[1:5]',
+		'print(registry_package_digest(registry_caller(registry, network, identity), namespace))'
+	].join('\n');
+	const out = execFileSync(
+		'python3',
+		['-c', code, realm.file_registry, realm.network_url, realm.identity, namespace],
+		{ cwd: PACKAGES_DIR, encoding: 'utf8' }
+	);
+	const digest = out.trim().split('\n').pop() ?? '';
+	if (!/^sha256:[0-9a-f]{64}$/.test(digest))
+		throw new Error(`no package digest for ${namespace}: ${out}`);
+	return digest;
+}
