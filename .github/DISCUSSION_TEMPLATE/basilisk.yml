@@ -1,0 +1,41 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Questions about [Basilisk](https://github.com/smart-social-contracts/basilisk), the Python CDK for the Internet Computer.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Code snippet
+      description: The smallest piece of code that shows the problem, with any error message.
+      render: python
+    validations:
+      required: false
+  - type: input
+    id: basilisk-version
+    attributes:
+      label: Basilisk version
+      description: "`pip show ic-basilisk`"
+      placeholder: "0.17.0"
+    validations:
+      required: true
+  - type: input
+    id: icp-cli-version
+    attributes:
+      label: icp-cli version
+      description: "`icp --version`"
+    validations:
+      required: true
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      description: "`python --version`"
+    validations:
+      required: true

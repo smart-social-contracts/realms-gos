@@ -1,0 +1,36 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Questions and proposals about GGG, the open governance standard. The [Domains](https://github.com/smart-social-contracts/ggg#domains)
+        table lists the twelve domains. Proposing a change? Read
+        [Proposing a change](https://github.com/smart-social-contracts/ggg#proposing-a-change) first.
+  - type: input
+    id: domain-or-class
+    attributes:
+      label: Which domain or class?
+      description: A domain from the table, or the name of a class.
+      placeholder: 4 Finance, or Proposal
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Your question or proposal, in a few sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation
+      description: Why does this matter? Which real-world case does GGG not cover well today?
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other ways to solve this, and why you prefer yours. Leave it empty for a plain question.
+    validations:
+      required: false
