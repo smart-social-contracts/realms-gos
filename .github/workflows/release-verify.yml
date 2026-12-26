@@ -123,7 +123,8 @@ jobs:
           set -euo pipefail
           mkdir signed
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D signed -p "checksums-$TAG.txt" -p "checksums-$TAG.txt.asc"
-          export GNUPGHOME=$(mktemp -d)
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
           gpg --batch --quiet --import org/pgp-key.asc
           gpg --batch --status-fd 3 --verify "signed/checksums-$TAG.txt.asc" "signed/checksums-$TAG.txt" 3>status
           # gpg exits 0 for a signature by an expired key: read its status lines.

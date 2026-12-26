@@ -141,6 +141,8 @@ def test_start_refuses_old_node_before_doing_anything(capsys):
 
 def _half_started(tmp_path, monkeypatch, **extra):
     monkeypatch.setenv("REALMS_LOCAL_HOME", str(tmp_path))
+    # A machine with no icp-cli installed, such as a CI runner, would be asked whether to install one.
+    monkeypatch.setattr(local, "ensure_icp", lambda yes=False: "icp")
     (tmp_path / "icp.yaml").write_text("")
     state = {"version": "v0.7.0-rc5", "port": 8000, "canisters": {"file_registry": "x", "realm_frontend": "y", "realm_backend": "z"}, **extra}
     (tmp_path / "state.json").write_text(json.dumps(state))
@@ -273,7 +275,8 @@ def test_a_publish_returns_the_digest_of_the_files_a_realm_takes(tmp_path):
 
 def test_local_start_offers_the_explicit_flag():
     result = CliRunner().invoke(app, ["local", "start", "--help"])
-    assert result.exit_code == 0 and "--local-no-approval" in result.output
+    # A terminal that takes colours (GitHub's runner) gets the help with escape codes between the words.
+    assert result.exit_code == 0 and "--local-no-approval" in re.sub(r"\x1b\[[0-9;]*m", "", result.output)
 
 
 OLDER = {"ok": True, "version": "v0.8.3-rc7"}  # a release that ignores checksum
