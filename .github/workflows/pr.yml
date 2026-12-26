@@ -2,8 +2,9 @@
 #
 #   lint        ruff (syntax errors, undefined names), actionlint, no canister ids in code
 #   backend     the Python unit suites, the extension sandbox ratchet, the GGG checks, the backend's coverage floors
+#   ggg-strict  the GGG suite again, through the methods other programs call
 #   unit        the CLI's and the realm frontend's tests, each with its coverage floor, and the svelte-check ratchet
-#   realm-wasm  the packed realm wasms on PocketIC, split over three machines
+#   realm-wasm  the packed realm wasms on PocketIC, split over four machines
 #   browser     a founder creates a realm, a second person joins, a poll and a payment are voted (scripts/e2e_basic.sh)
 #   PR          the one result main's ruleset requires: every job above passed
 #
@@ -155,8 +156,6 @@ jobs:
         # Its own process: its fake chain replaces the ggg entities the other suites load.
         run: |
           pytest -q -n auto tests/ggg --cov=src/realm_backend --cov-report=
-          # Again, each operation through its ggg_ method, every reply checked against ggg.did.
-          GGG_MIRROR=strict pytest -q -n auto tests/ggg
       - name: GGG coverage floors
         # A ratchet, not a target: each floor is the level reached when it was set. Raise it when the
         # number above it grows. Measured on tests/ggg alone, before the other suites add to the data.
@@ -175,7 +174,7 @@ jobs:
         # Source scans and contracts of the extensions, codices, build variants and the marketplace
         # (all in the realm's environment: the marketplace pins its own ic-python-db and ic-basilisk, which these do
         # not run on).
-        run: pytest -q tests/backend --cov=src/realm_backend --cov-append --cov-report=
+        run: pytest -q -n auto tests/backend --cov=src/realm_backend --cov-append --cov-report=
       - name: tests/scripts
         # The build and publish scripts: the Cedar template's pinned sha256 (the only check the
         # template gets, realms-gos#793), the methods a packed realm must export, and where the
@@ -201,6 +200,19 @@ jobs:
         # 22 Dec 2026, rounded down; raise it by hand. --precision=2: without it the total is rounded before the
         # comparison, and 95.5% would pass a floor of 96.
         run: coverage report --omit='src/realm_backend/ggg_did.py,src/realm_backend/ggg_methods.py' --precision=2 --fail-under=95 --format=total
+
+  # tests/ggg again, each operation through its ggg_ method, every reply checked against ggg.did.
+  ggg-strict:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -e cli/ -r requirements.txt pytest pytest-xdist==3.9.0 cedarpy==4.12.2 ic-py==1.0.1
+      - run: GGG_MIRROR=strict pytest -q -n auto tests/ggg
 
   unit:
     runs-on: ubuntu-latest
@@ -250,7 +262,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2]
+        part: [0, 1, 2, 3]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -346,7 +358,9 @@ jobs:
       # own skip, with the reason (realms-gos#792).
       - name: Realm wasms on PocketIC
         run: |
-          mapfile -t files < <(ls tests/deployed/test_*.py | awk "NR % 3 == ${{ matrix.part }}")
+          # The longest files first, dealt out in turn: a file's length is a fair guess of its time.
+          mapfile -t files < <(wc -c tests/deployed/test_*.py | grep -v ' total$' | sort -k1,1nr -k2 \
+            | awk 'NR % 4 == ${{ matrix.part }} {print $2}')
           pytest -q -n auto --dist loadfile --durations=15 "${files[@]}"
 
   browser:
@@ -394,7 +408,7 @@ jobs:
 
   result:
     name: PR
-    needs: [lint, backend, unit, realm-wasm, browser]
+    needs: [lint, backend, ggg-strict, unit, realm-wasm, browser]
     if: always()
     runs-on: ubuntu-latest
     steps:

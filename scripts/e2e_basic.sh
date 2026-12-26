@@ -5,7 +5,8 @@
 #   scripts/e2e_basic.sh            # E2E_PORT, E2E_DIR and E2E_CODEX to change the port, the work dir and the codex
 #
 # No Casals: a local network with a file registry (the release casals.local.json names) and this tree's marketplace, then
-# the realm of scripts/e2e_ui.sh. The whole product and every browser test: scripts/up.sh -e local, scripts/e2e_ui.sh.
+# the realm of scripts/e2e_ui.sh. The network runs without Internet Identity, whose subnets make every call many times
+# slower: the tests sign for the people they play. The whole product and every browser test: scripts/up.sh -e local, scripts/e2e_ui.sh.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -62,7 +63,6 @@ networks:
   - name: local
     mode: managed
     gateway: {bind: 127.0.0.1, port: $PORT}
-    ii: true
 environments:
   - {name: local, network: local}
 canisters:
