@@ -322,7 +322,7 @@ def fetch_change_list(job):
     url, checksum = job.change_list["url"], job.change_list["checksum"]
     if ChapterSource["sha256", checksum] is None:
         if announced(job):
-            if not (yield from fetch_from_capital(job, checksum, MAX_CHANGE_LIST)):
+            if not (yield from fetch_from_capital(job, checksum, MAX_CHANGE_LIST, store.store_text)):
                 return None
         else:
             status, body = yield from store.fetched(url, MAX_CHANGE_LIST)
@@ -338,7 +338,7 @@ def receive_change_list(job, status, body):
     url = job.change_list["url"]
     text = store.decoded(url, status, body, MAX_CHANGE_LIST, is_json=True)
     try:
-        store.store_chapter(job.change_list["checksum"], text)
+        store.store_text(job.change_list["checksum"], text)
     except Fail as e:
         raise Fail(f"the change list at {url}: {e}")
 
@@ -423,7 +423,7 @@ def fetch_chapter(job, entry):
     first of its URLs that serves the right ones. A capital that serves other bytes than the record names is noted
     (``refused_by_capital``) before the URLs are tried. A generator."""
     if announced(job):
-        if (yield from fetch_from_capital(job, entry["sha256"], MAX_CHAPTER)):
+        if (yield from fetch_from_capital(job, entry["sha256"], MAX_CHAPTER, store.store_chapter)):
             stage_fetched(InstallJob["id", job.id], entry, {"route": "capital"})
         return
     refusals = []
@@ -504,8 +504,9 @@ def stage_fetched(job, entry, came):
     job.staged = staged
 
 
-def fetch_from_capital(job, sha256, most):
-    """The text the capital stores under ``sha256``, of at most ``most`` bytes, kept here under it. False when the job
+def fetch_from_capital(job, sha256, most, keep):
+    """The text the capital stores under ``sha256``, of at most ``most`` bytes, kept here under it by ``keep``
+    (``store.store_text`` for a change list, ``store.store_chapter`` for a chapter or a calendar). False when the job
     was stopped while the call was out. A generator."""
     if not announced_by_my_capital(job):
         raise Fail(LEFT)
@@ -518,7 +519,7 @@ def fetch_from_capital(job, sha256, most):
     if len(text.encode()) > most:
         raise Fail(f"{sha256} from the capital is above {most // 1024} KB")
     try:
-        store.store_chapter(sha256, text)
+        keep(sha256, text)
     except Fail as e:
         raise Fail(f"{sha256} from the capital: {e}")
     return True

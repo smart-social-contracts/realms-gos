@@ -437,6 +437,33 @@ def test_a_day_is_written_yyyy_mm_dd():
         Calendar([SPAIN]).add("2027-01-01", 3)
 
 
+BIDI_CONTROLS = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+
+
+@pytest.mark.parametrize("char", list(BIDI_CONTROLS))
+def test_a_bidirectional_control_anywhere_in_a_chapter_or_a_calendar_is_refused(char):
+    """A bidirectional control changes the order in which a screen shows the text around it: no chapter's text, in a
+    string, a comment or anywhere, and no calendar holds one."""
+    shown = f'        note = "limit{char} \u2066return self.deny(\'over the limit\')\u2069 \u2066"\n'
+    text = "from realms.legislation import above\nclass Tax(above('tax')):\n    def check_tax_assess(self, args):\n"
+    for line in (shown, f"        return None  # {char}\n"):
+        assert refused(codex(), VALENCIA, "tax", text + line) == (
+            f"{VALENCIA}/tax.py:4: U+{ord(char):04X} is a bidirectional control character: a chapter holds none"
+        )
+    for calendar in ({"weekend": ["sat"], "years": {"2027": [{"date": "2027-01-06", "name": f"Reyes{char}"}]}},
+                     {"weekend": ["sat"], "years": {"2027": [{"date": "2027-01-06", f"name{char}": "Reyes"}]}}):
+        with pytest.raises(Refused) as e:
+            codex().calendar_layer("eu/es", calendar)
+        assert str(e.value) == f"eu/es/calendar.json: U+{ord(char):04X} is a bidirectional control character: a calendar holds none"
+
+
+def test_a_chapter_or_a_calendar_in_a_right_to_left_script_loads():
+    c = codex()
+    c.calendar_layer("eu/es", {"weekend": ["fri", "sat"], "years": {"2027": [{"date": "2027-01-06", "name": "عيد"}]}})
+    c.load(VALENCIA, "tax", "from realms.legislation import above\nclass Tax(above('tax')):\n    note = 'מס עירוני'\n")
+    assert c.resolved("tax").note == "מס עירוני"
+
+
 # ── A chapter: what the file contains (§4) ────────────────────────────────────
 
 ES_PROCEDURE = """

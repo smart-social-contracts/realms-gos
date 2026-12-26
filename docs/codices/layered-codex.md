@@ -386,7 +386,10 @@ The rules (the checker enforces them, §12):
    `DataProtection`), with the base `above("<its subject matter>")`. Nothing else at module level except
    imports from the SDK and constants. The constants are frozen once the file has loaded (a list is a tuple, a
    dict read-only: write `list(CODES) + [...]` to build a longer list), so a method cannot leave a change in one
-   for the next call. An imported name is bound by its import and never assigned to.
+   for the next call. An imported name is bound by its import and never assigned to. The file holds no
+   bidirectional control character (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C), and a
+   `calendar.json` holds none either: each changes the order in which a screen shows the text around it. The
+   realm refuses such a text when it stores it and when it loads it.
 2. **Imports only from the SDK** (`realms.legislation`) and from `ggg`, for read-only access to GGG's
    entities (`from ggg import Land, Member`). No other import, anywhere in the file. A chapter cannot
    write an entity; it queues operations.

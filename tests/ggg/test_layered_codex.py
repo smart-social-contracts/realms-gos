@@ -120,6 +120,26 @@ def test_a_text_that_is_not_the_one_its_key_names_is_refused():
     assert ChapterSource.count() == 0
 
 
+@pytest.mark.parametrize("char", sorted(store.BIDI_CONTROLS))
+def test_a_chapter_or_calendar_holding_a_bidirectional_control_is_not_stored(char):
+    text = f'class Tax:\n    note = "limit{char}"\n'
+    with pytest.raises(Fail, match=f"holds U\\+{ord(char):04X}, a bidirectional control character"):
+        store.store_chapter(store.checksum(text), text)
+    assert ChapterSource.count() == 0
+    # A change list is no chapter: its summary is a member's own words, in any script.
+    summary = json.dumps({"summary": {"he": f"תקציב{char} 2027"}}, ensure_ascii=False)
+    assert store.store_text(store.checksum(summary), summary).source == summary
+    # Letters of a right-to-left script are text like any other.
+    plain = 'class Tax:\n    note = "مرحبا שלום"\n'
+    assert store.store_chapter(store.checksum(plain), plain).source == plain
+
+
+def test_the_realm_and_the_library_list_the_same_bidirectional_controls():
+    from realms.legislation.codex import BIDI_CONTROLS
+
+    assert store.BIDI_CONTROLS == BIDI_CONTROLS
+
+
 def test_a_second_install_job_is_refused_while_one_is_running_or_paused():
     change_list = {"url": "https://example.org/change.json", "checksum": "sha256:" + "1" * 64}
     job = store.start_job("P-1", change_list)

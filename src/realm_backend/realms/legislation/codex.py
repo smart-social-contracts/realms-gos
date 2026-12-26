@@ -39,6 +39,9 @@ SAFE_BUILTINS = (
     "range", "repr", "reversed", "round", "set", "slice", "sorted", "str", "sum", "super", "tuple", "type",
     "zip", "Ellipsis", "NotImplemented", "__build_class__",
 )  # fmt: skip
+# The bidirectional controls: each changes the order in which a screen shows the text around it, so that a line would
+# show other than what it holds. No chapter or calendar holds one; letters of right-to-left scripts are text like any.
+BIDI_CONTROLS = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 _SOURCE_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
 _SUBJECT_MATTER_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 MAX_SUBJECT_MATTER = 64  # characters: a subject matter id is a file name and a key in a published record
@@ -70,6 +73,24 @@ def subject_matter_id(subject_matter):
     ):
         raise LegislationError(f"{subject_matter!r} is not a subject matter id ({SUBJECT_MATTER_RULE})")
     return subject_matter
+
+
+def bidi_control_at(text):
+    """Where the first bidirectional control of ``text`` is, or None. Text with none is known so in one pass in C."""
+    if BIDI_CONTROLS.isdisjoint(text):
+        return None
+    return next(i for i, char in enumerate(text) if char in BIDI_CONTROLS)
+
+
+def strings_of(data):
+    """Every string of the parsed JSON ``data``: itself, or the keys and values of its objects and lists."""
+    if isinstance(data, str):
+        return [data]
+    if isinstance(data, dict):
+        return [s for key, value in data.items() for s in strings_of(key) + strings_of(value)]
+    if isinstance(data, list):
+        return [s for item in data for s in strings_of(item)]
+    return []
 
 
 def one_argument_type(obj, *rest):
@@ -205,6 +226,13 @@ class Codex(metaclass=Sealed):
                 None,
                 file,
             )
+        at = bidi_control_at(text)
+        if at is not None:
+            raise Refused(
+                f"U+{ord(text[at]):04X} is a bidirectional control character: a chapter holds none",
+                text.count("\n", 0, at) + 1,
+                file,
+            )
         try:
             code = compile(text, file, "exec")
         except SyntaxError as e:
@@ -306,6 +334,14 @@ class Codex(metaclass=Sealed):
     def calendar_layer(self, source, data):
         """Layer ``source``'s ``calendar.json``, parsed."""
         self.index(source)
+        for text in strings_of(data):
+            at = bidi_control_at(text)
+            if at is not None:
+                raise Refused(
+                    f"U+{ord(text[at]):04X} is a bidirectional control character: a calendar holds none",
+                    None,
+                    f"{source}/calendar.json",
+                )
         try:
             Calendar([data])
         except LegislationError as e:

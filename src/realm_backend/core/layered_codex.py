@@ -14,6 +14,10 @@ MAX_CHAPTER = 256 * 1024  # bytes (§7)
 # The replica counts a reply's headers and its framing against max_response_bytes, not only its body: room for them,
 # so that a chapter of exactly 256 KB arrives. The body itself is held to the limit (``decoded``).
 HEADROOM = 8 * 1024
+# The bidirectional controls, as realms.legislation.codex.BIDI_CONTROLS lists them: no chapter or calendar holds one.
+# Written here too because the realm compiles the library only when an install checks a change list (a test keeps
+# them equal).
+BIDI_CONTROLS = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 
 def canonical(value):
@@ -36,8 +40,17 @@ def codex_id(layers, layer_paths, chapters):
 
 
 def store_chapter(sha256, text):
-    """Keep ``text`` under ``sha256``, once. Refused: a text above 256 KB, and a text that is not the one ``sha256``
-    names."""
+    """Keep the text of a chapter or of a ``calendar.json`` under ``sha256``, as ``store_text`` does. Refused besides: a
+    text that holds a bidirectional control (BIDI_CONTROLS), which no chapter or calendar holds."""
+    if not BIDI_CONTROLS.isdisjoint(text):
+        char = next(char for char in text if char in BIDI_CONTROLS)
+        raise Fail(f"{sha256} holds U+{ord(char):04X}, a bidirectional control character: no chapter or calendar holds one")
+    return store_text(sha256, text)
+
+
+def store_text(sha256, text):
+    """Keep ``text``, a change list or a text ``store_chapter`` checked, under ``sha256``, once. Refused: a text above
+    256 KB, and a text that is not the one ``sha256`` names."""
     if len(text.encode()) > MAX_CHAPTER:
         raise Fail(f"{sha256} is above {MAX_CHAPTER // 1024} KB")
     found = checksum(text)

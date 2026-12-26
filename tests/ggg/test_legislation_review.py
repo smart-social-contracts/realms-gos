@@ -4,6 +4,8 @@ effects on proposals and federal votes about a reserved operation, a codex that 
 metered per call, the guards on a governed call's filing, default arguments, chapter instances handed across subject matters,
 effects stopping at the first failure, and the audit order."""
 
+import json
+
 import pytest
 
 from api import codex as codex_api
@@ -85,6 +87,20 @@ def test_an_entity_outside_the_view_cannot_be_imported(entity):
     out = legislation.build({"realm": TOWN, "layers": [TOWN], "calendars": [],
                              "chapters": [{"source": TOWN, "subject_matter": "register", "sha256": "sha256:x"}]}, {"sha256:x": text})
     assert out["errors"] == [f"x/town/register.py:1: ImportError: cannot import name '{entity}' from 'ggg' (unknown location)"]
+
+
+def test_a_chapter_or_calendar_holding_a_bidirectional_control_does_not_load():
+    """The realm's own load refuses such a text, whichever way it was stored: a calendar's control written as a JSON
+    escape is the same character once parsed."""
+    chapters = [{"source": TOWN, "subject_matter": "register", "sha256": "sha256:x"}]
+    shown = register('    def check_t_poke(self, args):\n        note = "limit\u202e \u2066return self.deny(1)\u2069 \u2066"\n')
+    out = legislation.build({"realm": TOWN, "layers": [TOWN], "calendars": [], "chapters": chapters}, {"sha256:x": shown})
+    assert out["errors"] == ["x/town/register.py:5: U+202E is a bidirectional control character: a chapter holds none"]
+    calendar = json.dumps({"weekend": ["sat", "sun"], "years": {"2027": [{"date": "2027-01-06", "name": "Reyes\u2066"}]}})
+    assert "\\u2066" in calendar
+    out = legislation.build({"realm": TOWN, "layers": [TOWN], "calendars": [{"source": TOWN, "sha256": "sha256:c"}],
+                             "chapters": chapters}, {"sha256:x": register("    pass\n"), "sha256:c": calendar})
+    assert out["errors"] == ["x/town/calendar.json: U+2066 is a bidirectional control character: a calendar holds none"]
 
 
 def test_the_entities_and_rows_a_chapter_reads_refuse_a_delete(monkeypatch):
