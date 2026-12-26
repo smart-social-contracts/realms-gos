@@ -225,7 +225,7 @@ realm_backend# for p in ggg.proposal_list()["proposals"]: print(p["id"], p["titl
 a `Refused` (`Forbidden: department_create needs org.create`) when the realm refuses it. The code runs in the
 [sandbox](sandboxing.md). What JSON can hold (text, numbers, lists, dicts by text) is kept for the next line; functions and
 imports are not, so send those as one script. Code that waits for another canister, as a payment does, runs again from the top with the replies
-it already had, at most 30 times; each operation runs once. The audit log names every operation, never the code.
+it already had, at most 30 times; each operation runs once. The audit log names every operation that changes something, never the code.
 
 No profile has `shell.execute` but `admin`: a realm's codex or its administrators decide who else does. A controller of
 the canister gets a root shell instead, past every permission; the toolkit's `%` commands that read the canister
