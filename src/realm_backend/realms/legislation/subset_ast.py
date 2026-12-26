@@ -19,6 +19,7 @@ from realms.legislation.subset import (
     NO_POWER,
     NO_STORE,
     SDK,
+    refuse_hidden,
     sdk_names,
 )
 
@@ -560,5 +561,7 @@ class Check:
 
 
 def check(text, file):
-    """Refuse the chapter ``text`` of ``file`` unless its syntax tree stays in the readable subset."""
+    """Refuse the chapter ``text`` of ``file`` unless it holds no character that shows as other than it is
+    (subset.HIDDEN_CHARACTERS) and its syntax tree stays in the readable subset."""
+    refuse_hidden(text, file)
     Check(text, file).run()

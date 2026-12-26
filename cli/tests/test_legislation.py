@@ -437,31 +437,76 @@ def test_a_day_is_written_yyyy_mm_dd():
         Calendar([SPAIN]).add("2027-01-01", 3)
 
 
-BIDI_CONTROLS = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+# One character of each group that a screen shows as other than it is (subset.HIDDEN_CHARACTERS).
+HIDDEN = {
+    "a control character": "\x0b",
+    "DEL": "\x7f",
+    "a C1 control character": "\x85",
+    "a line separator": "\u2028",
+    "an invisible format character": "\u200b",
+    "a byte order mark": "\ufeff",
+    "a tag character": "\U000e0041",
+    "a bidirectional control": "\u202e",
+}
+GUARD = (
+    "from realms.legislation import above\nclass Tax(above('tax')):\n    def check_tax_assess(self, args):\n"
+    "        if args.amount > 100:\n            return self.deny('over the limit')\n"
+)
+# A line a screen shows otherwise than Python reads it, in front of the guard: a comment whose last words a lone carriage
+# return makes code, and a line inside an if that a form feed in its indentation takes out of the block.
+SHOWN_OTHERWISE = {
+    "a lone carriage return": (
+        GUARD.replace("        if args", "        # the limit of the budget\r        return None\n        if args"),
+        "eu/es/vc/46250-valencia/tax.py:4: U+000D, a carriage return, does not show as what it is: a chapter holds "
+        "none; its lines end with \\n alone, not \\r\\n",
+    ),
+    "a form feed in an indentation": (
+        GUARD.replace("        if args", "        if args.amount > 1000000:\n            note = 'large'\n"
+                      "            \x0c        return None\n        if args"),
+        "eu/es/vc/46250-valencia/tax.py:6: U+000C does not show as what it is: a chapter holds none",
+    ),
+    "Windows line ends": (
+        GUARD.replace("\n", "\r\n"),
+        "eu/es/vc/46250-valencia/tax.py:1: U+000D, a carriage return, does not show as what it is: a chapter holds "
+        "none; its lines end with \\n alone, not \\r\\n",
+    ),
+}
 
 
-@pytest.mark.parametrize("char", list(BIDI_CONTROLS))
-def test_a_bidirectional_control_anywhere_in_a_chapter_or_a_calendar_is_refused(char):
-    """A bidirectional control changes the order in which a screen shows the text around it: no chapter's text, in a
-    string, a comment or anywhere, and no calendar holds one."""
-    shown = f'        note = "limit{char} \u2066return self.deny(\'over the limit\')\u2069 \u2066"\n'
-    text = "from realms.legislation import above\nclass Tax(above('tax')):\n    def check_tax_assess(self, args):\n"
-    for line in (shown, f"        return None  # {char}\n"):
-        assert refused(codex(), VALENCIA, "tax", text + line) == (
-            f"{VALENCIA}/tax.py:4: U+{ord(char):04X} is a bidirectional control character: a chapter holds none"
-        )
+@pytest.mark.parametrize("case", sorted(SHOWN_OTHERWISE))
+def test_a_line_a_screen_shows_otherwise_than_python_reads_it_is_refused_by_both_checkers(case):
+    text, reason = SHOWN_OTHERWISE[case]
+    assert refused(codex(), VALENCIA, "tax", text) == reason
+    with pytest.raises(Refused) as e:
+        subset_ast.check(text, f"{VALENCIA}/tax.py")
+    assert str(e.value) == reason
+
+
+@pytest.mark.parametrize("what", sorted(HIDDEN))
+def test_a_character_that_shows_as_other_than_it_is_is_refused_anywhere_in_a_chapter_or_a_calendar(what):
+    char = HIDDEN[what]
+    reason = f"{VALENCIA}/tax.py:6: U+{ord(char):04X} does not show as what it is: a chapter holds none"
+    for line in (f'        note = "limit{char}"\n', f"        return None  # {char}\n"):
+        assert refused(codex(), VALENCIA, "tax", GUARD + line) == reason
+        with pytest.raises(Refused) as e:
+            subset_ast.check(GUARD + line, f"{VALENCIA}/tax.py")
+        assert str(e.value) == reason
     for calendar in ({"weekend": ["sat"], "years": {"2027": [{"date": "2027-01-06", "name": f"Reyes{char}"}]}},
                      {"weekend": ["sat"], "years": {"2027": [{"date": "2027-01-06", f"name{char}": "Reyes"}]}}):
         with pytest.raises(Refused) as e:
             codex().calendar_layer("eu/es", calendar)
-        assert str(e.value) == f"eu/es/calendar.json: U+{ord(char):04X} is a bidirectional control character: a calendar holds none"
+        assert str(e.value) == f"eu/es/calendar.json: U+{ord(char):04X} does not show as what it is: a calendar holds none"
 
 
-def test_a_chapter_or_a_calendar_in_a_right_to_left_script_loads():
+def test_a_chapter_or_a_calendar_in_a_right_to_left_script_or_with_the_joiners_loads():
+    """Right-to-left letters are text like any, and Persian and Indic text needs the zero-width non-joiner and joiner."""
+    words = "מס עירוני، می\u200cخواهم، क्\u200dष"
+    text = f"from realms.legislation import above\nclass Tax(above('tax')):\n    note = '{words}'\n"
+    subset_ast.check(text, f"{VALENCIA}/tax.py")
     c = codex()
     c.calendar_layer("eu/es", {"weekend": ["fri", "sat"], "years": {"2027": [{"date": "2027-01-06", "name": "عيد"}]}})
-    c.load(VALENCIA, "tax", "from realms.legislation import above\nclass Tax(above('tax')):\n    note = 'מס עירוני'\n")
-    assert c.resolved("tax").note == "מס עירוני"
+    c.load(VALENCIA, "tax", text)
+    assert c.resolved("tax").note == words
 
 
 # ── A chapter: what the file contains (§4) ────────────────────────────────────

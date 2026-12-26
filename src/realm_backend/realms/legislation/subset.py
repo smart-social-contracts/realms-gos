@@ -74,6 +74,17 @@ NO_FLOAT = "no floats in a chapter: money is whole units of the token, a rate is
 NO_DIVISION = "no `/` in a chapter, it makes a float: use // on whole numbers, or Money.times(rate) for a share of money"
 NO_POWER = "no `**` or pow() in a chapter, a negative power is a float: multiply, or use Money.times(rate)"
 NO_STORE = "a chapter sets attributes on the event a hook was given, by plain assignment, never on self or anything else"
+# The characters a screen does not show as what they are, which no chapter or calendar holds: every control character
+# but tab and line feed (a carriage return or a form feed ends a line, or moves its column, where a screen shows none),
+# the line and paragraph separators, the invisible format characters, and the bidirectional controls, which reorder
+# the text around them. The zero-width non-joiner and joiner (U+200C, U+200D) stay: Persian and Indic text needs them.
+# Written out, as the canister may lack unicodedata; core.layered_codex lists them too (a test keeps the two equal).
+HIDDEN_CHARACTERS = frozenset(map(chr, (
+    *range(0x00, 0x09), *range(0x0B, 0x20), *range(0x7F, 0xA0),  # control characters, but \t and \n
+    0x2028, 0x2029,  # line and paragraph separators
+    0x00AD, 0x180E, 0x200B, *range(0x2060, 0x2065), 0xFEFF, *range(0xE0000, 0xE0080),  # invisible format characters
+    0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A),  # bidirectional controls
+)))  # fmt: skip
 GENERATOR_FLAGS = (
     0x20 | 0x80 | 0x100 | 0x200
 )  # CO_GENERATOR, CO_COROUTINE, CO_ITERABLE_COROUTINE, CO_ASYNC_GENERATOR
@@ -238,6 +249,22 @@ def inexact(const):
     if isinstance(const, (tuple, frozenset)):
         return [number for item in const for number in inexact(item)]
     return []
+
+
+def refuse_hidden(text, file, what="chapter", lines=True):
+    """Refuse ``text`` of ``file``, a chapter's or a calendar's (``what``), if it holds a character of HIDDEN_CHARACTERS,
+    naming the first and, in a text of lines (``lines``), its line as a screen shows it, the lines ended by \\n. Text
+    with none is known so in one pass in C."""
+    if HIDDEN_CHARACTERS.isdisjoint(text):
+        return
+    at = next(i for i, char in enumerate(text) if char in HIDDEN_CHARACTERS)
+    char = text[at]
+    named, hint = (", a carriage return,", "; its lines end with \\n alone, not \\r\\n") if char == "\r" else ("", "")
+    raise Refused(
+        f"U+{ord(char):04X}{named} does not show as what it is: a {what} holds none{hint}",
+        text.count("\n", 0, at) + 1 if lines else None,
+        file,
+    )
 
 
 def operator_refusal(name, arg):

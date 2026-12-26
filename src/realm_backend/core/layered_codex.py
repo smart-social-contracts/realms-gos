@@ -14,10 +14,15 @@ MAX_CHAPTER = 256 * 1024  # bytes (§7)
 # The replica counts a reply's headers and its framing against max_response_bytes, not only its body: room for them,
 # so that a chapter of exactly 256 KB arrives. The body itself is held to the limit (``decoded``).
 HEADROOM = 8 * 1024
-# The bidirectional controls, as realms.legislation.codex.BIDI_CONTROLS lists them: no chapter or calendar holds one.
-# Written here too because the realm compiles the library only when an install checks a change list (a test keeps
-# them equal).
-BIDI_CONTROLS = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+# The characters a screen does not show as what they are, which no chapter or calendar holds, as
+# realms.legislation.subset.HIDDEN_CHARACTERS lists them and says why. Written here too because the realm compiles the
+# library only when an install checks a change list (a test keeps them equal).
+HIDDEN_CHARACTERS = frozenset(map(chr, (
+    *range(0x00, 0x09), *range(0x0B, 0x20), *range(0x7F, 0xA0),  # control characters, but \t and \n
+    0x2028, 0x2029,  # line and paragraph separators
+    0x00AD, 0x180E, 0x200B, *range(0x2060, 0x2065), 0xFEFF, *range(0xE0000, 0xE0080),  # invisible format characters
+    0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A),  # bidirectional controls
+)))  # fmt: skip
 
 
 def canonical(value):
@@ -41,10 +46,13 @@ def codex_id(layers, layer_paths, chapters):
 
 def store_chapter(sha256, text):
     """Keep the text of a chapter or of a ``calendar.json`` under ``sha256``, as ``store_text`` does. Refused besides: a
-    text that holds a bidirectional control (BIDI_CONTROLS), which no chapter or calendar holds."""
-    if not BIDI_CONTROLS.isdisjoint(text):
-        char = next(char for char in text if char in BIDI_CONTROLS)
-        raise Fail(f"{sha256} holds U+{ord(char):04X}, a bidirectional control character: no chapter or calendar holds one")
+    text that holds a character that does not show as what it is (HIDDEN_CHARACTERS), which no chapter or calendar
+    holds."""
+    if not HIDDEN_CHARACTERS.isdisjoint(text):
+        char = next(char for char in text if char in HIDDEN_CHARACTERS)
+        named, hint = (", a carriage return,", "; its lines end with \\n alone, not \\r\\n") if char == "\r" else (",", "")
+        raise Fail(f"{sha256} holds U+{ord(char):04X}{named} which does not show as what it is: no chapter or calendar "
+                   f"holds one{hint}")
     return store_text(sha256, text)
 
 

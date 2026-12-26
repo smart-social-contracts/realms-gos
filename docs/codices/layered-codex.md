@@ -387,9 +387,13 @@ The rules (the checker enforces them, §12):
    imports from the SDK and constants. The constants are frozen once the file has loaded (a list is a tuple, a
    dict read-only: write `list(CODES) + [...]` to build a longer list), so a method cannot leave a change in one
    for the next call. An imported name is bound by its import and never assigned to. The file holds no
-   bidirectional control character (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C), and a
-   `calendar.json` holds none either: each changes the order in which a screen shows the text around it. The
-   realm refuses such a text when it stores it and when it loads it.
+   character that a screen shows as other than it is, and a `calendar.json` holds none either: no control
+   character but tab and line feed (so no carriage return: lines end with `\n` alone, not `\r\n`; no form feed or
+   vertical tab, no U+0085, no DEL), no line or paragraph separator (U+2028, U+2029), no invisible format character
+   (U+00AD, U+180E, U+200B, U+2060 to U+2064, U+FEFF, U+E0000 to U+E007F) and no bidirectional control (U+202A to
+   U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C). The zero-width non-joiner and joiner (U+200C, U+200D) are
+   allowed: Persian and Indic text needs them. The realm refuses such a text when it stores it and when it loads it,
+   and `realms legislation check` reports it at its line.
 2. **Imports only from the SDK** (`realms.legislation`) and from `ggg`, for read-only access to GGG's
    entities (`from ggg import Land, Member`). No other import, anywhere in the file. A chapter cannot
    write an entity; it queues operations.

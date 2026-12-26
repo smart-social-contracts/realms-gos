@@ -27,7 +27,7 @@ from realms.legislation.chapter import (
 from realms.legislation.context import Context
 from realms.legislation.errors import LegislationError, Refused
 from realms.legislation.sealed import Sealed, freeze
-from realms.legislation.subset import FORMAT_METHODS, FRAME_ATTRIBUTES
+from realms.legislation.subset import FORMAT_METHODS, FRAME_ATTRIBUTES, refuse_hidden
 
 SDK, GGG = "realms.legislation", "ggg"
 # The built-ins a chapter may use. Not here, so not there: exec, eval, compile, globals, locals, setattr, delattr,
@@ -39,9 +39,6 @@ SAFE_BUILTINS = (
     "range", "repr", "reversed", "round", "set", "slice", "sorted", "str", "sum", "super", "tuple", "type",
     "zip", "Ellipsis", "NotImplemented", "__build_class__",
 )  # fmt: skip
-# The bidirectional controls: each changes the order in which a screen shows the text around it, so that a line would
-# show other than what it holds. No chapter or calendar holds one; letters of right-to-left scripts are text like any.
-BIDI_CONTROLS = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 _SOURCE_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
 _SUBJECT_MATTER_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 MAX_SUBJECT_MATTER = 64  # characters: a subject matter id is a file name and a key in a published record
@@ -73,13 +70,6 @@ def subject_matter_id(subject_matter):
     ):
         raise LegislationError(f"{subject_matter!r} is not a subject matter id ({SUBJECT_MATTER_RULE})")
     return subject_matter
-
-
-def bidi_control_at(text):
-    """Where the first bidirectional control of ``text`` is, or None. Text with none is known so in one pass in C."""
-    if BIDI_CONTROLS.isdisjoint(text):
-        return None
-    return next(i for i, char in enumerate(text) if char in BIDI_CONTROLS)
 
 
 def strings_of(data):
@@ -231,13 +221,7 @@ class Codex(metaclass=Sealed):
                 None,
                 file,
             )
-        at = bidi_control_at(text)
-        if at is not None:
-            raise Refused(
-                f"U+{ord(text[at]):04X} is a bidirectional control character: a chapter holds none",
-                text.count("\n", 0, at) + 1,
-                file,
-            )
+        refuse_hidden(text, file)
         try:
             code = compile(text, file, "exec")
         except SyntaxError as e:
@@ -340,13 +324,7 @@ class Codex(metaclass=Sealed):
         """Layer ``source``'s ``calendar.json``, parsed."""
         self.index(source)
         for text in strings_of(data):
-            at = bidi_control_at(text)
-            if at is not None:
-                raise Refused(
-                    f"U+{ord(text[at]):04X} is a bidirectional control character: a calendar holds none",
-                    None,
-                    f"{source}/calendar.json",
-                )
+            refuse_hidden(text, f"{source}/calendar.json", "calendar", lines=False)
         try:
             Calendar([data])
         except LegislationError as e:

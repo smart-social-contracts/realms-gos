@@ -32,7 +32,9 @@ class WorkingFiles:
         return sorted(p.name for p in (self.tree / source).iterdir() if p.is_file())
 
     def text(self, source: str, name: str) -> str:
-        return (self.tree / source / name).read_text()
+        # Decoded from the bytes, as the realm receives them: a text read in text mode would have its \r line ends
+        # turned into \n before the check could see them.
+        return (self.tree / source / name).read_bytes().decode("utf-8")
 
 
 class CommitFiles:

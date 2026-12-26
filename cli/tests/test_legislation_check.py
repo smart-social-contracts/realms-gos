@@ -289,6 +289,31 @@ def test_a_chapter_holds_no_banned_construct(tree, construct, expected):
     kept(tree, tax_chapter(method.replace(construct, "len([1, 2])"), "above, fixed"))
 
 
+# Read from the file's bytes, as the realm receives them: a file read in text mode would turn a \r into a line end.
+CARRIAGE_RETURN = (
+    "U+000D, a carriage return, does not show as what it is: a {} holds none; its lines end with \\n alone, not \\r\\n"
+)
+
+
+def test_the_check_reports_a_carriage_return_in_a_chapter_at_its_line(tree):
+    body = (
+        "    def check_tax_assess(self, args):\n        # the limit of the budget\r        return None\n"
+        "        if args.amount > 100:\n            return self.deny('over the limit')\n"
+    )
+    (tree / "eu/es/tax.py").write_bytes(tax_chapter(body).encode())
+    out = run(str(tree), "--realm", "eu/es")
+    assert out.exit_code == 1, out.output
+    assert "eu/es/tax.py:5: " + CARRIAGE_RETURN.format("chapter") in out.output
+
+
+def test_the_check_reports_a_calendar_saved_with_windows_line_ends(tree):
+    calendar = tree / "eu/es/calendar.json"
+    calendar.write_bytes(calendar.read_bytes().replace(b"{", b"{\r\n", 1))
+    out = run(str(tree), "--realm", "eu/es")
+    assert out.exit_code == 1, out.output
+    assert "eu/es/calendar.json:1: " + CARRIAGE_RETURN.format("calendar") in out.output
+
+
 @pytest.mark.parametrize(
     "member, expected",
     [
