@@ -2,7 +2,8 @@
 // and proposals.spec.ts made the founder an administrator of:
 //   scripts/e2e_ui.sh --project=root-vote
 //
-// The other specs run with one officer deciding for the root, as scripts/e2e_standalone_realm.py chose in setup.
+// The other specs run with one officer deciding for the root: scripts/e2e_standalone_realm.py chooses it in setup,
+// and proposals.spec.ts has the members vote it back after the launch, where the codex puts the root to a vote.
 // This one puts the root to a vote of all members: a root call made on a page is proposed and the page says so, one
 // yes of the two members leaves it open, the second carries it out, and a call the members vote against changes
 // nothing. It ends by voting the root back to one officer, for the specs after it. The wizard set the voting window
