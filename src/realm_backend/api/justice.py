@@ -623,6 +623,21 @@ def court_create(c, args):
     return {"court": court.id}
 
 
+COURT_SHOWN = ("id", "name", "operator", "level", "jurisdiction", "parent", "status")
+
+
+@op("dispute.create", read=True, returns="courts")
+def court_list(c, args):
+    """The realm's courts, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1), a closed one
+    too: each one's ``id``, ``name``, ``operator`` (``Department:id`` or ``Organization:id``, whoever runs it), ``level``,
+    ``jurisdiction``, ``parent`` (the court its appeals go to) and ``status``. Whoever may file a dispute reads where it
+    may go; the court that takes it is named when it is accepted (dispute_accept). Returns ``courts`` and ``next``, the
+    ``from`` of the next page (null at the end). A page also ends by size (core.db.sized)."""
+    rows, nxt = page(Court, args)
+    shown, nxt = sized(rows, lambda court: view(court, *COURT_SHOWN), nxt)
+    return {"courts": shown, "next": nxt}
+
+
 @op("org.appoint", governed=realm_wide, returns="judge")
 def judge_appoint(c, args):
     """Appoint ``user`` as a judge of ``court``, with optional ``specialization``; one active seat per user and court.

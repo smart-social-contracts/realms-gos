@@ -447,6 +447,7 @@ of an entity gives whole, as the department and its seats with the number of the
 | `member_standing` (the status of a membership and the reason it was set for) | `user.view` | read, delegable | Agora asks whether Alice is suspended for a debt |
 | `invoice_due_list` (unpaid invoices due before a time, filtered by status, kind, payer and whether they had a surcharge) | `treasury.view` | read, delegable | The taxes 30 days late |
 | `invoice_surcharge` (bills the payer of an overdue invoice a surcharge, once, as an invoice of its own) | `treasury.manage` | delegable | 5 % on Alice's overdue tax |
+| `court_list` (the realm's courts, a closed one too: who runs each, its level and jurisdiction, and the court its appeals go to) | `dispute.create` | read, delegable | Alice reads the courts she may file her dispute with |
 | `ops_list` | — (public) | read | geister reads it to build MCP tools |
 | `license_list` (deprecated since 0.8.3: `entitlement_list` under the name GGG 0.2 gave it, replying `licenses`; the `land_registry` and `admin_dashboard` extensions still call it) | — (public) | read | The land registry marks the parcels that hold a building permit |
 | `license_verify` (deprecated since 0.8.3: `entitlement_verify` under the name GGG 0.2 gave it, taking and replying `license`; no extension calls it) | — (public) | read | A patient checks that Clinic B holds an active `health` entitlement |
