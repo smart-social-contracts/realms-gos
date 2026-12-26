@@ -62,6 +62,16 @@ must be sandboxed, or it does not open. Third-party extensions are always sandbo
 
 The bundles are served by the realm's own asset canister, at the same origin as the UI.
 
+Every file under `/ext/` is served with one `Content-Security-Policy` (`EXT_POLICY` in
+[`core/frontend.py`](../../src/realm_backend/core/frontend.py)): `sandbox allow-scripts allow-modals`, and a sandboxed
+page that loads only its own site's scripts, styles, fonts and images, with no `fetch`, socket, frame, plugin, form or
+`<base>` of its own (`connect-src`, `frame-src`, `object-src`, `form-action` and `base-uri` are `'none'`). Everything it
+reads and does goes through the bridge. The realm's page sets `frame-src 'self'`, so the frame cannot navigate itself to
+another site either. A module that the realm's page imports, and a worker an in-page extension starts from a `blob:` URL,
+run under the realm page's own policy: the header changes nothing for them. It does not stop what an extension does with
+the operations it declares, which the bridge allows, nor what a browser lets a page signal without a request it can
+refuse, such as the timing of its messages.
+
 ## Only our own code
 
 The Content-Security-Policy in `static/.ic-assets.json5` takes scripts, styles and fonts from this website only, no CDN

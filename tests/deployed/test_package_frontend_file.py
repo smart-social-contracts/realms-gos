@@ -16,6 +16,10 @@ from network import Network
 
 SITE = "https://raw.example.test/org/repo/0123abcd/board/"
 LIST = "realms-package.json"
+# The header an extension's file is served with (core.frontend.EXT_POLICY): its sandboxed page loads its own site's files.
+EXT_POLICY = ("sandbox allow-scripts allow-modals; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+              "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; "
+              "base-uri 'none'; form-action 'none'")
 BOARD = {"id": "board", "version": "1.0.0", "operations": ["proposal_list"], "profiles": ["member"]}
 
 STUB = r'''
@@ -108,7 +112,7 @@ def test_a_frontend_file_of_the_most_the_realm_copies_installs_from_an_address(n
     assert (stored["key"], stored["bytes"]) == ("/ext/board/1.0.0/frontend/a.js", size)
     expected = "".join("\\" + hashlib.sha256(body).hexdigest()[i:i + 2] for i in range(0, 64, 2))
     assert stored["sha256"] == f'opt blob "{expected}"'
-    assert '"Content-Security-Policy"; "sandbox allow-scripts allow-modals"' in stored["headers"]
+    assert f'"Content-Security-Policy"; "{EXT_POLICY}"' in stored["headers"]
     assert [e["id"] for e in realm.ok("extension_list", "alice", query=True)["extensions"]] == ["board"]
     costs.report(f"extension_install from an address: the message that takes the outcall's reply and stores a "
                  f"frontend file of {size:,} bytes", stored["instructions"])
