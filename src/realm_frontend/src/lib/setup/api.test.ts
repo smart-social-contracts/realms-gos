@@ -55,7 +55,11 @@ vi.mock('$lib/file-registry-client', () => ({
 	getFileRegistryCanisterIds: () => []
 }));
 
-vi.mock('./ledgerSymbol', () => ({ lookupLedgerSymbol: vi.fn().mockResolvedValue('AAA') }));
+const ledgerDecimals = vi.hoisted(() => vi.fn(async (_ledger: string) => 8));
+vi.mock('./ledgerSymbol', () => ({
+	lookupLedgerSymbol: vi.fn().mockResolvedValue('AAA'),
+	lookupLedgerDecimals: ledgerDecimals
+}));
 
 import coreExtensions from '../../../../../core-extensions.json';
 
@@ -592,6 +596,27 @@ describe('setup draft and launch', () => {
 			['setup_step', expect.objectContaining({ step: 'realm', manifesto: 'We share' })],
 			['setup_launch', {}]
 		]);
+	});
+
+	it('gives the realm its currency in the decimals of the ledger, not those it was told', async () => {
+		useOps({ setup_step: () => ({ ok: true }) });
+		ledgerDecimals.mockImplementationOnce(async () => 6);
+		const { configureSetupToken } = await import('./api');
+		await configureSetupToken({ token_canister_id: 'six-ledger', symbol: 'USDX', decimals: 8 });
+		expect(ledgerDecimals).toHaveBeenCalledWith('six-ledger');
+		expect(run).toHaveBeenCalledWith('setup_step', {
+			step: 'tokens',
+			token_canister_id: 'six-ledger',
+			accounting_currency: 'USDX',
+			accounting_currency_decimals: 6
+		});
+
+		run.mockClear();
+		ledgerDecimals.mockImplementationOnce(async () => {
+			throw new Error('IC0503');
+		});
+		await configureSetupToken({ token_canister_id: 'quiet-ledger', symbol: 'QQQ', decimals: 2 });
+		expect(run).toHaveBeenCalledWith('setup_step', expect.objectContaining({ accounting_currency_decimals: 2 }));
 	});
 
 	it('gives the realm the languages the founder chose, the primary one first', async () => {

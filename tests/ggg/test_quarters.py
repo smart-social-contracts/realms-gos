@@ -615,3 +615,23 @@ def test_members_imported_into_a_full_capital_make_the_realm_propose_a_quarter()
     assert not [p for p in rows(Proposal) if (p.action or {}).get("op") == "quarter_add"]
     ok("user_import", "ctl", users=[{"user": "imported-last"}])
     assert [p.action["op"] for p in rows(Proposal) if p.action] == ["quarter_add"]
+
+
+def test_a_home_quarter_is_set_only_to_one_of_the_realms_quarters(monkeypatch):
+    """A member's pages talk to their home quarter: user_edit sets it to "" or to a quarter the realm knows, and
+    refuses any other canister before anything is written."""
+    capital("north", "south")
+    for home in ("north", CAPITAL, ""):
+        ok("user_edit", "ctl", user="bob", home_quarter=home)
+        assert User["bob"].home_quarter == home
+    nickname = User["bob"].nickname
+    out = call("user_edit", "ctl", user="bob", home_quarter="aaaaa-aa", nickname="Robert")
+    assert not out["ok"] and out["kind"] == "invalid_argument" and "not a quarter of this realm" in out["error"]
+    assert (User["bob"].home_quarter, User["bob"].nickname) == ("", nickname)
+
+
+def test_on_a_quarter_a_home_quarter_is_the_capital_itself_or_a_sibling(monkeypatch):
+    quarter(monkeypatch, "north", "south")
+    for home in (CAPITAL, "north", "south"):
+        ok("user_edit", "ctl", user="bob", home_quarter=home)
+    assert "not a quarter of this realm" in call("user_edit", "ctl", user="bob", home_quarter="east")["error"]

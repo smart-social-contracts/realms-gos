@@ -23,6 +23,7 @@
   import { formatQuarterLabel } from '$lib/utils/quarterLabels';
   import { searchQuarters, activateMembership } from '$lib/utils/federatedMembership';
   import { homeQuarter, pageToReturnTo, rememberQuarter, saveOnDevice } from '$lib/homeQuarter';
+  import { joinTarget, noteDirectory } from '$lib/realmQuarters';
   import { waitingForPortal } from '$lib/stores/quarterSearch';
   import QuarterSearch from '$lib/components/QuarterSearch.svelte';
   import {
@@ -406,6 +407,7 @@
 
   async function loadJoinPolicy() {
     const [targets, directory] = await Promise.all([must(read('join_targets')), must(read('quarter_directory'))]);
+    noteDirectory(directory);
     return {
       capital_id: directory.capital,
       mode: targets.mode,
@@ -437,16 +439,14 @@
     // Product path: never open a free picker for open registration, even when
     // the backend still reports mode === 'choice'.
 
-    // Invite links target the quarter encoded in the link, regardless of mode.
-    if (quarterParam) {
-      await selectQuarter(quarterParam);
-      return;
-    }
-
+    // Invite links target the quarter encoded in the link, regardless of mode, when it is one of the realm's.
+    // Otherwise the system-assigned least-populated joinable (or capital fallback).
     const def = policy?.default_quarter || capitalId || '';
-    selectedQuarter = def;
-    // System-assigned least-populated joinable (or capital fallback).
-    await selectQuarter(def);
+    const target = joinTarget(quarterParam, capitalId, quarterDirectory, def);
+    if (quarterParam && target !== quarterParam) {
+      console.warn(`${quarterParam} is not a quarter of this realm; joining ${target || 'this realm'} instead`);
+    }
+    await selectQuarter(target);
   }
 
   function quarterOptionSuffix(quarter) {
@@ -493,8 +493,10 @@
     }
   }
 
-  // Point the page at a specific quarter (or the capital) for validate + join.
+  // Point the page at a specific quarter (or the capital) for validate + join. Only the realm's own quarters:
+  // any other id points it at this canister.
   async function selectQuarter(qid, explicitIdentity = null) {
+    qid = joinTarget(qid, capitalId, quarterDirectory);
     selectedQuarter = qid;
     targetQuarterId = qid;
     if (!qid || qid === capitalId) {

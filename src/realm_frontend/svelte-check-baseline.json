@@ -1,4 +1,4 @@
 {
   "$comment": "The most errors svelte-check may report (scripts/svelte-check-ratchet.mjs, CI's unit job). It only goes down: fix errors, run `npm run check:ratchet`, and set the number it prints here in the same change.",
-  "errors": 180
+  "errors": 175
 }

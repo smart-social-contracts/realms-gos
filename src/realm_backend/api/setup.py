@@ -513,25 +513,42 @@ CURRENCY = ("accounting_currency", "accounting_currency_decimals", "accounting_c
 
 def ledger_fee(values):
     """The fee of the ledger the realm's currency is paid through, when ``values`` change the currency or its ledger
-    and the realm has a ledger then; else None. Asked before anything changes, because a call to another canister
-    keeps what was written before it even when the operation then fails. A generator."""
+    and the realm has a ledger then; else None. The ledger's ``icrc1_decimals`` is read beside it, and decimals other
+    than the ledger's are refused: an amount counts the ledger's base units, so the realm's currency counts in the same
+    decimals as its ledger. Asked before anything changes, because a call to another canister keeps what was written
+    before it even when the operation then fails. A generator."""
     ledger = values.get("token_canister_id", Realm["1"].token_canister_id)
     if not (set(values) & set(CURRENCY) and ledger):
         return None
+    fee = yield from ledger_number(ledger, "icrc1_fee")
+    decimals = yield from ledger_number(ledger, "icrc1_decimals")
+    wanted = values.get("accounting_currency_decimals", Realm["1"].accounting_currency_decimals)
+    if wanted != decimals:
+        raise Fail(f"the ledger {ledger} counts its token in {decimals} decimals, not {wanted}: set "
+                   f"accounting_currency_decimals to {decimals}")
+    return fee
+
+
+def ledger_number(ledger, method):
+    """The natural number ``method`` of ``ledger`` answers. Any failure, or a reply without a number, refuses the
+    ledger as the realm's currency. A generator."""
     from api import treasury
 
     try:
-        reply = yield from chain.call(ledger, "icrc1_fee")
-        return treasury.nat(reply)
+        number = treasury.nat((yield from chain.call(ledger, method)))
     except Exception as e:  # noqa: BLE001  any failure of the ledger's answer is the same refusal
-        raise Fail(f"the ledger {ledger} did not answer icrc1_fee, so it cannot be the realm's currency: {e}")
+        raise Fail(f"the ledger {ledger} did not answer {method}, so it cannot be the realm's currency: {e}")
+    if number is None:
+        raise Fail(f"the ledger {ledger} did not answer {method}, so it cannot be the realm's currency")
+    return number
 
 
 def register_currency(fee):
-    """Register the realm's currency in its token registry, with its ledger, its decimals and the ledger's ``fee``
-    (from ``ledger_fee``; None leaves the registry as it is). The realm bills and pays only in registered tokens
-    (``invoice_create`` refuses any other), and the setup wizard names the currency nowhere else: without this, a
-    codex that bills a member who joins, such as Syntropia's deposit, fails until the token is registered by vote."""
+    """Register the realm's currency in its token registry, with its ledger, its decimals (the ledger's, as
+    ``ledger_fee`` checked) and the ledger's ``fee`` (from ``ledger_fee``; None leaves the registry as it is). The
+    realm bills and pays only in registered tokens (``invoice_create`` refuses any other), and the setup wizard names
+    the currency nowhere else: without this, a codex that bills a member who joins, such as Syntropia's deposit, fails
+    until the token is registered by vote."""
     realm = Realm["1"]
     if fee is None or not (realm.accounting_currency and realm.token_canister_id):
         return

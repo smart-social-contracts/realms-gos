@@ -462,6 +462,7 @@
     "decrypting": "正在解密私人数据...",
     "encrypted_banner": "您的私人数据使用 IC vetKeys 端到端加密。只有您可以解密。",
     "encryption_unavailable": "加密不可用{detail}。数据将以未加密方式存储。",
+    "encryption_retry": "加密暂时不可用{detail}。此领域的私人数据只以加密形式保存：请稍后再试。",
     "encryption_checking": "仍在检查加密。请稍后再试。",
     "not_signed_in": "未登录",
     "first_name": "名",
@@ -472,6 +473,17 @@
     "email": "电子邮件",
     "phone": "电话号码",
     "private_saved_encrypted": "私人数据已加密并成功保存！",
+    "private_not_saved_retry": "未保存：加密暂时不可用{detail}。请稍后再试。",
+    "private_not_saved_grant": "未保存：无法分发密钥{detail}。您之前的数据保持不变。",
+    "private_unreadable": "已保存，但无法分发密钥{detail}：在您再次保存之前，您的数据无法打开。",
+    "private_unread_notice": "无法读取您已保存的私人数据。在能读取之前不会覆盖保存：请重试。",
+    "private_locked_notice": "您已保存的私人数据现在无法打开：该领域可能已达到每日密钥上限，或周期不足。在能打开之前不会覆盖保存：请稍后重试。",
+    "private_loaded_check": "您已保存的私人数据现已加载。请检查后再保存。",
+    "try_again": "重试",
+    "replace_private": "替换我的私人数据",
+    "replace_confirm": "要用表单中的内容替换您已保存但现在无法打开的私人数据吗？之前保存的内容将永久丢失。",
+    "replace_confirm_button": "替换",
+    "private_saved_revoke_failed": "已保存，但仍有 {count} 位成员持有密钥：收回失败{detail}。",
     "private_saved_shared": "私人数据已加密、保存并与 {count} 位接收者共享。",
     "private_saved_unencrypted": "私人数据已保存（未加密）。",
     "private_update_failed": "更新私人数据失败",
@@ -487,6 +499,10 @@
     "no_share_audiences": "尚无管理员或部门可供共享。",
     "department": "（部门）",
     "members_gain_access": "{count} 位成员将获得读取权限。",
+    "partly_shared": "部分共享：{of} 位成员中有 {holding} 位持有您的数据。保持关闭不会新增任何人；打开即与所有成员共享。",
+    "sharing_stops": "保存后停止共享：{of} 位成员中的 {holding} 位将失去您的数据，除非您共享的另一个部门包含他们。",
+    "stop_sharing": "停止共享",
+    "stop_sharing_undo": "撤销",
     "save_sharing": "保存共享设置",
     "updating": "更新中…",
     "sharing_updated": "共享设置已更新。",
@@ -495,9 +511,6 @@
     "pending": "待处理"
   },
   "delegation": {
-    "acting_on_behalf": "代表 {grantor} 行事",
-    "your_identity": "您的身份 {you}",
-    "stop_acting": "停止代理",
     "action": {
       "member": {
         "asks": "{name} asks you to approve one action",
@@ -648,11 +661,11 @@
       "no_expiry": "No expiry",
       "pending_title": "Pending — accept to act on behalf",
       "pending_none": "No pending invitations.",
+      "link_not_pending": "此链接所指的授权并未等待您接受。",
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
-      "to_me_none": "None active.",
-      "act_as": "Act as them"
+      "to_me_none": "None active."
     },
     "form": {
       "title": "Grant power of attorney",

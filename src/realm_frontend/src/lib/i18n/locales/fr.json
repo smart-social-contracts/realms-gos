@@ -462,6 +462,7 @@
     "decrypting": "Déchiffrement des données privées...",
     "encrypted_banner": "Vos données privées sont chiffrées de bout en bout avec IC vetKeys. Seul vous pouvez les déchiffrer.",
     "encryption_unavailable": "Le chiffrement n'est pas disponible{detail}. Les données seront stockées non chiffrées.",
+    "encryption_retry": "Le chiffrement n'est pas disponible pour le moment{detail}. Dans ce royaume, les données privées ne sont enregistrées que chiffrées : réessayez plus tard.",
     "encryption_checking": "Vérification du chiffrement en cours. Réessayez dans un instant.",
     "not_signed_in": "Non connecté",
     "first_name": "Prénom",
@@ -472,6 +473,17 @@
     "email": "E-mail",
     "phone": "Téléphone",
     "private_saved_encrypted": "Données privées chiffrées et enregistrées avec succès !",
+    "private_not_saved_retry": "Non enregistré : le chiffrement n'est pas disponible pour le moment{detail}. Réessayez plus tard.",
+    "private_not_saved_grant": "Non enregistré : la clé n'a pas pu être remise{detail}. Vos données précédentes sont conservées.",
+    "private_unreadable": "Enregistré, mais la clé n'a pas pu être remise{detail} : vos données ne pourront être ouvertes qu'après un nouvel enregistrement.",
+    "private_unread_notice": "Vos données privées enregistrées n'ont pas pu être lues. Rien n'est enregistré par-dessus tant qu'elles ne peuvent pas l'être : réessayez.",
+    "private_locked_notice": "Vos données privées enregistrées ne peuvent pas être ouvertes pour l'instant : le royaume a peut-être atteint sa limite quotidienne de clés ou manque de cycles. Rien n'est enregistré par-dessus tant qu'elles ne s'ouvrent pas : réessayez plus tard.",
+    "private_loaded_check": "Vos données privées enregistrées sont maintenant chargées. Vérifiez-les, puis enregistrez à nouveau.",
+    "try_again": "Réessayer",
+    "replace_private": "Remplacer mes données privées",
+    "replace_confirm": "Remplacer vos données privées enregistrées, qui ne peuvent pas être ouvertes maintenant, par le contenu du formulaire ? Ce que vous aviez enregistré est perdu pour de bon.",
+    "replace_confirm_button": "Remplacer",
+    "private_saved_revoke_failed": "Enregistré, mais {count} membre(s) détiennent encore la clé : le retrait a échoué{detail}.",
     "private_saved_shared": "Données privées chiffrées, enregistrées et partagées avec {count} destinataire(s).",
     "private_saved_unencrypted": "Données privées enregistrées (non chiffrées).",
     "private_update_failed": "Échec de la mise à jour des données privées",
@@ -487,6 +499,10 @@
     "no_share_audiences": "Il n'y a pas encore d'administrateurs ou de départements avec qui partager.",
     "department": "(département)",
     "members_gain_access": "{count} membre(s) obtiendraient un accès en lecture.",
+    "partly_shared": "Partagé en partie : {holding} membre(s) sur {of} ont vos données. Désactivé, personne n'est ajouté ; activez-le pour partager avec tous.",
+    "sharing_stops": "Le partage cesse à l'enregistrement : {holding} membre(s) sur {of} perdent vos données, sauf si un autre département avec lequel vous partagez les inclut.",
+    "stop_sharing": "Arrêter le partage",
+    "stop_sharing_undo": "Annuler",
     "save_sharing": "Enregistrer les paramètres de partage",
     "updating": "Mise à jour…",
     "sharing_updated": "Paramètres de partage mis à jour.",
@@ -495,9 +511,6 @@
     "pending": "En attente"
   },
   "delegation": {
-    "acting_on_behalf": "Agit au nom de {grantor}",
-    "your_identity": "votre identité {you}",
-    "stop_acting": "Arrêter d'agir",
     "action": {
       "member": {
         "asks": "{name} asks you to approve one action",
@@ -648,11 +661,11 @@
       "no_expiry": "No expiry",
       "pending_title": "Pending — accept to act on behalf",
       "pending_none": "No pending invitations.",
+      "link_not_pending": "La procuration que nomme ce lien n'attend pas que vous l'acceptiez.",
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
-      "to_me_none": "None active.",
-      "act_as": "Act as them"
+      "to_me_none": "None active."
     },
     "form": {
       "title": "Grant power of attorney",

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const member = { ok: true, user: { id: 'p', profiles: ['member'] } };
 const stranger = { ok: false, error: 'not a user of this realm' };
 
-const { probed, setActiveQuarter, members, portal, gates, down, remembered, likely, city, earlier } = vi.hoisted(() => ({
+const { probed, setActiveQuarter, members, portal, gates, down, remembered, likely, city, earlier, directory } = vi.hoisted(() => ({
 	probed: [] as string[],
 	setActiveQuarter: vi.fn(async () => {}),
 	members: new Set<string>(),
@@ -17,6 +17,8 @@ const { probed, setActiveQuarter, members, portal, gates, down, remembered, like
 	city: { size: 4 },
 	/** What a browser kept before 0.8.3: one bare quarter id, nobody's in particular. */
 	earlier: { quarter: '' },
+	/** The realm's quarter_directory cannot be read. */
+	directory: { down: false },
 }));
 
 async function me(id: string) {
@@ -39,7 +41,9 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 
 vi.mock('$lib/realm', () => ({
 	read: async (name: string) =>
-		name === 'quarter_directory'
+		name === 'quarter_directory' && directory.down
+			? Promise.reject(new Error('IC0301'))
+			: name === 'quarter_directory'
 			? {
 					ok: true,
 					capital: 'cap',
@@ -86,6 +90,7 @@ import { principal as principalStore } from '$lib/stores/auth.js';
 import { quarterSearch } from '$lib/stores/quarterSearch';
 import { homeQuarter, saveOnDevice } from '$lib/homeQuarter';
 import { activeQuarterId } from '$lib/stores/quarters';
+import { forgetDirectory } from '$lib/realmQuarters';
 import { concurrencyLimit, recognizeVisitor, searchQuarters, tryQuarter, verifyAssignedQuarter } from './federatedMembership';
 
 const principal = principalStore as unknown as Writable<string>;
@@ -102,7 +107,9 @@ beforeEach(() => {
 	likely.quarter = '';
 	earlier.quarter = '';
 	city.size = 4;
+	directory.down = false;
 	setActiveQuarter.mockClear();
+	forgetDirectory();
 	saveOnDevice.set(true);
 	homeQuarter.set({ status: 'checking' });
 	principal.set('visitor');
@@ -225,6 +232,33 @@ describe('recognizeVisitor: what every page does', () => {
 		expect(await asked).toBeNull();
 		expect(setActiveQuarter).not.toHaveBeenCalled();
 		expect(get(homeQuarter).status).toBe('checking');
+	});
+
+	it('never asks a remembered canister the realm does not list: it asks the realm itself', async () => {
+		members.add('aaaaa-aa');
+		remembered.set('visitor', { quarter: 'aaaaa-aa', onDevice: true });
+		expect(await recognizeVisitor()).toBeNull();
+		expect(probed).toEqual(['cap']);
+		expect(portal.asked).toEqual([]);
+		expect(get(homeQuarter)).toEqual({ status: 'needed' });
+		expect(setActiveQuarter).not.toHaveBeenCalled();
+
+		remembered.clear();
+		probed.length = 0;
+		earlier.quarter = 'aaaaa-aa';
+		expect(await recognizeVisitor()).toBeNull();
+		expect(probed).toEqual(['cap']);
+		expect(earlier.quarter, 'dropped').toBe('');
+	});
+
+	it('when the realm cannot say which quarters it has, the remembered one is not asked and counts as silent', async () => {
+		members.add('q2');
+		directory.down = true;
+		remembered.set('visitor', { quarter: 'q2', onDevice: true });
+		expect(await recognizeVisitor()).toBeNull();
+		expect(probed).toEqual(['cap']);
+		expect(get(homeQuarter)).toEqual({ status: 'needed', problem: { quarter: 'q2', why: 'silent' } });
+		expect(remembered.get('visitor')?.quarter, 'kept: it may answer next time').toBe('q2');
 	});
 
 	it('a quarter named while it was asking wins', async () => {
@@ -399,6 +433,12 @@ describe('verifyAssignedQuarter', () => {
 
 	it('does nothing without an assigned quarter', async () => {
 		expect(await verifyAssignedQuarter(capitalHit(''))).toBeNull();
+		expect(probed).toEqual([]);
+	});
+
+	it('never asks an assigned canister the realm does not list', async () => {
+		members.add('aaaaa-aa');
+		expect(await verifyAssignedQuarter(capitalHit('aaaaa-aa'))).toBeNull();
 		expect(probed).toEqual([]);
 	});
 });

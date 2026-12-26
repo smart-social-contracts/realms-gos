@@ -462,6 +462,7 @@
     "decrypting": "Decrypting private data...",
     "encrypted_banner": "Your private data is end-to-end encrypted using IC vetKeys. Only you can decrypt it.",
     "encryption_unavailable": "Encryption is not available{detail}. Data will be stored unencrypted.",
+    "encryption_retry": "Encryption is not available right now{detail}. Private data is saved only encrypted on this realm: try again later.",
     "encryption_checking": "Still checking encryption. Try again in a moment.",
     "not_signed_in": "Not signed in",
     "first_name": "First Name",
@@ -472,6 +473,17 @@
     "email": "Email",
     "phone": "Phone Number",
     "private_saved_encrypted": "Private data encrypted and saved successfully!",
+    "private_not_saved_retry": "Not saved: encryption is not available right now{detail}. Try again later.",
+    "private_not_saved_grant": "Not saved: the key could not be given out{detail}. Your previous data is kept.",
+    "private_unreadable": "Saved, but the key could not be given out{detail}: your data cannot be opened until you save it again.",
+    "private_unread_notice": "Your saved private data could not be read. Nothing is saved over it until it can be: try again.",
+    "private_locked_notice": "Your saved private data can't be opened right now: the realm may have reached its daily key limit, or be low on cycles. Nothing is saved over it until it opens: try again later.",
+    "private_loaded_check": "Your saved private data has now loaded. Check it, then save again.",
+    "try_again": "Try again",
+    "replace_private": "Replace my private data",
+    "replace_confirm": "Replace your saved private data, which can't be opened now, with what is in the form? What you saved before is lost for good.",
+    "replace_confirm_button": "Replace it",
+    "private_saved_revoke_failed": "Saved, but {count} member(s) still hold the key: taking it away failed{detail}.",
     "private_saved_shared": "Private data encrypted, saved, and shared with {count} recipient(s).",
     "private_saved_unencrypted": "Private data saved (unencrypted).",
     "private_update_failed": "Failed to update private data",
@@ -488,6 +500,10 @@
     "no_share_audiences": "There are no administrators or departments available to share with yet.",
     "department": "(department)",
     "members_gain_access": "{count} member(s) would gain read access.",
+    "partly_shared": "Partly shared: {holding} of {of} members hold your data. Left off, it gains no one; turn it on to share with all of them.",
+    "sharing_stops": "Sharing stops when you save: {holding} of {of} members lose your data, unless another department you share with includes them.",
+    "stop_sharing": "Stop sharing",
+    "stop_sharing_undo": "Undo",
     "save_sharing": "Save sharing settings",
     "updating": "Updating…",
     "sharing_updated": "Sharing settings updated.",
@@ -495,9 +511,6 @@
     "currently_shared": "Currently shared with ({count})"
   },
   "delegation": {
-    "acting_on_behalf": "Acting on behalf of {grantor}",
-    "your_identity": "your identity {you}",
-    "stop_acting": "Stop acting",
     "action": {
       "member": {
         "asks": "{name} asks you to approve one action",
@@ -648,11 +661,11 @@
       "no_expiry": "No expiry",
       "pending_title": "Pending — accept to act on behalf",
       "pending_none": "No pending invitations.",
+      "link_not_pending": "The grant this link names is not waiting for you to accept it.",
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
-      "to_me_none": "None active.",
-      "act_as": "Act as them"
+      "to_me_none": "None active."
     },
     "form": {
       "title": "Grant power of attorney",

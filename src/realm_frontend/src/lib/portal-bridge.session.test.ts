@@ -117,6 +117,18 @@ describe('the session the portal hands over in stages', () => {
 		expect(bridge.getPortalDelegationIdentity()?.getPrincipal().toText()).toBe(visitor.getPrincipal().toText());
 	});
 
+	it('announces the session without handing out its identity', async () => {
+		const announced = vi.fn();
+		window.addEventListener('portal:auth', announced);
+		await deliver({ ready: [Q1], done: true });
+		window.removeEventListener('portal:auth', announced);
+		const detail = (announced.mock.calls[0][0] as CustomEvent).detail;
+		expect(detail).not.toHaveProperty('identity');
+		const held = bridge.getPortalDelegationIdentity();
+		expect(held).not.toBeNull();
+		expect(Object.values(detail)).not.toContain(held);
+	});
+
 	it('announces the session once, not on every wider delegation', async () => {
 		const announced = vi.fn();
 		window.addEventListener('portal:auth', announced);

@@ -2,7 +2,7 @@
 	import MetaTag from '../../utils/MetaTag.svelte';
 	import { _ } from 'svelte-i18n';
 	import { Button, Card, Heading, P, Spinner } from 'flowbite-svelte';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { page } from '$app/stores';
 	import { isAuthenticated } from '$lib/stores/auth';
 	import {
@@ -13,26 +13,21 @@
 		loadDelegations,
 		pendingDelegations,
 		revokeAllDelegations,
-		revokeDelegation,
-		setActingOnBehalfOf
+		revokeDelegation
 	} from '$lib/stores/delegation.js';
 	import { scopeLabels, type Group, type Scope } from '$lib/utils/authorizeChoices';
 	import { fmtTime } from '$lib/utils/dates';
+	import { delegationLink } from '$lib/utils/delegationLinks';
 	import GrantActivity from '$lib/components/delegation/GrantActivity.svelte';
 	import GrantForm from '$lib/components/delegation/GrantForm.svelte';
 	import WaitingForYou from '$lib/components/delegation/WaitingForYou.svelte';
 
 	const path = '/delegations';
 
-	// The address can prefill the manual grant: ?delegate=…&name=…&description=…&groups=vote,propose&hours=…
-	const query = $page.url.searchParams;
-	const prefill = {
-		delegate: query.get('delegate') || '',
-		name: query.get('name') || '',
-		description: query.get('description') || '',
-		groups: (query.get('groups') || '').split(',').map((id) => id.trim()),
-		hours: Number(query.get('hours')) || 0
-	};
+	// A link only opens a screen here: ?accept=<id> the grants waiting for the member, ?delegate=… the grant form,
+	// empty. Accepting and granting are the member's own click.
+	const link = delegationLink($page.url.searchParams);
+	const marked = link && 'accept' in link ? link.accept : '';
 
 	let loading = $state(true);
 	let message = $state('');
@@ -58,8 +53,13 @@
 			error = e instanceof Error ? e.message : $_('delegation.page.failed');
 		}
 		await refresh();
-		const acceptId = query.get('accept');
-		if (acceptId) await accept(acceptId);
+		if (marked && !$pendingDelegations.some((d: { id: string }) => d.id === marked)) {
+			error = $_('delegation.page.link_not_pending');
+		}
+		if (link) {
+			await tick();
+			document.getElementById(link.section)?.scrollIntoView({ block: 'start' });
+		}
 	});
 
 	async function refresh() {
@@ -203,29 +203,34 @@
 			{/if}
 		</div>
 
-		<Card size="xl" class="shadow-sm">
-			<Heading tag="h2" class="text-lg mb-3">{$_('delegation.page.pending_title')}</Heading>
-			{#if $pendingDelegations.length === 0}
-				<P class="text-gray-500 text-sm">{$_('delegation.page.pending_none')}</P>
-			{:else}
-				<ul class="divide-y divide-gray-100">
-					{#each $pendingDelegations as d (d.id)}
-						<li class="py-3 flex flex-wrap items-center justify-between gap-2">
-							<div>
-								<p class="font-medium">{d.label || d.grantor}</p>
-								{#if d.description}<p class="text-sm text-gray-600">{d.description}</p>{/if}
-								{@render chips(d.scope)}
-								<p class="text-xs text-gray-500">{period(d)}</p>
-							</div>
-							<div class="flex gap-2">
-								<Button size="sm" onclick={() => accept(d.id)}>{$_('delegation.page.accept')}</Button>
-								<Button size="sm" color="light" onclick={() => revoke(d.id)}>{$_('delegation.page.decline')}</Button>
-							</div>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		</Card>
+		<div id="poa-pending">
+			<Card size="xl" class="shadow-sm">
+				<Heading tag="h2" class="text-lg mb-3">{$_('delegation.page.pending_title')}</Heading>
+				{#if $pendingDelegations.length === 0}
+					<P class="text-gray-500 text-sm">{$_('delegation.page.pending_none')}</P>
+				{:else}
+					<ul class="divide-y divide-gray-100">
+						{#each $pendingDelegations as d (d.id)}
+							<li
+								class="py-3 flex flex-wrap items-center justify-between gap-2 {d.id === marked ? 'rounded-lg px-2 ring-2 ring-blue-400' : ''}"
+								aria-current={d.id === marked ? 'true' : undefined}
+							>
+								<div>
+									<p class="font-medium">{d.label || d.grantor}</p>
+									{#if d.description}<p class="text-sm text-gray-600">{d.description}</p>{/if}
+									{@render chips(d.scope)}
+									<p class="text-xs text-gray-500">{period(d)}</p>
+								</div>
+								<div class="flex gap-2">
+									<Button size="sm" onclick={() => accept(d.id)}>{$_('delegation.page.accept')}</Button>
+									<Button size="sm" color="light" onclick={() => revoke(d.id)}>{$_('delegation.page.decline')}</Button>
+								</div>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</Card>
+		</div>
 
 		<Card size="xl" class="shadow-sm">
 			<Heading tag="h2" class="text-lg mb-3">{$_('delegation.page.to_me_title')}</Heading>
@@ -242,9 +247,6 @@
 								<p class="text-xs text-gray-500">{period(d)}</p>
 							</div>
 							<div class="flex gap-2">
-								<Button size="sm" color="alternative" onclick={() => setActingOnBehalfOf(d.grantor)}>
-									{$_('delegation.page.act_as')}
-								</Button>
 								<Button size="sm" color="light" onclick={() => revoke(d.id)}>{$_('delegation.grants.revoke')}</Button>
 							</div>
 						</li>
@@ -253,6 +255,8 @@
 			{/if}
 		</Card>
 
-		<GrantForm {groups} {prefill} ongranted={granted} />
+		<div id="poa-grant">
+			<GrantForm {groups} ongranted={granted} />
+		</div>
 	{/if}
 </div>

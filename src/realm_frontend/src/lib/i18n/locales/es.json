@@ -462,6 +462,7 @@
     "decrypting": "Descifrando datos privados...",
     "encrypted_banner": "Tus datos privados están cifrados de extremo a extremo con IC vetKeys. Solo tú puedes descifrarlos.",
     "encryption_unavailable": "El cifrado no está disponible{detail}. Los datos se guardarán sin cifrar.",
+    "encryption_retry": "El cifrado no está disponible ahora{detail}. En este reino los datos privados solo se guardan cifrados: inténtalo más tarde.",
     "encryption_checking": "Aún comprobando el cifrado. Inténtalo de nuevo en un momento.",
     "not_signed_in": "No has iniciado sesión",
     "first_name": "Nombre",
@@ -472,6 +473,17 @@
     "email": "Correo electrónico",
     "phone": "Teléfono",
     "private_saved_encrypted": "¡Datos privados cifrados y guardados correctamente!",
+    "private_not_saved_retry": "No se ha guardado: el cifrado no está disponible ahora{detail}. Inténtalo más tarde.",
+    "private_not_saved_grant": "No se ha guardado: no se pudo entregar la clave{detail}. Se conservan tus datos anteriores.",
+    "private_unreadable": "Guardado, pero no se pudo entregar la clave{detail}: tus datos no se pueden abrir hasta que los guardes de nuevo.",
+    "private_unread_notice": "No se pudieron leer tus datos privados guardados. No se guarda nada encima hasta que se puedan leer: vuelve a intentarlo.",
+    "private_locked_notice": "Ahora no se pueden abrir tus datos privados guardados: puede que el reino haya llegado a su límite diario de claves o que le falten ciclos. No se guarda nada encima hasta que se abran: vuelve a intentarlo más tarde.",
+    "private_loaded_check": "Tus datos privados guardados ya se han cargado. Revísalos y vuelve a guardar.",
+    "try_again": "Reintentar",
+    "replace_private": "Reemplazar mis datos privados",
+    "replace_confirm": "¿Reemplazar tus datos privados guardados, que ahora no se pueden abrir, por lo que hay en el formulario? Lo que guardaste antes se pierde para siempre.",
+    "replace_confirm_button": "Reemplazar",
+    "private_saved_revoke_failed": "Guardado, pero {count} miembro(s) aún tienen la clave: no se pudo retirar{detail}.",
     "private_saved_shared": "Datos privados cifrados, guardados y compartidos con {count} destinatario(s).",
     "private_saved_unencrypted": "Datos privados guardados (sin cifrar).",
     "private_update_failed": "No se pudieron actualizar los datos privados",
@@ -487,6 +499,10 @@
     "no_share_audiences": "Aún no hay administradores ni departamentos con quien compartir.",
     "department": "(departamento)",
     "members_gain_access": "{count} miembro(s) obtendrían acceso de lectura.",
+    "partly_shared": "Compartido en parte: {holding} de {of} miembros tienen tus datos. Apagado no se añade nadie; enciéndelo para compartir con todos.",
+    "sharing_stops": "Se deja de compartir al guardar: {holding} de {of} miembros pierden tus datos, salvo que otro departamento con el que compartes los incluya.",
+    "stop_sharing": "Dejar de compartir",
+    "stop_sharing_undo": "Deshacer",
     "save_sharing": "Guardar ajustes de compartición",
     "updating": "Actualizando…",
     "sharing_updated": "Ajustes de compartición actualizados.",
@@ -495,9 +511,6 @@
     "pending": "Pendiente"
   },
   "delegation": {
-    "acting_on_behalf": "Actuando en nombre de {grantor}",
-    "your_identity": "tu identidad {you}",
-    "stop_acting": "Dejar de actuar",
     "action": {
       "member": {
         "asks": "{name} asks you to approve one action",
@@ -648,11 +661,11 @@
       "no_expiry": "No expiry",
       "pending_title": "Pending — accept to act on behalf",
       "pending_none": "No pending invitations.",
+      "link_not_pending": "La concesión que nombra este enlace no está esperando a que la aceptes.",
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
-      "to_me_none": "None active.",
-      "act_as": "Act as them"
+      "to_me_none": "None active."
     },
     "form": {
       "title": "Grant power of attorney",

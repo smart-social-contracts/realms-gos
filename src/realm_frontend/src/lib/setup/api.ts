@@ -8,7 +8,7 @@ import {
 	listRegistryCodices
 } from '$lib/file-registry-client';
 import coreExtensions from '../../../../../core-extensions.json';
-import { lookupLedgerSymbol } from './ledgerSymbol';
+import { lookupLedgerDecimals, lookupLedgerSymbol } from './ledgerSymbol';
 import { catalogTokenOptions, configureTokenPayload, type SharedTokenOption } from './sharedTokens';
 import { LAUNCH_PHASES, declaredVoting, type DeclaredVoting } from './wizardLogic';
 import { bareVersion, listedForInstall, readLock, type ReleaseList } from './releaseList';
@@ -377,15 +377,20 @@ export async function installSetupCodex(
 async function tokenStep(payload: Record<string, unknown>) {
 	const ledger = String(payload.token_canister_id);
 	const symbol = String(payload.symbol || '') || (await lookupLedgerSymbol(ledger).catch(() => ''));
+	// The realm counts its currency in its ledger's decimals and refuses any other: the ledger says which.
+	const decimals = await lookupLedgerDecimals(ledger).catch(() => payload.decimals);
 	return {
 		step: 'tokens',
 		token_canister_id: ledger,
 		accounting_currency: symbol || undefined,
-		accounting_currency_decimals: payload.decimals
+		accounting_currency_decimals: decimals
 	};
 }
 
-/** Adopt a treasury ledger: ``token_canister_id``, with ``symbol`` (read from the ledger when absent) and ``decimals``. */
+/**
+ * Adopt a treasury ledger: ``token_canister_id``, with ``symbol`` (read from the ledger when absent) and the
+ * ledger's own decimals (``decimals`` only when the ledger cannot be asked; the realm then checks them).
+ */
 export async function configureSetupToken(payload: Record<string, unknown>): Promise<SetupActionResult> {
 	const step = await tokenStep(payload);
 	return actionResult(await setupRun('setup_step', step), {

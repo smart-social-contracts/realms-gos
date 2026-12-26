@@ -462,6 +462,7 @@
     "decrypting": "Decrittazione dati privati...",
     "encrypted_banner": "I tuoi dati privati sono crittografati end-to-end con IC vetKeys. Solo tu puoi decrittarli.",
     "encryption_unavailable": "La crittografia non è disponibile{detail}. I dati saranno salvati non crittografati.",
+    "encryption_retry": "La cifratura non è disponibile ora{detail}. In questo regno i dati privati si salvano solo cifrati: riprova più tardi.",
     "encryption_checking": "Verifica crittografia in corso. Riprova tra un momento.",
     "not_signed_in": "Non connesso",
     "first_name": "Nome",
@@ -472,6 +473,17 @@
     "email": "E-mail",
     "phone": "Telefono",
     "private_saved_encrypted": "Dati privati crittografati e salvati con successo!",
+    "private_not_saved_retry": "Non salvato: la cifratura non è disponibile ora{detail}. Riprova più tardi.",
+    "private_not_saved_grant": "Non salvato: non è stato possibile consegnare la chiave{detail}. I tuoi dati precedenti restano.",
+    "private_unreadable": "Salvato, ma non è stato possibile consegnare la chiave{detail}: i tuoi dati non si possono aprire finché non li salvi di nuovo.",
+    "private_unread_notice": "Non è stato possibile leggere i tuoi dati privati salvati. Non si salva nulla sopra finché non si possono leggere: riprova.",
+    "private_locked_notice": "Al momento non è possibile aprire i tuoi dati privati salvati: il regno potrebbe aver raggiunto il limite giornaliero di chiavi o avere pochi cicli. Non si salva nulla sopra finché non si aprono: riprova più tardi.",
+    "private_loaded_check": "I tuoi dati privati salvati ora sono caricati. Controllali, poi salva di nuovo.",
+    "try_again": "Riprova",
+    "replace_private": "Sostituisci i miei dati privati",
+    "replace_confirm": "Sostituire i tuoi dati privati salvati, che ora non si possono aprire, con quanto c'è nel modulo? Quello che avevi salvato va perso per sempre.",
+    "replace_confirm_button": "Sostituisci",
+    "private_saved_revoke_failed": "Salvato, ma {count} membro/i hanno ancora la chiave: il ritiro non è riuscito{detail}.",
     "private_saved_shared": "Dati privati crittografati, salvati e condivisi con {count} destinatario/i.",
     "private_saved_unencrypted": "Dati privati salvati (non crittografati).",
     "private_update_failed": "Impossibile aggiornare i dati privati",
@@ -487,6 +499,10 @@
     "no_share_audiences": "Non ci sono ancora amministratori o dipartimenti con cui condividere.",
     "department": "(dipartimento)",
     "members_gain_access": "{count} membro/i otterrebbero accesso in lettura.",
+    "partly_shared": "Condiviso in parte: {holding} membri su {of} hanno i tuoi dati. Spento, non si aggiunge nessuno; accendilo per condividere con tutti.",
+    "sharing_stops": "La condivisione termina al salvataggio: {holding} membri su {of} perdono i tuoi dati, a meno che un altro dipartimento con cui condividi li includa.",
+    "stop_sharing": "Interrompi la condivisione",
+    "stop_sharing_undo": "Annulla",
     "save_sharing": "Salva impostazioni condivisione",
     "updating": "Aggiornamento…",
     "sharing_updated": "Impostazioni di condivisione aggiornate.",
@@ -495,9 +511,6 @@
     "pending": "In attesa"
   },
   "delegation": {
-    "acting_on_behalf": "Agisce per conto di {grantor}",
-    "your_identity": "la tua identità {you}",
-    "stop_acting": "Smetti di agire",
     "action": {
       "member": {
         "asks": "{name} asks you to approve one action",
@@ -648,11 +661,11 @@
       "no_expiry": "No expiry",
       "pending_title": "Pending — accept to act on behalf",
       "pending_none": "No pending invitations.",
+      "link_not_pending": "La delega indicata da questo link non è in attesa che tu la accetti.",
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
-      "to_me_none": "None active.",
-      "act_as": "Act as them"
+      "to_me_none": "None active."
     },
     "form": {
       "title": "Grant power of attorney",
