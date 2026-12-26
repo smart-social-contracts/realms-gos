@@ -20,7 +20,7 @@ What Realms GOS adds to the model, and how it binds it, is in [Realms GOS and th
 | **Entities**: what a realm stores | `Proposal`, `Vote`, `Department`, `Invoice`, `Dispute` | [`src/realm_backend/ggg/`](../../src/realm_backend/ggg), one class per entity |
 | **Operations**: what changes them | `proposal_vote` (permission `proposal.vote`, delegable) | `@op` functions in [`src/realm_backend/api/`](../../src/realm_backend/api) |
 | **Lifecycles**: the allowed statuses | `voting → accepted → executed` | checked by the operations |
-| **Invariants**: what must always hold | I-ALL-3: nobody decides a matter they are a party to | Cedar guardrails and the acceptance tests |
+| **Invariants**: what must always hold | I-ALL-3: nobody decides a matter they are a party to | the guardrails of `core/auth.py` and the acceptance tests |
 
 It describes behaviour, not code: another implementation that follows it is a realm too.
 
@@ -42,7 +42,7 @@ taken.
 
 Realms GOS adds three things that are not part of GGG, and another GOS may do them differently:
 
-- **Cedar** decides whether each call is allowed: see [Authorization](../architecture/authorization.md).
+- **One permission check** in `core/auth.py` decides whether each call is allowed: see [Authorization](../architecture/authorization.md).
 - **Codices** encode a realm's legislation in Python, which the realm's codex engine runs: see [Codices](../codices/README.md).
 - **Extensions** add features to a realm: see [Extensions](../extensions/README.md).
 

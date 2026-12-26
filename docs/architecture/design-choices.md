@@ -92,7 +92,7 @@ The objections, and the answers:
 | It costs more instructions on the IC. | Hooks are small and run on events; the work is in the operations they call. Each call is metered (see [sandboxing](sandboxing.md)). *(Cost traded last.)* |
 | Python is dynamic: code can rewrite code. | Each call runs in a fresh subinterpreter that never sees the realm's data or code, and is thrown away after. The [layered codex](../codices/layered-codex.md) adds a check of a readable subset of Python when chapters are installed (no `exec`, `eval`, `globals()` or `setattr`, and every operation named by a literal string), which the realm runs on each chapter's compiled code before it runs. |
 | No types, so errors appear at run time. | Type hints on hook signatures, checked at install against the GGG definitions. Not built yet. |
-| A legal language is clearer. | For narrow rules it can be: Catala was designed with lawyers and trialled by the French tax administration. Each such language is one more thing to learn, with a small community, and a codex does more than compute. Purely declarative rules stay first: Cedar for prohibitions, JSON for parameters. |
+| A legal language is clearer. | For narrow rules it can be: Catala was designed with lawyers and trialled by the French tax administration. Each such language is one more thing to learn, with a small community, and a codex does more than compute. Purely declarative rules stay first: `F` expressions for prohibitions, JSON for parameters. |
 | It ties GGG to Python. | It does not. GGG defines operations in Candid; Python is Realms GOS's codex language, not a GGG requirement. Another GOS may use another language. |
 
 ### One operation registry, one entry point
@@ -106,14 +106,14 @@ verbs, codex bridge verbs), each with its own checks. One entry point means auth
 and governance are written once and cannot be skipped. The AI tool list (`ops_list`) is
 generated, not hand-written. *(Safety, simplicity.)*
 
-### Cedar, and only Cedar, for authorization
+### One permission check for authorization
 
-Every call is decided by [Cedar](authorization.md). Operation functions contain no permission
-checks. The non-negotiable rules are Cedar `forbid` guardrails that nothing at runtime can
-override.
+Every call is decided by [one check](authorization.md) in `core/auth.py`: a few permits and guardrails, plain Python
+predicates on the call's context. Operation functions contain no permission checks. The non-negotiable rules are
+guardrails that nothing at runtime can override.
 
-*Why:* a declarative policy can be read, reviewed and tested as a whole, and a `forbid` cannot be
-bypassed by a forgotten `if`. It fails closed. *(Safety, legitimacy.)*
+*Why:* the rules are in one place and can be read, reviewed and tested as a whole, and a guardrail cannot be
+bypassed by a forgotten `if`. A call no permit allows is refused: it fails closed. *(Safety, legitimacy.)*
 
 ### Governance as a flag
 
@@ -124,7 +124,7 @@ and a large one where every change is voted. *(Simplicity, legitimacy.)*
 ### Codices produce effects, not changes
 
 A codex hook cannot write anything. It returns a list of `(op, args)` effects that the realm then
-applies through `dispatch`, as itself, with Cedar refusing any operation the codex did not
+applies through `dispatch`, as itself, with a guardrail refusing any operation the codex did not
 declare. A failing hook never fails the call that triggered it. *(Safety, legitimacy.)*
 
 ### Sandboxed, metered, deterministic code

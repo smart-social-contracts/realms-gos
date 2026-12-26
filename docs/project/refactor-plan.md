@@ -12,7 +12,7 @@ Callers that break are fixed.
 | Python lines (tracked, excluding tests) | 59,277 in 204 files | ≤ 10,000 in ~25 files |
 | `main.py` | 8,685 lines, hand-written | ~350 lines, generated |
 | Ways into backend logic | 3 (candid endpoints, extension bridge verbs, codex bridge verbs) | 1 (`@op` + `dispatch`) |
-| Authorization | Cedar, opt-in per build, next to 8 styles of Python checks | Cedar only, on every op |
+| Authorization | Cedar, opt-in per build, next to 8 styles of Python checks | one check in `core/auth.py`, on every op |
 | Response wrappers | 27 `Record` classes, 194 `try/except`, 15 `_json` duplicates | JSON text in and out, one error format |
 
 Breakdown of today's lines: `core/` 35,093 · `main.py` 8,685 · `ggg/` 7,605 · `api/` 6,311 ·
@@ -64,7 +64,7 @@ So the guarantee comes from a new suite that describes behaviour and is written 
    call it; create a quarter, sync, pass a federal vote; encrypt and share a document.
 2. **Authorization matrix** (`test_auth_matrix.py`, like Casals): every op × every role
    (anonymous, member, department head, admin, agent position, delegate, extension, codex) → allowed
-   or denied. This pins Cedar's behaviour and the guardrails.
+   or denied. This pins the permission check and the guardrails.
 3. **Op unit tests**: each op run in-process against a fake `chain` (Casals `tests/unit/fake_chain.py`).
 4. **CI on**: lint, unit tests, auth matrix and the budget check on every PR; acceptance scenarios on
    merge to `main` and nightly. Nothing merges red.
@@ -91,7 +91,7 @@ else is in `dispatch`, written once (Casals `op.py` is 56 lines):
 1. parse the JSON args, resolve the caller;
 2. **delegation**: when `delegable` and `args["on_behalf_of"]` is set, check the caller holds an active
    grant covering `perm`, then act as the grantor. The audit keeps both principals;
-3. **authorize**: ask Cedar `(principal, action=perm, resource=scope)` via `auth.authorize`;
+3. **authorize**: `auth.authorize` decides the call from its context and the permissions the user holds;
 4. **governed**: when `governed="org"` (or `"realm"`) and the governing org's policy is not direct,
    file a proposal that replays `(op, args)` and return `{"proposal": id}`. The replay calls `dispatch`
    again with realm authority;
@@ -114,24 +114,19 @@ Op functions contain no `try/except`, no response classes, no permission checks 
 This removes all ten `*_bridge.py` modules, `extension_access`, `call_origin` and the per-endpoint
 delegation code, and it makes "which operations can be delegated" a flag instead of a hand-kept list.
 
-### Authorization: Cedar, and only Cedar
+### Authorization: one check, and only one
 
-Cedar is the realm's single decision point. Today it is opt-in per build and sits next to eight styles
-of Python checks (`_check_access`, `_require_admin`, `can_manage`, …); after the refactor it is the only
-gate:
+The permission check in `core/auth.py` is the realm's single decision point. Before the refactor, Cedar was opt-in
+per build and sat next to eight styles of Python checks (`_check_access`, `_require_admin`, `can_manage`, …); after
+it, one check is the only gate (Cedar until December 2026, plain Python since):
 
-- `dispatch` asks Cedar for **every** op. No Python permission checks remain in op functions.
-- Every build links Cedar. There is no stock build without it, and it fails closed.
-- `guardrails.cedar` holds the non-negotiable `forbid` rules, including the new ones:
+- `dispatch` asks it for **every** op. No Python permission checks remain in op functions. It fails closed.
+- `GUARDRAILS` holds the non-negotiable rules, including the new ones:
   an agent position never signs; nobody decides a matter they filed or that was filed on their
   behalf; a grant never exceeds the grantor's own permissions.
-- `policies.cedar` holds the ordinary rules; codices extend them.
-- The Cedar schema and the entity slice are generated from `ggg`, so adding an entity needs no
-  hand-written Cedar plumbing.
+- `PERMITS` holds the ordinary rules; a layered codex adds forbids.
 
-`auth.py` is the thin glue: resolve the principal (and the grantor, for delegation), build the slice,
-call the engine from `ic-basilisk-toolkit`. The `.cedar` files are policy data and are not counted
-in the Python budget.
+`auth.py` resolves the principal (and the grantor, for delegation), builds the call's context and decides it.
 
 ### `ggg` is data only
 
@@ -166,7 +161,7 @@ as NFTs with a `ggg:` metadata header.
 |---|---|---|
 | `main.py` | the `read` and `run` endpoints, init and upgrade hooks | 50 |
 | `op.py` | registry, dispatch, governed replay, audit, REPL hook (`governed_action`, `api_errors`, `extension_errors`, `repl_host`, endpoint wrappers) | 180 |
-| `auth.py` | Cedar decision point: principal and grantor, entity slice, schema from `ggg`, embedded policies (`cedar_authz`, `cedar_entities`, `cedar_schema_runtime`, `cedar_policies`, `access`, `call_origin`, `org_policy`) | 400 |
+| `auth.py` | the permission check: principal and grantor, the call's context, permits and guardrails (`cedar_authz`, `cedar_entities`, `cedar_schema_runtime`, `cedar_policies`, `access`, `call_origin`, `org_policy`) | 400 |
 | `chain.py` | caller, time, timers, inter-canister calls, ledgers (`time_utils`, `random`, `candid_types_realm`) | 200 |
 | `ggg/` | entities, including the full justice model (`ggg/*`, `facade`, `realm_ref`) | 1,500 |
 | `members.py` | join, profiles, invites, roles, bulk import (`membership`, `admin_users`, `user_get_record`, `citizen_import`, `join_targets`, `console_bridge`, `api/user`) | 350 |
@@ -222,7 +217,7 @@ rows for its ops and its acceptance scenarios passing on a local deploy.
 | # | Phase | Exit criterion |
 |---|---|---|
 | 0 | **GGG spec first**: `docs/ggg/spec.md` (entities, lifecycles, operations, invariants); acceptance scenarios and auth matrix written from it (failing); CI turned on | spec reviewed; scenarios and matrix exist and run (red) |
-| 1 | Skeleton: `op.py`, `auth.py` (Cedar), `chain.py`, `loc_budget.py`, fake chain | an empty realm deploys; `ops_list` works |
+| 1 | Skeleton: `op.py`, `auth.py` (the permission check), `chain.py`, `loc_budget.py`, fake chain | an empty realm deploys; `ops_list` works |
 | 2 | `ggg/` entities, exactly as specified | all entities defined; budget met |
 | 3 | Governance: members, orgs, proposals, delegation | governance scenarios green |
 | 4 | Finance and assets: treasury, taxes, tokens, licences, land, justice | finance and asset scenarios green |
@@ -236,17 +231,17 @@ rows for its ops and its acceptance scenarios passing on a local deploy.
 
 Confirmed:
 
-- Cedar stays, as the single authorization mechanism.
+- One permission check stays the single authorization mechanism (Cedar until December 2026, plain Python since).
 - Quarters and federation stay, rewritten lean.
 - The full justice model stays in GGG (justice systems, courts, judges, disputes, cases, verdicts,
   appeals, penalties). Its budget is met by trimming other modules, keeping the 10,000 cap.
 - No compatibility aliases and no data migration.
 - The budget counts all tracked Python under `src/realm_backend` except `tests/`, including the
-  generated `main.py` and the sandbox SDK; `.cedar` policy files are not counted.
+  generated `main.py` and the sandbox SDK.
 - Scope includes `tests/`, `cli/`, `scripts/` and `packages/` with the budgets in the Scope table;
   the marketplace and platform dashboard are left for a later pass.
 - Procurement stays a core GGG domain (`procurement.py`); department documents become ops in `crypto.py`.
-- The REPL stays: Basilisk's `__shell__` calls ops through `dispatch` and Cedar, like any other client.
+- The REPL stays: Basilisk's `__shell__` calls ops through `dispatch` and the permission check, like any other client.
   `repl_host`'s 821 lines become a small hook in `op.py`.
 
 Module budgets are targets; the hard rule is the 10,000 total.

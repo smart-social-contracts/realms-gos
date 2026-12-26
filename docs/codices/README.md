@@ -42,7 +42,7 @@ def on_user_register(args):
 
 A hook **reads** (the configuration, the realm's facts, read operations) and **returns effects**:
 the operations it wants run. The realm applies them after the hook ends, through the normal
-operations, checked by Cedar. See [Sandboxing](../architecture/sandboxing.md#codex-hooks).
+operations, under the permission check. See [Sandboxing](../architecture/sandboxing.md#codex-hooks).
 
 ## Hooks (codex_api_version 2)
 
@@ -117,7 +117,7 @@ is caught, and the shapes are tested there (`tests/deployed/test_registry_path.p
 - **Read** operations in the list (`user_list`) can be called during the hook with `realm.call`.
   At most 32.
 - The others (`invoice_create`) can only be returned as effects.
-- Anything not listed is refused by Cedar's guardrail.
+- Anything not listed is refused by a guardrail.
 
 A codex acts as the realm itself, so its capabilities are powerful: this list is what a reviewer
 and a voting member should read first.

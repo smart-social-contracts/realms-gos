@@ -2,7 +2,7 @@
 
 | Suite | Where | Runs | Needs |
 |---|---|---|---|
-| Backend | [`tests/ggg/`](../../tests/ggg) | Every operation, Cedar, the sandbox, codices, against an in-memory realm | Python 3.10, `cedarpy` |
+| Backend | [`tests/ggg/`](../../tests/ggg) | Every operation, the permission check, the sandbox, codices, against an in-memory realm | Python 3.10 |
 | Source scans and contracts | [`tests/backend/`](../../tests/backend) | Build variants, the codex package contract, extension manifests and sidebar labels, local-time arithmetic, the marketplace canister | Python 3.10 |
 | Codex hooks | `codices/tests/` | Each first-party codex's hooks against canned reads | Python |
 | Frontend | [`src/realm_frontend/`](../../src/realm_frontend) | Unit tests (Vitest), browser tests (Playwright) | Node |
@@ -12,13 +12,13 @@
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt cedarpy pytest
+pip install -r requirements.txt pytest
 pytest tests/ggg -q                     # about 260 tests, a few seconds
 pytest tests/ggg/test_treasury.py -q    # one area
 ```
 
 No canister and no network: [`conftest.py`](../../tests/ggg/conftest.py) swaps the chain for
-[`fake_chain.py`](../../tests/ggg/fake_chain.py) and runs the real Cedar policies with `cedarpy`.
+[`fake_chain.py`](../../tests/ggg/fake_chain.py); the permission check and the forbids are the canister's own code.
 Each test starts from an empty database.
 
 ### The pieces
@@ -33,7 +33,7 @@ world.policy(Department["Finance"], 2, 3)        # a 2-of-3 policy on Finance
 ```
 
 **[`kit.py`](../../tests/ggg/kit.py)** calls operations exactly as the canister does (JSON in, JSON
-out, through Cedar):
+out, through the permission check):
 
 | Helper | Does |
 |---|---|
@@ -130,18 +130,18 @@ demand, and uploads both folders.
 
 [`ci-pr.yml`](../../.github/workflows/ci-pr.yml) runs on every pull request to `main` or a `feat/**` branch, on every
 push to `main` and by hand. Its `backend` job is the unit gate: it needs no secrets and no replica, and is the one place
-these suites run: `tests/ggg` (with `cedarpy`, once through each operation's `ggg_` method, with coverage floors),
-`tests/backend`, `tests/scripts`, the layered codex library (`cli/tests/test_legislation*.py`, with the pinned Cedar
-tools), the extension sandbox ratchet and the generated GGG methods and zone data, then a coverage floor for all of
-`src/realm_backend`. `tests/backend/marketplace` runs in the realm's environment, not on the marketplace's own pins
-(`src/marketplace_backend/requirements.txt`). Its `unit` job runs the CLI tests and every realm frontend test file, each
-with a coverage floor, and the svelte-check ratchet (`npm run check:ratchet` in `src/realm_frontend`, against
-`svelte-check-baseline.json`); `lint`, the packed wasms on PocketIC (`realm-wasm`) and e2e (`realms-e2e.yml`) complete
-it, the last two on pull requests only. `realms-e2e.yml` can also be run by hand. `scripts/loc_budget.py` is not in CI
-yet. Run the unit gate before a pull request:
+these suites run: `tests/ggg` (once through each operation's `ggg_` method, with coverage floors), `tests/backend`,
+`tests/scripts`, the layered codex library (`cli/tests/test_legislation*.py`), the extension sandbox ratchet and the
+generated GGG methods and zone data, then a coverage floor for all of `src/realm_backend`. `tests/backend/marketplace`
+runs in the realm's environment, not on the marketplace's own pins (`src/marketplace_backend/requirements.txt`). Its
+`unit` job runs the CLI tests and every realm frontend test file, each with a coverage floor, and the svelte-check
+ratchet (`npm run check:ratchet` in `src/realm_frontend`, against `svelte-check-baseline.json`); `lint`, the packed
+wasms on PocketIC (`realm-wasm`) and e2e (`realms-e2e.yml`) complete it, the last two on pull requests only.
+`realms-e2e.yml` can also be run by hand. `scripts/loc_budget.py` is not in CI yet. Run the unit gate before a pull
+request:
 
 ```bash
-pip install -r requirements.txt -e cli/ cedarpy==4.12.2 ic-py==1.0.1 pytest
+pip install -r requirements.txt -e cli/ ic-py==1.0.1 pytest
 pytest tests/ggg -q && pytest tests/backend -q
 ```
 

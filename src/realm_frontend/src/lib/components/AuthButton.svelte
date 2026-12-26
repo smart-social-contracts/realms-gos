@@ -87,7 +87,7 @@
 		goto('/join');
 	}
 
-	// Cedar profiles and department membership are different kinds of thing.
+	// Permission profiles and department membership are different kinds of thing.
 	$: profileValues = formatProfileValues($userProfiles);
 	$: departmentValues = formatDepartmentValues($userDepartments);
 	

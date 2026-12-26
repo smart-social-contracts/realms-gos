@@ -91,7 +91,7 @@ pytest tests
 Also check that every operation the backend calls is in `operations`: an undeclared one returns
 `{"ok": false, ...}` in a realm.
 
-To test against the real realm logic (Cedar, permissions, sandbox), write a test in realms-gos'
+To test against the real realm logic (permissions, sandbox), write a test in realms-gos'
 `tests/ggg` the way [`test_extensions.py`](../../tests/ggg/test_extensions.py) does: it serves the
 package from a fake registry, installs it and calls it as different members. See
 [Testing](../development/testing.md).
