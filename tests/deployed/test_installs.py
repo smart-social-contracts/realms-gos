@@ -413,3 +413,76 @@ def test_m_a_malformed_effect_is_the_chapters_failure_and_the_switch_stands(net,
     assert seen["codex"]["id"] == expected_id(layer) and seen["codex"]["previous"] == current and not seen["healthy"]
     failed = seen["failures"]["arcadia/realm.py"]["on_codex_activate"]
     assert failed["count"] == 1 and failed["error"].startswith("the effects were rejected: "), failed
+
+
+# ---- a package named by its url and checksum (core.packages): the same task
+
+
+HELLO = {"id": "hello", "version": "1.0.0", "kind": "extension", "backend": True, "operations": ["user_get"],
+         "entry_access": {"functions": ["greet"]}}
+FRONTEND = r'''
+from core import chain
+from core.candid import quote
+from ggg import Realm
+if not hasattr(chain, "_real_call"):
+    chain._real_call, chain._stored = chain.call, []
+
+def stubbed(cid, method, candid="()", cycles=0):
+    if cid != "frontend-stub":
+        return (yield from chain._real_call(cid, method, candid, cycles))
+    chain.candid_encode(candid)  # what the call does with its argument, which costs the most
+    chain._stored.append({"key": candid.split('"')[1], "bytes": candid.count("\\2e"), "checked": "sha256 = opt" in candid,
+                          "instructions": chain.instructions()})
+    return "()"
+
+chain.call = stubbed
+Realm["1"].frontend_canister_id = "frontend-stub"
+Realm["1"].require_marketplace_approval = False
+print("stubbed")
+'''
+
+
+def package(web, name, files):
+    """Serve ``files`` with their list; the arguments that name the package."""
+    text = json.dumps({"kind": "realms-gos/package", "format": 1, "files": [
+        {"path": path, "sha256": sha(body), "size": len(body)} for path, body in files.items()]}).encode()
+    for path, body in {**files, "realms-package.json": text}.items():
+        web.serve(f"{WEB}{name}/{path}", body)
+    return {"url": f"{WEB}{name}/realms-package.json", "checksum": "sha256:" + sha(text)}
+
+
+def package_job(net, realm, op, args):
+    """The job a governed ``op`` starts for ``args``, run to its end."""
+    job = realm.proposal(realm.govern(op, args))["result"]["job"]
+    net.wait_until(lambda: realm.ok("install_job", "alice", query=True, job=job)["job"]["status"] in ("done", "failed"),
+                   rounds=2)
+    return realm.ok("install_job", "alice", query=True, job=job)["job"]
+
+
+def test_x_an_extension_and_a_single_file_codex_install_from_a_url_and_a_checksum(net, site, costs):
+    """The largest frontend file an install takes is stored in one message, with its checksum for the frontend to check."""
+    realm = net.realm("packages")
+    assert realm.shell(FRONTEND).strip() == "stubbed"
+    code = b"def greet(name):\n    return {'hello': name}\n"
+    files = {"manifest.json": json.dumps(HELLO).encode(), "backend/entry.py": code,
+             "frontend/dist/index.html": b"." * 1_900_000, "frontend/dist/icon.png": bytes(range(256))}
+    args = package(site.web, "hello", files)
+    site.web.serve(WEB + "hello/backend/entry.py", b"#" * len(code))
+    failed = package_job(net, realm, "extension_install", args)
+    assert failed["status"] == "failed" and "backend/entry.py: the text is sha256:" in failed["error"]
+    site.web.serve(WEB + "hello/backend/entry.py", code)
+    done = package_job(net, realm, "extension_install", args)
+    assert (done["status"], done["error"], done["installed"]) == ("done", "", "hello@1.0.0")
+    assert realm.ok("extension_call", "alice", extension="hello", function="greet", args={"name": "Ana"})["result"] == {
+        "hello": "Ana"}
+    stored = json.loads(realm.shell("import json\nfrom core import chain\nprint(json.dumps(chain._stored))"))
+    assert [(s["key"], s["checked"]) for s in stored] == [
+        ("/ext/hello/1.0.0/frontend/dist/icon.png", True), ("/ext/hello/1.0.0/frontend/dist/index.html", True)]
+    assert stored[1]["bytes"] == 1_900_000
+    costs.report("store a 1.9 MB frontend file of a package", stored[1]["instructions"])
+    lex = {"id": "lex", "version": "1.0.0", "kind": "codex", "codex_api_version": 2, "hooks": ["init"], "capabilities": []}
+    hooks = b"from ggg_sdk import hook\n\n@hook\ndef init(args):\n    return {}\n"
+    done = package_job(net, realm, "codex_install", package(
+        site.web, "lex", {"manifest.json": json.dumps(lex).encode(), "backend/hooks.py": hooks}))
+    assert (done["status"], done["error"], done["installed"]) == ("done", "", "lex@1.0.0")
+    assert active_id(realm) == "lex@1.0.0"

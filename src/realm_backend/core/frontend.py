@@ -5,12 +5,18 @@ from core import chain
 from core.candid import quote
 
 
-def store(frontend, key, content_type, data):
-    """Store ``data`` at ``key`` on ``frontend``. A generator; raises when the frontend refuses."""
-    hexed = data.hex()
-    blob = "".join("\\" + hexed[i:i + 2] for i in range(0, len(hexed), 2))
+def store(frontend, key, content_type, data, sha256=""):
+    """Store ``data`` at ``key`` on ``frontend``. With ``sha256`` (hex), the frontend hashes the bytes and refuses others
+    than those: the realm's own SHA-256 of bytes is Python and would cost more than a message may run. A generator;
+    raises when the frontend refuses."""
+    blob, expected = escaped(data.hex()), f'opt blob "{escaped(sha256)}"' if sha256 else "null"
     yield from chain.call(frontend, "store", f"(record {{ key = {quote(key)}; content_type = {quote(content_type)}; "
-                                             f'content_encoding = "identity"; content = blob "{blob}"; sha256 = null }})')
+                                             f'content_encoding = "identity"; content = blob "{blob}"; sha256 = {expected} }})')
+
+
+def escaped(hexed):
+    """The bytes of ``hexed`` as the text of a Candid blob."""
+    return "".join("\\" + hexed[i:i + 2] for i in range(0, len(hexed), 2))
 
 
 # The folders the realm writes on its frontend at runtime: extension bundles (api.extensions.publish_frontend) and its

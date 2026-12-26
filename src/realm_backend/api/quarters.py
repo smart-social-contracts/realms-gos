@@ -40,6 +40,7 @@ NOTABLE = ("name", "index", "status", "codex_id", "codex_version", "compliance")
 POPULATION_STEP = 100  # a quarter's population is told when it has moved by one in this many of the quarter's capacity
 # Seconds between looks at the conductor while Casals builds a quarter quarter_add asked for.
 ADOPT_EVERY = 60
+INSTALL_AGAIN = 3600  # seconds after which an install that failed in a new quarter is tried again
 # What adopt() does for a quarter Casals has built, in order.
 ADOPTION = ("join", "configure", "register", "sync", "furnish", "launch")
 # The canisters a quarter installs code from, which ``furnish`` gives it from its capital's own settings. The others of
@@ -559,7 +560,7 @@ def adopt():
                 set_pending(p)
         set_pending(None)
     except Exception as e:
-        set_pending({**p, "error": str(e)[:300]})
+        set_pending({**(pending() or p), "error": str(e)[:300]})
         chain.set_timer(ADOPT_EVERY, adopt)
 
 
@@ -598,7 +599,8 @@ def furnish(cid):
     capital's version. Without it the quarter's members see none of the realm's screens. It runs before the quarter
     launches, while its root department still decides alone, so that each call runs at once instead of becoming a
     proposal in a quarter that has no members yet. An extension the quarter already has at that version is left as it
-    is, so a retried step installs only what is missing. A generator."""
+    is, so a retried step installs only what is missing. One from an address is an install task in the quarter: the step
+    is not done until the task is, and a later look asks how it went (``jobs``). A generator."""
     from ggg import Extension
 
     r = realm()
@@ -612,12 +614,23 @@ def furnish(cid):
             yield from furnished(cid, operation, args)
     listed = yield from furnished(cid, "extension_list", {"count": 500})
     has = {e["id"]: e.get("version") for e in listed.get("extensions") or []}
-    start = 1
+    start, jobs = 1, {}
     while start is not None:
         rows, start = page(Extension, {"from": start, "count": 500})
         for e in rows:
             if e.status == "installed" and e.version and has.get(e.id) != e.version:
-                yield from furnished(cid, "extension_install", {"extension": e.id, "version": e.version})
+                job = (pending().get("jobs") or {}).get(e.id) or (yield from furnished(
+                    cid, "extension_install", {"extension": e.id, "version": e.version, **(e.package or {})})).get("job")
+                if job:
+                    jobs[e.id] = job
+    if jobs:
+        set_pending({**pending(), "jobs": jobs})
+    for name, job in jobs.items():
+        state = (yield from furnished(cid, "install_job", {"job": job}))["job"]
+        if state["status"] == "failed" and chain.now() - state["finished_at"] >= INSTALL_AGAIN:
+            set_pending({**pending(), "jobs": {n: j for n, j in pending()["jobs"].items() if n != name}})
+        if state["status"] != "done":
+            raise Fail(f"{cid} has not installed {name}: {state['error'] or state['status']}")
 
 
 def furnished(cid, operation, args):
