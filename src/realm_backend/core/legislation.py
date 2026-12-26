@@ -408,6 +408,13 @@ def decided_by(codex, subject_matter):
     return codex.chapters.get(f"{codex.layers[-1]}/{subject_matter}", {}).get("decided_by", "")
 
 
+def writes_memory(by):
+    """Whether the hooks of the subject matters ``by`` (each with its ``acts``) could write the codex's memory themselves,
+    as an effect ``codex_remember`` is let through (``_effect``): each lists it in its acts, and none is a department's
+    word alone (``beyond``). Only then do they read it in ``codex_facts``: whoever may not write it does not read it."""
+    return not lacking("codex_remember", by) and not beyond("codex_remember", by)
+
+
 def lacking(op, by):
     """Which of the subject matters ``by``, those whose methods were running, each with its ``acts``, do not list ``op``: a
     hook does it by itself when none is missing. A chapter that another uses may be another body's word, or from above,
@@ -645,6 +652,7 @@ CODEX_OWN_READS = {
     "invoice_due_list": ("Invoice", ("id", "payer", "amount", "symbol", "due_at", "status", "reason")),
     "member_standing": (None, ("status", "reason")),
     "profile_get": (None, ("profile", "description", "allowed_to")),
+    "codex_facts": (None, ("memory", "voting", "stages", "capital")),
 }
 
 
@@ -1085,7 +1093,10 @@ def _answer(action, kw):
         reply = sandbox.read(kw["op"], kw["args"], (kw["op"],))
         if not reply.get("ok"):
             raise Fail(f"{kw['op']}: {reply.get('error')}")
-        return _public(reply, _secret(kw["op"]))
+        shown = _public(reply, _secret(kw["op"]))
+        if kw["op"] == "codex_facts" and not writes_memory(kw["by"]):
+            shown = {key: value for key, value in shown.items() if key != "memory"}
+        return shown
     raise Fail(f"a chapter cannot ask the realm for {action!r}")
 
 
