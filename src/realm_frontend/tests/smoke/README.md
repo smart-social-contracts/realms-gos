@@ -58,5 +58,6 @@ SMOKE_TARGETS_FILE=/path/to/demo-targets.json npm run test:smoke
 ## Known gap
 
 Production (gos.earth) has no registered realm yet, so there is no production realm
-target; the realm checks run on staging.gos.earth (`valencia`). Add a `realm` entry
+target; the realm checks run on demo.gos.earth (`valencia`), and staging.gos.earth
+lists no public realm either. Add a `realm` entry
 for gos.earth once one is live.

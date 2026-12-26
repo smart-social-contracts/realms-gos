@@ -124,7 +124,7 @@ async function installByVote(
 	expect(await decided(filed.proposal as string), 'the accepted action ran').toBe('executed');
 }
 
-test('a poll is voted and accepted', async ({ page }) => {
+test('a poll is voted and accepted', { tag: '@basic' }, async ({ page }) => {
 	const id = await file(page, {
 		type: 'poll',
 		title: `Plant a tree in the square ${RUN}`,
@@ -305,7 +305,7 @@ test('a realm-wide vote is voted and executed', async ({ page }) => {
 
 // The treasury pays through the realm's ledger. The fund is filled the way it is in life: an invoice is billed and
 // paid into the account the realm names, and the realm books it. (The test ledger lets anyone mint.)
-test('a treasury transaction is voted and executed', async ({ page }) => {
+test('a treasury transaction is voted and executed', { tag: '@basic' }, async ({ page }) => {
 	const founder = founderIdentity(realm);
 	const symbol = 'E2E';
 	const run = async (op: string, args: Record<string, unknown>) => {
