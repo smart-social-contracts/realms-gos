@@ -68,9 +68,9 @@ LEFT = "this realm is no longer a quarter of the capital that announced the code
 MIXED = ("an install names a release (source and version) or a change list (url and checksum), not both: the realm "
          "installs the release and never reads the change list, so a vote would be told one install and the realm run "
          "another")
-PACKAGE_AND_LIST = ("an install names a codex package (codex and version) or a change list (url and checksum), not "
-                    "both: a stored vote runs the change list, so a reader shown the package would be told another "
-                    "install")
+PACKAGE_AND_LIST = ("an install names a codex of the file registry (codex and version) or what is at an address (url and "
+                    "checksum): a url without its checksum names nothing the realm checks, and the realm would install "
+                    "the codex of the registry")
 NO_OWN_LAYER = ("this realm has no layer of its own yet: its first layered codex names it, with a change list; a "
                 "release is installed after that")
 # A quarter stages what its capital announces: the change list, by its checksum, and the layers the capital staged. A
