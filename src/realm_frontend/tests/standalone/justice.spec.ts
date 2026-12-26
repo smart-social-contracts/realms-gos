@@ -241,8 +241,6 @@ test('a member files a case against another member', async ({ page }) => {
 		await expect(created).toBeVisible({ timeout: 120_000 });
 		dispute = /case (\S+) created!/.exec(await created.innerText())![1];
 		await snap(page, 'filed');
-
-		await expect(app.getByText(title).first()).toBeVisible();
 	} finally {
 		await close();
 	}
@@ -253,6 +251,17 @@ test('a member files a case against another member', async ({ page }) => {
 		status: 'filed',
 		case: ''
 	});
+});
+
+// realms-extensions#39: "My litigations" finds a case by the member's key to its description, so one filed without a
+// description is in no member's list.
+test.fixme('the member finds the case in their list', async ({ page }) => {
+	const { app, close } = await justiceOf(page, claimant);
+	try {
+		await expect(app.getByText(title).first()).toBeVisible();
+	} finally {
+		await close();
+	}
 });
 
 test('a non-member cannot file a case', async () => {

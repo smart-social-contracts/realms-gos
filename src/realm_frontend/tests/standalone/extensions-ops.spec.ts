@@ -429,7 +429,6 @@ const ROWS: Row[] = [
 			await app.getByRole('button', { name: 'Create litigation' }).click();
 			await app.locator('#jl-defendant').fill(memberIdentity().getPrincipal().toText());
 			await app.locator('#jl-title').fill('The fence');
-			await app.locator('#jl-desc').fill('The fence of the square stands on the wrong side.');
 			await app.getByRole('button', { name: 'Create Litigation' }).last().click();
 			await expect(app.getByText(/Litigation case \S+ created!/)).toBeVisible();
 			expect((await rows('Dispute')).map((d) => d.title)).toContain('The fence');

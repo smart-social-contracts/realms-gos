@@ -98,6 +98,10 @@ test('the founder sets up and launches a realm through the wizard', { tag: '@bas
 			if (await proceed.isVisible().catch(() => false)) await proceed.click();
 			await expect(frame.locator('.setup-wizard')).toHaveCount(0, { timeout: 60_000 });
 			await expect(frame.getByText(WELCOME).first()).toBeVisible({ timeout: 120_000 });
+			// The wizard's preview shows the same words: the page must have left the setup, for good.
+			expect(page.frames().map((f) => new URL(f.url(), 'about:blank').pathname)).toContain(
+				'/extensions/public_dashboard'
+			);
 			await snap(page, 'public-dashboard');
 		});
 	} catch (err) {

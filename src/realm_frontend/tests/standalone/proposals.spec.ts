@@ -230,7 +230,7 @@ test('the members vote that one officer decides for the realm', { tag: '@basic' 
 // files it too, but only when the realm's own policy asks a vote for administrators' calls.)
 test('a Realms GOS release is voted and executed', async ({ page }) => {
 	const version = `99.0.${Date.now()}`;
-	// The realm accepts a release only if its trust policy approves that module; the local realm asks no approval.
+	// The realm accepts a release only if its trust policy approves that module: e2e_standalone_realm.py pins this one.
 	const moduleHash = `sha256:${'ab'.repeat(32)}`;
 	const filed = await runOp(
 		realm,

@@ -54,6 +54,8 @@ from token_ledger import LEDGER_WASM, fetch_ledger_wasm  # noqa: E402
 ORCHESTRA = "realms-product"
 # The realm's own list, so every extension the wizard's launch installs is installed here with its frontend.
 CORE_EXTENSIONS = tuple(json.loads((ROOT / "core-extensions.json").read_text())["core_extensions"])
+# The modules of the made-up releases that proposals.spec.ts and extensions-ops.spec.ts have the realm accept.
+RELEASES_OF_THE_SPECS = [f"sha256:{byte * 32}" for byte in ("ab", "cd")]
 # The ledger the realm's treasury pays through is the test token ledger (scripts/token_ledger.py pins its release); to test
 # another, change it there and its candid init argument here.
 LEDGER_INIT = (
@@ -279,7 +281,8 @@ def main() -> None:
                 sys.exit(f"release {release} lists no packages, and {url} is no local replica: this checkout's list "
                          "would vouch for nothing")
             listed = write_list(registry, release, url, opts.identity)
-        step(step="trust_policy", trusted_approvers=sorted({entry["digest"] for entry in listed.values()}))
+        step(step="trust_policy",
+             trusted_approvers=sorted({entry["digest"] for entry in listed.values()}) + RELEASES_OF_THE_SPECS)
         for ext in wanted:
             entry = listed.get(ext)
             if entry is None:
