@@ -728,8 +728,8 @@ def filed_install(args, proposal):
     """A "Propose install" (§11.4) that this realm could not build is refused when it is filed
     (api.installs.release_of), rather than when the vote has passed. So is an install that names a release and a
     change list at once (core.change_list.names_both): the realm would install the release, and a reader that tests
-    the checksum first would describe the change list. So is one that names a codex package and a change list's url
-    (core.change_list.names_package_and_list). So is one whose arguments are not of the types the install
+    the checksum first would describe the change list. So is one that names a codex of the file registry and a url
+    without its checksum (core.change_list.names_package_and_list). So is one whose arguments are not of the types the install
     reads, or whose code (one the realm takes without asking) lacks a hook its manifest lists
     (``check_install_args``)."""
     from api import installs  # it imports this module
@@ -754,10 +754,11 @@ def codex_install(c, args):
     With ``codex`` and ``version``, an optional ``checksum`` (``sha256:<hex>``) is the package digest: the install runs
     only if the package has it and its manifest is that codex and version, and a vote that names it, or the founder's
     own call during setup, approves that digest and nothing else (``extensions.approve_named``).
-    A change list's ``url`` and ``checksum`` with no ``codex`` (GGG's Code action) install a layered codex instead:
-    the install task fetches, checks and builds it step by step (api.installs), and the call returns its ``job``. So do
-    those of a package's list (core.packages) for a single-file codex, held to the trust policy by that list's checksum;
-    a ``version`` may be given beside them, for those who read the proposal, and must be the package's. A
+    A change list's ``url`` and ``checksum`` (GGG's Code action) install a layered codex instead: the install task
+    fetches, checks and builds it step by step (api.installs), and the call returns its ``job``. So do those of a
+    package's list (core.packages) for a single-file codex, held to the trust policy by that list's checksum; ``codex``
+    and ``version`` may be given beside them, for those who read the proposal, and must be the package's. A url without
+    its checksum beside a ``codex`` is refused (core.change_list.names_package_and_list). A
     proposal with an ``effective_at`` stages it at acceptance and switches at that time. One install at a time.
     A release's ``source`` and ``version`` (GGG's ``CodexSource.Release``, the "Propose install" of §11.4) install
     that release of a layer from above whole, from the record of the sync source that vouches for it, the realm's own
@@ -766,7 +767,7 @@ def codex_install(c, args):
     (core.legislation.proposes_release)."""
     from api import installs  # it imports this module
 
-    if not c.proposal and change_list.names_package_and_list(args):  # a stored vote runs as the change list
+    if not c.proposal and change_list.names_package_and_list(args):  # a stored vote runs as it was filed
         raise Fail(installs.PACKAGE_AND_LIST)
     if change_list.names_change_list(args) or change_list.names_release(args):
         return (yield from installs.begin(c, args))

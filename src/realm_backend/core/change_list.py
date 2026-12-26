@@ -73,9 +73,10 @@ def names_release(args):
 
 
 def names_change_list(args):
-    """Whether ``codex_install``'s ``args`` name a change list: a ``checksum`` with its ``url``, or with no ``codex``,
-    and no release. A url makes it a change list whatever else the arguments carry, as it always did, so that a
-    proposal stored with a ``codex`` beside its change list runs what its voters were shown."""
+    """Whether ``codex_install``'s ``args`` name what is at an address, a change list or a package's list
+    (core.packages): a ``checksum`` with its ``url``, or with no ``codex``, and no release. A url makes it so whatever
+    else the arguments carry: a ``codex`` and a ``version`` beside it are what the package must be, and a change list
+    with them is refused (api.installs.check_change_list)."""
     return (isinstance(args, dict) and "checksum" in args and not names_release(args)
             and ("url" in args or "codex" not in args))
 
@@ -87,11 +88,12 @@ def names_package(args):
 
 
 def names_package_and_list(args):
-    """Whether ``codex_install``'s ``args`` name a codex package (``codex``) and a change list's ``url`` at once. A stored
-    proposal runs as the change list (``names_change_list``); a new one is refused where it is filed
-    (api.codex.filed_install), and so is a call with no vote behind it (api.codex.codex_install): both readings cannot
-    be meant, and a reader could be shown the other."""
-    return isinstance(args, dict) and "codex" in args and "url" in args and not names_release(args)
+    """Whether ``codex_install``'s ``args`` name a codex of the file registry (``codex``) and a ``url`` with no
+    ``checksum``: the realm would install the codex of the registry and never read the url, so a reader shown the url
+    would be told another install. Refused where it is filed (api.codex.filed_install) and when it is called with no vote
+    behind it (api.codex.codex_install)."""
+    return (isinstance(args, dict) and "codex" in args and "url" in args and "checksum" not in args
+            and not names_release(args))
 
 
 def names_both(args):

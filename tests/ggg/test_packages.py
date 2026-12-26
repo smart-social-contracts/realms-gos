@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+import asset_canister
 import fake_chain
 import world
 from api import extensions
@@ -140,21 +141,22 @@ def test_a_layered_codex_still_installs_from_an_address_and_a_checksum_and_after
 
 
 def test_the_frontend_files_go_to_the_realms_frontend_which_checks_their_checksum(realm):
-    stored = []
-    fake_chain.peer("frontend", store=lambda candid: stored.append(candid) or "()")
+    peer = asset_canister.frontend()
     Realm["1"].frontend_canister_id = "frontend"
     ok("extension_install", "ctl", **voting(more={"frontend/dist/index.js": SCRIPT, "screenshots/1.png": b"no"}))
     run_job()
-    [candid] = stored
-    assert 'key = "/ext/voting/2.1.0/frontend/dist/index.js"' in candid
-    assert 'content_type = "application/javascript"' in candid
+    [stored] = asset_canister.stored(peer)
+    assert stored["key"] == "/ext/voting/2.1.0/frontend/dist/index.js"
+    assert stored["content_type"] == "application/javascript"
+    assert '"Content-Security-Policy"; "sandbox allow-scripts allow-modals"' in stored["headers"]  # a page of its own
     expected = "".join("\\" + sha(SCRIPT)[i:i + 2] for i in range(0, 64, 2))
-    assert f'sha256 = opt blob "{expected}"' in candid
+    assert f'sha256 = opt blob "{expected}"' in "".join(peer.sent("commit_batch"))
     assert Extension["voting"].version == "2.1.0"
 
 
 def test_a_frontend_that_refuses_a_file_fails_the_install(realm):
-    fake_chain.peer("frontend", store=fake_chain.traps("sha256 mismatch"))
+    refused = fake_chain.traps("sha256 mismatch")
+    asset_canister.frontend(commit_batch=lambda batch: refused if "SetAssetContent" in batch else "()")
     Realm["1"].frontend_canister_id = "frontend"
     failing("extension_install", "sha256 mismatch", **voting(more={"frontend/dist/index.js": SCRIPT}))
     assert Extension["voting"] is None
@@ -306,17 +308,27 @@ def test_a_seal_on_one_package_does_not_vouch_for_another(registry, op, make):
 
 @pytest.fixture
 def frontend(realm):
-    """The files the realm's frontend holds, by key; a key in ``refused`` is not stored."""
-    stored, refused = {}, set()
+    """The files the realm's frontend holds, by key, each the Candid text of its bytes, as the batches of
+    core.frontend.store_files put them there; a batch that names a key in ``refused`` is refused whole."""
+    stored, refused, chunks = {}, set(), []
 
-    def store(candid):
-        key = candid.split('key = "')[1].split('"')[0]
-        if key in refused:
+    def chunk(arg):
+        chunks.append(arg.split("content = ", 1)[1].rsplit(" })", 1)[0])
+        return f"(record {{ chunk_id = {len(chunks)} : nat }})"
+
+    def commit(batch):
+        operations = batch.split("variant { ")[1:]
+        keys = [operation.split('key = "', 1)[1].split('"', 1)[0] for operation in operations]
+        if refused & set(keys):
             raise Exception("out of cycles")
-        stored[key] = candid
+        for operation, key in zip(operations, keys):
+            if operation.startswith("DeleteAsset"):
+                stored.pop(key, None)
+            elif operation.startswith("SetAssetContent"):
+                stored[key] = chunks[int(operation.split("chunk_ids = vec { ", 1)[1].split(" ", 1)[0]) - 1]
         return "()"
 
-    fake_chain.peer("frontend", store=store)
+    asset_canister.frontend(create_chunk=chunk, commit_batch=commit)
     Realm["1"].frontend_canister_id = "frontend"
     return stored, refused
 
@@ -359,7 +371,8 @@ def test_the_registrys_package_does_not_overwrite_one_from_an_address(realm, fro
     run_job()
     before = dict(frontend[0])
     text = json.dumps({**MANIFEST, "backend": False})
-    fake_chain.peer("registry", get_file=lambda arg: {"content_b64": base64.b64encode(text.encode()).decode()})
+    fake_chain.peer("registry", get_file=lambda arg: {"content_b64": base64.b64encode(text.encode()).decode()},
+                    list_files=lambda arg: [{"path": "manifest.json", "sha256": sha(text.encode())}])
     Realm["1"].file_registry_canister_id = "registry"
     assert "is installed from other files" in denied("extension_install", "ctl", extension="voting", version="2.1.0")
     assert frontend[0] == before
@@ -375,6 +388,7 @@ def test_a_page_too_large_is_refused_before_any_is_stored(realm, frontend):
 
 
 def test_once_the_realm_votes_an_install_is_a_proposal_and_runs_when_it_passes(realm):
+    Realm["1"].status = "alpha"  # launched: in setup the founder decides alone (GGG I-ADM-2)
     world.policy(root(), 2, 3)
     args = {**voting(), "extension": "voting", "version": "2.1.0"}
     out = ok("extension_install", "ctl", **args)

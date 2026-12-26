@@ -710,8 +710,9 @@ def effective_at_of(args):
 def codex_lines(what):
     """What a ``codex_install`` action would put in place, as (label, value), by the branch the install itself takes
     (api.codex): a release of a layer from above by its source and version (``names_release``: first, so that a proposal
-    stored with a change list beside it reads as the release that runs), a layered codex by its url and checksum, code
-    sent with the call (whatever name is written beside it), or a codex of the registry by its name and version.
+    stored with a change list beside it reads as the release that runs), what is at an address by its url and checksum
+    (a change list or a package's list, with the name and version the package must be), code sent with the call
+    (whatever name is written beside it), or a codex of the registry by its name and version.
     Everything the proposer wrote is quoted; the checksum of sent code is the realm's own."""
     from api.extensions import checksum
     from core import change_list

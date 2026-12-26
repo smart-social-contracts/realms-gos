@@ -2,7 +2,8 @@
 names. The name approves that digest and nothing else when a vote names it (GGG, "Decisions": the vote decides under
 the rule fixed when it opened) or when the founder decides alone during setup; any other call still meets the trust
 policy. A codex of the registry takes the same ``checksum`` beside ``codex`` and ``version``; a checksum with a
-``url``, or with no ``codex``, is a change list's, as before."""
+``url``, or with no ``codex``, is that of what is at the address (a change list, or a package's list), and a ``codex``
+and ``version`` beside it are what the package must be."""
 
 import json
 
@@ -190,39 +191,42 @@ def test_ggg_shows_a_codex_package_named_with_its_digest_with_the_digest_kept():
     assert plain["Call"]["method"] == "ggg_codex_install"
 
 
-BOTH = "an install names a codex package (codex and version) or a change list (url and checksum), not both"
+URL_ALONE = "a url without its checksum names nothing the realm checks"
 CHANGE = {"url": "https://example.org/changes/list.json", "checksum": "sha256:" + "a" * 64}
 
 
-def test_an_install_that_names_a_codex_package_and_a_change_list_is_refused_when_filed_and_when_called():
+def test_a_codex_named_with_a_url_and_no_checksum_is_refused_when_filed_and_when_called():
     from ggg import InstallJob
     from kit import denied
 
     serve_codex()
     before = (Proposal.count(), InstallJob.count())
-    for args in ({"codex": "test", "version": "1.0.0", **CHANGE}, {"codex": "test", "version": "1.0.0", "url": CHANGE["url"]}):
-        assert BOTH in denied("proposal_create", "alice", title="Both", action={"op": "codex_install", "args": args})
-        assert BOTH in denied("codex_install", "ctl", **args)
+    args = {"codex": "test", "version": "1.0.0", "url": CHANGE["url"]}
+    assert URL_ALONE in denied("proposal_create", "alice", title="Both", action={"op": "codex_install", "args": args})
+    assert URL_ALONE in denied("codex_install", "ctl", **args)
     assert (Proposal.count(), InstallJob.count()) == before and Codex.count() == 0
 
 
-def test_a_proposal_stored_with_both_runs_as_the_change_list_its_voters_were_shown():
+def test_a_name_beside_an_address_is_shown_and_kept_as_what_the_package_must_be():
     from api.proposals import codex_lines
+    from core.pending import quoted
     from ggg import InstallJob
 
     serve_codex()
     ok("governance_update", "ctl", voting_window=0)
-    pid = ok("proposal_create", "alice", title="Stored", action={"op": "codex_install", "args": CHANGE})["proposal"]
-    stored = {**CHANGE, "codex": "test", "version": "1.0.0"}
-    Proposal[pid].action = {"op": "codex_install", "args": stored}  # as it was stored before the shape was refused
-    assert [label for label, _ in codex_lines(stored)] == ["Codex source", "Codex checksum"]
+    named = {**CHANGE, "codex": "test", "version": "1.0.0"}
+    pid = ok("proposal_create", "alice", title="Named", action={"op": "codex_install", "args": named})["proposal"]
+    lines = dict(codex_lines(named))
+    assert list(lines) == ["Codex source", "Codex checksum", "Installs only if the package is"]
+    assert lines["Installs only if the package is"] == quoted("test 1.0.0")
     assert ggg_api.action(Proposal[pid].action) == {"Code": CHANGE}
     for voter in FOUR:
         if Proposal[pid].status != "voting":
             break
         ok("proposal_vote", voter, proposal=pid, choice="yes")
     [job] = InstallJob.load_some(1, 10)
-    assert job.proposal == pid and job.change_list == CHANGE and Codex.count() == 0  # the change list, not the package
+    assert job.proposal == pid and job.change_list == {**CHANGE, "name": "test", "version": "1.0.0"}
+    assert Codex.count() == 0  # the address, never the registry's package of that name
 
 
 def test_the_realm_says_that_it_checks_the_checksum_an_install_names():
