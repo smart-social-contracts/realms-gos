@@ -27,10 +27,10 @@ from realms.legislation.chapter import (
 from realms.legislation.context import Context
 from realms.legislation.errors import LegislationError, Refused
 from realms.legislation.sealed import Sealed, freeze
-from realms.legislation.subset import FRAME_ATTRIBUTES
+from realms.legislation.subset import FORMAT_METHODS, FRAME_ATTRIBUTES, refuse_hidden
 
 SDK, GGG = "realms.legislation", "ggg"
-# The built-ins a chapter may use. Not here, so not there: exec, eval, compile, globals, locals, setattr,
+# The built-ins a chapter may use. Not here, so not there: exec, eval, compile, globals, locals, setattr, delattr,
 # open, vars, input, breakpoint, __loader__, __spec__ and the rest of what builtins carries.
 SAFE_BUILTINS = (
     "abs", "all", "any", "ascii", "bin", "bool", "bytearray", "bytes", "callable", "chr", "complex", "dict",
@@ -72,6 +72,17 @@ def subject_matter_id(subject_matter):
     return subject_matter
 
 
+def strings_of(data):
+    """Every string of the parsed JSON ``data``: itself, or the keys and values of its objects and lists."""
+    if isinstance(data, str):
+        return [data]
+    if isinstance(data, dict):
+        return [s for key, value in data.items() for s in strings_of(key) + strings_of(value)]
+    if isinstance(data, list):
+        return [s for item in data for s in strings_of(item)]
+    return []
+
+
 def one_argument_type(obj, *rest):
     """``type(x)`` as a chapter gets it. ``type(name, bases, dict)`` is refused: it builds a class
     outside the class statement the subset allows, an int or str subclass with a ``__str__`` of its
@@ -92,7 +103,8 @@ def one_argument_type(obj, *rest):
 
 
 def no_dunder(fn):
-    """``getattr``, ``hasattr`` and ``delattr`` as a chapter gets them: never for a dunder name or a frame's."""
+    """``getattr`` and ``hasattr`` as a chapter gets them: never for a dunder name or a frame's, nor for ``format`` and
+    ``format_map``, which read the attributes a template names (subset.FORMAT_METHODS)."""
 
     def guarded(obj, name, *rest):
         if (
@@ -102,6 +114,10 @@ def no_dunder(fn):
         ):
             raise LegislationError(
                 f"{fn.__name__}({name!r}): no dunder or frame attribute access in a chapter"
+            )
+        if name in FORMAT_METHODS:
+            raise LegislationError(
+                f"{fn.__name__}({name!r}): write an f-string, str.format reads attributes named in the template"
             )
         return fn(obj, name, *rest)
 
@@ -205,6 +221,7 @@ class Codex(metaclass=Sealed):
                 None,
                 file,
             )
+        refuse_hidden(text, file)
         try:
             code = compile(text, file, "exec")
         except SyntaxError as e:
@@ -264,7 +281,7 @@ class Codex(metaclass=Sealed):
             for k, v in every.items()
             if isinstance(v, type) and issubclass(v, BaseException)
         )
-        env.update((f.__name__, no_dunder(f)) for f in (getattr, hasattr, delattr))
+        env.update((f.__name__, no_dunder(f)) for f in (getattr, hasattr))
         env["type"] = one_argument_type
         env["__import__"] = _import
         return env
@@ -306,6 +323,8 @@ class Codex(metaclass=Sealed):
     def calendar_layer(self, source, data):
         """Layer ``source``'s ``calendar.json``, parsed."""
         self.index(source)
+        for text in strings_of(data):
+            refuse_hidden(text, f"{source}/calendar.json", "calendar", lines=False)
         try:
             Calendar([data])
         except LegislationError as e:

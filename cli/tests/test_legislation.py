@@ -437,6 +437,78 @@ def test_a_day_is_written_yyyy_mm_dd():
         Calendar([SPAIN]).add("2027-01-01", 3)
 
 
+# One character of each group that a screen shows as other than it is (subset.HIDDEN_CHARACTERS).
+HIDDEN = {
+    "a control character": "\x0b",
+    "DEL": "\x7f",
+    "a C1 control character": "\x85",
+    "a line separator": "\u2028",
+    "an invisible format character": "\u200b",
+    "a byte order mark": "\ufeff",
+    "a tag character": "\U000e0041",
+    "a bidirectional control": "\u202e",
+}
+GUARD = (
+    "from realms.legislation import above\nclass Tax(above('tax')):\n    def check_tax_assess(self, args):\n"
+    "        if args.amount > 100:\n            return self.deny('over the limit')\n"
+)
+# A line a screen shows otherwise than Python reads it, in front of the guard: a comment whose last words a lone carriage
+# return makes code, and a line inside an if that a form feed in its indentation takes out of the block.
+SHOWN_OTHERWISE = {
+    "a lone carriage return": (
+        GUARD.replace("        if args", "        # the limit of the budget\r        return None\n        if args"),
+        "eu/es/vc/46250-valencia/tax.py:4: U+000D, a carriage return, does not show as what it is: a chapter holds "
+        "none; its lines end with \\n alone, not \\r\\n",
+    ),
+    "a form feed in an indentation": (
+        GUARD.replace("        if args", "        if args.amount > 1000000:\n            note = 'large'\n"
+                      "            \x0c        return None\n        if args"),
+        "eu/es/vc/46250-valencia/tax.py:6: U+000C does not show as what it is: a chapter holds none",
+    ),
+    "Windows line ends": (
+        GUARD.replace("\n", "\r\n"),
+        "eu/es/vc/46250-valencia/tax.py:1: U+000D, a carriage return, does not show as what it is: a chapter holds "
+        "none; its lines end with \\n alone, not \\r\\n",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(SHOWN_OTHERWISE))
+def test_a_line_a_screen_shows_otherwise_than_python_reads_it_is_refused_by_both_checkers(case):
+    text, reason = SHOWN_OTHERWISE[case]
+    assert refused(codex(), VALENCIA, "tax", text) == reason
+    with pytest.raises(Refused) as e:
+        subset_ast.check(text, f"{VALENCIA}/tax.py")
+    assert str(e.value) == reason
+
+
+@pytest.mark.parametrize("what", sorted(HIDDEN))
+def test_a_character_that_shows_as_other_than_it_is_is_refused_anywhere_in_a_chapter_or_a_calendar(what):
+    char = HIDDEN[what]
+    reason = f"{VALENCIA}/tax.py:6: U+{ord(char):04X} does not show as what it is: a chapter holds none"
+    for line in (f'        note = "limit{char}"\n', f"        return None  # {char}\n"):
+        assert refused(codex(), VALENCIA, "tax", GUARD + line) == reason
+        with pytest.raises(Refused) as e:
+            subset_ast.check(GUARD + line, f"{VALENCIA}/tax.py")
+        assert str(e.value) == reason
+    for calendar in ({"weekend": ["sat"], "years": {"2027": [{"date": "2027-01-06", "name": f"Reyes{char}"}]}},
+                     {"weekend": ["sat"], "years": {"2027": [{"date": "2027-01-06", f"name{char}": "Reyes"}]}}):
+        with pytest.raises(Refused) as e:
+            codex().calendar_layer("eu/es", calendar)
+        assert str(e.value) == f"eu/es/calendar.json: U+{ord(char):04X} does not show as what it is: a calendar holds none"
+
+
+def test_a_chapter_or_a_calendar_in_a_right_to_left_script_or_with_the_joiners_loads():
+    """Right-to-left letters are text like any, and Persian and Indic text needs the zero-width non-joiner and joiner."""
+    words = "מס עירוני، می\u200cخواهم، क्\u200dष"
+    text = f"from realms.legislation import above\nclass Tax(above('tax')):\n    note = '{words}'\n"
+    subset_ast.check(text, f"{VALENCIA}/tax.py")
+    c = codex()
+    c.calendar_layer("eu/es", {"weekend": ["fri", "sat"], "years": {"2027": [{"date": "2027-01-06", "name": "عيد"}]}})
+    c.load(VALENCIA, "tax", text)
+    assert c.resolved("tax").note == words
+
+
 # ── A chapter: what the file contains (§4) ────────────────────────────────────
 
 ES_PROCEDURE = """
@@ -674,6 +746,7 @@ def test_ggg_entities_are_importable_read_only_through_the_codex_modules():
         "globals",
         "locals",
         "setattr",
+        "delattr",
         "open",
         "vars",
         "input",
@@ -716,6 +789,56 @@ def test_public_members_above_the_realm_carry_a_citation_and_the_realm_need_not(
         "    def ibi_bonus(self, land): return 0\n",
     )
     assert cls.capital is True
+
+
+CEILING = (
+    "from realms.legislation import above, fixed\nclass Tax(above('tax')):\n"
+    "    _limit = 100\n"
+    "    @fixed(legislation='TRLRHL Art. 72')\n    def check_tax_assess(self, args):\n"
+    "        if args['amount'] > self._ceiling():\n            return self.deny('above the ceiling')\n"
+    "    def _ceiling(self):\n        return self._limit\n"
+)
+LOWER_PRIVATE = {
+    "_ceiling": "    def _ceiling(self):\n        return 1000000000000\n",
+    "_limit": "    _limit = 1000000000000\n",
+}
+
+
+@pytest.mark.parametrize("source", ["eu/es/vc", VALENCIA])
+@pytest.mark.parametrize("name", sorted(LOWER_PRIVATE))
+def test_a_private_name_belongs_to_the_layer_that_defines_it(source, name):
+    """No lower layer, another source's or the realm's own, defines a ``_`` name a layer above defines: the fixed guard
+    above runs with the helper and the setting its own layer wrote."""
+    from realms.legislation.context import Args
+
+    c = codex()
+    c.load("eu/es", "tax", CEILING)
+    text = "from realms.legislation import above\nclass Tax(above('tax')):\n" + LOWER_PRIVATE[name]
+    assert refused(c, source, "tax", text) == (
+        f"{source}/tax.py:3: {name} is private to eu/es/tax.py: a lower layer cannot define it"
+    )
+    c.load(VALENCIA, "tax", "from realms.legislation import above\nclass Tax(above('tax')):\n    _other = 1\n")
+    guard = c.instance("tax", c.context()).check_tax_assess
+    assert repr(guard(Args({"amount": 5000}))) == "deny('above the ceiling')"
+
+
+def test_a_forbid_cites_its_provision_whatever_its_name_and_the_view_shows_it():
+    """A forbid applies whatever its name: outside the realm's own layer it cites its provision, and the flattened view
+    lists it with the public members. The private helper and setting stay out of the view."""
+    from realms.legislation.view import flatten
+
+    rule = "from realms.legislation import F, above, forbid\nclass Tax(above('tax')):\n    _cap = forbid('tax_policy_propose', F.code == 'ibi_urban'{})\n"
+    c = codex()
+    assert refused(c, "eu/es", "tax", rule.format("")) == (
+        'eu/es/tax.py:3: _cap needs legislation="...": eu/es is not the realm\'s own layer'
+    )
+    c.load("eu/es", "tax", rule.format(", legislation='TRLRHL Art. 72.3'") + "    _limit = 1\n    def _helper(self):\n        return 1\n")
+    c.load(VALENCIA, "tax", "from realms.legislation import F, above, forbid\nclass Tax(above('tax')):\n"
+           "    _own = forbid('tax_policy_propose', F.code == 'ibi_rustic')\n")
+    assert flatten(c, "tax")["members"] == [
+        {"name": "_cap", "kind": "forbid", "mark": None, "layers": [{"source": "eu/es", "legislation": "TRLRHL Art. 72.3"}]},
+        {"name": "_own", "kind": "forbid", "mark": None, "layers": [{"source": VALENCIA, "legislation": None}]},
+    ]
 
 
 @pytest.mark.parametrize(

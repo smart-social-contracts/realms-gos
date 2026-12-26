@@ -94,6 +94,9 @@ class Expr(metaclass=Sealed):
     def __setattr__(self, name, value):
         raise LegislationError("an expression never changes")
 
+    def __delattr__(self, name):
+        raise LegislationError("an expression never changes")
+
     def __bool__(self):
         raise LegislationError(NO_PLAIN_BOOL)
 
@@ -268,6 +271,9 @@ class Names(metaclass=Sealed):
         object.__setattr__(self, "__node__", node)
 
     def __setattr__(self, name, value):
+        raise LegislationError("F and S never change")
+
+    def __delattr__(self, name):
         raise LegislationError("F and S never change")
 
     def __getattr__(self, name):

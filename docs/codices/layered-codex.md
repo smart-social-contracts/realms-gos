@@ -386,17 +386,26 @@ The rules (the checker enforces them, §12):
    `DataProtection`), with the base `above("<its subject matter>")`. Nothing else at module level except
    imports from the SDK and constants. The constants are frozen once the file has loaded (a list is a tuple, a
    dict read-only: write `list(CODES) + [...]` to build a longer list), so a method cannot leave a change in one
-   for the next call. An imported name is bound by its import and never assigned to.
+   for the next call. An imported name is bound by its import and never assigned to. The file holds no
+   character that a screen shows as other than it is, and a `calendar.json` holds none either: no control
+   character but tab and line feed (so no carriage return: lines end with `\n` alone, not `\r\n`; no form feed or
+   vertical tab, no U+0085, no DEL), no line or paragraph separator (U+2028, U+2029), no invisible format character
+   (U+00AD, U+180E, U+200B, U+2060 to U+2064, U+FEFF, U+E0000 to U+E007F) and no bidirectional control (U+202A to
+   U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C). The zero-width non-joiner and joiner (U+200C, U+200D) are
+   allowed: Persian and Indic text needs them. The realm refuses such a text when it stores it and when it loads it,
+   and `realms legislation check` reports it at its line.
 2. **Imports only from the SDK** (`realms.legislation`) and from `ggg`, for read-only access to GGG's
    entities (`from ggg import Land, Member`). No other import, anywhere in the file. A chapter cannot
    write an entity; it queues operations.
 3. **Public members** are hooks, guards and `compute_` methods named after GGG operations, helpers
    (other public methods), settings, or forbids. A method named `on_x`, `check_x` or `compute_x` must
-   name a GGG operation `x`. Names starting with `_` are private: other chapters can't call them.
-4. **Every public member in a layer other than the realm's own** carries `legislation="..."`, the
-   citation of the provision it implements. It is optional in the realm's own layer.
+   name a GGG operation `x`. Names starting with `_` are private: other chapters can't call them, and a
+   lower layer can't define a private name a layer above defines, so the layer's own methods call it as
+   that layer wrote it. The flattened view (§5.9) shows the public members and every forbid.
+4. **Every public member and every forbid in a layer other than the realm's own** carries
+   `legislation="..."`, the citation of the provision it implements. It is optional in the realm's own layer.
 5. **Single inheritance only.** No metaclasses, no class decorators, no nested classes, no `exec`,
-   `eval`, `compile`, `globals`, `locals`, `setattr`, `__import__`, `open`, no dunder attribute access
+   `eval`, `compile`, `globals`, `locals`, `setattr`, `delattr`, `__import__`, `open`, no dunder attribute access
    (`__class__`, `__dict__`, `__bases__`, `__subclasses__`, ...). These are the same restrictions as
    codex code today ([Design choices](../architecture/design-choices.md)). No default arguments either,
    on a method, a nested function or a lambda. An attribute is set only on the event a hook was given, by plain

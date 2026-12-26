@@ -4,12 +4,14 @@ effects on proposals and federal votes about a reserved operation, a codex that 
 metered per call, the guards on a governed call's filing, default arguments, chapter instances handed across subject matters,
 effects stopping at the first failure, and the audit order."""
 
+import json
+
 import pytest
 
 from api import codex as codex_api
 from core import auth, legislation, op
 from core.db import Fail
-from ggg import Department, Event, FederalVote, Human, Identity, Land, LayeredCodex, Notification, Proposal, Realm
+from ggg import Department, Event, FederalVote, Human, Identity, Land, LayeredCodex, Notification, Proposal, Realm, Zone
 from kit import call, ok, rows
 import world
 from test_legislation_runtime import LOG, TOWN, TOWN_REALM, activate, layered, town  # noqa: F401
@@ -79,12 +81,85 @@ def test_the_view_shows_the_allowed_fields_of_the_allowed_entities_and_nothing_e
         assert field not in legislation.VIEWS[entity]
 
 
+READER = '''
+from ggg import Department, Land
+from realms.legislation import above
+
+class Register(above("register")):
+    def check_t_poke(self, args):
+        if args.what == "zones":
+            return self.deny(str(Land.get("L-1").zones))
+        if args.what == "fund":
+            return self.deny(str(Department.get("Clinics").fund))
+'''
+
+
+def test_a_chapter_reads_the_zones_a_parcel_lies_in_and_the_fund_of_a_department():
+    Department(id="Clinics")
+    ok("fund_create", "ctl", fund="CLINICS", department="Clinics")
+    land = Land(id="L-1", owner="User:alice", lies_in=["Z-historic"])
+    Zone(id="8a2a1072b59ffff", user="alice", land=land)  # a home cell tied to the parcel, which no chapter sees
+    activate(layered({(TOWN, "register"): READER}, layers=[TOWN]))
+    assert call("t_poke", what="zones")["error"] == "('Z-historic',)"
+    assert call("t_poke", what="fund")["error"] == "CLINICS"
+
+
+# The fields of VIEWS that the row does not serialize under their own name, which the view derives (legislation.DERIVED).
+DERIVED_FIELDS = {("Land", "zones"), ("Department", "fund")}
+# A OneToOne is serialized by the row it was set on: fund_create sets the department on the Fund.
+SET_ON_THIS_SIDE = {("Fund", "department")}
+
+
+def test_every_field_a_chapter_reads_is_a_column_its_row_serializes_or_one_the_view_derives():
+    import ggg
+    from ic_python_db.properties import ManyToMany, ManyToOne, OneToOne, Property
+
+    assert {(entity, field) for entity, fields in legislation.DERIVED.items() for field in fields} == DERIVED_FIELDS
+    odd = []
+    for entity, fields in legislation.VIEWS.items():
+        for field in fields:
+            column = next((vars(c)[field] for c in getattr(ggg, entity).__mro__ if field in vars(c)), None)
+            serialized = isinstance(column, (Property, ManyToOne, ManyToMany)) or (
+                isinstance(column, OneToOne) and (entity, field) in SET_ON_THIS_SIDE)
+            if serialized == ((entity, field) in DERIVED_FIELDS):
+                odd.append((entity, field, type(column).__name__))
+    assert odd == []
+
+
 @pytest.mark.parametrize("entity", ["KeyEnvelope", "Vote", "Delegation", "PaymentAccount"])
 def test_an_entity_outside_the_view_cannot_be_imported(entity):
     text = f"from ggg import {entity}\nfrom realms.legislation import above\nclass Register(above('register')):\n    pass\n"
     out = legislation.build({"realm": TOWN, "layers": [TOWN], "calendars": [],
                              "chapters": [{"source": TOWN, "subject_matter": "register", "sha256": "sha256:x"}]}, {"sha256:x": text})
     assert out["errors"] == [f"x/town/register.py:1: ImportError: cannot import name '{entity}' from 'ggg' (unknown location)"]
+
+
+def test_a_chapter_or_calendar_holding_a_character_that_shows_as_other_than_it_is_does_not_load():
+    """The realm's own load refuses such a text, whichever way it was stored: a calendar's control written as a JSON
+    escape is the same character once parsed."""
+    chapters = [{"source": TOWN, "subject_matter": "register", "sha256": "sha256:x"}]
+    shown = register('    def check_t_poke(self, args):\n        note = "limit\u202e \u2066return self.deny(1)\u2069 \u2066"\n')
+    out = legislation.build({"realm": TOWN, "layers": [TOWN], "calendars": [], "chapters": chapters}, {"sha256:x": shown})
+    assert out["errors"] == ["x/town/register.py:5: U+202E does not show as what it is: a chapter holds none"]
+    calendar = json.dumps({"weekend": ["sat", "sun"], "years": {"2027": [{"date": "2027-01-06", "name": "Reyes\u2066"}]}})
+    assert "\\u2066" in calendar
+    out = legislation.build({"realm": TOWN, "layers": [TOWN], "calendars": [{"source": TOWN, "sha256": "sha256:c"}],
+                             "chapters": chapters}, {"sha256:x": register("    pass\n"), "sha256:c": calendar})
+    assert out["errors"] == ["x/town/calendar.json: U+2066 does not show as what it is: a calendar holds none"]
+
+
+def test_the_entities_and_rows_a_chapter_reads_refuse_a_delete(monkeypatch):
+    from core import legislation_sandbox as program
+    from realms.legislation import LegislationError
+
+    monkeypatch.setitem(program.STATE, "ready", True)
+    monkeypatch.setattr(program, "rpc", lambda action, **kw: {"id": "L-1", "owner": "User:alice"}, raising=False)
+    land = program.ggg_module(["Land"], {}).Land
+    row = land.get("L-1")
+    for value, attribute in ((land, "get"), (row, "owner")):
+        with pytest.raises(LegislationError, match="read-only in a chapter"):
+            delattr(value, attribute)
+    assert row.owner == "User:alice"
 
 
 # ── 2. Secrets never cross ──────────────────────────────────────────────────────────────────────────────────────

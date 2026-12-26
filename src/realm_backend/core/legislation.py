@@ -130,6 +130,12 @@ CONDITIONAL = {"Document": ("title", lambda row: bool(row["public"])),
 # realm's (``defined``) or a member's home cell, which is no row to legislation: it reads as none, in a ``get`` as in a
 # ``page`` or a ``find``.
 ROWS_WHERE = {"Zone": "defined"}
+# The fields of VIEWS that no column of the row serializes under that name, and how a chapter reads them,
+# ``{entity: {field: read(row)}}``. A parcel's ``zones`` are GGG's Land.zones: the zones of the realm it lies in,
+# ``lies_in`` (the row's own ``zones`` relation holds the home cells tied to it, which no chapter sees). A department's
+# ``fund`` is the Fund whose department it is: the Fund's row holds that relation, as fund_create sets it there.
+DERIVED = {"Land": {"zones": lambda row: row.lies_in},
+           "Department": {"fund": lambda row: row.fund.id if row.fund is not None else None}}
 # The fields of VIEWS that are an amount of money. A chapter reads them as a ``Money``, which rounds as GGG does, in
 # the decimals a ``compute_`` is told (a parcel's value is in the accounting currency, and tax_assess computes a tax on
 # land through a codex only when it is billed in it); the other calls do not know them.
@@ -960,11 +966,14 @@ def _seen(entity, row):
 
 
 def _shown(entity, row, fields):
-    """One row as a chapter sees it: the fields VIEWS allows, less what the row itself keeps back. A row shows the
-    field of CONDITIONAL only when it is for the chapter, and a proposal's carried call and the result of running it
-    show none of the arguments and reply fields its operation keeps secret (``secret=``), as when the call itself
-    crosses (``_public``)."""
+    """One row as a chapter sees it: the fields VIEWS allows, those of DERIVED read as it says, less what the row itself
+    keeps back. A row shows the field of CONDITIONAL only when it is for the chapter, and a proposal's carried call and
+    the result of running it show none of the arguments and reply fields its operation keeps secret (``secret=``), as
+    when the call itself crosses (``_public``)."""
     data = view(row, *fields)
+    for field, read in DERIVED.get(entity, {}).items():
+        if field in fields:
+            data[field] = read(row)
     if "compliance" in data:  # a flag is kept as JSON text; a chapter reads its value (core.compliance)
         data["compliance"] = compliance.of(data["compliance"])
     if entity in CONDITIONAL and not CONDITIONAL[entity][1](data):
