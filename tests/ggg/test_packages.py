@@ -827,6 +827,152 @@ def test_files_a_by_name_install_stored_while_an_uninstall_ran_are_noted_again(r
     ok("extension_install", "ctl", **BY_NAME)
     assert stored == {A: blob(b"a2")}
 
+def test_the_same_files_from_another_list_install_again_at_their_version(realm, frontend):
+    """The package digest names the files an install takes: a list that names them again, with a file no install takes,
+    is the same package."""
+    stored, _ = frontend
+    first = voting(more=pages("1"))
+    ok("extension_install", "ctl", **first)
+    run_job()
+    before = dict(stored)
+    again = voting(OTHER, more={**pages("1"), "README.md": b"what it is"})
+    assert again["checksum"] != first["checksum"]
+    ok("extension_install", "ctl", **again)
+    run_job()
+    assert job("J-2")["status"] == "done" and stored == before and Extension["voting"].package == where(again)
+    assert Extension["voting"].digest == extensions.listed_digest(
+        packages.parse(fake_chain.state["web"][again["url"]][1].decode(), again["url"]), MANIFEST)
+
+
+def test_the_registrys_package_of_the_same_files_installs_over_one_from_an_address(realm, frontend):
+    stored, _ = frontend
+    served = {**MANIFEST, "backend": False}
+    files = {"frontend/dist/a.js": b"a1"}
+    args = package({"manifest.json": json.dumps(served).encode(), **files})
+    ok("extension_install", "ctl", **args, extension="voting", version="2.1.0")
+    run_job()
+    # The row's digest is the package digest of the same files installed by name, which a release's list names.
+    by_name = {"manifest.json": json.dumps(served).encode(), **files}
+    assert Extension["voting"].digest == extensions.package_digest({path: sha(body) for path, body in by_name.items()})
+    registry_holds({"frontend/dist/a.js": b"a2"})
+    assert "voting 2.1.0 is installed from other files" in denied("extension_install", "ctl", **BY_NAME)
+    assert stored == {A: blob(b"a1")}
+    registry_holds(files)  # the same manifest and files, by name
+    assert ok("extension_install", "ctl", **BY_NAME)["digest"] == Extension["voting"].digest
+    assert stored == {A: blob(b"a1")} and not Extension["voting"].package  # installed by name from now on
+
+
+def asked_for(monkeypatch):
+    """The addresses the realm fetches from now on."""
+    asked, real = [], fake_chain.http_get
+
+    def http_get(url, most):
+        asked.append(url)
+        return real(url, most)
+
+    monkeypatch.setattr(fake_chain, "http_get", http_get)
+    return asked
+
+
+def listed_with(sizes, extra=()):
+    """A package whose list gives its frontend files ``sizes`` (``{path: bytes}``), with no file behind them, beside its
+    manifest; ``extra`` files the install does not take."""
+    manifest_bytes = json.dumps({**MANIFEST, "backend": False}).encode()
+    entries = [{"path": "manifest.json", "sha256": sha(manifest_bytes), "size": len(manifest_bytes)}]
+    entries += [{"path": path, "sha256": "0" * 64, "size": size} for path, size in [*sizes.items(), *extra]]
+    text = json.dumps({"kind": "realms-gos/package", "format": 1, "files": entries}).encode()
+    fake_chain.serve(SITE + "manifest.json", manifest_bytes)
+    fake_chain.serve(SITE + LIST, text)
+    return {"url": SITE + LIST, "checksum": "sha256:" + sha(text), "extension": "voting", "version": "2.1.0"}
+
+
+def test_a_package_larger_than_an_install_takes_is_refused_before_its_files_are_fetched(realm, frontend, monkeypatch):
+    asked = asked_for(monkeypatch)
+    args = listed_with({"frontend/dist/a.js": 4_000_000, "frontend/dist/b.js": 4_000_000})
+    failing("extension_install", "more than the 8,000,000 the realm takes in one install", **args)
+    assert asked == [SITE + LIST, SITE + "manifest.json"]
+
+
+def test_a_file_no_install_takes_counts_for_nothing(realm, frontend, monkeypatch):
+    asked = asked_for(monkeypatch)
+    args = listed_with({"frontend/dist/a.js": 3}, extra=[("docs/manual.pdf", 50_000_000)])
+    fake_chain.serve(SITE + "frontend/dist/a.js", b"abc")
+    out = ok("extension_install", "ctl", **args)
+    run_job()
+    assert "more than" not in job(out["job"])["error"] and SITE + "docs/manual.pdf" not in asked
+
+
+# ---- a job read again after every wait
+
+
+def stopped_while(job_id, reason):
+    """A wait (an outcall, a hook) during which the job ``job_id`` is stopped."""
+    from api import installs
+
+    def waits(*args, **kwargs):
+        installs.fail(InstallJob["id", job_id], reason)
+        return
+        yield
+
+    return waits
+
+
+def test_a_codex_whose_job_ended_while_the_update_rules_were_asked_does_not_switch(realm, monkeypatch):
+    from api import update_rules
+
+    monkeypatch.setattr(update_rules, "check", stopped_while("J-1", "stopped while the rules were asked"))
+    ok("codex_install", "ctl", **codex_package())
+    run_job()
+    assert job()["status"] == "failed" and job()["error"] == "stopped while the rules were asked"
+    assert Codex.count() == 0 and ok("codex_status", "alice")["codex"] is None
+
+
+def test_a_codex_job_ends_done_where_it_switches_and_a_later_stop_changes_nothing(realm, monkeypatch):
+    from api import codex
+
+    real = codex.hook
+
+    def init_then_stop(name, *args, **kwargs):
+        out = yield from real(name, *args, **kwargs)
+        if name == "init":
+            yield from stopped_while("J-1", "stopped while init ran")()
+        return out
+
+    monkeypatch.setattr(codex, "hook", init_then_stop)
+    ok("codex_install", "ctl", **codex_package())
+    run_job()
+    assert job()["status"] == "done" and job()["installed"] == "test@1.0.0" and job()["error"] == ""
+
+
+def test_a_job_stopped_while_a_file_is_stored_keeps_its_reason_and_stores_no_more(realm, frontend, monkeypatch):
+    from api import installs
+
+    stored, _ = frontend
+    monkeypatch.setattr(installs, "store_files", stopped_while("J-1", "stopped while a file was stored"))
+    ok("extension_install", "ctl", **voting(more=pages("1")))
+    run_job()
+    assert job()["status"] == "failed" and job()["error"] == "stopped while a file was stored"
+    assert stored == {} and Extension["voting"] is None
+
+
+def test_a_job_stopped_while_a_file_is_fetched_keeps_nothing_of_it(realm, monkeypatch):
+    from ggg import ChapterSource
+
+    args = voting()
+    real = packages.fetch
+
+    def fetch(files, path, most):
+        body = yield from real(files, path, most)
+        if path == "backend/entry.py":
+            yield from stopped_while("J-1", "stopped while a file was fetched")()
+        return body
+
+    monkeypatch.setattr(packages, "fetch", fetch)
+    ok("extension_install", "ctl", **args)
+    run_job()
+    assert job()["status"] == "failed" and job()["error"] == "stopped while a file was fetched"
+    assert ChapterSource["sha256", "sha256:" + sha(VOTING.encode())] is None
+
 
 # ---- who decides
 

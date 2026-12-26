@@ -49,7 +49,7 @@ NOTABLE = ("name", "index", "status", "codex_id", "codex_version", "compliance")
 POPULATION_STEP = 100  # a quarter's population is told when it has moved by one in this many of the quarter's capacity
 # Seconds between looks at the conductor while Casals builds a quarter quarter_add asked for.
 ADOPT_EVERY = 60
-INSTALL_AGAIN = 3600  # seconds after which an install that failed in a new quarter is tried again
+INSTALL_AGAIN = 24 * 3600  # seconds after which an install that failed in a new quarter is tried again: once a day
 # What adopt() does for a quarter Casals has built, in order.
 ADOPTION = ("join", "configure", "register", "sync", "furnish", "launch")
 # The canisters a quarter installs code from, which ``furnish`` gives it from its capital's own settings. The others of
@@ -668,10 +668,12 @@ def furnish(cid):
         for e in rows:
             if e.status == "installed" and e.version and has.get(e.id) != e.version:
                 if e.package:  # installed from an address: its url and checksum name every byte the capital runs
-                    job = (pending().get("jobs") or {}).get(e.id) or (yield from furnished(
+                    # A job is the install of these files at this version: another version or package is another job.
+                    key = f"{e.id} {e.version} {e.package['checksum']}"
+                    job = (pending().get("jobs") or {}).get(key) or (yield from furnished(
                         cid, "extension_install", {"extension": e.id, "version": e.version, **e.package})).get("job")
                     if job:
-                        jobs[e.id] = job
+                        jobs[key] = job
                     continue
                 if not e.digest:
                     raise Fail(UNRECORDED.format(extension=e.id, version=e.version))
@@ -684,7 +686,7 @@ def furnish(cid):
         if state["status"] == "failed" and chain.now() - state["finished_at"] >= INSTALL_AGAIN:
             set_pending({**pending(), "jobs": {n: j for n, j in pending()["jobs"].items() if n != name}})
         if state["status"] != "done":
-            raise Fail(f"{cid} has not installed {name}: {state['error'] or state['status']}")
+            raise Fail(f"{cid} has not installed {name.partition(' ')[0]}: {state['error'] or state['status']}")
 
 
 def furnished(cid, operation, args):

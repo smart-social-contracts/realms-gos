@@ -508,11 +508,42 @@ def test_a_quarter_launches_only_once_the_extensions_from_an_address_are_install
     p, asked = look("failed", "HTTP 404", failed_at)
     assert "HTTP 404" in p["error"] and "extension_install" not in asked
     later(3600)
+    for _ in range(2):  # a look drops a task old enough to try again, the next one starts it
+        p, asked = look("failed", "HTTP 404", failed_at)
+        assert "extension_install" not in asked  # not an hour later: a failed install is tried again once a day
+    later(23 * 3600)
     look("failed", "HTTP 404", failed_at)
     p, asked = look("running")
-    assert p and "extension_install" in asked  # an hour later it is tried again
+    assert p and "extension_install" in asked  # a day later it is tried again
     p, asked = look("done")
     assert p is None and "setup_launch" in asked
+
+
+def test_a_quarters_install_task_is_of_one_version_and_one_package():
+    """The capital's row moved on to another version, from other files: the quarter's task for the old one is not taken
+    for the install of the new one."""
+    on_casals()
+    ballot = Extension(id="ballot", version="1.0.0", package={"url": "https://raw.example.test/ballot/realms-package.json",
+                                                              "checksum": "sha256:" + "ab" * 32})
+    reply(CONDUCTOR, "stand_grow")
+    ok("quarter_add", "ctl", name="East")
+    built("agora-quarter-1", "east-id")
+    adoptable("east-id")
+    reply("east-id", "extension_install", job="J-1")
+
+    def look():
+        fake_chain.state["calls"].clear()
+        reply("east-id", "install_job", job={"status": "running", "error": "", "finished_at": 0})
+        fire_timers()
+        return [(m, arg) for cid, m, arg in fake_chain.state["calls"] if cid == "east-id"]
+
+    look()
+    assert [m for m, _ in look()].count("extension_install") == 0  # the same task, asked about
+    ballot.version = "1.1.0"
+    ballot.package = {"url": "https://raw.example.test/ballot/1.1/realms-package.json", "checksum": "sha256:" + "cd" * 32}
+    reply("east-id", "extension_install", job="J-2")
+    installs = [arg for m, arg in look() if m == "extension_install"]
+    assert len(installs) == 1 and "cd" * 32 in installs[0] and "1.1.0" in installs[0]
 
 
 def test_a_quarter_still_being_built_is_looked_for_after_an_upgrade():

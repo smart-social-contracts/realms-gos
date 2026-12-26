@@ -1235,6 +1235,47 @@ def package_list(files) -> bytes:
     return (json.dumps({"kind": "realms-gos/package", "format": 1, "files": entries}, indent=1) + "\n").encode()
 
 
+def linked(local: str, below: str) -> Optional[str]:
+    """The first symbolic link on the way from ``below`` down to ``local`` (``local`` itself included), or None. A file
+    that is not below ``below`` (a bundle named by its own path) is checked itself."""
+    local, below = os.path.abspath(local), os.path.abspath(below)
+    if os.path.commonpath([local, below]) != below:
+        return local if os.path.islink(local) else None
+    path = below
+    for part in os.path.relpath(local, below).split(os.sep):
+        path = os.path.join(path, part)
+        if os.path.islink(path):
+            return path
+    return None
+
+
+def refuse_unpackaged(specs, source_dir: str, namespace: str, out_dir: Optional[str]) -> None:
+    """Stop a publish, before anything is uploaded or written, at the first file that would not make a package a realm
+    installs, naming it: a symbolic link on its way from the source folder (a link's target is not part of the package),
+    a path a realm refuses in a package's list or in its file registry (``list_path``, ``package_path``), and, with
+    ``out_dir``, a symbolic link in that folder that a write would go through."""
+    from ..package_digest import list_path, package_path
+
+    for reg_path, local in [*specs, (PACKAGE_LIST, PACKAGE_LIST)]:
+        why = ""
+        link = linked(local, source_dir) if reg_path != PACKAGE_LIST else None
+        if link:
+            why = f"{link} is a symbolic link; a package is published without links"
+        else:
+            try:
+                package_path(reg_path)
+                list_path(reg_path)
+            except ValueError as e:
+                why = str(e)
+        if not why and out_dir and os.path.isdir(out_dir):
+            target = linked(os.path.join(out_dir, *reg_path.split("/")), out_dir)
+            why = f"{target} in {out_dir} is a symbolic link, which the file would be written through" if target else ""
+        if why:
+            console.print(f"[red]✗ {namespace}: {reg_path if reg_path == PACKAGE_LIST else local}: {why}; nothing was "
+                          f"{'written' if out_dir else 'uploaded'}[/red]")
+            raise typer.Exit(1)
+
+
 def publish_extension_command(
     registry: Optional[str],
     source_dir: str,
@@ -1325,14 +1366,7 @@ def publish_extension_command(
         sent[reg_path] = local
 
     specs, warnings = extension_uploads(source_dir, manifest, ext_id, bundle_path)
-    from ..package_digest import package_path
-
-    for reg_path, local in specs:  # before anything is uploaded: a path a realm does not take is no package's
-        try:
-            package_path(reg_path)
-        except ValueError as e:
-            console.print(f"[red]✗ {namespace}: {local}: {e}[/red]")
-            raise typer.Exit(1)
+    refuse_unpackaged(specs, source_dir, namespace, out_dir)
     for warning in warnings:
         console.print(warning)
         failed += 1
@@ -1359,8 +1393,9 @@ def publish_extension_command(
             console.print(f"  To install it by address: the https url of its {PACKAGE_LIST}, and sha256:{checksum}")
 
     if out_dir and not failed:
-        console.print(f"[green]✓ Wrote {ext_id}@{ver} to {out_dir}[/green]")
-        return
+        published["digest"] = digest_of_published(packaged)
+        console.print(f"[green]✓ Wrote {ext_id}@{ver} to {out_dir}[/green]  {published['digest']}")
+        return published
 
     if not out_dir and not skip_publish and uploaded > 0:
         if not _publish_namespace(registry, namespace, network, identity):

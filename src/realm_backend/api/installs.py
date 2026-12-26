@@ -218,6 +218,9 @@ def switch(job):
     except Fail as e:
         fail(InstallJob["id", job.id], str(e))
         raise
+    ended_as = InstallJob["id", job.id]
+    if ended_as.status != "done":  # it ended while the switch waited: it says why, and nothing switched
+        raise Fail(f"the install {ended_as.id} failed in {ended_as.step}: {ended_as.error}")
 
 
 def prepare(proposal):
@@ -768,12 +771,12 @@ def sealed(job, files, manifest):
     return (yield from extensions.trust_package(named["checksum"], namespace, files, manifest))
 
 
-def publishing(name, version, checksum, but=""):
-    """The running job, other than ``but``, that puts the files of another package of ``name`` and ``version`` (one with
-    another ``checksum``) on the realm's frontend, or None."""
+def publishing(name, version, digest, but=""):
+    """The running job, other than ``but``, that puts the files of another package of ``name`` and ``version`` (one of
+    another package ``digest``) on the realm's frontend, or None."""
     return next((job.id for job in each(InstallJob, "status", "running")
                  if job.id != but and job.staged.get("publishing") == f"{name}@{version}"
-                 and job.change_list["checksum"] != checksum), None)
+                 and job.staged.get("files", job.change_list["checksum"]) != digest), None)
 
 
 def fetch_package(job):
@@ -783,6 +786,10 @@ def fetch_package(job):
     if text_of(files, packages.MANIFEST) is None:
         return (yield from fetch_text(job, files, packages.MANIFEST))
     manifest, name, version = manifest_of(job, files)
+    taken = sum(entry["size"] for path, entry in files.items() if packages.taken(path, manifest))
+    if taken > extensions.INSTALL_BYTES_MAX:  # by the list's sizes, before any file but the manifest is fetched
+        raise Fail(f"the package's files an install takes are {taken:,} bytes, more than the "
+                   f"{extensions.INSTALL_BYTES_MAX:,} the realm takes in one install")
     code = code_path(job, manifest)
     if code is not None and text_of(files, code) is None:
         return (yield from fetch_text(job, files, code))
@@ -795,9 +802,10 @@ def fetch_package(job):
     job = InstallJob["id", job.id]
     if job.status != "running":
         return None
-    extensions.refuse_overwrite(name, version, job.change_list["checksum"], job.id)
+    digest = extensions.listed_digest(files, manifest)
+    extensions.refuse_overwrite(name, version, digest, job.change_list["checksum"], job.id)
     row = job.staged["row"] if "row" in job.staged else row_of(name)  # a step run twice keeps what it found first
-    job.staged = {**job.staged, "approved_by": approver, "publishing": f"{name}@{version}", "row": row}
+    job.staged = {**job.staged, "approved_by": approver, "publishing": f"{name}@{version}", "files": digest, "row": row}
     return "publish_package"
 
 
@@ -844,6 +852,8 @@ def extension_of(job):
 
 def fetch_text(job, files, path):
     body = yield from packages.fetch(files, path, MAX_CHAPTER)
+    if InstallJob["id", job.id].status != "running":  # stopped while the file was fetched
+        return None
     url = files[path]["url"]
     text = store.decoded(url, 200, body, MAX_CHAPTER, is_json=path == packages.MANIFEST)
     try:
@@ -875,7 +885,7 @@ def publish_package(job):
     except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
         raise Fail(f"the realm's frontend did not store {key}: {str(e)[:200]}")
     job = InstallJob["id", job.id]
-    if job.status != "running":  # an uninstall ended it while the file was on its way: the file is noted again
+    if job.status != "running":  # stopped while the file was on its way: the reason stays, the file is noted again
         extensions.renote(name, version, digest, keys)
         return None
     job.staged = {**job.staged, "published": done + 1}
@@ -898,16 +908,28 @@ def finish_package(job):
         if job.status != "running":
             return
         stale_row(job, name)
-        extensions.adopt(name, version, manifest, source, named)
+        extensions.adopt(name, version, manifest, source, named, digest=extensions.listed_digest(files, manifest))
         done = {"approved_by": approver, "installed": f"{name}@{version}"}
     else:
         approver = yield from sealed(job, files, manifest)
         if InstallJob["id", job.id].status != "running":
             return
-        out = yield from codex.adopt(manifest, source, codex.digest_of(manifest, source), job.proposal,
-                                     job.change_list.get("department", ""))
-        done = {"approved_by": approver, "codex": out["codex"]}
-    job = InstallJob["id", job.id]
+        job_id = job.id
+
+        def running():
+            return InstallJob["id", job_id].status == "running"
+
+        def switched(key):  # the job ends done in the message that switches, so a later failure finds it ended
+            ended(InstallJob["id", job_id], {"approved_by": approver, "codex": key})
+
+        yield from codex.adopt(manifest, source, codex.digest_of(manifest, source), job.proposal,
+                               job.change_list.get("department", ""), still=running, switched=switched)
+        return
+    ended(InstallJob["id", job.id], done)
+
+
+def ended(job, done):
+    """``job`` is done, with what it installed (``done``)."""
     job.staged, job.step, job.status, job.finished_at = done, "switch", "done", chain.now()
 
 
