@@ -770,12 +770,12 @@ def sealed(job, files, manifest):
     return (yield from extensions.trust_package(named["checksum"], namespace, files, manifest))
 
 
-def publishing(name, version, checksum, but=""):
-    """The running job, other than ``but``, that puts the files of another package of ``name`` and ``version`` (one with
-    another ``checksum``) on the realm's frontend, or None."""
+def publishing(name, version, digest, but=""):
+    """The running job, other than ``but``, that puts the files of another package of ``name`` and ``version`` (one of
+    another package ``digest``) on the realm's frontend, or None."""
     return next((job.id for job in each(InstallJob, "status", "running")
                  if job.id != but and job.staged.get("publishing") == f"{name}@{version}"
-                 and job.change_list["checksum"] != checksum), None)
+                 and job.staged.get("files", job.change_list["checksum"]) != digest), None)
 
 
 def fetch_package(job):
@@ -797,9 +797,10 @@ def fetch_package(job):
     job = InstallJob["id", job.id]
     if job.status != "running":
         return None
-    extensions.refuse_overwrite(name, version, job.change_list["checksum"], job.id)
+    digest = extensions.listed_digest(files, manifest)
+    extensions.refuse_overwrite(name, version, digest, job.change_list["checksum"], job.id)
     row = job.staged["row"] if "row" in job.staged else row_of(name)  # a step run twice keeps what it found first
-    job.staged = {**job.staged, "approved_by": approver, "publishing": f"{name}@{version}", "row": row}
+    job.staged = {**job.staged, "approved_by": approver, "publishing": f"{name}@{version}", "files": digest, "row": row}
     return "publish_package"
 
 
@@ -902,7 +903,7 @@ def finish_package(job):
         if job.status != "running":
             return
         stale_row(job, name)
-        extensions.adopt(name, version, manifest, source, named)
+        extensions.adopt(name, version, manifest, source, named, digest=extensions.listed_digest(files, manifest))
         done = {"approved_by": approver, "installed": f"{name}@{version}"}
     else:
         approver = yield from sealed(job, files, manifest)

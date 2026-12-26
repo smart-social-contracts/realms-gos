@@ -220,7 +220,9 @@ icons, source maps and web manifests; anything else is `application/octet-stream
 registry lists, because the digest fixes the bytes, not the type they would be served as. A path with a lone
 surrogate is refused with the other paths that have no single reading.
 
-The extension's row keeps the digest, and `extension_list` shows it. A codex of the registry keeps it as `digest` in
+The extension's row keeps the digest, and `extension_list` shows it; one installed from an address keeps the digest of
+its files too, so that the same files install again from any list, or from the file registry, at their version. A
+quarter that its capital furnishes keeps an install task for each extension, version and package. A codex of the registry keeps it as `digest` in
 `codex_status`. A codex sent with the call has none.
 
 Otherwise the install fails with a message such as

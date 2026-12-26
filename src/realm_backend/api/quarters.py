@@ -668,10 +668,12 @@ def furnish(cid):
         for e in rows:
             if e.status == "installed" and e.version and has.get(e.id) != e.version:
                 if e.package:  # installed from an address: its url and checksum name every byte the capital runs
-                    job = (pending().get("jobs") or {}).get(e.id) or (yield from furnished(
+                    # A job is the install of these files at this version: another version or package is another job.
+                    key = f"{e.id} {e.version} {e.package['checksum']}"
+                    job = (pending().get("jobs") or {}).get(key) or (yield from furnished(
                         cid, "extension_install", {"extension": e.id, "version": e.version, **e.package})).get("job")
                     if job:
-                        jobs[e.id] = job
+                        jobs[key] = job
                     continue
                 if not e.digest:
                     raise Fail(UNRECORDED.format(extension=e.id, version=e.version))
@@ -684,7 +686,7 @@ def furnish(cid):
         if state["status"] == "failed" and chain.now() - state["finished_at"] >= INSTALL_AGAIN:
             set_pending({**pending(), "jobs": {n: j for n, j in pending()["jobs"].items() if n != name}})
         if state["status"] != "done":
-            raise Fail(f"{cid} has not installed {name}: {state['error'] or state['status']}")
+            raise Fail(f"{cid} has not installed {name.partition(' ')[0]}: {state['error'] or state['status']}")
 
 
 def furnished(cid, operation, args):

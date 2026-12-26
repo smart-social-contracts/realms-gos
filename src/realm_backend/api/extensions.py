@@ -697,20 +697,30 @@ def clear_folders(name):
     return left
 
 
-def refuse_overwrite(name, version, checksum=None, job=""):
+def refuse_overwrite(name, version, digest, checksum=None, job=""):
     """Refuse to put the files of ``name`` ``version`` where those of another package of that name and version are in use, or
     are being put by an install task: the frontend keeps them by name and version, so a member's page would mix the two.
-    ``checksum`` is that of the package's list, None for one of the file registry by its name; ``job`` its own task."""
+    The same files, of package digest ``digest``, may go again, from any list. ``checksum`` is that of the package's
+    list, None for one of the file registry by its name, which may replace an extension installed by name at its
+    version (``store_frontend``); ``job`` its own task."""
     from api import installs  # it imports the codex module, which imports this one
 
     ext = Extension["id", name]
-    if ext is not None and ext.status == "installed" and ext.version == version and (ext.package or {}).get(
-            "checksum") != checksum:
-        raise Conflict(f"{name} {version} is installed from other files: give the package another version, or uninstall "
-                       f"{name} first")
-    other = installs.publishing(name, version, checksum, job)
+    if ext is not None and ext.status == "installed" and ext.version == version and not same_files(ext, digest, checksum):
+        if checksum is not None or (ext.package or {}).get("url"):
+            raise Conflict(f"{name} {version} is installed from other files: give the package another version, or "
+                           f"uninstall {name} first")
+    other = installs.publishing(name, version, digest, job)
     if other:
         raise Conflict(f"{other} is installing {name} {version} from other files")
+
+
+def same_files(ext, digest, checksum):
+    """Whether the row ``ext`` holds the files of package digest ``digest``: by its digest, or, for a row installed from an
+    address before the realm kept an address install's digest, by the checksum of its list."""
+    if ext.digest:
+        return ext.digest == digest
+    return checksum is not None and (ext.package or {}).get("checksum") == checksum
 
 
 def adopt(name, version, manifest, source, package=None, digest=""):
@@ -763,7 +773,7 @@ def extension_install(c, args):
     if approver is None:
         approver = yield from trusted_or_founder(c, named, digest, namespace, checksum(manifest, source),
                                                  website=bool(package.frontend))
-    refuse_overwrite(args["extension"], args["version"])
+    refuse_overwrite(args["extension"], args["version"], digest)
     yield from store_frontend(package, f"/{namespace}/")
     ext = adopt(args["extension"], args["version"], manifest, source, digest=digest)
     return {"extension": ext.id, "version": ext.version, "approved_by": approver, "digest": digest}

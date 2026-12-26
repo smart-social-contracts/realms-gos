@@ -827,6 +827,38 @@ def test_files_a_by_name_install_stored_while_an_uninstall_ran_are_noted_again(r
     ok("extension_install", "ctl", **BY_NAME)
     assert stored == {A: blob(b"a2")}
 
+def test_the_same_files_from_another_list_install_again_at_their_version(realm, frontend):
+    """The package digest names the files an install takes: a list that names them again, with a file no install takes,
+    is the same package."""
+    stored, _ = frontend
+    first = voting(more=pages("1"))
+    ok("extension_install", "ctl", **first)
+    run_job()
+    before = dict(stored)
+    again = voting(OTHER, more={**pages("1"), "README.md": b"what it is"})
+    assert again["checksum"] != first["checksum"]
+    ok("extension_install", "ctl", **again)
+    run_job()
+    assert job("J-2")["status"] == "done" and stored == before and Extension["voting"].package == where(again)
+    assert Extension["voting"].digest == extensions.listed_digest(
+        packages.parse(fake_chain.state["web"][again["url"]][1].decode(), again["url"]), MANIFEST)
+
+
+def test_the_registrys_package_of_the_same_files_installs_over_one_from_an_address(realm, frontend):
+    stored, _ = frontend
+    served = {**MANIFEST, "backend": False}
+    files = {"frontend/dist/a.js": b"a1"}
+    args = package({"manifest.json": json.dumps(served).encode(), **files})
+    ok("extension_install", "ctl", **args, extension="voting", version="2.1.0")
+    run_job()
+    registry_holds({"frontend/dist/a.js": b"a2"})
+    assert "voting 2.1.0 is installed from other files" in denied("extension_install", "ctl", **BY_NAME)
+    assert stored == {A: blob(b"a1")}
+    registry_holds(files)  # the same manifest and files, by name
+    assert ok("extension_install", "ctl", **BY_NAME)["digest"] == Extension["voting"].digest
+    assert stored == {A: blob(b"a1")} and not Extension["voting"].package  # installed by name from now on
+
+
 # ---- a job read again after every wait
 
 
