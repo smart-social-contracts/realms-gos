@@ -63,8 +63,9 @@ def simulated():
     return [u for u in User.load_some(1, 1000) if made(u.id)]
 
 
-def test_the_manifest_declares_a_sandboxed_backend_and_no_host_import():
-    assert MANIFEST["runtime"] == "sandboxed" and MANIFEST["backend"] is True
+def test_the_manifest_declares_a_backend_and_no_host_import():
+    # The backend runs in the realm's sandbox (extension_call); the page is mounted in the realm page, not sandboxed.
+    assert MANIFEST["backend"] is True and "runtime" not in MANIFEST
     source = (EXT / "backend" / "entry.py").read_text()
     assert not [line for line in source.splitlines() if line.startswith(("import ", "from "))]
     assert sorted(p.name for p in (EXT / "backend").iterdir() if p.suffix == ".py") == ["entry.py"]
