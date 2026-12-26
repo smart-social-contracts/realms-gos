@@ -4,6 +4,7 @@ import { authClient, initializeAuthClient, login } from '$lib/auth';
 import { getTestModeIIBypass } from '$lib/config.js';
 import { isEmbeddedInPortal } from '$lib/portal-bridge.ts';
 import { queryMethodNames, withConcurrentQueryDedupe } from '$lib/utils/dedupeQueries';
+import { exposeDebugActors } from '$lib/debugGlobals';
 
 let rawCreateActor, canisterId, HttpAgent, Actor;
 let importsInitialized = false;
@@ -400,9 +401,5 @@ backendStore.subscribe((actor) => {
 	}
 });
 
-// Debug helper: expose backend globally in browser console
-if (typeof window !== 'undefined') {
-	window.__debug_backend = backend;
-	window.__debug_quarterBackend = quarterBackend;
-	console.log('🔍 Debug: backend available as window.__debug_backend');
-}
+// Debug helper, in a test build only: the backend in the browser console
+exposeDebugActors({ __debug_backend: backend, __debug_quarterBackend: quarterBackend });

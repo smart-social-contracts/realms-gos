@@ -230,10 +230,11 @@ async function applyDelegation(payload: {
   );
   scheduleRefresh();
   if (unchanged) return;
+  // The event says a session arrived, not whose: the identity stays in this module (getPortalDelegationIdentity), out
+  // of reach of any other script on the page that listens.
   window.dispatchEvent(
     new CustomEvent('portal:auth', {
       detail: {
-        identity: delegationIdentity,
         backendCanisterId: payload.backendCanisterId,
         expiresAt: payload.expiresAt
       }
