@@ -467,8 +467,8 @@ def test_a_single_file_codex_from_an_address_asks_the_rules_too(realm):  # noqa:
     source = SINGLE.replace('change["whole_realm"]', 'change["department"] == "Justice" or change["whole_realm"]')
 
     def listed(version, code):
-        manifest = {"id": "solo", "version": version, "codex_api_version": 2, "hooks": ["code", "text"], "capabilities": [],
-                    "update_rules": {"backend/hooks.py": "code", "*": "text"}}
+        manifest = {"id": "solo", "version": version, "kind": "codex", "codex_api_version": 2, "hooks": ["code", "text"],
+                    "capabilities": [], "update_rules": {"backend/hooks.py": "code", "*": "text"}}
         return served({"manifest.json": json.dumps(manifest).encode(), "backend/hooks.py": code.encode()},
                       f"https://raw.example.test/solo/{version}/")
 

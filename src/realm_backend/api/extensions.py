@@ -28,6 +28,9 @@ CHUNKS_MAX = FRONTEND_FILE_MAX // CHUNK_MAX + 1  # what a file of the most the r
 # 188,853 and maplibre-gl.css 70,024 of them). The bytes are counted as each chunk arrives.
 INSTALL_FILES_MAX = 100
 INSTALL_BYTES_MAX = 8_000_000
+# What the file registry's records say of a file's ``sha256`` when the registry hashed the bytes it holds itself; any
+# other value ("uploader") is a hash that whoever uploaded the file stated, and vouches for nothing.
+SHA256_BY_REGISTRY = "registry"
 # The first line of the text a package's digest is the SHA-256 of (``package_digest``).
 DIGEST_HEADER = "realms-gos/package-digest 1\n"
 # The content type the realm stores a frontend file with, by the end of its name: decided here, not taken from the
@@ -148,23 +151,23 @@ def pinned(digest):
     return not realm.require_marketplace_approval or f"sha256:{digest}" in (realm.trusted_approvers or [])
 
 
-def trust(digest, namespace=None, path=None, files=None, package=None, website=False):
+def trust(digest, namespace=None, path=None, package=None, website=False):
     """I-EXT-3, I-ADM-3: code is accepted when the ``package`` digest of every file fetched (``package_digest``,
     ``sha256:<hex>``) is pinned in the realm's ``trusted_approvers``, or ``sha256:<digest>`` is, or when the file
     registry reports ``namespace`` approved by a trusted approver (the other entries, by default the marketplace) for the
     ``package`` digest itself (the approval's ``digest``), when there is one. A pin of ``digest`` alone, the older
     checksum of a manifest and a backend, covers no other file: it trusts a package with no ``website`` files (frontend
     files the realm serves from its own site) and no other, and a refusal then names the package digest to pin instead.
-    With ``path``, that file of ``namespace`` must hash to ``digest``: the registry's approval holds only while the
-    namespace's files are the ones approved, but it does not say which hash that is. ``files`` are those that a
-    package's list at ``path`` names: they must be the namespace's own (``holds_package``).
+    With ``path``, that one file of ``namespace`` must hash to ``digest`` by the registry's own hash of the bytes it holds
+    (``sha256_source`` "registry", not a hash an uploader stated): the registry's approval holds only while the
+    namespace's files are the ones approved, but it does not say which hash that is.
     A generator; returns the pin or the approver ("" when the realm requires no approval)."""
     if not Realm["1"].require_marketplace_approval:
         return ""
-    return (yield from vouched(digest, namespace, path, files, package, website))
+    return (yield from vouched(digest, namespace, path, package, website))
 
 
-def vouched(digest, namespace=None, path=None, files=None, package=None, website=False):
+def vouched(digest, namespace=None, path=None, package=None, website=False):
     """Who vouches for the code of ``digest``, whether or not the realm requires it (``trust``), or a Fail that says why
     nobody does. A generator."""
     realm = Realm["1"]
@@ -180,14 +183,16 @@ def vouched(digest, namespace=None, path=None, files=None, package=None, website
     if namespace is None:
         raise Forbidden(f"code sha256:{digest} is neither allowlisted nor approved by the marketplace")
     if path is not None:
-        found = (yield from ask("get_file_size", namespace, path)).get("sha256")
+        held = yield from ask("get_file_size", namespace, path)
+        found = held.get("sha256")
         if not found:
             raise Forbidden(f"the marketplace's file registry has no {namespace}/{path}: nobody vouches for "
                             f"sha256:{digest}")
         if found != digest:
             raise Fail(f"{namespace}/{path} is sha256:{found}, not sha256:{digest}")
-        if files:  # before the approval, which ends when the namespace changes: what is compared here is what it covers
-            yield from holds_package(namespace, files)
+        if held.get("sha256_source") != SHA256_BY_REGISTRY:
+            raise Forbidden(f"the file registry did not hash {namespace}/{path} itself (sha256_source "
+                            f"{held.get('sha256_source') or 'missing'}): nobody vouches for sha256:{digest}")
     approval = registry_record((yield from registry_call("get_namespace_approval_icc", namespace, namespace)),
                                f"get_namespace_approval_icc {namespace}")
     if not approval.get("approved"):
@@ -205,20 +210,36 @@ def vouched(digest, namespace=None, path=None, files=None, package=None, website
     return approval["approver"]
 
 
-def holds_package(namespace, files):
-    """Refuse a package whose ``files``, as its list names them, are not those ``namespace`` holds in the file registry, or
-    whose manifest names another package than the namespace. The marketplace approves the files it finds there, and a list
-    among them can name any others. A generator."""
-    reply = registry_record((yield from registry_call("list_files", json.dumps({"namespace": namespace}), namespace)),
-                            f"list_files {namespace}", list)
-    held = {e.get("path"): e.get("sha256") for e in reply if isinstance(e, dict)}
-    for path, entry in files.items():
-        if held.get(path) != entry["sha256"]:
-            raise Forbidden(f"the package's {path} is not the one {namespace} holds: nobody vouches for it")
-    manifest = yield from extension_manifest(namespace)
+def listed_digest(files, manifest):
+    """The package digest (``package_digest``) of a package named by its list: over the SHA-256 that the list gives each
+    file an install takes (core.packages.taken), which is the rule the file registry's approval digest and the CLI
+    follow. Each of those files is checked against that hash when it is fetched, and the realm stores no other file of
+    the package, so the digest is that of every byte it installs."""
+    return package_digest({path: entry["sha256"] for path, entry in files.items() if packages.taken(path, manifest)})
+
+
+def package_vouched(checksum, namespace, files, manifest):
+    """Who vouches for the package whose list has ``checksum`` (``sha256:<hex>``) and names ``files``, with
+    ``manifest``, whether or not the realm requires it: the realm's pin of that checksum or of the package digest
+    (``listed_digest``); or a trusted approver whose approval of ``namespace``, the package's own ``ext/<id>/<version>``,
+    names that package digest. An approval without one vouches for nothing. A generator."""
+    digest = listed_digest(files, manifest)
+    pins = [a for a in Realm["1"].trusted_approvers or [] if a.startswith("sha256:")]
+    for pin in (checksum, digest):
+        if pin in pins:
+            return pin
     named = f"ext/{manifest.get('id') or manifest.get('name')}/{manifest.get('version')}"
     if named != namespace:
         raise Forbidden(f"{namespace} holds the package of {named}: nobody vouches for it")
+    return (yield from vouched(checksum.removeprefix("sha256:"), namespace, package=digest))
+
+
+def trust_package(checksum, namespace, files, manifest):
+    """``trust`` for a package named by its list (``package_vouched``). A generator; returns the pin or the approver ("" when
+    the realm requires no approval)."""
+    if not Realm["1"].require_marketplace_approval:
+        return ""
+    return (yield from package_vouched(checksum, namespace, files, manifest))
 
 
 def place(url):
@@ -239,14 +260,33 @@ def package_seal(c, args):
     required = bool(Realm["1"].require_marketplace_approval)
     namespace, path = place(args["url"])
     try:
-        by = yield from vouched(args["checksum"].removeprefix("sha256:"), namespace, path)
-        if by != args["checksum"]:  # an approval, not a pin: it covers the files of the namespace and no others
-            listed = yield from fetch(namespace, path)
-            if packages.is_package(listed):
-                yield from holds_package(namespace, packages.parse(listed, args["url"]))
+        by = yield from sealed_by(args["checksum"], args["url"], namespace, path)
     except Fail as e:
         return {"sealed": False, "by": "", "reason": str(e), "required": required}
     return {"sealed": True, "by": by, "reason": "", "required": required}
+
+
+def sealed_by(checksum, url, namespace, path):
+    """Who vouches for the bytes of ``checksum`` that the file registry serves at ``url`` (``package_seal``): a package
+    as its install would ask (``package_vouched``), a change list as ``vouched`` asks of one file. A generator."""
+    pins = [a for a in Realm["1"].trusted_approvers or [] if a.startswith("sha256:")]
+    if checksum in pins:
+        return checksum
+    try:
+        listed = yield from fetch(namespace, path)
+    except Fail as e:
+        raise Forbidden(f"the marketplace's file registry does not serve {namespace}/{path} ({e}): nobody vouches for "
+                        f"{checksum}")
+    found = "sha256:" + sandbox.sha256(listed)
+    if found != checksum:
+        raise Fail(f"{namespace}/{path} is {found}, not {checksum}")
+    if not packages.is_package(listed):
+        return (yield from vouched(checksum.removeprefix("sha256:"), namespace, path))
+    files = packages.parse(listed, url)
+    text = yield from fetch(namespace, packages.MANIFEST)
+    if sandbox.sha256(text) != files[packages.MANIFEST]["sha256"]:
+        raise Fail(f"{namespace}/{packages.MANIFEST} is not the one its list names")
+    return (yield from package_vouched(checksum, namespace, files, checked_manifest(text, namespace)))
 
 
 def decoded_content(content, what):

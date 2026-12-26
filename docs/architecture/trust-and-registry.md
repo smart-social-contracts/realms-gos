@@ -66,11 +66,15 @@ keeps an extension's files by its name and version, so a package with the name a
 files, is refused: give it another version, or uninstall the extension first.
 
 **The marketplace is the same route with a seal.** The address is the file registry's
-(`https://<file_registry>.icp0.io/ext/<id>/<version>/realms-package.json`), and `package_seal {url, checksum}` asks the
-registry whether it holds a list with that checksum there, in a namespace whose approver the realm trusts. The namespace
-must also hold every file the list names, with the same checksum, and be the package's own (`ext/<id>/<version>`):
-otherwise a list could lend the approval of the files beside it to other files. The Package
-Manager and the voting page show the seal. A realm that requires approval installs no package without it (below).
+(`https://<file_registry>.icp0.io/ext/<id>/<version>/realms-package.json`), and `package_seal {url, checksum}` asks
+whether somebody the realm trusts vouches for the package whose list has that checksum. It reads the list and the
+manifest that the registry serves there and computes the package digest of the files an install takes, from the hashes
+the list gives them (below, "The package digest"). The registry's approval of the namespace must name that digest, and
+the namespace must be the package's own (`ext/<id>/<version>`). The install asks the same of the list it fetched, and
+checks every file it takes against the list's hash for it, so an approval vouches for exactly the bytes the realm
+installs, wherever they are served from: a list cannot lend the approval of the files beside it to other files. The
+Package Manager and the voting page show the seal. A realm that requires approval installs no package without it
+(below).
 
 A version published before packages had a list installs by name: `extension_install {extension, version}` or
 `codex_install {codex, version}`, read from the realm's file registry. Adding the list to an approved version would void
@@ -98,12 +102,18 @@ and accepts it when either:
 
 1. the package digest below is pinned in `trusted_approvers`, or `sha256:<checksum>` is and the package has no
    frontend files (the checksum covers the manifest and the backend only, so it never lets the files the realm serves
-   from its own site in), or
+   from its own site in). For a package installed from an address, a pin of its list's checksum counts too: the list
+   names the hash of every file. Or
 2. the registry says the namespace is approved, the approver is one the realm trusts, and the approval names the
-   package digest the install computed over the files it fetched (the approval's `digest`). An approval that names
-   another digest, or none, does not count: the files are not the ones reviewed, or nobody said which they were.
-   For a package installed from an address (its list's url and checksum), the files its list names must also be
-   the namespace's own.
+   package digest of the files the install takes (the approval's `digest`): computed over the bytes it fetched, or, for
+   a package installed from an address, from the hashes its list gives them, each checked against the bytes as they
+   arrive. An approval that names another digest, or none, does not count: the files are not the ones reviewed, or
+   nobody said which they were. A package installed from an address must also be the namespace's own: its manifest
+   names the `ext/<id>/<version>` its address does.
+
+A file the registry vouches for by its path, such as a change list's seal or the release wasm of `realm_upgrade`, counts
+only by the hash the registry took of the bytes it holds: its record must say `sha256_source` `"registry"`. A hash
+an uploader stated (`"uploader"`) vouches for nothing.
 
 An install refused because its pin covers no frontend files says which package digest to pin instead.
 
@@ -139,12 +149,15 @@ listing's package:
 ### The package digest
 
 An install from the registry also computes the digest of every file it takes, over the bytes it fetched. A hash the
-registry reports is never used. The files are those the install fetches:
+registry reports is never used. An install from an address computes it from the hashes its list gives the files it
+takes, and stores no other file of the package. The files are those the install fetches (`core.packages.taken`, the
+CLI's `taken` and the file registry's rule):
 
 - **An extension** (`extension_install`): `manifest.json`, `backend/entry.py` when the manifest sets `backend`, and
-  every `frontend/**` file `list_files` names.
-- **A codex** (`codex_install` with `codex` and `version`): `manifest.json` and `backend/hooks.py`, and nothing else,
-  even if the package holds frontend files.
+  every `frontend/**` file (`list_files` names them, or the package's list).
+- **A codex** (`codex_install`): `manifest.json` and `backend/hooks.py`, and nothing else, even if the package holds
+  frontend files. Its manifest says `"kind": "codex"`, which a codex installed from an address must: the rule that
+  takes `backend/hooks.py` is the manifest's.
 
 The digest is `sha256:` followed by the hex SHA-256 of this text:
 

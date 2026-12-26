@@ -45,7 +45,8 @@ def voting(at=SITE, more=None, source=VOTING, **changes):
 
 
 def codex_package(at=SITE, version="1.0.0"):
-    return package({"manifest.json": json.dumps(manifest(version)).encode(), "backend/hooks.py": SOURCE.encode()}, at)
+    return package({"manifest.json": json.dumps(manifest(version, kind="codex")).encode(),
+                    "backend/hooks.py": SOURCE.encode()}, at)
 
 
 def job(job_id="J-1"):
@@ -83,7 +84,8 @@ def registry(realm):
         return [{"path": path, "sha256": sha(body)} for (at, path), body in held.items() if at == namespace]
 
     fake_chain.peer("registry", list_files=files,
-                    get_file_size=lambda arg: {"sha256": sha(of(arg))} if of(arg) else {"error": "not found"},
+                    get_file_size=lambda arg: {"sha256": sha(of(arg)), "sha256_source": "registry"} if of(arg)
+                    else {"error": "not found"},
                     get_file=lambda arg: {"content_b64": base64.b64encode(of(arg)).decode()} if of(arg) else {"error": "not found"},
                     get_namespace_approval_icc=lambda ns: approvals.get(ns, {"approved": False, "status": "unapproved"}))
     r = Realm["1"]
@@ -93,12 +95,21 @@ def registry(realm):
 
 
 def seal(registry, args, namespace="ext/voting/2.1.0", approver="market"):
-    """The file registry holds the package of ``args`` in ``namespace``, as it is served, and ``approver`` approved it."""
+    """The file registry holds the package of ``args`` in ``namespace``, as it is served, and ``approver`` approved it,
+    for the package digest of the files it holds there."""
     held, approvals = registry
     at = args["url"].rpartition("/")[0] + "/"
     held.update({(namespace, url.removeprefix(at)): body for url, (_, body) in fake_chain.state["web"].items()
                  if url.startswith(at)})
-    approvals[namespace] = {"approved": True, "approver": approver}
+    approvals[namespace] = {"approved": True, "approver": approver, "digest": approved_digest(held, namespace)}
+
+
+def approved_digest(held, namespace):
+    """The package digest a file registry names in its approval of ``namespace``: of the bytes it holds there itself, of
+    the files an install takes."""
+    files = {path: body for (at, path), body in held.items() if at == namespace}
+    taken = json.loads(files["manifest.json"])
+    return extensions.package_digest({path: sha(body) for path, body in files.items() if packages.taken(path, taken)})
 
 
 # ---- the same two arguments install an extension, a single-file codex and a layered one
@@ -235,7 +246,7 @@ def test_a_realm_that_requires_the_seal_installs_only_what_the_marketplace_vouch
     args = make(f"https://registry-id.icp0.io/{namespace}/")
     unsealed = ok("package_seal", "alice", **args)
     assert not unsealed["sealed"] and unsealed["required"] and "nobody vouches" in unsealed["reason"]
-    failing(op, "nobody vouches for", **args)
+    failing(op, "is not approved by the marketplace", **args)
     seal(registry, args, namespace, approver="someone-else")
     assert "does not trust" in ok("package_seal", "alice", **args)["reason"]
     failing(op, "whom this realm does not trust", **args)
@@ -250,9 +261,9 @@ def test_the_seal_is_on_the_bytes_not_on_the_address(registry):
     seal(registry, voting(SEALED))
     forged = voting(SEALED, source=VOTING + "\n# other")
     assert "is sha256:" in ok("package_seal", "alice", **forged)["reason"]
-    failing("extension_install", "is sha256:", **forged)
+    failing("extension_install", "ext/voting/2.1.0 is approved for sha256:", **forged)
     elsewhere = voting("https://evil.example/ext/voting/2.1.0/", source=VOTING + "\n# other")
-    failing("extension_install", "is sha256:", **elsewhere)
+    failing("extension_install", "ext/voting/2.1.0 is approved for sha256:", **elsewhere)
     assert Extension["voting"] is None
 
 
@@ -262,6 +273,21 @@ def test_a_realm_can_pin_a_package_nobody_else_vouches_for(registry):
     ok("extension_install", "ctl", **args)
     run_job()
     assert job()["approved_by"] == args["checksum"]
+
+
+def test_a_pin_of_the_package_digest_vouches_for_the_same_files_under_any_list(registry):
+    """The digest covers the files an install takes: a list that adds a file the install does not take names the same."""
+    pinned = voting(more={"frontend/dist/a.js": b"a"})
+    files = packages.parse(fake_chain.state["web"][pinned["url"]][1].decode(), pinned["url"])
+    digest = extensions.listed_digest(files, MANIFEST)
+    ok("realm_configure_trust_policy", "ctl", trusted_approvers=[digest])
+    relisted = voting("https://raw.example.test/org/repo/ffff/voting/", more={"frontend/dist/a.js": b"a", "README.md": b"hi"})
+    assert relisted["checksum"] != pinned["checksum"]
+    ok("extension_install", "ctl", **relisted)
+    run_job()
+    assert job()["status"] == "done" and job()["approved_by"] == digest
+    other = voting("https://raw.example.test/org/repo/eeee/voting/", more={"frontend/dist/a.js": b"b"})
+    failing("extension_install", "nobody vouches for it", **other)
 
 
 def test_a_realm_that_requires_no_seal_still_shows_its_voters_whether_there_is_one(registry):
@@ -282,16 +308,41 @@ def test_a_layered_codexs_change_list_can_carry_the_seal(registry):
     assert ok("package_seal", "alice", **args)["sealed"]
 
 
-def test_a_sealed_list_vouches_only_for_the_files_of_its_own_namespace(registry):
-    """The marketplace approves the files it finds in a namespace, and a list among them can name any others."""
-    held, _ = registry
-    args = voting("https://evil.example/ext/voting/2.1.0/", source=VOTING + "\n# nobody looked at this")
+def test_a_change_lists_seal_takes_only_the_hash_the_registry_computed(registry):
+    """A file the registry names by path vouches for its bytes by the hash the registry took of them, not one an uploader
+    stated."""
+    args = change_list(own_layer(), url="https://registry-id.icp0.io/changes/arcadia/first/list.json")
+    held, approvals = registry
+    held[("changes/arcadia/first", "list.json")] = fake_chain.state["web"][args["url"]][1]
+    approvals["changes/arcadia/first"] = {"approved": True, "approver": "market"}
+    registry_peer = fake_chain.state["peers"]["registry"]
+    registry_peer.replies["get_file_size"] = {"sha256": args["checksum"].removeprefix("sha256:"), "sha256_source": "uploader"}
+    sealed = ok("package_seal", "alice", **args)
+    assert not sealed["sealed"] and "did not hash changes/arcadia/first/list.json itself" in sealed["reason"]
+
+
+def test_an_approval_vouches_only_for_the_package_digest_it_names(registry):
+    """The marketplace approves the files it finds in a namespace, and the registry names their package digest, hashed
+    from the bytes it holds. A list served beside them, or a hash its records state as an uploader gave it, lends that
+    approval to no other bytes."""
+    held, approvals = registry
+    other = VOTING + "\n# nobody looked at this"
+    args = voting("https://evil.example/ext/voting/2.1.0/", source=other)
     seal(registry, args)
     held[("ext/voting/2.1.0", "backend/entry.py")] = VOTING.encode()  # what the marketplace looked at
-    assert "backend/entry.py is not the one" in ok("package_seal", "alice", **args)["reason"]
-    failing("extension_install", "backend/entry.py is not the one ext/voting/2.1.0 holds", **args)
-    del held[("ext/voting/2.1.0", "backend/entry.py")]
-    failing("extension_install", "nobody vouches for it", **args)
+    approvals["ext/voting/2.1.0"]["digest"] = approved_digest(held, "ext/voting/2.1.0")
+    stated = {"backend/entry.py": sha(other.encode())}  # what an uploader stated, unchecked
+    registry_peer = fake_chain.state["peers"]["registry"]
+    registry_peer.replies["list_files"] = lambda arg: [
+        {"path": path, "sha256": stated.get(path) or sha(body), "sha256_source": "uploader" if path in stated else "registry"}
+        for (at, path), body in held.items() if at == json.loads(arg)["namespace"]]
+    reason = ok("package_seal", "alice", **args)["reason"]
+    assert "ext/voting/2.1.0 is approved for sha256:" in reason
+    failing("extension_install", "ext/voting/2.1.0 is approved for sha256:", **args)
+    assert Extension["voting"] is None
+    del approvals["ext/voting/2.1.0"]["digest"]  # an approval that names no digest names no files
+    assert "approved without a package digest" in ok("package_seal", "alice", **args)["reason"]
+    failing("extension_install", "approved without a package digest", **args)
     assert Extension["voting"] is None
 
 

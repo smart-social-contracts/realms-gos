@@ -745,6 +745,8 @@ def manifest_of(job, files):
     else:
         manifest = codex.read_manifest(text, "the package")
         name, version = manifest["id"], manifest["version"]
+        if manifest.get("kind") != "codex":  # the files an approval's digest covers are a codex's only by this mark
+            raise Fail('the package\'s manifest does not say "kind": "codex": extension_install installs it')
         codex.runnable(manifest)
     wanted_name, wanted_version = named.get("name", name), named.get("version", version)
     if (wanted_name, wanted_version) != (name, version):
@@ -752,11 +754,12 @@ def manifest_of(job, files):
     return manifest, name, version
 
 
-def sealed(job, files):
-    """Who vouches for the package and its ``files``, or a Fail when the realm requires it and nobody does
-    (api.extensions.trust)."""
+def sealed(job, files, manifest):
+    """Who vouches for the package of ``files`` and ``manifest``, or a Fail when the realm requires it and nobody does
+    (api.extensions.trust_package): the approval must name the digest of the files the install takes."""
     named = job.change_list
-    return (yield from extensions.trust(named["checksum"].removeprefix("sha256:"), *extensions.place(named["url"]), files))
+    namespace, _ = extensions.place(named["url"])
+    return (yield from extensions.trust_package(named["checksum"], namespace, files, manifest))
 
 
 def publishing(name, version, checksum, but=""):
@@ -782,7 +785,7 @@ def fetch_package(job):
     for path in files:
         if path.startswith("frontend/") and files[path]["size"] > extensions.FRONTEND_FILE_MAX:
             raise Fail(f"{path} is larger than the {extensions.FRONTEND_FILE_MAX} bytes the realm copies to its frontend")
-    approver = yield from sealed(job, files)
+    approver = yield from sealed(job, files, manifest)
     job = InstallJob[job.id]
     extensions.refuse_overwrite(name, version, job.change_list["checksum"], job.id)
     job.staged = {**job.staged, "approved_by": approver, "publishing": f"{name}@{version}"}
@@ -835,7 +838,7 @@ def finish_package(job):
         extensions.adopt(name, version, manifest, source, named)
         done = {"approved_by": job.staged.get("approved_by", ""), "installed": f"{name}@{version}"}
     else:
-        approver = yield from sealed(job, files)
+        approver = yield from sealed(job, files, manifest)
         if InstallJob[job.id].status != "running":
             return
         out = yield from codex.adopt(manifest, source, codex.digest_of(manifest, source), job.proposal,
