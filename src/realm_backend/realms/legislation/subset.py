@@ -165,20 +165,58 @@ def opnames():
     return dict(enumerate(opcode.opname))
 
 
-def instructions(code, names):
-    """``(name, arg)`` per instruction, EXTENDED_ARG folded in, CACHE entries dropped."""
-    out, extended = [], 0
+# CPython 3.13's jumps (Lib/dis.py, _get_jump_target), with the number of their cache entries: a forward jump lands
+# 2 * arg bytes after the end of its cache entries, a backward one 2 * arg bytes before it. None is absolute on 3.13.
+JUMPS_313 = {"FOR_ITER": 1, "JUMP_FORWARD": 0, "POP_JUMP_IF_FALSE": 1, "POP_JUMP_IF_NONE": 1,
+             "POP_JUMP_IF_NOT_NONE": 1, "POP_JUMP_IF_TRUE": 1, "SEND": 1, "JUMP_BACKWARD": 1,
+             "JUMP_BACKWARD_NO_INTERRUPT": 0}  # fmt: skip
+BACKWARD_313 = ("JUMP_BACKWARD", "JUMP_BACKWARD_NO_INTERRUPT")
+
+
+def decoded(code, names):
+    """``(start, offset, name, arg)`` per instruction: ``start`` is where a jump to it lands (its first EXTENDED_ARG,
+    if it has one), ``offset`` where the instruction itself is; EXTENDED_ARG folded in, CACHE entries dropped."""
+    out, extended, start = [], 0, None
     raw = code.co_code
     for i in range(0, len(raw), 2):
         name = names.get(raw[i], f"OPCODE_{raw[i]}")
         arg = raw[i + 1] | extended
         if name == "EXTENDED_ARG":
             extended = arg << 8
+            start = i if start is None else start
             continue
         extended = 0
         if name != "CACHE":
-            out.append((name, arg))
+            out.append((i if start is None else start, i, name, arg))
+        start = None
     return out
+
+
+def instructions(code, names):
+    """``(name, arg)`` per instruction, EXTENDED_ARG folded in, CACHE entries dropped."""
+    return [(name, arg) for _, _, name, arg in decoded(code, names)]
+
+
+def jump_targets(code, found):
+    """The offsets in ``code``, whose instructions ``decoded`` gives as ``found``, that a jump lands on: worked out from
+    the written table on 3.13, by ``dis`` elsewhere."""
+    if sys.version_info[:2] != (3, 13):
+        import dis  # the laptop and CI; the canister never reaches this line
+
+        return set(dis.findlabels(code.co_code))
+    targets = set()
+    for _, offset, name, arg in found:
+        if name in JUMPS_313:
+            end = offset + 2 + 2 * JUMPS_313[name]
+            targets.add(end - 2 * arg if name in BACKWARD_313 else end + 2 * arg)
+    return targets
+
+
+def landings(code, names):
+    """The indexes, in ``instructions(code, names)``, of the instructions a jump lands on."""
+    found = decoded(code, names)
+    targets = jump_targets(code, found)
+    return {i for i, (start, _, _, _) in enumerate(found) if start in targets}
 
 
 def strings(const):
@@ -337,8 +375,9 @@ class Check:
         ops = instructions(code, self.names)
         self.no_defaults(ops)
         self.bound_once(code, ops, {"self", event} - {None}, nested)
+        landed = landings(code, self.names)
         for i, (name, arg) in enumerate(ops):
-            if name == "STORE_ATTR" and not self.on_the_event(code, ops, i, event):
+            if name == "STORE_ATTR" and not self.on_the_event(code, ops, i, event, landed):
                 attr = code.co_names[arg]
                 self.refuse(f".{attr} = ...: {NO_STORE}", f".{attr}")
             if name == "CALL_INTRINSIC_1" and arg not in _INTRINSICS:
@@ -376,13 +415,14 @@ class Check:
             return arg >> 1
         return arg
 
-    def on_the_event(self, code, ops, i, event):
+    def on_the_event(self, code, ops, i, event, landed):
         """Whether the object the attribute is stored on was just loaded as the event the hook was given (``event``): the
         one object a call gets fresh that a chapter may write on, and whose fields the layers seal one after another.
         Nothing else: a store on ``self`` would change what the layers above read, as one instance runs them all, and
         anything else, a parameter included, may outlive the call: an SDK function, the calendar, a view, another
-        chapter."""
-        if event is None or i == 0:
+        chapter. The store is reached only through the load just before it: no jump lands on it (``landed``), as one
+        from a conditional or a boolean expression would, with another object to store on."""
+        if event is None or i == 0 or i in landed:
             return False
         name, arg = ops[i - 1]
         if name in ("LOAD_FAST", "LOAD_FAST_CHECK"):

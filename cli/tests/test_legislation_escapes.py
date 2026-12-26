@@ -364,6 +364,60 @@ def test_both_checkers_refuse_an_augmented_store_on_the_event():
         subset_ast.check(text, "x/town/procedure.py")
 
 
+# A store whose object a conditional or a boolean expression picks: the event on one branch, something that outlives the
+# call on another (a method shared by every call, an SDK function). The bytecode check and the syntax tree check refuse
+# each; a store on the event of a value so picked, or after a branch, still loads in both.
+PICKED_STORES = {
+    "a conditional between a method and the event": "        target = type(self).helper\n"
+    "        (target if event.at == 0 else event).planted = 42\n"
+    "        self.ggg.notification_send(text=str(type(self).helper.planted))\n",
+    "an or between an SDK function and the event": "        (Money.times or event).seen = 1\n",
+    "an and between the event and a method": "        (event and type(self).helper).seen = 1\n",
+    "a conditional between the event and a method": "        (event if event.at else type(self).helper).seen = 1\n",
+}
+STORES_ON_THE_EVENT = {
+    "a conditional value": "        event.seen = 1 if event.at == 0 else 2\n",
+    "an or value": "        event.seen = event.at or 2\n",
+    "after a branch": "        seen = 1\n        if event.at:\n            seen = 2\n        event.seen = seen\n",
+    "in a loop": "        for n in (1, 2):\n            event.seen = n\n",
+}
+
+
+def _store_chapter(body):
+    return (
+        "from realms.legislation import above, Money\n\nclass Tax(above('tax')):\n"
+        "    def helper(self):\n        return 1\n\n    def on_transfer_create(self, event):\n" + body
+    )
+
+
+def _store_codex():
+    return Codex(["x/town"], realm="x/town", operations=["transfer_create", "notification_send"])
+
+
+@pytest.mark.parametrize("store", sorted(PICKED_STORES))
+def test_both_checkers_refuse_a_store_on_an_object_a_condition_picks(store):
+    from realms.legislation import subset_ast
+
+    text = _store_chapter(PICKED_STORES[store])
+    with pytest.raises(Refused, match="never on self or anything else"):
+        _store_codex().load("x/town", "tax", text)
+    with pytest.raises(Refused, match="never on self or anything else"):
+        subset_ast.check(text, "x/town/tax.py")
+
+
+@pytest.mark.parametrize("store", sorted(STORES_ON_THE_EVENT))
+def test_both_checkers_load_a_store_on_the_event_after_a_branch(store):
+    from realms.legislation import Event, subset_ast
+
+    text = _store_chapter(STORES_ON_THE_EVENT[store])
+    subset_ast.check(text, "x/town/tax.py")
+    c = _store_codex()
+    c.load("x/town", "tax", text)
+    event = Event("u", {}, {}, 0)
+    c.instance("tax", c.context()).on_transfer_create(event)
+    assert event.seen in (1, 2)
+
+
 @pytest.mark.parametrize(
     "name",
     ["limit", "capital", "cap", "charge", "approved_by", "running_layer", "total"],
