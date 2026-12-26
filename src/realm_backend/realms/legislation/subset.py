@@ -220,9 +220,12 @@ def landings(code, names):
 
 
 def strings(const):
-    """Every string inside a constant: a string, or the strings of a tuple or frozenset."""
+    """Every string inside a constant: a string, a bytes value read a byte a character (Latin-1), so that ``b"__"``
+    is ``"__"``, or the strings of a tuple or frozenset."""
     if isinstance(const, str):
         return [const]
+    if isinstance(const, bytes):
+        return [const.decode("latin-1")]
     if isinstance(const, (tuple, frozenset)):
         return [s for item in const for s in strings(item)]
     return []

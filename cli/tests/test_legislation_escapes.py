@@ -624,3 +624,55 @@ def test_every_sdk_class_that_refuses_a_store_refuses_a_delete():
                if isinstance(value, type) and value.__module__ == module.__name__ and "__setattr__" in vars(value)]
     assert len(classes) > 10
     assert [c.__qualname__ for c in classes if "__delattr__" not in vars(c)] == []
+
+
+# str.format and str.format_map read the attributes a template names, so a chapter writes f-strings: getattr and hasattr
+# give neither, whatever the name was built from, and a template spelled in bytes is read as a string is.
+FORMAT_LOOKUPS = {
+    "getattr of format": "getattr(t, 'format')(self)",
+    "getattr of a format_map built at run time": "getattr(t, '_'.join(['format', 'map']))({'x': self})",
+    "hasattr of format": "hasattr(t, 'format')",
+    "getattr of format on str": "getattr(type(t), 'format')(t, self)",
+}
+
+
+def _template_chapter(line):
+    return (
+        "from realms.legislation import above\n\nclass Tax(above('tax')):\n"
+        "    def on_transfer_create(self, event):\n"
+        "        t = '_'.join(['{0.', '', 'class', '', '}'])\n"
+        f"        self.ggg.notification_send(text=str({line}))\n"
+    )
+
+
+@pytest.mark.parametrize("lookup", sorted(FORMAT_LOOKUPS))
+def test_getattr_and_hasattr_give_no_format_method(lookup):
+    from realms.legislation import Event
+
+    c = _store_codex()
+    c.load("x/town", "tax", _template_chapter(FORMAT_LOOKUPS[lookup]))
+    context = c.context()
+    with pytest.raises(LegislationError, match="write an f-string, str.format reads attributes named in the template"):
+        c.instance("tax", context).on_transfer_create(Event("u", {}, {}, 0))
+    assert context.effects.queued == []
+
+
+BYTES_TEMPLATES = {
+    "a bytes dunder": "        t = b'__class__'\n",
+    "adjacent bytes literals": "        t = (b'{0._' b'_class_' b'_}').decode()\n",
+    "bytes the compiler folds": "        t = (b'{0._' + b'_class_' + b'_}').decode()\n",
+}
+
+
+@pytest.mark.parametrize("template", sorted(BYTES_TEMPLATES))
+def test_both_checkers_read_a_bytes_constant_as_a_string(template):
+    from realms.legislation import subset_ast
+
+    text = (
+        "from realms.legislation import above\n\nclass Tax(above('tax')):\n"
+        "    def on_transfer_create(self, event):\n" + BYTES_TEMPLATES[template]
+    )
+    with pytest.raises(Refused, match="no dunder names in a chapter, in strings either"):
+        _store_codex().load("x/town", "tax", text)
+    with pytest.raises(Refused, match="no dunder names in a chapter, in strings either"):
+        subset_ast.check(text, "x/town/tax.py")

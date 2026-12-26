@@ -506,9 +506,11 @@ class Check:
 
     def folded(self, node):
         """The string a constant expression of strings folds to: ``'a' + 'b'``, ``'ab' * 2`` or ``2 * 'ab'``, up to the
-        4096 characters the compiler folds. None for any other expression."""
+        4096 characters the compiler folds; bytes the same, read a byte a character. None for any other expression."""
         ast = self.ast
         if isinstance(node, ast.Constant):
+            if isinstance(node.value, bytes):
+                return node.value.decode("latin-1")
             return node.value if isinstance(node.value, str) else None
         if not isinstance(node, ast.BinOp):
             return None
@@ -542,6 +544,8 @@ class Check:
             self.refuse(node, f"{value!r}: {NO_FLOAT}")
         if isinstance(value, str):
             self.text(node, value)
+        if isinstance(value, bytes):  # read a byte a character, as the bytecode check reads it
+            self.text(node, value.decode("latin-1"))
 
     def text(self, node, value):
         """A string of the chapter, written or folded from constants."""

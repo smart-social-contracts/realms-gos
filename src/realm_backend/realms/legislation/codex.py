@@ -27,7 +27,7 @@ from realms.legislation.chapter import (
 from realms.legislation.context import Context
 from realms.legislation.errors import LegislationError, Refused
 from realms.legislation.sealed import Sealed, freeze
-from realms.legislation.subset import FRAME_ATTRIBUTES
+from realms.legislation.subset import FORMAT_METHODS, FRAME_ATTRIBUTES
 
 SDK, GGG = "realms.legislation", "ggg"
 # The built-ins a chapter may use. Not here, so not there: exec, eval, compile, globals, locals, setattr, delattr,
@@ -113,7 +113,8 @@ def one_argument_type(obj, *rest):
 
 
 def no_dunder(fn):
-    """``getattr`` and ``hasattr`` as a chapter gets them: never for a dunder name or a frame's."""
+    """``getattr`` and ``hasattr`` as a chapter gets them: never for a dunder name or a frame's, nor for ``format`` and
+    ``format_map``, which read the attributes a template names (subset.FORMAT_METHODS)."""
 
     def guarded(obj, name, *rest):
         if (
@@ -123,6 +124,10 @@ def no_dunder(fn):
         ):
             raise LegislationError(
                 f"{fn.__name__}({name!r}): no dunder or frame attribute access in a chapter"
+            )
+        if name in FORMAT_METHODS:
+            raise LegislationError(
+                f"{fn.__name__}({name!r}): write an f-string, str.format reads attributes named in the template"
             )
         return fn(obj, name, *rest)
 
