@@ -178,8 +178,8 @@ Each release has `packages.lock.json`: every codex and extension it offers, with
   from that tar, without building anything. Each id appears once, every package a codex depends on is listed, and the
   version has no leading "v" (`0.8.3`, `main`).
 - **In a release.** A job that may only read, with no token in its checkout, builds the bundles (its `npm install`
-  runs other people's scripts), the tar and the list. The release job runs no npm: it computes the list again from
-  the tar, stops if it differs, and adds `packages-<tag>.tar.gz` and `packages-<tag>.lock.json` to the assets and to
+  runs other people's scripts), the tar and the list. The release job builds no package bundle (it still builds the
+  two frontends with `npm ci --ignore-scripts`): it computes the list again from the tar, stops if it differs, and adds `packages-<tag>.tar.gz` and `packages-<tag>.lock.json` to the assets and to
   the signed `checksums-<tag>.txt`.
 - **Publishing the packages.** First check `packages-<tag>.tar.gz` and `packages-<tag>.lock.json` against the release's
   signed `checksums-<tag>.txt`: the list alone says nothing about who made it.

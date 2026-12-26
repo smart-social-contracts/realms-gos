@@ -254,7 +254,8 @@ jobs:
   # them, in one deterministic tar, and the list of their digests (packages.lock.json). The extension bundles are built
   # here, each from its committed package-lock.json with `npm ci --ignore-scripts` (realms files build); the job can
   # still read and nothing more: no write permission, no token kept in the checkout. The release job takes the tar and
-  # the list as an artifact, runs no npm, and signs them only if the list it computes from the tar is the same.
+  # the list as an artifact, builds no package bundle, and signs them only if the list it computes from the tar is the
+  # same. (It does build the two frontends with npm; moving those builds to a job like this one is still to do.)
   packages:
     name: The release's packages and their list
     needs: tag
@@ -307,9 +308,10 @@ jobs:
           && needs.gate.result == 'success'
           && needs.packages.result == 'success' }}
     runs-on: ubuntu-latest
+    # contents: write for the draft release and its assets; nothing here writes packages. The checkout keeps no token,
+    # and the release tools are installed at fixed versions.
     permissions:
       contents: write
-      packages: write
 
     steps:
       # The gate's own verdict, read again: a final goes on only if the gate says every test passed, so a gate that
@@ -331,6 +333,7 @@ jobs:
           ref: ${{ needs.tag.outputs.sha }}
           fetch-depth: 0
           submodules: recursive
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -352,8 +355,8 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install build twine
+          python -m pip install pip==26.1.1
+          pip install build==1.6.1 twine==7.0.0
           pip install -r requirements.txt
           pip install -e cli/
 
@@ -407,8 +410,8 @@ jobs:
           cp src/realm_backend/realm_backend.did ./realm_backend.did
           echo "✅ Candid declarations copied, DID file ready"
 
-      # The packages job's tar and list. No npm runs here: the list is computed again from the tar, and the release
-      # stops if it differs from the one that job wrote. Both are then signed with the other assets; the packages are
+      # The packages job's tar and list. No package bundle is built here: the list is computed again from the tar, and
+      # the release stops if it differs from the one that job wrote. Both are then signed with the other assets; the packages are
       # published from the tar (`realms files publish-packages`), so the registry gets the bytes the list names.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
