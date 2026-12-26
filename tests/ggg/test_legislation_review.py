@@ -87,6 +87,20 @@ def test_an_entity_outside_the_view_cannot_be_imported(entity):
     assert out["errors"] == [f"x/town/register.py:1: ImportError: cannot import name '{entity}' from 'ggg' (unknown location)"]
 
 
+def test_the_entities_and_rows_a_chapter_reads_refuse_a_delete(monkeypatch):
+    from core import legislation_sandbox as program
+    from realms.legislation import LegislationError
+
+    monkeypatch.setitem(program.STATE, "ready", True)
+    monkeypatch.setattr(program, "rpc", lambda action, **kw: {"id": "L-1", "owner": "User:alice"}, raising=False)
+    land = program.ggg_module(["Land"], {}).Land
+    row = land.get("L-1")
+    for value, attribute in ((land, "get"), (row, "owner")):
+        with pytest.raises(LegislationError, match="read-only in a chapter"):
+            delattr(value, attribute)
+    assert row.owner == "User:alice"
+
+
 # ── 2. Secrets never cross ──────────────────────────────────────────────────────────────────────────────────────
 
 INVITES = register('''    def on_invite_create(self, event):

@@ -111,6 +111,9 @@ class Forbid(metaclass=Sealed):
     def __setattr__(self, name, value):
         raise LegislationError("a forbid never changes")
 
+    def __delattr__(self, name):
+        raise LegislationError("a forbid never changes")
+
 
 def forbid(op, expression, each=None, legislation=None):
     """A rule that refuses GGG operation ``op`` whenever ``expression`` is true (layered-codex.md §6)."""

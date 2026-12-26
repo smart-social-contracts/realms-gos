@@ -674,6 +674,7 @@ def test_ggg_entities_are_importable_read_only_through_the_codex_modules():
         "globals",
         "locals",
         "setattr",
+        "delattr",
         "open",
         "vars",
         "input",

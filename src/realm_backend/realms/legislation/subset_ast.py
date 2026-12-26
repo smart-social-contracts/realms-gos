@@ -25,7 +25,7 @@ from realms.legislation.subset import (
 MARKS = ("fixed", "extension", "overridable")
 # The built-ins §4 (rule 5) bans, with __import__, which the dunder rule refuses. A chapter does not get them, so a
 # call fails when it runs; the author is told at the line instead.
-BANNED_NAMES = ("exec", "eval", "compile", "globals", "locals", "setattr", "open")
+BANNED_NAMES = ("exec", "eval", "compile", "globals", "locals", "setattr", "delattr", "open")
 NO_PLAIN_BOOL = "use &, | and ~ in a forbid; see legislation/README.md"
 
 

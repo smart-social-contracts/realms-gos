@@ -532,6 +532,11 @@ class Chapter(metaclass=ChapterMeta):
             f"self.{name}: a chapter stores nothing on self, the instance is shared by the layers of a call"
         )
 
+    def __delattr__(self, name):
+        raise LegislationError(
+            f"self.{name}: a chapter deletes nothing on self, the instance is shared by the layers of a call"
+        )
+
     @property
     def ggg(self):
         return GGG(self.__context__.effects)

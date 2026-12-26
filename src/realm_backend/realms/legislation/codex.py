@@ -30,7 +30,7 @@ from realms.legislation.sealed import Sealed, freeze
 from realms.legislation.subset import FRAME_ATTRIBUTES
 
 SDK, GGG = "realms.legislation", "ggg"
-# The built-ins a chapter may use. Not here, so not there: exec, eval, compile, globals, locals, setattr,
+# The built-ins a chapter may use. Not here, so not there: exec, eval, compile, globals, locals, setattr, delattr,
 # open, vars, input, breakpoint, __loader__, __spec__ and the rest of what builtins carries.
 SAFE_BUILTINS = (
     "abs", "all", "any", "ascii", "bin", "bool", "bytearray", "bytes", "callable", "chr", "complex", "dict",
@@ -92,7 +92,7 @@ def one_argument_type(obj, *rest):
 
 
 def no_dunder(fn):
-    """``getattr``, ``hasattr`` and ``delattr`` as a chapter gets them: never for a dunder name or a frame's."""
+    """``getattr`` and ``hasattr`` as a chapter gets them: never for a dunder name or a frame's."""
 
     def guarded(obj, name, *rest):
         if (
@@ -264,7 +264,7 @@ class Codex(metaclass=Sealed):
             for k, v in every.items()
             if isinstance(v, type) and issubclass(v, BaseException)
         )
-        env.update((f.__name__, no_dunder(f)) for f in (getattr, hasattr, delattr))
+        env.update((f.__name__, no_dunder(f)) for f in (getattr, hasattr))
         env["type"] = one_argument_type
         env["__import__"] = _import
         return env

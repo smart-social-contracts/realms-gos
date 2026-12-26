@@ -71,6 +71,9 @@ def ggg_module(entities, money):
         def __setattr__(self, name, value):
             raise LegislationError("GGG's entities are read-only in a chapter")
 
+        def __delattr__(self, name):
+            raise LegislationError("GGG's entities are read-only in a chapter")
+
         def __repr__(self):
             return f"{self.__kind__}({self.__data__.get('id', '')!r})"
 
@@ -83,6 +86,9 @@ def ggg_module(entities, money):
             object.__setattr__(self, "__kind__", kind)
 
         def __setattr__(self, name, value):
+            raise LegislationError("GGG's entities are read-only in a chapter")
+
+        def __delattr__(self, name):
             raise LegislationError("GGG's entities are read-only in a chapter")
 
         def get(self, id):

@@ -212,6 +212,9 @@ class FactType(metaclass=Sealed):
     def __setattr__(self, name, value):
         raise LegislationError("the fact schema never changes")
 
+    def __delattr__(self, name):
+        raise LegislationError("the fact schema never changes")
+
 
 class Action(metaclass=Sealed):
     """One Cedar action: its facts by name, and the actions the same forbids also apply to."""
@@ -252,6 +255,9 @@ class Action(metaclass=Sealed):
     def __setattr__(self, name, value):
         raise LegislationError("the fact schema never changes")
 
+    def __delattr__(self, name):
+        raise LegislationError("the fact schema never changes")
+
     def ranges(self):
         return {
             name: fact.range
@@ -288,6 +294,9 @@ class FactSchema(metaclass=Sealed):
         object.__setattr__(self, "actions", MappingProxyType(actions))
 
     def __setattr__(self, name, value):
+        raise LegislationError("the fact schema never changes")
+
+    def __delattr__(self, name):
         raise LegislationError("the fact schema never changes")
 
     def action_of(self, op, each):
@@ -356,6 +365,9 @@ class Check(metaclass=Sealed):
         object.__setattr__(self, "subject_matter", subject_matter)
 
     def __setattr__(self, name, value):
+        raise LegislationError("a check never changes")
+
+    def __delattr__(self, name):
         raise LegislationError("a check never changes")
 
     def run(self, tree):
@@ -596,6 +608,9 @@ class Writer(metaclass=Sealed):
     def __setattr__(self, name, value):
         raise LegislationError("a writer never changes")
 
+    def __delattr__(self, name):
+        raise LegislationError("a writer never changes")
+
     def top(self, node):
         """The ``when`` body: a chain one operand per line, anything else as it is."""
         if isinstance(node, (And, Or)):
@@ -776,6 +791,9 @@ class BoundForbid(metaclass=Sealed):
             object.__setattr__(self, name, value)
 
     def __setattr__(self, name, value):
+        raise LegislationError("a bound forbid never changes")
+
+    def __delattr__(self, name):
         raise LegislationError("a bound forbid never changes")
 
     def evaluate(self, facts, settings=None):

@@ -277,6 +277,7 @@ def test_a_chapter_imports_only_the_sdk_and_ggg(tree, imports, expected):
         ("globals()", "globals: not allowed in a chapter"),
         ("locals()", "locals: not allowed in a chapter"),
         ("setattr(self, 'a', 1)", "setattr: not allowed in a chapter"),
+        ("delattr(self, 'a')", "delattr: not allowed in a chapter"),
         ("open('x')", "open: not allowed in a chapter"),
         ("__import__('os')", "__import__: no dunder names in a chapter"),
         ("self.__class__", "__class__: no dunder names in a chapter"),

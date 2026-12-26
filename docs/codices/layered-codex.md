@@ -398,7 +398,7 @@ The rules (the checker enforces them, §12):
 4. **Every public member and every forbid in a layer other than the realm's own** carries
    `legislation="..."`, the citation of the provision it implements. It is optional in the realm's own layer.
 5. **Single inheritance only.** No metaclasses, no class decorators, no nested classes, no `exec`,
-   `eval`, `compile`, `globals`, `locals`, `setattr`, `__import__`, `open`, no dunder attribute access
+   `eval`, `compile`, `globals`, `locals`, `setattr`, `delattr`, `__import__`, `open`, no dunder attribute access
    (`__class__`, `__dict__`, `__bases__`, `__subclasses__`, ...). These are the same restrictions as
    codex code today ([Design choices](../architecture/design-choices.md)). No default arguments either,
    on a method, a nested function or a lambda. An attribute is set only on the event a hook was given, by plain

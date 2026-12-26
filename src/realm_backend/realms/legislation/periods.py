@@ -34,6 +34,9 @@ class Period(metaclass=Sealed):
     def __setattr__(self, name, value):
         raise LegislationError("a Period never changes: write a new one")
 
+    def __delattr__(self, name):
+        raise LegislationError("a Period never changes: write a new one")
+
     def to_json(self):
         return {"count": self.count, "unit": self.unit}
 

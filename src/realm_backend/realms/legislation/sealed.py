@@ -31,6 +31,9 @@ class Exported(metaclass=Sealed):
     def __setattr__(self, name, value):
         raise LegislationError("the SDK's functions never change")
 
+    def __delattr__(self, name):
+        raise LegislationError("the SDK's functions never change")
+
     def __call__(self, *args, **kwargs):
         return self.__fn__(*args, **kwargs)
 
