@@ -53,24 +53,47 @@ def test_the_video_opens_with_the_versions_and_ends_with_each_check():
         scene("Ledger", "fail", reason="refused"),
         scene("Money", "not run", reason="not given: payer_key", started=None),
     ]
-    title, read, wait, _, red, card, skipped, end = rv.plan({"scenes": scenes}, RESULT)
+    title, read, wait, _, red, card, skipped, end = rv.plan(scenes, RESULT)
     assert texts(title) == ["Staging run 2026-12-27-staging-7", "Filmed on 2026-12-27", "org/realms  v1.2.0-rc3  (abababab)"]
     assert [seconds([c]) for c in (title, read, wait, red, card, end)] == [10, 20, 5, 3, 5, 20]
     assert texts(read) == ["Portal", "A caption"] and texts(wait) == ["Portal (12.0 times faster)", "A caption"]
     assert red.background == rv.RED and texts(red) == [f"FAILED: Voting: {reason}", "A caption"]
     assert card.background == rv.RED and texts(card) == ["Ledger", "FAILED", "refused"]
     assert skipped.background == rv.GREY and texts(skipped) == ["Money", "NOT RUN", "not given: payer_key"]
-    assert texts(end)[:7] == ["Each check", "PASSED", "Portal", "", "FAILED", "Voting", reason]
+    assert texts(end)[:8] == ["Each check", "PASSED", "Portal", "", "", "FAILED", "Voting", reason]
+
+
+def test_the_latest_take_shows_in_the_agreed_order_and_no_take_is_hidden():
+    order = ["Portal", "Voting", "Money", "Upgraded"]
+
+    def take(name, hour, status="pass", **more):
+        return scene(name, status, [span(0, 3)], **more) | {"started": f"2026-12-27T{hour}:00:00Z"}
+
+    first = [take("Voting", 10, "fail", reason="no answer " * 30), take("Money", 10)]
+    second = [take("Voting", 12, "fail", reason="refused"), scene("Money", "not run", reason="not given", started=None)]
+    third = [take("Voting", 14), take("Upgraded", 14)]
+    sittings = [(Path(name), {"order": order, "scenes": s}) for name, s in (("c", third), ("a", first), ("b", second))]
+    scenes = rv.merge(sittings)
+    assert [(s["name"], s["status"], str(s.get("folder"))) for s in scenes] == [
+        ("Portal", "not run", "None"), ("Voting", "pass", "c"), ("Money", "pass", "a"), ("Upgraded", "pass", "c"),
+    ]
+    clips = rv.plan(scenes, RESULT)
+    assert "NOT RUN" in texts(clips[1]) and "no sitting filmed it" in texts(clips[1])
+    assert "Voting (take 3)" in texts(clips[2])
+    said = next(text for text in texts(clips[-1]) if text.startswith("Filmed again"))
+    assert said.startswith("Filmed again. Before: FAILED (no answer") and said.endswith("FAILED (refused)")
+    assert len(said) < 120
+    assert sum(text.startswith("Filmed again") for text in texts(clips[-1])) == 1
 
 
 def test_more_than_ten_minutes_is_refused():
     with pytest.raises(SystemExit, match="would last 630 s, more than the 600 s"):
-        rv.plan({"scenes": [scene("Long", spans=[span(0, 600)])]}, RESULT)
+        rv.plan([scene("Long", spans=[span(0, 600)])], RESULT)
 
 
 def test_each_word_shows_five_seconds_in_its_third_at_normal_speed():
     spans = [part for i in range(12) for part in (span(i * 100, i * 100 + 8), span(i * 100 + 8, i * 100 + 98, 18))]
-    clips = rv.show_words(WORDS, rv.plan({"scenes": [scene("Portal", spans=spans)]}, RESULT))
+    clips = rv.show_words(WORDS, rv.plan([scene("Portal", spans=spans)], RESULT))
     third = rv.length(clips) / 3
     for i, (first, last, on) in enumerate(shown(clips)):
         assert last - first + 1 == rv.WORD
@@ -80,14 +103,14 @@ def test_each_word_shows_five_seconds_in_its_third_at_normal_speed():
 
 def test_a_word_can_run_over_two_clips():
     spans = [span(i * 3, i * 3 + 3) for i in range(30)]
-    clips = rv.show_words(WORDS, rv.plan({"scenes": [scene("Portal", spans=spans)]}, RESULT))
+    clips = rv.show_words(WORDS, rv.plan([scene("Portal", spans=spans)], RESULT))
     assert [(last - first + 1, len(on)) for first, last, on in shown(clips)][1] in [(rv.WORD, 2), (rv.WORD, 3)]
 
 
 @pytest.mark.parametrize("source", [5.5, 90])
 def test_a_third_that_is_all_sped_up_is_slowed_down(source):
     spans = [span(0, 9), *(span(9 + i * source, 9 + (i + 1) * source, source / 5) for i in range(20)), span(900, 909)]
-    clips = rv.plan({"scenes": [scene("Portal", spans=spans)]}, RESULT)
+    clips = rv.plan([scene("Portal", spans=spans)], RESULT)
     assert all(rv.starts(clips, third) for third in range(3))
     filmed = [clip.span for clip in clips if clip.span]
     assert [s["from"] for s in filmed[1:-1]] == [s["to"] for s in filmed[:-2]], "nothing is cut out"
@@ -95,7 +118,7 @@ def test_a_third_that_is_all_sped_up_is_slowed_down(source):
 
 
 def test_a_video_without_room_for_a_word_is_refused():
-    clips = rv.plan({"scenes": [scene("Portal", spans=[span(0, 3)])]}, RESULT)
+    clips = rv.plan([scene("Portal", spans=[span(0, 3)])], RESULT)
     with pytest.raises(SystemExit, match="no moment for a code word in third 1"):
         rv.show_words(WORDS, clips)
 
@@ -108,17 +131,21 @@ def test_an_error_says_no_word(tmp_path, answer):
     assert "alpha" not in str(refused.value)
 
 
+FILES = {"result": "result.json", "staging-pass": "stub.py", "video": "release.mp4"}
+MISSING = [f"Scene {i}" for i in range(7)]
+
+
 def run_main(tmp_path, scenes):
-    (tmp_path / "journey.json").write_text(json.dumps({"scenes": scenes}))
+    (tmp_path / "journey.json").write_text(json.dumps({"order": ["Portal", "Voting", *MISSING], "scenes": scenes}))
     (tmp_path / "result.json").write_text(json.dumps(RESULT))
     (tmp_path / "stub.py").write_text(STUB % WORDS)
-    rv.main([str(tmp_path), "--result", str(tmp_path / "result.json"), "--staging-pass", str(tmp_path / "stub.py")])
+    named = [f"--{name}={tmp_path / file}" for name, file in FILES.items()]
+    rv.main([str(tmp_path), *named])
 
 
 SCENES = [
     scene("Portal", spans=[span(0, 3), span(3, 9, 2)]),
     scene("Voting", "fail", [span(0, 8, failed=True)], reason="No"),
-    *[scene("Money", "not run", reason="not given: payer_key")] * 7,
 ]
 
 

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Make the release video out of a filmed journey: ``release_video.py DIR --result RESULT --staging-pass SCRIPT``.
+"""Make the release video: ``release_video.py DIR [DIR ...] --result RESULT --staging-pass SCRIPT --video VIDEO``.
 
-DIR is the ``out`` of a journey (src/realm_frontend/tests/release): its journey.json and its recordings. RESULT is the
+Each DIR is the ``out`` of one sitting of the journey (src/realm_frontend/tests/release): its journey.json and its
+recordings. A scene filmed twice shows its latest take, and the end card says how the earlier ones ended. RESULT is the
 staging run's result.json: its name and the versions on the title card. SCRIPT is staging_pass.py of the organization's
 .github repository, which derives from RESULT the three code words the viewer types before signing. They show in the
-video and are never printed. Writes DIR/release.mp4. Needs ffmpeg.
+video and are never printed. Needs ffmpeg.
 """
 
 import argparse
@@ -54,6 +55,8 @@ def card(seconds, background, title, rows, scene={}):
 
 def filmed(scene, span):
     small, background = scene["name"], NAVY
+    if scene.get("earlier"):
+        small += f" (take {len(scene['earlier']) + 1})"
     if span["speed"] > 1:
         small += f" ({span['speed']:.1f} times faster)"
     if span.get("failed"):
@@ -63,13 +66,29 @@ def filmed(scene, span):
     return Clip(frames, background, texts, scene, span)
 
 
-def plan(journey, result):
+def merge(sittings):
+    """Each scene once, in the agreed order: its latest take, with the takes before it. ``sittings``: (folder, journey)."""
+    scenes = []
+    for name in dict.fromkeys(name for _, journey in sittings for name in journey["order"]):
+        takes = [{**s, "folder": folder} for folder, journey in sittings for s in journey["scenes"] if s["name"] == name]
+        takes.sort(key=lambda take: take.get("started") or "")
+        last = takes[-1] if takes else {"name": name, "status": "not run", "reason": "no sitting filmed it", "spans": []}
+        scenes.append({**last, "earlier": [take for take in takes[:-1] if take.get("started")]})
+    return scenes
+
+
+def ended(takes):
+    """How each of ``takes`` ended, in one line that keeps every status whatever the length of the reasons."""
+    told = [STATUS[t["status"]][0] + (f" ({shorten(t['reason'], 80 // len(takes))})" if t.get("reason") else "") for t in takes]
+    return f"Filmed again. Before: {', '.join(told)}" if told else ""
+
+
+def plan(scenes, result):
     """The clips of the video, in order, with room for a code word in each third; at most LIMIT seconds."""
-    scenes = journey["scenes"]
-    day = next((s["started"][:10] for s in scenes if s.get("started")), "")
+    days = " and ".join(sorted({s["started"][:10] for s in scenes if s.get("started")}))
     tested = [f"{v['repo']}  {v['tag']}  ({v['commit'][:8]})" for v in result["versions"]]
     versions = [Text(text, 24, 60, 210 + 40 * i) for i, text in enumerate(tested)]
-    clips = [card(10, NAVY, f"Staging run {result['run']}", [Text(f"Filmed on {day}", 24, 60, 130, PALE), *versions])]
+    clips = [card(10, NAVY, f"Staging run {result['run']}", [Text(f"Filmed on {days}", 24, 60, 130, PALE), *versions])]
     rows = []
     for i, scene in enumerate(scenes):
         word, colour = STATUS[scene["status"]]
@@ -79,8 +98,9 @@ def plan(journey, result):
             background = RED if scene["status"] == "fail" else GREY
             told = [Text(word, 32, 60, 140), Text(reason, 22, 60, 210)]
             clips.append(card(5, background, scene["name"], told, scene))
-        y = 160 + 68 * i
-        rows += [Text(word, 24, 60, y, colour), Text(scene["name"], 24, 230, y), Text(reason, 17, 230, y + 32, PALE)]
+        y = 135 + 80 * i
+        rows += [Text(word, 24, 60, y, colour), Text(scene["name"], 24, 230, y), Text(reason, 16, 230, y + 31, PALE)]
+        rows.append(Text(ended(scene.get("earlier", [])), 16, 230, y + 52, STATUS["fail"][1]))
     clips = make_room([*clips, card(20, NAVY, "Each check", rows)])
     seconds = length(clips) / FPS
     if seconds > LIMIT:
@@ -131,12 +151,12 @@ def make_room(clips):
     return clips
 
 
-def render(clip, source, out):
+def render(clip, out):
     """One clip as an mp4: a card, or a span of a recording above its caption."""
     given = ["-f", "lavfi", "-i", f"color=c={clip.background}:s={WIDTH}x{PAGE + BAR}:r={FPS}"]
     steps = []
     if clip.span:
-        given = ["-ss", str(clip.span["from"]), "-to", str(clip.span["to"]), "-i", str(source / clip.span["video"])]
+        given = ["-ss", str(clip.span["from"]), "-to", str(clip.span["to"]), "-i", str(clip.scene["folder"] / clip.span["video"])]
         steps = [
             f"setpts=(PTS-STARTPTS)/{clip.span['speed']}", f"fps={FPS}", f"scale={WIDTH}:{PAGE}",
             f"pad={WIDTH}:{PAGE + BAR}:0:0:color={clip.background}", "tpad=stop=-1:stop_mode=clone",
@@ -189,18 +209,20 @@ def show_words(words, clips):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("dir", type=Path)
+    parser.add_argument("dirs", type=Path, nargs="+", metavar="DIR")
     parser.add_argument("--result", type=Path, required=True)
     parser.add_argument("--staging-pass", type=Path, required=True)
+    parser.add_argument("--video", type=Path, required=True)
     args = parser.parse_args(argv)
-    video = args.dir / "release.mp4"
+    video = args.video
     video.unlink(missing_ok=True)
-    clips = plan(json.loads((args.dir / "journey.json").read_text()), json.loads(args.result.read_text()))
+    scenes = merge([(folder, json.loads((folder / "journey.json").read_text())) for folder in args.dirs])
+    clips = plan(scenes, json.loads(args.result.read_text()))
     clips = show_words(code_words(args.staging_pass, args.result), clips)
     with tempfile.TemporaryDirectory() as made:
         parts = [Path(made) / f"{i:03}.mp4" for i in range(len(clips))]
         for clip, part in zip(clips, parts):
-            render(clip, args.dir, part)
+            render(clip, part)
         listed = Path(made) / "parts.txt"
         listed.write_text("".join(f"file '{part}'\n" for part in parts))
         ffmpeg("-f", "concat", "-safe", "0", "-i", str(listed), "-c", "copy", "-movflags", "+faststart", str(video))
