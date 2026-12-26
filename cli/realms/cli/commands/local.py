@@ -960,9 +960,11 @@ def setup_command(codex: str, codex_version: Optional[str], token_canister: str,
                       "until a vote changes it")
         op(state, "department_set_policy", {"department": root["department"], "m": 1, "n": 1})
     founder = setup.get("founder") or ""
-    if founder:
+    if founder and founder != state.get("principal"):
         # As GaaS does: the host makes the founder the realm's administrator while it is in setup, so that somebody
-        # can act for a root that decides by one officer after the launch (api.setup.setup_launch).
+        # can act for a root that decides by one officer after the launch (api.setup.setup_launch). Not a founder
+        # that is the local identity, which makes these calls: the realm refuses anybody a role_assign on themselves,
+        # and a controller counts for nobody as an officer, so that realm launches with an empty root below.
         console.print(f"  role_assign {founder} admin")
         given = op(state, "role_assign", {"user": founder, "profile": "admin"}, check=False)
         if not given.get("ok") and "already has" not in str(given.get("error")):
