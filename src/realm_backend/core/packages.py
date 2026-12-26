@@ -14,7 +14,7 @@ names the same package on a file registry, on GitHub or on any other host.
 import json
 
 from core import layered_codex as store
-from core.change_list import HEX, URL_RULE, https_address, no_repeats
+from core.change_list import HEX, URL_RULE, https_address, read_json
 from core.db import Fail
 
 KIND, FORMAT = "realms-gos/package", 1
@@ -59,6 +59,12 @@ def is_package(text):
     return isinstance(data, dict) and data.get("kind") == KIND
 
 
+def whole(value, equal=None):
+    """Whether ``value`` was written as a whole number: an int that is no bool, and no float such as ``1.0`` or ``1e0``,
+    which Python's ``==`` takes for one; equal to ``equal`` when given."""
+    return type(value) is int and (equal is None or value == equal)
+
+
 def safe(segment):
     """Whether ``segment`` can be one part of a path: an id, a version, or a folder's or file's name."""
     return bool(segment) and segment.strip(".") != "" and all(ch in PATH_CHARS for ch in segment)
@@ -66,12 +72,10 @@ def safe(segment):
 
 def parse(text, url):
     """The files of the list ``text``, read from ``url``: ``{path: {url, sha256, size}}``."""
-    try:
-        data = json.loads(text, object_pairs_hook=lambda pairs: no_repeats(pairs, "the package list"))
-    except (ValueError, RecursionError) as e:
-        raise Fail(f"the package list is not JSON: {e}")
-    if not isinstance(data, dict) or data.get("kind") != KIND or data.get("format") != FORMAT:
-        raise Fail(f'the package list is not {{"kind": "{KIND}", "format": {FORMAT}}}')
+    data = read_json(text, "the package list")
+    if not isinstance(data, dict) or data.get("kind") != KIND or not whole(data.get("format"), FORMAT):
+        raise Fail(f'the package list is not {{"kind": "{KIND}", "format": {FORMAT}}}, the format written as a whole '
+                   'number')
     entries = data.get("files")
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         raise Fail("files is a list of files")
@@ -86,8 +90,8 @@ def parse(text, url):
             raise Fail(f"the package list names {path} twice")
         if not isinstance(sha256, str) or len(sha256) != 64 or any(ch not in HEX for ch in sha256):
             raise Fail(f"{path}: sha256 is 64 hex digits")
-        if isinstance(size, bool) or not isinstance(size, int) or size < 0:
-            raise Fail(f"{path}: size is its bytes")
+        if not whole(size) or size < 0:
+            raise Fail(f"{path}: size is its bytes, a whole number written without a fraction or an exponent")
         files[path] = {"url": f"{folder}/{path}", "sha256": sha256, "size": size}
     if MANIFEST not in files:
         raise Fail(f"the package has no {MANIFEST}")

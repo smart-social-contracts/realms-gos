@@ -244,6 +244,68 @@ def test_a_list_the_realm_does_not_read(files, reason):
         packages.parse(json.dumps({"kind": "realms-gos/package", "format": 1, "files": files}), SITE + LIST)
 
 
+ENTRY_TEXT = '{"path": "manifest.json", "sha256": "%s", "size": 2}' % ("0" * 64)
+
+
+def listed(top="", entry=ENTRY_TEXT, fmt="1"):
+    """A list's text as it is written, so that the number lexemes are its own: ``top`` adds members to the top object."""
+    return '{"kind": "realms-gos/package", "format": %s, "files": [%s]%s}' % (fmt, entry, top)
+
+
+def deep(arrays):
+    """``arrays`` arrays, each in the one before."""
+    return "[" * arrays + "0" + "]" * arrays
+
+
+@pytest.mark.parametrize("text, reason", [
+    (listed(', "note": NaN'), "holds NaN"), (listed(', "note": Infinity'), "holds Infinity"),
+    (listed(', "note": [-Infinity]'), "holds -Infinity"), (listed(', "note": {"x": 1e400}'), "1e400, which is not finite"),
+    (listed(', "note": -1e400'), "-1e400, which is not finite"),
+    (listed(fmt="1.0"), "the format written as a whole number"), (listed(fmt="1e0"), "the format written as a whole"),
+    (listed(fmt="true"), "the format written as a whole number"),
+    (listed(entry=ENTRY_TEXT.replace('"size": 2', '"size": 2.0')), "size is its bytes, a whole number"),
+    (listed(entry=ENTRY_TEXT.replace('"size": 2', '"size": 2e0')), "size is its bytes, a whole number"),
+    (listed(entry=ENTRY_TEXT.replace('"size": 2', '"size": true')), "size is its bytes, a whole number"),
+    (listed(', "note": {"a": 1, "a": 1}'), "repeats the key 'a'"),
+    (listed(', "note": ' + deep(100)), "more than 100 levels deep"),  # the top object and 100 arrays
+    ("\ufeff" + listed(), "not JSON"),
+])
+def test_a_list_holds_only_what_reads_one_way(text, reason):
+    """What the realm refuses of a package's list, as the pages that show an install refuse it
+    (docs/architecture/trust-and-registry.md, "What the realm reads")."""
+    with pytest.raises(Fail, match=reason):
+        packages.parse(text, SITE + LIST)
+
+
+def test_a_list_may_hold_what_the_format_does_not_know_and_finite_numbers():
+    text = listed(', "note": {"ratio": 1.5, "big": 1e300, "n": -0.0, "deep": %s}' % deep(98))
+    assert list(packages.parse(text, SITE + LIST)) == ["manifest.json"]
+    assert list(packages.parse(listed(', "note": ' + deep(99)), SITE + LIST)) == ["manifest.json"]  # 100 levels
+
+
+@pytest.mark.parametrize("extra, reason", [
+    ('"note": NaN', "holds NaN"), ('"meta": {"limit": 1e400}', "not finite"), ('"x": ' + deep(100), "more than 100"),
+    ('"x": {"a": 1, "a": 2}', "repeats the key"),
+])
+@pytest.mark.parametrize("op, name", [("extension_install", "voting"), ("codex_install", "test")])
+def test_a_manifest_holds_only_what_reads_one_way(realm, extra, reason, op, name):
+    code = "backend/entry.py" if op == "extension_install" else "backend/hooks.py"
+    kind = '"kind": "codex", "codex_api_version": 2, ' if op == "codex_install" else ""
+    text = '{"id": "%s", "version": "2.1.0", %s%s}' % (name, kind, extra)
+    args = package({"manifest.json": text.encode(), code: SOURCE.encode()})
+    failing(op, reason, **args, **({"extension": name} if op == "extension_install" else {"codex": name}),
+            version="2.1.0")
+
+
+def test_a_manifest_with_finite_numbers_where_the_format_names_none_installs(realm):
+    """Probe P7's second list: a float under a key the format does not know is no reason to refuse."""
+    served = {**MANIFEST, "meta": {"size": 1.5}}
+    args = package({"manifest.json": json.dumps(served).encode(), "backend/entry.py": VOTING.encode()}, meta={"size": 1.5})
+    ok("extension_install", "ctl", **args, extension="voting", version="2.1.0")
+    run_job()
+    assert job()["status"] == "done"
+
+
 def test_a_file_that_fails_once_is_asked_for_again(realm, monkeypatch):
     args, real, failed = voting(), fake_chain.http_get, []
 

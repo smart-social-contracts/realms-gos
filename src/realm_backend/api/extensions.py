@@ -5,7 +5,7 @@ from core import chain
 from core import packages
 from core import sandbox
 from core import surrogates
-from core.change_list import no_repeats
+from core.change_list import read_json
 from core.frontend import EXT_HEADERS, store_files
 from core.db import JSON_MAX, Conflict, Fail, Forbidden, Unavailable, find, page, view
 from ggg import Department, Extension, Realm, User, UserProfile
@@ -545,12 +545,7 @@ def extension_manifest(namespace, package=None):
 
 def checked_manifest(text, namespace):
     """The manifest in ``text``, the manifest.json of ``namespace``, as ``extension_manifest`` says it must be."""
-    try:
-        manifest = json.loads(text, object_pairs_hook=lambda pairs: no_repeats(pairs, f"{namespace}/manifest.json"))
-    except Fail:
-        raise
-    except Exception as e:  # noqa: BLE001  a ValueError, or a RecursionError on a manifest nested too deep
-        raise Fail(f"{namespace}/manifest.json is not JSON: {str(e)[:200]}")
+    manifest = read_json(text, f"{namespace}/manifest.json", depth=None)  # nests_deeper_than below, the same limit
     if not isinstance(manifest, dict) or not manifest:
         raise Fail(f"{namespace}/manifest.json is a record that is not empty")
     from api import codex  # it imports this module

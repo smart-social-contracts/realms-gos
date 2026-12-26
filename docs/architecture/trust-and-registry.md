@@ -72,6 +72,27 @@ also ends the installs of it that are still running. The realm's frontend
 keeps an extension's files by its name and version, so a package with the name and version of an installed one, but other
 files, is refused: give it another version, or uninstall the extension first.
 
+### What the realm reads
+
+A package's list (`realms-package.json`) and a manifest (`manifest.json`) are read by one set of rules, on the realm
+(`core.change_list.read_json`, `core.packages.parse`) and on the pages that show an install (realms-extensions
+`extensions/_shared/frontend/packages.ts`, `scanJson` and `readPackageList`, commit a694f32), so that a page never shows
+a package the realm reads otherwise. Refused, at every depth:
+
+- bytes that are not UTF-8, or that start with a byte order mark, and text that is not JSON;
+- a number that is not finite: `NaN`, `Infinity`, `-Infinity`, or one such as `1e400` whose value overflows;
+- an object that gives a key twice;
+- a lone surrogate, a `\ud800` to `\udfff` escape that is not half of a pair;
+- more than 100 levels of objects and arrays, the top one counted as 1.
+
+Of a list, also: a top level that is not an object with `"kind": "realms-gos/package"` and `"format"` written as the
+whole number 1 (`1.0`, `1e0` and `true` are refused); more than 300 files; a file whose `path` is not parts joined by
+`/`, each not empty, not dots only and of `A-Z a-z 0-9 . _ - @ +`, or is named twice; a `sha256` that is not 64
+lowercase hex digits; a `size` that is not a whole number of at least 0, written without a fraction or an exponent; and
+a list with no `manifest.json`. A list is at most 65,536 bytes, a manifest 256 KiB. Keys the format does not know, and
+finite numbers anywhere else, floats included, are no reason to refuse. The address rule above is the pages' too
+(commits f6c5f8b and 5b2eb78).
+
 **The marketplace is the same route with a seal.** The address is the file registry's
 (`https://<file_registry>.icp0.io/ext/<id>/<version>/realms-package.json`), and `package_seal {url, checksum}` asks
 whether somebody the realm trusts vouches for the package whose list has that checksum. It reads the list and the
