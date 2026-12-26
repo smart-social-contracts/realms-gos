@@ -51,8 +51,13 @@ def sandbox(tmp_path, reviewer=REVIEWER, node=False):
     return realms, bin_dir, calls
 
 
-def up(tmp_path, *args, env=None, **kw):
+def up(tmp_path, *args, env=None, release_check=None, **kw):
+    """up.sh in a sandbox. ``release_check``: the text of the sandbox's scripts/verify_release_files.py (off local the
+    release's files are checked before anything else; tests/scripts/test_up_release_files.py tests that check)."""
     realms, bin_dir, calls = sandbox(tmp_path, **kw)
+    if release_check is not None:
+        (realms / "scripts").mkdir(exist_ok=True)
+        (realms / "scripts" / "verify_release_files.py").write_text(release_check)
     run_env = {"PATH": str(bin_dir), "HOME": str(tmp_path / "home"), "REALMS_DIR": str(realms),
                "CASALS_DIR": str(tmp_path / "Casals"), "FILE_REGISTRY_DIR": str(tmp_path / "file-registry"),
                "CASALS_HOME": str(tmp_path / "casals-home"), **(env or {})}
@@ -104,9 +109,13 @@ def test_a_packages_lock_that_is_not_there_is_refused(tmp_path):
 
 
 def test_a_production_run_with_its_reviewer_goes_on_to_the_preflight(tmp_path):
-    lock = tmp_path / "packages.lock.json"
-    lock.write_text("{}")
-    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "reviewer-key", "--packages-lock", str(lock))
+    files = {}
+    for name in ("packages.lock.json", "packages.tar.gz", "checksums.txt"):
+        files[name] = tmp_path / name
+        files[name].write_text("{}")
+    proc, called = up(tmp_path, *PRODUCTION, "--reviewer-identity", "reviewer-key",
+                      "--packages-lock", str(files["packages.lock.json"]), "--packages-tar", str(files["packages.tar.gz"]),
+                      "--checksums", str(files["checksums.txt"]), release_check="")  # a release check that passes
     assert proc.returncode == 1 and "missing tool: node" in proc.stderr  # the first tool the stubs leave out
     assert "reviewer" not in proc.stderr
 
