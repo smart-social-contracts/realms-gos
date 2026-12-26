@@ -486,6 +486,22 @@ def test_uninstalling_an_extension_ends_the_install_of_it_that_is_running(realm)
     assert Extension["voting"] is None
 
 
+def test_an_install_whose_list_is_not_read_yet_does_not_stop_another_uninstall(realm):
+    """A job that has stored a list it will refuse, and not checked it yet, is known by the name its call gave."""
+    ok("extension_install", "ctl", **voting(THIRD, version="0.1.0"))
+    run_job()
+    listed = json.dumps({"kind": "realms-gos/package", "format": 1, "files": "not a list"}).encode()
+    fake_chain.serve(OTHER + "realms-package.json", listed)
+    running = ok("extension_install", "ctl", url=OTHER + "realms-package.json", checksum="sha256:" + sha(listed),
+                 extension="board", version="1.0.0")["job"]
+    fire_due()
+    assert job(running)["status"] == "running" and job(running)["step"] == "check_change_list"
+    ok("extension_uninstall", "ctl", extension="voting")
+    assert Extension["voting"] is None and job(running)["status"] == "running"
+    run_job()
+    assert job(running)["status"] == "failed" and "files is a list of files" in job(running)["error"]
+
+
 def test_an_approval_withdrawn_while_the_files_are_published_installs_nothing(registry):
     asset_canister.frontend()
     Realm["1"].frontend_canister_id = "frontend"

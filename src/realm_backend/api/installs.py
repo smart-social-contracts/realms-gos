@@ -829,12 +829,12 @@ def extension_of(job):
     """The names the running install ``job`` is known by: the one its call gave, the one it publishes, and the one its
     package's manifest gives once it is fetched."""
     names = {job.change_list.get("name"), job.staged.get("publishing", "").partition("@")[0]}
-    files = package_of(job)
-    if files is not None and text_of(files, packages.MANIFEST) is not None:
-        try:
+    try:  # a list or a manifest the job has not checked yet may be one it refuses: then it is known by the rest
+        files = package_of(job)
+        if files is not None and text_of(files, packages.MANIFEST) is not None:
             names.add(manifest_of(job, files)[1])
-        except Fail:
-            pass
+    except Fail:
+        pass
     return names - {None, ""}
 
 
