@@ -54,7 +54,7 @@ of running.
 | What went wrong | Reply |
 |---|---|
 | Unknown operation | `{"ok": false, "error": "unknown operation 'x'"}` |
-| Not allowed (Cedar) | `{"ok": false, "error": "<op> needs <permission>"}` and similar |
+| Not allowed (the permission check) | `{"ok": false, "error": "<op> needs <permission>"}` and similar |
 | Invalid input (`Fail`) | `{"ok": false, "error": "<message>"}` |
 | An argument holds a lone surrogate | `{"ok": false, "error": "argument 'title' holds a lone surrogate (U+D800 to U+DFFF), which is not text", "kind": "invalid_argument"}` |
 | A required argument is missing | `{"ok": false, "error": "missing 'proposal'"}` |
@@ -96,7 +96,7 @@ def proposal_vote(c, args):
     return {"vote": v.id}
 ```
 
-What an operation does **not** contain: permission checks (Cedar does them), `try/except`
+What an operation does **not** contain: permission checks (`core/auth.py` does them), `try/except`
 (dispatch turns a refusal into an error reply), JSON handling, response classes, or audit code.
 
 ### Refusals
@@ -108,7 +108,7 @@ the `ggg_` methods turn `kind` into the matching `GggError`.
 |---|---|---|
 | `Fail` | `invalid_argument` | The arguments are wrong, whatever the realm holds |
 | `NotFound` | `not_found` | A record the call needs doesn't exist (`find` raises it) |
-| `Forbidden` | `forbidden` | Not the caller's to do, beyond what Cedar decides: not theirs, not a party |
+| `Forbidden` | `forbidden` | Not the caller's to do, beyond what the permission check decides: not theirs, not a party |
 | `Conflict` | `conflict` | The realm's current state contradicts it: already done, closed, still open, wrong status |
 | `Unavailable` | `unavailable` | Something the realm needs is not set up |
 
@@ -208,7 +208,7 @@ with `Event.forget`, about 1.7 M instructions (`Entity.delete` would cost 20 M h
 ## Calling operations from Python
 
 Inside the backend, `core.op.call(name, args, user, origin)` runs an operation through dispatch
-and Cedar and returns its reply as a dict. Sandboxed code uses `rpc(name, **args)` instead; see
+and the permission check and returns its reply as a dict. Sandboxed code uses `rpc(name, **args)` instead; see
 [sandboxing](sandboxing.md).
 
 The admin REPL is the `shell` operation (permission `shell.execute`). It evaluates one expression

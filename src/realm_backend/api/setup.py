@@ -1033,7 +1033,7 @@ def db_convert_indexes(c, args):
 
 @op("shell.execute")
 def shell(c, args):
-    """Evaluate one expression ``expr`` in the sandbox; ``ops.<name>(args)`` calls an operation as you, through Cedar.
+    """Evaluate one expression ``expr`` in the sandbox; ``ops.<name>(args)`` calls an operation as you, through the permission check.
     Called by your delegate, it calls them as the delegate for you, so under the grant.
     Example: ``{"expr": "ops.proposal_list({'status': 'voting'})"}``."""
     def as_caller(_, kw):

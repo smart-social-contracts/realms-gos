@@ -11,7 +11,7 @@ import {
 } from './membershipLabels';
 
 describe('titleCaseProfile', () => {
-	it('title-cases Cedar profile ids', () => {
+	it('title-cases permission profile ids', () => {
 		expect(titleCaseProfile('admin')).toBe('Admin');
 		expect(titleCaseProfile('member')).toBe('Member');
 		expect(titleCaseProfile('court_judge')).toBe('Court Judge');

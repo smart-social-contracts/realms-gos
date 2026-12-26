@@ -20,12 +20,12 @@ When the model, this page and the code disagree, the code is wrong.
 |---|---|
 | Entities | the [`ggg/`](../../src/realm_backend/ggg) package, one class per entity, holding data only: behaviour lives in operations |
 | Operations | `@op` functions in [`api/`](../../src/realm_backend/api), registered by name with their permission and flags ([operations.md](operations.md)) |
-| Authorization (I-ALL-1) | Cedar decides every call |
-| Guardrails (I-ALL-2) | the `GUARDRAILS` Cedar policies in [`core/auth.py`](../../src/realm_backend/core/auth.py) |
+| Authorization (I-ALL-1) | [`core/auth.py`](../../src/realm_backend/core/auth.py) decides every call |
+| Guardrails (I-ALL-2) | the `GUARDRAILS` in [`core/auth.py`](../../src/realm_backend/core/auth.py) |
 | Private content (GGG domain 12) | vetKeys, with the [`api/crypto.py`](../../src/realm_backend/api/crypto.py) operations |
 | Personal data in clear (I-PRV-1) | an attribute's `kind` and `value` are read by `attribute_list` (the person's own) and by the reviewer's `attribute_review` reply; no operation lists another person's, and `realm_export` of `Attribute` takes `attribute.review` besides `db.export`. An `@op`'s `private` arguments are left out of the audit log (I-ALL-5): an attribute's kind and value, a request's `body` and `reply`, a share's wrapped `keys` |
 | GGG replies | a `ggg_*` method's reply is its operation's own reply in GGG's shape: a record holds what the operation showed that caller and nothing else (`ggg_api.record`). A list shows each record as its get shows it to everybody who may call the list, so a list never needs a get to complete a row. A field GGG requires that the realm shows only to some callers is the empty value of its type to the others (`ggg_api.NOT_SHOWN`). `tests/ggg/test_ggg_reads_show_no_more.py` and the mirror (`GGG_MIRROR`) check that a GGG reply holds no value the operation's reply does not |
-| Signing policy (`SigningPolicy` of `ggg_codex_status`, GGG domain 10) | not read from the codex yet: Realms GOS applies its defaults, which `ggg_codex_status` reports. A Cedar guardrail refuses `signing` operations to agents, and no delegation covers a `signing` permission |
+| Signing policy (`SigningPolicy` of `ggg_codex_status`, GGG domain 10) | not read from the codex yet: Realms GOS applies its defaults, which `ggg_codex_status` reports. A guardrail refuses `signing` operations to agents, and no delegation covers a `signing` permission |
 
 The canister exposes every operation through two methods: `read(name, args)` for `read` operations
 (queries) and `run(name, args)` for the rest. Both take and return JSON text. Results are
@@ -69,7 +69,7 @@ Otherwise they predate the model's Internet Computer conventions (decision D6), 
   0 leaves a realm-wide proposal open until its outcome is certain. An argument still sent under its
   old name (`threshold`, `quorum_percent`, `rate_bp`) is refused, naming the new one;
 - every number an operation takes is in the range GGG gives its type in `ggg.did` (`Ratio` 0 to 100 000 000, `Rate`
-  and a plain number 0 to the Cedar Long maximum, 2^63 − 1, `Money` 0 to 2^128 − 1, `SignedMoney` ± that,
+  and a plain number 0 to the 64-bit integer maximum, 2^63 − 1, `Money` 0 to 2^128 − 1, `SignedMoney` ± that,
   `Period.count` 0 to 1 000 000), or the call is refused with `InvalidArgument` before anything is written. The bounds
   are `src/realm_backend/ggg_ranges.py`, generated with the other `ggg.did` files from the fact schema
   `scripts/ggg_candid.py` builds (GGG 0.3 no longer publishes one), and a time is bounded in seconds. A text of an
@@ -427,7 +427,7 @@ only as the user using it (as the delegate for the user, when a delegate calls i
 A codex is a `manifest.json` (`codex_api_version` 2, `hooks`, `capabilities`, configuration) and one
 hooks module, run in a fresh sandbox per call. A hook reads its context (the codex configuration, the
 realm, the time) and the read operations it declares, and returns `(op, args)` effects that the realm
-applies as itself with origin `codex`; Cedar refuses the undeclared ones. Hooks: `init` (after
+applies as itself with origin `codex`; a guardrail refuses the undeclared ones. Hooks: `init` (after
 install), `on_user_register` `{user}`, `on_stage_change` `{stage}`, `assign_quarter`
 `{user, preferred, quarters}`.
 

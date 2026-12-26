@@ -36,7 +36,7 @@ sequenceDiagram
     Note over H: realm.invoice(...) records an effect, returns a Ref
     H-->>R: {ok, result, effects: [[op, args], ...]}
     loop each effect, in order
-        R->>R: replace $eff refs, run the op as the codex (Cedar checks it)
+        R->>R: replace $eff refs, run the op as the codex (the permission check tests it)
     end
 ```
 

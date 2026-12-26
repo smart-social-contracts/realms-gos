@@ -9,7 +9,7 @@ Period units) is in the GGG repository:
 [What GGG provides for a layered codex](https://github.com/smart-social-contracts/ggg/blob/main/model/codex.md).
 
 Status: approved design, November 2026, and built in Realms GOS: the chapter library (`realms.legislation`), the
-readable-subset check the realm runs on each chapter's compiled code before it runs (§12.2), the generated forbids
+readable-subset check the realm runs on each chapter's compiled code before it runs (§12.2), the forbids
 (`core/forbids.py`), the install (§9.2, `core/layered_codex.py`) and the runtime (§9.3, `core/legislation.py`).
 [#480](https://github.com/smart-social-contracts/realms-gos/issues/480) tracks each part (§14), and what is still
 open. The single-file codex ([Codices](README.md)) keeps working beside it.
@@ -37,8 +37,8 @@ unchanged.
 - **Chapters use GGG directly.** Effects are GGG operations (`self.ggg.<operation>`), entity reads are
   read-only, and a `forbid` names a GGG operation and reads its arguments. There is no catalogue of
   slots between the chapters and GGG.
-- **`forbid` rules** are expressions (`F.rate > pct("1.30")`). The runtime turns them into Cedar, so
-  Cedar's validator runs during the install and Cedar's analysis runs off-chain.
+- **`forbid` rules** are expressions (`F.rate > pct("1.30")`), data and not code. The realm checks each
+  against GGG's fact schema at the install and evaluates it in plain Python.
 - **People edit in the repository first.** A proposal names a change list (URL + sha256). If it
   passes, the realm downloads the chapters, verifies every checksum, runs the checks, and switches all
   at once, at the proposal's `effective_at` or on acceptance. Each chapter is pinned by checksum. A
@@ -95,7 +95,8 @@ These are settled. Each later section applies them.
    IT admin team can also revert quickly (§10).
 7. **Composition:** classes, single inheritance down the layers of a subject matter, composition across
    subject matters, and dependencies declared and shown on proposals. No copying of code between chapters.
-8. **Keep Cedar:** `forbid` rules are expressions translated to Cedar, not Python functions.
+8. **Forbids are data:** `forbid` rules are `F` expressions, not Python functions; the realm checks and
+   evaluates their trees itself.
 9. **Chapters use GGG directly.** GGG's operations, events and arguments are the interface. No slot
    catalogue, no middle layer.
 10. **Realms sync from sources chosen by vote.** No parent; either side may end a link (§11).
@@ -985,28 +986,23 @@ class Water(above("water")):
 València's water layer path goes through EMSHI, because València syncs from EMSHI and EMSHI from CV
 (§3.3). A CV town that doesn't sync from EMSHI gets a water layer path without EMSHI.
 
-### 5.8 The generated Cedar
+### 5.8 The text of a bound forbid
 
-From 5.6, inside València. `S.capital` and the other settings are folded to their values in the
-realm's layer path. A forbid without `each` names GGG's operation. With `each`, it names the per-list
-actions `<operation>.<list>`, here `tax_policy_propose.taxes` and, since the same forbids run at draft,
-`tax_policy_draft.taxes` (§9.4). Cedar sees one request per list element on that action, with the
-element's fields as facts. The numbers are `rate`'s integers in hundred-millionths: `pct("1.10")` is
+From 5.6, inside València, as `Codex.listing()` writes it. A forbid without `each` names GGG's operation. With
+`each`, it names the per-list actions `<operation>.<list>`, here `tax_policy_propose.taxes` and, since the same
+forbids run at draft, `tax_policy_draft.taxes` (§9.4): one request per list element on that action, with the
+element's fields as facts. `S.capital` and the other settings keep their names in the tree; the `with` lines give
+their values in the realm's layer path. The numbers are `rate`'s integers in hundred-millionths: `pct("1.10")` is
 1100000.
 
 ```
-@id("eu/es/tax/ibi_urban_cap")
-@legislation("TRLRHL Art. 72.3")
-forbid (principal,
-        action in [Realm::Action::"tax_policy_propose.taxes",
-                   Realm::Action::"tax_policy_draft.taxes"],
-        resource)
-  when { context.facts.code == "ibi_urban"
-         && context.facts has rate
-         && context.facts.rate > 1100000
-              + (if true then 70000 else 0)
-              + (if true then 70000 else 0)
-              + (if false then 60000 else 0) };
+@id('eu/es/tax/ibi_urban_cap')
+@legislation('TRLRHL Art. 72.3')
+forbid tax_policy_propose.taxes, tax_policy_draft.taxes
+  when ((F.code == 'ibi_urban') & F.rate.is_some() & (F.rate > (1100000 + when(S.capital, 70000, 0) + when(S.surface_public_transport, 70000, 0) + when(S.services_beyond_art26, 60000, 0))))
+  with S.capital = True
+  with S.services_beyond_art26 = False
+  with S.surface_public_transport = True
 ```
 
 ### 5.9 What a member sees: the flattened view
@@ -1020,7 +1016,6 @@ tax, as it applies in València (codex sha256:3f1c…), path Spain → València
   ibi_rate_required     forbid                      Spain      TRLRHL Art. 72
   ibi_urban_range       forbid                      Spain      TRLRHL Art. 72.1, 72.3
   ibi_urban_cap         forbid                      Spain      TRLRHL Art. 72.3
-                        for València: capital + transport → maximum 1.24 % (1240000)
   ibi_rustic_cap        forbid                      Spain      TRLRHL Art. 72.3
   compute_tax_assess    fixed                       Spain      TRLRHL Arts. 61, 65, 71, 74
   ibi_bonus             València                    (overrides Spain's 0)
@@ -1036,32 +1031,32 @@ tax, as it applies in València (codex sha256:3f1c…), path Spain → València
   defines them. A chapter may forbid any GGG operation except the reserved ones (§10.4), whatever its
   own subject matter.
 - **`each`** names the list the forbid ranges over. The forbid is then evaluated once per element,
-  with the element's fields as the facts (`F.code`), and Cedar sees one request per element. Without
+  with the element's fields as the facts (`F.code`), and the realm makes one request per element. Without
   `each`, a forbid sees the whole args. For `tax_policy_propose`, whose args hold only a policy id,
   `each="taxes"` is the `taxes` list of the saved TaxPolicy that the id names, and the same forbids run
   when the draft is saved with `tax_policy_draft`.
-  - **The Cedar action.** A forbid with `each` names the action `<operation>.<list>`, e.g.
+  - **The action.** A forbid with `each` names the action `<operation>.<list>`, e.g.
     `tax_policy_propose.taxes`, and also `tax_policy_draft.taxes`, since the same forbids run at draft.
-    That action's `facts` are the element's type. A forbid without `each` names the operation, whose
-    `facts` are its args. A Cedar action has one context type, and the operation's own args (for
+    That action's facts are the element's fields. A forbid without `each` names the operation, whose
+    facts are its args. An action has one set of facts, and the operation's own args (for
     `tax_policy_propose`, only the policy id) are not the element's fields, so the per-element requests
     need actions of their own.
 - **`expression`** is built from `F` and `S`, and is true when the operation is forbidden.
 
-| Write | Means | Cedar |
-|---|---|---|
-| `F.rate` | a fact of the operation | `context.facts.rate` |
-| `S.capital` | a setting of the chapter's own subject matter, as it resolves in this realm | its value, as a literal |
-| `pct("1.10")` | a rate, as the legislation writes it | its integer in hundred-millionths, `1100000` |
-| `==  !=  <  <=  >  >=` | comparison | same |
-| `+  -` | integer arithmetic | same |
-| `a & b`, `a \| b`, `~a` | and, or, not | `&&`, `\|\|`, `!` |
-| `F.x.between(a, b)` | `a <= x <= b` | `x >= a && x <= b` |
-| `F.x.in_(["a", "b"])` | x is one of | `["a","b"].contains(x)` |
-| `F.s.contains("a")` | set fact contains | `s.contains("a")` |
-| `F.x.is_none()`, `F.x.is_some()` | optional fact absent or present | `!(context.facts has x)`, `context.facts has x` |
-| `when(c, a, b=0)` | if c then a else b | `if c then a else b` |
-| `F.p > months(6)` | a Period fact against a Period of the unit the rule names; another unit makes the comparison true (polarity below) | `context.facts.p.unit != "Month" \|\| context.facts.p.count > 6` |
+| Write | Means |
+|---|---|
+| `F.rate` | a fact of the operation |
+| `S.capital` | a setting of the chapter's own subject matter, as it resolves in this realm |
+| `pct("1.10")` | a rate, as the legislation writes it: its integer in hundred-millionths, `1100000` |
+| `==  !=  <  <=  >  >=` | comparison |
+| `+  -` | integer arithmetic |
+| `a & b`, `a \| b`, `~a` | and, or, not |
+| `F.x.between(a, b)` | `a <= x <= b` |
+| `F.x.in_(["a", "b"])` | x is one of |
+| `F.s.contains("a")` | set fact contains |
+| `F.x.is_none()`, `F.x.is_some()` | optional fact absent or present |
+| `when(c, a, b=0)` | if c then a else b |
+| `F.p > months(6)` | a Period fact against a Period of the unit the rule names; another unit makes the comparison true (polarity below) |
 
 **Periods compare only within one unit** (§4.3), and a forbid fails closed: a Period comparison is true,
 in the forbid's sense (it counts towards the forbid firing), for a deadline in any other unit. A
@@ -1070,52 +1065,44 @@ cleanly: a month is not a fixed number of days, and a count of days in legislati
 working days. Art. 21.2 (§4) is in months, so `days(60)` is refused unless the call names the
 legislation that allows a longer deadline, and València's default is `months(2)` (§5.1).
 
-The generator writes a Period comparison by its polarity, the number of `~` above it. Under an even
-number, it is the row above. Under an odd number, it writes `p.unit == "Month" && p.count > 6` and
-keeps the `!` above it, so `~(F.p > months(6))` is `!(p.unit == "Month" && p.count > 6)`, that is,
-`p.unit != "Month" || p.count <= 6`. The same holds under other facts:
+The evaluation reads a Period comparison by its polarity, the number of `~` above it. Under an even
+number, it is the row above. Under an odd number, it is evaluated the other way round, so that
+`~(F.p > months(6))` is true for a deadline of at most 6 months or in any other unit. The same holds
+under other facts: `~(F.d.is_some() & (F.d >= months(1)))` is true for a `d` in days.
 
-```
-~(F.d.is_some() & (F.d >= months(1)))
-!(context.facts has d && (context.facts.d.unit == "Month" && context.facts.d.count >= 1))
-```
-
-A Period comparison is therefore true, in the forbid's sense, for every other unit, negated or not. The
-Python evaluation follows the same rule (rule 7).
+A Period comparison is therefore true, in the forbid's sense, for every other unit, negated or not.
 
 A Period comparison can't be the condition of `when()`: inside arithmetic it has no polarity, so another
 unit could raise a cap.
 
 The rules:
 
-1. **Literals:** int, str, bool, and lists of those. No floats, since Cedar has none. A number is an
+1. **Literals:** int, str, bool, and lists of those. No floats. A number is an
    integer in the scale GGG declares for the fact; the fact's name has no unit suffix. A rate is
    written `pct("...")`, and the SDK stores the integer in hundred-millionths.
 2. **No plain `and`, `or`, `not`, `if`, or chained comparisons.** Python can't redefine them, so an
    expression refuses to become a bool and raises: "use &, | and ~ in a forbid; see
    legislation/README.md". The same error catches `pct("0.40") <= F.x <= pct("1.30")`.
 3. **Optional facts:** an optional fact may only be compared after `is_some()` in the same `&` chain.
-   Cedar's validator enforces this too.
+   The realm checks it again when it loads the forbids (§9.4).
 4. **`S.<setting>` reads only a setting of the chapter's own subject matter,** even when another subject matter is in
-   `uses`. The generated Cedar therefore differs per realm, and the flattened view shows which value was
-   folded in, and from which layer.
-5. **The output is canonical:** the same expression and the same settings always give byte-identical
-   Cedar, with fixed parentheses and order. A laptop and the realm produce the same text.
+   `uses`. A bound forbid therefore carries different values per realm, and the flattened view shows which
+   value was folded in, and from which layer.
+5. **The text is canonical:** the same expression and the same settings always give byte-identical
+   text (§5.8), with fixed parentheses and order. A laptop and the realm produce the same text.
 6. **A forbid does not round.** It compares integers. Rounding happens only where money is computed
    from a rate (§4.5), by GGG's one rule.
-7. **The same tree evaluates in plain Python** (`expr.evaluate(facts)`) for tests. CI checks that
-   Python and Cedar give the same answer on generated facts, among them each literal ±1, 0 and the
-   64-bit extremes: Python integers never overflow, so only such facts show where the two differ.
-8. **Ids and annotations:** each forbid's Cedar `@id` is `"<source>/<subject_matter>/<attribute>"`, plus a
-   `@legislation("<citation>")` annotation.
-9. **A forbid never errors.** Cedar skips a policy whose evaluation errors, so an overflowing forbid
-   would allow. `check` proves it for every forbid (`never-errors`, §12.1), and the generator bounds
-   arithmetic on facts by the fact schema's ranges (a value out of range makes the forbid fire).
+7. **The tree evaluates in plain Python** (`expr.evaluate(facts)`), in the realm and in tests alike.
+8. **Ids and citations:** each forbid's id is `"<source>/<subject_matter>/<attribute>"`, and its citation
+   the `legislation=` it names; a refusal quotes both.
+9. **A forbid never errors.** Integers are 64-bit: arithmetic on facts reads the facts within the fact
+   schema's ranges first (a value out of range makes the forbid fire), and the checks prove by interval
+   arithmetic that the sum of in-range values fits 64 bits. A forbid that still cannot judge its facts
+   fires (`core.forbids.firing` fails closed).
 
-**When a forbid, when a guard:** use a `forbid` whenever the rule fits the expression language, so
-that it's analysed. Guards (Python methods) are for rules that need loops, other subject matters, or the
-realm's state (`approved_by`). Hooks are for effects. `compute_` methods are for amounts GGG cannot
-know.
+**When a forbid, when a guard:** use a `forbid` whenever the rule fits the expression language, so that it is data the
+realm checks against GGG's fact schema. Guards (Python methods) are for rules that need loops, other subject matters, or
+the realm's state (`approved_by`). Hooks are for effects. `compute_` methods are for amounts GGG cannot know.
 
 ---
 
@@ -1168,7 +1155,7 @@ The change list:
 | `set[].url`, `mirrors` | https only. The first URL whose bytes match `sha256` and `size` wins. For a layer from above, the bytes may instead come from the sync source's capital (§9.2). A chapter of the `release` may give no `url`, `mirrors` or `size`: a realm then serves its bytes by checksum, the sync source's capital, or a quarter's capital (§9.5) |
 | `remove` | chapters to empty. Allowed only for the realm's own layer. A chapter is not both in `set` and in `remove` |
 | `release` | for legislation from above: `{"source": "eu/es", "version": "2.4.0"}`. `set` must then contain exactly that release's chapters on the realm's layer paths, and its calendar (§3.2) |
-| `report` | optional analysis report (§12.3). The UI shows it, labelled as not checked by the realm |
+| `report` | optional change report (§12.3). The UI shows it, labelled as not checked by the realm |
 | `summary` | shown in the proposal: the text of the summary per language, `{"es": "..."}`, or left out |
 
 The realm reads the list strictly: a JSON object that repeats a key is refused (a tool that kept the first value
@@ -1461,9 +1448,8 @@ per message:
    - load every chapter of the new codex into a fresh sandbox, top to bottom, binding `above()`
      (`resolve`), and refuse `uses` cycles and chains deeper than 8 (§4.4);
    - run the in-canister checks (§12.2), including every setting's `check=`;
-   - generate the Cedar, folding the `S.` settings;
-   - parse and validate it against the schema in strict mode (the canister's Cedar engine has the
-     validator).
+   - bind every forbid in the sandbox, with the values of the `S.` settings it reads, and hand the forbids to
+     the realm as data, which rebuilds each and checks it against its own fact schema (§9.4).
 6. **Switch:** the switch time is the adopting proposal's `effective_at`; without one, the switch
    happens on acceptance. Until then the new codex is `pending`, with steps 1 to 5 done ahead of the
    time, as a quarter stages ahead of T (§9.5): acceptance starts the job, which runs steps 1 to 5 and
@@ -1472,8 +1458,8 @@ per message:
    `failed` and the old codex keeps running (proposers leave a margin, rule 26). A proposal stopped with
    `proposal_stop` discards its pending codex and its staging. Without `effective_at` the job runs on
    acceptance and switches as soon as step 5 is done. At the switch, in one message, set the new codex
-   active and keep the previous one; the realm loads the parsed policy set and the `realm` subject matter's
-   `on_codex_activate` hook runs once per realm, not in each quarter and not on a revert. The hook runs in
+   active and keep the previous one; the realm puts the new codex's forbids in force and the `realm` subject
+   matter's `on_codex_activate` hook runs once per realm, not in each quarter and not on a revert. The hook runs in
    the message after the switch, so a hook that fails, or traps after a call it made, never fails the
    switch, the proposal's execution or the install step that made it.
    **Legislation applies when the proposal passes and its changes are executed,** which is at that
@@ -1507,8 +1493,7 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   (`core/sandbox.py`'s `Resident`), never into its own interpreter: the subinterpreter imports the library from
   the sources the realm bundles, builds the `Codex`, loads the chapters top to bottom and runs the checks of
   §12.2, then answers each call. A query cannot keep what it loads, so the load happens where the realm starts.
-  Cedar is parsed once per activation (§9.4). That matches today's lazy-load pattern in
-  [`core/auth.py`](../../src/realm_backend/core/auth.py).
+  The forbids are rebuilt and checked once per load (§9.4).
 - **Methods:** around a GGG operation `op`, the realm runs the guards `check_<op>` before it, the
   `compute_<op>` methods during it when GGG asks, and the hooks `on_<op>` after it succeeds. Each is answered by
   the resolved class of its subject matter, applying the marks (§4.1). Every subject matter whose chapter defines the guard or
@@ -1610,7 +1595,7 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   API): a method that returns `self` hands back the view, a bound method or a view of other subject matters is refused
   ([#543](https://github.com/smart-social-contracts/realms-gos/issues/543),
   [#621](https://github.com/smart-social-contracts/realms-gos/issues/621)).
-- **Effects** go through the codex caller as a legacy codex's do: origin `codex`, the realm as signer, Cedar's
+- **Effects** go through the codex caller as a legacy codex's do: origin `codex`, the realm as signer, the
   guardrails. A layered codex declares no capability list: the GGG page (§1, "Effects are operations") has a
   hook queue GGG operations "which the GOS runs as the realm, under the same permissions as any caller", and
   rule 9 of §2 and the `self` API of §4.5 put no catalogue between a chapter and GGG, so the operation an effect
@@ -1629,8 +1614,8 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   its own member) and a step of the setup are refused, in the call and in any call it carries to a vote. An effect's reply reaches a later effect
   (`$eff:<n>:<key>`) as a plain value only (text, a number, a flag), never a record or a list. The security review of #512 and #544
   decides whether chapters get capabilities of their own, and reviews the allowlist of what they read.
-- **Facts:** the facts of a forbid are the operation's args, as GGG supplies them. The settings it
-  reads with `S.` were folded in at build.
+- **Facts:** the facts of a forbid are the operation's args, as GGG supplies them. The values of the settings
+  it reads with `S.` were bound in at build.
 - **Costs**, measured on PocketIC (basilisk 0.15.1, the realm's production wasm, 8 November 2026):
 
   | What | Instructions |
@@ -1644,74 +1629,50 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
   | one `build` of the example: 7 chapters, a calendar, the flattened views | 1,045 M |
 
   A load, about 1 B in all, is paid once per activation and once per upgrade (in `post_upgrade`, where the
-  realm starts), never in a query; the library's import from text is most of it. A codex that holds forbids adds
-  about 0.5 B: the Cedar generated in the sandbox and parsed by the realm's engine (§9.4). A guard or a hook costs
-  about as much as a small database read.
+  realm starts), never in a query; the library's import from text is most of it. A codex that holds forbids also
+  pays for binding them in the sandbox and for the realm's check of them (§9.4). A guard or a hook costs about as
+  much as a small database read.
 
-### 9.4 Cedar changes
+### 9.4 The forbids in the realm
 
-In [`core/auth.py`](../../src/realm_backend/core/auth.py) and [`core/forbids.py`](../../src/realm_backend/core/forbids.py)
+In [`core/auth.py`](../../src/realm_backend/core/auth.py), [`core/forbids.py`](../../src/realm_backend/core/forbids.py)
+and [`realms/legislation/binding.py`](../../src/realm_backend/realms/legislation/binding.py)
 (see [Authorization](../architecture/authorization.md)):
 
-1. **One Cedar action per GGG operation,** named as the operation, e.g.
-   `Realm::Action::"tax_policy_propose"`, each `in [Realm::Action::"call"]`. Each action's Cedar
-   context includes `facts`, typed from the operation's args. A forbid with `each` names the action
-   `<operation>.<list>`, e.g. `tax_policy_propose.taxes`, and also `tax_policy_draft.taxes`, since the
-   same forbids run at draft. Like the others, those actions are `in [Realm::Action::"call"]`; their
-   `facts` are the element's type, and one request is made per element. A forbid without `each` names
-   the operation, whose `facts` are its args (§6).
+1. **One action per GGG operation,** named as the operation, e.g. `tax_policy_propose`, whose facts are the
+   operation's args. A forbid with `each` names the action `<operation>.<list>`, e.g. `tax_policy_propose.taxes`,
+   and also `tax_policy_draft.taxes`, since the same forbids run at draft; their facts are the element's fields, and
+   one request is made per element (§6).
    - **The fact schema** is GGG's `facts.json`, which the realm bundles as
      [`ggg_facts.py`](../../src/realm_backend/ggg_facts.py), generated by `scripts/ggg_candid.py` (CI checks it is
-     current). It keeps the facts Cedar can compare: text (a principal, a variant's tag, with the words GGG allows
-     as `values`, which the realm does not use and `realms legislation diff` assumes, §12.3), whole numbers with
-     their ranges, Booleans, Periods, sets of text, and records, which a forbid can only test for (`F.basis.is_none()`,
-     §5.4). A `Value`, a blob or a list of records is not a fact, so a rule on one is a guard. What an operation
-     keeps from the legislation (`secret=`: an invite code, a request's reply, keys) is no fact either, and no list of
-     it is one: a forbid that names it is refused when the codex is built.
-   - **The schema the realm loads declares `call` and the actions its forbids name,** not the 254 of every operation:
-     that schema is 101 KB, which costs 5.4 B instructions for the engine to parse, against 94 M for the one that is
-     loaded (measured below). `realms legislation check` (§12.1) will import the same fact schema and validate against
-     all of them.
-2. **Today's `POLICIES`** use `action == Realm::Action::"call"`; they become
-   `action in Realm::Action::"call"`. `GUARDRAILS` (`principal, action, resource`) are unchanged.
-   `context.op` stays for compatibility.
-3. **Load order:** `GUARDRAILS + POLICIES + generated forbids of every chapter`, parsed once per codex
-   activation. The generated rules name their action in the head (the operation, or
-   `<operation>.<list>`), so a decision only evaluates rules for that action.
-   - The Cedar is generated in the codex sandbox, which hands over the policy text and nothing else. The realm builds
-     the schema and the fact types itself, from its own copy of GGG's fact schema (`ggg_facts`, less what operations
-     keep secret) and the context of `core.auth`, for the actions the policies name, with the library's schema writer;
-     a sandbox that said otherwise would change nothing. The realm's engine then parses and validates the policies
-     strictly against that schema (`core.auth.use_forbids`), and every decision after that evaluates what it holds,
-     with no parse. `load` does it at the switch, so a codex
-     whose Cedar does not validate raises before the switch; `warm` does it at the realm's start, and the same
-     forbids again (a reload after the sandbox spent its budget) are not parsed again. Step 5 of the install (`build`)
-     validates the same Cedar and puts the running policies back, so an install that would not validate fails there.
-     A codex that forbids nothing leaves the realm's own policies in force, and a legacy codex or none loads what it
-     loads today.
-   - **The realm loads forbids from the sandbox and nothing else.** It accepts the text only as the grammar the
-     generator writes (`core.forbids.only_forbids` and `targets`), and no more: outside strings only words, spaces,
-     line breaks and Cedar's punctuation, so no comment of either kind (a `//` comment ends at `\r` as at `\n`, and a
-     scan that missed that let a `permit` through), no non-ASCII; inside strings no control character; no `permit`
-     word; each policy a forbid whose scope is exactly what the generator writes for the actions it names, with the
-     principal and the resource unconstrained, so no forbid of one person, and a condition that never uses either
-     word (the generator cannot write them); and the operation of each action one of the
-     realm's own (`ops()`), never `call` (a forbid of which would refuse every permission decision) and never a
-     reserved one, whatever the sandbox says. A smuggled `permit` fails the switch, the realm's start and install
-     step 5. The engine's API does not yet list the effect and scope of a policy; when it does, the engine will check
-     the same (realms-gos#611, smart-social-contracts/basilisk#64).
-   - **No generated forbid may target a reserved operation (§10.4).** The library refuses it when the chapter loads;
-     the realm checks the policies it is about to load as well (`core.forbids.targets`), and refuses a policy that
-     names an action without facts or no action at all (that would forbid every operation). And no forbid is asked of
-     a reserved operation, nor of the `proposal_create`, the vote or the execution of a proposal about one.
+     current). It keeps the facts a forbid can compare: text (a principal, a variant's tag, with the words GGG allows as
+     `values`, which the checks ignore), whole numbers with their ranges, Booleans, Periods, sets of text, and records,
+     which a forbid can only test for (`F.basis.is_none()`, §5.4). A `Value`, a blob or a list of records is not a fact,
+     so a rule on one is a guard. What an operation keeps from the legislation (`secret=`: an invite code, a request's
+     reply, keys) is no fact either, and no list of it is one: a forbid that names it is refused when the codex is
+     built.
+   - **The realm reads the fact schema of the actions the forbids name,** and of those their `also` reaches, not of
+     every operation, which is some 100 KB to read.
+2. **Loading.** The forbids are bound in the codex sandbox, which hands them over as plain data and nothing else
+   (`BoundForbid.data`: the id, the citation, the action, the subject matter, the tree as tagged lists and the values
+   of the settings it reads). The data is read, not trusted, and nothing in it is run (`binding.load`): the realm
+   rebuilds each tree with the constructors of `expressions.py`, each of which checks its own arguments; it refuses a
+   tree too deep, an unknown node and settings other than those the tree reads, and checks the tree against its own
+   copy of GGG's fact schema (`ggg_facts`, less what operations keep secret) as a chapter's forbid is checked when it
+   binds. `load` does it at the switch, so a codex whose forbids do not check raises before the switch;
+   `warm` does it at the realm's start; step 5 of the install (`build`) does it too, so an install that would not
+   load fails there. A codex that forbids nothing costs nothing, and a legacy codex or none loads what it loads today.
+   - **No forbid may target a reserved operation (§10.4).** The library refuses it when the chapter loads; the realm
+     checks the forbids it loads as well (`core.forbids.targets`): an action that is no operation of the realm
+     (`ops()`), or one of a reserved or hook-only operation, is refused, whatever the sandbox says, and so is an
+     action without facts (`binding.load`). And no forbid is asked of a reserved operation, nor of the
+     `proposal_create`, the vote or the execution of a proposal about one.
    - **A codex that does not load still refuses.** Its forbids cannot be read then, but each successful load keeps the
      operations they name on the codex row (`LayeredCodex.forbids`). Until the codex is reverted, a call of one of
      them is refused, a read as well as a write: what the forbids would have judged is not let through unjudged. The
      operations no forbid names are read as before, and a revert is a reserved operation.
-4. **The requests of a call.** The permission decision is what it was: one request on `call`, before anything else. A
-   call whose operation a generated forbid names then makes, under the context `origin: "forbids"` (nothing in it but
-   the operation and its facts; one `permit` for that origin is loaded with the forbids, so that only a forbid can
-   refuse it, and never for `call` itself, the permission decision): one request on the operation's own action, if a forbid names it, with its args in GGG's form
+3. **The requests of a call.** The permission decision (`core.auth.allowed`) comes first. A call whose operation a
+   forbid names then makes one request on the operation's own action, if a forbid names it, with its args in GGG's form
    (`ggg_api.ggg_args`: renamed arguments, nanoseconds, variants), the principal the call acts for (`on_behalf_of`,
    when the call names someone other than its signer, so that a rule can refuse a delegate's vote) and the facts the
    operation derives (`derived=` on
@@ -1719,51 +1680,24 @@ In [`core/auth.py`](../../src/realm_backend/core/auth.py) and [`core/forbids.py`
    list is not an argument, what `lists=` on `@op` gives (`tax_policy_propose`: the saved policy's entries). A list of
    more than 500 elements is refused with `invalid_argument` where it is given, at draft and at propose, so that no
    replay is asked for more. Any refusal is a `Denied` that names the list and the position of the element, and the
-   forbids that fired: `taxes[1]: refused by eu/es/tax/ibi_urban_cap (TRLRHL Art. 72.3)`. The engine says only allow
-   or deny, so the names are found after the refusal, by asking the sandbox, whose bound forbids evaluate the same
-   facts in plain Python as Cedar does (§6, rule 7); an allowed call never pays for it, and a sandbox that cannot
-   answer, or answers anything but a short list of ids and citations, leaves the plain reason. An operation no forbid
-   names is decided once, on `call`, as before.
-5. **A proposal is asked when it is filed.** A governed call that becomes a proposal is asked as `proposal_create`
+   forbids that fired: `taxes[1]: refused by eu/es/tax/ibi_urban_cap (TRLRHL Art. 72.3)`. `core.forbids.firing`
+   evaluates each forbid on the request's action in plain Python (§6, rule 7), and one that cannot judge the facts
+   fires. An operation no forbid names is decided by the permission check alone, as before.
+4. **A proposal is asked when it is filed.** A governed call that becomes a proposal is asked as `proposal_create`
    before it is filed, as well as under its own operation; `proposal_create` and `federal_vote_propose` ask the
    forbids of the action they carry. A proposal that could only fail is never put to the vote, and the records its
    action would fix (a budget's draft lines) stay as they were. A call a delegate prepares for the member's approval
    (a pending action) is asked when it is prepared, and so is the action a prepared `proposal_create` or
    `federal_vote_propose` carries, so a forbidden action is never prepared; it is asked again when the member approves
    it. Both name the member as `on_behalf_of`.
-6. **The replay of an accepted proposal** meets the same forbids, with no permit or guardrail in the way: the vote
+5. **The replay of an accepted proposal** meets the same forbids, with no permit or guardrail in the way: the vote
    was the permission, but the forbids of the legislation in force when it executes still hold. The facts it
    derives are computed for that proposal (`derived(args, proposal)`: a budget's totals are those of the lines
    the proposal fixed). A replay a forbid refuses ends the proposal `failed` with the forbid's reason, and
-   `proposals.end` releases what it fixed. An operation no forbid names asks Cedar nothing at replay.
+   `proposals.end` releases what it fixed. An operation no forbid names asks nothing at replay.
 
-Costs, measured on PocketIC (basilisk 0.15.1, the realm's production wasm, 9 November 2026), with the forbids of §5.6
-(three policies on two actions, 1.2 KB of Cedar and 1.3 KB of schema); the design had estimated parsing at about 20 M
-instructions and a decision at about 0.7 M:
-
-| What | Instructions |
-|---|---|
-| engine: parse and validate the realm's policies, the schema and the forbids, once per activation | 94 M |
-| the same with the schema of every operation (101 KB), which the realm does not load | 5,435 M |
-| the sandbox generates the Cedar and hands over the policy text: mostly reading GGG's fact schema (compile and its actions, about 175 M) and importing the generator (about 230 M) | 437 M |
-| the realm builds the schema and the fact types of the actions the forbids name, in its own interpreter | 2.5 M |
-| the same the first time since the realm last started or was upgraded: it compiles the library's Cedar module (497 M) and reads GGG's fact schema (194 M) and the schema writer's other modules (239 M) | 930 M, once |
-| the same for a codex that holds no forbid | 1 M |
-| `cedar()` in the sandbox, of its 10 M bytecode budget per spawn (shared with every guard and hook after it): the example above / the whole València corpus (14 chapters, 6 forbids) | 0.27 M / 0.85 M |
-| a permission decision, one request on `call`: no layered codex / forbids in force | 3.5 M / 3.8 M |
-| the forbids of one call: one request on the operation's action, or per list element | 4.1 M each |
-| the forbids of a draft of 1 / 2 / 5 / 20 entries | 4.4 / 8.4 / 20.5 / 81.2 M |
-| the forbids of a proposal of a saved policy of 2 entries (it reads the policy too) | 9.7 M |
-| the forbids of a realm with no layered codex | 9 k |
-| naming the forbids behind a refusal (one call to the sandbox), only when a request is refused | 0.9 M |
-| install step 5 (`build`) of a codex with these forbids, in all: the first in a heap / after that (its 930 M is once) | 2,669 M / about 1,740 M |
-| a codex with these forbids, loaded and activated: the sandbox 1,116 M, the Cedar and the realm's schema 442 M, the engine 95 M, in all (the sandbox of a codex without forbids: 1,103 M). The first load since the realm last started or was upgraded also pays the 930 M above: about 2.6 B | 1,658 M |
-
-The engine does not parse again: the forbids of a draft of 5 entries cost 20.5 M each time, against 94 M for one
-parse. A request costs about 4 M, not 0.7 M: that is the whole crossing into the engine, with the request and its
-entities validated against the schema. The cost of a call's forbids grows with the elements it carries (4.1 M each),
-so the most a call can ask, 500 elements, is about 2 B; an update call has 40 B. All of it is small next to an update
-call's base fee of about 5 M cycles.
+The costs of the forbids were measured with the Cedar engine (9 November 2026), which the realm no longer runs; the
+Python evaluation is not measured yet.
 
 ### 9.5 Updating a realm's own quarters
 
@@ -1967,8 +1901,8 @@ proposal's `effective_at` (§5.2).
      `proposal_create`, such as §5.2's, can neither refuse nor delay a revert. The same holds for a
      federal vote whose action is reserved, its legs in the quarters and the messages that carry it.
    - No chapter may change the IT team or who defines it.
-   - The Cedar `GUARDRAILS` keep them permitted for their holders: no generated forbid targets their
-     actions, and the checker guarantees that.
+   - The permission check keeps them open to their holders: no forbid targets their actions, and the
+     checker and the realm (`core.forbids.targets`) guarantee that.
    - A sync source's legislation hooks a follower's leaving on its own side, as a GGG event of the
      links, named in [ggg#3](https://github.com/smart-social-contracts/ggg/issues/3) (§13). That
      operation, `link_notify`, runs on the sync source and is not reserved: a chapter may hook it
@@ -2117,7 +2051,7 @@ Kept deliberately simple: no automatic proposals. Realms exchange only what the 
    nobody is counted twice.
 9. **If a lower layer breaks against the new release,** say CV overrides something Spain now marks
    `fixed`, the install fails and names CV's chapter. The fix is a new CV release; nothing else is
-   special. realms-codices CI shows this on Spain's PR beforehand (§12.3, point 6).
+   special. realms-codices CI shows this on Spain's PR beforehand (§12.3, point 3).
 10. **Leaving a sync source:** the follower may vote to stop syncing from it, with no consent needed.
     `sync_source_remove` is reserved (§10.4), so no chapter of the follower can forbid, guard or hook
     it. The source's own legislation decides what follows, through its hook on the GGG event of the
@@ -2134,7 +2068,7 @@ The tools are subcommands of the existing `realms` CLI ([`cli/`](../../cli), pac
 `realms legislation check`, `resolve`, `propose` and `diff`. All of them run on one library, the
 self-contained module `realms.legislation` in the same package, which also holds the SDK the chapters
 import (§4). The realm canister runs a copy of that module; the copy imports nothing from the CLI's
-dependencies (typer, rich, requests, ...), so the same resolver and the same Cedar generator run on a
+dependencies (typer, rich, requests, ...), so the same resolver and the same binding of forbids run on a
 laptop and in the realm: **one implementation.** The tracking issues are
 [realms-codices#11](https://github.com/smart-social-contracts/realms-codices/issues/11) (`check` in
 CI) and [realms-codices#12](https://github.com/smart-social-contracts/realms-codices/issues/12)
@@ -2161,15 +2095,7 @@ It uses Python's parser (`ast`), so it runs only off-chain:
 - reserved operations (§10.4);
 - cycles across `uses`, an undeclared or missing subject matter, and a chain deeper than the limit, for every realm of the
   tree: each source is checked as a realm with the sources above it as its layers;
-- the test cases of each chapter, `<subject_matter>.cases.json` (below);
-- **Python versus Cedar agreement:** generated facts, drawn around every literal and endpoint the forbids name,
-  the 64-bit extremes and the edges of each fact's range, are decided in plain Python and by Cedar (`cedarpy`, the
-  canister's Cedar line), with the realm's settings folded in and left open, and must agree;
-- **Never errors:** the generated Cedar of every forbid is proved never to error (§6, rule 9) for each action it
-  names, by the Cedar CLI's `symcc` with cvc5 (§12.3), pinned by version and checksum (`scripts/cedar_tools.sh`). A
-  query the solver does not decide is a problem, never a pass. Without cedarpy, the Cedar CLI and cvc5 a tree
-  with a forbid is not checked: the command exits with code 2 and says what to install, and `--no-analysis` goes
-  without them.
+- the test cases of each chapter, `<subject_matter>.cases.json` (below).
 
 A refusal of a layer is printed once, though every realm below it runs the layer.
 
@@ -2220,7 +2146,7 @@ These run by introspection while loading, in the canister's copy of `realms.legi
 - forbid operations, `each` lists, `S.` names, and reserved operations;
 - valid `F` trees;
 - settings' `check=`;
-- Cedar strict validation.
+- the realm's own check of the bound forbids against its fact schema (§9.4).
 
 The sandbox allows imports only of the SDK and `ggg` (read-only), and removes the banned built-ins.
 
@@ -2228,93 +2154,41 @@ The sandbox allows imports only of the SDK and `ggg` (read-only), and removes th
 the sandbox enforces at run time today, and closes any gap. Until then, anything only `check` catches
 is listed in the proposal's report.
 
-### 12.3 `realms legislation diff`: the analysis report (realms-codices CI, and attached to the change list)
+### 12.3 `realms legislation diff`: the change report (realms-codices CI, and attached to the change list)
 
-For a change list, it compares the old and new codices:
+For a change list, it compares the old and new codices, in plain Python:
 
-1. **The generated Cedar** of both, and the diff.
-2. **Newly forbidden and newly allowed, per operation:** for example, "urban IBI between 1.10 % and
-   1.24 % for capitals: newly allowed". This is proven by Cedar analysis, not sampled. The analysis
-   proves whether anything is newly forbidden or allowed and gives an example request; the range shown
-   is computed from the `F` trees and proved equal to the difference by an equivalence check.
-3. **"Nothing permitted"** for an operation: no request of that operation can be allowed.
-4. **"Never fires"** (a forbid that is always false) and **"overlap"** (a forbid implied by another).
-5. **The flattened view per changed subject matter** (§5.9), before and after.
-6. **Dependencies:** every realm and subject matter affected, through `above()` and `uses`.
-7. **Test cases:** run and results.
-8. **Settings folded and open:** for a source's change, the analysis runs for each affected realm, with
-   its settings folded, and once with the settings left open, which gives statements such as "for
-   capitals".
-
-The tool for points 2–4 is Cedar's symbolic compiler, SymCC (`cedar symcc` of the Cedar CLI,
-experimental flavour), with the cvc5 solver, both pinned by version and checksum
-([R1, #481](https://github.com/smart-social-contracts/realms-gos/issues/481)). Answers hold for every
-request GGG's fact schema allows: its ranges and enumerations, which a Cedar schema can't state, are
-added to the analysis as assumption forbids. A query the solver doesn't finish is reported as
-undecided, never as a pass.
-
-The analysis uses the Cedar semantics of the CLI's version (4.14.1), while the canister links
-`cedar-policy` 4.12.0 (basilisk's canister template). The forbids use only core operators, so the
-difference is not expected to matter; the two versions are aligned at basilisk's next bump.
+1. **The text of the forbids** (§5.8) of both, and the diff.
+2. **The flattened view per changed subject matter** (§5.9), before and after.
+3. **Dependencies:** every realm and subject matter affected, through `above()` and `uses`.
+4. **Test cases:** run and results.
 
 Built ([realms-codices#13](https://github.com/smart-social-contracts/realms-codices/issues/13)):
 `realms legislation diff [TREE] --base REV [--head REV] [--realm ID]... [--change-list FILE] [--out FILE] [--budget SECONDS]`.
 
 - **What is compared.** The tree at two commits, read with git (never the working copy), as `check` reads it: every
-  source is a realm whose layers are its ancestors. The realms analysed are those with a source on their layer path
+  source is a realm whose layers are its ancestors. The realms compared are those with a source on their layer path
   whose chapter or calendar changed between `--base` and `--head` (default `HEAD`), or `--realm`. A change list
   (`--change-list`) names the one realm, and the commit its chapters' URLs name is the head; its `replaces` is not
   read, since a live realm's codex is not (reading it comes with the published record, D6).
-- **Per realm and Cedar action** (the primary action of a forbid; the actions it also applies to run the same
-  forbids), with the settings folded, and, for a realm that is itself a changed source, once more with them left
-  open (`context.settings`), the report gives:
-  - the **newly forbidden** and **newly allowed**, each proved (`implies` of the old set in the new, and of the new in
-    the old) or given with the request that breaks it. Where the difference is a range of one number, the report
-    says it: the trees compare a fact only with constants, so they are evaluated at each constant and beside it, and
-    the runs where the old and new sets differ are written as forbids and proved to be exactly the difference: each
-    claim lies inside what the changed set forbids (`implies(new, permit-all + the newly forbidden claim)`, and
-    `implies(old, permit-all + the newly allowed claim)`), misses what the other set forbids (a permit of the claim's
-    requests is allowed by it), and `equivalent(new + newly allowed, old + newly forbidden)` leaves nothing out; with
-    the settings open, one statement for each combination of the Boolean settings the change reads. A range that is
-    not proved, or whose other facts cannot be stated (a Period, a set, a record), is not printed: the request that
-    breaks the property stands;
-  - **nothing permitted** (`always-denies`), **never fires** and **overlap** (`equivalent` with and without the
-    forbid), whether a forbid **can error** (`never-errors`), and each query the solver **did not decide**;
-  - the **flattened view** of the subject matters the change reaches (those that changed, and those that call one, through
-    `uses`, however far) before and after, with the folded line of each cap (`for València: capital + transport →
-    maximum 1.24 % (1240000)`), proved equal to its forbid like the ranges;
-  - the **generated Cedar** diff, the **dependencies** (changed sources and subject matters, and for each realm the subject matters
-    reached) and the realm's **test cases** (§12.1).
-- **Assumptions.** Every set under analysis is the permit-all set plus one forbid that fires on the requests GGG's fact
-  schema rules out (a number outside its range, a Period of a count or a unit GGG does not have, a word outside the
-  enumeration of a fact), so that every answer holds for the requests the schema allows. The enumerations are
-  `facts.json`'s `values`, which `scripts/ggg_candid.py` carries into `ggg_facts.py` as `values` of a `String` fact;
-  the realm's generator ignores them (Cedar's schema cannot state them), and only this analysis assumes them. The
-  assumption is analysis input and is never installed.
-- **Failures and warnings.** The report lists a failure, and the command exits 1, for a forbid that can error, an
-  operation nothing is permitted on, a forbid that never fires, a query the solver did not decide (also one of the
-  flattened view's maxima), a codex that does not load (a chapter the checker refuses, or a forbid that does not bind
-  to GGG's facts: that realm fails, the others are still analysed) and a test case that fails. A forbid that reads a
-  setting and never fires with the realm's settings is information (`off in this realm`: another realm that runs
-  the source may switch it on); it fails when it reads no setting, or never fires with the settings left open. An
-  overlap is a warning, asked of the realm as it is. Newly forbidden and newly allowed are information: they are what
-  a change of legislation is for. A `--realm`, or the realm of a change list, that is no source of the tree at the
-  head commit exits 2, as `check` does. A change to only the test cases of a chapter (`<subject_matter>.cases.json`) reaches
-  the realms that run the chapter, so that their cases run.
-- **Tools.** The pinned Cedar CLI and cvc5 (`CEDAR_CLI`, `CVC5`; `scripts/cedar_tools.sh`); without them it exits 2 and
-  says so. Up to four SymCC queries run at once.
-- **Time budget.** With `--budget SECONDS` no query starts after that time and a running one is stopped. A realm the
-  budget did not reach is listed as `not analysed (time budget)`, and one it stopped part-way as `not analysed (time
-  budget): stopped part-way` (its partial answers are dropped); both are failures, so a pull request cannot pass on
-  what was not analysed. The report is written whatever the budget does.
-- **Limits.** With the settings open, the schema is the new codex's, so an old forbid that reads a setting the new
-  codex no longer has is not analysed (SymCC refuses it, and it is reported as undecided). The links between realms
-  are not read, as with `check`.
+- **Per realm**, with its settings folded, the report gives the diff of the forbids' text, the **flattened view** of
+  the subject matters the change reaches (those that changed, and those that call one, through `uses`, however far)
+  before and after, the **dependencies** (changed sources and subject matters, and for each realm the subject matters
+  reached) and the realm's **test cases** (§12.1).
+- **Failures.** The report lists a failure, and the command exits 1, for a codex that does not load (a chapter the
+  checker refuses, or a forbid that does not bind to GGG's facts: that realm fails, the others are still compared)
+  and a test case that fails. A `--realm`, or the realm of a change list, that is no source of the tree at the head
+  commit exits 2, as `check` does. A change to only the test cases of a chapter (`<subject_matter>.cases.json`)
+  reaches the realms that run the chapter, so that their cases run.
+- **Time budget.** With `--budget SECONDS` no realm starts after that time. A realm the budget did not reach is listed
+  as `not analysed (time budget)`, a failure, so a pull request cannot pass on what was not compared. The report is
+  written whatever the budget does.
+- **Limits.** The links between realms are not read, as with `check`.
 
 ### 12.4 `realms legislation resolve`: resolver and flattened view
 
-Given a realm's links and a commit, it prints the layer paths, the flattened view and the generated
-Cedar, with the same `realms.legislation` code the canister runs.
+Given a realm's links and a commit, it prints the layer paths, the flattened view and the text of the
+forbids (§5.8), with the same `realms.legislation` code the canister runs.
 
 Built ([realms-codices#12](https://github.com/smart-social-contracts/realms-codices/issues/12)):
 `realms legislation resolve [TREE] --realm <source id> [--commit REV] [--sync-source ID]... [--record FILE]... [--own FILE] [--facts FILE]`.
@@ -2325,8 +2199,8 @@ Built ([realms-codices#12](https://github.com/smart-social-contracts/realms-codi
 - **Files.** The tree is read with git, never from the working copy: a relayed layer at the commit its release
   names, the realm's own layer (its folder, or the layer in `--own`) at `--commit`, and every file against the
   checksum its record lists.
-- **Output.** The codex id (§9.1), the layers, each subject matter's layer path and flattened view, and the Cedar of every
-  forbid when `--facts` gives a fact schema in the shape the generator reads (`cedar.FactSchema`). It calls no network.
+- **Output.** The codex id (§9.1), the layers, each subject matter's layer path and flattened view, and the text of
+  every forbid when `--facts` gives a fact schema in the shape `binding.FactSchema` reads. It calls no network.
 
 ### 12.5 `realms legislation propose`
 
@@ -2394,7 +2268,9 @@ official journal extension belong to Realms GOS.
 The tracking issue is [#480](https://github.com/smart-social-contracts/realms-gos/issues/480). Each
 issue carries acceptance criteria from the sections cited. Commits say `Refs #N` and PRs say
 `Closes #N`. The letter ids (R1, G1, S1, C1, D1, J1) are labels used in the issues, not an order; there
-is no G6.
+is no G6. Since December 2026 the realm runs no Cedar: what R1, S2, C2, C4 and D4 built on it (the Cedar output, its
+agreement with Python, the SymCC proofs and analysis, the engine) is removed, and the forbids are evaluated in plain
+Python (§6, §9.4).
 
 | Id | Repo | Title | Depends on | Done when |
 |---|---|---|---|---|

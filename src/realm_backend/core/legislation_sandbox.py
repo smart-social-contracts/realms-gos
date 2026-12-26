@@ -3,7 +3,7 @@
 core.legislation spawns one subinterpreter per active layered codex with this file's text as its program (plus
 ``LIBRARY``, the sources of ``realms.legislation``, appended by the realm) and calls the functions below with plain
 data: ``setup`` installs the library and builds an empty ``Codex``, ``load`` adds one chapter, ``finish`` runs the
-install checks; ``views`` is the install's report and ``cedar`` the Cedar the forbids become, over GGG's fact schema
+install checks; ``views`` is the install's report and ``forbids`` the forbids bound to GGG's fact schema, as data
 (``ggg_facts``, which the realm appends to the library's sources); ``guard``, ``hook_subject_matters`` with ``hook``,
 and ``compute`` answer for a GGG operation. The only way out is ``rpc``: ``ggg_read`` for the read-only view of GGG's
 entities that chapters import, and ``local_day`` for the realm's local day of a timestamp.
@@ -17,7 +17,6 @@ import sys
 
 # "codex": the Codex; "files": the chapter files loaded; "ready": the load is complete; "entities": the names of the
 # entities a chapter reads; "decimals": the token a compute_ call works in, while it runs (the Money views carry it);
-# "forbids": the codex's bound forbids, once `cedar` has made them.
 STATE = {"ready": False, "entities": (), "decimals": None, "rounding": 2}
 # The argument of a compute_<op> that names the row the operation is about, as "<Entity>:<id>": the chapter is given
 # the view ``ggg.<Entity>.get(id)`` gives of that row, not the reference.
@@ -197,37 +196,24 @@ def readable(facts, secret):
     return out
 
 
-def cedar(secret):
-    """The Cedar of every forbid, settings folded (§5.8): the policy text and nothing else, as the realm builds the
-    schema and the fact types it validates them against itself (core.legislation). A codex without forbids is none of
-    it, and costs nothing: GGG's fact schema is only read for one that holds a forbid."""
+def forbids(secret):
+    """Every forbid, bound to this realm's settings and GGG's fact schema (§6), as plain data: the realm rebuilds and
+    checks them itself, against its own fact schema (core.legislation). A codex without forbids has none, and costs
+    nothing: GGG's fact schema is only read for one that holds a forbid."""
     codex = STATE["codex"]
     if not codex.has_forbids():
-        return {"ok": True, "cedar": ""}
+        return {"ok": True, "forbids": []}
     from ggg_facts import FACTS
-    from realms.legislation import cedar as generator
+    from realms.legislation import binding
     from realms.legislation.errors import LegislationError
 
     try:
         codex.use_facts(readable(FACTS, secret))
-        bound = STATE["forbids"] = codex.forbids()
-        return {"ok": True, "cedar": generator.policies(bound)}
+        bound = codex.forbids()
+        binding.listing(bound)  # two forbids never share an id
+        return {"ok": True, "forbids": [f.data() for f in bound]}
     except LegislationError as e:
         return {"ok": False, "error": str(e)}
-
-
-def fired(action, facts):
-    """The forbids on Cedar ``action`` that refuse ``facts``, as ``{"id", "legislation"}``, for the reason a refusal
-    gives. The library evaluates a forbid in plain Python as Cedar does (§6 rule 7, which its tests check), so the
-    realm's engine is not asked again; a forbid it cannot evaluate here is left out."""
-    out = []
-    for forbid in STATE.get("forbids", ()):
-        try:
-            if action in forbid.actions and forbid.evaluate(facts):
-                out.append({"id": forbid.id, "legislation": forbid.legislation})
-        except Exception:  # a reason is a courtesy: the refusal stands without it
-            continue
-    return out
 
 
 def context(now, approvals):

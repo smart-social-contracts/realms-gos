@@ -9,7 +9,7 @@ governance rules apply to all of them.
 
 ```mermaid
 flowchart LR
-    UI[realm_frontend<br/>SvelteKit UI + extension iframes] -->|read / run| B[realm_backend<br/>operations, data, Cedar, sandbox]
+    UI[realm_frontend<br/>SvelteKit UI + extension iframes] -->|read / run| B[realm_backend<br/>operations, data, permissions, sandbox]
     CLI[realms CLI / agents] -->|read / run| B
     B -->|fetch manifest + code| FR[file_registry<br/>ext/&lt;id&gt;/&lt;version&gt;]
     MP[marketplace] -->|approval stamps| FR
@@ -33,7 +33,7 @@ src/realm_backend/
 ├── main.py         two endpoints: read (query) and run (update); init and post_upgrade
 ├── core/           the kernel, with no domain logic
 │   ├── op.py       @op registry and dispatch: the single entry point
-│   ├── auth.py     Cedar schema, policies, guardrails; permission resolution
+│   ├── auth.py     permits, guardrails, the forbids in force; permission resolution
 │   ├── sandbox.py  subinterpreters for codex hooks and extension backends
 │   ├── sdk.py      ggg_sdk, the module codex hooks import
 │   ├── db.py       Row, Fail, Json, find, pagination helpers
@@ -59,7 +59,7 @@ Data is stored with [ic-python-db](https://github.com/smart-social-contracts/ic-
 sequenceDiagram
     participant C as Caller
     participant D as dispatch (core/op.py)
-    participant A as Cedar (core/auth.py)
+    participant A as auth (core/auth.py)
     participant P as proposals
     participant F as operation
     C->>D: run("invoice_create", '{"payer": "User:bob", ...}')

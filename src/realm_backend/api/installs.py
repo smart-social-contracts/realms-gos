@@ -12,8 +12,8 @@ step per message:
    (core.records) and the one that vouches for it chosen; then each chapter not stored yet, one per message, from the
    capital of the sync source that vouches for its layer or from its URL or a mirror, kept under its checksum;
 4. ``check_sources``: the chapters against the records of the sync sources (core.change_list.vouch);
-5. ``build``: the layer paths (``plan``), every chapter loaded and checked in a fresh sandbox, the Cedar its forbids
-   become validated by the realm's engine (core.legislation.build), then the codex row, ``pending``;
+5. ``build``: the layer paths (``plan``), every chapter loaded and checked in a fresh sandbox, its forbids checked
+   again by the realm against its own fact schema (core.legislation.build), then the codex row, ``pending``;
 6. ``switch``: the new codex active, the previous one kept, the runtime loaded (api.codex.switch); the realm
    subject matter's ``on_codex_activate`` hooks run in the message after it.
 

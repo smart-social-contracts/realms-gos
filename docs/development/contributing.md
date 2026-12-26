@@ -4,7 +4,7 @@
 
 | Path | What |
 |---|---|
-| [`src/realm_backend/`](../../src/realm_backend) | The realm: `core/` (dispatch, Cedar, sandbox, SDK, chain), `api/` (operations, one module per area), `ggg/` (entities) |
+| [`src/realm_backend/`](../../src/realm_backend) | The realm: `core/` (dispatch, permission check, sandbox, SDK, chain), `api/` (operations, one module per area), `ggg/` (entities) |
 | [`src/realm_frontend/`](../../src/realm_frontend) | The realm's web app (SvelteKit) |
 | [`src/`](../../src), other folders | The marketplace, installer, registry and dashboard canisters ([Architecture](../architecture/README.md)) |
 | [`packages/`](../../packages) | npm packages for extension UIs: `extension-bridge`, `extension-ui`, `create-extension` |
@@ -56,7 +56,7 @@ every line costs review time and cycles. These rules keep it small and checkable
 | Every module in `api/` is in `op.MODULES` | The canister loads them lazily, by name |
 | Only `op.py` and `main.py` read `OPS`; others use `op.ops()` | `OPS` may be partly loaded |
 
-**Authorization** is only Cedar. An operation declares its permission and flags; it never checks
+**Authorization** is only `core/auth.py`. An operation declares its permission and flags; it never checks
 roles itself. See [Authorization](../architecture/authorization.md).
 
 ## Documentation

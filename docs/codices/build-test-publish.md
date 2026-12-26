@@ -132,7 +132,7 @@ The `$eff:0:invoice` placeholders become the real invoice id when a realm applie
 ## 3. Test it in the realm
 
 The realm's own tests install the first-party codices into a test world and run their hooks
-there, with Cedar and the real operations
+there, with the permission check and the real operations
 ([`tests/ggg/test_codex.py`](../../tests/ggg/test_codex.py)). The same works for a new codex:
 
 ```python

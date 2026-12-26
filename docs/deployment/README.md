@@ -94,8 +94,8 @@ python scripts/pack_realm_backend.py --version v0.9.0  # --variant test for the 
 cd src/realm_frontend && npm run build              # REALMS_BUILD_VARIANT=test for a build with test flags
 ```
 
-`pack_realm_backend.py` builds the backend on the Cedar template and fails unless the wasm
-exports `read` and `run` ([Operations](../architecture/operations.md)).
+`pack_realm_backend.py` builds the backend on basilisk's plain template, pinned by version and sha256, and fails
+unless the wasm exports `read` and `run` ([Operations](../architecture/operations.md)).
 
 It also stamps the version `status` reports: `--version` when given, otherwise `local-<commit>`,
 the commit the wasm is packed from. `publish_build.py --from-main` stamps the

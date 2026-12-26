@@ -110,7 +110,7 @@ What the host enforces:
 
 - Nothing works before the handshake.
 - `read` / `run` reach only the operations in the manifest's `operations`, and run **as the user**
-  (so Cedar checks the user's permissions too).
+  (so the permission check tests the user's permissions too).
 - `callExtension(fn, args)` (the extension's own backend) needs the `call_extension` capability and
   `fn` listed in `entry_access.functions`. Without that list, every function is refused.
 - Limits: 30 calls, 10 notifications, 10 navigations, 30 resizes and 5 modals per 10 seconds; at

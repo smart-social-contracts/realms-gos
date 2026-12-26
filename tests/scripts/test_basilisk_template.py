@@ -1,9 +1,6 @@
-"""Cedar is the only realm_backend pack path.
+"""realm_backend packs on the plain template of the ic-basilisk requirements.txt pins, by sha256, checked on every use.
 
-The plain CPython template is not selectable. These tests pin the leftover-free
-recipe, CLI build lines, and docker setup to
-``cpython_canister_template_cedar.wasm``.
-"""
+These tests pin the pack, the base build and the CLI's leftover-free build to it."""
 
 from __future__ import annotations
 
@@ -19,11 +16,11 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-import basilisk_cedar_template as bct  # noqa: E402
+import basilisk_template as bct  # noqa: E402
 import pack_realm_backend as pack  # noqa: E402
 
 CHECKOUT_SRC = pack.SRC  # the checkout's own source, which no test here writes
-FAKE_TEMPLATE = b"fake-wasm cedar"
+FAKE_TEMPLATE = b"fake-wasm template"
 
 
 @pytest.fixture(autouse=True)
@@ -43,44 +40,19 @@ def own_source(tmp_path, monkeypatch):
     return src
 
 
-def _write_fake_cedar(path: Path, monkeypatch) -> Path:
+def _write_fake_template(path: Path, monkeypatch) -> Path:
     """A stand-in template, and the pin set to its hash for this test."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(FAKE_TEMPLATE)
-    monkeypatch.setattr(bct, "CEDAR_TEMPLATE_SHA256", hashlib.sha256(FAKE_TEMPLATE).hexdigest())
+    monkeypatch.setattr(bct, "REALM_TEMPLATE_SHA256", hashlib.sha256(FAKE_TEMPLATE).hexdigest())
     return path
 
 
-def test_plain_template_name_is_detected():
-    assert bct.is_plain_cpython_template("/tmp/cpython_canister_template.wasm")
-    assert not bct.is_plain_cpython_template(
-        "/tmp/cpython_canister_template_cedar.wasm"
-    )
-
-
-def test_require_cedar_rejects_plain_template(tmp_path):
-    plain = tmp_path / bct.PLAIN_TEMPLATE_NAME
-    plain.write_bytes(FAKE_TEMPLATE)
-    with pytest.raises(SystemExit, match="not a realm_backend pack path"):
-        bct._require_cedar_template(plain)
-
-
-def test_require_cedar_rejects_other_template_name(tmp_path):
-    other = tmp_path / "some_other_template.wasm"
-    other.write_bytes(FAKE_TEMPLATE)
-    with pytest.raises(SystemExit, match="must pack with"):
-        bct._require_cedar_template(other)
-
-
-def test_apply_cedar_overwrites_plain_template_env(tmp_path, monkeypatch):
-    dest = _write_fake_cedar(tmp_path / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
-    monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)
-    env = bct.apply_cedar_template_env(
-        {"BASILISK_TEMPLATE_WASM": str(tmp_path / bct.PLAIN_TEMPLATE_NAME)}
-    )
+def test_apply_overwrites_a_template_already_in_the_env(tmp_path, monkeypatch):
+    dest = _write_fake_template(tmp_path / bct.TEMPLATE_NAME, monkeypatch)
+    monkeypatch.setattr(bct, "realm_template_cache_path", lambda: dest)
+    env = bct.apply_realm_template_env({"BASILISK_TEMPLATE_WASM": str(tmp_path / "other" / bct.TEMPLATE_NAME)})
     assert env["BASILISK_TEMPLATE_WASM"] == str(dest)
-    assert Path(env["BASILISK_TEMPLATE_WASM"]).name == bct.CEDAR_TEMPLATE_NAME
-    assert not bct.is_plain_cpython_template(env["BASILISK_TEMPLATE_WASM"])
 
 
 class _BasiliskRan(Exception):
@@ -100,10 +72,10 @@ def _stub_basilisk(monkeypatch):
     return captured
 
 
-def test_the_pack_runs_basilisk_with_the_checked_cedar_template(tmp_path, monkeypatch):
-    dest = _write_fake_cedar(tmp_path / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
-    monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)
-    monkeypatch.setenv("BASILISK_TEMPLATE_WASM", str(tmp_path / bct.PLAIN_TEMPLATE_NAME))
+def test_the_pack_runs_basilisk_with_the_checked_template(tmp_path, monkeypatch):
+    dest = _write_fake_template(tmp_path / bct.TEMPLATE_NAME, monkeypatch)
+    monkeypatch.setattr(bct, "realm_template_cache_path", lambda: dest)
+    monkeypatch.setenv("BASILISK_TEMPLATE_WASM", str(tmp_path / "other" / bct.TEMPLATE_NAME))
     captured = _stub_basilisk(monkeypatch)
     with pytest.raises(_BasiliskRan):
         pack.pack(version="test")
@@ -115,8 +87,8 @@ def test_the_pack_runs_basilisk_with_the_checked_cedar_template(tmp_path, monkey
 
 
 def test_the_pack_runs_basilisk_on_a_fixed_hash_seed(tmp_path, monkeypatch):
-    dest = _write_fake_cedar(tmp_path / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
-    monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)
+    dest = _write_fake_template(tmp_path / bct.TEMPLATE_NAME, monkeypatch)
+    monkeypatch.setattr(bct, "realm_template_cache_path", lambda: dest)
     monkeypatch.setenv("PYTHONHASHSEED", "random")
     captured = _stub_basilisk(monkeypatch)
     with pytest.raises(_BasiliskRan):
@@ -145,9 +117,9 @@ def test_every_other_wasm_build_runs_on_a_fixed_hash_seed():
 
 
 def test_the_pack_stops_before_basilisk_on_a_template_that_does_not_match(tmp_path, monkeypatch):
-    dest = _write_fake_cedar(tmp_path / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
+    dest = _write_fake_template(tmp_path / bct.TEMPLATE_NAME, monkeypatch)
     dest.write_bytes(FAKE_TEMPLATE + b" replaced")
-    monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)
+    monkeypatch.setattr(bct, "realm_template_cache_path", lambda: dest)
     captured = _stub_basilisk(monkeypatch)
     with pytest.raises(SystemExit, match="refusing to pack"):
         pack.pack(version="test")
@@ -155,30 +127,30 @@ def test_the_pack_stops_before_basilisk_on_a_template_that_does_not_match(tmp_pa
 
 
 def test_the_pin_is_a_sha256():
-    assert len(bct.CEDAR_TEMPLATE_SHA256) == 64
-    assert set(bct.CEDAR_TEMPLATE_SHA256) <= set("0123456789abcdef")
+    assert len(bct.REALM_TEMPLATE_SHA256) == 64
+    assert set(bct.REALM_TEMPLATE_SHA256) <= set("0123456789abcdef")
 
 
 def test_a_template_with_other_bytes_is_refused(tmp_path, monkeypatch):
     """The name and the version are right, the bytes are not (realms-gos#793:
     any bytes that held the symbol name used to be accepted)."""
-    dest = _write_fake_cedar(tmp_path / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
+    dest = _write_fake_template(tmp_path / bct.TEMPLATE_NAME, monkeypatch)
     dest.write_bytes(b"NOT A BASILISK TEMPLATE ... sandbox_sha256 ...")
     with pytest.raises(SystemExit, match="refusing to pack"):
-        bct._require_cedar_template(dest)
+        bct._require_realm_template(dest)
 
 
 def test_a_cached_template_is_checked_on_every_use(tmp_path, monkeypatch):
     """A cache that was right when fetched and changed since is refused: the
     check is not only on download."""
-    dest = _write_fake_cedar(tmp_path / "cache" / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
-    monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)
-    assert bct.ensure_cedar_template() == str(dest)
+    dest = _write_fake_template(tmp_path / "cache" / bct.TEMPLATE_NAME, monkeypatch)
+    monkeypatch.setattr(bct, "realm_template_cache_path", lambda: dest)
+    assert bct.ensure_realm_template() == str(dest)
     dest.write_bytes(FAKE_TEMPLATE + b" changed")
     with pytest.raises(SystemExit, match="refusing to pack"):
-        bct.ensure_cedar_template()
+        bct.ensure_realm_template()
     with pytest.raises(SystemExit, match="refusing to pack"):
-        bct.apply_cedar_template_env({})
+        bct.apply_realm_template_env({})
 
 
 def _serve(monkeypatch, payload: bytes):
@@ -195,44 +167,35 @@ def _serve(monkeypatch, payload: bytes):
 
 
 def test_a_download_that_does_not_match_never_reaches_the_cache(tmp_path, monkeypatch):
-    monkeypatch.setattr(bct, "CEDAR_TEMPLATE_SHA256", hashlib.sha256(FAKE_TEMPLATE).hexdigest())
-    dest = tmp_path / "cache" / bct.CEDAR_TEMPLATE_NAME
-    monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)
+    monkeypatch.setattr(bct, "REALM_TEMPLATE_SHA256", hashlib.sha256(FAKE_TEMPLATE).hexdigest())
+    dest = tmp_path / "cache" / bct.TEMPLATE_NAME
+    monkeypatch.setattr(bct, "realm_template_cache_path", lambda: dest)
     fetched = _serve(monkeypatch, b"NOT A BASILISK TEMPLATE ... sandbox_sha256 ...")
     with pytest.raises(SystemExit, match="refusing to pack"):
-        bct.ensure_cedar_template()
-    assert fetched == [bct.CEDAR_TEMPLATE_URL]
+        bct.ensure_realm_template()
+    assert fetched == [bct.REALM_TEMPLATE_URL]
     assert not dest.exists()
     assert list(dest.parent.iterdir()) == []  # no partial file left behind
 
 
 def test_a_download_that_matches_is_cached_and_used(tmp_path, monkeypatch):
-    monkeypatch.setattr(bct, "CEDAR_TEMPLATE_SHA256", hashlib.sha256(FAKE_TEMPLATE).hexdigest())
-    dest = tmp_path / "cache" / bct.CEDAR_TEMPLATE_NAME
-    monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)
+    monkeypatch.setattr(bct, "REALM_TEMPLATE_SHA256", hashlib.sha256(FAKE_TEMPLATE).hexdigest())
+    dest = tmp_path / "cache" / bct.TEMPLATE_NAME
+    monkeypatch.setattr(bct, "realm_template_cache_path", lambda: dest)
     fetched = _serve(monkeypatch, FAKE_TEMPLATE)
-    assert bct.ensure_cedar_template() == str(dest)
+    assert bct.ensure_realm_template() == str(dest)
     assert dest.read_bytes() == FAKE_TEMPLATE
-    assert bct.ensure_cedar_template() == str(dest)  # the second use reads the cache
-    assert fetched == [bct.CEDAR_TEMPLATE_URL]
+    assert bct.ensure_realm_template() == str(dest)  # the second use reads the cache
+    assert fetched == [bct.REALM_TEMPLATE_URL]
 
 
-def test_setup_docker_dev_env_downloads_cedar_not_plain():
-    text = (REPO_ROOT / "scripts" / "setup_docker_dev_env.sh").read_text()
-    assert 'TEMPLATE="cpython_canister_template_cedar.wasm"' in text
-    assert 'TEMPLATE="cpython_canister_template.wasm"' not in text
-    # Versioned release, not the rolling asset that changes on every basilisk main build.
-    assert "releases/download/v$BASILISK_VER/$TEMPLATE" in text
-    assert "cpython-wasm-3.13.0-ic1" not in text
-
-
-def test_cedar_template_pin_matches_requirements():
+def test_realm_template_pin_matches_requirements():
     req = (REPO_ROOT / "requirements.txt").read_text()
-    assert f"ic-basilisk=={bct.CEDAR_TEMPLATE_BASILISK_VERSION}\n" in req
-    assert bct.CEDAR_TEMPLATE_URL.endswith(
-        f"/v{bct.CEDAR_TEMPLATE_BASILISK_VERSION}/{bct.CEDAR_TEMPLATE_NAME}"
+    assert f"ic-basilisk=={bct.REALM_TEMPLATE_BASILISK_VERSION}\n" in req
+    assert bct.REALM_TEMPLATE_URL.endswith(
+        f"/v{bct.REALM_TEMPLATE_BASILISK_VERSION}/{bct.TEMPLATE_NAME}"
     )
-    assert f"v{bct.CEDAR_TEMPLATE_BASILISK_VERSION}" in str(bct.cedar_template_cache_path())
+    assert f"v{bct.REALM_TEMPLATE_BASILISK_VERSION}" in str(bct.realm_template_cache_path())
 
 
 def test_mundus_leftover_free_uses_pack_script():
@@ -241,31 +204,16 @@ def test_mundus_leftover_free_uses_pack_script():
     assert '["python", "-m", "basilisk", "realm_backend"' not in text
 
 
-def test_build_base_wasm_dry_run_still_pins_cedar(tmp_path, monkeypatch):
-    dest = _write_fake_cedar(tmp_path / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
-    monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)
-    monkeypatch.setenv("BASILISK_TEMPLATE_WASM", str(tmp_path / bct.PLAIN_TEMPLATE_NAME))
+def test_build_base_wasm_dry_run_still_pins_the_template(tmp_path, monkeypatch):
+    dest = _write_fake_template(tmp_path / bct.TEMPLATE_NAME, monkeypatch)
+    monkeypatch.setattr(bct, "realm_template_cache_path", lambda: dest)
+    monkeypatch.setenv("BASILISK_TEMPLATE_WASM", str(tmp_path / "other" / bct.TEMPLATE_NAME))
 
     import build_base_wasm as bbw
 
-    monkeypatch.setattr(bbw, "apply_cedar_template_env", bct.apply_cedar_template_env)
+    monkeypatch.setattr(bbw, "apply_realm_template_env", bct.apply_realm_template_env)
     out = bbw._run_basilisk(REPO_ROOT, dry_run=True)
     assert out.name == "realm_backend.wasm"
-
-
-# What a realm packed on the plain template holds, measured on a real fallback pack (26 Nov 2026): the
-# sandbox_sha256 symbol and the bundled Python's _basilisk_cedar, but no Cedar engine.
-PLAIN_BUILD = b"\0asm sandbox_sha256 _basilisk_cedar"
-CEDAR_BUILD = PLAIN_BUILD + b" cedar-policy-core-4.12.0/src/ast/request.rs"
-
-
-def test_a_wasm_without_the_cedar_engine_is_refused(tmp_path):
-    wasm = tmp_path / "realm_backend.wasm"
-    wasm.write_bytes(PLAIN_BUILD)
-    with pytest.raises(SystemExit, match="has no Cedar engine"):
-        bct.require_cedar_build(wasm)
-    wasm.write_bytes(CEDAR_BUILD)
-    bct.require_cedar_build(wasm)
 
 
 def _stub_basilisk_writing(wasm: Path, payload: bytes):
@@ -277,27 +225,21 @@ def _stub_basilisk_writing(wasm: Path, payload: bytes):
     return fake_run
 
 
-@pytest.mark.parametrize("payload, refused", [(PLAIN_BUILD, True), (CEDAR_BUILD, False)], ids=["plain", "cedar"])
-def test_the_pack_checks_the_wasm_basilisk_built(tmp_path, monkeypatch, payload, refused):
-    dest = _write_fake_cedar(tmp_path / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
-    monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)
+def test_the_pack_returns_the_wasm_basilisk_built(tmp_path, monkeypatch):
+    dest = _write_fake_template(tmp_path / bct.TEMPLATE_NAME, monkeypatch)
+    monkeypatch.setattr(bct, "realm_template_cache_path", lambda: dest)
     wasm = tmp_path / ".basilisk" / "realm_backend" / "realm_backend.wasm"
     monkeypatch.setattr(pack, "WASM", wasm)
-    monkeypatch.setattr(pack.subprocess, "run", _stub_basilisk_writing(wasm, payload))
-    if refused:
-        with pytest.raises(SystemExit, match="has no Cedar engine"):
-            pack.pack(version="test")
-    else:
-        assert pack.pack(version="test") == wasm
+    monkeypatch.setattr(pack.subprocess, "run", _stub_basilisk_writing(wasm, b"\0asm" + bct.SANDBOX_MARKER))
+    assert pack.pack(version="test") == wasm
+    monkeypatch.setattr(pack.subprocess, "run", _stub_basilisk_writing(wasm, b"\0asm"))
+    with pytest.raises(SystemExit, match="no subinterpreter sandbox"):
+        pack.pack(version="test")
 
 
-@pytest.mark.parametrize(
-    "payload, stops_at", [(PLAIN_BUILD, "has no Cedar engine"), (CEDAR_BUILD, "candid file")], ids=["plain", "cedar"]
-)
-def test_build_base_wasm_checks_the_wasm_basilisk_built(tmp_path, monkeypatch, payload, stops_at):
-    """A Cedar wasm passes the check and stops later, at the candid file this stub does not write."""
-    dest = _write_fake_cedar(tmp_path / bct.CEDAR_TEMPLATE_NAME, monkeypatch)
-    monkeypatch.setattr(bct, "cedar_template_cache_path", lambda: dest)
+def test_build_base_wasm_stops_without_the_candid_file(tmp_path, monkeypatch):
+    dest = _write_fake_template(tmp_path / bct.TEMPLATE_NAME, monkeypatch)
+    monkeypatch.setattr(bct, "realm_template_cache_path", lambda: dest)
     monkeypatch.delenv("CANISTER_CANDID_PATH", raising=False)
     root = tmp_path / "repo"
     (root / "src" / "realm_backend").mkdir(parents=True)
@@ -306,24 +248,13 @@ def test_build_base_wasm_checks_the_wasm_basilisk_built(tmp_path, monkeypatch, p
 
     import build_base_wasm as bbw
 
-    monkeypatch.setattr(bbw, "apply_cedar_template_env", bct.apply_cedar_template_env)
-    monkeypatch.setattr(bbw.subprocess, "run", _stub_basilisk_writing(wasm, payload))
-    with pytest.raises(SystemExit, match=stops_at):
+    monkeypatch.setattr(bbw, "apply_realm_template_env", bct.apply_realm_template_env)
+    monkeypatch.setattr(bbw.subprocess, "run", _stub_basilisk_writing(wasm, b"\0asm"))
+    with pytest.raises(SystemExit, match="no subinterpreter sandbox"):
         bbw._run_basilisk(root, dry_run=False)
-
-
-def test_no_python_a_realm_bundles_names_the_cedar_engine_marker():
-    """Otherwise a realm packed on the plain template would carry the marker in its Python and pass the check."""
-    import importlib.util
-
-    roots = [REPO_ROOT / "src" / "realm_backend"]
-    for name in ("ic_basilisk_toolkit", "ic_python_db", "ic_python_logging", "basilisk"):
-        spec = importlib.util.find_spec(name)
-        if spec and spec.submodule_search_locations:
-            roots += [Path(p) for p in spec.submodule_search_locations]
-    marker = bct.CEDAR_ENGINE_MARKER
-    named = [str(f) for root in roots for f in root.rglob("*.py") if marker in f.read_bytes()]
-    assert named == []
+    monkeypatch.setattr(bbw.subprocess, "run", _stub_basilisk_writing(wasm, b"\0asm" + bct.SANDBOX_MARKER))
+    with pytest.raises(SystemExit, match="candid file"):
+        bbw._run_basilisk(root, dry_run=False)
 
 
 # ── one wasm, one .wasm.gz ──────────────────────────────────────────────────

@@ -1,11 +1,11 @@
 """The report of ``realms legislation diff`` (docs/codices/layered-codex.md §12.3): what a change to ``legislation/`` does
 to every realm it reaches, between two commits of the tree.
 
-``Comparison`` loads each affected realm's codex at both commits (``legislation_load``), asks the questions of
-``legislation_diff`` and runs the realm's test cases; ``render`` writes the result as Markdown for a pull request. A
-realm is affected when a source on its layer path changed a chapter or a calendar; a subject matter, when it changed or
-calls (``uses``), however far, one that changed (point 6). Every failure is listed; a warning (an overlap) does not
-fail.
+``Comparison`` loads each affected realm's codex at both commits (``legislation_load``), diffs the canonical text of
+its forbids and the flattened views of the subject matters reached, and runs the realm's test cases; ``render`` writes
+the result as Markdown for a pull request. A realm is affected when a source on its layer path changed a chapter or a
+calendar; a subject matter, when it changed or calls (``uses``), however far, one that changed (point 6). Every failure
+is listed.
 """
 
 import difflib
@@ -16,15 +16,8 @@ from pathlib import PurePosixPath
 from typing import Dict, List, Optional, Set, Tuple
 
 from realms.cli.commands.legislation_cases import case_results
-from realms.cli.commands.legislation_diff import (
-    ActionResult,
-    analyse_action,
-    folded_line,
-    request_of,
-)
 from realms.cli.commands.legislation_layout import CASES_SUFFIX, git
 from realms.cli.commands.legislation_load import CommitFiles, layers_of, load_realm
-from realms.cli.commands.legislation_proof import OutOfTime, Solver
 from realms.cli.commands.legislation_resolve import view_lines
 from realms.legislation import LegislationError
 from realms.legislation.view import flatten
@@ -42,34 +35,16 @@ class RealmDiff:
     subject_matters: List[str] = field(
         default_factory=list
     )  # the subject matters the change reaches
-    cedar: List[str] = field(default_factory=list)  # the diff of the generated Cedar
-    folded: List[ActionResult] = field(default_factory=list)
-    open: List[ActionResult] = field(
-        default_factory=list
-    )  # the settings left open, for a realm that is a changed source
+    forbids: List[str] = field(default_factory=list)  # the diff of the forbids' canonical text
     views: Dict[str, Tuple[List[str], List[str]]] = field(
         default_factory=dict
     )  # subject matter: lines before and after
     cases: List[tuple] = field(default_factory=list)
-    undecided: List[str] = field(
-        default_factory=list
-    )  # questions of the flattened view the solver did not decide
 
     def failures(self) -> List[str]:
         out = [f"{self.realm}: {p}" for p in self.problems]
-        out += [
-            f"{self.realm}: {f}" for r in self.folded + self.open for f in r.failures()
-        ]
-        out += [f"{self.realm}: undecided: {u}" for u in self.undecided]
         out += [f"{self.realm}: {which}: {why}" for which, why in self.cases if why]
-        return list(dict.fromkeys(out))  # the same failure of both runs is one
-
-    def warnings(self) -> List[str]:
-        return [
-            f"{self.realm}: {r.action}: {f} is covered by the other forbids"
-            for r in self.folded
-            for f in r.redundant
-        ]
+        return list(dict.fromkeys(out))
 
 
 def change_list_commit(data: dict) -> str:
@@ -110,22 +85,13 @@ def changed_files(tree, base: str, head: str) -> Dict[str, Set[str]]:
 class Comparison:
     """The tree at two commits, the realms the change reaches, and what happens to each."""
 
-    def __init__(self, tree, base, head, operations, facts, ggg, tools, deadline=None):
-        """``deadline`` (``time.monotonic()``): no query starts after it, and the realms not reached are reported as
+    def __init__(self, tree, base, head, operations, facts, ggg, deadline=None):
+        """``deadline`` (``time.monotonic()``): no realm starts after it, and the realms not reached are reported as
         not analysed (``--budget``)."""
         self.deadline = deadline
-        self.tree, self.operations, self.facts, self.ggg, self.tools = (
-            tree,
-            operations,
-            facts,
-            ggg,
-            tools,
-        )
+        self.tree, self.operations, self.facts, self.ggg = tree, operations, facts, ggg
         self.old, self.new = CommitFiles(tree, base), CommitFiles(tree, head)
         self.changed = changed_files(tree, base, head)
-        self.errors: dict = (
-            {}
-        )  # which forbids are proved never to error, by Cedar text and action
 
     def affected(self, only: Optional[List[str]] = None) -> List[str]:
         """The realms (sources at the head commit) with a changed source among their layers, or ``only``."""
@@ -143,10 +109,7 @@ class Comparison:
         """What the change does to ``realm``; within the time budget, or the realm as not analysed."""
         if self.deadline is not None and time.monotonic() >= self.deadline:
             return RealmDiff(realm, problems=[NOT_ANALYSED])
-        try:
-            return self.analyse_realm(realm)
-        except OutOfTime:
-            return RealmDiff(realm, problems=[f"{NOT_ANALYSED}: stopped part-way"])
+        return self.analyse_realm(realm)
 
     def analyse_realm(self, realm: str) -> RealmDiff:
         result = RealmDiff(realm)
@@ -169,17 +132,10 @@ class Comparison:
         if result.problems:
             return result
         result.subject_matters = self.reached(realm, new)
-        result.cedar = cedar_diff(old, new)
-        actions = sorted(
-            {f.actions[0] for codex in (old, new) if codex for f in codex.forbids()}
-        )
-        if actions:
-            result.folded = self.analyse(realm, old, new, actions, generic=False)
-            if (
-                realm in self.changed
-            ):  # the source itself: once more, for every realm that runs it
-                result.open = self.analyse(realm, old, new, actions, generic=True)
-        result.views = self.views(old, new, result.subject_matters, result.undecided)
+        result.forbids = forbids_diff(old, new)
+        result.views = {
+            d: (self.view(old, d), self.view(new, d)) for d in result.subject_matters
+        }
         result.cases = case_results(
             self.new, new, realm, lambda ggg: self.load(self.new, realm, ggg)[0]
         )
@@ -209,73 +165,18 @@ class Comparison:
                 return sorted(reached)
             reached |= more
 
-    def analyse(self, realm, old, new, actions, generic) -> List[ActionResult]:
-        cli, cvc5 = self.tools
-        solver = Solver(
-            cli,
-            cvc5,
-            new.cedar_schema(generic=generic, context={"op": "String"}),
-            self.deadline,
-        )
-        return [
-            analyse_action(solver, action, old, new, generic, self.errors)
-            for action in actions
-        ]
-
-    def views(
-        self, old, new, subject_matters, undecided: List[str]
-    ) -> Dict[str, Tuple[List[str], List[str]]]:
-        views = {}
-        for subject_matter in subject_matters:
-            views[subject_matter] = (
-                self.view(old, subject_matter),
-                self.view(new, subject_matter, undecided, with_maxima=True),
-            )
-        return views
-
-    def view(
-        self,
-        codex,
-        subject_matter: str,
-        undecided: Optional[List[str]] = None,
-        with_maxima: bool = False,
-    ) -> List[str]:
-        """The flattened view of ``subject_matter`` (§5.9) in ``codex``; with the folded line under each forbid that has
-        one. A folded line the solver cannot decide is added to ``undecided``."""
+    def view(self, codex, subject_matter: str) -> List[str]:
+        """The flattened view of ``subject_matter`` (§5.9) in ``codex``."""
         if codex is None or subject_matter not in codex.chapters:
             return []
-        view = flatten(codex, subject_matter)
-        lines = view_lines(view["members"])
-        if not with_maxima:
-            return lines
-        cli, cvc5 = self.tools
-        solver = Solver(
-            cli, cvc5, codex.cedar_schema(context={"op": "String"}), self.deadline
-        )
-        bound = {
-            f.id.rsplit("/", 1)[-1]: f
-            for f in codex.forbids()
-            if f.subject_matter == subject_matter
-        }
-        out = []
-        for member, line in zip(view["members"], lines):
-            out.append(line)
-            forbid = bound.get(member["name"])
-            maximum = (
-                folded_line(solver, codex, forbid, forbid.actions[0], undecided)
-                if forbid and member["kind"] == "forbid"
-                else None
-            )
-            if maximum:
-                out.append("    " + maximum)
-        return out
+        return view_lines(flatten(codex, subject_matter)["members"])
 
 
-def cedar_diff(old, new) -> List[str]:
-    before = old.cedar().splitlines() if old else []
+def forbids_diff(old, new) -> List[str]:
+    before = old.listing().splitlines() if old else []
     return list(
         difflib.unified_diff(
-            before, new.cedar().splitlines(), "before", "after", lineterm=""
+            before, new.listing().splitlines(), "before", "after", lineterm=""
         )
     )
 
@@ -287,19 +188,13 @@ def render(
     base: str, head: str, realms: List[RealmDiff], changed: Dict[str, Set[str]]
 ) -> str:
     failures = [f for r in realms for f in r.failures()]
-    warnings = [w for r in realms for w in r.warnings()]
     out = [MARKER, f"## Legislation analysis: `{base[:7]}` → `{head[:7]}`", ""]
     out.append(
-        f"**{len(failures)} failure(s)**, {len(warnings)} warning(s), {len(realms)} realm(s) reached."
-        if failures or warnings
+        f"**{len(failures)} failure(s)**, {len(realms)} realm(s) reached."
+        if failures
         else f"**No failure**, {len(realms)} realm(s) reached."
     )
-    out += [
-        "",
-        *[f"- FAILED {f}" for f in failures],
-        *[f"- warning: {w}" for w in warnings],
-        "",
-    ]
+    out += ["", *[f"- FAILED {f}" for f in failures], ""]
     out += dependencies(realms, changed)
     for realm in realms:
         out += section(realm)
@@ -334,10 +229,6 @@ def section(realm: RealmDiff) -> List[str]:
     out = [f"### `{realm.realm}`", ""]
     if realm.problems:
         return out + [f"- FAILED {p}" for p in realm.problems] + [""]
-    out += action_lines(realm.folded, "settings folded in as this realm has them")
-    out += action_lines(
-        realm.open, "settings left open: for every realm that runs this source"
-    )
     out += cases_lines(realm.cases)
     out += [
         "<details><summary>Flattened view of the changed subject matters, before and after</summary>",
@@ -360,69 +251,16 @@ def section(realm: RealmDiff) -> List[str]:
     out += [
         "</details>",
         "",
-        "<details><summary>Generated Cedar, diff</summary>",
+        "<details><summary>Forbids, diff</summary>",
         "",
         "```diff",
-        *(realm.cedar or ["(no change)"]),
+        *(realm.forbids or ["(no change)"]),
         "```",
         "",
         "</details>",
         "",
     ]
     return out
-
-
-def action_lines(results: List[ActionResult], title: str) -> List[str]:
-    if not results:
-        return []
-    out = [f"#### {title}", ""]
-    quiet = [r.action for r in results if r.nothing_to_say()]
-    for r in results:
-        if r.nothing_to_say():
-            continue
-        out.append(f"**{r.action}**")
-        out += [f"- {s} (proved)" for s in r.statements]
-        out += difference("newly forbidden", r.forbidden, bool(r.statements))
-        out += difference("newly allowed", r.allowed, bool(r.statements))
-        if r.dead.proved:
-            out.append("- nothing permitted: YES, no request can be allowed")
-        out += [
-            f"- never fires{' (with the settings left open)' if r.generic else ''}: `{f}`"
-            for f in r.never_fires
-        ]
-        out += [
-            f"- off in this realm: `{f}` reads {', '.join(f'`{n}`' for n in names)} and never fires with this "
-            "realm's settings (another realm that runs the source may switch it on)"
-            for f, names in r.off_here.items()
-        ]
-        out += [
-            f"- overlap: `{f}` is covered by the other forbids" for f in r.redundant
-        ]
-        out += [f"- can error: {e}" for e in r.can_error]
-        out += [f"- undecided: {u}" for u in r.undecided]
-        out.append("")
-    if quiet:
-        out += [
-            "Nothing newly forbidden or allowed, nothing dead, no forbid that never fires, is off, can error or overlaps: "
-            + ", ".join(f"`{a}`" for a in quiet)
-            + ".",
-            "",
-        ]
-    return out
-
-
-def difference(kind: str, answer, explained: bool) -> List[str]:
-    """The line for newly forbidden (or allowed): none, undecided, or the request that breaks it, unless the statements
-    above it already say what the difference is."""
-    if answer.proved:
-        return [f"- {kind}: none (proved)"]
-    if answer.proved is None:
-        return [f"- {kind}: undecided"]
-    if explained:
-        return []
-    if answer.example is None:
-        return [f"- {kind}: yes, {request_of(answer)}"]
-    return [f"- {kind}: yes, e.g. `{answer.example}`"]
 
 
 def cases_lines(cases: List[tuple]) -> List[str]:

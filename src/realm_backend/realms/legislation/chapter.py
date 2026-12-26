@@ -86,7 +86,7 @@ def line_of(text, *starts):
 def is_data(value):
     """A setting's value: str, int, bool, null, lists or dicts of those, a Period, or a GGG Ref. Never
     a float, and never a subclass: an int or str with a ``__str__`` or ``__iter__`` of its own would
-    write what it likes into the generated Cedar, so only the exact types are data."""
+    compare as it likes in a forbid, so only the exact types are data."""
     kind = type(value)
     if value is None or kind in (bool, int, str, Period, Ref):
         return True
