@@ -122,7 +122,9 @@ local installs the token from ic-python-token, production still from ic-tokens (
 
 Each artifact is a row of the sheet's `registry`, sourced from a release (for example
 `release:smart-social-contracts/realms-gos@v0.7.0:marketplace-backend-v0.7.0.wasm.gz`) and
-optionally pinned by `sha256`. Ship a new version by changing the row. The Casals runbook
+optionally pinned by `sha256`. Ship a new version by changing the row. The local sheet alone takes two rows from the
+checkout: the marketplace backend and its page, as `local:` rows of what `scripts/up.sh -e local` has just built, so a
+local run tests the marketplace of the same commit. The Casals runbook
 (`Casals/docs/OPERATIONS.md`) is the reference for every `casals` command.
 
 ### One command

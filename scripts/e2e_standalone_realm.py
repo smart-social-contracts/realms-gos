@@ -222,8 +222,7 @@ def main() -> None:
     step(step="realm", name=opts.name, test_flags={"test_mode_skip_passport_zkproof": True})
     step(step="infrastructure", frontend_canister_id=ids["realm_frontend"], file_registry_canister_id=registry,
          marketplace_canister_id=marketplace)
-    # The fleet registry has no namespace-approval API: approval stays on, and each install names the digest of what
-    # the registry holds, which the setup authority approves.
+    # Approval stays on: each install names the digest of what the registry holds, which the setup authority approves.
 
     def setup_op(name, args):
         reply = call_op(ids["realm_backend"], name, args, network=url, identity=opts.identity, timeout=300)
