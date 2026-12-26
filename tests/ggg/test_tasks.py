@@ -15,8 +15,13 @@ DAY = 86400
 CHECK = [{"op": "notification_send", "args": {"recipient": "Department:Finance", "title": "Check overdue invoices"}}]
 
 
-def test_story_a_daily_invoice_check(monkeypatch):
-    monkeypatch.setitem(listing._timer, "armed", True)  # the realm's own daily timer is not counted here
+@pytest.fixture(autouse=True)
+def only_the_timers_of_the_test(monkeypatch):
+    """The realm arms a daily timer of its own once (api/listing.resume): not in these tests, which count timers."""
+    monkeypatch.setitem(listing._timer, "armed", True)
+
+
+def test_story_a_daily_invoice_check():
     world.build()
     ok("task_create", "ctl", name="invoice-check", steps=CHECK)
     ok("task_add_schedule", "ctl", task="invoice-check", run_at=fake_chain.now() + 3600, repeat_every=DAY)
