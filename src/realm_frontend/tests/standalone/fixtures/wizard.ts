@@ -12,6 +12,8 @@ export interface WizardChoices {
 	manifesto: string;
 	/** Days new realm-wide proposals stay open; 0 keeps them open until certain. Left as is when unset. */
 	votingWindowDays?: number;
+	/** Who decides for the root where the codex left it open. Unset, a launch that waits for that choice fails. */
+	rootPolicy?: 'officer' | 'vote';
 	snap: (page: Page, label: string) => Promise<void>;
 }
 
@@ -119,10 +121,9 @@ export async function launchThroughWizard(
 		if (choices.votingWindowDays != null) {
 			await frame.locator('#voting-window-days').fill(String(choices.votingWindowDays));
 		}
-		// The launch waits until somebody has decided how the root department decides: where nobody has, all members do.
-		const root = frame.locator('input[name="root-policy"]');
-		if ((await root.count()) && !(await root.and(frame.locator(':checked')).count())) {
-			await root.and(frame.locator('[value="vote"]')).check();
+		if (choices.rootPolicy) {
+			const asked = frame.locator(`input[name="root-policy"][value="${choices.rootPolicy}"]`);
+			if (await asked.count()) await asked.check();
 		}
 		await snap(page, 'review');
 		await toolbarButton(frame, 'Launch realm').click();

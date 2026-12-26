@@ -211,6 +211,7 @@ test('the release journey', async ({ browser }) => {
 						welcome: `Welcome to ${realm.name}`,
 						manifesto: 'A realm made to rehearse a release.',
 						votingWindowDays: 0,
+						rootPolicy: 'vote',
 						snap
 					});
 					const dashboard = await openExtension(page, realm.realm_url, 'public_dashboard');
