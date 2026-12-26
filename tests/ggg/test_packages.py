@@ -270,14 +270,36 @@ def deep(arrays):
     (listed(', "note": ' + deep(100)), "more than 100 levels deep"),  # the top object and 100 arrays
     ("\ufeff" + listed(), "not JSON"),
 ])
-def test_a_list_holds_only_what_reads_one_way(text, reason):
+def test_a_list_holds_only_what_reads_one_way(text, reason, json_of):
     """What the realm refuses of a package's list, as the pages that show an install refuse it
     (docs/architecture/trust-and-registry.md, "What the realm reads")."""
     with pytest.raises(Fail, match=reason):
         packages.parse(text, SITE + LIST)
 
 
-def test_a_list_may_hold_what_the_format_does_not_know_and_finite_numbers():
+@pytest.fixture(params=["cpython", "canister"])
+def json_of(request, monkeypatch):
+    """The realm reads JSON with CPython's json here and with core.fastjson in the canister (main.py installs it): what
+    it refuses must be the same with either."""
+    if request.param == "canister":
+        from types import SimpleNamespace
+
+        from core import change_list, fastjson
+
+        monkeypatch.setattr(change_list, "json", SimpleNamespace(**{**vars(json), "loads": fastjson.loads}))
+    return request.param
+
+
+@pytest.mark.parametrize("text", [listed() + " trailing", listed() + '{"kind": "x"}', listed(', "note": "a\nb"'),
+                                  listed(', "note": "tab\there"')])
+def test_a_list_holds_nothing_after_its_value_and_no_control_character(text, json_of):
+    """A text that a reader stopping at its first value, or one taking control characters in strings, reads otherwise
+    than the pages do."""
+    with pytest.raises(Fail, match="the package list is not JSON"):
+        packages.parse(text, SITE + LIST)
+
+
+def test_a_list_may_hold_what_the_format_does_not_know_and_finite_numbers(json_of):
     text = listed(', "note": {"ratio": 1.5, "big": 1e300, "n": -0.0, "deep": %s}' % deep(98))
     assert list(packages.parse(text, SITE + LIST)) == ["manifest.json"]
     assert list(packages.parse(listed(', "note": ' + deep(99)), SITE + LIST)) == ["manifest.json"]  # 100 levels
@@ -285,10 +307,10 @@ def test_a_list_may_hold_what_the_format_does_not_know_and_finite_numbers():
 
 @pytest.mark.parametrize("extra, reason", [
     ('"note": NaN', "holds NaN"), ('"meta": {"limit": 1e400}', "not finite"), ('"x": ' + deep(100), "more than 100"),
-    ('"x": {"a": 1, "a": 2}', "repeats the key"),
+    ('"x": {"a": 1, "a": 2}', "repeats the key"), ('"x": "a\nb"', "is not JSON"), ('"x": 1} {"y": 2', "is not JSON"),
 ])
 @pytest.mark.parametrize("op, name", [("extension_install", "voting"), ("codex_install", "test")])
-def test_a_manifest_holds_only_what_reads_one_way(realm, extra, reason, op, name):
+def test_a_manifest_holds_only_what_reads_one_way(realm, extra, reason, op, name, json_of):
     code = "backend/entry.py" if op == "extension_install" else "backend/hooks.py"
     kind = '"kind": "codex", "codex_api_version": 2, ' if op == "codex_install" else ""
     text = '{"id": "%s", "version": "2.1.0", %s%s}' % (name, kind, extra)

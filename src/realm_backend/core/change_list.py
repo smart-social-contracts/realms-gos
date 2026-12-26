@@ -143,7 +143,7 @@ def nests_deeper_than(value, limit):
 def read_json(text, what, depth=DEPTH_MAX):
     """``text``, a package's list or a manifest, parsed by the rules the realm and the pages that show an install share
     (docs/architecture/trust-and-registry.md, "What the realm reads"), or a Fail that names ``what``: refused are text
-    that is not JSON; a number that is not finite (``NaN``, ``Infinity``, ``-Infinity``, or one such as ``1e400`` whose
+    that is not JSON, a control character in a string and anything after the first value among them; a number that is not finite (``NaN``, ``Infinity``, ``-Infinity``, or one such as ``1e400`` whose
     value overflows); an object that gives a key twice, at any depth; and more than ``depth`` levels of objects and
     arrays (None: the caller checks the same limit, api.codex.MANIFEST_DEPTH). Bytes that are not UTF-8 and lone
     surrogates are refused where the text is decoded (core.layered_codex.decoded)."""
@@ -158,7 +158,7 @@ def read_json(text, what, depth=DEPTH_MAX):
 
     try:
         data = json.loads(text, object_pairs_hook=lambda pairs: no_repeats(pairs, what), parse_constant=constant,
-                          parse_float=finite)
+                          parse_float=finite, strict=True)  # core.fastjson honours all four, as CPython's json
     except Fail:
         raise
     except (ValueError, RecursionError) as e:
