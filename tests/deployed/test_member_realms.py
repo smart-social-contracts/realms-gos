@@ -6,6 +6,7 @@ import pytest
 from network import Network
 
 HOUR, DAY = 3600, 86400
+LOOK_PAUSE = 5 * 60  # api.member_realms.LOOK_PAUSE: a member realm told to look does so once that long since its last look
 QUALIFIED = {"voters": "member_realms", "at_least": {"realms": 55_000_000, "population": 65_000_000}, "absent": "no",
              "window": 7 * DAY}
 
@@ -78,7 +79,7 @@ def test_two_realms_join_the_eu_by_votes_on_both_sides(net, eu, spain, france, c
 def test_the_eus_vote_passes_with_both_and_runs_in_the_eu_alone(net, eu, spain, france, corsica):
     eu.govern("quarter_configure", {"rule": QUALIFIED})
     vote = ask(eu, 60_000_000)
-    net.wait(5, rounds=25)  # each is told at once, not at its hourly look
+    net.wait(LOOK_PAUSE + 5, rounds=25)  # each is told at once, and looks after the pause, not at its hourly look
     decide(spain, mine(spain)[0]["proposal_id"], "yes")
     own = mine(france)[0]["federal_vote"]  # France has quarters: all of them vote
     for realm in (france, corsica):
@@ -98,7 +99,7 @@ def test_the_eus_vote_passes_with_both_and_runs_in_the_eu_alone(net, eu, spain, 
 
 def test_one_realm_is_not_enough_and_the_look_goes_on_after_an_upgrade(net, eu, spain, france, corsica):
     vote = ask(eu, 70_000_000)
-    net.wait(5, rounds=25)
+    net.wait(LOOK_PAUSE + 5, rounds=25)
     spain.upgrade()
     eu.upgrade()
     decide(spain, mine(spain)[-1]["proposal_id"], "yes")
@@ -122,7 +123,7 @@ def test_the_eu_bills_spain_which_sees_the_invoice(net, eu, spain):
 
 def test_a_realm_leaves_by_its_own_vote_and_its_open_leg_goes_with_it(net, eu, spain):
     vote = ask(eu, 80_000_000)
-    net.wait(5, rounds=25)
+    net.wait(LOOK_PAUSE + 5, rounds=25)
     pending = mine(spain)[-1]["proposal_id"]
     spain.govern("membership_remove", {"realm": eu.cid})
     net.wait(5)
