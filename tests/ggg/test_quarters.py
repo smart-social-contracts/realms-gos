@@ -508,9 +508,13 @@ def test_a_quarter_launches_only_once_the_extensions_from_an_address_are_install
     p, asked = look("failed", "HTTP 404", failed_at)
     assert "HTTP 404" in p["error"] and "extension_install" not in asked
     later(3600)
+    for _ in range(2):  # a look drops a task old enough to try again, the next one starts it
+        p, asked = look("failed", "HTTP 404", failed_at)
+        assert "extension_install" not in asked  # not an hour later: a failed install is tried again once a day
+    later(23 * 3600)
     look("failed", "HTTP 404", failed_at)
     p, asked = look("running")
-    assert p and "extension_install" in asked  # an hour later it is tried again
+    assert p and "extension_install" in asked  # a day later it is tried again
     p, asked = look("done")
     assert p is None and "setup_launch" in asked
 

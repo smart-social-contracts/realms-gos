@@ -851,12 +851,55 @@ def test_the_registrys_package_of_the_same_files_installs_over_one_from_an_addre
     args = package({"manifest.json": json.dumps(served).encode(), **files})
     ok("extension_install", "ctl", **args, extension="voting", version="2.1.0")
     run_job()
+    # The row's digest is the package digest of the same files installed by name, which a release's list names.
+    by_name = {"manifest.json": json.dumps(served).encode(), **files}
+    assert Extension["voting"].digest == extensions.package_digest({path: sha(body) for path, body in by_name.items()})
     registry_holds({"frontend/dist/a.js": b"a2"})
     assert "voting 2.1.0 is installed from other files" in denied("extension_install", "ctl", **BY_NAME)
     assert stored == {A: blob(b"a1")}
     registry_holds(files)  # the same manifest and files, by name
     assert ok("extension_install", "ctl", **BY_NAME)["digest"] == Extension["voting"].digest
     assert stored == {A: blob(b"a1")} and not Extension["voting"].package  # installed by name from now on
+
+
+def asked_for(monkeypatch):
+    """The addresses the realm fetches from now on."""
+    asked, real = [], fake_chain.http_get
+
+    def http_get(url, most):
+        asked.append(url)
+        return real(url, most)
+
+    monkeypatch.setattr(fake_chain, "http_get", http_get)
+    return asked
+
+
+def listed_with(sizes, extra=()):
+    """A package whose list gives its frontend files ``sizes`` (``{path: bytes}``), with no file behind them, beside its
+    manifest; ``extra`` files the install does not take."""
+    manifest_bytes = json.dumps({**MANIFEST, "backend": False}).encode()
+    entries = [{"path": "manifest.json", "sha256": sha(manifest_bytes), "size": len(manifest_bytes)}]
+    entries += [{"path": path, "sha256": "0" * 64, "size": size} for path, size in [*sizes.items(), *extra]]
+    text = json.dumps({"kind": "realms-gos/package", "format": 1, "files": entries}).encode()
+    fake_chain.serve(SITE + "manifest.json", manifest_bytes)
+    fake_chain.serve(SITE + LIST, text)
+    return {"url": SITE + LIST, "checksum": "sha256:" + sha(text), "extension": "voting", "version": "2.1.0"}
+
+
+def test_a_package_larger_than_an_install_takes_is_refused_before_its_files_are_fetched(realm, frontend, monkeypatch):
+    asked = asked_for(monkeypatch)
+    args = listed_with({"frontend/dist/a.js": 4_000_000, "frontend/dist/b.js": 4_000_000})
+    failing("extension_install", "more than the 8,000,000 the realm takes in one install", **args)
+    assert asked == [SITE + LIST, SITE + "manifest.json"]
+
+
+def test_a_file_no_install_takes_counts_for_nothing(realm, frontend, monkeypatch):
+    asked = asked_for(monkeypatch)
+    args = listed_with({"frontend/dist/a.js": 3}, extra=[("docs/manual.pdf", 50_000_000)])
+    fake_chain.serve(SITE + "frontend/dist/a.js", b"abc")
+    out = ok("extension_install", "ctl", **args)
+    run_job()
+    assert "more than" not in job(out["job"])["error"] and SITE + "docs/manual.pdf" not in asked
 
 
 # ---- a job read again after every wait

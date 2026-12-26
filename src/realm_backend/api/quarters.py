@@ -49,7 +49,7 @@ NOTABLE = ("name", "index", "status", "codex_id", "codex_version", "compliance")
 POPULATION_STEP = 100  # a quarter's population is told when it has moved by one in this many of the quarter's capacity
 # Seconds between looks at the conductor while Casals builds a quarter quarter_add asked for.
 ADOPT_EVERY = 60
-INSTALL_AGAIN = 3600  # seconds after which an install that failed in a new quarter is tried again
+INSTALL_AGAIN = 24 * 3600  # seconds after which an install that failed in a new quarter is tried again: once a day
 # What adopt() does for a quarter Casals has built, in order.
 ADOPTION = ("join", "configure", "register", "sync", "furnish", "launch")
 # The canisters a quarter installs code from, which ``furnish`` gives it from its capital's own settings. The others of

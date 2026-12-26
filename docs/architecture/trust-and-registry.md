@@ -209,7 +209,9 @@ The digest has one reading only:
 - A path with a control character, an empty, `.` or `..` part, or a leading or trailing slash is refused.
 - So is a path listed twice.
 
-An install fetches at most `INSTALL_FILES_MAX` (100) files and `INSTALL_BYTES_MAX` (8,000,000) bytes. The bytes are
+An install fetches at most `INSTALL_FILES_MAX` (100) files and `INSTALL_BYTES_MAX` (8,000,000) bytes. An install from an
+address refuses a package whose list gives the files it takes more than `INSTALL_BYTES_MAX` bytes in all, once it has
+the manifest that says which files those are and before it fetches any other. The bytes are
 counted as each chunk arrives. These limits are about five times the largest extension shipped, land_registry: 13
 files of about 1.6 MB, most of it maplibre-gl.
 
@@ -222,7 +224,8 @@ surrogate is refused with the other paths that have no single reading.
 
 The extension's row keeps the digest, and `extension_list` shows it; one installed from an address keeps the digest of
 its files too, so that the same files install again from any list, or from the file registry, at their version. A
-quarter that its capital furnishes keeps an install task for each extension, version and package. A codex of the registry keeps it as `digest` in
+quarter that its capital furnishes keeps an install task for each extension, version and package, and tries one that
+failed again once a day. A codex of the registry keeps it as `digest` in
 `codex_status`. A codex sent with the call has none.
 
 Otherwise the install fails with a message such as

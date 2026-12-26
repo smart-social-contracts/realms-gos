@@ -785,6 +785,10 @@ def fetch_package(job):
     if text_of(files, packages.MANIFEST) is None:
         return (yield from fetch_text(job, files, packages.MANIFEST))
     manifest, name, version = manifest_of(job, files)
+    taken = sum(entry["size"] for path, entry in files.items() if packages.taken(path, manifest))
+    if taken > extensions.INSTALL_BYTES_MAX:  # by the list's sizes, before any file but the manifest is fetched
+        raise Fail(f"the package's files an install takes are {taken:,} bytes, more than the "
+                   f"{extensions.INSTALL_BYTES_MAX:,} the realm takes in one install")
     code = code_path(job, manifest)
     if code is not None and text_of(files, code) is None:
         return (yield from fetch_text(job, files, code))
