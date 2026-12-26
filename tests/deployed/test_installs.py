@@ -439,11 +439,20 @@ if not hasattr(chain, "_real_call"):
     chain._real_call, chain._stored = chain.call, []
 
 def stubbed(cid, method, candid="()", cycles=0):
+    """The realm's frontend, as core.frontend.store_files talks to it: a file's bytes go up in a chunk, measured in the
+    message that sends them, and the commit that sets its content names its key and the sha256 it must have."""
     if cid != "frontend-stub":
         return (yield from chain._real_call(cid, method, candid, cycles))
-    chain.candid_encode(candid)  # what the call does with its argument, which costs the most
-    chain._stored.append({"key": candid.split('"')[1], "bytes": candid.count("\\2e"), "checked": "sha256 = opt" in candid,
-                          "instructions": chain.instructions()})
+    if method == "create_chunk":
+        chain.candid_encode(candid)  # what the call does with its argument, which costs the most
+        chain._stored.append({"key": None, "bytes": candid.count("\\2e"), "checked": False,
+                              "instructions": chain.instructions()})
+        return f"(record {{ chunk_id = {len(chain._stored)} : nat }})"
+    if method == "create_batch":
+        return "(record { batch_id = 1 : nat })"
+    if method == "commit_batch" and "SetAssetContent" in candid:
+        for entry, part in zip([e for e in chain._stored if e["key"] is None], candid.split("variant { SetAssetContent")[1:]):
+            entry["key"], entry["checked"] = part.split('key = "', 1)[1].split('"', 1)[0], "sha256 = opt" in part
     return "()"
 
 chain.call = stubbed
@@ -477,7 +486,7 @@ def test_x_an_extension_and_a_single_file_codex_install_from_a_url_and_a_checksu
     code = b"def greet(name):\n    return {'hello': name}\n"
     files = {"manifest.json": json.dumps(HELLO).encode(), "backend/entry.py": code,
              "frontend/dist/index.html": b"." * 1_900_000, "frontend/dist/icon.png": bytes(range(256))}
-    args = package(site.web, "hello", files)
+    args = {**package(site.web, "hello", files), "extension": "hello", "version": "1.0.0"}
     site.web.serve(WEB + "hello/backend/entry.py", b"#" * len(code))
     failed = package_job(net, realm, "extension_install", args)
     assert failed["status"] == "failed" and "backend/entry.py: the text is sha256:" in failed["error"]
@@ -493,7 +502,8 @@ def test_x_an_extension_and_a_single_file_codex_install_from_a_url_and_a_checksu
     costs.report("store a 1.9 MB frontend file of a package", stored[1]["instructions"])
     lex = {"id": "lex", "version": "1.0.0", "kind": "codex", "codex_api_version": 2, "hooks": ["init"], "capabilities": []}
     hooks = b"from ggg_sdk import hook\n\n@hook\ndef init(args):\n    return {}\n"
-    done = package_job(net, realm, "codex_install", package(
-        site.web, "lex", {"manifest.json": json.dumps(lex).encode(), "backend/hooks.py": hooks}))
+    done = package_job(net, realm, "codex_install", {**package(
+        site.web, "lex", {"manifest.json": json.dumps(lex).encode(), "backend/hooks.py": hooks}), "codex": "lex",
+        "version": "1.0.0"})
     assert (done["status"], done["error"], done["installed"]) == ("done", "", "lex@1.0.0")
     assert active_id(realm) == "lex@1.0.0"
