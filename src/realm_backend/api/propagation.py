@@ -77,7 +77,7 @@ def words(row):
     found = {}
     for chapter, entry in row.chapters.items():
         if entry.get("decided_by"):
-            department = Department[entry["decided_by"]]
+            department = Department["id", entry["decided_by"]]
             found[chapter] = {"department": entry["decided_by"],
                               "held": sorted(members.powers(department)) if department is not None else []}
     return {"decided_by": found} if found else {}

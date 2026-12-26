@@ -127,9 +127,9 @@ def decision(proposal_id, directly=""):
     of them: an install that nobody decided, or one of a department that no longer exists, is never the whole realm's."""
     from api import federation, proposals  # they import the install task, which imports this module
 
-    p = Proposal[proposal_id] if proposal_id else None
+    p = Proposal["id", proposal_id] if proposal_id else None
     if proposal_id or directly:
-        department = Department[directly] if not proposal_id else p.department if p is not None else None
+        department = Department["id", directly] if not proposal_id else p.department if p is not None else None
         if department is None:
             raise Forbidden("the department that decided on this install no longer exists")
     else:
@@ -188,7 +188,7 @@ def attribute(current, entries, own, proposal_id, directly=""):
     chapter's hooks do is held to what that department may do (core.legislation.beyond)."""
     before, office = current.chapters if isinstance(current, LayeredCodex) else {}, ""
     if current is not None and Realm["1"].status != "setup":
-        department = Department[decision(proposal_id, directly)["department"]]
+        department = Department["id", decision(proposal_id, directly)["department"]]
         office = "" if department.is_root else department.id
     for chapter, entry in entries.items():
         was = before.get(chapter, {})
@@ -223,7 +223,7 @@ def check(current, new, proposal_id, directly="", views=None, own=""):
     verdict = rules.judge(changed, lambda function, _: answers[function])
     if not verdict:
         raise Fail(f"the codex in force refuses the change: {verdict.reason}"[:500])
-    department = Department[decided["department"]]
+    department = Department["id", decided["department"]]
     if not department.is_root:
         if views is None:
             manifest = json.loads(new[MANIFEST])

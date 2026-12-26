@@ -91,9 +91,9 @@ def beyond(name, department, held=None):
     if not spec["perm"]:
         return "" if spec["read"] else "it goes by who calls, not by what they hold"
     if held is None:
-        if Department[department] is None:
+        if Department["id", department] is None:
             return "that department no longer exists"
-        held = powers(Department[department])
+        held = powers(Department["id", department])
     return "" if {spec["perm"], "all"} & set(held) else f"{department} does not hold {spec['perm']}"
 
 

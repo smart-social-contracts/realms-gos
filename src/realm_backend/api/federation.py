@@ -269,7 +269,7 @@ def waiting_for(caster, args):
     rows, following = page_by(FederalVote, "open_to", "member_realms", args)
     votes, size = [], 0
     for v in rows:
-        leg = FederalVoteLeg[leg_id(v.id, caster)]
+        leg = FederalVoteLeg["id", leg_id(v.id, caster)]
         if leg is not None and leg.status == "open":
             shown = view(v)
             size += len(json.dumps(shown))
