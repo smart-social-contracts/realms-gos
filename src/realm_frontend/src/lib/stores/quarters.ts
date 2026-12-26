@@ -128,9 +128,6 @@ export const activeQuarterId = writable<string | null>(null);
 // Derived: list of quarters only
 export const quartersList = derived(quartersStore, ($s: QuartersState) => $s.quarters);
 
-// Derived: whether this realm has quarters
-export const hasQuarters = derived(quartersStore, ($s: QuartersState) => $s.quarters.length > 0);
-
 // Derived: whether this backend is itself a quarter
 export const isQuarter = derived(quartersStore, ($s: QuartersState) => $s.isQuarter);
 

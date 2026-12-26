@@ -997,10 +997,6 @@
 		}
 	}
 
-	function launchStepLabel(name: string): string {
-		return LAUNCH_PHASES.find((phase) => phase.name === name)?.label ?? name;
-	}
-
 	function launchStepStatus(name: string): string {
 		return launchState?.steps.find((step) => step.name === name)?.status ?? 'pending';
 	}
@@ -2293,11 +2289,6 @@
 		gap: 0.75rem;
 	}
 
-	.setup-wizard__codex-card-head strong {
-		font-size: 1.15rem;
-		letter-spacing: -0.02em;
-	}
-
 	.setup-wizard__codex-foot {
 		display: flex;
 		align-items: center;
@@ -2591,22 +2582,6 @@
 	.setup-wizard__summary {
 		display: grid;
 		gap: 0.75rem;
-	}
-
-	.setup-wizard__summary dt {
-		font-size: 0.75rem;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		color: #64748b;
-	}
-
-	.setup-wizard__summary dd {
-		font-size: 1rem;
-		color: #0f172a;
-	}
-
-	:global(.dark) .setup-wizard__summary dd {
-		color: #f1f5f9;
 	}
 
 	.setup-wizard__launch-steps {
