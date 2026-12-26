@@ -36,7 +36,7 @@ def test_the_tokens_step_registers_the_currency_so_a_codex_can_bill_a_joining_me
     that symbol, so Syntropia's deposit invoice on a member's join failed (``invoice_create``: unknown Token)."""
     world.build()
     ok("setup_step", "ctl", step="install", network="local", founder="frank")
-    fake_chain.state["replies"][("e2e-ledger", "icrc1_fee")] = "(10_000 : nat)"
+    ledger("e2e-ledger", fee=10_000, decimals=8)
     ok("setup_step", "frank", step="tokens", accounting_currency="E2E", accounting_currency_decimals=8,
        token_canister_id="e2e-ledger")
     token = Token["E2E"]
@@ -45,10 +45,46 @@ def test_the_tokens_step_registers_the_currency_so_a_codex_can_bill_a_joining_me
                                                                                    "amount": 1_000_000}])
     assert Invoice[billed["invoice"]].symbol == "E2E"
     # A later step of the same kind keeps the registry in line with the ledger, without a second entry.
-    fake_chain.state["replies"][("e2e-ledger", "icrc1_fee")] = "(20_000 : nat)"
+    ledger("e2e-ledger-6", fee=20_000, decimals=6)
     tokens = Token.count()
-    ok("realm_configure_tokens", "frank", accounting_currency_decimals=6)
-    assert (Token["E2E"].decimals, Token["E2E"].fee, Token.count()) == (6, 20_000, tokens)
+    ok("realm_configure_tokens", "frank", accounting_currency_decimals=6, token_canister_id="e2e-ledger-6")
+    assert (Token["E2E"].ledger, Token["E2E"].decimals, Token["E2E"].fee, Token.count()) == (
+        "e2e-ledger-6", 6, 20_000, tokens)
+
+
+def ledger(cid, fee, decimals):
+    """An ICRC-1 ledger as the realm asks it: its fee and its decimals."""
+    fake_chain.state["replies"][(cid, "icrc1_fee")] = f"({fee:_} : nat)"
+    fake_chain.state["replies"][(cid, "icrc1_decimals")] = f"({decimals} : nat8)"
+
+
+def test_the_realms_currency_counts_in_the_decimals_of_its_ledger():
+    world.build()
+    ok("setup_step", "ctl", step="install", network="local", founder="frank")
+    ledger("six-ledger", fee=10_000, decimals=6)
+    out = call("setup_step", "frank", step="tokens", accounting_currency="USDX", token_canister_id="six-ledger")
+    assert not out["ok"] and "counts its token in 6 decimals, not 8" in out["error"]
+    assert "accounting_currency_decimals to 6" in out["error"]
+    assert (Realm["1"].accounting_currency, Realm["1"].token_canister_id, Token["USDX"]) == ("", "", None)
+    assert "tokens" not in ok("setup_state", "frank")["done"]
+
+    ok("setup_step", "frank", step="tokens", accounting_currency="USDX", accounting_currency_decimals=6,
+       token_canister_id="six-ledger")
+    assert (Realm["1"].accounting_currency_decimals, Token["USDX"].decimals) == (6, 6)
+    out = call("realm_configure_tokens", "frank", accounting_currency_decimals=8)
+    assert not out["ok"] and "counts its token in 6 decimals, not 8" in out["error"]
+    assert (Realm["1"].accounting_currency_decimals, Token["USDX"].decimals) == (6, 6)
+
+
+def test_a_ledger_that_does_not_answer_its_decimals_is_refused_before_anything_changes():
+    world.build()
+    ok("setup_step", "ctl", step="install", network="local", founder="frank")
+    fake_chain.state["replies"][("old-ledger", "icrc1_fee")] = "(10_000 : nat)"
+    for answer in (Exception("method icrc1_decimals not found"), "()"):
+        fake_chain.state["replies"][("old-ledger", "icrc1_decimals")] = answer
+        out = call("setup_step", "frank", step="tokens", accounting_currency="E2E", token_canister_id="old-ledger")
+        assert not out["ok"] and "did not answer icrc1_decimals" in out["error"]
+        assert (Realm["1"].accounting_currency, Realm["1"].token_canister_id, Token["E2E"]) == ("", "", None)
 
 
 def test_a_ledger_that_does_not_answer_its_fee_is_refused_before_anything_changes():
