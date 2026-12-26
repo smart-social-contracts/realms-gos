@@ -33,7 +33,7 @@
       "wasm": "casals-frontend",
       "kind": "frontend",
       "mode": "managed",
-      "content": "frontend/casals-ui/0.7.0",
+      "content": "frontend/casals-ui/0.8.1-rc7",
       "files": {
         "/.well-known/casals.json": "{\"orchestra\":\"realms-product\",\"conductor\":\"$self\"}\n"
       },
@@ -63,7 +63,7 @@
   },
   "governance": {
     "multisig": {
-      "wasm": "orchestration-multisig@1.8.0",
+      "wasm": "orchestration-multisig@1.9.0",
       "kind": "backend",
       "mode": "managed",
       "signers": [
@@ -91,14 +91,14 @@
     "wasms": [
       {
         "family": "casals-backend",
-        "version": "0.7.0",
-        "source": "release:smart-social-contracts/Casals@v0.7.0:casals_backend.wasm.gz",
-        "sha256": "122722ea253d45502ff13fb79e0b5e02c57bb7c5d1e578ee734c0987171cef3a"
+        "version": "0.8.1-rc7",
+        "source": "release:smart-social-contracts/Casals@v0.8.1-rc7:casals-backend-v0.8.1-rc7.wasm.gz",
+        "sha256": "2acf111d29850f3723582b37a3c827667e201deae2fbfb52aecf9f463636ca25"
       },
       {
         "family": "certified-assets",
         "version": "0.3.0",
-        "source": "release:smart-social-contracts/Casals@v0.7.0:certified-assets@0.3.0.wasm.gz",
+        "source": "release:smart-social-contracts/Casals@v0.8.1-rc7:certified-assets@0.3.0.wasm.gz",
         "sha256": "75df75f39763077fd0333b4ac46ba03b2b23ec313fa85f79a2097bd98bb363d1"
       },
       {
@@ -109,9 +109,9 @@
       },
       {
         "family": "orchestration-multisig",
-        "version": "1.8.0",
-        "source": "release:smart-social-contracts/Casals@v0.7.0:orchestration-multisig@1.8.0.wasm.gz",
-        "sha256": "4e7c720ebfa77d6c75c4a54d7f8af91f532ce1ec2035f014e39a3396201af924"
+        "version": "1.9.0",
+        "source": "release:smart-social-contracts/Casals@v0.8.1-rc7:orchestration-multisig@1.9.0.wasm.gz",
+        "sha256": "f8b75befb259170080eae434ae0eb61750afbdf167cd2fe166092e26d9547e4b"
       },
       {
         "family": "file-registry",
@@ -148,9 +148,9 @@
         "sha256": "37f59fb0413b3e7074e5a3b5a9c4661bb4ea56888f1c9bc3f30a9e4b4e63bd6d"
       },
       {
-        "path": "frontend/casals-ui/0.7.0",
-        "source": "release:smart-social-contracts/Casals@v0.7.0:casals_frontend.tar.gz",
-        "sha256": "394c6325e24139ebace527d0e9347e14700822609a07d29821b3a17d2714a330"
+        "path": "frontend/casals-ui/0.8.1-rc7",
+        "source": "release:smart-social-contracts/Casals@v0.8.1-rc7:casals-frontend-v0.8.1-rc7.tar.gz",
+        "sha256": "0af33a2724e2d235148309ab23027c0a6005dad60f1a6a0c53d182f47dbe3d52"
       }
     ]
   },
