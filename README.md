@@ -28,12 +28,12 @@ package is `realms-gos`; the package named `realms` is unrelated.
 
 ```bash
 pipx install --pip-args=--pre realms-gos
-realms local start        # a realm, a file registry and the web UI, on your machine
-realms local status       # the URLs
+realms local start --codex agora    # a realm governed by Agora, on your machine
 ```
 
-[Getting started](docs/getting-started.md) continues from there: publish a codex and extensions,
-launch the realm and call its operations.
+It ends with an address to open and an invitation code to join with. `--codex` takes any
+[first-party codex](https://github.com/smart-social-contracts/realms-codices) or a folder of your own.
+[Getting started](docs/getting-started.md) goes on from there, also with a realm you set up step by step.
 
 ## Documentation
 

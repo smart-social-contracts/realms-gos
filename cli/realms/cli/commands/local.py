@@ -4,7 +4,7 @@
 realm_frontend) plus a file_registry onto icp-cli's managed local network,
 ``publish`` uploads extension / codex directories to that registry, and
 ``setup`` runs the founder setup (codex, treasury token, launch) the browser
-wizard would run.
+wizard would run. ``start --codex`` does all three with a codex of the release.
 
 Everything lives in ``~/.realms/local`` (override: ``REALMS_LOCAL_HOME``). The
 identity is a throwaway plaintext icp-cli identity that only exists for this
@@ -277,18 +277,20 @@ def core_extension_ids(tag: str) -> List[str]:
     return []
 
 
-def fetch_extensions_source(tag: str) -> Path:
-    """realms-extensions source at the commit ``tag`` pins (cached)."""
+def fetch_pinned_source(tag: str, packages: str) -> Path:
+    """The folder ``packages`` (``extensions`` or ``codices``) of realms-extensions or realms-codices, at the commit
+    ``tag`` pins (cached)."""
     meta = json.loads(_github_get(
-        f"https://api.github.com/repos/{REALMS_REPO}/contents/extensions?ref={tag}"
+        f"https://api.github.com/repos/{REALMS_REPO}/contents/{packages}?ref={tag}"
     ))
     sha = meta["sha"]
-    dest = realms_home() / "cache" / "realms-extensions" / sha
-    if (dest / "extensions").is_dir():
-        return dest / "extensions"
-    console.print(f"  download realms-extensions@{sha[:7]} (pinned by {tag})")
-    data = _github_get(f"https://codeload.github.com/smart-social-contracts/realms-extensions/tar.gz/{sha}")
-    with tempfile.TemporaryDirectory(prefix="realms-extensions-") as tmp:
+    repo = f"realms-{packages}"
+    dest = realms_home() / "cache" / repo / sha
+    if (dest / packages).is_dir():
+        return dest / packages
+    console.print(f"  download {repo}@{sha[:7]} (pinned by {tag})")
+    data = _github_get(f"https://codeload.github.com/smart-social-contracts/{repo}/tar.gz/{sha}")
+    with tempfile.TemporaryDirectory(prefix=f"{repo}-") as tmp:
         tarball = Path(tmp) / "src.tar.gz"
         tarball.write_bytes(data)
         try:
@@ -298,7 +300,7 @@ def fetch_extensions_source(tag: str) -> Path:
         top = next(p for p in (Path(tmp) / "src").iterdir() if p.is_dir())
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(top), str(dest))
-    return dest / "extensions"
+    return dest / packages
 
 
 def _build_frontend_rt(ext_dir: Path) -> Optional[str]:
@@ -315,27 +317,32 @@ def _build_frontend_rt(ext_dir: Path) -> Optional[str]:
     return None
 
 
-def seed_core_extensions(state: Dict[str, Any], build_ui: bool) -> List[str]:
+def build_pages(src: Path, ids: List[str], what: str) -> None:
+    """Build the frontend-rt bundles of the extensions ``ids`` in ``src`` that have none yet."""
     from concurrent.futures import ThreadPoolExecutor
 
+    todo = [e for e in ids if (src / e / "frontend-rt" / "package.json").is_file()
+            and not (src / e / "frontend-rt" / "dist" / "index.js").is_file()]
+    if todo:
+        console.print(f"  build frontend-rt bundles for {len(todo)} {what} (cached afterwards)")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for ext_id, err in zip(todo, pool.map(lambda e: _build_frontend_rt(src / e), todo)):
+                if err:
+                    _fail(f"extension {ext_id}: {err}")
+
+
+def seed_core_extensions(state: Dict[str, Any], build_ui: bool) -> List[str]:
     from .extension import publish_extension_command
 
     tag = state["version"]
     ids = core_extension_ids(tag)
-    src = fetch_extensions_source(tag)
+    src = fetch_pinned_source(tag, "extensions")
     missing = [e for e in ids if not (src / e / "manifest.json").is_file()]
     if missing:
         _fail(f"core extensions missing from realms-extensions source: {', '.join(missing)}")
 
     if build_ui and shutil.which("npm"):
-        todo = [e for e in ids if (src / e / "frontend-rt" / "package.json").is_file()
-                and not (src / e / "frontend-rt" / "dist" / "index.js").is_file()]
-        if todo:
-            console.print(f"  build frontend-rt bundles for {len(todo)} core extensions (cached afterwards)")
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                for ext_id, err in zip(todo, pool.map(lambda e: _build_frontend_rt(src / e), todo)):
-                    if err:
-                        _fail(f"core extension {ext_id}: {err}")
+        build_pages(src, ids, "core extensions")
     elif build_ui:
         console.print("  [yellow]npm not found: core extensions are published without UI bundles[/yellow]")
 
@@ -972,6 +979,63 @@ def setup_command(codex: str, codex_version: Optional[str], token_canister: str)
     save_state(state)
     console.print(f"[green]✓ Realm launched with codex {codex}[/green]")
     print_status(state)
+
+
+# ── start --codex ────────────────────────────────────────────────────────
+
+
+def release_tag(version: str, fresh: bool) -> str:
+    """The release `realms local start` runs: that of the realm it finds, else ``version``, else the one of this CLI."""
+    running = "" if fresh else load_state().get("version")
+    tag = running or version or cli_release_tag()
+    return latest_release_tag(REALMS_REPO) if tag == "latest" else tag
+
+
+def codex_packages(codex: str, tag: str) -> List[Path]:
+    """The folders to publish for ``codex``: the extensions it depends on and the codex itself. ``codex`` is a folder,
+    or the id of a codex of the release ``tag``; the extensions are always those of the release."""
+    path = Path(codex).expanduser()
+    if not (path / "manifest.json").is_file():
+        codices = fetch_pinned_source(tag, "codices")
+        path = codices / codex
+        if not codex or not (path / "manifest.json").is_file():
+            known = ", ".join(sorted(p.parent.name for p in codices.glob("*/manifest.json")))
+            _fail(f"no codex {codex!r}: neither a folder with a manifest.json nor one of {tag}'s ({known})")
+    if _package_kind(path) != "codex":
+        _fail(f"{path} is not a codex")
+    needed = list(json.loads((path / "manifest.json").read_text()).get("dependencies") or [])
+    if not needed:
+        return [path]
+    src = fetch_pinned_source(tag, "extensions")
+    missing = [e for e in needed if not (src / e / "manifest.json").is_file()]
+    if missing:
+        _fail(f"{path.name} needs extensions {tag} does not have: {', '.join(missing)}")
+    build_pages(src, needed, f"extensions of {path.name}")
+    return [*(src / e for e in needed), path]
+
+
+def launch_codex(state: Dict[str, Any], packages: List[Path]) -> None:
+    """Publish ``packages`` (codex_packages), launch the realm with the codex, and say how to enter it."""
+    codex = _package_id(json.loads((packages[-1] / "manifest.json").read_text()), packages[-1])
+    if op(state, "setup_state", timeout=60)["status"] != "setup":
+        if state.get("codex") != codex:
+            _fail(f"the local realm has already launched with {state.get('codex') or 'another codex'}: "
+                  "rerun with --fresh for a new one")
+    else:
+        publish_command([str(p) for p in packages])
+        setup_command(codex=codex, codex_version=None, token_canister=LOCAL_ICP_LEDGER)
+    invite_command("admin")
+
+
+def invite_command(profile: str) -> None:
+    """A new invitation code of the local realm, and how to enter with it."""
+    state = require_state()
+    code = op(state, "invite_create", {"profile": profile, "max_uses": 50})["invite"]["code"]
+    console.print(f"\n[bold]Open[/bold] {frontend_url(state)}/")
+    console.print("  Join this Realm, then Sign in with Internet Identity.\n"
+                  "  The first time: Create, Create with passkey, a name, and any number as the seed index.\n"
+                  "  Later: Sign in with passkey, and the same number.")
+    console.print(f"  Invitation code: [bold]{code}[/bold] ({profile})")
 
 
 def add_admin_command(principal: str) -> None:
