@@ -661,6 +661,7 @@
       "no_expiry": "No expiry",
       "pending_title": "Pending — accept to act on behalf",
       "pending_none": "No pending invitations.",
+      "link_not_pending": "La delega indicata da questo link non è in attesa che tu la accetti.",
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",

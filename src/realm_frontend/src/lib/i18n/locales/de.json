@@ -661,6 +661,7 @@
       "no_expiry": "No expiry",
       "pending_title": "Pending — accept to act on behalf",
       "pending_none": "No pending invitations.",
+      "link_not_pending": "Die Vollmacht, die dieser Link nennt, wartet nicht darauf, dass du sie annimmst.",
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
