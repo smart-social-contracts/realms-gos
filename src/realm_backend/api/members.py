@@ -124,6 +124,9 @@ def has(user, profile):
 
 
 def give(user, profile):
+    """Give ``user`` the ``profile``: by role_assign, an invite or user_add alike. The founder profile only in setup."""
+    if profile.id == "founder" and Realm["1"] is not None and Realm["1"].status != "setup":
+        raise Forbidden("the founder profile is held only while the realm is in setup: nobody is given it after the launch")
     if not has(user, profile):
         user.profiles = list(user.profiles) + [profile]
 
@@ -254,9 +257,13 @@ def quarter_invite_redeem(c, args):
 
 
 def redeemable(code, principal):
+    """The invite of ``code`` that ``principal`` may use now, before anything of it is written: one that gives the
+    founder profile is not valid after the launch (members.give), for admission, a quarter's check and the summary."""
     inv = Invite["id", digest(code)]
     if not inv or inv.revoked or inv.uses >= inv.max_uses or (inv.expires_at and chain.now() >= inv.expires_at):
         raise Fail("this invite code is not valid")
+    if inv.profile == "founder" and Realm["1"] is not None and Realm["1"].status != "setup":
+        raise Fail("this invite code is not valid: the founder profile it gives is held only while the realm is in setup")
     if principal in inv.redeemed_by:
         raise Conflict("you already used this invite")
     letters.check(inv, principal)

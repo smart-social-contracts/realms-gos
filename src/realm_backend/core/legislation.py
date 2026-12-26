@@ -337,7 +337,8 @@ def proposes_release(op, args):
 
 def _action_about(op, args):
     """The action an operation is about, when it is about a proposal or a federal vote: the one proposed, voted,
-    stopped, withdrawn, cancelled or carried by a message. None otherwise."""
+    stopped, withdrawn, cancelled or carried by a message, or the one of the vote a quarter's or a member realm's leg
+    reports. None otherwise."""
     from ggg import Proposal
 
     if op in ("proposal_create", "federal_vote_propose"):
@@ -347,7 +348,7 @@ def _action_about(op, args):
         if args.get("topic") in VOTE_OPENS:  # a vote proposed or opened carries its action
             return body.get("action")
         return _vote_action(body.get("vote")) if args.get("topic") in VOTE_ENDS else None
-    if op == "quarter_report":
+    if op in ("quarter_report", "member_realm_report"):  # a leg of a vote, from a quarter or from a member realm
         leg = args.get("leg") if isinstance(args.get("leg"), dict) else {}
         return _vote_action(leg.get("vote"))
     if op.startswith("federal_vote_"):

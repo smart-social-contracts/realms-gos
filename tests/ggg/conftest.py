@@ -73,7 +73,7 @@ def fresh():
     assets.census.update(held=None, generation=1, taken=0)
     listing._timer["armed"] = False  # the daily look a heap armed; fake_chain.reset() dropped its timer
     member_realms._timer["armed"] = False  # and the member realms' hourly one, with the looks it waits for or runs
-    member_realms._looks.update(set=False, last=0)
+    member_realms._looks.update(set=False, last=0, due=0)
     member_realms._visiting.clear()
     crypto.derived.update(day=-1, by={})  # the keys a heap counted today
     fake_chain.state["mirror"] = MIRROR

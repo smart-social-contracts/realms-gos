@@ -59,7 +59,7 @@ PASSED = ("accepted", "executed", "execution_scheduled")
 _timer = {"armed": False}  # one chain of ticks per heap: an upgrade empties it and ``resume`` starts it again
 LOOK_PAUSE = 5 * 60  # seconds: the shortest time between the starts of two looks
 # Whether a look waits, at most one, and when the last one started; an upgrade empties it, as it does the timers.
-_looks = {"set": False, "last": 0}
+_looks = {"set": False, "last": 0, "due": 0}
 _visiting = {}  # each membership whose visit is under way, and when it began: one at a time per membership
 
 
@@ -340,6 +340,9 @@ def open_vote(action, origin):
     """Open a vote of the member realms on ``action`` and tell each: its leg waits for its report. The action is checked
     as a proposal's is (proposals.check_action), whoever opens the vote: one proposed here, and one a quarter passes on."""
     proposals.check_action(action)
+    if FederalVote.count_by("open_to", "member_realms") >= federation.OPEN_MOST:
+        raise Conflict(f"the realm holds {federation.OPEN_MOST} votes of its member realms open, the most it holds at "
+                       "once: one must end first")
     members = list(each(MemberRealm, "status", "active"))
     if not members:
         raise Conflict("no realm is an active member of this one")
@@ -377,6 +380,8 @@ def valid_report(args):
     if not (isinstance(leg, dict) and isinstance(leg.get("vote"), str) and leg.get("outcome") in ("passed", "failed")
             and all(type(leg.get(k)) is int and leg[k] >= 0 for k in ("yes", "no", "abstain", "eligible"))):
         raise Fail("a leg has its vote, its outcome (passed or failed) and its yes, no, abstain and eligible counts")
+    if leg["yes"] + leg["no"] + leg["abstain"] > leg["eligible"]:
+        raise Fail("a leg's yes, no and abstain add up to no more than its eligible")
 
 
 @op("link.sync", check=valid_report, returns="member")
@@ -384,7 +389,9 @@ def member_realm_report(c, args):
     """From the capital of an active member realm: its ``population``, its own count of its members, and optionally its
     ``leg`` of an open vote (``vote``, ``outcome``, ``yes``, ``no``, ``abstain``, ``eligible`` and the vote's ``hash``),
     once: a leg is not changed after it is cast. The last leg ends the vote. A population reported while a vote is open
-    counts from the next vote on. Returns ``member``."""
+    counts from the next vote on. The population and a leg's eligible are the member realm's own word, which this realm
+    cannot check: a leg's yes, no and abstain add up to no more than its eligible, and eligible is not bounded by the
+    population reported, which may be old. Returns ``member``."""
     member = MemberRealm["id", c.by]
     if member is None:
         raise Forbidden(f"{c.by} is not a member realm this realm has accepted")
@@ -738,11 +745,13 @@ def request_look():
     """A look soon: at once when the last one started LOOK_PAUSE ago or more, else when that pause is over. At most one
     waits at a time, and one that waits answers every notice that comes meanwhile, so none is lost: whoever can tell this
     realm to look (link_notify, from any realm it is linked to) makes it look once a pause at most, however often it
-    tells it."""
-    if _looks["set"]:
-        return
-    _looks["set"] = True
-    chain.set_timer(max(0, _looks["last"] + LOOK_PAUSE - chain.now()), started)
+    tells it. A look whose message trapped, taking the end of its wait with it, is set again by the next request, the
+    hourly tick's at the latest."""
+    if _looks["set"] and chain.now() <= _looks["due"] + LOOK_PAUSE:
+        return  # one waits; one that has not run a pause after it was due was lost, its message trapped
+    due = max(chain.now(), _looks["last"] + LOOK_PAUSE)
+    _looks.update(set=True, due=due)
+    chain.set_timer(due - chain.now(), started)
 
 
 def started():
