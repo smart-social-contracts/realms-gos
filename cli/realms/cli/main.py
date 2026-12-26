@@ -2056,6 +2056,9 @@ def local_start(
     version: str = typer.Option(
         "", "--version", help="Realms release tag (default: the one matching this CLI; or 'latest')"
     ),
+    codex: str = typer.Option(
+        "", "--codex", help="Launch the realm with this codex: one of the release (agora, dominion, ...) or a folder"
+    ),
     fresh: bool = typer.Option(False, "--fresh", help="Stop and wipe an existing local realm first"),
     core_ui: bool = typer.Option(
         True, "--core-ui/--no-core-ui", help="Build the core extensions' UI bundles (npm, cached)"
@@ -2073,11 +2076,25 @@ def local_start(
              "the controller.",
     ),
 ) -> None:
-    """Start the local network and deploy a realm (in setup), a file registry and core extensions."""
-    from .commands.local import start_command
+    """Start the local network and deploy a realm (in setup), a file registry and core extensions.
 
-    start_command(port=port, version=version, yes=yes, fresh=fresh, core_ui=core_ui,
-                  local_no_approval=local_no_approval, founder=founder)
+    With --codex the realm is ready to use: the codex and the extensions it needs are published, the realm launches
+    with it, and an address and an invitation code are printed.
+
+    Example: realms local start --codex agora
+    """
+    from .commands.local import codex_packages, launch_codex, release_tag, start_command
+
+    if codex and not core_ui:
+        raise typer.BadParameter("--codex needs the pages of the extensions: leave out --no-core-ui")
+    packages = []
+    if codex:
+        version = release_tag(version, fresh)
+        packages = codex_packages(codex, version)
+    state = start_command(port=port, version=version, yes=yes, fresh=fresh, core_ui=core_ui,
+                          local_no_approval=local_no_approval, founder=founder)
+    if codex:
+        launch_codex(state, packages)
 
 
 @local_app.command("publish")
@@ -2106,6 +2123,16 @@ def local_setup(
     from .commands.local import setup_command
 
     setup_command(codex=codex, codex_version=codex_version, token_canister=token_canister)
+
+
+@local_app.command("invite")
+def local_invite(
+    profile: str = typer.Option("admin", "--profile", help="What who joins with it is: admin, member, ..."),
+) -> None:
+    """Make an invitation code to join the local realm in the browser, and show its address."""
+    from .commands.local import invite_command
+
+    invite_command(profile)
 
 
 @local_app.command("add-admin")

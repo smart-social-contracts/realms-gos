@@ -24,6 +24,14 @@ No clone of the repository is needed.
 Requirements: Python 3.8+ and **Node.js 20+ with npm** (extension frontends
 are built with npm; `realms local` installs icp-cli through npm on first use).
 
+## Quick Start: a Realm on Your Machine
+
+```bash
+realms local start --codex agora     # a realm governed by Agora: prints its address and an admin invitation code
+realms local invite                  # another code (an admin code joins one person, within 24 hours)
+realms local stop                    # stop it; its data is lost
+```
+
 ## Quick Start: an Extension and a Codex on a Local Realm
 
 ```bash
@@ -41,8 +49,8 @@ and open **My Hello World**: its **Say hello** button shows `Hello, World!`.
 
 After a change: bump `version` in the extension's `manifest.json`, run
 `npm run build` in it, then `realms local publish my-hello-world --install`.
-`realms local add-admin <principal>` makes a browser user an admin;
-`realms local stop` stops the network.
+`realms local invite` prints a code that joins as an admin, and `realms local add-admin <principal>`
+makes a member an admin; `realms local stop` stops the network.
 
 ## Commands
 
