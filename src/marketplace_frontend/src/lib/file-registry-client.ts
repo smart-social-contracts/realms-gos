@@ -22,8 +22,7 @@ import { IDL } from '@icp-sdk/core/candid';
 
 import { getIdentity } from './auth';
 import { CONFIG } from './config';
-import { screenshots as parseScreenshots } from './format';
-import { packageNamespace, type PackageKind } from './package-digest';
+import { packageNamespace, screenshotFiles, type PackageKind } from './package-digest';
 import { isPrincipalText } from './principal-text';
 import { registryNamespacePath, registryUrlPath } from './registry-path';
 
@@ -65,19 +64,18 @@ export function packageLocation(
   return { registry, namespace: id && item.version ? packageNamespace(kind, id, item.version) : '' };
 }
 
-/** Builtin catalog rows leave canister id empty; use the env's registry. */
-export function listingScreenshotUrls(item: {
-  screenshots?: string;
-  file_registry_canister_id?: string;
-  file_registry_namespace?: string;
-}): string[] {
-  // The marketplace's own registry; a listing's own canister only where none is configured, and a principal either way
-  const canister = isPrincipalText(CONFIG.file_registry_canister_id)
-    ? CONFIG.file_registry_canister_id
-    : isPrincipalText(item.file_registry_canister_id) ? item.file_registry_canister_id! : '';
-  const ns = item.file_registry_namespace || '';
-  if (!canister || !ns) return [];
-  return parseScreenshots(item.screenshots ?? '').map((p) => fileUrl(canister, ns, p)).filter(Boolean);
+/**
+ * The URLs of a listing's screenshots: in its own package on the marketplace's registry (screenshotFiles), never in a
+ * canister or namespace the listing names, so that a look-alike listing cannot show another listing's screenshots.
+ */
+export function listingScreenshotUrls(
+  item: { extension_id?: string; codex_id?: string; assistant_id?: string; version?: string; screenshots?: string },
+  kind: PackageKind = 'ext',
+): string[] {
+  const registry = isPrincipalText(CONFIG.file_registry_canister_id) ? CONFIG.file_registry_canister_id : '';
+  const { namespace, paths } = screenshotFiles(kind, item);
+  if (!registry || !namespace) return [];
+  return paths.map((p) => fileUrl(registry, namespace, p)).filter(Boolean);
 }
 
 export interface RegistryFile {

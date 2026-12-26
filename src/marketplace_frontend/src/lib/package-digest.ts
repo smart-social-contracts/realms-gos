@@ -12,6 +12,21 @@ export function packageNamespace(kind: PackageKind, id: string, version: string)
   return `${kind === 'assistant' ? 'assistant' : 'ext'}/${id}/${version}`;
 }
 
+/**
+ * Where a listing's screenshots are: in its own package, at the namespace of the version on offer, among the files a
+ * review vouches for. Not in the namespace the listing names, which is free text and can be another listing's. Returns
+ * that namespace and the paths of its comma-separated ``screenshots``, or none without an id and a version.
+ */
+export function screenshotFiles(
+  kind: PackageKind,
+  item: { extension_id?: string; codex_id?: string; assistant_id?: string; version?: string; screenshots?: string },
+): { namespace: string; paths: string[] } {
+  const id = item.extension_id ?? item.codex_id ?? item.assistant_id ?? '';
+  if (!id || !item.version) return { namespace: '', paths: [] };
+  const paths = (item.screenshots ?? '').split(',').map((p) => p.trim()).filter(Boolean);
+  return { namespace: packageNamespace(kind, id, item.version), paths };
+}
+
 /** Whether a realm's install takes the file at `path` of a package whose manifest is `manifest`. */
 export function taken(path: string, manifest: Record<string, unknown>): boolean {
   if (path === 'manifest.json') return true;
