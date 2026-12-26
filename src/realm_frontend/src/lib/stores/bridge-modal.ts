@@ -19,7 +19,13 @@ export interface BridgeModalRequest {
 
 export const bridgeModalRequest = writable<BridgeModalRequest | null>(null);
 
-const modalQueue: BridgeModalRequest[] = [];
+/** Why an extension's dialog was refused: it has one waiting already, behind the one shown. */
+export const ONE_WAITING = 'The extension already has a dialog waiting, so this one was refused.';
+/** Why an extension's dialogs were dropped: the extension was closed. */
+export const EXTENSION_CLOSED = 'The extension was closed.';
+
+/** The dialogs waiting behind the one shown, each with how to refuse it without touching the one shown. */
+const modalQueue: { entry: BridgeModalRequest; abandon: (err: Error) => void }[] = [];
 
 function finishCurrentModal(): void {
 	bridgeModalRequest.set(null);
@@ -30,10 +36,14 @@ function pumpModalQueue(): void {
 	if (get(bridgeModalRequest) !== null) return;
 	const next = modalQueue.shift();
 	if (next) {
-		bridgeModalRequest.set(next);
+		bridgeModalRequest.set(next.entry);
 	}
 }
 
+/**
+ * Show a dialog, or queue it behind the one shown. An extension (`from`) has at most one dialog waiting: another is
+ * refused (ONE_WAITING), so that no extension buries the realm's page in dialogs. The realm's own are never refused.
+ */
 export function requestBridgeModal(payload: {
 	title: string;
 	body: string;
@@ -41,6 +51,10 @@ export function requestBridgeModal(payload: {
 	from?: string;
 }): Promise<{ actionId: string }> {
 	return new Promise((resolve, reject) => {
+		if (payload.from && modalQueue.some(({ entry }) => entry.from === payload.from)) {
+			reject(new Error(ONE_WAITING));
+			return;
+		}
 		const entry: BridgeModalRequest = {
 			...payload,
 			resolve: (actionId) => {
@@ -54,11 +68,20 @@ export function requestBridgeModal(payload: {
 		};
 
 		if (get(bridgeModalRequest) !== null) {
-			modalQueue.push(entry);
+			modalQueue.push({ entry, abandon: reject });
 		} else {
 			bridgeModalRequest.set(entry);
 		}
 	});
+}
+
+/** Drop every dialog of extension `from`, the one shown and those waiting: it was closed (EXTENSION_CLOSED). */
+export function dropBridgeModalsFrom(from: string): void {
+	for (let i = modalQueue.length - 1; i >= 0; i--) {
+		if (modalQueue[i].entry.from === from) modalQueue.splice(i, 1)[0].abandon(new Error(EXTENSION_CLOSED));
+	}
+	const shown = get(bridgeModalRequest);
+	if (shown?.from === from) shown.reject(new Error(EXTENSION_CLOSED)); // and the next one shows
 }
 
 export function dismissBridgeModal(): void {
@@ -78,7 +101,9 @@ function showCloseModal(
 		from,
 	})
 		.then(() => {})
-		.catch(() => {});
+		.catch((err) => {
+			if (err?.message === ONE_WAITING) console.warn(`[bridge-modal] a notice from ${from} was dropped: it has one waiting`);
+		});
 }
 
 export function showBridgeAlert(payload: { title?: string; body: string; from?: string }): Promise<void> {

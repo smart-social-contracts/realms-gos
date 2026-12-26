@@ -8,7 +8,17 @@ from core.candid import quote
 # The headers the realm's own files are served with. An extension's files (/ext/) run as a sandboxed page of their own
 # even when one is opened directly, as the iframe that shows an extension runs them; the realm's branding images
 # (/custom/) are served as the type they were stored with and nothing else.
-EXT_HEADERS = (("Content-Security-Policy", "sandbox allow-scripts allow-modals"), ("X-Content-Type-Options", "nosniff"))
+#
+# A sandboxed extension's page loads only its own site's scripts, styles, fonts and images, and has nothing to send what
+# it reads with: no fetch or socket (connect-src 'none'; it reaches the realm through the bridge, by postMessage, which no
+# directive governs), no frame, plugin, form or base of its own. 'self' is the site the page is served from, also in the
+# frame's opaque origin. Styles allow 'unsafe-inline' for the style attributes a Svelte page sets. The policy of a
+# response only governs a document or a worker started from it: an in-page extension's module, which the realm's page
+# imports, and a worker it starts from a blob: URL run under the realm page's policy, as before.
+EXT_POLICY = ("sandbox allow-scripts allow-modals; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+              "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; "
+              "base-uri 'none'; form-action 'none'")
+EXT_HEADERS = (("Content-Security-Policy", EXT_POLICY), ("X-Content-Type-Options", "nosniff"))
 CUSTOM_HEADERS = (("X-Content-Type-Options", "nosniff"),)
 
 

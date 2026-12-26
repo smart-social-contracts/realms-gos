@@ -13,6 +13,7 @@ import world
 from api import extensions
 from api.proposals import root
 from core import packages
+from core.frontend import EXT_POLICY
 from core.db import Fail
 from ggg import Codex, Event, Extension, InstallJob, Proposal, Realm
 from kit import denied, fire_timers, later, ok, rows
@@ -168,7 +169,7 @@ def test_the_frontend_files_go_to_the_realms_frontend_which_checks_their_checksu
     [stored] = asset_canister.stored(peer)
     assert stored["key"] == "/ext/voting/2.1.0/frontend/dist/index.js"
     assert stored["content_type"] == "application/javascript"
-    assert '"Content-Security-Policy"; "sandbox allow-scripts allow-modals"' in stored["headers"]  # a page of its own
+    assert f'"Content-Security-Policy"; "{EXT_POLICY}"' in stored["headers"]  # a page of its own
     expected = "".join("\\" + sha(SCRIPT)[i:i + 2] for i in range(0, 64, 2))
     assert f'sha256 = opt blob "{expected}"' in "".join(peer.sent("commit_batch"))
     assert Extension["voting"].version == "2.1.0"

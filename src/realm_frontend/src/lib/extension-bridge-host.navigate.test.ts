@@ -51,3 +51,27 @@ describe('a sandboxed extension’s navigate', () => {
 		expect(extension.navigate).not.toHaveBeenCalled();
 	});
 });
+
+describe("a sandboxed extension's dialogs", () => {
+	it('go with it when its bridge is destroyed', async () => {
+		const { bridgeModalRequest, requestBridgeModal, EXTENSION_CLOSED } = await import('$lib/stores/bridge-modal');
+		const { get } = await import('svelte/store');
+		const iframe = document.createElement('iframe');
+		document.body.appendChild(iframe);
+		const service = new SandboxBridgeService(iframe, {
+			extensionId: 'board',
+			manifest: { capabilities: ['modal'] },
+			callSync: vi.fn(),
+			callAsync: vi.fn(),
+			navigate: vi.fn(async () => {}),
+			getHostState: () => ({}) as any,
+			subscribeHostState: () => () => {},
+		});
+		const shown = requestBridgeModal({ from: 'board', title: 't', body: 'one', actions: [] });
+		const waiting = requestBridgeModal({ from: 'board', title: 't', body: 'two', actions: [] });
+		service.destroy();
+		await expect(shown).rejects.toThrow(EXTENSION_CLOSED);
+		await expect(waiting).rejects.toThrow(EXTENSION_CLOSED);
+		expect(get(bridgeModalRequest)).toBeNull();
+	});
+});

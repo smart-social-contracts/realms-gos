@@ -10,7 +10,10 @@ from kit import call, ok
 from test_package_digest import serve
 from test_packages import realm  # noqa: F401  the fixture: a realm in setup that asks nobody to vouch for code
 
-SANDBOXED = ('opt vec { record { "Content-Security-Policy"; "sandbox allow-scripts allow-modals" }; '
+POLICY = ("sandbox allow-scripts allow-modals; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+          "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; "
+          "base-uri 'none'; form-action 'none'")
+SANDBOXED = (f'opt vec {{ record {{ "Content-Security-Policy"; "{POLICY}" }}; '
              'record { "X-Content-Type-Options"; "nosniff" } }')
 FILES = {"frontend/dist/index.html": b"<script src=index.js></script>", "frontend/dist/index.js": b"x()",
          "frontend/dist/page.html": b"<p>a page</p>", "frontend/i18n/en.json": b"{}"}
@@ -22,6 +25,16 @@ def test_an_extensions_files_are_served_as_a_sandboxed_page_of_their_own():
     files = asset_canister.stored(stored)
     assert {f["key"] for f in files} >= {"/ext/board/1.0.0/" + path for path in FILES}
     assert {f["headers"] for f in files} == {SANDBOXED}
+
+
+def test_an_extensions_sandboxed_page_loads_its_own_sites_files_only_and_sends_nothing():
+    directives = dict((d.split()[0], d.split()[1:]) for d in frontend.EXT_POLICY.split("; "))
+    assert directives.pop("sandbox") == ["allow-scripts", "allow-modals"]  # still no same origin, no top navigation
+    assert directives == {
+        "default-src": ["'none'"], "script-src": ["'self'"], "style-src": ["'self'", "'unsafe-inline'"],
+        "img-src": ["'self'", "data:", "blob:"], "font-src": ["'self'", "data:"], "connect-src": ["'none'"],
+        "frame-src": ["'none'"], "object-src": ["'none'"], "base-uri": ["'none'"], "form-action": ["'none'"],
+    }
 
 
 def test_the_bytes_go_up_first_then_three_batches_commit():

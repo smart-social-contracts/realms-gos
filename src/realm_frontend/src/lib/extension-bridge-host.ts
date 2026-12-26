@@ -12,6 +12,7 @@ import {
 	type TaskResultPayload,
 } from '@realmsgos/extension-bridge';
 import {
+	dropBridgeModalsFrom,
 	requestBridgeModal,
 	showBridgeNotify,
 	type BridgeModalAction,
@@ -59,9 +60,11 @@ export class SandboxBridgeService {
 	private unsubState: () => void;
 	private destroyed = false;
 	private inFlightAsyncTasks = new Set<string>();
+	private readonly extensionId: string;
 	readonly ready: Promise<void>;
 
 	constructor(iframe: HTMLIFrameElement, deps: SandboxBridgeDeps) {
+		this.extensionId = deps.extensionId;
 		let resolveReady!: () => void;
 		let rejectReady!: (err: Error) => void;
 		this.ready = new Promise((resolve, reject) => {
@@ -168,5 +171,7 @@ export class SandboxBridgeService {
 		this.inFlightAsyncTasks.clear();
 		this.unsubState();
 		this.server.destroy();
+		// Its dialogs go with it: none shows on another page once the member has left the extension.
+		dropBridgeModalsFrom(this.extensionId);
 	}
 }
