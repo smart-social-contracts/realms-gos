@@ -139,10 +139,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+      # ic-py: tests/ggg/test_principal.py checks core/principal.py against its Principal, and tests/scripts makes the
+      # local reviewer's key with it. Those tests skip without it, so the job stops here when it does not import.
       - run: |
           pip install -e cli/
           pip install -r requirements.txt
-          pip install pytest pytest-cov cedarpy==4.12.2
+          pip install pytest pytest-cov cedarpy==4.12.2 ic-py==1.0.1
+          python3 -c "import ic.principal, ic.identity"
       - name: Extension sandbox ratchet
         # The list of extensions that still import host modules may only shrink.
         run: python3 scripts/declare_extension_runtime.py --check

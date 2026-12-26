@@ -141,7 +141,7 @@ it, the last two on pull requests only. `realms-e2e.yml` can also be run by hand
 yet. Run the unit gate before a pull request:
 
 ```bash
-pip install -r requirements.txt -e cli/ cedarpy==4.12.2 pytest
+pip install -r requirements.txt -e cli/ cedarpy==4.12.2 ic-py==1.0.1 pytest
 pytest tests/ggg -q && pytest tests/backend -q
 ```
 
