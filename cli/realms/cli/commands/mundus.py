@@ -763,9 +763,32 @@ def _report_problems(backend_id: str, network: str) -> None:
         console.print(f"  [yellow]⚠ {problem}[/yellow]")
 
 
+ASSETS_NOT_VERIFIED = "assets not verified (the installer compared no hash of the frontend files)"
+
+
+def expected_hashes_for(backend_hash: str, frontend_hash: str) -> dict:
+    """What the installer is asked to check: the backend wasm's sha256, and the frontend tarball's, to compare with
+    the files it is told were uploaded."""
+    hashes = {}
+    if backend_hash:
+        hashes["backend_wasm"] = backend_hash
+    if frontend_hash:
+        hashes["frontend_assets"] = frontend_hash
+    return hashes
+
+
+def _assets_compared(job: dict, expected: str) -> bool:
+    """Whether the installer compared the frontend's files with the hash this deploy sent. Only an installer that
+    reports the hash it compared (``expected_assets_hash``) shows that: ``assets_verified`` alone is also set when
+    there was nothing to compare."""
+    return (bool(expected) and int(job.get("assets_verified") or 0) == 1
+            and (job.get("expected_assets_hash") or "").strip().lower() == expected.strip().lower())
+
+
 def _submit_and_poll(manifest: dict, network: str) -> bool:
     """Submit deployment request and poll for completion."""
     realm_name = manifest.get("name", "unknown")
+    expected_assets = (manifest.get("expected_hashes") or {}).get("frontend_assets", "")
     registry_id = manifest.get("registry_canister_id", "")
     if not registry_id:
         console.print("[red]  manifest names no registry_canister_id[/red]")
@@ -836,8 +859,10 @@ def _submit_and_poll(manifest: dict, network: str) -> bool:
                             parts.append(f"wasm hash {actual}{'==' if actual == expected[:12] else '≠'}{expected}")
                         else:
                             parts.append("verifying wasm hash")
-                    if assets_ok:
+                    if assets_ok and _assets_compared(ok, expected_assets):
                         parts.append("assets [green]✓[/green]")
+                    elif assets_ok:
+                        parts.append(f"[yellow]{ASSETS_NOT_VERIFIED}[/yellow]")
                     else:
                         parts.append("verifying assets")
                     detail = " | ".join(parts)
@@ -845,7 +870,7 @@ def _submit_and_poll(manifest: dict, network: str) -> bool:
                     fe = ok.get("frontend_canister_id", "")
                     assets_ok = ok.get("assets_verified", 0)
                     detail = f"uploading assets to {fe}" if fe else "deploying frontend"
-                    if assets_ok:
+                    if assets_ok and _assets_compared(ok, expected_assets):
                         detail += " (verified)"
                 elif status == "extensions":
                     task_id = ok.get("ext_deploy_task_id", "")
@@ -866,6 +891,8 @@ def _submit_and_poll(manifest: dict, network: str) -> bool:
                         console.print(f"         backend:  {be}")
                     if fe:
                         console.print(f"         frontend: {fe}")
+                        if not _assets_compared(ok, expected_assets):
+                            console.print(f"         [yellow]{ASSETS_NOT_VERIFIED}[/yellow]")
                     if error:
                         console.print(f"  [yellow]⚠ {error}[/yellow]")
                     console.print(f"  [green]Deployment succeeded ({duration} total)[/green]")
@@ -1031,9 +1058,7 @@ def mundus_deploy_descriptor_command(
         console.print(f"  frontend: {frontend_url} (sha256={frontend_hash[:16]}...)")
     console.print()
 
-    expected_hashes = {}
-    if backend_hash:
-        expected_hashes["backend_wasm"] = backend_hash
+    expected_hashes = expected_hashes_for(backend_hash, frontend_hash)
 
     # Resolve deployed version for post-deploy config
     deployed_version = ""
