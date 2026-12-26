@@ -319,7 +319,9 @@ if [ "$PUBLISH_ONLY" = 0 ]; then
     # wrapper narrows that list to $SCENARIOS (the release/content scenarios
     # need `release:` sources a local build does not have).
     say "casals up (harness, scenarios: $SCENARIOS)"
+    # The harness's copy of the sheet lives under CASALS_HOME: this checkout's builds, its local: rows, are allowed by name.
     (cd "$CASALS_DIR" && CASALS_E2E_ROOT="$CASALS_HOME" CASALS_E2E_IDENTITY="$IDENTITY" \
+       CASALS_LOCAL_ROOTS="${CASALS_LOCAL_ROOTS:+$CASALS_LOCAL_ROOTS:}$REALMS_DIR" \
        KEEP=1 SCENARIOS="$SCENARIOS" python3 - "$SHEET" <<'PY'
 import os, sys
 sys.path.insert(0, "tests/e2e")
