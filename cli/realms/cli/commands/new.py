@@ -1493,17 +1493,38 @@ def register_admin_principal(
     console.print(f"  co-admin {principal} (admin profile)")
 
 
+# Identity 1 ("Creator") of the public II-bypass test roster (tests/fixtures/test-identities): its key is public, so it
+# is made an admin only on a local replica or the test environment, and only of a realm that runs in test mode. Shipped
+# with the CLI rather than read from the checkout it runs in; a test keeps it equal to the roster.
+TEST_IDENTITY_1 = "2eqns-rmzes-7npxw-dxpw2-qdy2s-mw6ix-svdo2-oya7o-a6ldc-sqgwh-bqe"
+TEST_ADMIN_ENVIRONMENTS = ("test",)
+
+
 def test_identity_creator_principal() -> str:
     """Index-0 ("Identity 1 (Creator)") principal of the II-bypass roster."""
-    path = get_project_root() / "tests" / "fixtures" / "test-identities" / "deterministic-test-identity-principals.json"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    return TEST_IDENTITY_1
+
+
+def planned_test_mode_admin(gaas: Optional["GaasConfig"], network: str) -> str:
+    """The public test identity a realm of ``gaas`` on ``network`` is to make an admin, or "": only where the GaaS
+    environment runs II bypass or test mode and is a local replica or the test environment."""
+    from ..package_digest import is_local_network
+
+    if gaas is None:
         return ""
-    for entry in data.get("identities") or []:
-        if entry.get("index") == 0:
-            return str(entry.get("principal") or "").strip()
-    return ""
+    bypass = bool(gaas.test_flags.get("ii_bypass")) or bool(gaas.test_flags.get("test_mode"))
+    if not (gaas.can_test_mode and bypass):
+        return ""
+    if not (is_local_network(network) or gaas.env_name in TEST_ADMIN_ENVIRONMENTS):
+        return ""
+    return TEST_IDENTITY_1
+
+
+def realm_runs_in_test_mode(info: Dict[str, Any]) -> bool:
+    """What the realm's ``realm_info`` says: test mode on, or the II-bypass flag (as the realm stores it, or plain)."""
+    realm = (info or {}).get("realm") or {}
+    flags = realm.get("test_flags") or {}
+    return bool(realm.get("test_mode") or flags.get("test_mode_ii_bypass") or flags.get("ii_bypass"))
 
 
 def register_test_mode_admin(
@@ -1517,23 +1538,21 @@ def register_test_mode_admin(
     A browser on such an environment is auto-logged-in as the deterministic
     Identity 1, while a CLI deploy's founder is the deploy key — a principal no
     browser can ever present. Without this, a realm created by `realms new` has
-    no admin anyone can reach through the UI.
+    no admin anyone can reach through the UI. Its key is public: only on a local
+    replica or the test environment, and only once the realm itself reports test mode.
     """
-    if gaas is None:
-        return
-    bypass = bool(gaas.test_flags.get("ii_bypass")) or bool(
-        gaas.test_flags.get("test_mode")
-    )
-    if not (gaas.can_test_mode and bypass):
-        return
-    principal = test_identity_creator_principal()
+    principal = planned_test_mode_admin(gaas, network)
     if not principal:
-        console.print(
-            "[yellow]⚠️  II-bypass env but no Identity 1 principal in "
-            "tests/fixtures/test-identities/deterministic-test-identity-principals.json[/yellow]"
-        )
         return
-    console.print("  test-mode env: granting Identity 1 admin (browser login)")
+    try:
+        info = call_op(backend_id, "realm_info", network=network, identity=identity, read=True, timeout=60)
+    except Exception as exc:
+        console.print(f"[yellow]  could not read the realm's test mode ({exc}): Identity 1 is not made an admin[/yellow]")
+        return
+    if not realm_runs_in_test_mode(info):
+        console.print("  the realm does not run in test mode: Identity 1 is not made an admin")
+        return
+    console.print(f"  test mode: granting Identity 1 ({principal}, a public test key) admin (browser login)")
     register_admin_principal(principal, backend_id, network, identity)
 
 
@@ -2740,6 +2759,8 @@ def new_command(
                 f"  members:  {merged['members']}\n"
                 f"  founder:  {founder}\n"
                 f"  co-admin: {merged.get('co_admin') or '(none)'}"
+                + (f"\n  test admin: {test_admin} (Identity 1, a public test key; if the realm runs in test mode)"
+                   if (test_admin := planned_test_mode_admin(gaas, network)) else "")
             )
             if not typer.confirm("Proceed?"):
                 console.print("[yellow]Aborted.[/yellow]")
