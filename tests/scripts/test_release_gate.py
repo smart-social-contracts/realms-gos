@@ -200,7 +200,7 @@ def test_a_release_candidate_with_a_pin_off_its_default_branch_is_not_built(tmp_
     status, out, output = gate(tmp_path, final="false", needs=needs, jobs=with_conclusion("Submodule pins", "failure"))
     assert status == 1, out
     assert "passed=false" in output
-    assert "hold every release back, so nothing is built and no draft is made" in out
+    assert "hold every release back, so no draft is made" in out
     assert "::error::Submodule pins: failure" in out
 
 

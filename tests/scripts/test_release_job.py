@@ -55,10 +55,17 @@ def test_the_build_job_installs_pip_build_and_twine_at_fixed_versions():
     assert not any("--upgrade" in line for line in installs), installs
 
 
-def test_the_release_job_builds_nothing_and_checks_the_files_before_it_drafts():
-    text = "\n".join(job("release"))
-    assert not re.search(r"\b(pip|npm|npx|python3? -m)\b", text)
-    assert text.index("sha256sum --check --strict") < text.index("- name: Create GitHub Release")
+def test_the_release_job_builds_nothing():
+    assert not re.search(r"\b(pip|npm|npx|python3? -m)\b", "\n".join(job("release")))
+
+
+@pytest.mark.parametrize("name, use", [("install", "uses: ./.github/actions/onboarding"),
+                                       ("release", "- name: Create GitHub Release")])
+def test_the_files_are_checked_against_what_the_build_job_said_before_they_are_used(name, use):
+    text = "\n".join(job(name))
+    assert "BUILT: ${{ needs.build.outputs.sha256 }}" in text
+    assert text.index('echo "$BUILT  checksums-') < text.index('--strict "$RUNNER_TEMP/listed"') < text.index(use)
+    assert "sha256: ${{ steps.files.outputs.sha256 }}" in "\n".join(job("build"))
 
 
 def test_the_built_files_are_installed_before_the_gate():

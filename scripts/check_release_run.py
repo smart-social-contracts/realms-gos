@@ -6,7 +6,7 @@
 A release whose draft was made by hand, or by a run that skipped the tests, must not reach PyPI, however well it is
 signed. This passes only when a run of release.yml for the tag, on the commit the tag names now, made the draft
 (its "Create GitHub Release" step succeeded) after its gate job succeeded, and, for a final release (a tag without
--rc<N>), when that whole run succeeded: every test included. A release candidate's tests do not hold it back, so its
+-rc<N>), when that whole run succeeded: every test and the installation of the built files included. A release candidate's tests do not hold it back, so its
 run may have failed tests; its gate and its draft must still have succeeded.
 
 A release made before the gate existed has no run with a gate job, and is refused. Anything this cannot read fails.
@@ -22,6 +22,7 @@ WORKFLOW = "release.yml"
 GATE = "Every test of the commit passed"
 RELEASE_JOB = "release"
 CREATE_STEP = "Create GitHub Release"
+INSTALL_JOB = "Install the built files"
 
 
 def gh(path: str, jq: str) -> list:
@@ -51,6 +52,9 @@ def judge_run(run: dict, jobs: list, final: bool) -> list:
         why.append(f"'{CREATE_STEP}': {steps.get(CREATE_STEP) or 'not run'} (a dry run makes no draft)")
     if final and run.get("conclusion") != "success":
         why.append(f"the run: {run.get('conclusion') or run.get('status')}, and a final release needs every test")
+    installed = (by_name.get(INSTALL_JOB) or {}).get("conclusion")
+    if final and installed != "success":
+        why.append(f"'{INSTALL_JOB}': {installed or 'not in the run'} (a tag from before that job: run release-verify.yml on it)")
     return why
 
 

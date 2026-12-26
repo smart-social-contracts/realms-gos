@@ -1,14 +1,6 @@
-# live.yml — the sites people use, looked at every day, and what a new developer installs, once a week.
-#
-#   smoke    opens production's and staging's sites in a browser, read-only (npm run test:smoke). One job each, so a
-#            fault in one does not turn the other red; a red one keeps an issue open until it is green.
-#   install  Mondays: the CLI PyPI serves, in a fresh virtual machine. Red, it keeps an issue open too.
-#   page     publishes the page that verifies a signed document (docs/verify/index.html) when main changes it, at
-#              https://smart-social-contracts.github.io/realms-gos/verify/
-#            The QR code on every sheet of a realm's official journal holds that address, so it must not change: the
-#            site is that page in a verify/ folder and nothing else. GitHub lets only main deploy it.
-#
-# Jobs here write issues or deploy the page, so every action is pinned by commit (# the version it is).
+# What people use now: the live sites, the CLI on PyPI, the signature-check page. What each job does:
+# docs/development/ci.md. The page is at https://smart-social-contracts.github.io/realms-gos/verify/, the address in the QR
+# code of every sheet of a realm's journal: it must not change.
 
 name: Live sites
 
@@ -79,7 +71,7 @@ jobs:
           retention-days: 14
 
       - name: Open, update or close the issue
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -101,7 +93,7 @@ jobs:
 
   install-issue:
     needs: install
-    if: ${{ !cancelled() && needs.install.result != 'skipped' }}
+    if: ${{ !cancelled() && needs.install.result != 'skipped' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

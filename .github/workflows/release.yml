@@ -10,22 +10,8 @@ name: Release
 # is signed (smart-social-contracts/.github scripts/sign-release.sh), and
 # release-verify.yml then uploads those signed CLI files to PyPI.
 #
-# The same workflow makes a final release and a release candidate:
-#
-#   tag         the tag is the version on main, and this run is on its commit
-#   tests       nightly.yml, and pr.yml through it: every test we have, on that commit
-#   submodules  every submodule pin is on its repository's default branch
-#   tzdata      the realm bundles the time zones IANA publishes now
-#   packages    the codices and extensions in one tar, with the list of their digests
-#   build       every file of the release, and their checksums. It can read the repository and no more
-#   install     a new developer's first hour in a fresh virtual machine, with those very files, before anyone has them
-#   gate        reads how tests, submodules and install did (scripts/release_gate.py):
-#                 final (v0.8.3)          no draft unless every one passed. Re-run the failed jobs, or fix and tag again
-#                 candidate (v0.8.3-rc1)  a draft whatever tests and install say, with a table of how each did in its
-#                                         text. The submodule pins hold it back too
-#   release     checks the files against their checksums and drafts the release with them. The only job that writes
-#
-# Out of the gate on purpose: the live sites (live.yml) and how far the submodules lag (nightly.yml's pins).
+# A final release gets a draft only when every test passed and the built files install; a release candidate gets one
+# anyway, with a table of how each did. What each job does: docs/development/ci.md and docs/deployment/README.md.
 
 on:
   push:
@@ -93,10 +79,10 @@ jobs:
         run: |
           if [[ "$RELEASE_TAG" =~ -rc[0-9]+$ ]]; then
             echo "final=false" >> "$GITHUB_OUTPUT"
-            echo "$RELEASE_TAG is a release candidate: it is built whatever the tests say"
+            echo "$RELEASE_TAG is a release candidate: it gets a draft whatever the tests say"
           else
             echo "final=true" >> "$GITHUB_OUTPUT"
-            echo "$RELEASE_TAG is a final release: it is built only when every test passed"
+            echo "$RELEASE_TAG is a final release: it gets a draft only when every test passed"
           fi
 
       - name: Checkout code
@@ -131,8 +117,7 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
 
-  # On the commit this run is on, which the tag job checked is the tagged one. Its jobs that write issues do not run
-  # here, but GitHub refuses to start a called workflow whose jobs ask for more than its caller gives.
+  # GitHub refuses to start a called workflow whose jobs, skipped ones too, ask for more than its caller gives.
   tests:
     name: Tests
     needs: tag
@@ -191,13 +176,14 @@ jobs:
   # The release's packages (docs/architecture/trust-and-registry.md): every codex and extension, as a publish uploads
   # them, in one deterministic tar, and the list of their digests (packages.lock.json). The extension bundles are built
   # here, each from its committed package-lock.json with `npm ci --ignore-scripts` (realms files build); the job can
-  # still read and nothing more: no write permission, no token kept in the checkout. The release job takes the tar and
-  # the list as an artifact, builds no package bundle, and signs them only if the list it computes from the tar is the
-  # same. (It does build the two frontends with npm; moving those builds to a job like this one is still to do.)
+  # still read and nothing more: no write permission, no token kept in the checkout. The build job takes the tar and
+  # the list as an artifact, builds no package bundle, and goes on only if the list it computes from the tar is the same.
   packages:
     name: The release's packages and their list
     needs: tag
     runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.tar.outputs.sha256 }}
     permissions:
       contents: read
     steps:
@@ -219,12 +205,14 @@ jobs:
           node-version: '22'
 
       - name: Build the bundles, the tar and the list
+        id: tar
         run: |
           pip install -e cli/
           realms files build
           realms files pack-packages --out "packages-${RELEASE_TAG}.tar.gz"
           realms files lock --version "${RELEASE_TAG#v}" --from-tar "packages-${RELEASE_TAG}.tar.gz" \
             --out "packages-${RELEASE_TAG}.lock.json"
+          echo "sha256=$(sha256sum "packages-${RELEASE_TAG}.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -238,6 +226,9 @@ jobs:
     name: Every file of the release
     needs: [tag, packages]
     runs-on: ubuntu-latest
+    outputs:
+      # Another job of the run could replace the artifact, not this output.
+      sha256: ${{ steps.files.outputs.sha256 }}
     permissions:
       contents: read
     steps:
@@ -320,7 +311,10 @@ jobs:
           name: packages
 
       - name: The release's list of packages, computed again from its tar
+        env:
+          PACKED: ${{ needs.packages.outputs.sha256 }}
         run: |
+          echo "$PACKED  packages-${RELEASE_TAG}.tar.gz" | sha256sum --check --strict
           realms files lock --version "${RELEASE_TAG#v}" --from-tar "packages-${RELEASE_TAG}.tar.gz" \
             --out "$RUNNER_TEMP/packages.lock.json"
           if ! cmp "$RUNNER_TEMP/packages.lock.json" "packages-${RELEASE_TAG}.lock.json"; then
@@ -490,9 +484,11 @@ jobs:
           echo "Frontend tarball checksum: ${FRONTEND_HASH}"
 
       - name: Put the files together
+        id: files
         run: |
           mkdir files
           mv ./*"-${RELEASE_TAG}".* token-backend-*.wasm.gz nft-backend-*.wasm.gz cli-dist/realms_gos-* files/
+          echo "sha256=$(sha256sum "files/checksums-${RELEASE_TAG}.txt" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -501,8 +497,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # In v0.8.0, v0.8.1 and v0.8.2 this failed after they were published. The core extensions come from GitHub at the tag,
-  # so a dry run needs a tag that exists.
   install:
     name: Install the built files
     needs: [tag, build]
@@ -521,8 +515,17 @@ jobs:
           name: release-files
           path: files
 
-      - id: wheel
-        run: echo "path=$(ls "$PWD"/files/realms_gos-*.whl)" >> "$GITHUB_OUTPUT"
+      - name: The files are the ones the build job made, and no other
+        id: wheel
+        working-directory: files
+        env:
+          BUILT: ${{ needs.build.outputs.sha256 }}
+        run: |
+          echo "$BUILT  checksums-${RELEASE_TAG}.txt" | sha256sum --check --strict
+          grep -E '^[0-9a-f]{64}  [^ ]+$' "checksums-${RELEASE_TAG}.txt" > "$RUNNER_TEMP/listed"
+          sha256sum --check --strict "$RUNNER_TEMP/listed"
+          diff <({ awk '{print $2}' "$RUNNER_TEMP/listed"; echo "checksums-${RELEASE_TAG}.txt"; } | sort) <(printf '%s\n' * | sort)
+          echo "path=$(ls "$PWD"/realms_gos-*.whl)" >> "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/onboarding
         with:
@@ -579,7 +582,7 @@ jobs:
           SKIP_ALLOWED: |
             Tests / pins
             Tests / issue
-          # Held back by these, a release candidate is not built either: it would pack work not on a default branch.
+          # Held back by these, a release candidate gets no draft either: it would pack work not on a default branch.
           BLOCKING: |
             submodules
         run: python3 scripts/release_gate.py
@@ -637,9 +640,12 @@ jobs:
           name: release-files
           path: files
 
-      - name: The files are the ones their checksums list, and no other
+      - name: The files are the ones the build job made, and no other
         working-directory: files
+        env:
+          BUILT: ${{ needs.build.outputs.sha256 }}
         run: |
+          echo "$BUILT  checksums-${RELEASE_TAG}.txt" | sha256sum --check --strict
           grep -E '^[0-9a-f]{64}  [^ ]+$' "checksums-${RELEASE_TAG}.txt" > "$RUNNER_TEMP/listed"
           sha256sum --check --strict "$RUNNER_TEMP/listed"
           diff <({ awk '{print $2}' "$RUNNER_TEMP/listed"; echo "checksums-${RELEASE_TAG}.txt"; } | sort) <(printf '%s\n' * | sort)

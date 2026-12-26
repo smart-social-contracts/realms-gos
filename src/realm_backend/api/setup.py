@@ -16,7 +16,7 @@ from core.pending import quoted, without_secrets
 from api.members import in_charge
 from api.proposals import root
 
-VERSION = "local-d10156a8"
+VERSION = "VERSION_PLACEHOLDER"
 RELEASE_WASM = "realm_backend.wasm.gz"  # as `realms files publish-release` stores it
 
 PROFILES = {

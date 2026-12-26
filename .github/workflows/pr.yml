@@ -1,15 +1,4 @@
-# pr.yml — what a pull request must pass, in ten minutes or less. Nothing here needs a secret.
-#
-#   lint        ruff (syntax errors, undefined names), actionlint, no canister ids in code
-#   backend     the Python unit suites, the extension sandbox ratchet, the GGG checks, the backend's coverage floors
-#   ggg-strict  the GGG suite again, through the methods other programs call
-#   unit        the CLI's and the realm frontend's tests, each with its coverage floor, and the svelte-check ratchet
-#   realm-wasm  the packed realm wasms on PocketIC, split over four machines
-#   browser     a founder creates a realm, a second person joins, a poll and a payment are voted (scripts/e2e_basic.sh)
-#   PR          the one result main's ruleset requires: every job above passed
-#
-# nightly.yml calls it on main every night, and release.yml through nightly.yml on the commit it releases.
-#
+# What a pull request must pass. What each job does: docs/development/ci.md. Nothing here needs a secret.
 # The coverage floors are ratchets, not targets: each is the level reached when it was set, rounded down. Raise one
 # by hand when its number grows; never lower one to let a change through.
 

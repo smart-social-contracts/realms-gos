@@ -1,16 +1,4 @@
-# nightly.yml — every test we have, on main, every night: what pull requests ran, and what is too slow for them.
-#
-#   pr           pr.yml, all of it
-#   browser      the whole product built by Casals from an empty local network, an extension put on the marketplace and
-#                verified, then every browser test of a realm
-#   gaas         the gos.earth journey: a visitor signs in on the portal, launches a realm, members join and vote until
-#                the realm opens its next quarter; then the Alpha invitation gate (scripts/e2e_gaas.sh)
-#   onboarding   a new developer's first hour in a fresh virtual machine, with this tree's CLI
-#   marketplace  the marketplace page's tests, its build and a check of the build in a browser
-#   pins         whether the submodules lag their repositories' main: an issue of its own, never a red night
-#   issue        one issue while the night is red, closed when it is green
-#
-# release.yml calls it on the commit it releases: then pins and issue do not run.
+# Every test we have, on main every night, and in a release. What each job does: docs/development/ci.md.
 
 name: Nightly
 
@@ -209,9 +197,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      # What the journey runs against, pinned, so that a change in another repository cannot turn the night red. To
-      # bump: one pin in a PR of its own, and this workflow by hand on its branch. The Casals and file-registry here are
-      # the ones it was last green with, older than the browser job's.
+      # Older pins than the browser job's: the ones this journey was last green with.
       CASALS_VERSION: d3548d39d2090bd67e1f5aa564fbad34ea1fad39
       FILE_REGISTRY_VERSION: v0.1.2
       GAAS_VERSION: 0a41e3e7768150bff2018267d224b072f34bb22f
@@ -374,9 +360,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # In the two jobs below the token can write issues, so their action is pinned by commit (# the version it is).
   pins:
-    if: ${{ !inputs.called }}
+    if: ${{ !inputs.called && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -400,7 +385,7 @@ jobs:
 
   issue:
     needs: [pr, browser, gaas, onboarding, marketplace]
-    if: ${{ !cancelled() && !inputs.called }}
+    if: ${{ !cancelled() && !inputs.called && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       actions: read

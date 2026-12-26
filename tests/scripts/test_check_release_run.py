@@ -35,12 +35,15 @@ def run_of(run_id: int, tag: str, conclusion: str = "success") -> dict:
             "html_url": f"https://github.com/{REPO}/actions/runs/{run_id}"}
 
 
-def jobs_of(gate: str | None = "success", release: str = "success", create: str | None = "success") -> list:
+def jobs_of(gate: str | None = "success", release: str = "success", create: str | None = "success",
+            install: str | None = "success") -> list:
     jobs = [{"name": "The tag is the version on main", "conclusion": "success", "steps": []},
-            {"name": "CI (PR) / lint", "conclusion": "success", "steps": []}]
+            {"name": "Tests / PR / lint", "conclusion": "success", "steps": []}]
     if gate is not None:
         jobs.append({"name": "Every test of the commit passed", "status": "completed", "conclusion": gate,
                      "steps": []})
+    if install is not None:
+        jobs.append({"name": "Install the built files", "conclusion": install, "steps": []})
     steps = [{"name": "Checkout code", "conclusion": "success"}]
     if create is not None:
         steps.append({"name": "Create GitHub Release", "conclusion": create})
@@ -112,6 +115,14 @@ def test_a_run_of_the_same_commit_for_another_ref_does_not_count(tmp_path):
 
 def test_a_release_candidate_with_failed_tests_goes_on_when_its_gate_and_draft_succeeded(tmp_path):
     status, out = check(tmp_path, "v0.8.3-rc1", [run_of(7, "v0.8.3-rc1", "failure")], {7: jobs_of()})
+    assert status == 0, out
+
+
+@pytest.mark.parametrize("install", ["failure", "skipped", None])
+def test_only_a_final_needs_its_files_installed_in_the_run_that_made_the_draft(tmp_path, install):
+    status, out = check(tmp_path, "v0.8.3", [run_of(7, "v0.8.3")], {7: jobs_of(install=install)})
+    assert status == 1 and "'Install the built files': " + (install or "not in the run") in out
+    status, out = check(tmp_path, "v0.8.3-rc1", [run_of(7, "v0.8.3-rc1", "failure")], {7: jobs_of(install=install)})
     assert status == 0, out
 
 

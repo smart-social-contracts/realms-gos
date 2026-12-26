@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# e2e_basic.sh — the four things a realm must do, in a browser, in a few minutes: a founder creates it with the wizard,
-# a second person joins, a poll is voted, and a payment is voted and made (the @basic tests of tests/standalone).
-#
-#   scripts/e2e_basic.sh            # E2E_PORT, E2E_DIR and E2E_CODEX to change the port, the work dir and the codex
-#
-# No Casals: a local network with a file registry (the release casals.local.json names) and this tree's marketplace, then
-# the realm of scripts/e2e_ui.sh. The network runs without Internet Identity, whose subnets make every call many times
-# slower: the tests sign for the people they play. The whole product and every browser test: scripts/up.sh -e local, scripts/e2e_ui.sh.
+# e2e_basic.sh — the @basic browser tests of a realm on a local network without Casals. E2E_PORT, E2E_DIR and E2E_CODEX
+# change the port, the work dir and the codex. Internet Identity's subnets, not used here, would make every call slower.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -45,7 +39,6 @@ PY
   (cd src/realm_frontend && REALMS_BUILD_VARIANT=test npm run build)
   python3 scripts/check_frontend_variant.py src/realm_frontend/dist test
 } > "$E2E_DIR/page.log" 2>&1 & page=$!
-# Three at a time: each is an npm ci and a vite build of its own.
 xargs -P 3 -I{} realms files build --extensions {} <<< "$packages" > "$E2E_DIR/extensions.log" 2>&1 & extensions=$!
 
 python3 - "$NET/artifacts/file_registry.wasm" <<'PY'

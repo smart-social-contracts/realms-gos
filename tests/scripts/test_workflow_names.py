@@ -44,7 +44,7 @@ def test_the_nights_issue_needs_every_test_and_only_the_night_writes_issues():
     assert needed == set(found) - {"issue", "pins"}
     writes = {name for name, job in found.items() if "issues: write" in job}
     assert writes == {"issue", "pins"}
-    assert all("!inputs.called" in found[name] for name in writes)
+    assert all("!inputs.called && github.ref == 'refs/heads/main'" in found[name] for name in writes)
     skipped = re.search(r"SKIP_ALLOWED: \|\n((?: {12}\S.*\n)+)", text("release.yml")).group(1).split("\n")
     assert {line.strip() for line in skipped if line.strip()} == {f"Tests / {name}" for name in writes}
 
