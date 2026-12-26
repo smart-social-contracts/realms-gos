@@ -11,6 +11,7 @@ import { Actor, HttpAgent } from '@icp-sdk/core/agent';
 import { get } from 'svelte/store';
 import { backendReady, backendStore } from '$lib/canisters';
 import { principal } from '$lib/stores/auth';
+import { marketplaceStats, type MarketplaceStats } from '$lib/marketplace-stats';
 
 function toNumber(v: unknown): number {
 	if (typeof v === 'bigint') return Number(v);
@@ -51,11 +52,20 @@ function normPurchase(raw: Record<string, unknown>) {
 	};
 }
 
+/**
+ * The agent ``realmActor`` signs with, for the marketplace calls: the member's, never an anonymous one. A purchase or a
+ * like made anonymously would be refused, or booked to nobody, while the extension showed it as done.
+ */
+export async function agentOfRealm(realmActor: unknown): Promise<HttpAgent> {
+	const agent = realmActor ? (Actor.agentOf(realmActor as Actor) as HttpAgent | undefined) : undefined;
+	if (!agent) throw new Error('The marketplace is called as the signed-in member, and this page has no agent of the realm');
+	if ((await agent.getPrincipal()).isAnonymous()) throw new Error('Sign in to use the marketplace');
+	return agent;
+}
+
 async function getRealmAgent(): Promise<HttpAgent> {
 	await backendReady;
-	const realmActor = get(backendStore) as { _agent?: HttpAgent } | null;
-	if (realmActor?._agent) return realmActor._agent;
-	return new HttpAgent({ verifyQuerySignatures: false });
+	return agentOfRealm(get(backendStore));
 }
 
 // Calls a paged marketplace endpoint until it has `count` rows or reaches the
@@ -86,13 +96,7 @@ async function createMarketplaceActor(canisterId: string) {
 
 export type MarketplaceExtensionBackend = {
 	list_extensions: () => Promise<{ listings: ReturnType<typeof normListing>[] }>;
-	marketplace_stats: () => Promise<{
-		total_extensions: number;
-		total_developers: number;
-		total_purchases: number;
-		total_revenue_e8s?: number;
-		platform_earnings_e8s?: number;
-	}>;
+	marketplace_stats: () => Promise<MarketplaceStats>;
 	search_marketplace: (query: string) => Promise<{ listings: ReturnType<typeof normListing>[] }>;
 	get_my_purchases: () => Promise<{ data: ReturnType<typeof normPurchase>[] }>;
 	buy_extension: (extensionId: string) => Promise<{ Ok?: string; Err?: string }>;
@@ -134,14 +138,7 @@ export async function createMarketplaceExtensionBackend(
 		},
 
 		async marketplace_stats() {
-			const s = unwrapOk(await mp.status());
-			return {
-				total_extensions: toNumber(s.extensions_count),
-				total_developers: toNumber(s.licenses_count),
-				total_purchases: toNumber(s.purchases_count),
-				total_revenue_e8s: 0,
-				platform_earnings_e8s: 0,
-			};
+			return marketplaceStats(unwrapOk(await mp.status()) as Record<string, unknown>);
 		},
 
 		async search_marketplace(query: string) {

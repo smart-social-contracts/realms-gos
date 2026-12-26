@@ -208,6 +208,25 @@
       "review_token": "Token",
       "review_skipped": "Skipped",
       "review_color": "Color",
+      "review_root_policy": "Who decides for the realm",
+      "review_root_policy_from_codex": "Set by the codex.",
+      "review_root_policy_set_otherwise": "Set before the wizard. It stays unless you pick one of the two below.",
+      "review_root_policy_officer": "One officer decides",
+      "review_root_policy_vote": "A vote of all members decides",
+      "review_root_policy_choose": "Choose who decides for the realm after the launch: one officer, or a vote of all members.",
+      "review_root_policy_officer_means": "After the launch, one officer who holds a permission acts alone for the whole realm, its money included.",
+      "review_root_policy_vote_means": "After the launch, the realm's root calls (payments from the General fund, installs, configuration, roles) are votes of all members: {rule}; {quorum}.",
+      "review_root_policy_rule": "more than {percent} % of the votes cast",
+      "review_root_policy_rule_codex": "the majority of the votes cast that the codex declares",
+      "review_root_policy_quorum": "at least {percent} % of all members must vote",
+      "review_root_policy_quorum_zero": "with a quorum of 0, a single vote can decide for everybody",
+      "review_root_policy_quorum_codex": "the quorum the codex declares applies",
+      "review_root_policy_officer_is": "The officer: {who}.",
+      "review_root_policy_officer_you": "you",
+      "review_root_policy_nobody": "Nobody could be that officer after the launch: no one but a controller of the canister holds a seat in {department}, or the right to appoint to it or to change how it decides.",
+      "review_root_policy_empty_root": "Launch with an empty root",
+      "review_root_policy_empty_root_means": "Then no single officer could fill {department} or change how it decides: only a vote of all members could, or a controller of the canister, if there is one.",
+      "launch_blocked_empty_root": "The realm cannot launch yet: after the launch no single officer could fill {department} or change how it decides. Choose a vote of all members, ask the realm's host to make you its administrator, or tick “Launch with an empty root”.",
       "review_default": "Default",
       "how_it_will_look": "How it will look",
       "launch_progress": "Launch progress",
@@ -443,6 +462,7 @@
     "decrypting": "Decrypting private data...",
     "encrypted_banner": "Your private data is end-to-end encrypted using IC vetKeys. Only you can decrypt it.",
     "encryption_unavailable": "Encryption is not available{detail}. Data will be stored unencrypted.",
+    "encryption_retry": "Encryption is not available right now{detail}. Private data is saved only encrypted on this realm: try again later.",
     "encryption_checking": "Still checking encryption. Try again in a moment.",
     "not_signed_in": "Not signed in",
     "first_name": "First Name",
@@ -453,6 +473,17 @@
     "email": "Email",
     "phone": "Phone Number",
     "private_saved_encrypted": "Private data encrypted and saved successfully!",
+    "private_not_saved_retry": "Not saved: encryption is not available right now{detail}. Try again later.",
+    "private_not_saved_grant": "Not saved: the key could not be given out{detail}. Your previous data is kept.",
+    "private_unreadable": "Saved, but the key could not be given out{detail}: your data cannot be opened until you save it again.",
+    "private_unread_notice": "Your saved private data could not be read. Nothing is saved over it until it can be: try again.",
+    "private_locked_notice": "Your saved private data can't be opened right now: the realm may have reached its daily key limit, or be low on cycles. Nothing is saved over it until it opens: try again later.",
+    "private_loaded_check": "Your saved private data has now loaded. Check it, then save again.",
+    "try_again": "Try again",
+    "replace_private": "Replace my private data",
+    "replace_confirm": "Replace your saved private data, which can't be opened now, with what is in the form? What you saved before is lost for good.",
+    "replace_confirm_button": "Replace it",
+    "private_saved_revoke_failed": "Saved, but {count} member(s) still hold the key: taking it away failed{detail}.",
     "private_saved_shared": "Private data encrypted, saved, and shared with {count} recipient(s).",
     "private_saved_unencrypted": "Private data saved (unencrypted).",
     "private_update_failed": "Failed to update private data",
@@ -469,6 +500,10 @@
     "no_share_audiences": "There are no administrators or departments available to share with yet.",
     "department": "(department)",
     "members_gain_access": "{count} member(s) would gain read access.",
+    "partly_shared": "Partly shared: {holding} of {of} members hold your data. Left off, it gains no one; turn it on to share with all of them.",
+    "sharing_stops": "Sharing stops when you save: {holding} of {of} members lose your data, unless another department you share with includes them.",
+    "stop_sharing": "Stop sharing",
+    "stop_sharing_undo": "Undo",
     "save_sharing": "Save sharing settings",
     "updating": "Updating…",
     "sharing_updated": "Sharing settings updated.",
@@ -476,9 +511,6 @@
     "currently_shared": "Currently shared with ({count})"
   },
   "delegation": {
-    "acting_on_behalf": "Acting on behalf of {grantor}",
-    "your_identity": "your identity {you}",
-    "stop_acting": "Stop acting",
     "action": {
       "member": {
         "asks": "{name} asks you to approve one action",
@@ -629,11 +661,11 @@
       "no_expiry": "No expiry",
       "pending_title": "Pending — accept to act on behalf",
       "pending_none": "No pending invitations.",
+      "link_not_pending": "The grant this link names is not waiting for you to accept it.",
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
-      "to_me_none": "None active.",
-      "act_as": "Act as them"
+      "to_me_none": "None active."
     },
     "form": {
       "title": "Grant power of attorney",
@@ -666,5 +698,16 @@
     "built_on_ic": "Built on the Internet Computer",
     "local_deployment": "Local deployment",
     "test_flags": "Test flags"
+  },
+  "portal_session": {
+    "other_account_title": "Another account",
+    "other_account_body": "The portal is now signed in to another account, so this page stays with the account it opened with until you sign out."
+  },
+  "extension_runtime": {
+    "not_in_release": "This extension is not part of this realm's release, so it can run only sandboxed (\"runtime\": \"sandboxed\" in its manifest).",
+    "no_checksum": "This extension was installed before the realm kept checksums. Reinstall it to open it here."
+  },
+  "extension_dialog": {
+    "from": "From the extension {extension}"
   }
 }

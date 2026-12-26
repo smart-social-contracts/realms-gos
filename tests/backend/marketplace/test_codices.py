@@ -16,7 +16,7 @@ def _create(**overrides):
         price_e8s=0,
         icon="📜",
         categories="governance",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="codex/syntropia/membership/0.1.0",
     )
     base.update(overrides)
@@ -49,7 +49,7 @@ def test_create_validates_id():
         price_e8s=0,
         icon="",
         categories="other",
-        file_registry_canister_id="fr-1",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace="codex/too/many/parts/0.1.0",
     )
     assert r["success"] is False

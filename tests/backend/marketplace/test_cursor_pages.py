@@ -19,7 +19,7 @@ def _publish(extension_id, **overrides):
         icon="x",
         categories="tools",
         screenshots="",
-        file_registry_canister_id="fr",
+        file_registry_canister_id="rrkah-fqaaa-aaaaa-aaaaq-cai",
         file_registry_namespace=f"ext/{extension_id}/1.0.0",
         download_url="",
     )

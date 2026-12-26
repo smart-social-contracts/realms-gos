@@ -262,7 +262,7 @@ def test_code_the_realm_trusts_is_hook_checked_where_it_is_filed_and_where_it_is
 
 
 def registry_files(source):
-    return {"manifest.json": json.dumps(manifest(**INIT_ONLY)), "backend/hooks.py": source}
+    return {"manifest.json": json.dumps(manifest(**INIT_ONLY, kind="codex")), "backend/hooks.py": source}
 
 
 def test_a_codex_of_the_registry_whose_manifest_lists_a_hook_its_code_lacks_is_refused_and_nothing_installs():

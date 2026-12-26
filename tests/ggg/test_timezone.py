@@ -31,7 +31,7 @@ def launched():
     world.build()
     ok("setup_step", "ctl", step="install", network="ic", founder="frank")
     ok("setup_step", "frank", step="realm", name="Agora")
-    ok("setup_launch", "frank")
+    world.launch("frank")
 
 
 def test_a_realm_is_in_utc_until_it_sets_its_zone():

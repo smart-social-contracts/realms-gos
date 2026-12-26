@@ -70,7 +70,8 @@ def launch(realm, people):
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=True)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
+    ok(realm, "governance_update", ctl, voting_quorum=0)  # the rules these tests state start from no quorum
     members = [people[name] for name in ("alice", "bob", "mallory")]
     for member in members:
         ok(realm, "realm_join", member)

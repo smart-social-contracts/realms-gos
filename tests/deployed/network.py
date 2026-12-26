@@ -78,7 +78,7 @@ class Realm(Canister):
         self.ok("setup_step", "founder", step="trust_policy", require_marketplace_approval=False)
         if not launch:
             return
-        self.ok("setup_launch", "founder")
+        self.launch(network.people["founder"])
         for member in members:
             self.ok("realm_join", member)
         self.ok("governance_update", "ctl", voting_window=0)

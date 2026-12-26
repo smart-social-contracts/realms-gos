@@ -15,7 +15,8 @@ export default defineConfig({
 		}
 	},
 	define: {
-		__REALMS_TEST_BUILD__: true
+		__REALMS_TEST_BUILD__: true,
+		__IN_PAGE_EXTENSIONS__: '[]'
 	},
 	test: {
 		environment: 'node',

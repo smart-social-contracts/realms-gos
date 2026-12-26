@@ -7,7 +7,9 @@ import pytest
 import fake_chain
 import world
 from api import setup
-from ggg import Department, Invoice, Realm, Registry, Token
+from core import auth
+from core.ratio import ONE, PERCENT
+from ggg import Appointment, Department, Invoice, Permission, Realm, Registry, Token, User, UserProfile
 from kit import call, denied, direct, ok
 
 APPROVED = json.dumps({"approved": True, "approver": "market"})
@@ -22,7 +24,7 @@ def test_story_the_founder_sets_up_and_launches_agora():
     state = ok("setup_state", "frank")
     assert state["founder"] == "frank" and state["done"] == ["branding", "install", "realm", "tokens"]
     assert state["todo"] == ["infrastructure", "trust_policy"] and state["realm"]["primary_color"] == "#1E6B52"
-    assert ok("setup_launch", "frank")["status"] == "alpha"
+    assert world.launch("frank")["status"] == "alpha"
     assert Realm["1"].status == "alpha" and ok("status", fake_chain.ANONYMOUS)["name"] == "Agora"
     denied("realm_configure", "frank", open_registration=False)
     assert "governed" in call("setup_step", "ctl", step="branding", logo_url="x")["error"]
@@ -34,7 +36,7 @@ def test_the_tokens_step_registers_the_currency_so_a_codex_can_bill_a_joining_me
     that symbol, so Syntropia's deposit invoice on a member's join failed (``invoice_create``: unknown Token)."""
     world.build()
     ok("setup_step", "ctl", step="install", network="local", founder="frank")
-    fake_chain.state["replies"][("e2e-ledger", "icrc1_fee")] = "(10_000 : nat)"
+    ledger("e2e-ledger", fee=10_000, decimals=8)
     ok("setup_step", "frank", step="tokens", accounting_currency="E2E", accounting_currency_decimals=8,
        token_canister_id="e2e-ledger")
     token = Token["E2E"]
@@ -43,10 +45,46 @@ def test_the_tokens_step_registers_the_currency_so_a_codex_can_bill_a_joining_me
                                                                                    "amount": 1_000_000}])
     assert Invoice[billed["invoice"]].symbol == "E2E"
     # A later step of the same kind keeps the registry in line with the ledger, without a second entry.
-    fake_chain.state["replies"][("e2e-ledger", "icrc1_fee")] = "(20_000 : nat)"
+    ledger("e2e-ledger-6", fee=20_000, decimals=6)
     tokens = Token.count()
-    ok("realm_configure_tokens", "frank", accounting_currency_decimals=6)
-    assert (Token["E2E"].decimals, Token["E2E"].fee, Token.count()) == (6, 20_000, tokens)
+    ok("realm_configure_tokens", "frank", accounting_currency_decimals=6, token_canister_id="e2e-ledger-6")
+    assert (Token["E2E"].ledger, Token["E2E"].decimals, Token["E2E"].fee, Token.count()) == (
+        "e2e-ledger-6", 6, 20_000, tokens)
+
+
+def ledger(cid, fee, decimals):
+    """An ICRC-1 ledger as the realm asks it: its fee and its decimals."""
+    fake_chain.state["replies"][(cid, "icrc1_fee")] = f"({fee:_} : nat)"
+    fake_chain.state["replies"][(cid, "icrc1_decimals")] = f"({decimals} : nat8)"
+
+
+def test_the_realms_currency_counts_in_the_decimals_of_its_ledger():
+    world.build()
+    ok("setup_step", "ctl", step="install", network="local", founder="frank")
+    ledger("six-ledger", fee=10_000, decimals=6)
+    out = call("setup_step", "frank", step="tokens", accounting_currency="USDX", token_canister_id="six-ledger")
+    assert not out["ok"] and "counts its token in 6 decimals, not 8" in out["error"]
+    assert "accounting_currency_decimals to 6" in out["error"]
+    assert (Realm["1"].accounting_currency, Realm["1"].token_canister_id, Token["USDX"]) == ("", "", None)
+    assert "tokens" not in ok("setup_state", "frank")["done"]
+
+    ok("setup_step", "frank", step="tokens", accounting_currency="USDX", accounting_currency_decimals=6,
+       token_canister_id="six-ledger")
+    assert (Realm["1"].accounting_currency_decimals, Token["USDX"].decimals) == (6, 6)
+    out = call("realm_configure_tokens", "frank", accounting_currency_decimals=8)
+    assert not out["ok"] and "counts its token in 6 decimals, not 8" in out["error"]
+    assert (Realm["1"].accounting_currency_decimals, Token["USDX"].decimals) == (6, 6)
+
+
+def test_a_ledger_that_does_not_answer_its_decimals_is_refused_before_anything_changes():
+    world.build()
+    ok("setup_step", "ctl", step="install", network="local", founder="frank")
+    fake_chain.state["replies"][("old-ledger", "icrc1_fee")] = "(10_000 : nat)"
+    for answer in (Exception("method icrc1_decimals not found"), "()"):
+        fake_chain.state["replies"][("old-ledger", "icrc1_decimals")] = answer
+        out = call("setup_step", "frank", step="tokens", accounting_currency="E2E", token_canister_id="old-ledger")
+        assert not out["ok"] and "did not answer icrc1_decimals" in out["error"]
+        assert (Realm["1"].accounting_currency, Realm["1"].token_canister_id, Token["E2E"]) == ("", "", None)
 
 
 def test_a_ledger_that_does_not_answer_its_fee_is_refused_before_anything_changes():
@@ -67,7 +105,7 @@ def test_a_tokens_step_without_a_ledger_asks_no_ledger():
     assert fake_chain.state["calls"] == [] and Token["ckUSDC"] is None
 
 
-def test_the_installer_named_at_init_keeps_admin_rights_without_being_a_controller():
+def test_the_installer_named_at_init_sets_the_realm_up_without_being_a_controller():
     world.build()
     setup.start("gaas")
     setup.start("other")
@@ -75,6 +113,47 @@ def test_the_installer_named_at_init_keeps_admin_rights_without_being_a_controll
     ok("setup_step", "gaas", step="install", network="ic", founder="frank")
     ok("setup_step", "gaas", step="realm", name="Agora")
     denied("setup_step", "other", step="branding", primary_color="#1E6B52")
+
+
+def test_the_installer_holds_no_right_after_the_launch_and_stays_on_record():
+    world.build()
+    setup.start("gaas")
+    ok("setup_step", "gaas", step="install", network="ic", founder="frank")
+    ok("setup_step", "gaas", step="realm", name="Agora")
+    assert auth.permissions("gaas") == {"all"}
+    world.launch("frank")
+    assert auth.permissions("gaas") == {"self.join"} and Realm["1"].installer_canister_id == "gaas"
+    assert "needs governance.update" in denied("governance_update", "gaas", voting_quorum=0)
+    assert "needs user.edit" in denied("user_edit", "gaas", user="alice", nickname="x")
+    assert "needs realm.host" in denied("host_registry", "gaas", registry="aaaaa-aa")
+    assert ok("realm_info", "gaas")["realm"]["status"] == "alpha"  # what anyone reads, it reads
+
+
+def test_an_installer_on_record_from_an_earlier_release_holds_no_right_on_a_launched_realm():
+    """A realm that launched before this release kept its installer's ``all``: the launch is what ends it, whenever."""
+    world.build()
+    Realm["1"].installer_canister_id, Realm["1"].status = "franks-second-key", "alpha"
+    assert auth.permissions("franks-second-key") == {"self.join"}
+    assert "needs governance.update" in denied("governance_update", "franks-second-key", voting_threshold=1)
+
+
+def test_only_the_host_names_the_installer():
+    world.build()
+    setup.start("gaas")
+    ok("setup_step", "gaas", step="install", network="ic", founder="frank")
+    refused = denied("setup_step", "frank", step="infrastructure", installer_canister_id="franks-second-key")
+    assert "only the realm's host sets installer_canister_id" in refused
+    assert "cannot configure installer_canister_id" in call(
+        "realm_configure_infrastructure", "frank", installer_canister_id="franks-second-key")["error"]
+    assert "cannot configure installer_canister_id" in call(
+        "realm_configure_infrastructure", "ctl", installer_canister_id="franks-second-key")["error"]
+    assert Realm["1"].installer_canister_id == "gaas" and auth.permissions("franks-second-key") == {"self.join"}
+    # The founder still names the realm's other canisters, and the host names itself as the GaaS installer's
+    # bootstrap does, with the rest of its infrastructure step.
+    ok("setup_step", "frank", step="infrastructure", frontend_canister_id="frontend")
+    ok("setup_step", "gaas", step="infrastructure", frontend_canister_id="frontend", installer_canister_id="gaas")
+    ok("setup_step", "ctl", step="infrastructure", installer_canister_id="gaas-2")
+    assert Realm["1"].installer_canister_id == "gaas-2" and Realm["1"].frontend_canister_id == "frontend"
 
 
 @pytest.fixture
@@ -134,7 +213,7 @@ def test_I_ADM_2_founder_configures_during_setup_then_it_is_governed():
     ok("setup_step", "frank", step="realm", name="Agora")
     ok("governance_update", "frank", voting_window=0)
     assert Realm["1"].calendar.voting_window == 0
-    ok("setup_launch", "frank")
+    world.launch("frank")
     denied("governance_update", "frank", voting_window=3600)
     # Governed now: an image that cannot be stored is refused before a vote is asked for.
     refused = call("realm_configure_branding", "ctl", logo_url=image + "A")
@@ -156,7 +235,7 @@ def test_the_realm_stores_its_languages_and_refuses_what_is_no_tag():
         out = call("setup_step", "frank", step="realm", languages=languages)
         assert not out["ok"] and out["kind"] == "invalid_argument", (languages, out)
     assert Realm["1"].languages == ["es-ES", "en", "ca"]
-    ok("setup_launch", "frank")
+    world.launch("frank")
     world.policy(Department["Administration"], 2, 3)
     assert call("realm_configure", "ctl", languages=["klingon!"])["kind"] == "invalid_argument"
     assert ok("realm_configure", "ctl", languages=["es"])["requires_vote"]
@@ -176,7 +255,7 @@ def test_the_realm_signs_its_journal_on_request_unless_set_to_daily_and_refuses_
     out = direct("setup_step", "frank", step="realm", journal_signing=None)  # GGG's method drops a null: asked of the operation
     assert not out["ok"] and out["kind"] == "invalid_argument", out
     assert Realm["1"].journal_signing == "daily"
-    ok("setup_launch", "frank")
+    world.launch("frank")
     world.policy(Department["Administration"], 2, 3)
     assert call("realm_configure", "ctl", journal_signing="nightly")["kind"] == "invalid_argument"  # refused before a vote
     assert ok("realm_configure", "ctl", journal_signing="on_request")["requires_vote"]
@@ -187,7 +266,7 @@ def release(sha256="aa", approval=APPROVED):
     """A realm with a file registry whose release wasm hashes to ``sha256``, approved as ``approval`` says."""
     world.build()
     ok("realm_configure_infrastructure", "ctl", file_registry_canister_id="registry", marketplace_canister_id="market")
-    fake_chain.state["replies"][("registry", "get_file_size")] = json.dumps({"sha256": sha256})
+    fake_chain.state["replies"][("registry", "get_file_size")] = json.dumps({"sha256": sha256, "sha256_source": "registry"})
     fake_chain.state["replies"][("registry", "get_namespace_approval_icc")] = approval
 
 
@@ -213,6 +292,17 @@ def test_I_ADM_3_the_approval_covers_only_the_release_wasm_hash():
     assert ok("realm_upgrade", "ctl", version="0.9.1", module_hash="aa")["approved_by"] == "market"
 
 
+def test_I_ADM_3_the_approval_covers_the_release_wasm_by_the_hash_the_registry_took():
+    """A hash the registry's record states as an uploader gave it vouches for no bytes: the approval holds for the wasm
+    the registry hashed itself."""
+    release(sha256="aa")
+    for source in ({"sha256_source": "uploader"}, {}):
+        fake_chain.state["replies"][("registry", "get_file_size")] = json.dumps({"sha256": "aa", **source})
+        out = call("realm_upgrade", "ctl", version="0.9.1", module_hash="sha256:aa")
+        assert "did not hash wasm/realm-backend/0.9.1/realm_backend.wasm.gz itself" in out["error"]
+        assert "upgrade" not in Realm["1"].manifest_data
+
+
 def test_I_ADM_3_a_pinned_module_needs_no_approval():
     release(sha256="aa")
     ok("realm_configure_trust_policy", "ctl", trusted_approvers=["sha256:cc"])
@@ -233,6 +323,28 @@ def test_register_in_the_realm_registry():
     fake_chain.state["replies"][("reg2", "register_realm")] = '(variant { Err = "unpaid" })'
     assert "refused" in call("realm_register", "ctl", registry="reg2")["error"] and Registry["reg2"] is None
     denied("realm_register", "alice", registry="reg")
+
+
+@pytest.mark.parametrize("reply", ['(variant { Ok = "registered" })', '(variant { 17_724 = "registered" })',
+                                   "(variant { Ok })"],
+                         ids=["case by name", "case by number, as the IC writes a reply it has no interface for",
+                              "case without a value"])
+def test_a_registry_that_answers_ok_lists_the_realm_whether_its_case_is_named_or_numbered(reply):
+    world.build()
+    ok("setup_step", "ctl", step="realm", name="Agora")
+    fake_chain.state["replies"][("reg", "register_realm")] = reply
+    assert ok("realm_register", "ctl", registry="reg")["registry"] == "reg" and Registry["id", "reg"].description == "Agora"
+
+
+@pytest.mark.parametrize("reply", ['(variant { Err = "unpaid" })', '(variant { 3_456_837 = "unpaid" })',
+                                   '(variant { 1_234 = "registered" })', '(record { Ok = "registered" })',
+                                   '("registered")', "(null)", "(vec {})", "()", "not candid"])
+def test_a_registry_that_answers_anything_but_ok_lists_nothing(reply):
+    world.build()
+    ok("setup_step", "ctl", step="realm", name="Agora")
+    fake_chain.state["replies"][("reg", "register_realm")] = reply
+    out = call("realm_register", "ctl", registry="reg")
+    assert not out["ok"] and "the registry refused" in out["error"] and Registry["id", "reg"] is None, out
 
 
 def test_orchestration_decide_answers_the_casals_baton():
@@ -295,3 +407,241 @@ def test_a_realm_configured_with_the_bare_names_has_them_renamed_when_it_starts(
     setup.start()  # nothing left to rename
     assert Realm["1"].test_flags == {"test_mode_ii_bypass": False, "test_mode_user_self_registration": False}
 
+
+
+# ---- the root department's policy is somebody's decision before the launch
+
+
+def ready_to_launch():
+    """A realm in setup with a name and a quorum: all it lacks to launch is a decision on the root's policy."""
+    world.build()
+    ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+    ok("setup_step", "frank", step="realm", name="Agora")
+    ok("governance_update", "frank", voting_quorum=world.QUORUM)
+
+
+def test_a_realm_whose_root_policy_nobody_has_decided_does_not_launch_and_says_what_the_choice_means():
+    ready_to_launch()
+    state = ok("setup_state", "frank")["root_policy"]
+    assert state == {"department": "Administration", "policy": {"m": 1, "n": 1, "quorum": 0, "veto": []},
+                     "decided": False, "chosen_by": "", "shown": "1 of 1",
+                     "realm_rule": {"threshold": 50 * PERCENT, "words": "more than 50 % of the votes cast"},
+                     "by_one": True, "officer": ""}
+    refused = call("setup_launch", "frank")
+    assert refused["kind"] == "conflict" and "nobody has decided how Administration" in refused["error"]
+    assert "one officer who holds a permission acts alone for the whole realm" in refused["error"]
+    assert Realm["1"].status == "setup"
+
+
+def test_the_wizard_reads_the_root_policy_in_the_words_a_notice_uses():
+    ready_to_launch()
+    ok("department_set_policy", "frank", department="Administration", m=1, n=1, threshold_of="cast")
+    state = ok("setup_state", "frank")["root_policy"]
+    assert (state["shown"], state["decided"], state["chosen_by"]) == ("a majority of the votes cast", True, "governance")
+
+
+def test_a_root_that_votes_is_decided_by_the_realm_wide_rule_which_the_wizard_reads_in_words():
+    ready_to_launch()
+    ok("governance_update", "frank", voting_threshold=2 * ONE // 3)
+    ok("department_set_policy", "frank", department="Administration", m=2, n=3)
+    state = ok("setup_state", "frank")["root_policy"]
+    assert state["shown"] == "2 of 3"  # the policy's words: a vote, but not the rule that decides it
+    assert state["realm_rule"] == {"threshold": 2 * ONE // 3, "words": "more than 66.7 % of the votes cast"}
+
+
+def test_a_founder_who_decides_one_of_one_launches():
+    ready_to_launch()
+    ok("department_set_policy", "frank", department="Administration", m=1, n=1)  # the founder holds org.set_policy
+    ok("role_assign", "ctl", user="frank", profile="admin")  # the host makes the founder its administrator, as GaaS does
+    state = ok("setup_state", "frank")["root_policy"]
+    assert state["decided"] and (state["by_one"], state["officer"]) == (True, "frank")
+    assert ok("setup_launch", "frank")["status"] == "alpha"
+    assert "empty_root" not in setup.draft()
+
+
+def test_a_controller_that_founds_the_realm_is_refused_a_role_assign_on_itself_in_setup():
+    """`realms local start` names the local identity, which controls the canisters, the founder unless --founder names
+    another: the realm refuses it the admin profile, in setup as after it, and gives it to somebody else. The CLI's
+    stand-in realm (cli/tests/test_local_setup_launch.py) refuses the same."""
+    world.build()
+    ok("setup_step", "ctl", step="install", network="local", founder="ctl")
+    refused = call("role_assign", "ctl", user="ctl", profile="admin")
+    assert refused["ok"] is False and refused["error"] == "role_assign: you are a party to this matter"
+    assert Realm["1"].status == "setup"
+    ok("role_assign", "ctl", user="alice", profile="admin")
+
+
+def one_officer_nobody_holds():
+    """Ready to launch with a root that decides by one officer, and nobody but the controller holds a seat in it or
+    what would let them fill it or change how it decides."""
+    ready_to_launch()
+    ok("department_set_policy", "frank", department="Administration", m=1, n=1)
+    Department["Administration"].permissions = []  # the root's own permissions: none, so only "all" would do
+
+
+def test_a_root_that_decides_by_one_officer_nobody_holds_does_not_launch_and_says_the_ways_out():
+    one_officer_nobody_holds()
+    assert ok("setup_state", "frank")["root_policy"]["officer"] == ""
+    refused = call("setup_launch", "frank")
+    assert refused["kind"] == "conflict"
+    assert "after the launch no single officer could fill Administration" in refused["error"]
+    for way in ("Seat an officer who holds one of them", "role_assign", "threshold_of cast", "empty_root true",
+                "only a vote of all members could fill the root or change how it decides"):
+        assert way in refused["error"], way
+    assert Realm["1"].status == "setup"
+    # The founder's setup profile holds org.set_policy, but the launch ends it: it does not count
+    assert "org.set_policy" in auth.permissions("frank")
+
+
+def test_with_empty_root_it_launches_and_the_audit_log_and_the_setup_record_keep_it():
+    one_officer_nobody_holds()
+    out = ok("setup_launch", "frank", empty_root=True)
+    assert (out["status"], out["empty_root"]) == ("alpha", True)
+    assert setup.draft()["empty_root"] is True
+    from ggg import Event
+    event = Event[str(Event.max_id())]
+    assert (event.op, event.args, event.result.get("empty_root")) == ("setup_launch", {"empty_root": True}, True)
+    # No single member fills the root or changes how it decides: the founder, a member now, is refused both, and a
+    # call that the root decides becomes a vote of all members
+    assert call("role_assign", "frank", user="frank", profile="admin")["ok"] is False
+    filed = call("department_set_policy", "frank", department="Administration", m=1, n=1, threshold_of="cast")
+    assert filed.get("requires_vote") or filed["ok"] is False
+
+
+def test_empty_root_is_true_or_false():
+    one_officer_nobody_holds()
+    for value in ("yes", 1, None):
+        reply = call("setup_launch", "frank", empty_root=value)
+        assert reply["ok"] is False and "empty_root is true or false" in reply["error"], value
+
+
+@pytest.mark.parametrize("who", ["seat", "admin profile", "direct grant", "position profile", "root's own permission"])
+def test_somebody_who_could_fill_the_root_or_change_how_it_decides_lets_it_launch(who):
+    one_officer_nobody_holds()
+    root = Department["Administration"]
+    if who == "seat":  # a seat whose profile appoints
+        world.seat("administration.officer", "alice", root, "org.appoint")
+    elif who == "admin profile":
+        ok("role_assign", "ctl", user="alice", profile="admin")
+    elif who == "direct grant":
+        User["alice"].permissions = [Permission["org.set_policy"] or Permission(id="org.set_policy")]
+    elif who == "position profile":  # a profile of one of the root's positions, given without the seat
+        pos = world.seat("administration.clerk", "bob", root, "org.appoint").position
+        Appointment["administration.clerk:bob"].status = "ended"
+        User["alice"].profiles = list(User["alice"].profiles) + [pos.profile]
+    else:  # a seat with no profile, in a root whose own permissions set its policy: the seat gives them
+        world.seat("administration.officer", "alice", root)
+        root.permissions = [Permission["org.set_policy"] or Permission(id="org.set_policy")]
+    assert ok("setup_state", "frank")["root_policy"]["officer"] == "alice"
+    out = ok("setup_launch", "frank")
+    assert out["status"] == "alpha" and "empty_root" not in out
+
+
+@pytest.mark.parametrize("who", ["seat with nothing", "direct grant of a lesser permission", "member profile"])
+def test_somebody_who_could_neither_fill_the_root_nor_change_how_it_decides_counts_for_nobody(who):
+    """Each of these acts for the root in something at most, and could neither appoint to it nor set its policy."""
+    one_officer_nobody_holds()
+    root = Department["Administration"]
+    if who == "seat with nothing":  # a seat with no profile, in a root with no permissions of its own
+        world.seat("administration.officer", "alice", root)
+    elif who == "direct grant of a lesser permission":  # the root holds user.view, and so does alice
+        root.permissions = [Permission["user.view"] or Permission(id="user.view")]
+        User["alice"].permissions = [Permission["user.view"]]
+    else:  # a root position with the member profile: every member would count
+        pos = world.seat("administration.greeter", "bob", root).position
+        pos.profile = UserProfile["member"]
+    assert ok("setup_state", "frank")["root_policy"]["officer"] == ""
+    assert "no single officer could fill" in call("setup_launch", "frank")["error"]
+
+
+def test_a_controller_with_the_admin_profile_is_nobody_who_can_act():
+    one_officer_nobody_holds()
+    controller = User["ctl"] or User(id="ctl")
+    controller.profiles = list(controller.profiles) + [UserProfile["admin"]]
+    assert ok("setup_state", "frank")["root_policy"]["officer"] == ""
+    assert "no single officer could fill" in call("setup_launch", "frank")["error"]
+
+
+def test_a_suspended_or_banned_holder_is_nobody_who_can_act():
+    one_officer_nobody_holds()
+    root = Department["Administration"]
+    world.seat("administration.officer", "alice", root, "org.appoint")
+    ok("user_set_status", "ctl", user="alice", status="suspended")
+    assert ok("setup_state", "frank")["root_policy"]["officer"] == ""
+    assert "no single officer could fill" in call("setup_launch", "frank")["error"]
+    ok("user_set_status", "ctl", user="alice", status="active")
+    assert ok("setup_state", "frank")["root_policy"]["officer"] == "alice"
+    ok("user_set_status", "ctl", user="alice", status="banned")
+    assert ok("setup_state", "frank")["root_policy"]["officer"] == ""
+
+
+def test_a_root_that_votes_launches_without_an_officer():
+    ready_to_launch()
+    ok("department_set_policy", "frank", department="Administration", m=1, n=1, threshold_of="cast")
+    state = ok("setup_state", "frank")["root_policy"]
+    assert (state["by_one"], state["officer"]) == (False, "")
+    assert ok("setup_launch", "frank")["status"] == "alpha"
+
+
+def test_a_founder_who_decides_a_vote_sets_it_without_one_and_launches_with_it():
+    ready_to_launch()
+    ok("department_set_policy", "frank", department="Administration", m=2, n=3)
+    assert Department["Administration"].policy["m"] == 2  # set at once: in setup the root decides without a vote
+    assert ok("setup_launch", "frank")["status"] == "alpha"
+    assert ok("department_set_policy", "ctl", department="Administration", m=1, n=1)["requires_vote"]
+
+
+def test_a_realm_launched_before_the_launch_asked_runs_on_and_realm_monitor_notes_its_root_policy():
+    world.build()
+    Realm["1"].status = "alpha"
+    assert any("nobody has decided how Administration decides" in n for n in ok("realm_monitor", "ctl")["notes"])
+    assert ok("proposal_create", "alice", title="Parks")["proposal"]
+    ok("department_set_policy", "ctl", department="Administration", m=1, n=1)
+    assert not any("Administration" in n for n in ok("realm_monitor", "ctl")["notes"])
+
+
+@pytest.mark.parametrize("status, stored, given", [
+    ("setup", setup.EARLIER_FOUNDER, setup.PROFILES["founder"]),  # the earlier release's founder profile, in setup
+    ("setup", ["realm.configure"], ["realm.configure"]),  # one the realm changed stays
+    ("alpha", setup.EARLIER_FOUNDER, setup.EARLIER_FOUNDER),  # a launched realm's founder profile is held by nobody
+])
+def test_a_realm_in_setup_gets_the_founder_profile_that_decides_the_root_policy(status, stored, given):
+    from ggg import UserProfile
+
+    world.build()
+    Realm["1"].status = status
+    UserProfile["founder"].allowed_to = list(stored)
+    setup.start()
+    assert list(UserProfile["founder"].allowed_to) == list(given)
+
+
+@pytest.mark.parametrize("step, values, needs", [
+    ("branding", {"primary_color": "#000000"}, "realm.configure.branding"),
+    ("tokens", {"accounting_currency": "FAKE"}, "realm.configure.tokens"),
+    ("infrastructure", {"marketplace_canister_id": "aaaaa-aa"}, "realm.configure.infrastructure"),
+    ("trust_policy", {"require_marketplace_approval": False}, "realm.configure.trust_policy"),
+])
+def test_a_setup_step_needs_the_permission_of_the_operation_that_sets_its_fields(step, values, needs):
+    """A holder of realm.configure alone, such as an officer who defines zones during setup, sets the realm's own
+    fields and none of the steps the founder's other permissions cover."""
+    world.build()
+    ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+    world.profile("zoning", "realm.configure")
+    world.person("zoe", "zoning")
+    before = {k: getattr(Realm["1"], k) for k in values}
+    refused = call("setup_step", "zoe", step=step, **values)
+    assert refused.get("denied") and needs in refused["error"], refused
+    assert {k: getattr(Realm["1"], k) for k in values} == before
+    ok("setup_step", "zoe", step="realm", name="Agora")
+    ok("setup_step", "frank", step=step, **values)
+
+
+def test_a_setup_step_after_the_launch_calls_no_canister():
+    world.build()
+    ok("setup_step", "ctl", step="install", network="ic", founder="frank")
+    ok("setup_step", "frank", step="realm", name="Agora")
+    world.launch("frank")
+    before = len(fake_chain.state["calls"])
+    refused = call("setup_step", "ctl", step="tokens", accounting_currency="X", token_canister_id="their-ledger")
+    assert refused["kind"] == "conflict" and "governed" in refused["error"]
+    assert len(fake_chain.state["calls"]) == before

@@ -32,7 +32,9 @@ def test_story(realm, people):
     out = ok(realm, "codex_install", founder, manifest=json.loads((dominion / "manifest.json").read_text()),
              source=(dominion / "backend" / "hooks.py").read_text())
     assert out["codex"].startswith("dominion@")
-    ok(realm, "setup_launch", founder)
+    # A proposal closes as soon as its outcome is certain. Set in setup: from the launch the whole realm votes on it.
+    ok(realm, "governance_update", ctl, voting_window=0)
+    realm.launch(founder)
     assert ok(realm, "realm_info", None, query=True)["realm"]["status"] == "alpha"
 
     code = ok(realm, "invite_create", ctl, max_uses=5)["invite"]["code"]
@@ -76,8 +78,6 @@ def test_story(realm, people):
     # A delegate's governed call is filed as a proposal that carries its grant, and is checked against it when it
     # runs. The only such call is a fund transfer, which needs a funded fund, so Alice files the proposal herself and
     # the controller records on it what a delegate's filing records.
-    ok(realm, "governance_update", ctl, voting_window=0)
-
     def filed_under(grant, title):
         action = {"op": "profile_update", "args": {"nickname": "Ali"}}
         q = ok(realm, "proposal_create", alice, title=title, action=action)["proposal"]

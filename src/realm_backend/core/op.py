@@ -8,7 +8,8 @@ from core import pending
 from core import poa
 from core import ranges
 from core import surrogates
-from core.db import Fail, Forbidden, bounded
+from core import texts
+from core.db import Fail, Forbidden, bounded, each, writes
 
 OPS = {}
 MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entitlements", "extensions", "external",
@@ -16,6 +17,10 @@ MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entit
            "orgs", "procurement", "propagation", "proposals", "quarters", "requests", "setup", "signing", "sweeps",
            "sync_checks", "tasks", "taxes", "treasury", "update_rules")
 SECRET = {"code", "private_data", "payload", "ciphertext"}
+# Operations whose audit event is their record (api.external, api.justice): their reply names it, ``event``
+RECORDED_IN_LOG = ("external_report", "enforcement_record")
+# Operations audited at every call, whatever they changed (dispatch)
+ALWAYS_AUDITED = ("shell",) + RECORDED_IN_LOG
 # Operations that run another operation, named by ``method``, for a member: a log hides that operation's secrets too.
 FORWARDING = ("call_for", "read_for")
 EVENTS_KEPT = 2000
@@ -33,12 +38,15 @@ class Call:
     delegate that prepared the call, when the member approved it from a pending action: the call is the member's own.
     ``root`` is the origin of the outermost call: what a task's step runs through the shell or an extension is still a
     task's. ``quiet`` is set by an operation that found nothing to change, which leaves no audit event: the quarters' hourly
-    reports would otherwise fill the log, which keeps EVENTS_KEPT events, with reports that changed nothing."""
+    reports would otherwise fill the log, which keeps EVENTS_KEPT events, with reports that changed nothing. A call from
+    an extension's backend names the ``extension`` and the operations it ``declared``."""
 
     def __init__(self, user, by, origin, proposal="", grant="", legacy=False, prepared_by="", root=""):
         self.user, self.by, self.origin, self.proposal, self.grant = user, by, origin, proposal, grant
         self.legacy, self.prepared_by, self.root = legacy, prepared_by, root or origin
         self.quiet = False
+        self.extension, self.declared = "", ()
+        self.event = None  # the id of the audit event the call wrote, once it wrote one
 
     @property
     def delegated(self):
@@ -47,7 +55,7 @@ class Call:
 
 def op(perm, read=False, delegable=False, governed=None, signing=False, parties=None, public=False, perm_for=None,
        returns=None, check=None, private=(), derived=None, secret=(), fixes=None, releases=None, summary=None,
-       title=None, lists=None, delivers=(), only_reads=False, names=None, by_seat=False):
+       title=None, lists=None, delivers=(), only_reads=False, names=None, unfiled=None, by_seat=False):
     """Register an operation.
 
     governed(args) -> the Department whose policy governs the call; a policy that is not direct turns
@@ -77,6 +85,8 @@ def op(perm, read=False, delegable=False, governed=None, signing=False, parties=
     delivers -> the ``secret`` reply fields that the member's approval hands to the delegate that prepared the call: the
     pending action keeps them in its result, where the member and that delegate read them (core.pending.blank). Nothing
     else keeps them, and a name in SECRET is never kept.
+    unfiled(args, department) -> for a governed operation whose GGG reply has no Proposed: the reason the call is
+    refused (Forbidden) where it would be filed as a proposal of ``department``, which says how to file one by hand.
     fixes(args, proposal) -> runs when a proposal that carries the call is filed, by the governed call or by
     ``proposal_create``, before the proposal is written: it refuses a call that has nothing to carry and ties the records
     the call will act on to ``proposal``, so that no other proposal takes them.
@@ -101,7 +111,7 @@ def op(perm, read=False, delegable=False, governed=None, signing=False, parties=
                             "returns": returns, "check": check, "private": private, "derived": derived,
                             "secret": tuple(secret), "fixes": fixes, "releases": releases, "summary": summary,
                             "title": title, "lists": lists or {}, "delivers": tuple(delivers),
-                            "only_reads": only_reads, "names": names, "by_seat": by_seat}
+                            "only_reads": only_reads, "names": names, "unfiled": unfiled, "by_seat": by_seat}
         poa.classify(OPS[fn.__name__], fn.__name__)
         return fn
     return wrap
@@ -136,7 +146,7 @@ def renamed(name, arg):
 
 
 def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, proposal="", legacy=False, prepared=None,
-             note="", bound=None, root=None, outward=False):
+             note="", bound=None, root=None, outward=False, extension="", ingress=False):
     """Run an operation; ``query`` when called through the ``read`` endpoint, whose changes are discarded; ``legacy``
     marks a legacy codex's effect (``Call.legacy``). A delegate's call that asks the member each time is filed as a
     pending action with the delegate's ``note`` instead of run (core.pending), unless a task makes it; ``prepared`` is
@@ -145,7 +155,9 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
     ``root`` is the origin of the outermost call that led here (``origin`` when none did): a call made through the shell
     or an extension by a task is a task's, and asks nobody. ``outward`` marks the reply of the ``read`` and ``run``
     endpoints, which leave the canister: they write money and GGG Dates as GGG's JSON does (ggg_api.json_reply), where
-    a call from Python is given the numbers the operation computes with.
+    a call from Python is given the numbers the operation computes with. ``extension`` names the extension whose
+    backend makes the call (origin "extension"). ``ingress`` marks a call of the ``run`` endpoint: a public read sent
+    there by anyone but a canister is refused, as ``read`` answers it as a query, which the realm does not pay for.
 
     A refusal replies ``ok`` false with the ``error`` for people and its ``kind`` for programs: GGG's error in
     snake case (``not_found``, ``forbidden``, ``conflict``, ...), see core.db.Fail."""
@@ -156,6 +168,10 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
     if query and not spec["read"]:
         return json.dumps({"ok": False, "error": f"{name} changes the realm: call it with run, not read",
                            "kind": Fail.kind})
+    # Another realm calls through run (chain.call_op), and pays for it; a person or the anonymous principal reads by read
+    if ingress and spec["read"] and spec["public"] and not chain.is_canister(signer or chain.caller()):
+        return json.dumps({"ok": False, "error": f"{name} only reads: call it with read, not run",
+                           "kind": Fail.kind})
     try:
         args = json.loads(arg or "{}") if isinstance(arg, str) else dict(arg)
         args = {} if args is None else args
@@ -163,6 +179,10 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
             raise Fail(f"the arguments of {name} are a record, not {type(args).__name__}")
         if not isinstance(arg, str) or surrogates.may_hold(arg):  # a text that says no escape has none to look for
             refuse_lone_surrogates(args)
+        from core import legislation
+
+        legislation.carried_calls(name, args)  # a call carried through too many votes is no valid argument
+        refuse_non_finite(args)
         args = ranges.dated(name, args)  # a GGG Date, YYYY-MM-DD, as the seconds the operation keeps it in
         args = ranges.in_units(name, args)  # GGG Money, a string of digits, as the integer the operation keeps
         by = signer or chain.caller()
@@ -175,7 +195,7 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         asked = pending.asked_under(user, by, spec, args) if asking else None
         if asked:
             return json.dumps({"ok": True, **pending.prepare(asked, user, by, name, spec, args, note, origin, declared)})
-        if origin == "codex":
+        if origin == "codex" or root == "codex":  # a codex's call, or one another operation runs for it
             it_team.refuse_change(name, args)
         grant = auth.authorize(user, by, name, spec, args, origin, declared, bound)
         # The facts of a call are its arguments as GGG defines them, and ``on_behalf_of`` is one: a forbid may refuse a
@@ -186,33 +206,51 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         stated = {**args, "on_behalf_of": acting} if acting else args
         auth.refuse_forbidden(user, name, spec, stated, proposal)
         ranges.check(name, args)
+        texts.check(name, args)  # a text longer than a filing takes, before anything is written or filed
         if spec["check"]:
             spec["check"](args)
+        refuse_untyped(pending.carried_call(name, args))  # an action a vote or a member runs later
         governing = spec["governed"](args) if spec["governed"] and origin not in ("replay", "codex") else None
         from core import legislation
 
         call = Call(user, by, origin, proposal, grant, legacy, prepared.delegate if prepared else "", root)
+        call.extension, call.declared = extension, tuple(declared)
         reading = spec["read"] or spec["only_reads"]
+        mark, calls, waited = writes(), chain.outbound(), []
 
         def audited(out):
-            if not call.quiet:
-                acted(name, user, by, origin, args, out, grant, prepared)
+            # A call that wrote nothing, called no other canister, set no timer and handed out nothing the log keeps
+            # secret changed nothing: it leaves no audit event, whoever made it, so that repeating it cannot push real
+            # events out of the log, which keeps EVENTS_KEPT of them. The shell's is always kept: the code it runs may
+            # read anything.
+            changed = waited or writes() != mark or chain.outbound() != calls
+            if not call.quiet and (changed or name in ALWAYS_AUDITED or redacted(name, out, args) != out):
+                call.event = acted(name, user, by, origin, args, out, grant, prepared)
 
         record = None if reading else audited
         # A delegate's governed call is always a proposal: where the department decides directly, the member's own
-        # vote is what lets it through. The filing is a proposal_create to the legislation.
-        if governing is not None and (grant or not direct(governing) or spec["by_seat"] and not decides_alone(
-                user, governing, spec["perm"])):
+        # vote is what lets it through. So is the call of a holder the department does not decide through (decides),
+        # and, for an operation decided by seat (by_seat), of one who holds the permission through no seat in that
+        # department itself. The filing is a proposal_create to the legislation.
+        needed = auth.permission_needed(spec, args)
+        if governing is not None and (grant or not decides(governing, user, needed) or (
+                spec["by_seat"] and not decides_alone(user, governing, needed))):
+            if spec["unfiled"]:  # GGG's reply for this operation has no Proposed to answer the filing with
+                raise Forbidden(spec["unfiled"](args, governing))
             from api import proposals
 
+            refuse_untyped((name, args))  # the proposal's action
             pargs = filing(name, args, governing)
             auth.refuse_forbidden(user, "proposal_create", OPS["proposal_create"],
                                   {**pargs, "on_behalf_of": acting} if acting else pargs, "")
-            out = yield from legislation.run("proposal_create", call, pargs, None,
-                                             lambda: proposals.file_replay(pargs, user, by, grant, call.prepared_by), record)
+            out = yield from watched(legislation.run(
+                "proposal_create", call, pargs, None,
+                lambda: proposals.file_replay(pargs, user, by, grant, call.prepared_by), record), waited)
         else:
-            out = yield from legislation.run(name, call, args, governing, lambda: spec["fn"](call, args), record,
-                                             reading)
+            out = yield from watched(legislation.run(name, call, args, governing, lambda: spec["fn"](call, args),
+                                                     record, reading), waited)
+        if name in RECORDED_IN_LOG and call.event:
+            out = {**out, "event": call.event}
         if outward:
             import ggg_api
 
@@ -221,11 +259,46 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
     except auth.Denied as e:
         return json.dumps({"ok": False, "error": str(e), "kind": e.kind, "permission": e.permission, "denied": True})
     except Fail as e:
-        return json.dumps({"ok": False, "error": str(e), "kind": e.kind})
+        return json.dumps({"ok": False, "error": str(e), "kind": e.kind, **e.fields})
     except KeyError as e:
         return json.dumps({"ok": False, "error": f"missing {e}", "kind": Fail.kind})
     except Exception as e:
         chain.trap(f"{name}: {e}")
+
+
+def watched(gen, waited):
+    """What ``yield from gen`` gives, noting in ``waited`` each time ``gen`` waits for another canister."""
+    try:
+        item = gen.send(None)
+    except StopIteration as stop:
+        return stop.value
+    while True:
+        waited.append(item)
+        try:
+            sent = yield item
+        except GeneratorExit:
+            gen.close()
+            raise
+        except BaseException as e:
+            try:
+                item = gen.throw(e)
+            except StopIteration as stop:
+                return stop.value
+            continue
+        try:
+            item = gen.send(sent)
+        except StopIteration as stop:
+            return stop.value
+
+
+def refuse_untyped(call):
+    """Refuse a call that is kept to run later, ``(op, args)`` or None, whose arguments do not have the types of its GGG
+    method: a proposal's action, a federal vote's, a pending action. Every GGG reader of it shows it."""
+    import ggg_api
+
+    refused = ggg_api.call_refusal(*call) if call else None
+    if refused:
+        raise Fail(refused)
 
 
 def refuse_lone_surrogates(args):
@@ -236,6 +309,16 @@ def refuse_lone_surrogates(args):
         raise Fail(f"argument {name!r} holds a lone surrogate (U+D800 to U+DFFF), which is not text")
 
 
+def refuse_non_finite(args):
+    """Refuse a call whose arguments hold a number that is not finite (NaN or an infinity, which JSON reads from NaN,
+    Infinity or 1e400), at any depth, whichever the operation and wherever the call comes from: an outside caller, a
+    GGG method, a task, a replayed proposal or a codex's effect. No record keeps one."""
+    where = ranges.non_finite(args)
+    if where is not None:
+        raise Fail(f"argument {where} is a number that is not finite (NaN or an infinity): the realm takes finite "
+                   "numbers only")
+
+
 def filing(name, args, department):
     """The proposal a governed call becomes, as ``proposal_create`` takes it: a title, the department and the action,
     with what the call acts on named (``names``)."""
@@ -243,6 +326,59 @@ def filing(name, args, department):
     args = names(args) if names else args
     return {"title": f"{name} {json.dumps(args, sort_keys=True)[:120]}", "department": department.id,
             "action": {"op": name, "args": args}}
+
+
+def decides(department, user, permission):
+    """Whether ``user``'s call that ``department`` governs runs at once, as that department's decision. The department
+    decides it alone (``direct``), and ``user`` holds ``permission`` through one of its seats (GGG I-ORG-10, I-ORG-15),
+    or a seat of a department above it, the root included, that decides alone as well (I-ORG-14, I-GOV-13), or a seat
+    of a department one of those granted the authority to use ``permission`` (I-ORG-1). A permission held through no
+    seat, a profile, a direct grant or as a controller, counts too in this release, as ``admin`` does until it ends.
+    A holder through any other seat files the call as a proposal of ``department``, as under a vote, and so does
+    everyone where the department votes. The root of a realm in setup decides as ``direct`` says, for whoever holds the
+    permission."""
+    from ggg import Realm
+
+    if not direct(department):
+        return False
+    if department.is_root and Realm["1"] and Realm["1"].status == "setup":
+        return True
+    return holds_through({d.id for d in above(department) if direct(d)}, user, permission)
+
+
+def holds_for(department, user, permission):
+    """Whether ``user`` holds ``permission`` for ``department``, whatever its policy: through one of its seats, a seat of
+    a department above it, the root included (GGG I-ORG-14), or of a department one of those granted the authority to
+    use it (I-ORG-1); or through no seat, a profile, a direct grant or as a controller, in this release. A decision a
+    department makes without a vote, such as one on a filing it has, is made so (api.entitlements, api.requests)."""
+    return holds_through({d.id for d in above(department)}, user, permission)
+
+
+def holds_through(departments, user, permission):
+    """Whether ``user`` holds ``permission`` through a seat of one of ``departments`` (ids), of a department one of them
+    granted the authority to use it, or through no seat at all."""
+    from ggg import Authority
+
+    def seated(a):
+        d = a.position.department
+        return d is not None and (d.id in departments or any(
+            g.grantor and g.grantor.id in departments and permission in (g.operations or [])
+            for g in each(Authority, "target", f"Department:{d.id}")))
+
+    held = auth.permissions(user, seated=seated)
+    return "all" in held or permission in held
+
+
+def above(department):
+    """``department`` and the departments above it, up to the root; one without a parent is under the root."""
+    from api.proposals import root
+
+    chain_, seen, d = [], set(), department
+    while d is not None and d.id not in seen:
+        chain_.append(d)
+        seen.add(d.id)
+        d = None if d.is_root else (d.parent or root())
+    return chain_
 
 
 def decides_alone(user, department, perm):
@@ -258,31 +394,50 @@ def beyond_department(name, department, held):
 
 
 def direct(department):
-    p = department.policy or {}
-    return int(p.get("m", 1)) <= 1 and int(p.get("n", 1)) <= 1 and not p.get("quorum") and not p.get("veto")
+    """Whether ``department`` decides a call without a vote: its policy is 1 of 1 with no quorum, no veto, and not
+    counted over the votes cast (``threshold_of`` cast is a vote, as the policy says, whatever its m of n), or it is
+    the root of a realm in setup, which GGG has its founder configure without votes; the root's policy holds from the
+    launch. Every other department keeps its own policy in setup."""
+    from ggg import Realm
+
+    if department.is_root and Realm["1"] and Realm["1"].status == "setup":
+        return True
+    return by_one(department.policy)
+
+
+def by_one(policy):
+    """Whether ``policy`` decides without a vote: 1 of 1, with no quorum and no veto, and not counted over the votes cast
+    (``threshold_of`` cast is a vote, whatever its m of n)."""
+    p = policy or {}
+    return (int(p.get("m", 1)) <= 1 and int(p.get("n", 1)) <= 1 and not p.get("quorum") and not p.get("veto")
+            and p.get("threshold_of") != "cast")
 
 
 def redacted(name, value, args=None):
     """The arguments of a call to ``name``, or its reply ``value`` (then ``args`` are the call's arguments), as a log may
     show them, the audit log and a scheduled task's alike: without the secrets of every call, the operation's ``private``
     fields, which hold personal data or key material (I-ALL-5), and its ``secret`` ones; for an operation that runs
-    another (``FORWARDING``), the other's as well."""
+    another (``FORWARDING``), the other's as well; and those of the calls it carries, such as a proposal's action."""
     args = value if args is None else args
     names = {name} | ({str(args.get("method"))} if name in FORWARDING else set())
     hidden = set(SECRET)
     for n in names:
         spec = OPS.get(n) or ops().get(n)
         hidden |= set(spec["private"]) | set(spec["secret"]) if spec else set()
-    return {k: v for k, v in value.items() if k not in hidden}
+    from core import legislation  # it imports this module
+
+    return legislation.carried({k: v for k, v in value.items() if k not in hidden})
 
 
 def acted(name, user, by, origin, args, out, grant, prepared=None):
     """Record an update, and tell the member if a delegate did it. The approval of a pending action (``prepared``) is the
-    member's own act: the log names the delegate that prepared it and the grant, and the member is told nothing."""
-    audit(name, user, by, origin, args, out, grant or (prepared.grant if prepared else ""),
-          prepared.delegate if prepared else "")
+    member's own act: the log names the delegate that prepared it and the grant, and the member is told nothing.
+    Returns the id of the audit event."""
+    event = audit(name, user, by, origin, args, out, grant or (prepared.grant if prepared else ""),
+                  prepared.delegate if prepared else "")
     if grant:
         poa.notice(grant, name, args, out)
+    return event
 
 
 def audit(name, user, by, origin, args, out, grant="", prepared_by=""):
@@ -296,6 +451,7 @@ def audit(name, user, by, origin, args, out, grant="", prepared_by=""):
     Event(id=str(newest), op=name, user=user, by=by, origin=origin, args=kept, result=bounded(shown),
           at=chain.now(), grant=grant or None, prepared_by=prepared_by)
     Event.forget(str(newest - EVENTS_KEPT))
+    return str(newest)
 
 
 def oldest_event():
@@ -308,6 +464,12 @@ def oldest_event():
 _synchronous = []  # the generators ``run`` is driving now: nothing in them can wait for another canister
 
 
+class WouldWait(RuntimeError):
+    """What ``run`` raises when the generator it drives stops to wait for another canister, which the message cannot:
+    what it wrote before then is still written, so a caller that can catch it (an extension's backend) must not get it
+    (api.extensions.extension_call traps instead)."""
+
+
 def run(gen):
     _synchronous.append(gen)
     try:
@@ -316,7 +478,7 @@ def run(gen):
         return done.value
     finally:
         _synchronous.pop()
-    raise RuntimeError("a query cannot call other canisters")
+    raise WouldWait("a query cannot call other canisters")
 
 
 def awaitable():

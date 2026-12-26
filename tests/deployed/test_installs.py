@@ -357,38 +357,49 @@ def test_j_what_each_step_costs(net, site, people, costs):
     assert active_id(lab) == expected_id(layer) and status(lab)["job"]["status"] == "done"
 
 
-# The hook notes that it ran, then asks for the realm's vetKD key: PocketIC has no such key, the management canister
-# rejects the call after the await, and the effect traps. The effects run in a message of their own: the note, written
-# before the await, stays, the switch stands, and the failure is the chapter's, on the codex (§9.3).
+# The hook notes that it ran, then checks an invoice on the ledger, which makes a call and waits for it, then makes an
+# effect whose arguments are malformed, which fails by an exception and traps (as test_m's). No codex asks for a key, a
+# person's own act since 3741400f (core.legislation.refused_effect), so the call it makes is the invoice's. The effects
+# run in a message of their own: the note, written before the call's await, stays, the switch stands, and the failure is
+# the chapter's, on the codex (§9.3).
 TRAPPING_REALM_CHAPTER = '''
 from realms.legislation import above
 
 class Realm(above("realm")):
     def on_codex_activate(self, event):
         self.ggg.notification_send(recipient="User:%(founder)s", topic="codex", title="about to call", body="")
-        self.ggg.crypto_public_key()
+        self.ggg.invoice_refresh(invoice="%(invoice)s")
+        self.ggg.notification_send(recipient=123, topic="codex", title="malformed", body="")
 '''
+PENDING = ("from ggg import Realm, Token\nfrom api import treasury\n"
+           "Token['id', 'TOWN'] or Token(id='TOWN', ledger=%(ledger)r, fee=0)\n"
+           "print(treasury.new_invoice('User:alice', [{'concept': 'dues', 'amount': 5}], 'TOWN', 0, 'dues:1', None).id)")
 
 
 def test_k_the_switch_stands_when_the_realm_hook_traps_after_a_call_it_made(net, town, site, people):
     current = active_id(town)
-    layer = {**own_layer(people["founder"]), "arcadia/realm": (TRAPPING_REALM_CHAPTER % {"founder": people["founder"]}).encode()}
+    from pic import CONTROLLER
+    from scripted_ledger import ScriptedLedger
+
+    ledger = ScriptedLedger(net.pic, CONTROLLER, 0)  # it answers, with a balance of 0: the invoice stays unpaid
+    invoice = town.shell(PENDING % {"ledger": ledger.id}).strip().splitlines()[-1]
+    chapter = TRAPPING_REALM_CHAPTER % {"founder": people["founder"], "invoice": invoice}
+    layer = {**own_layer(people["founder"]), "arcadia/realm": chapter.encode()}
     before = len(town.ok("notification_list", "founder", query=True)["notifications"])
     town.govern("codex_install", site.change_list(layer, replaces=current, remove=["arcadia/water"]))
     job = settled(net, town)
     assert (job["status"], job["step"]) == ("done", "switch"), job
     seen = status(town)
     assert seen["codex"]["id"] == expected_id(layer) and seen["codex"]["previous"] == current and seen["pending"] is None
-    net.wait(5)  # the hook's message: the note is written, the call made, the reply a rejection, the message trapped
+    net.wait(5)  # the hook's message: the note is written, the call made and answered, then the message trapped
     titles = [n["title"] for n in town.ok("notification_list", "founder", query=True)["notifications"][before:]]
-    assert titles == ["about to call"]  # written before the await, so the call was made
+    assert titles == ["about to call"]  # written before the await, so the call was made, and kept through the trap
     seen = status(town)
     assert seen["codex"]["id"] == expected_id(layer) and not seen["healthy"]
     failed = seen["failures"]["arcadia/realm.py"]["on_codex_activate"]
-    assert failed["count"] == 1 and failed["error"].startswith("the effects were rejected: ") and "vetkd_public_key" in failed["error"]
-    with pytest.raises(Exception, match="vetkd_public_key") as rejected:  # what the hook's call met: the same, directly
-        town.call("crypto_public_key", {}, sender=people["founder"])
-    assert "trap" in str(rejected.value).lower()
+    assert failed["count"] == 1 and failed["error"].startswith("the effects were rejected: "), failed
+    shown = town.shell(f"from ggg import Invoice\nprint(Invoice['id', {invoice!r}].status)").strip().splitlines()[-1]
+    assert shown == "pending"  # the ledger showed nothing paid
 
 
 # An effect whose arguments are malformed: a number where the notification's recipient is text. The operation fails by
@@ -428,11 +439,20 @@ if not hasattr(chain, "_real_call"):
     chain._real_call, chain._stored = chain.call, []
 
 def stubbed(cid, method, candid="()", cycles=0):
+    """The realm's frontend, as core.frontend.store_files talks to it: a file's bytes go up in a chunk, measured in the
+    message that sends them, and the commit that sets its content names its key and the sha256 it must have."""
     if cid != "frontend-stub":
         return (yield from chain._real_call(cid, method, candid, cycles))
-    chain.candid_encode(candid)  # what the call does with its argument, which costs the most
-    chain._stored.append({"key": candid.split('"')[1], "bytes": candid.count("\\2e"), "checked": "sha256 = opt" in candid,
-                          "instructions": chain.instructions()})
+    if method == "create_chunk":
+        chain.candid_encode(candid)  # what the call does with its argument, which costs the most
+        chain._stored.append({"key": None, "bytes": candid.count("\\2e"), "checked": False,
+                              "instructions": chain.instructions()})
+        return f"(record {{ chunk_id = {len(chain._stored)} : nat }})"
+    if method == "create_batch":
+        return "(record { batch_id = 1 : nat })"
+    if method == "commit_batch" and "SetAssetContent" in candid:
+        for entry, part in zip([e for e in chain._stored if e["key"] is None], candid.split("variant { SetAssetContent")[1:]):
+            entry["key"], entry["checked"] = part.split('key = "', 1)[1].split('"', 1)[0], "sha256 = opt" in part
     return "()"
 
 chain.call = stubbed
@@ -466,7 +486,7 @@ def test_x_an_extension_and_a_single_file_codex_install_from_a_url_and_a_checksu
     code = b"def greet(name):\n    return {'hello': name}\n"
     files = {"manifest.json": json.dumps(HELLO).encode(), "backend/entry.py": code,
              "frontend/dist/index.html": b"." * 1_900_000, "frontend/dist/icon.png": bytes(range(256))}
-    args = package(site.web, "hello", files)
+    args = {**package(site.web, "hello", files), "extension": "hello", "version": "1.0.0"}
     site.web.serve(WEB + "hello/backend/entry.py", b"#" * len(code))
     failed = package_job(net, realm, "extension_install", args)
     assert failed["status"] == "failed" and "backend/entry.py: the text is sha256:" in failed["error"]
@@ -482,7 +502,8 @@ def test_x_an_extension_and_a_single_file_codex_install_from_a_url_and_a_checksu
     costs.report("store a 1.9 MB frontend file of a package", stored[1]["instructions"])
     lex = {"id": "lex", "version": "1.0.0", "kind": "codex", "codex_api_version": 2, "hooks": ["init"], "capabilities": []}
     hooks = b"from ggg_sdk import hook\n\n@hook\ndef init(args):\n    return {}\n"
-    done = package_job(net, realm, "codex_install", package(
-        site.web, "lex", {"manifest.json": json.dumps(lex).encode(), "backend/hooks.py": hooks}))
+    done = package_job(net, realm, "codex_install", {**package(
+        site.web, "lex", {"manifest.json": json.dumps(lex).encode(), "backend/hooks.py": hooks}), "codex": "lex",
+        "version": "1.0.0"})
     assert (done["status"], done["error"], done["installed"]) == ("done", "", "lex@1.0.0")
     assert active_id(realm) == "lex@1.0.0"

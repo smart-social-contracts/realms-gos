@@ -3,6 +3,7 @@ import json
 import sys
 
 from core import chain
+from core import ranges
 from core import sdk
 from core.db import Fail
 from core.op import dispatch, ops, run
@@ -127,16 +128,33 @@ def sha256(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def sha256_of_bytes(data):
+    """The hex SHA-256 of ``data``, bytes, hashed natively in the canister (its argument is read as bytes)."""
+    if _basilisk_sandbox is not None:
+        return _basilisk_sandbox.sha256(data)
+    import hashlib  # not in the canister's stdlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
 def plain(value):
-    return json.loads(json.dumps(value))
+    """``value`` as plain data, as everything crosses the sandbox either way: a hook's or an extension's arguments and
+    result, and an effect's arguments and the reply it gets. A number that is not finite (NaN or an infinity) does
+    not cross: no record keeps one (core.ranges.non_finite)."""
+    out = json.loads(json.dumps(value))
+    where = ranges.non_finite(out)
+    if where is not None:
+        raise Fail(f"{where} is a number that is not finite (NaN or an infinity): what crosses the sandbox is finite")
+    return out
 
 
 # What an effect that acts as the realm, a legacy codex's or one of a chapter's ``acts``, never does: link the realm to
-# another or publish its record (api.links), and install, activate, restore or remove a codex, its own rules included. Only
-# a vote may, and a codex can file the proposal.
+# another, join or leave a federation, or publish its record (api.links), and install, activate, restore or remove a
+# codex, its own rules included. Only a vote may, and a codex can file the proposal.
 VOTED = ("codex_install", "codex_activate", "codex_revert", "codex_revert_fast", "codex_uninstall",
          "sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish",
-         "membership_add", "membership_remove", "member_realm_accept", "member_realm_remove")
+         "membership_add", "membership_remove", "member_realm_accept", "member_realm_remove",
+         "quarter_join_federation", "quarter_secede", "quarter_register", "quarter_deregister")
 
 
 def execute(source, fn, kwargs, rpc, allowed=()):
@@ -178,9 +196,16 @@ def local(source, fn, kwargs, rpc):
     return space[fn](**kwargs)
 
 
-def call(source, fn, args, context, declared, question=False):
-    """Run a codex hook, then apply the effects it returned, as the realm with codex authority. A ``question`` is only
-    answered: one whose function queues an effect fails, and none is applied.
+# What becomes of the effects a hook returns (``call``): applied, as the realm with codex authority; dropped, for a hook
+# that answers the realm a question, each reported as not applied while its answer stands; or refused, for a function
+# that only answers, which fails if it queues one.
+EFFECTS = ("apply", "drop", "refuse")
+
+
+def call(source, fn, args, context, declared, effects="apply"):
+    """Run a codex hook, then do with the effects it returned what ``effects`` says (``EFFECTS``): ``apply`` them, as the
+    realm with codex authority; ``drop`` them, each reported as not applied; or ``refuse`` them: a function that queues
+    one fails, and none is applied.
 
     A generator: an effect may call other canisters. Returns ``{ok, result, effects}`` with one
     ``{op, ok, ...}`` per effect, or ``{ok: false, error}`` when the hook itself failed.
@@ -190,11 +215,21 @@ def call(source, fn, args, context, declared, question=False):
                        lambda action, kw: read(action, kw, declared), reads)
     if not envelope["ok"]:
         return envelope
-    if question and envelope["effects"]:
+    from core import legislation
+
+    if effects not in EFFECTS:
+        raise ValueError(f"effects is one of {', '.join(EFFECTS)}")
+    if effects == "refuse" and envelope["effects"]:
         return {"ok": False, "error": f"{fn} asks for {envelope['effects'][0][0]}: it only answers"}
     results = []
     for name, kwargs in envelope["effects"]:
-        results.append((yield from apply(name, resolve(kwargs, results), declared, legacy=True)))
+        if effects == "drop":
+            results.append({"ok": False, "error": f"{fn} answers a question, and changes nothing: its effects are not "
+                                                  "applied"})
+            continue
+        # Each reply as a record keeps it, without its operation's secrets, in what the hook returns, in the
+        # effects it reports and in a later effect's arguments alike.
+        results.append(legislation.kept(name, (yield from apply(name, resolve(kwargs, results), declared, legacy=True))))
     return {"ok": True, "result": resolve(envelope["result"], results),
             "effects": [{"op": e[0], **r} for e, r in zip(envelope["effects"], results)]}
 
@@ -205,21 +240,33 @@ def readable(declared):
 
 
 def read(action, args, declared):
+    """What a hook reads through ``action``, a read it declared: the operation's reply as VIEWS shows its rows
+    (legislation.shown_reply), as a layered chapter's reads show them. A read whose rows VIEWS does not show is
+    refused."""
+    from core import legislation
+
     if not ops().get(action, {}).get("read"):
         raise Fail(f"{action} is not a read operation: return it as an effect")
-    return json.loads(run(dispatch(action, json.dumps(args), origin="codex", signer=chain.self_id(),
-                                   declared=declared)))
+    viewed = legislation.codex_reads(action)
+    if not viewed and legislation.realms_own(action):
+        raise Fail(f"a codex does not read {action}: it reads GGG's entities as the realm's views show them")
+    reply = json.loads(run(dispatch(action, json.dumps(args), origin="codex", signer=chain.self_id(),
+                                    declared=declared)))
+    return legislation.shown_reply(action, reply) if viewed else reply
 
 
 def apply(name, args, declared, legacy=False):
     """Run ``name`` as the codex (origin ``codex``, the realm as signer); ``legacy`` marks a legacy codex's effect,
     which acts for the realm where a layered codex's holds nothing (core.op.Call), except in what takes the realm's
     vote (``VOTED``) and its time zone, which no codex sets (GGG I-ADM-4; the layered runtime refuses it too)."""
-    if name not in ops():
-        return {"ok": False, "error": f"unknown operation '{name}'"}
+    from core import legislation
+
+    refused = legislation.refused_effect(name, args)
+    if refused:
+        return {"ok": False, "error": refused}
     if legacy and name in VOTED:
         return {"ok": False, "error": f"{name} takes the realm's vote, which no codex holds"}
-    if legacy and "timezone" in args:
+    if legacy and legislation.sets_timezone(name, args):
         return {"ok": False, "error": "a codex never sets a time zone"}
     reply = yield from dispatch(name, json.dumps(args), origin="codex", signer=chain.self_id(), declared=declared,
                                 legacy=legacy)
@@ -227,13 +274,39 @@ def apply(name, args, declared, legacy=False):
 
 
 def resolve(value, results):
-    """Replace ``$eff:<n>:<key>`` references with ``results[n][key]``."""
+    """Replace ``$eff:<n>:<key>`` references with ``results[n][key]``, when that is a plain value (text, a number, a
+    flag): the id an earlier effect made, its status. A list or a record stays out of later effects."""
     if isinstance(value, dict):
         return {k: resolve(v, results) for k, v in value.items()}
     if isinstance(value, list):
         return [resolve(v, results) for v in value]
     if isinstance(value, str) and "$eff:" in value:
-        for i, r in enumerate(results):
-            for k, v in r.items():
-                value = value.replace(f"$eff:{i}:{k}", str(v))
+        out, at = [], 0
+        while True:
+            start = value.find("$eff:", at)
+            if start < 0:
+                return "".join(out) + value[at:]
+            ref, end = reference(value, start + 5)
+            v = results[ref[0]].get(ref[1]) if ref and ref[0] < len(results) and isinstance(results[ref[0]], dict) \
+                else None
+            out.append(value[at:start] + (str(v) if isinstance(v, (str, int, float, bool)) else value[start:end]))
+            at = end
     return value
+
+
+REF_DIGITS = 4  # an effect's number in a reference: at most this many ASCII digits (a hook queues far fewer effects)
+
+
+def reference(text, at):
+    """The ``(n, key)`` of the reference ``$eff:<n>:<key>`` whose ``<n>`` starts at ``at`` in ``text``, and where it
+    ends: ``n`` of at most REF_DIGITS ASCII digits, ``key`` whole, ASCII letters, digits and ``_``. None and the end
+    of ``$eff:`` for anything else, which stays as it is written."""
+    end = at
+    while end < len(text) and "0" <= text[end] <= "9":
+        end += 1
+    if end == at or end - at > REF_DIGITS or end >= len(text) or text[end] != ":":
+        return None, at
+    key_at = end = end + 1
+    while end < len(text) and (text[end].isascii() and text[end].isalnum() or text[end] == "_"):
+        end += 1
+    return ((int(text[at:key_at - 1]), text[key_at:end]), end) if end > key_at else (None, at)

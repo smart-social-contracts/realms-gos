@@ -120,6 +120,44 @@ def test_a_text_that_is_not_the_one_its_key_names_is_refused():
     assert ChapterSource.count() == 0
 
 
+# One character of each group that a screen shows as other than it is (store.HIDDEN_CHARACTERS).
+HIDDEN = ("\r", "\x0c", "\x7f", "\x85", "\u2029", "\u00ad", "\ufeff", "\U000e0020", "\u202e", "\u2066")
+
+
+@pytest.mark.parametrize("char", HIDDEN)
+def test_a_chapter_or_calendar_holding_a_character_that_shows_as_other_than_it_is_is_not_stored(char):
+    text = f'class Tax:\n    note = "limit{char}"\n'
+    with pytest.raises(Fail, match=f"holds U\\+{ord(char):04X}.* which does not show as what it is"):
+        store.store_chapter(store.checksum(text), text)
+    assert ChapterSource.count() == 0
+    # A change list is no chapter: its summary is a member's own words, in any script.
+    summary = json.dumps({"summary": {"he": f"תקציב{char} 2027"}}, ensure_ascii=False)
+    assert store.store_text(store.checksum(summary), summary).source == summary
+
+
+def test_a_chapter_saved_with_windows_line_ends_is_not_stored_and_says_why():
+    text = "class Tax:\r\n    pass\r\n"
+    with pytest.raises(Fail) as e:
+        store.store_chapter(store.checksum(text), text)
+    assert str(e.value).endswith(
+        "holds U+000D, a carriage return, which does not show as what it is: no chapter or calendar holds one; its "
+        "lines end with \\n alone, not \\r\\n"
+    )
+
+
+def test_right_to_left_letters_and_the_joiners_are_stored():
+    text = 'class Tax:\n    note = "مرحبا שלום می\u200cخواهم क्\u200dष"\n'
+    assert store.store_chapter(store.checksum(text), text).source == text
+
+
+def test_the_realm_and_the_library_list_the_same_characters_that_show_as_other_than_they_are():
+    from realms.legislation.subset import HIDDEN_CHARACTERS
+
+    assert store.HIDDEN_CHARACTERS == HIDDEN_CHARACTERS
+    assert "\u200c" not in HIDDEN_CHARACTERS and "\u200d" not in HIDDEN_CHARACTERS
+    assert "\t" not in HIDDEN_CHARACTERS and "\n" not in HIDDEN_CHARACTERS
+
+
 def test_a_second_install_job_is_refused_while_one_is_running_or_paused():
     change_list = {"url": "https://example.org/change.json", "checksum": "sha256:" + "1" * 64}
     job = store.start_job("P-1", change_list)

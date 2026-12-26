@@ -62,6 +62,10 @@ export function fileRegistryBaseUrlFor(canisterId: string): string {
 
 const HANDSHAKE_TIMEOUT_MS = 30_000;
 
+/** What the member reads when a sandboxed extension's frame loads another document than its page. */
+export const LEFT_ITS_PAGE =
+  'The extension loaded another page in its frame, so it was closed. Open it again to go on using it.';
+
 /**
  * Fetch and dynamically import an extension's compiled frontend bundle,
  * then call its default export to mount it into `target`.
@@ -101,6 +105,10 @@ export async function mountExtension(
  * calls return immediately and the click does nothing. Returns `{ unmount, ready }` where
  * `ready` resolves after hello_ack or rejects on hello_nack (e.g. sdk_version mismatch).
  * On handshake failure the iframe is torn down before `ready` rejects.
+ *
+ * The bridge is bound once, for the extension's page. When the frame loads again (its page navigated or reloaded
+ * itself), what runs there is no longer the page the realm installed: the extension ends, with `onHandshakeFailed`
+ * and a plain message, and no bridge is bound to the new document.
  */
 export async function mountSandboxedExtension(
   extId: string,
@@ -176,8 +184,8 @@ export async function mountSandboxedExtension(
     }, HANDSHAKE_TIMEOUT_MS);
   }
 
-  function bindBridge(isRehandshake: boolean): SandboxBridgeService {
-    startHandshakeTimer(isRehandshake);
+  function bindBridge(): SandboxBridgeService {
+    startHandshakeTimer(false);
     return new SandboxBridgeService(iframe, {
       extensionId: extId,
       manifest: deps.manifest,
@@ -188,34 +196,27 @@ export async function mountSandboxedExtension(
       subscribeHostState: deps.subscribeHostState,
       onHandshakeComplete: () => {
         clearHandshakeTimer();
-        if (!initialHandshakeDone) {
-          initialHandshakeDone = true;
-          deps.onHandshakeComplete?.();
-          resolveReady();
-        } else {
-          deps.onHandshakeComplete?.();
-        }
+        if (initialHandshakeDone) return; // one page, one handshake
+        initialHandshakeDone = true;
+        deps.onHandshakeComplete?.();
+        resolveReady();
       },
       onHandshakeFailed: (reason) => {
-        handleHandshakeFailure(reason, isRehandshake);
+        handleHandshakeFailure(reason, initialHandshakeDone);
       },
     });
   }
 
   function onIframeLoad(): void {
     iframeLoadCount += 1;
-    // First load is the expected extension bundle; bridge is already bound.
-    if (iframeLoadCount === 1) return;
-
-    // Subsequent load = document navigated — treat as new untrusted context.
-    bridge?.destroy();
-    bridge = null;
-    if (tornDown) return;
-    bridge = bindBridge(true);
+    // The first load is the extension's page, which the bridge was bound for.
+    if (iframeLoadCount === 1 || tornDown) return;
+    // Any later one is another document in the frame: the extension ends, and nothing is bound to it.
+    handleHandshakeFailure(LEFT_ITS_PAGE, initialHandshakeDone);
   }
 
   iframe.addEventListener('load', onIframeLoad);
-  bridge = bindBridge(false);
+  bridge = bindBridge();
 
   return {
     unmount: () => {

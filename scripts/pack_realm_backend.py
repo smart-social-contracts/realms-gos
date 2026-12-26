@@ -22,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "realm_backend"
+ENTRY = "src/realm_backend/main.py"  # relative to ROOT, where basilisk runs
 WASM = ROOT / ".basilisk" / "realm_backend" / "realm_backend.wasm"
 ENDPOINTS = ('service : (text) -> {', '"read" : (text, text) -> (text) query;', '"run" : (text, text) -> (text);')
 VARIANTS = ("production", "test")
@@ -79,7 +80,10 @@ def pack(version=None, variant=DEFAULT_VARIANT):
         select_build_variant(variant)
         env = apply_cedar_template_env()
         env["CANISTER_CANDID_PATH"] = str(SRC / "realm_backend.did")
-        subprocess.run([sys.executable, "-m", "basilisk", "realm_backend", str(SRC / "main.py")],
+        # The entry relative to the checkout: basilisk reads its types from every file under the first directory
+        # named "src" on the entry's path, so an absolute path in a checkout below another "src" directory
+        # (…/src/realms-gos/src/…) would build another .did and wasm.
+        subprocess.run([sys.executable, "-m", "basilisk", "realm_backend", ENTRY],
                        cwd=ROOT, env=env, check=True)
     finally:
         setup.write_text(original)
@@ -94,10 +98,12 @@ def pack(version=None, variant=DEFAULT_VARIANT):
 
 
 def release_gzip(wasm):
-    """What a release publishes: the wasm with its candid:service metadata, gzipped next to it."""
+    """What a release publishes: the wasm with its candid:service metadata, gzipped next to it. The gzip header holds
+    no time (``mtime=0``), so one wasm gzips to one file."""
     embed_candid_service_metadata(wasm, SRC / "realm_backend.did")
     gz = wasm.with_suffix(".wasm.gz")
-    with open(wasm, "rb") as plain, gzip.open(gz, "wb", compresslevel=9) as packed:
+    with open(wasm, "rb") as plain, open(gz, "wb") as raw, \
+            gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=9, mtime=0) as packed:
         shutil.copyfileobj(plain, packed)
     return gz
 

@@ -1,4 +1,5 @@
 import { read, must } from '$lib/realm';
+import { httpsOnly } from '$lib/outside-links';
 import {
 	getExtensionManifest as getPublishedManifest,
 	getFileRegistryCanisterIds
@@ -19,6 +20,8 @@ export interface ExtensionManifestInfo {
 	entry_access?: { functions?: Record<string, string> };
 	/** The realm operations the installed extension may call. */
 	operations?: string[];
+	/** The package digest of the install, from the realm's row (none for one installed before the realm kept it). */
+	digest?: string;
 	[key: string]: unknown;
 }
 
@@ -44,7 +47,15 @@ export function extensionRepoUrl(extensionId: string): string {
 	return `${EXTENSIONS_REPO_PREFIX}${extensionId}`;
 }
 
+/** Where the extension's code and documentation are: an https address only, whatever the manifest names. */
 export function resolveExtensionRepoUrl(
+	manifest: ExtensionManifestInfo | null,
+	extensionId?: string,
+): string | null {
+	return httpsOnly(namedRepoUrl(manifest, extensionId));
+}
+
+function namedRepoUrl(
 	manifest: ExtensionManifestInfo | null,
 	extensionId?: string,
 ): string | null {
@@ -89,24 +100,46 @@ async function fetchInstalledExtensionsOnce(): Promise<Record<string, InstalledE
 }
 
 /**
- * An installed extension: its row in the realm (version, menu settings, access) over the manifest.json it was
- * published with, which the realm does not return (runtime, sdk_version, capabilities, description…). That manifest
- * comes from this build's file registry, when it has one. Only the extension asked for is fetched: the registry takes
- * over a second for a file that is not cached, and a page must not wait for the slowest of all the others.
+ * What the page takes from the realm's row only: how the extension opens, what it may ask of the page, and who may
+ * call its entry points. The manifest the registry serves now can be uploaded again by its publisher; the row holds
+ * the manifest the realm installed (api/extensions.py HOST).
+ */
+const FROM_THE_ROW = ['runtime', 'capabilities', 'entry_access'] as const;
+
+/**
+ * An installed extension: its row in the realm (version, menu settings, access, the installed manifest's ``runtime``,
+ * ``capabilities`` and ``entry_access``) over the manifest.json it was published with, for what the row does not
+ * return (author, repository, doc_url…). Of the published manifest, the keys FROM_THE_ROW are never taken.
+ */
+export function installedManifest(
+	row: InstalledExtension,
+	published: Record<string, unknown> | null | undefined
+): ExtensionManifestInfo {
+	const extras = Object.fromEntries(
+		Object.entries(published ?? {}).filter(([key]) => !(FROM_THE_ROW as readonly string[]).includes(key))
+	);
+	return {
+		name: row.id,
+		...extras,
+		...row.manifest,
+		...row.sidebar,
+		id: row.id,
+		version: row.version,
+		digest: row.digest,
+		operations: row.operations ?? [],
+		profiles: row.access?.profiles ?? []
+	};
+}
+
+/**
+ * The installed extension with the manifest it was published with, from this build's file registry, when it has one
+ * (``installedManifest``). Only the extension asked for is fetched: the registry takes over a second for a file that
+ * is not cached, and a page must not wait for the slowest of all the others.
  */
 async function withPublishedManifest(e: InstalledExtension): Promise<ExtensionManifestInfo> {
 	const [registry] = getFileRegistryCanisterIds();
 	const manifest = registry ? await getPublishedManifest(registry, e.id, e.version) : null;
-	return {
-		name: e.id,
-		...manifest,
-		...e.manifest,
-		...e.sidebar,
-		id: e.id,
-		version: e.version,
-		operations: e.operations ?? [],
-		profiles: e.access?.profiles ?? []
-	};
+	return installedManifest(e, manifest);
 }
 
 /** Every installed extension, by id; empty when the realm cannot be read. */

@@ -11,10 +11,10 @@ import fake_chain
 import world
 from core import auth, op
 from core import it_team as it_team_module
-from core.db import Forbidden
+from core.db import Fail, Forbidden, view
 from core.ratio import PERCENT
-from ggg import (Appointment, Authority, Codex, Department, Event, Invite, LayeredCodex, Member, Position, Proposal,
-                 Realm, User, UserProfile)
+from ggg import (Appointment, Authority, Case, Codex, Department, Event, Invite, LayeredCodex, Member, Penalty, Position,
+                 Proposal, Realm, User, UserProfile, Verdict)
 from kit import call, denied, later, ok, rows
 from test_codex import SOURCE, build, manifest, vote_through
 from test_legislation_runtime import (BROKEN_GUARD, DENY_ALL, TOWN, activate, failures, fresh_realm, layered,  # noqa: F401
@@ -31,10 +31,15 @@ def installed(*versions):
 
 
 def installed_by_vote_result(version):
-    """Install ``test@<version>`` as an accepted proposal's replay would: whatever the root department's policy is."""
+    """Install ``test@<version>`` as the replay of an accepted proposal of the root department would, whatever the root's
+    policy is: the replay names its proposal, as proposals.run and federation.execute do."""
+    from api.proposals import root
+
+    accepted = Proposal(id=f"P-install-{version}", title=f"install {version}", department=root(), status="accepted",
+                        tally={"yes": 1, "eligible": 1})
     out = op.run(op.dispatch("codex_install", json.dumps({"manifest": manifest(version), "source": SOURCE}),
-                             origin="replay", signer="ctl"))
-    assert json.loads(out)["ok"]
+                             origin="replay", signer="ctl", proposal=accepted.id))
+    assert json.loads(out)["ok"], out
 
 
 def statuses(*versions):
@@ -84,6 +89,7 @@ def test_a_revert_filed_as_a_proposal_names_the_codex_it_restores():
     build()
     one, two, three = installed("1.0.0", "1.1.0", "1.2.0")
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     filed = ok("codex_revert", "ctl")  # none named: resolved now, so what is voted on is what runs
     assert Proposal[filed["proposal"]].action == {"op": "codex_revert", "args": {"codex": "test@1.1.0"}}
     installed_by_vote_result("1.3.0")  # the codex the call would now restore is another one
@@ -118,17 +124,29 @@ def test_a_revert_vote_follows_the_rule_recorded_with_the_codex_restored_whateve
     two, = installed("1.1.0")
     assert two.voting_rule == {"threshold": 50 * PERCENT, "quorum": 0, "threshold_of": "cast", "casting_vote": "",
                                "window": 7 * DAY}
-    settings(100 * PERCENT, 100 * PERCENT)  # the rules the codex now running left behind
+    settings(100 * PERCENT - 1, 100 * PERCENT)  # the rules the codex now running left behind
     revert = ok("proposal_create", "alice", title="back", action={"op": "codex_revert", "args": {"codex": "test@1.0.0"}})
     assert rule_of(revert["proposal"]) == (60 * PERCENT, 25 * PERCENT, "dana")
     other = ok("proposal_create", "alice", title="other")
-    assert rule_of(other["proposal"]) == (100 * PERCENT, 100 * PERCENT, "")
+    assert rule_of(other["proposal"]) == (100 * PERCENT - 1, 100 * PERCENT, "")
     stricter = ok("proposal_create", "alice", title="back", threshold=80 * PERCENT,
                   action={"op": "codex_revert", "args": {"codex": "test@1.0.0"}})
     assert rule_of(stricter["proposal"])[0] == 80 * PERCENT
     weaker = call("proposal_create", "alice", title="back", threshold=10 * PERCENT,
                   action={"op": "codex_revert", "args": {"codex": "test@1.0.0"}})
     assert "weaker" in weaker["error"]
+
+
+def test_a_rule_recorded_at_100_percent_counts_a_unit_less_so_that_a_revert_vote_can_pass():
+    build()
+    one, _ = installed("1.0.0", "1.1.0")
+    one.voting_rule = {**one.voting_rule, "threshold": 100 * PERCENT}  # as an earlier release recorded it
+    world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
+    revert = ok("codex_revert", "ctl", codex="test@1.0.0")["proposal"]
+    assert rule_of(revert)[0] == 100 * PERCENT - 1
+    vote_through(revert)
+    assert statuses("1.0.0", "1.1.0") == ["active", "reverted"]
 
 
 def test_a_revert_vote_runs_under_the_window_recorded_with_the_codex_restored():
@@ -227,11 +245,13 @@ def test_the_admins_designate_the_team_directly_in_setup_and_the_realm_votes_aft
 
 
 @pytest.mark.parametrize("naming", ["by internal id", "by an integer"])
-def test_designating_the_team_by_its_internal_id_stores_its_name_and_changes_nothing_else(naming):
+def test_designating_the_team_by_its_internal_id_names_no_department(naming):
     build()
     team = it_team(("bob",), policy=(2, 2))
     ok("it_team_set", "ctl", department="")
-    out = ok("it_team_set", "ctl", department=NAMINGS[naming](team))
+    assert call("it_team_set", "ctl", department=NAMINGS[naming](team))["kind"] == "not_found"
+    assert Realm["1"].it_team == "" and "codex.revert_fast" not in auth.permissions("bob")
+    out = ok("it_team_set", "ctl", department="IT")
     assert (out["department"], Realm["1"].it_team) == ("IT", "IT")
     assert "codex.revert_fast" in auth.permissions("bob")  # the seat holders hold it
     assert call("department_delete", "ctl", department="IT")["kind"] == "conflict"  # and the team is not deleted
@@ -354,9 +374,10 @@ CHANGES = [
 ]
 KINDS = {"department": Department, "position": Position, "appointment": Appointment, "user": User, "profile": UserProfile,
          "authority": Authority}
-# How an operation may name a row: by its key, by its internal id as text, or as an integer. A row is found by its internal
-# id before its key (core.db.find), so each of them names the same one.
+# How a call may name a row: by its key, by its internal id as text, or as an integer. A row is found by its key alone
+# (core.db.named), so only the first names it: the internal id names no row here, since no row has it as its key.
 NAMINGS = {"by key": lambda row: row.id, "by internal id": lambda row: str(row._id), "by an integer": lambda row: row._id}
+BY_ROW_NUMBER = ("by internal id", "by an integer")
 
 
 def renamed(args, naming):
@@ -375,13 +396,14 @@ def as_codex(name, args):
                                          declared=(name, "proposal_create", "federal_vote_propose"))))
 
 
-@pytest.mark.parametrize("naming", NAMINGS)
-@pytest.mark.parametrize("name,args", CHANGES, ids=[f"{name}-{'-'.join(map(str, args.values()))}" for name, args in CHANGES])
-def test_a_codex_cannot_change_the_team_nor_carry_a_change_to_a_vote_however_it_names_what_it_changes(name, args, naming):
+CHANGE_IDS = [f"{name}-{'-'.join(map(str, args.values()))}" for name, args in CHANGES]
+
+
+@pytest.mark.parametrize("name,args", CHANGES, ids=CHANGE_IDS)
+def test_a_codex_cannot_change_the_team_nor_carry_a_change_to_a_vote(name, args):
     build()
     it_team(("bob",))
     with_authority_to_the_team()
-    args = renamed(args, naming)
     refused = as_codex(name, args)
     assert (refused["ok"], refused["kind"]) == (False, "forbidden") and "no codex may" in refused["error"]
     carried = as_codex("proposal_create", {"title": "x", "action": {"op": name, "args": args}})
@@ -392,8 +414,44 @@ def test_a_codex_cannot_change_the_team_nor_carry_a_change_to_a_vote_however_it_
     assert Proposal.max_id() == 0 and Department["IT"] is not None and Invite.max_id() == 0
 
 
-@pytest.mark.parametrize("naming", ["by internal id", "by an integer"])
-def test_a_member_whose_user_has_another_internal_id_is_found_as_the_status_operation_finds_them(naming):
+@pytest.mark.parametrize("origin", ["shell", "extension"])
+def test_a_call_that_comes_from_a_codex_cannot_change_the_team_whatever_runs_it(origin):
+    """A codex's call that another operation runs (the shell, an extension) still comes from the codex: its root."""
+    build()
+    it_team(("bob",))
+    out = json.loads(op.run(op.dispatch("appointment_end", json.dumps({"appointment": "it.bob:bob"}), origin=origin,
+                                        root="codex", signer=fake_chain.self_id(), declared=("appointment_end",))))
+    assert (out["ok"], out["kind"]) == (False, "forbidden") and "no codex may" in out["error"]
+
+
+def the_team():
+    """What the team is made of, for a test that nothing of it changed."""
+    held = [rows(Department), rows(Position), rows(Appointment), rows(Member), rows(User), rows(UserProfile),
+            rows(Authority)]
+    return json.dumps([[view(r) for r in table] for table in held], sort_keys=True, default=str), Realm["1"].it_team
+
+
+@pytest.mark.parametrize("naming", BY_ROW_NUMBER)
+@pytest.mark.parametrize("name,args", CHANGES, ids=CHANGE_IDS)
+def test_a_row_named_by_its_internal_id_is_no_row_so_the_team_stays_as_it_was(name, args, naming):
+    """The internal id of a row of the team names no row: the codex's call finds nothing to change, and a proposal
+    that carries it fails when it runs."""
+    build()
+    it_team(("bob",))
+    with_authority_to_the_team()
+    before = the_team()
+    args = renamed(args, naming)
+    assert not as_codex(name, args)["ok"]
+    carried = as_codex("proposal_create", {"title": "x", "action": {"op": name, "args": args}})
+    if carried["ok"]:
+        for v in world.PEOPLE:
+            call("proposal_vote", v, proposal=carried["proposal"], choice="yes")
+        assert Proposal[carried["proposal"]].status != "executed", Proposal[carried["proposal"]].result
+    assert the_team() == before
+
+
+@pytest.mark.parametrize("naming", BY_ROW_NUMBER)
+def test_a_member_named_by_the_internal_id_of_their_row_is_not_found(naming):
     build()
     it_team(("bob",))
     Member["bob"].delete()  # a quarter move deletes a member's row and makes it again: the ids of User and Member drift
@@ -401,18 +459,59 @@ def test_a_member_whose_user_has_another_internal_id_is_found_as_the_status_oper
     assert Member["bob"]._id != User["bob"]._id
     by_member = str(Member["bob"]._id) if naming == "by internal id" else Member["bob"]._id
     banned = as_codex("user_set_status", {"user": by_member, "status": "banned"})  # user_set_status finds a Member
-    assert (banned["ok"], banned["kind"]) == (False, "forbidden") and "no codex may" in banned["error"]
+    assert (banned["ok"], banned["kind"]) == (False, "not_found")
     by_user = str(User["bob"]._id) if naming == "by internal id" else User["bob"]._id
     removed = as_codex("user_remove", {"user": by_user})  # user_remove and role_revoke find a User
-    assert (removed["ok"], removed["kind"]) == (False, "forbidden") and "no codex may" in removed["error"]
-    assert Member["bob"].status == "active"
+    assert (removed["ok"], removed["kind"]) == (False, "not_found")
+    assert Member["bob"].status == "active" and User["bob"] is not None
+
+
+def suspension_of(user, n):
+    """A pending suspension of ``user`` on a final verdict, which penalty_execute carries out."""
+    case = Case(id=f"CASE-{n}", plaintiff="User:alice", defendant=f"User:{user}")
+    return Penalty(id=f"PEN-{n}", verdict=Verdict(id=f"V-{n}", case=case, status="final"), kind="suspension",
+                   target=f"User:{user}").id
+
+
+def invite_to(position):
+    """An outstanding invite to seat ``position``, named by its handle, as invite_list shows it."""
+    from api.members import handle
+
+    seat = Position[position]
+    return handle(Invite(id=f"digest:{position}", department=seat.department.id, position=position))
+
+
+def refused_however_carried(name, args):
+    """The codex's call, and a proposal of the codex that carries it, are refused: they would change the team."""
+    for out in (as_codex(name, args), as_codex("proposal_create", {"title": "x", "action": {"op": name, "args": args}})):
+        assert (out["ok"], out["kind"]) == (False, "forbidden") and "no codex may" in out["error"], out
+    assert Proposal.max_id() == 0
+
+
+def test_a_codex_cannot_suspend_a_seat_holder_by_carrying_out_a_penalty_and_still_does_outside_the_team():
+    build()
+    it_team(("bob",))
+    refused_however_carried("penalty_execute", {"penalty": suspension_of("bob", 1)})
+    assert Member["bob"].status == "active" and Penalty["PEN-1"].status == "pending"
+    assert as_codex("penalty_execute", {"penalty": suspension_of("dana", 2)})["ok"]
+    assert Member["dana"].status == "suspended"
+
+
+def test_a_codex_cannot_revoke_an_invite_to_a_seat_of_the_team_and_still_does_outside_it():
+    build()
+    it_team(("bob",))
+    refused_however_carried("invite_revoke", {"invite": invite_to("it.bob")})
+    assert not Invite["digest:it.bob"].revoked
+    assert as_codex("invite_revoke", {"invite": invite_to("civil-registry.clerk")})["ok"]
+    assert Invite["digest:civil-registry.clerk"].revoked
 
 
 MALFORMED = [("appointment_end", {"appointment": 3.5}), ("position_edit", {"position": {"id": "it.bob"}}),
              ("authority_revoke", {}), ("role_revoke", {"user": None, "profile": "member"}),
              ("user_set_status", {"user": ["bob"], "status": "banned"}), ("department_edit", {"department": None}),
              ("invite_create", {"position": [], "department": 7.5}), ("proposal_create", {"title": "x", "action": 5}),
-             ("proposal_create", {"title": "x", "action": {"op": None, "args": None}})]
+             ("proposal_create", {"title": "x", "action": {"op": None, "args": None}}),
+             ("penalty_execute", {"penalty": ["PEN-1"]}), ("invite_revoke", {"invite": {"id": 1}})]
 
 
 @pytest.mark.parametrize("name,args", MALFORMED, ids=[f"{name}-{n}" for n, (name, args) in enumerate(MALFORMED)])
@@ -516,18 +615,21 @@ class Register(above("register")):
 '''
 
 
-@pytest.mark.parametrize("what,error", [
-    ("directly", "department_set_policy: department_set_policy changes the IT admin team: no codex may"),
-    ("in a proposal", "proposal_create: department_set_policy changes the IT admin team: no codex may")])
+@pytest.mark.parametrize("what", ["directly", "in a proposal"])
 @pytest.mark.parametrize("written", ["{id}", '"{id}"'], ids=["an integer", "text"])
-def test_a_chapter_that_names_the_team_by_its_internal_id_changes_nothing(written, what, error):
+def test_a_chapter_that_names_the_team_by_its_internal_id_changes_nothing(written, what):
     build()
     team = it_team(("bob",))
     world.policy(team, 2, 2)
     town({(TOWN, "register"): CHANGE_THE_TEAM_BY_ID.replace("__ID__", written.format(id=team._id))})
     ok("t_codex_poke", what=what)
-    assert failures()["x/town/register.py"]["on_t_codex_poke"]["error"] == error
-    assert Department["IT"].policy == {"m": 2, "n": 2, "quorum": 0, "veto": []} and Proposal.max_id() == 0
+    for p in rows(Proposal):  # carried to a vote, it names no department, and fails when it runs
+        for v in world.PEOPLE:
+            call("proposal_vote", v, proposal=p.id, choice="yes")
+        assert p.status != "executed", p.result
+    if what == "directly":
+        assert "unknown Department" in failures()["x/town/register.py"]["on_t_codex_poke"]["error"]
+    assert Department["IT"].policy == {"m": 2, "n": 2, "quorum": 0, "veto": []}
 
 
 # ── The team is told when a codex method fails ──────────────────────────────────────────────────────────────────────
@@ -609,6 +711,49 @@ def test_a_codex_that_forbids_and_guards_everything_is_reverted_by_the_team_unde
     assert call("proposal_create", "alice", title="x")["ok"]  # the first codex runs again
 
 
+
+
+STAY = '''
+from realms.legislation import above
+
+class Codices(above("codices")):
+    def check_codex_install(self, args):
+        return self.deny("no other codex")
+'''
+GUARD_THE_REMOVAL = STAY + '''
+    def check_codex_uninstall(self, args):
+        return self.deny("this codex stays")
+'''
+
+
+def staying_codex(chapter=STAY):
+    """A codex that refuses every proposal and vote and every other codex, written past the checker."""
+    first = town()
+    first.status = "inactive"
+    return activate(layered({(TOWN, "procedure"): DENY_ALL, (TOWN, "codices"): chapter}, layers=[TOWN],
+                            previous=first.id))
+
+
+def test_no_chapter_may_guard_the_removal_of_its_codex():
+    with pytest.raises(Fail, match="codex_uninstall is reserved"):
+        staying_codex(GUARD_THE_REMOVAL)
+
+
+def test_a_codex_that_refuses_every_proposal_and_every_install_is_removed_by_the_root():
+    stays = staying_codex()
+    assert "no other codex" in call("codex_install", "ctl", manifest=manifest(), source=SOURCE)["error"]
+    ok("codex_uninstall", "ctl")  # the root, deciding alone
+    assert LayeredCodex[stays.id].status == "inactive"
+
+
+def test_a_codex_that_refuses_every_proposal_is_removed_by_a_member_vote():
+    stays = staying_codex()
+    assert call("proposal_create", "alice", title="x")["kind"] == "forbidden"
+    filed = ok("proposal_create", "alice", title="Remove the codex", action={"op": "codex_uninstall", "args": {}})
+    for voter in world.PEOPLE:
+        ok("proposal_vote", voter, proposal=filed["proposal"], choice="yes")
+    assert Proposal[filed["proposal"]].status == "executed" and LayeredCodex[stays.id].status == "inactive"
+
 def test_the_guardrails_name_no_reserved_operation():
     from realms.legislation import RESERVED
 
@@ -619,7 +764,8 @@ def test_a_reserved_operation_and_a_proposal_about_one_are_reserved_and_the_list
     from core import legislation
     from realms.legislation import RESERVED
 
-    assert set(RESERVED) == {"codex_revert", "codex_revert_fast", "it_team_set", "sync_source_remove", "membership_remove",
+    assert set(RESERVED) == {"codex_revert", "codex_revert_fast", "codex_uninstall", "it_team_set", "sync_source_remove",
+                             "membership_remove",
                              "codex_check_config", "codex_check_now"}
     for name in RESERVED:
         assert legislation.is_reserved(name, {})
@@ -630,3 +776,20 @@ def test_a_codex_stored_before_rules_were_recorded_reads_as_having_none():
     assert Codex.migrate({"id": "test@1.0.0"}, 1, 2)["voting_rule"] == {}
     assert LayeredCodex.migrate({"id": "sha256:0"}, 1, 2)["voting_rule"] == {}
     assert Codex.migrate({"voting_rule": {"threshold": 5}}, 1, 2)["voting_rule"] == {"threshold": 5}  # and keeps one
+
+
+def test_a_codex_cannot_delete_a_department_that_gave_the_team_authority():
+    """Deleting a department takes the grants it gave with it (api.orgs.department_delete): one to the team is a
+    change to the team, as its authority_revoke is."""
+    build()
+    it_team(("bob",))
+    spare = Department(id="Spare", parent=Department["Administration"])
+    Authority(id="AUTH-7", grantor=spare, target="Department:IT", operations=["user.view"])
+    Department(id="Other", parent=Department["Administration"])
+    args = {"department": "Spare"}
+    refused = as_codex("department_delete", args)
+    assert (refused["ok"], refused["kind"]) == (False, "forbidden") and "no codex may" in refused["error"]
+    carried = as_codex("proposal_create", {"title": "x", "action": {"op": "department_delete", "args": args}})
+    assert (carried["ok"], carried["kind"]) == (False, "forbidden") and "no codex may" in carried["error"]
+    assert Department["Spare"] is not None and Authority["AUTH-7"] is not None
+    assert as_codex("department_delete", {"department": "Other"})["ok"]  # one that gave the team nothing

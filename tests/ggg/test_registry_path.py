@@ -12,6 +12,7 @@ that holds a lone surrogate): it traps after the await that made it, and the pro
 import base64
 import json
 
+import asset_canister
 import fake_chain
 import pytest
 from core import op
@@ -21,11 +22,12 @@ from ggg import Codex, Extension, Proposal, Realm
 from fake_chain import rejects, traps
 from kit import call, fire_timers, later, ok
 from test_codex import SOURCE, build, manifest
+from registry_digest import approved_for, approves, read_whole
 
 HOUR = 3600
 FOUR = ("alice", "bob", "dana", "carla")
 APPROVED = {"namespace": "ext/test/1.0.0", "approved": True, "approver": "mkt"}
-GOOD_MANIFEST = json.dumps(manifest(hooks=["init"], capabilities=[]))
+GOOD_MANIFEST = json.dumps(manifest(hooks=["init"], capabilities=[], kind="codex"))
 
 
 def b64(content):
@@ -44,8 +46,16 @@ def serve(manifest_text=GOOD_MANIFEST, hooks=SOURCE, file_reply=None, approval=A
             return rejects("IC0522: the canister exceeded the instruction limit for a single call")
         return file_reply if file_reply is not None else {"content_b64": b64(files[path])}
 
-    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approval)
+    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approved_for(approval, files)
+                    if file_reply is None and fail_on is None and _json(manifest_text) else approval)
     Realm["1"].file_registry_canister_id, Realm["1"].marketplace_canister_id = "registry", "mkt"
+
+
+def _json(text):
+    try:
+        return isinstance(json.loads(text), dict)
+    except (TypeError, ValueError, RecursionError):
+        return False
 
 
 def manifest_with(**changes):
@@ -277,7 +287,10 @@ def serve_extension(manifest_text=None, approval=EXT_APPROVED, file_reply=None):
         assert json.loads(arg)["path"] == "manifest.json"  # a frontend-only extension: no backend, nothing else
         return {"content_b64": b64(text)}
 
-    fake_chain.peer("registry", get_file=get_file, get_namespace_approval_icc=approval)
+    fake_chain.peer("registry", get_file=get_file,
+                    get_namespace_approval_icc=approved_for(approval, {"manifest.json": text})
+                    if file_reply is None and _json(text) else approval,
+                    list_files=[{"path": "manifest.json", "content_type": "application/json"}])
     Realm["1"].file_registry_canister_id, Realm["1"].marketplace_canister_id = "registry", "mkt"
 
 
@@ -395,10 +408,20 @@ def serve_frontend(listing=None, chunk=None, store=None, manifest=None):
     """The registry holds ``board`` with a frontend of one file; the realm has a frontend canister to store it in."""
     listing = LISTING if listing is None else listing
     manifest = json.dumps(EXT_MANIFEST) if manifest is None else manifest
+    chunk = CHUNK if chunk is None else chunk
+
+    def held():
+        files = {"manifest.json": manifest}
+        for entry in listing if isinstance(listing, list) else []:
+            path = entry.get("path") if isinstance(entry, dict) else None
+            if isinstance(path, str) and path.startswith("frontend/"):
+                files[path] = read_whole(chunk, "ext/board/1.0.0", path)
+        return files
+
     fake_chain.peer("registry", get_file=lambda arg: {"content_b64": b64(manifest)},
-                    get_namespace_approval_icc=EXT_APPROVED, list_files=listing,
-                    get_file_chunk=CHUNK if chunk is None else chunk)
-    stored = fake_chain.peer("frontend", store=store if store is not None else "()")
+                    get_namespace_approval_icc=approves(EXT_APPROVED, held), list_files=listing,
+                    get_file_chunk=chunk)
+    stored = asset_canister.frontend(**({"create_chunk": store} if store is not None else {}))
     Realm["1"].file_registry_canister_id, Realm["1"].marketplace_canister_id = "registry", "mkt"
     Realm["1"].frontend_canister_id = "frontend"
     return stored
@@ -430,15 +453,15 @@ BAD_FRONTENDS = {
                                 f"the file registry's get_file_chunk for {FRONTEND_PATH} failed"),
     "a chunk that holds a lone surrogate": ({"chunk": r'{"error": "\ud800"}'}, "its reply holds a lone surrogate"),
     "a frontend that rejects the file": ({"store": rejects("the canister is out of cycles")},
-                                         "the realm's frontend did not store /ext/board/1.0.0/frontend/a.js"),
+                                         "the realm's frontend did not store the files under /ext/board/1.0.0/"),
 }
 
 
 def test_an_extension_with_a_frontend_installs_and_its_file_is_stored():
     stored = serve_frontend()
     assert ok("extension_install", "ctl", extension="board", version="1.0.0")["extension"] == "board"
-    [(method, candid)] = stored.calls
-    assert method == "store" and 'key = "/ext/board/1.0.0/frontend/a.js"' in candid
+    [file] = asset_canister.stored(stored)
+    assert file["key"] == "/ext/board/1.0.0/frontend/a.js"
 
 
 @pytest.mark.parametrize("name", list(BAD_FRONTENDS))
@@ -512,7 +535,7 @@ def test_a_manifest_the_row_can_keep_installs_up_to_the_last_character_of_a_json
         manifest = manifest_of_size(chars)
         stored = serve_frontend(manifest=json.dumps(manifest))
         assert install_board("call")["ok"] is True
-        assert Extension["board"].manifest == manifest and len(stored.calls) == 1
+        assert Extension["board"].manifest == manifest and len(asset_canister.stored(stored)) == 1
 
 
 @pytest.mark.parametrize("route", ROUTES)
@@ -530,7 +553,7 @@ def test_a_manifest_too_large_for_its_row_is_a_refusal_before_the_frontend_is_pu
 def test_the_limit_counts_the_characters_the_field_writes_whatever_the_text(unit):
     """The check dumps the manifest as the field does, so it is exact where a character takes more than one."""
     stored = serve_frontend(manifest=served(manifest_of_size(JSON_MAX, unit)))
-    assert install_board("call")["ok"] is True and len(stored.calls) == 1
+    assert install_board("call")["ok"] is True and len(asset_canister.stored(stored)) == 1
     stored = serve_frontend(manifest=served(manifest_of_size(JSON_MAX + 1, unit)))
     refused(install_board("call"), f"its manifest is {JSON_MAX + 1} characters, at most {JSON_MAX}")
     assert stored.calls == []
@@ -571,7 +594,7 @@ def test_an_upgrade_whose_profiles_fill_the_field_installs_and_keeps_the_access_
     big = with_access_of(JSON_MAX + 1)
     stored = serve_frontend(manifest=json.dumps(big))
     assert install_board(route)["ok"] is True
-    assert Extension["board"].access == kept and Extension["board"].manifest == big and len(stored.calls) == 1
+    assert Extension["board"].access == kept and Extension["board"].manifest == big and len(asset_canister.stored(stored)) == 1
 
 
 CHUNK_SIZE = 128 * 1024  # what the registry hands out per call
@@ -622,8 +645,8 @@ def test_a_file_up_to_the_limit_is_copied_whole(size):
     """1,056,837 bytes is maplibre-gl.js, the largest file of the extensions' built bundles at the pin bfa69152."""
     stored = serve_frontend(chunk=chunks_of(size))
     assert install_board("call")["ok"] is True
-    [(method, candid)] = stored.calls
-    assert method == "store" and candid.count("\\78") == size  # every byte, as Candid text: \78 is "x"
+    [file] = asset_canister.stored(stored)
+    assert file["content"].count("\\78") == size  # every byte, as Candid text: \78 is "x"
 
 
 def test_a_file_one_byte_over_the_limit_is_a_refusal():
@@ -673,5 +696,5 @@ def test_a_file_ended_by_an_empty_chunk_after_the_most_chunks_is_copied():
 
     stored = serve_frontend(chunk=reply)
     assert install_board("call")["ok"] is True and asked_for_chunks() == CHUNKS_TO_THE_LIMIT
-    [(method, candid)] = stored.calls
-    assert candid.count("\\78") == size
+    [file] = asset_canister.stored(stored)
+    assert file["content"].count("\\78") == size

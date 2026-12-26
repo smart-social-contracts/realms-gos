@@ -3,10 +3,10 @@ import json
 from core import auth, op
 import fake_chain
 from api import quarters
-from core.ratio import ONE
+from core.ratio import ONE, PERCENT
 import world
 from ggg import Codex, Department, Extension, Forward, GuestUser, Member, Proposal, Quarter, Realm, User, Zone
-from kit import call, denied, later, ok, rows
+from kit import call, denied, later, ok, rows, timers_but_the_look
 
 CAPITAL = fake_chain.SELF
 
@@ -32,6 +32,7 @@ def quarter(monkeypatch, me, *peers):
     r.status, r.is_quarter, r.is_capital, r.federation_realm_id = "beta", True, False, CAPITAL
     for i, cid in enumerate((CAPITAL,) + peers):
         Quarter(id=cid, name=cid.title(), index=i, status="active")
+    reply(CAPITAL, "quarter_home")  # the capital keeps the directory of homes and takes every step
 
 
 def test_register_south_story():
@@ -100,7 +101,7 @@ def test_scale_status_records_intent_only():
 
 def test_I_FED_1_bob_moves_to_south(monkeypatch):
     quarter(monkeypatch, "north", "south")
-    reply("south", "federation_message", member="bob")
+    reply("south", "federation_message", member="bob", home_taken=True)
     out = ok("self_change_quarter", "bob", quarter="south")
     cid, method, arg = fake_chain.state["calls"][-1]
     body = json.loads(arg)["body"]
@@ -145,7 +146,7 @@ def test_change_quarter_rules_and_delegation(monkeypatch):
     assert "needs self.change_quarter" in denied("self_change_quarter", "eve", quarter="south")
     assert "needs self.change_quarter" in denied("self_change_quarter", "claude-conn", quarter="south")
     from ggg import Delegation
-    Delegation(id="d1", grantor="alice", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active",
                scope={"operations": ["self.change_quarter"]}, expires_at=fake_chain.now() + 60)
     assert "power of attorney" in denied("self_change_quarter", "claude-conn", quarter="south", on_behalf_of="alice")
     assert Member["alice"] is not None
@@ -255,7 +256,7 @@ def test_a_quarter_applies_its_zone_from_its_capital_only_and_no_member_relays_o
     assert "cannot configure name" in denied("federation_message", CAPITAL, topic=quarters.LOCAL_SETTINGS,
                                              body={"name": "Mine"})
     refused = call("federation_message", "ctl", topic=quarters.LOCAL_SETTINGS, body=body, to="north")
-    assert refused["kind"] == "forbidden" and "never relayed" in refused["error"]
+    assert refused["kind"] == "forbidden" and "nobody sends one by hand" in refused["error"]
     assert Realm["1"].timezone == "Asia/Tokyo"
 
 
@@ -293,13 +294,20 @@ def built(member, cid, status="ready"):
 def adoptable(cid, has=()):
     """The quarter ``cid`` answers every step of its adoption; it lists the extensions ``has`` ((id, version) pairs)."""
     for method in ("quarter_join_federation", "setup_step", "quarter_sync", "realm_configure_infrastructure",
-                   "realm_configure_trust_policy", "extension_install", "setup_launch"):
+                   "realm_configure_trust_policy", "governance_update", "department_set_policy", "extension_install",
+                   "setup_launch"):
         reply(cid, method)
     reply(cid, "extension_list", extensions=[{"id": i, "version": v} for i, v in has], next=None)
 
 
 TRUST = {"require_marketplace_approval": True, "trusted_approvers": [], "trusted_principals": []}
-FURNISHING = [("realm_configure_trust_policy", TRUST), ("extension_list", {"count": 500})]
+VOTING_DIGEST = "sha256:" + "a" * 64  # the package digest the capital's voting row keeps
+VOTING = {"voting_threshold": 50 * PERCENT, "voting_quorum": 0, "voting_window": 7 * 86400}  # the capital's rule
+ROOT = {"department": "Administration", "m": 1, "n": 1, "quorum": 0}  # its root's policy, which nobody decided
+# A root of one officer has nobody in a quarter nobody has joined: the capital launches it with an empty root
+LAUNCH = ("setup_launch", {"empty_root": True})
+FURNISHING = [("realm_configure_trust_policy", TRUST), ("governance_update", VOTING), ("department_set_policy", ROOT),
+              ("extension_list", {"count": 500})]
 
 
 def test_quarter_add_asks_casals_and_adopts_the_quarter_it_builds():
@@ -314,7 +322,7 @@ def test_quarter_add_asks_casals_and_adopts_the_quarter_it_builds():
     assert "still being built" in call("quarter_add", "ctl")["error"]
     built("agora-quarter-2", "", status="created")
     fire_timers()
-    assert Quarter.count() == 1 and len(fake_chain.state["timers"]) == 1
+    assert Quarter.count() == 1 and len(timers_but_the_look()) == 1
     built("agora-quarter-2", "south-id")
     adoptable("south-id")
     Realm["1"].open_registration = True
@@ -322,11 +330,11 @@ def test_quarter_add_asks_casals_and_adopts_the_quarter_it_builds():
     to_south = [(m, json.loads(a)) for cid, m, a in fake_chain.state["calls"] if cid == "south-id"]
     assert to_south == [("quarter_join_federation", {"capital": CAPITAL}),
                         ("setup_step", {"step": "realm", "open_registration": True}),  # the realm's name comes by sync
-                        ("quarter_sync", {}), *FURNISHING, ("setup_launch", {})]
+                        ("quarter_sync", {}), *FURNISHING, LAUNCH]
     south = Quarter["south-id"]
     assert (south.name, south.index, south.status) == ("South", 2, "setup")
     s = ok("scale_status", fake_chain.ANONYMOUS)
-    assert not s["in_flight"] and s["pending"] is None and fake_chain.state["timers"] == []
+    assert not s["in_flight"] and s["pending"] is None and timers_but_the_look() == []
 
 
 def test_quarter_add_refusals_and_a_failed_join_is_retried():
@@ -357,13 +365,44 @@ def test_a_quarter_whose_first_sync_fails_stays_pending_and_is_synced_and_launch
     fire_timers()
     p = ok("scale_status", fake_chain.ANONYMOUS)["pending"]
     assert p["done"] == ["join", "configure", "register"] and "capital busy" in p["error"]
-    assert Quarter["east-id"].name == "East" and len(fake_chain.state["timers"]) == 1  # looked at again in ADOPT_EVERY
+    assert Quarter["east-id"].name == "East" and len(timers_but_the_look()) == 1  # looked at again in ADOPT_EVERY
     reply("east-id", "quarter_sync")
     fake_chain.state["calls"].clear()
     fire_timers()
     assert [m for cid, m, _ in fake_chain.state["calls"] if cid == "east-id"] == [
-        "quarter_sync", "realm_configure_trust_policy", "extension_list", "setup_launch"]
-    assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None and fake_chain.state["timers"] == []
+        "quarter_sync", "realm_configure_trust_policy", "governance_update", "department_set_policy", "extension_list",
+        "setup_launch"]
+    assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None and timers_but_the_look() == []
+
+
+def test_a_quarter_the_realm_grows_starts_from_its_capitals_voting_rules():
+    """A new quarter has no quorum of its own and would not launch: it starts from its capital's rule, which its own
+    vote changes later."""
+    on_casals()
+    ok("governance_update", "ctl", voting_quorum=world.QUORUM, voting_threshold=60 * PERCENT, voting_window=3 * 86400)
+    reply(CONDUCTOR, "stand_grow")
+    ok("quarter_add", "ctl", name="East")
+    built("agora-quarter-1", "east-id")
+    adoptable("east-id")
+    fire_timers()
+    sent = [json.loads(a) for cid, m, a in fake_chain.state["calls"] if cid == "east-id" and m == "governance_update"]
+    assert sent == [{"voting_threshold": 60 * PERCENT, "voting_quorum": world.QUORUM, "voting_window": 3 * 86400}]
+
+
+def test_a_quarter_the_realm_grows_starts_from_its_capitals_root_policy_without_its_veto_holders():
+    """A new quarter whose root policy nobody decided would not launch: it starts from its capital's, which its own vote
+    changes later. The capital's veto holders hold no seat in the quarter, which would refuse them."""
+    on_casals()
+    reply(CONDUCTOR, "stand_grow")
+    ok("quarter_add", "ctl", name="East")
+    world.seat("administration.admin", "dana", world.Department["Administration"])
+    world.policy(world.Department["Administration"], 2, 3, quorum=10 * PERCENT, veto=["dana"])
+    built("agora-quarter-1", "east-id")
+    adoptable("east-id")
+    fire_timers()
+    sent = [json.loads(a) for cid, m, a in fake_chain.state["calls"]
+            if cid == "east-id" and m == "department_set_policy"]
+    assert sent == [{"department": "Administration", "m": 2, "n": 3, "quorum": 10 * PERCENT}]
 
 
 def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
@@ -374,8 +413,8 @@ def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
     r = Realm["1"]
     r.file_registry_canister_id, r.marketplace_canister_id = "registry-id", "market-id"
     r.require_marketplace_approval, r.trusted_approvers = False, ["approver-id"]
-    Extension(id="voting", version="2.1.0")
-    Extension(id="vault", version="0.3.0")
+    Extension(id="voting", version="2.1.0", digest=VOTING_DIGEST)
+    Extension(id="vault", version="0.3.0", digest="sha256:" + "b" * 64)
     package = {"url": "https://raw.example.test/ballot/realms-package.json", "checksum": "sha256:" + "ab" * 32}
     Extension(id="ballot", version="1.0.0", package=package)  # from an address, which the quarter fetches it from too
     Extension(id="retired", version="1.0.0", status="uninstalled")
@@ -392,10 +431,13 @@ def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
                                             "marketplace_canister_id": "market-id"}),
         ("realm_configure_trust_policy", {"require_marketplace_approval": False, "trusted_approvers": ["approver-id"],
                                           "trusted_principals": []}),
+        ("governance_update", VOTING),
+        ("department_set_policy", ROOT),
         ("extension_list", {"count": 500}),
-        ("extension_install", {"extension": "voting", "version": "2.1.0"}),  # an older one is brought up to date
+        # an older one is brought up to date, with the digest of the package the capital runs
+        ("extension_install", {"extension": "voting", "version": "2.1.0", "checksum": VOTING_DIGEST}),
         ("extension_install", {"extension": "ballot", "version": "1.0.0", **package}),
-        ("setup_launch", {})]
+        LAUNCH]
     assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None
 
 
@@ -403,7 +445,7 @@ def test_a_furnishing_the_quarter_files_as_a_proposal_is_not_done_and_is_retried
     """A quarter whose root department does not decide alone files the call as a proposal: that is not furnished, so
     the quarter is not launched, and the step runs again at the next look."""
     on_casals()
-    Extension(id="voting", version="2.1.0")
+    Extension(id="voting", version="2.1.0", digest=VOTING_DIGEST)
     reply(CONDUCTOR, "stand_grow")
     ok("quarter_add", "ctl", name="East")
     built("agora-quarter-1", "east-id")
@@ -416,6 +458,28 @@ def test_a_furnishing_the_quarter_files_as_a_proposal_is_not_done_and_is_retried
     reply("east-id", "extension_install")
     fire_timers()
     assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None
+
+
+def test_an_extension_the_capital_installed_before_it_kept_digests_stops_the_furnishing_and_says_what_to_do():
+    """Nothing says which bytes such a row's quarter should run, and what the registry holds now is not what the
+    capital's vote approved: the step fails until the capital reinstalls it with its checksum, and is then done at
+    the next look."""
+    on_casals()
+    old = Extension(id="voting", version="2.1.0")  # installed by a release that kept no digest
+    reply(CONDUCTOR, "stand_grow")
+    ok("quarter_add", "ctl", name="East")
+    built("agora-quarter-1", "east-id")
+    adoptable("east-id")
+    fire_timers()
+    p = ok("scale_status", fake_chain.ANONYMOUS)["pending"]
+    assert ("extension voting has no recorded digest on the capital: reinstall voting 2.1.0 with its checksum (a "
+            "vote), then the quarter is furnished at the next look") in p["error"]
+    assert "extension_install" not in [m for cid, m, _ in fake_chain.state["calls"] if cid == "east-id"]
+    old.digest = VOTING_DIGEST  # what the reinstall records
+    fire_timers()
+    assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None
+    installed = [json.loads(a) for cid, m, a in fake_chain.state["calls"] if cid == "east-id" and m == "extension_install"]
+    assert installed == [{"extension": "voting", "version": "2.1.0", "checksum": VOTING_DIGEST}]
 
 
 def test_a_quarter_launches_only_once_the_extensions_from_an_address_are_installed():
@@ -444,11 +508,42 @@ def test_a_quarter_launches_only_once_the_extensions_from_an_address_are_install
     p, asked = look("failed", "HTTP 404", failed_at)
     assert "HTTP 404" in p["error"] and "extension_install" not in asked
     later(3600)
+    for _ in range(2):  # a look drops a task old enough to try again, the next one starts it
+        p, asked = look("failed", "HTTP 404", failed_at)
+        assert "extension_install" not in asked  # not an hour later: a failed install is tried again once a day
+    later(23 * 3600)
     look("failed", "HTTP 404", failed_at)
     p, asked = look("running")
-    assert p and "extension_install" in asked  # an hour later it is tried again
+    assert p and "extension_install" in asked  # a day later it is tried again
     p, asked = look("done")
     assert p is None and "setup_launch" in asked
+
+
+def test_a_quarters_install_task_is_of_one_version_and_one_package():
+    """The capital's row moved on to another version, from other files: the quarter's task for the old one is not taken
+    for the install of the new one."""
+    on_casals()
+    ballot = Extension(id="ballot", version="1.0.0", package={"url": "https://raw.example.test/ballot/realms-package.json",
+                                                              "checksum": "sha256:" + "ab" * 32})
+    reply(CONDUCTOR, "stand_grow")
+    ok("quarter_add", "ctl", name="East")
+    built("agora-quarter-1", "east-id")
+    adoptable("east-id")
+    reply("east-id", "extension_install", job="J-1")
+
+    def look():
+        fake_chain.state["calls"].clear()
+        reply("east-id", "install_job", job={"status": "running", "error": "", "finished_at": 0})
+        fire_timers()
+        return [(m, arg) for cid, m, arg in fake_chain.state["calls"] if cid == "east-id"]
+
+    look()
+    assert [m for m, _ in look()].count("extension_install") == 0  # the same task, asked about
+    ballot.version = "1.1.0"
+    ballot.package = {"url": "https://raw.example.test/ballot/1.1/realms-package.json", "checksum": "sha256:" + "cd" * 32}
+    reply("east-id", "extension_install", job="J-2")
+    installs = [arg for m, arg in look() if m == "extension_install"]
+    assert len(installs) == 1 and "cd" * 32 in installs[0] and "1.1.0" in installs[0]
 
 
 def test_a_quarter_still_being_built_is_looked_for_after_an_upgrade():
@@ -588,3 +683,23 @@ def test_members_imported_into_a_full_capital_make_the_realm_propose_a_quarter()
     assert not [p for p in rows(Proposal) if (p.action or {}).get("op") == "quarter_add"]
     ok("user_import", "ctl", users=[{"user": "imported-last"}])
     assert [p.action["op"] for p in rows(Proposal) if p.action] == ["quarter_add"]
+
+
+def test_a_home_quarter_is_set_only_to_one_of_the_realms_quarters(monkeypatch):
+    """A member's pages talk to their home quarter: user_edit sets it to "" or to a quarter the realm knows, and
+    refuses any other canister before anything is written."""
+    capital("north", "south")
+    for home in ("north", CAPITAL, ""):
+        ok("user_edit", "ctl", user="bob", home_quarter=home)
+        assert User["bob"].home_quarter == home
+    nickname = User["bob"].nickname
+    out = call("user_edit", "ctl", user="bob", home_quarter="aaaaa-aa", nickname="Robert")
+    assert not out["ok"] and out["kind"] == "invalid_argument" and "not a quarter of this realm" in out["error"]
+    assert (User["bob"].home_quarter, User["bob"].nickname) == ("", nickname)
+
+
+def test_on_a_quarter_a_home_quarter_is_the_capital_itself_or_a_sibling(monkeypatch):
+    quarter(monkeypatch, "north", "south")
+    for home in (CAPITAL, "north", "south"):
+        ok("user_edit", "ctl", user="bob", home_quarter=home)
+    assert "not a quarter of this realm" in call("user_edit", "ctl", user="bob", home_quarter="east")["error"]

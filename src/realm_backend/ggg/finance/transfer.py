@@ -13,9 +13,9 @@ class Transfer(Row):
     amount = Integer(default=0)
     ledger_tx = String(default="")
     invoice = ManyToOne("Invoice", "transfers")
-    # scheduled (owed by due_at, no money moved) | sending (ledger call in flight) | pending (call rejected)
-    # | completed | failed (ledger refused, fund refunded) | cancelled (a scheduled one, revoked, fund refunded)
-    # | unconfirmed (the ledger's answer is unclear: tokens may have moved, fund not refunded)
+    # scheduled (owed by due_at, no money moved) | sending (ledger call in flight) | pending (call rejected, under a
+    # release before this one) | completed | failed (ledger refused, fund refunded) | cancelled (a scheduled one,
+    # revoked, fund refunded) | unconfirmed (no answer, or an unclear one: tokens may have moved, fund not refunded)
     status = String(default="sending", indexed=True)
     # the ledger's raw answer, or the call's rejection; empty when the ledger refused and the fund was refunded
     reply = String(default="")
@@ -30,6 +30,9 @@ class Transfer(Row):
     due_at = Integer(default=0)  # when a scheduled transfer falls due; 0 for one paid at once
     budget = String(default="")  # the budget line it is charged to, when the fund's adopted budget governs its spending
     committed = Boolean(default=False)  # whether it drew on that line's committed money, not its available credit
+    # The realm's own, not GGG's: the second its ledger call went out, also the transfer's created_at_time, by which a
+    # ledger knows a repeat; 0 for one not sent, or sent by a release before this one.
+    sent_at = Integer(default=0)
 
     @classmethod
     def migrate(cls, obj, from_version, to_version):

@@ -1,4 +1,8 @@
 {
+  "test_mode": {
+    "banner": "Test-Build, Testmodus: nichts hier ist echt.",
+    "banner_signed_in": "Test-Build, Testmodus: Du bist mit einem öffentlichen Testschlüssel angemeldet, den jeder benutzen kann. Nichts hier ist echt."
+  },
   "environment_bar": {
     "caution": "ACHTUNG:",
     "staging": {
@@ -52,7 +56,8 @@
     "verified_help": "Verifizierte Einträge wurden vom Realms-Team auf Sicherheit und Echtheit geprüft. Aktivieren Sie dies, um ungeprüfte Einreichungen auszublenden.",
     "verified_help_label": "Was bedeutet verifiziert?",
     "all": "Alle",
-    "language": "Sprache"
+    "language": "Sprache",
+    "reindexing": "Der Marktplatz indexiert seine Einträge nach einem Update neu. Für einige Augenblicke kann diese Liste verifizierte Einträge auslassen."
   },
   "landing": {
     "product_name": "Realms GOS",
@@ -85,6 +90,7 @@
     "by": "von",
     "free": "Kostenlos",
     "installs": "{count} Installationen",
+    "installs_note": "Installationen zählen jedes angemeldete Konto einmal, wie oft es auch installiert.",
     "like": "Gefällt mir",
     "unlike": "Gefällt mir nicht mehr",
     "sign_in_to_like": "Zum Liken anmelden"
@@ -220,7 +226,8 @@
     "description": "Beschreibung",
     "icon": "Symbol (Emoji oder Kurzname)",
     "categories": "Kategorien (durch Kommas getrennt)",
-    "price": "Preis (USD-Cent — nur Anzeige, keine On-Chain-Übertragung)",
+    "price": "Preis (ICP — nur Anzeige, keine On-Chain-Übertragung)",
+    "price_invalid": "Der Preis ist in ICP: eine Zahl mit höchstens 8 Nachkommastellen, etwa 1.5.",
     "namespace": "file_registry-Namespace:",
     "namespace_hint": "(id und Version festlegen)",
     "next": "Weiter →",
@@ -280,6 +287,15 @@
   },
   "developer": {
     "title": "Entwickler",
+    "offers_h": "Angebotene Einträge",
+    "offer_to_me": "{from} bietet dir {kind} {id} an.",
+    "offer_by_me": "Du hast {kind} {id} an {to} angeboten.",
+    "offer_along": "{along} wechselt mit ihm den Besitzer.",
+    "offer_accept": "Annehmen",
+    "offer_decline": "Ablehnen",
+    "offer_withdraw": "Zurückziehen",
+    "offer_note": "Ein Eintrag wechselt den Besitzer, wenn der Entwickler, dem er angeboten wird, ihn mit einer Entwicklerlizenz innerhalb von 30 Tagen annimmt. Version und Prüfung bleiben, wie sie sind.",
+    "offer_failed": "Das hat nicht geklappt: {error}",
     "subtitle": "Lizenzstatus, deine veröffentlichten Elemente und Audit-Anfragen.",
     "signin_body": "Melde dich mit Internet Identity an, um deine Einträge zu verwalten.",
     "license_h": "Entwicklerlizenz",
@@ -363,6 +379,19 @@
     "relist": "Wieder einstellen",
     "transfer": "Übertragen",
     "approve_prompt": "Anmerkungen zur Freigabe (optional):",
+    "review_title": "{name} {version} prüfen",
+    "review_loading": "Paket wird aus der Dateiregistrierung des Marktplatzes gelesen…",
+    "review_failed": "Das Paket konnte nicht gelesen werden: {error}",
+    "review_namespace": "Namensraum in der Registrierung",
+    "review_version": "Version",
+    "review_digest": "Paket-Digest",
+    "review_files": "Dateien, die ein Realm installiert",
+    "review_show": "Anzeigen",
+    "review_hide": "Ausblenden",
+    "review_content_note": "Was sich hier öffnet, ist der Inhalt genau der Bytes, aus denen der Digest oben berechnet ist, einmal abgerufen: Was Sie lesen, ist das, was Sie freigeben.",
+    "review_binary": "Binärdatei, nicht als Text angezeigt. Ihre ersten Bytes: {head}",
+    "review_confirm": "Dieses Paket genehmigen",
+    "review_cancel": "Abbrechen",
     "reject_prompt": "Grund der Ablehnung:",
     "reset_note": "Von einem Admin zurück in die Prüfwarteschlange gelegt",
     "delist_confirm": "'{id}' entfernen? Der Eintrag verschwindet vom Marktplatz, bis er wieder eingestellt wird.",
@@ -387,6 +416,7 @@
     "grant_days_prompt": "Tage, um die die Lizenz verlängert wird:",
     "revoke_confirm": "Lizenz von {who} widerrufen?",
     "suspend_prompt": "Grund der Sperre (für Admins sichtbar):",
+    "suspend_listings_up": "{count} der Einträge bleiben nach der Sperre online. Auch sie zurückziehen? OK zieht sie zurück; Abbrechen lässt sie online.",
     "rename_prompt": "Öffentlicher Anzeigename (leer lassen zum Entfernen):",
     "listings_legend": "Spalte Einträge: Erweiterungen / Codices / Assistenten. Gesperrte Nutzer können nicht veröffentlichen, aktualisieren oder Audits anfragen; ihre Einträge werden separat entfernt.",
     "grant_h": "Beliebigem Principal eine Lizenz erteilen",
@@ -399,7 +429,7 @@
     "admins_note": "Nur Controller des Canisters können Admins hinzufügen oder entfernen, per Canister-Aufruf. Controller sind Admins, ohne aufgeführt zu sein.",
     "no_admins": "Keine Admins eingetragen: nur Controller können diesen Bereich nutzen.",
     "reviewers_h": "Prüfer ({count})",
-    "reviewers_note": "Prüfer können Einreichungen freigeben und ablehnen, verwalten aber sonst nichts. Admins sind bereits Prüfer.",
+    "reviewers_note": "Prüfer können Einreichungen freigeben und ablehnen, verwalten aber sonst nichts. Nur ein Controller ernennt sie; ein Admin ist kein Prüfer.",
     "remove": "Entfernen",
     "add_reviewer": "Prüfer hinzufügen",
     "config_h": "Canister-Einstellungen",

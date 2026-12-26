@@ -106,14 +106,15 @@ realms local status                   # prints the UI URL; open /extensions/hell
 ```
 
 `publish` uploads the package to the local file registry; `--install` runs `extension_install`.
-The local realm trusts any code, so no review is needed. Publish again after each change, with a
-new `version`. See [Getting started](../getting-started.md).
+The local realm keeps marketplace approval on, and what you publish yourself needs no review: the tool computes the
+package's digest over the files the realm will take and names it as the install's `checksum`. In setup the founder's
+call approves it; after the launch the tool files a realm-wide proposal that names it and votes for it as the founder
+([Locally](../architecture/trust-and-registry.md#locally)). Publish again after each change, with a new `version`. See
+[Getting started](../getting-started.md).
 
 > **Note.** `realms local start` deploys the **released** realm that matches your CLI version
-> (`--version` picks another tag). No release has this contract yet (the latest, v0.8.0-rc2,
-> predates it), so until the next release the local realm runs the
-> [previous contract](README.md#status-of-the-contract). Until then, step 3's realm tests are
-> the way to check an extension against the current backend.
+> (`--version` picks another tag). Releases after v0.8.0-rc2 run this contract; v0.8.0-rc2 and earlier run the
+> [previous contract](README.md#status-of-the-contract).
 
 ## 5. Publish for real realms
 
@@ -129,10 +130,12 @@ approved, or that they pinned by checksum. See
    realms extension publish --source-dir ./hello --registry <file_registry id> --network ic --identity <you>
    ```
 
-3. **Review.** A marketplace reviewer approves the listing (`review_listing`), which stamps the
-   approval onto the registry namespace.
-4. **Install.** The Package Manager runs `extension_install` with the address and checksum of the package's
-   `realms-package.json`, which the publish printed. It is governed: in a realm with a root policy, this becomes a vote.
+3. **Review.** Another marketplace reviewer (nobody reviews their own listing) approves the version on offer
+   (`review_package`), naming the package digest of the files it saw; the registry records the approval only for the
+   digest of the files it holds ([What a review vouches for](../architecture/trust-and-registry.md#what-a-review-vouches-for)).
+4. **Install.** A realm runs `extension_install {"extension": "hello", "version": "1.0.0"}`, or the Package Manager
+   runs it with the address and checksum of the package's `realms-package.json`, which the publish printed. It is
+   governed: in a realm with a root policy, this becomes a vote.
 
 A package can also be at another https address, such as a GitHub repository at a commit: write it with
 `realms extension package-files --source-dir ./hello --package-path ./out`, commit `./out`, and give the realm the

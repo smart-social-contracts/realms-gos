@@ -10,10 +10,22 @@ frontend). Purchase increments ``installs`` (the new counter that
 from typing import Any, Dict, List, Optional
 
 from _cdk import ic
-from api.config import caller_is_admin, purchase_refusal
-from api.developers import developer_name, is_suspended
-from api.licenses import has_active_license
-from core.models import ExtensionListingEntity, PurchaseEntity, newest_first, purchases_of
+from api.config import (anonymous_refusal, caller_is_admin, canister_refusal, file_path_refusal, https_refusal,
+                        purchase_refusal, version_refusal)
+from api.developers import developer_name
+from api.licenses import publishing_refusal
+from api.verification import root_refusal, twin_refusal
+from core.models import (
+    ExtensionListingEntity,
+    PurchaseEntity,
+    by_alias,
+    is_retired,
+    LISTINGS_MAX,
+    listings_newest_first,
+    listings_of,
+    purchases_of,
+    sized_page,
+)
 from ic_python_logging import get_logger
 
 logger = get_logger("api.extensions")
@@ -103,17 +115,37 @@ def create_extension(
     err = _validate_id(extension_id)
     if err:
         return {"success": False, "error": err}
+    # The version makes one segment of the package's registry namespace (approval.package_namespace)
+    err = version_refusal(version)
+    if err:
+        return {"success": False, "error": err}
+    # Shown as links and fetched by the pages: a canister id is a canister's principal, an address is https
+    bad = (canister_refusal("file_registry_canister_id", file_registry_canister_id)
+           or https_refusal("download_url", download_url))
+    if bad:
+        return {"success": False, "error": bad}
+    # Paths in the listing's package, comma-separated, which the pages fetch: each one a path the realm takes
+    for shot in (screenshots or "").split(","):
+        bad = file_path_refusal("screenshots", shot.strip(" ")) if shot.strip(" ") else None
+        if bad:
+            return {"success": False, "error": bad}
 
-    if is_suspended(developer) and not _is_controller():
-        return {"success": False, "error": "This account is suspended from publishing"}
-    if not has_active_license(developer) and not _is_controller():
-        return {
-            "success": False,
-            "error": "An active developer license is required to publish to the marketplace",
-        }
+    refusal = publishing_refusal(developer)
+    if refusal:
+        return {"success": False, "error": refusal}
 
     now = _now()
-    existing = ExtensionListingEntity[extension_id]
+    existing = by_alias(ExtensionListingEntity, extension_id)
+    twin = (twin_refusal("ext", extension_id, str(existing.developer) if existing is not None else developer,
+                         new=existing is None)
+            or (root_refusal("ext", extension_id, developer) if existing is None else None))
+    if twin:
+        return {"success": False, "error": twin}
+    held = listings_of(ExtensionListingEntity, developer) if existing is None and not _is_controller() else []
+    if len(held) >= LISTINGS_MAX:  # what a developer holds bounds what reading their listings costs
+        return {"success": False, "error": f"a developer holds at most {LISTINGS_MAX} extension listings"}
+    if existing is None and is_retired("ext", extension_id):
+        return {"success": False, "error": "This id belonged to a listing an admin deleted, and is not used again"}
     if existing is not None:
         if str(existing.developer) != developer and not _is_controller():
             return {"success": False, "error": "Not the owner of this extension"}
@@ -127,7 +159,7 @@ def create_extension(
         existing.file_registry_canister_id = file_registry_canister_id
         existing.file_registry_namespace = file_registry_namespace
         existing.download_url = download_url
-        existing.is_active = True
+        existing.is_active = not existing.admin_delisted  # an owner's update never undoes an admin's takedown
         existing.updated_at = now
         # New bytes mean the previous review no longer describes what is on
         # offer, whatever it concluded. Back to the queue.
@@ -175,19 +207,21 @@ def create_extension(
 
 
 def delist_extension(developer: str, extension_id: str) -> Dict:
-    ext = ExtensionListingEntity[extension_id]
+    ext = by_alias(ExtensionListingEntity, extension_id)
     if ext is None:
         return {"success": False, "error": "Extension not found"}
     if str(ext.developer) != developer and not caller_is_admin():
         return {"success": False, "error": "Not the owner"}
     ext.is_active = False
+    if str(ext.developer) != developer:  # an admin took it down: only an admin lists it again
+        ext.admin_delisted = True
     ext.updated_at = _now()
     logger.info(f"delisted extension {extension_id}")
     return {"success": True, "message": f"Extension '{extension_id}' delisted"}
 
 
 def get_extension_details(extension_id: str) -> Dict:
-    ext = ExtensionListingEntity[extension_id]
+    ext = by_alias(ExtensionListingEntity, extension_id)
     if ext is None or not (ext.is_active if ext.is_active is not None else True):
         return {"success": False, "error": "Extension not found"}
     return {"success": True, "extension": _to_dict(ext)}
@@ -241,29 +275,28 @@ def search_extensions(query: str, verified_only: bool) -> List[Dict]:
 
 def list_extensions_page(cursor: int, count: int, verified_only: bool) -> Dict:
     """One page of listings, newest first, with a bounded read per call
-    (see core.models.newest_first). Returns listings and next_cursor."""
-    items, next_cursor = newest_first(
-        ExtensionListingEntity, cursor, count, lambda e: _visible(e, verified_only)
+    (see core.models.listings_newest_first). Returns listings and next_cursor."""
+    items, next_cursor = listings_newest_first(
+        ExtensionListingEntity, cursor, count, verified_only, lambda e: _visible(e, verified_only)
     )
-    return {"listings": [_to_dict(e) for e in items], "next_cursor": next_cursor}
+    listings, next_cursor = sized_page(items, _to_dict, next_cursor)  # by size too: a reply carries 2 MiB
+    return {"listings": listings, "next_cursor": next_cursor}
 
 
 def search_extensions_page(query: str, cursor: int, count: int, verified_only: bool) -> Dict:
     """One page of search matches, newest first, with a bounded read per call.
     A page can be short or empty while next_cursor is non-zero."""
     q = (query or "").lower().strip()
-    items, next_cursor = newest_first(
-        ExtensionListingEntity, cursor, count,
+    items, next_cursor = listings_newest_first(
+        ExtensionListingEntity, cursor, count, verified_only,
         lambda e: _visible(e, verified_only) and _matches(e, q),
     )
-    return {"listings": [_to_dict(e) for e in items], "next_cursor": next_cursor}
+    listings, next_cursor = sized_page(items, _to_dict, next_cursor)  # by size too: a reply carries 2 MiB
+    return {"listings": listings, "next_cursor": next_cursor}
 
 
 def get_developer_extensions(developer: str) -> List[Dict]:
-    return [
-        _to_dict(e) for e in ExtensionListingEntity.instances()
-        if str(e.developer) == developer
-    ]
+    return [_to_dict(e) for e in listings_of(ExtensionListingEntity, developer)]
 
 
 # ---------------------------------------------------------------------------
@@ -271,7 +304,10 @@ def get_developer_extensions(developer: str) -> List[Dict]:
 # ---------------------------------------------------------------------------
 
 def buy_extension(realm_principal: str, extension_id: str) -> Dict:
-    ext = ExtensionListingEntity[extension_id]
+    refused = anonymous_refusal(realm_principal)
+    if refused:
+        return {"success": False, "error": refused}
+    ext = by_alias(ExtensionListingEntity, extension_id)
     if ext is None or not (ext.is_active if ext.is_active is not None else True):
         return {"success": False, "error": "Extension not found"}
 
@@ -290,7 +326,8 @@ def buy_extension(realm_principal: str, extension_id: str) -> Dict:
             return {"success": True, "purchase_id": str(p.purchase_id), "action": "exists"}
 
     now = _now()
-    purchase_id = f"ext_{realm_principal}_{extension_id}_{int(now)}"
+    # The row's number and the time: a principal and an id would not fit the field (PurchaseEntity.purchase_id)
+    purchase_id = f"ext_{PurchaseEntity.max_id() + 1}_{int(now)}"
     PurchaseEntity(
         purchase_id=purchase_id,
         realm_principal=realm_principal,

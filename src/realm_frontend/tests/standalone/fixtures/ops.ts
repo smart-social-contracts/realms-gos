@@ -27,8 +27,8 @@ export async function row<T extends { id: string }>(
 	return found!;
 }
 
-/** Expects `reply` to say the realm did `op`: not refused, and not only filed as a proposal, which is how a call
- * that needs a vote is answered (`ok` true, `requires_vote`). */
+/** Expects `reply` to say the realm did `op`: not refused, and not only filed as a proposal, which a realm whose
+ * department or whole membership decides by vote answers with `requires_vote` and `ok` true. */
 export function expectDone(op: string, reply: Reply) {
 	expect(reply.ok, `${op}: ${reply.error}`).toBe(true);
 	expect(

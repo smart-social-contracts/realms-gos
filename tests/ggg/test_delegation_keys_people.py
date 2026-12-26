@@ -73,7 +73,7 @@ def test_a_delegate_prepares_it_and_the_members_approval_runs_it(name):
 @pytest.mark.parametrize("name", NAMES)
 def test_under_a_grant_made_before_groups_each_is_refused_as_before(name):
     grantor, _, args, ran = build()[name]
-    Delegation(id="D-old", grantor=grantor, delegate="old-agent", status="active", expires_at=fake_chain.now() + DAY,
+    Delegation(id="D-old", grantor=grantor, delegate="old-agent", link=f"{grantor}|old-agent", status="active", expires_at=fake_chain.now() + DAY,
                scope={"operations": [op.OPS[name]["perm"]]})
     assert "does not cover" in denied(name, "old-agent", on_behalf_of=grantor, **args)
     assert PendingAction.count() == 0 and not ran()
@@ -270,7 +270,8 @@ def test_a_key_for_others_is_not_described_as_the_assistants_own():
 def test_a_key_the_member_does_not_manage_or_that_is_no_mapping_is_not_prepared():
     lent("crypto_grant")
     on = dict(on_behalf_of="alice", keys={"x": "y"})
-    assert "do not manage" in denied("crypto_grant", "claude-conn", scope="dept:Health:doc:DOC-1", **on)
+    assert "do not manage" in denied("crypto_grant", "claude-conn", scope="dept:Health:roster", **on)
+    assert "document.manage" in denied("crypto_grant", "claude-conn", scope="dept:Health:doc:DOC-1", **on)
     assert "keys are principals" in denied("crypto_grant", "claude-conn", on_behalf_of="alice", scope=SCOPE, keys="x")
     assert PendingAction.count() == 0
 
@@ -327,6 +328,7 @@ def test_joining_with_a_code_says_what_the_code_carries_and_that_it_is_consent()
     world.build()
     world.profile("reader", "user.view")
     Position["civil-registry.clerk"].headcount = 2  # the seat Bob holds has room for one more
+    world.grant(Department["Civil Registry"], "org.appoint")  # an invite to a seat takes what appointing to it takes
     ok("invite_create", "dana", profile="reader", position="civil-registry.clerk", code="SEAT-1")
     lend("alice", "membership")
     a = ok("realm_join", "claude-conn", on_behalf_of="alice", code="SEAT-1")["pending"]
@@ -352,6 +354,7 @@ def test_a_code_that_is_not_valid_is_not_prepared():
 def test_an_invite_that_carries_a_profile_or_a_seat_says_so_and_that_the_code_is_shown_once():
     world.build()
     world.profile("reader", "user.view")
+    world.grant(Department["Civil Registry"], "org.appoint")  # an invite to a seat takes what appointing to it takes
     lend("dana", "office:Civil Registry")
     a = ok("invite_create", "claude-conn", on_behalf_of="dana", profile="reader", position="civil-registry.clerk",
            max_uses=2, expires_in=DAY)["pending"]

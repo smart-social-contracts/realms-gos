@@ -127,7 +127,7 @@ test('after launch /setup sends the founder to the public dashboard', async ({ p
 test('a second member joins through the Terms step', async ({ page }) => {
 	const member = memberIdentity();
 	await exposeSigner(page, member);
-	// The realm takes members by invitation: the second member opens a join link with the code the script made.
+	// The realm takes members by invitation: the second member follows a join link with the code setup made.
 	const { frame, close } = await openInPortal(
 		page,
 		realm,
@@ -143,9 +143,9 @@ test('a second member joins through the Terms step', async ({ page }) => {
 		await expect(next).toBeEnabled();
 		await next.click();
 
-		// The link's code is taken as it is: joining is one click.
+		// A button still disabled would make the click wait out the whole test.
 		const join = frame.getByRole('button', { name: 'Join Realm' });
-		await expect(join, "the link's code is accepted").toBeEnabled({ timeout: 60_000 });
+		await expect(join).toBeEnabled({ timeout: 60_000 });
 		await join.click();
 		await expect(frame.getByText(/You've successfully joined the realm/)).toBeVisible({
 			timeout: 120_000

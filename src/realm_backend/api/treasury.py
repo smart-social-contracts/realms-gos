@@ -2,10 +2,10 @@ import hashlib
 import json
 
 from core import candid
-from core import chain
-from core import compliance, localtime, ranges, sync_log
-from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, next_id, page, page_by,
-                     view, window)
+from core import auth, chain
+from core import compliance, ledger_log, localtime, ranges, sync_log
+from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, named, next_id, page,
+                     page_by, sized, view, window)
 from ggg import (AllocationRule, Budget, Contract, Department, External, FinancialReport, FiscalPeriod, Fund, Invoice,
                  LedgerEntry, Loan, Member, MemberRealm, NFTToken, Organization, PaymentAccount, Realm, TaxDeclaration, Token,
                  Transfer, Treasury)
@@ -55,8 +55,30 @@ def blob(data):
     return 'blob "' + "".join(f"\\{b:02x}" for b in data) + '"'
 
 
+# The principals no payment may go to, and why: what is sent there is lost.
+NOWHERE = {"aaaaa-aa": "the management canister, which can never send it on again",
+           "2vxsx-fae": "the anonymous principal, which nobody controls"}
+PRINCIPAL_TEXT = "the text of a principal, groups of letters and digits joined by dashes"
+
+
+def lost(address):
+    """Why money sent to ``address`` could never be spent again, or "" for an address it could."""
+    return f"{address} is {NOWHERE[address]}: what the realm sent there would be lost" if address in NOWHERE else ""
+
+
+def account_id(value):
+    """``value``, the owner of a ledger account, when it is a valid account id: the text of a principal that somebody
+    can spend from (``lost``). Anything else is refused, so that what a ledger call names as an account is always one."""
+    if not chain.is_principal(value):
+        raise Fail(f"{quoted(str(value)[:60])} is not a valid account id: a ledger account is named by {PRINCIPAL_TEXT}")
+    if lost(value):
+        raise Fail(f"{lost(value)}, so it is no account a payment goes to")
+    return value
+
+
 def account(owner, sub=None):
-    return f'record {{ owner = principal "{owner}"; subaccount = {"opt " + blob(sub) if sub else "null"} }}'
+    return (f'record {{ owner = principal {candid.quote(account_id(owner))}; '
+            f'subaccount = {"opt " + blob(sub) if sub else "null"} }}')
 
 
 def text(s):
@@ -142,14 +164,14 @@ def currency():
 
 
 def decimals_of(symbol):
-    token = Token[symbol] if symbol else None
+    token = Token["id", symbol] if symbol else None
     return token.decimals if token else 0
 
 
 def rounding_of(token):
     """The decimals legislation counts ``token`` (a Token, or a symbol) in: its own, or 2, the cent, at most its
     decimals. Money computed from a Ratio or a Rate is rounded to that (realms.legislation.rates)."""
-    token = Token[token] if isinstance(token, str) and token else token if not isinstance(token, str) else None
+    token = Token["id", token] if isinstance(token, str) and token else token if not isinstance(token, str) else None
     if not token:
         return 0
     from realms.legislation.rates import CENTS
@@ -285,16 +307,32 @@ def balance(fund, symbol):
 
 
 def adopted_rule(fund):
-    return AllocationRule[fund.allocation_rule] if fund.allocation_rule else None
+    return AllocationRule["id", fund.allocation_rule] if fund.allocation_rule else None
 
 
 # --- transfers ------------------------------------------------------------------------------------
 
+def payout_owner(to):
+    """The owner whose payout accounts pay ``to``: the one its reference names, and no other. A bare principal is a user,
+    ``User:<p>``; an organization only when it is written ``Organization:<id>``; any other kind (a follower realm) as
+    written, which keeps none. An organization whose id reads as a user's is never the payee of a payment to that user."""
+    kind, sep, _ = to.partition(":")
+    return to if sep and kind else f"User:{to}"
+
+
+def payout_account(to, symbol):
+    """The payout account of ``to`` for ``symbol``: the first one that names it, saved under the owner ``to`` names
+    (``payout_owner``). None when there is none."""
+    for a in each(PaymentAccount, "owner", payout_owner(to)):
+        if a.symbol == symbol:
+            return a
+    return None
+
+
 def address(to, symbol):
-    for owner in (to, f"User:{to}", f"Organization:{to}"):
-        for a in each(PaymentAccount, "owner", owner):
-            if a.symbol == symbol:
-                return a.address
+    a = payout_account(to, symbol)
+    if a is not None:
+        return a.address
     return to.removeprefix("User:").removeprefix("Follower:").removeprefix("MemberRealm:")  # a user, or a linked realm, is paid at its principal
 
 
@@ -319,7 +357,7 @@ def charged_line(p, fund, category):
 def standing_line(t):
     """The line that stands now for the one ``t`` was charged to: it, or the line that replaced it and carried its money;
     none once its period has closed."""
-    return next((b for b in each(Budget, "slot", Budget[t.budget].slot) if caps_spending(b)), None)
+    return next((b for b in each(Budget, "slot", Budget["id", t.budget].slot) if caps_spending(b)), None)
 
 
 def reserve(p, fund, to, symbol, amount, category, description="", payroll=None, seat="", salary=0, committed=False,
@@ -365,8 +403,9 @@ def booking_period():
 
 def booked_period(t):
     """The fiscal period ``t`` was booked in, which takes its reversal while it is open: a transfer scheduled in one
-    period can be cancelled in a later one. A period does not close while it holds a transfer that is scheduled, sending
-    or pending (``period_close``), so a closed one is the exception, and the reversal is booked in none."""
+    period can be cancelled in a later one. A period does not close while it holds a transfer that is scheduled,
+    sending, pending or unconfirmed (``period_close``), so a closed one is the exception, and the reversal is booked in
+    none."""
     return open_or_none(next(iter(t.ledger_entries)).period)
 
 
@@ -387,17 +426,34 @@ def withheld(t):
 
 
 def send(t):
+    """Send the ledger transfer of ``t``, which is ``sending``: once, with its id as memo and the second it goes out as
+    its created_at_time, so that a ledger that knows it already answers Duplicate. The answer decides it; with none,
+    it is ``unconfirmed``: the money may have left, and only the ledger's log can show where it went
+    (``transfer_revert``). A transfer no longer ``sending``, or sent already, is not sent: a payroll's loop that waited
+    for an answer may come back to one that was reversed and paid again meanwhile (``recover_stopped``), and the reply
+    says its status. A definite answer that comes for one taken meanwhile for ``unconfirmed`` decides it, while it still
+    is. A generator."""
+    t = find(Transfer, t.id)  # as it is now: a recovery may have changed it while an earlier call of a batch waited
+    if t.status != "sending" or t.sent_at:
+        return {"transfer": t.id, "status": t.status, "error": f"not sent: it is {t.status}"}
     token = find(Token, t.symbol)
-    to = account(chain.self_id(), subaccount(t.invoice.id)) if withheld(t) else account(address(t.to, t.symbol))
-    arg = icrc1_arg(to, t.amount, t.id.encode())
+    t.sent_at = chain.now()
+    try:
+        to = account(chain.self_id(), subaccount(t.invoice.id)) if withheld(t) else account(address(t.to, t.symbol))
+        arg = icrc1_arg(to, t.amount, t.id.encode(), created_at=t.sent_at)
+    except Fail as e:
+        # The payee has no valid account id to be paid at. Nothing has been sent: this payment fails on its own, its
+        # money goes back, and the next one of a batch is paid.
+        reverse(t, str(e)[:200])
+        return {"transfer": t.id, "status": t.status, "error": str(e)[:200]}
     try:
         reply = yield from chain.call(token.ledger, "icrc1_transfer", arg)
-    except Exception as e:
-        reply, status, tx = str(e), "pending", None
+    except Exception as e:  # noqa: BLE001  a reject, a timeout among them: nothing says the money did not leave
+        reply, status, tx = str(e), "unconfirmed", None
     else:
         status, tx = outcome(reply)
     t = find(Transfer, t.id)  # read again: the instance read before the call cannot see a reversal made meanwhile
-    if t.status == "sending":
+    if t.status == "sending" or (t.status == "unconfirmed" and status != "unconfirmed"):
         if status == "failed":
             reverse(t, reply[:200])
         else:
@@ -450,23 +506,55 @@ def refuse_over_contract(args):
                        f"{amount - left} over")
 
 
+def refuse_invalid_payout_account(to, symbol):
+    """A payee whose payout account for ``symbol`` does not hold a valid account id, or holds one where money would be
+    lost (``lost``), as one saved by an earlier release may, is not paid until its owner replaces it; nor is a payee
+    with none whose own principal is one of those. Any other payee with no account is paid at its own principal, and
+    ``send`` fails that one payment if it is not one."""
+    saved = payout_account(to, symbol)
+    if saved is not None and not chain.is_principal(saved.address):
+        raise Fail(f"the payout account {saved.id} of {to} is not a valid account id: its owner replaces it with the "
+                   "text of a principal before it can be paid")
+    if saved is not None and lost(saved.address):
+        raise Fail(f"the payout account {saved.id} of {to} cannot be paid: {lost(saved.address)}. Its owner replaces it "
+                   "with the principal of an account they can spend from")
+    own = to.removeprefix("User:").removeprefix("Follower:").removeprefix("MemberRealm:")  # paid at its principal
+    if saved is None and lost(own):
+        raise Fail(f"{lost(own)}: a payment names an account somebody can spend from")
+
+
 def refuse_unpayable(args):
     """What a transfer_create call meets whatever its fund holds: it does not name the ledger's fee, it falls due after
-    the call, it keeps a contract's payments within its value and its budget line can pay it. It runs when the call is
-    filed and again when the proposal that carries it applies, so that two proposals that together overpay cannot both
-    execute (ggg I-FIN-9, I-FIN-11)."""
+    the call, it keeps a contract's payments within its value, its payee's payout account, if it has one, holds a valid
+    account id and its budget line can pay it. It runs when the call is filed and again when the proposal that carries
+    it applies, so that two proposals that together overpay cannot both execute (ggg I-FIN-9, I-FIN-11)."""
     not_the_fee(args)
     due_date(args)
     if args.get("contract"):
         refuse_over_contract(args)
     symbol = args.get("symbol") or currency()
+    refuse_invalid_payout_account(args["to"], symbol)
     lines = spending(find(Fund, args["fund"]), args.get("category", "transfer"), positive(args),
                      find(Token, symbol).fee)
     refuse_overspend(period(), lines, bool(args.get("committed")))
 
 
-@op("transfer.create", governed=fund_department, parties=lambda a: {a.get("to", "")},
-    returns="transfer", check=refuse_unpayable, derived=paying_a_follower)
+def payees(args):
+    """Whom a transfer_create call pays, who may not decide it (ggg: a treasurer never pays themselves): the principal
+    the money goes to (``address``), the user or follower realm ``to`` names, with or without its ``User:`` or
+    ``Follower:``, and the people of the organization it names."""
+    from api.justice import people  # it imports this module
+
+    to = str(args.get("to") or "")
+    plain = to.removeprefix("User:").removeprefix("Follower:").removeprefix("Organization:")
+    paid = {to, plain, address(to, args.get("symbol") or currency())}
+    if to.startswith("Organization:"):  # the organization ``to`` names, as payout_owner reads it, and no other
+        paid |= people(to)
+    return paid - {""}
+
+
+@op("transfer.create", governed=fund_department, parties=payees, returns="transfer", check=refuse_unpayable,
+    derived=paying_a_follower)
 def transfer_create(c, args):
     """Pay ``amount`` of ``symbol`` (default the realm currency) from ``fund`` to ``to`` (principal, user or org); the
     fund must also cover the ledger fee. Optional ``category`` (default transfer), ``description``, ``contract``, ``due_at``
@@ -499,16 +587,112 @@ def transfer_pay(c, args):
     return (yield from send(t))
 
 
-@op("transfer.delete", governed=lambda a: owner_of(transfer_fund(find(Transfer, a["transfer"]))))
+SEARCHED_AT_ONCE = 2000  # the blocks of the ledger's log one transfer_revert reads, looking for an unconfirmed transfer
+IN_FLIGHT = 600  # as api.sweeps.IN_FLIGHT: how long after a payout's ledger call went out an answer may still come
+
+
+def revert_statement(args):
+    """What a person saw on the ledger, which an unconfirmed transfer's revert may state: ``block`` (it arrived, in that
+    block) or ``not_there`` (it did not). Refused, before any vote is filed, unless it is one of them."""
+    block, not_there = args.get("block"), args.get("not_there")
+    if block is not None and not (type(block) is int and block >= 0):
+        raise Fail("block is the index of the ledger's block that holds the transfer")
+    if not_there not in (None, True) or (block is not None and not_there):
+        raise Fail("state either block, where the transfer arrived, or not_there: true")
+
+
+@op("transfer.delete", governed=lambda a: owner_of(transfer_fund(find(Transfer, a["transfer"]))),
+    check=revert_statement)
 def transfer_revert(c, args):
-    """Revert a pending ``transfer`` (the ledger rejected its call), refunding its fund; optional ``reason``. Or cancel a
-    scheduled one, unpaid, which gives back what it charged to its budget line. A transfer still ``sending`` (its ledger
-    call in flight) or ``unconfirmed`` (the ledger's answer was unclear, the tokens may have left) cannot be reverted."""
+    """Revert a ``transfer`` the ledger did not apply, refunding its fund; optional ``reason``. Or cancel a scheduled
+    one, unpaid, which gives back what it charged to its budget line. An ``unconfirmed`` one (no answer, or an unclear
+    one: the money may have left) is looked for in the ledger's ICRC-3 log first, as the realm's transfer of its amount
+    with its id as memo: found there, it is completed and nothing is given back; reverted only once the log shows, back
+    to before it was sent, that it is not there, and no answer to its call can come any more (IN_FLIGHT). Where the log
+    cannot show it (a ledger without ICRC-3, an archived or unreadable part, no answer), a person who checked the ledger
+    states what they saw: ``block``, the block it arrived in (checked against the log where the log shows that block),
+    or ``not_there``; without either it stays unconfirmed. A ``pending`` one, which a release before left when its call
+    was rejected, is reverted as it was then. A transfer ``sending`` whose ledger call may still be in flight cannot be
+    reverted (Conflict). One left ``sending`` by a message that ended before its result was kept is taken out of it once
+    IN_FLIGHT has passed since its call went out, or since it was booked if it never went out (``out_of_sending``): sent,
+    it is unconfirmed and settled as above; never sent, it is reversed. A payroll's waits for its whole batch to have
+    stopped (``recover_stopped``). A generator."""
     t = find(Transfer, args["transfer"])
+    if t.status == "sending":
+        stale_sending(t)
+        t = find(Transfer, t.id)
+        if t.status == "failed":
+            return {"transfer": t.id, "status": t.status}
+    if t.status == "unconfirmed":
+        return (yield from settle_unconfirmed(t, args))
     if t.status not in ("pending", "scheduled"):
-        raise Conflict(f"{t.id} is {t.status}; only a pending or scheduled transfer can be reverted")
+        raise Conflict(f"{t.id} is {t.status}; only a pending, an unconfirmed or a scheduled transfer can be reverted")
     reverse(t, args.get("reason", "reverted"), "cancelled" if t.status == "scheduled" else "failed")
     return {"transfer": t.id, "status": t.status}
+
+
+def stale_sending(t):
+    """Take ``t``, ``sending``, out of it once nothing running can still send it or take its answer, or refuse: a
+    payroll's transfer once its batch has stopped (``recover_stopped``), any other once IN_FLIGHT has passed since its
+    call went out, or since it was booked if it never went out."""
+    if t.payroll:
+        recover_stopped(t.payroll)
+        if find(Transfer, t.id).status == "sending":
+            raise Conflict(f"{t.id} is sending, and its payroll {t.payroll} may still be running: nothing is settled "
+                           f"before IN_FLIGHT has passed with nothing of it moving")
+        return
+    since = t.sent_at or t.at
+    if chain.now() < since + IN_FLIGHT:
+        raise Conflict(f"{t.id} is sending: its ledger call may still be answered until {since + IN_FLIGHT}, and "
+                       "nothing is settled before then")
+    out_of_sending(t, "the message that sent it ended")
+
+
+def settle_unconfirmed(t, args):
+    """Settle ``t``, unconfirmed, as the ledger's log shows (core.ledger_log.search_back), or, where the log cannot
+    tell, as a person who checked the ledger states (``revert_statement``): completed in the block it arrived in;
+    reverted when it is not there, once no answer to its call can come any more; left as it is otherwise. The transfer
+    is looked for by what it was sent as, the realm's transfer of its amount with its id as memo, not by the payee's
+    account of now, which the payee may have changed since. A generator."""
+    token, since = find(Token, t.symbol), t.sent_at or t.at
+    memo, amount, tid = t.id.encode(), t.amount, t.id
+
+    def ours(block):
+        return ledger_log.is_transfer(block, chain.self_id(), None, amount, memo)
+    found = yield from ledger_log.search_back(token.ledger, since, ours, SEARCHED_AT_ONCE)
+    stated = None
+    if found is None and args.get("block") is not None:
+        stated = yield from stated_block(token, args["block"], ours, tid)
+    t = find(Transfer, tid)  # read again: another look may have settled it while the ledger answered
+    if t.status != "unconfirmed":
+        return {"transfer": t.id, "status": t.status}
+    block = found if type(found) is int else stated
+    if block is not None:
+        t.status, t.ledger_tx = "completed", str(block)
+        return {"transfer": t.id, "status": t.status, "ledger_tx": t.ledger_tx}
+    if found is False or args.get("not_there"):
+        if chain.now() < since + IN_FLIGHT:
+            raise Conflict(f"an answer to {t.id}'s ledger call may still come until {since + IN_FLIGHT}: nothing is "
+                           "given back before then")
+        seen = "the ledger's log" if found is False else "a person who checked the ledger"
+        reverse(t, f"{args.get('reason', 'reverted')}: {seen} shows it is not there", "failed")
+        return {"transfer": t.id, "status": t.status}
+    raise Conflict(f"{t.id} is unconfirmed, and the ledger's log cannot show whether it arrived: nothing is given "
+                   "back. A person who checked the ledger states what they saw, with transfer_revert's block (the "
+                   "block it arrived in) or not_there")
+
+
+def stated_block(token, index, ours, tid):
+    """The block a person states ``tid`` arrived in, checked against the ledger's log where it shows that block: one
+    that is another transfer is refused; one it does not show (archived, or a ledger without ICRC-3) is taken on their
+    word. A generator."""
+    try:
+        block = yield from ledger_log.ledger_block(token.ledger, index)
+    except ledger_log.NoBlocks:
+        return index
+    if block is not None and not ours(block):
+        raise Conflict(f"block {index} on the ledger is not {tid}'s transfer")
+    return index
 
 
 @op("treasury.view", read=True, returns="transfers")
@@ -581,16 +765,15 @@ def pay_to(inv):
 
 
 def show(inv):
-    return {**view(inv, "id", "payer", "amount", "items", "symbol", "due_at", "status", "reason", "paid_at"),
-            "pay_to": pay_to(inv)}
+    return {**view(inv, "id", "payer", "amount", "items", "facts", "symbol", "due_at", "status", "reason", "paid_at",
+                   "payment"), "pay_to": pay_to(inv)}
 
 
 def owns(inv, user):
     kind, _, key = inv.payer.partition(":")
     if kind in ("User", "MemberRealm"):
         return key == user
-    org = Organization[key] if kind == "Organization" else None
-    return bool(org and user in (org.admins or []))
+    return kind == "Organization" and auth.acting_admin(Organization["id", key], user)
 
 
 def treasury_config():
@@ -601,9 +784,9 @@ def source_fund():
     """The fund invoice payments are booked into, the treasury's ``source_fund``; refused, in words that say how to fix
     it, while it does not exist."""
     code = treasury_config().get("source_fund", "ROOT")
-    if Fund[code] is None:
+    if Fund["id", code] is None:
         raise Unavailable(NO_SOURCE_FUND.format(code) + ". The payment waits on the ledger until then")
-    return Fund[code]
+    return Fund["id", code]
 
 
 def problems():
@@ -611,7 +794,7 @@ def problems():
     not exist, which a member meets only once they have paid, and payments booked but not yet moved into the realm's
     account. Both are read in constant time."""
     code = treasury_config().get("source_fund", "ROOT")
-    found = [] if Fund[code] else [NO_SOURCE_FUND.format(code)]
+    found = [] if Fund["id", code] else [NO_SOURCE_FUND.format(code)]
     t = Treasury["1"]
     if t is None:
         return found
@@ -668,7 +851,7 @@ def receive(inv, received, ledger):
         if share and code != source.id:
             lines += [("asset", "cash", 0, share, source), ("asset", "cash", share, 0, find(Fund, code))]
     kind, _, key = inv.payer.partition(":")
-    who = {"user": key} if kind == "User" else {"organization": Organization[key]} if kind == "Organization" else {}
+    who = {"user": key} if kind == "User" else {"organization": Organization["id", key]} if kind == "Organization" else {}
     post(p, lines, inv.symbol, f"payment of {inv.id}", invoice=inv, **who)
     inv.status, inv.paid_at = "paid", chain.now()
     inv.payment = {"received": received, "subaccount": pay_to(inv), "ledger": ledger, "fee": find(Token, inv.symbol).fee}
@@ -830,15 +1013,30 @@ def invoice_refresh(c, args):
             "next": nxt}
 
 
+KINDS_MOST = 32  # kinds of invoice a call names: each row of a page is matched against all of them
+
+
+def kinds_of(args):
+    """The ``kinds`` a call names, a set of texts (the reason of an invoice before its first colon), or None for all."""
+    kinds = args.get("kinds")
+    if kinds is None:
+        return None
+    if not isinstance(kinds, list) or len(kinds) > KINDS_MOST or not all(isinstance(k, str) for k in kinds):
+        raise Fail(f"kinds is a list of at most {KINDS_MOST} texts, the reasons of invoices before their first colon")
+    return set(kinds)
+
+
 @op("treasury.view", read=True, returns="invoices")
 def invoice_due_list(c, args):
     """Unpaid invoices due before ``due_before`` (seconds) whose ``status`` is ``pending`` or ``overdue``, one page of rows
     (``from``, ``count``) at a time: a page holds those of its rows that match, so it may be empty with a ``next``.
     Optional filters: ``payer``, ``kinds`` (the reason before its first colon), ``surcharged`` (whether invoice_surcharge
     has billed one on it) and ``payer_status`` (of the member who owes it). Returns ``invoices`` and ``next``."""
-    status, before, kinds = args["status"], int(args["due_before"]), args.get("kinds")
+    status, before, kinds = args["status"], args["due_before"], kinds_of(args)
     if status not in ("pending", "overdue"):
         raise Fail("status is pending or overdue")
+    if type(before) is not int:
+        raise Fail("due_before is a time, in seconds")
     if args.get("payer"):
         rows, nxt = page_by(Invoice, "payer", payer_ref(args["payer"]), args)
         rows = [i for i in rows if i.status == status]
@@ -850,7 +1048,7 @@ def invoice_due_list(c, args):
             return False
         if args.get("surcharged") is not None and bool(i.facts.get("surcharge")) != args["surcharged"]:
             return False
-        member = Member[i.payer.removeprefix("User:")] if args.get("payer_status") else None
+        member = Member["id", i.payer.removeprefix("User:")] if args.get("payer_status") else None
         return not args.get("payer_status") or (member is not None and member.status == args["payer_status"])
 
     return {"invoices": [view(i, "id", "payer", "amount", "symbol", "due_at", "status", "reason") for i in rows
@@ -862,6 +1060,8 @@ def invoice_surcharge(c, args):
     """Bill the payer of the overdue ``invoice`` a surcharge of ``amount``, due at ``due_at``, once: an invoice of its own,
     because an overdue one takes no more lines (GGG), so that the debt is paid off with what was first asked. Its reason
     is ``surcharge:<invoice>``. Returns it as ``surcharge``."""
+    if type(args["amount"]) is not int:
+        raise Fail("amount is a whole number of the token's smallest units")
     inv, amount = find(Invoice, args["invoice"]), positive(args)
     if inv.status != "overdue":
         raise Conflict(f"{inv.id} is {inv.status}: only an overdue invoice takes a surcharge")
@@ -998,23 +1198,38 @@ def invoice_fee_rebook(c, args):
 
 @op("self.data_view", read=True)
 def my_invoices(c, args):
-    """One page of your ``invoices`` (``from``, ``count``), each with its status and ``pay_to``, the ledger account to
-    pay it into; ``next`` continues it. For the capital of a member realm, the invoices of that realm."""
-    kind = "MemberRealm" if MemberRealm[c.user] else "User"
+    """One page of your ``invoices`` (``from``, ``count``), each with its status, ``pay_to``, the ledger account to
+    pay it into, and the ``decimals`` and ``ledger`` of its token, which its ``amount`` is counted in base units of
+    (None and "" for a symbol the realm holds no token for); ``next`` continues it. A page ends before the invoice
+    that would take it past about a million characters (core.db.sized), and then holds fewer than ``count``. For the
+    capital of a member realm, the invoices of that realm."""
+    kind = "MemberRealm" if MemberRealm["id", c.user] else "User"
     rows, nxt = page_by(Invoice, "payer", f"{kind}:{c.user}", args)
-    return {"invoices": [show(i) for i in rows], "next": nxt}
+    shown, nxt = sized(rows, owed, nxt)
+    return {"invoices": shown, "next": nxt}
+
+
+def owed(inv):
+    """The invoice ``inv`` as its payer reads it: with the decimals and the ledger of its token, so that what to send
+    reads in tokens on the ledger the realm checks, not in base units."""
+    token = Token["id", inv.symbol] if inv.symbol else None
+    return {**show(inv), "decimals": token.decimals if token else None, "ledger": token.ledger if token else ""}
 
 
 # --- treasury -------------------------------------------------------------------------------------
 
 @op("treasury.view", read=True)
 def treasury_view(c, args):
-    """One page of funds (``from``, ``count``) with each one's balance per token (``funds``); ``next`` continues it.
-    Also the treasury ``config``, and the registered tokens and NFTs."""
+    """One page of funds (``from``, ``count``) with each one's balance per token (``funds``) and its name, kind,
+    department and adopted allocation rule (``fund_details``); ``next`` continues it. Also the treasury ``config``, its
+    ``debt_outstanding`` (the active loans' outstanding), and the registered tokens and NFTs."""
     rows, nxt = page(Fund, args)
     t = Treasury["1"]
-    return {"funds": {f.id: f.balances for f in rows}, "next": nxt, "config": t.config if t else {},
-            "tokens": [view(k) for k in Token.load_some(1, REGISTRY)],
+    details = {f.id: {**view(f, "name", "kind", "allocation_rule"), "department": f.department.id if f.department else ""}
+               for f in rows}
+    return {"funds": {f.id: f.balances for f in rows}, "fund_details": details, "next": nxt,
+            "config": t.config if t else {}, "debt_outstanding": t.debt_outstanding if t else 0,
+            "tokens": [{**view(k), "rounding": rounding_of(k)} for k in Token.load_some(1, REGISTRY)],
             "nft_tokens": [view(k) for k in NFTToken.load_some(1, REGISTRY)]}
 
 
@@ -1033,19 +1248,23 @@ def ledger_view(c, args):
     return {"entries": [{**view(e, "id", "transaction", "kind", "category", "debit", "credit", "symbol", "at",
                                 "description", "user"),
                          "fund": e.fund.id if e.fund else "", "period": e.period.id if e.period else "",
-                         "sweep": e.sweep.id if e.sweep else ""}
+                         "sweep": e.sweep.id if e.sweep else "", "transfer": e.transfer.id if e.transfer else "",
+                         "invoice": e.invoice.id if e.invoice else ""}
                         for e in rows], "next": nxt}
 
 
 @op("treasury.view", read=True, returns="reports")
 def report_view(c, args):
-    """The financial ``report`` in full (also as a page of one) or, when ``report`` is omitted, a summary of one
-    page of ``reports`` (``from``, ``count``); ``next`` continues it."""
+    """The financial ``report`` in full (also as a page of one) or, when ``report`` is omitted, one page of
+    ``reports`` (``from``, ``count``), each in full as well, since whoever reads the page reads each of them; ``next``
+    continues it. A page ends before the report that would take it past about a million characters (core.db.sized),
+    and then holds fewer than ``count``."""
     if args.get("report"):
         report = view(find(FinancialReport, args["report"]))
         return {"report": report, "reports": [report], "next": None}
     rows, nxt = page(FinancialReport, args)
-    return {"reports": [view(r, "id", "kind", "as_of", "issued_by", "supersedes") for r in rows], "next": nxt}
+    shown, nxt = sized(rows, view, nxt)
+    return {"reports": shown, "next": nxt}
 
 
 def configuring(args):
@@ -1082,17 +1301,39 @@ def treasury_configure(c, args):
 
 def registered(cls, symbol):
     """The entry for ``symbol`` in the token or NFT registry, added if the registry has room."""
-    if cls[symbol] is None and cls.count() >= REGISTRY:
+    if named(cls, symbol) is None and cls.count() >= REGISTRY:
         raise Conflict(f"{cls.__name__} registry is full ({REGISTRY})")
-    return cls[symbol] or cls(id=symbol)
+    return named(cls, symbol) or cls(id=symbol)
+
+
+def in_use(symbol):
+    """Refuse a move of ``symbol`` to another ledger while a fund holds it on the realm's books or an invoice in it is
+    open (pending or overdue): both are on the ledger it names now, which the realm would no longer read."""
+    held, cursor = [], 1
+    while cursor is not None:
+        rows, cursor = page(Fund, {"from": cursor})
+        held += [f.id for f in rows if (f.balances or {}).get(symbol)]
+    if held:
+        raise Conflict(f"{symbol} is held by {', '.join(held)} on its ledger: move it before the ledger changes")
+    for status in ("pending", "overdue"):
+        if any(inv.symbol == symbol for inv in each(Invoice, "status", status)):
+            raise Conflict(f"an invoice in {symbol} is {status} on its ledger: settle or cancel it before the ledger "
+                           "changes")
 
 
 @op("treasury.manage", governed=realm_wide, returns="token")
 def token_register(c, args):
     """Register or update the fungible token ``symbol``: its ``ledger`` canister, optional ``indexer``, ``decimals``
     (default 8), ``fee`` (default 0) and ``rounding``, the decimals legislation counts it in (default 2, the cent; at
-    most ``decimals``). Omitted options keep their current value. At most 100 tokens."""
-    old = Token[args["symbol"]]
+    most ``decimals``). Omitted options keep their current value. At most 100 tokens. ``ledger`` and ``indexer`` are
+    canister ids. A symbol moves to another ledger only while the realm holds none of it on its books and bills
+    nothing in it: its balances and its open invoices are on the ledger it names now."""
+    old = Token["id", args["symbol"]]
+    for key in ("ledger", "indexer"):
+        if args.get(key) is not None and not chain.is_principal(args[key]):
+            raise Fail(f"{key} is a canister id, such as ryjl3-tyaaa-aaaaa-aaaba-cai")
+    if old and old.ledger and args["ledger"] != old.ledger:
+        in_use(args["symbol"])
     decimals = int(args.get("decimals", old.decimals if old else 8))
     rounding = args.get("rounding", old.rounding if old else None)
     valid_rounding(rounding, decimals)
@@ -1122,7 +1363,7 @@ def nft_token_register(c, args):
 def fund_create(c, args):
     """Create the fund with code ``fund``, optional ``name``, ``kind`` (default general) and owning ``department``.
     A department owns at most one fund."""
-    if Fund[args["fund"]]:
+    if Fund["id", args["fund"]]:
         raise Conflict(f"fund {args['fund']} exists")
     dept = find(Department, args["department"]) if args.get("department") else None
     if dept is not None and dept.fund is not None:
@@ -1139,7 +1380,7 @@ def period_open(c, args):
     starts, ends = int(args["starts_at"]), int(args["ends_at"])
     if ends <= starts:
         raise Fail(f"period {args['period']} ends before it starts")
-    if FiscalPeriod[args["period"]]:
+    if FiscalPeriod["id", args["period"]]:
         raise Conflict(f"period {args['period']} exists")
     latest = FiscalPeriod.load_some(FiscalPeriod.max_id(), 1) if FiscalPeriod.max_id() else []
     if latest and starts < latest[0].ends_at:
@@ -1149,10 +1390,11 @@ def period_open(c, args):
 
 
 def unsettled_in(p):
-    """The ids of the transfers booked in period ``p`` that are still owed (scheduled), in flight (sending) or waiting to
-    be reverted (pending): each ends with a reversal or a cancellation, which books in the period."""
-    return [t.id for status in ("scheduled", "sending", "pending") for t in each(Transfer, "status", status)
-            if next(iter(t.ledger_entries)).period == p]
+    """The ids of the transfers booked in period ``p`` that are still owed (scheduled), in flight (sending), waiting to
+    be reverted (pending) or unclear (unconfirmed): each can end with a reversal or a cancellation, which books in the
+    period. An unconfirmed one is settled by transfer_revert, from the ledger's log or what a person saw on it."""
+    return [t.id for status in ("scheduled", "sending", "pending", "unconfirmed")
+            for t in each(Transfer, "status", status) if next(iter(t.ledger_entries)).period == p]
 
 
 @op("org.manage_budget", governed=realm_wide)
@@ -1164,8 +1406,9 @@ def period_close(c, args):
         raise Conflict(f"{p.id} is {p.status}")
     unsettled = unsettled_in(p)
     if unsettled:
-        raise Conflict(f"{p.id} holds {len(unsettled)} transfers still scheduled, sending or pending, among "
-                       f"them {', '.join(unsettled[:10])}: cancel, pay or revert them first")
+        raise Conflict(f"{p.id} holds {len(unsettled)} transfers still scheduled, sending, pending or unconfirmed, "
+                       f"among them {', '.join(unsettled[:10])}: cancel, pay or revert them first (an unconfirmed one "
+                       "with transfer_revert, which reads the ledger's log or takes what a person saw on it)")
     p.status = "closed"
     for b in p.budgets:
         if b.status in IN_FORCE:
@@ -1300,7 +1543,7 @@ def fix_lines(args, proposal):
 def release_lines(args, proposal):
     """A proposal that ended without adopting its lines gives them back: ``draft`` with no proposal, to be proposed
     again."""
-    period = FiscalPeriod[args["period"]] if args.get("period") else None  # a stored action may name no period
+    period = FiscalPeriod["id", args["period"]] if args.get("period") else None  # a stored action may name no period
     if period is None:
         return
     for b in lines_of(period):
@@ -1447,7 +1690,7 @@ def budget_list(c, args):
 
 
 def rule_department(args):
-    rule = AllocationRule[args["rule"]] if "rule" in args else None
+    rule = AllocationRule["id", args["rule"]] if "rule" in args else None
     return owner_of(find(Fund, rule.source_fund if rule else args["source_fund"]))
 
 
@@ -1526,6 +1769,10 @@ def budget_view(c, args):
 
 PAYROLL_MOST = 500  # transfers a payroll_run with a limit books: 11 of the 40 billion instructions a message has
 DEBTS = 5  # overdue invoices one salary pays at most
+# Salaries a batch that withholds pays at most: before paying anyone it reads the ledger for each one's debts, two calls
+# for each of DEBTS invoices, so at most 500 calls, not 5 000, and a call ends well before a run is taken for dead
+# (tasks.STUCK). ``unpaid`` says how many are left for the next call.
+WITHHOLD_MOST = 50
 DONE_KEPT = 500  # finished payrolls remembered, so that they are not counted through again
 
 
@@ -1535,8 +1782,8 @@ def payroll_run(c, args):
     currency) from its fund, once per ``period`` label (e.g. 2026-11): all of them, or nobody when the fund cannot.
     Returns ``transfers``, ``seats``, ``total``.
 
-    With a ``limit`` (1 to 500), pay at most that many of those not yet paid for the period, whom the fund can pay, and
-    leave the others for the next call: ``unpaid`` counts them. Then also, optionally: ``since`` and ``until`` (dates, the
+    With a ``limit`` (1 to 500; 50 at most with ``withhold``), pay at most that many of those not yet paid for the period,
+    whom the fund can pay, and leave the others for the next call: ``unpaid`` counts them. Then also, optionally: ``since`` and ``until`` (dates, the
     second not included), to pay whoever held a seat between them, though it has ended; and ``withhold``, the share of a
     salary (hundred-millionths) that may go to the employee's own overdue invoices of the ``kinds`` named (the reason of an
     invoice before its first colon), the oldest first. A part that does not reach its invoice is owed to the employee: the
@@ -1569,13 +1816,16 @@ def payroll_run(c, args):
 
 def batch_terms(args):
     """``limit``, ``withhold``, ``kinds`` and the seconds between which a seat is paid, or None for the seats held now."""
-    limit, share, kinds = args["limit"], args.get("withhold") or 0, args.get("kinds")
+    limit, share = args["limit"], args.get("withhold") or 0
     if type(limit) is not int or not 1 <= limit <= PAYROLL_MOST:
         raise Fail(f"limit is a whole number from 1 to {PAYROLL_MOST}")
     if type(share) is not int or not 0 <= share < ONE:
         raise Fail(f"withhold is a whole number from 0 to {ONE - 1}")
-    if share and not (isinstance(kinds, list) and kinds):
+    if share and not (isinstance(args.get("kinds"), list) and args["kinds"]):
         raise Fail("withhold needs kinds, the kinds of invoice a salary may pay")
+    kinds = kinds_of(args)
+    if share:
+        limit = min(limit, WITHHOLD_MOST)
     if not args.get("since") and not args.get("until"):
         return limit, share, kinds, None
     try:
@@ -1675,22 +1925,56 @@ def debts_of(user, symbol, kinds):
     return found
 
 
-def finished(note, add=False):
-    """Whether everyone was paid under the payroll ``note`` of a time that is over, or, with ``add``, remember it."""
-    t = Treasury["1"]
+def finished(note, span, add=False):
+    """Whether everyone who held a seat in ``span``, two seconds, was paid under the payroll ``note``, a time that is over;
+    or, with ``add``, remember it. Kept with its span: another span of the same payroll is not done by it."""
+    t, key = Treasury["1"], f"{note} {span[0]}-{span[1]}"
     done = t.payrolls_done if t is not None else []
-    if add and t is not None and note not in done:
-        t.payrolls_done = [*done, note][-DONE_KEPT:]
-    return note in done
+    if add and t is not None and key not in done:
+        t.payrolls_done = [*done, key][-DONE_KEPT:]
+    return key in done
+
+
+def recover_stopped(note):
+    """Take out of ``sending`` the transfers of the payroll ``note`` that a batch booked and stopped sending: a trap after
+    one of its ledger answers, or an upgrade, ends its loop, and nothing else sends the rest. A batch is taken for
+    stopped once nothing of it has moved, no transfer booked nor sent, for IN_FLIGHT, the time an answer may still
+    come: until then it may be running, and a transfer it will still send is not touched. One whose call went out is
+    ``unconfirmed``, settled by the ledger's log as any (transfer_revert); one never sent is reversed, and its seat is
+    owed again."""
+    rows = list(each(Transfer, "payroll", note))
+    if not any(t.status == "sending" for t in rows):
+        return
+    if chain.now() < max(max(t.at or 0, t.sent_at or 0) for t in rows) + IN_FLIGHT:
+        return
+    for t in rows:
+        if t.status == "sending":
+            out_of_sending(t, "its batch stopped")
+
+
+def out_of_sending(t, why):
+    """Take ``t``, left ``sending`` by a message that ended before its result was kept, out of it: ``unconfirmed`` when
+    its call went out (``sent_at``), to be settled by the ledger's log as any; reversed when it never went out. Its
+    caller has made sure that nothing still running will send it or take its answer (IN_FLIGHT)."""
+    if t.sent_at:
+        t.status, t.reply = "unconfirmed", f"{why} before the ledger's answer was kept"
+    else:
+        reverse(t, f"{why} before it was sent")
 
 
 def pay_batch(c, dept, fund, symbol, note, args):
-    """payroll_run with a ``limit``. A generator."""
+    """payroll_run with a ``limit``. First what an earlier batch of ``note`` left sending, when it stopped
+    (``recover_stopped``). A generator."""
     limit, share, kinds, span = batch_terms(args)
     nothing = {"transfers": [], "seats": 0, "total": 0, "unpaid": 0}
     c.quiet = True  # until it pays someone: the audit log keeps the passes that did
-    if finished(note):
+    recover_stopped(note)
+    if span and finished(note, span):
         return nothing
+    other = next((t.symbol for t in each(Transfer, "payroll", note)
+                  if t.symbol != symbol and t.status not in ("failed", "cancelled")), None)
+    if other:  # what a seat was paid is counted in the token it was paid in, never in another
+        raise Conflict(f"{note} is paid in {other}: a payroll is paid in one token, and this call names {symbol}")
     fee = find(Token, symbol).fee
 
     def choose(debts):
@@ -1709,9 +1993,12 @@ def pay_batch(c, dept, fund, symbol, note, args):
         dept, fund = find(Department, dept.id), find(Fund, fund.id)  # the ledger's answers ended the message
         chosen, left = choose(debts)
     if not chosen:
-        if not left and span and span[1] <= chain.now() and all(
-                t.status in ("completed", "failed", "cancelled") for t in each(Transfer, "payroll", note)):
-            finished(note, add=True)
+        made = list(each(Transfer, "payroll", note))
+        # Done only when it paid somebody: a span in which nobody held a seat marks nothing, or the right one later
+        # would find it done
+        if not left and span and span[1] <= chain.now() and made and all(
+                t.status in ("completed", "failed", "cancelled") for t in made):
+            finished(note, span, add=True)
         return {**nothing, "unpaid": left}
     p, batch, refusal, total = period(), [], None, 0
     for seat, user, salary, rest, cuts in chosen:
@@ -1731,7 +2018,8 @@ def pay_batch(c, dept, fund, symbol, note, args):
         sent = [(yield from send(find(Transfer, pay)))]
         for cut in cuts:
             if sent[0]["status"] == "failed":  # not paid, so nothing is withheld: the next call pays the whole salary
-                reverse(find(Transfer, cut), "the salary was not paid", status="cancelled")
+                if find(Transfer, cut).status == "sending":  # a recovery may have reversed it already
+                    reverse(find(Transfer, cut), "the salary was not paid", status="cancelled")
                 continue
             sent.append((yield from send(find(Transfer, cut))))
             touched.append(find(Transfer, cut).invoice.id)
@@ -1855,8 +2143,7 @@ def account_owner(user, args):
     org = args.get("organization")
     if not org:
         return f"User:{user}"
-    if user not in (find(Organization, org).admins or []):
-        raise Forbidden(f"you do not administer {org}")
+    auth.refuse_unless_acting_admin(find(Organization, org), user)
     return f"Organization:{org}"
 
 
@@ -1889,10 +2176,23 @@ def removing_account(user, args, grant):
             {"label": "What changes", "value": f"{paid} will go to {quoted(after)} instead of {quoted(a.address)}"}]
 
 
-@op("self.data_manage", returns="account", summary=adding_account, title="Add a payout account")
+def valid_address(args):
+    """The ``address`` of a payout account is a valid account id, the text of a principal that somebody can spend from
+    (``lost``): the realm pays it by an ICRC-1 transfer to that principal, so the address of another network, such as a
+    Bitcoin address, cannot be paid."""
+    if not chain.is_principal(args["address"]):
+        raise Fail(f"{quoted(str(args['address'])[:60])} is not a valid account id: enter the principal of the account "
+                   f"that should receive the token, as {PRINCIPAL_TEXT}. The realm pays by ICRC-1 transfer, so an "
+                   "address on another network, such as a Bitcoin address, cannot be paid")
+    if lost(args["address"]):
+        raise Fail(f"{lost(args['address'])}. Enter the principal of an account you can spend from")
+
+
+@op("self.data_manage", returns="account", check=valid_address, summary=adding_account, title="Add a payout account")
 def payment_account_add(c, args):
     """Add a payout account (``network``, ``address``, optional ``symbol`` and ``label``) for you, or for
-    ``organization`` if you administer it. Transfers in ``symbol`` are paid to it. Returns ``account``."""
+    ``organization`` if you administer it. Transfers in ``symbol`` are paid to it. The ``address`` is the text of a
+    principal. Returns ``account``."""
     a = PaymentAccount(id=next_id(PaymentAccount, "PA"), owner=account_owner(c.user, args), network=args["network"],
                        address=args["address"], symbol=args.get("symbol", ""), label=args.get("label", ""))
     return {"account": a.id}
@@ -1929,14 +2229,14 @@ def token_force_transfer(c, args):
     """By court order, move ``amount`` of ``symbol`` from principal ``from`` to principal ``to`` on the token's ledger,
     with optional ``reason`` as memo. Returns ``transfer``, ``status`` and ``ledger_tx``."""
     token, amount = find(Token, args["symbol"]), positive(args)
+    arg = (f'(record {{ from = {account(args["from"])}; to = {account(args["to"])}; amount = {amount} : nat; '
+           f'memo = opt {text(ledger_memo(args))} }})')
     p = period()
     t = Transfer(id=next_id(Transfer, "TR"), sender=args["from"], to=args["to"], symbol=token.id, amount=amount,
                  status="sending", at=chain.now())
-    arg = (f'(record {{ from = {account(args["from"])}; to = {account(args["to"])}; amount = {amount} : nat; '
-           f'memo = opt {text(ledger_memo(args))} }})')
     reply = yield from chain.call(token.ledger, "force_transfer", arg)
     # Read again after the call: the period read before it would write back the statements booked meanwhile.
-    t, p = find(Transfer, t.id), FiscalPeriod[p.id] if p else None
+    t, p = find(Transfer, t.id), FiscalPeriod["id", p.id] if p else None
     status, tx = outcome(reply)
     if status != "completed":
         t.status, t.reply = status, reply[:200]

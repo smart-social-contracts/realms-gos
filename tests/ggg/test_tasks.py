@@ -3,11 +3,11 @@ import json
 import fake_chain
 import ggg_methods as g
 import pytest
-from api import listing, setup, tasks
+from api import setup, tasks
 import world
 from core import op
 from ggg import Event, Notification, Task, TaskExecution, TaskSchedule, UserProfile
-from kit import call, denied, fire_schedules, fire_timers, later, ok
+from kit import call, denied, fire_schedules, fire_timers, later, ok, timers_but_the_look
 
 NS = 1_000_000_000
 
@@ -15,21 +15,15 @@ DAY = 86400
 CHECK = [{"op": "notification_send", "args": {"recipient": "Department:Finance", "title": "Check overdue invoices"}}]
 
 
-@pytest.fixture(autouse=True)
-def only_the_timers_of_the_test(monkeypatch):
-    """The realm arms a daily timer of its own once (api/listing.resume): not in these tests, which count timers."""
-    monkeypatch.setitem(listing._timer, "armed", True)
-
-
 def test_story_a_daily_invoice_check():
     world.build()
     ok("task_create", "ctl", name="invoice-check", steps=CHECK)
     ok("task_add_schedule", "ctl", task="invoice-check", run_at=fake_chain.now() + 3600, repeat_every=DAY)
-    assert fake_chain.state["timers"][0][0] == 3600
+    assert timers_but_the_look()[0][0] == 3600
     for _ in range(4):
         later(DAY)
         fire_schedules()
-    assert Notification.count() == 4 and len(fake_chain.state["timers"]) == 1
+    assert Notification.count() == 4 and len(timers_but_the_look()) == 1
     runs = ok("task_logs", "ctl", task="invoice-check", count=3)["runs"]
     assert [r["name"] for r in runs] == ["invoice-check#4", "invoice-check#3", "invoice-check#2"]
     assert {r["status"] for r in runs} == {"completed"}
@@ -47,7 +41,7 @@ def test_a_run_that_traps_leaves_the_next_one_set(monkeypatch):
     later(3600)
     monkeypatch.setattr(tasks, "execute", lambda task: pytest.fail("the run shares the message of its schedule"))
     fire_timers()
-    assert [secs for secs, _ in fake_chain.state["timers"]] == [DAY, 0]
+    assert [secs for secs, _ in timers_but_the_look()] == [DAY, 0]
     monkeypatch.undo()
     fake_chain.state["timers"].pop()  # the run, which trapped
     later(DAY)
@@ -157,7 +151,8 @@ def test_rearm_after_upgrade():
     ok("task_add_schedule", "ctl", task="payroll", run_at=fake_chain.now() + DAY)
     fake_chain.state["timers"] = []
     setup.start()
-    assert len(fake_chain.state["timers"]) == 1
+    # its run, and the timer that runs it once more if that run trapped (tasks.arm)
+    assert [secs for secs, _ in fake_chain.state["timers"]] == [DAY, DAY + tasks.STUCK]
 
 
 def test_rearm_sets_enabled_schedules_a_page_at_a_time(monkeypatch):
@@ -173,10 +168,11 @@ def test_rearm_sets_enabled_schedules_a_page_at_a_time(monkeypatch):
     assert TaskSchedule["a@1"].disabled
     fake_chain.state["timers"] = []
     setup.start()
-    assert [s for s, _ in fake_chain.state["timers"]] == [100, 300, 0]
+    again = tasks.STUCK  # each schedule of one run has a second timer, for a run that trapped (tasks.arm)
+    assert [s for s, _ in fake_chain.state["timers"]] == [100, 100 + again, 300, 300 + again, 0]
     rest = fake_chain.state["timers"].pop()[1]
     rest()
-    assert [s for s, _ in fake_chain.state["timers"]] == [100, 300, 400]
+    assert [s for s, _ in fake_chain.state["timers"]] == [100, 100 + again, 300, 300 + again, 400, 400 + again]
 
 
 def test_task_permissions():
@@ -273,7 +269,7 @@ def test_a_task_is_scheduled_by_a_user_calling_for_themselves_and_by_no_codex_ex
         out = json.loads(op.run(op.dispatch("task_schedule", args, origin=origin, signer=signer,
                                             declared=("task_schedule",))))
         assert out["kind"] == "invalid_argument" and f"not by a {origin}" in out["error"], origin
-    assert Task.count() == 0 and fake_chain.state["timers"] == []
+    assert Task.count() == 0 and timers_but_the_look() == []
     assert lapse(fake_chain.now() + 10) == "TASK-1"
 
 
@@ -311,7 +307,7 @@ def test_a_named_task_that_has_run_can_still_be_cancelled():
 def test_a_task_scheduled_for_a_time_that_has_passed_runs_at_once():
     clerk()
     lapse(fake_chain.now() - 5)
-    assert fake_chain.state["timers"][0][0] == 0
+    assert timers_but_the_look()[0][0] == 0
     fire_timers()
     assert Notification.count() == 1
 
@@ -424,7 +420,7 @@ def test_the_tasks_of_the_scheduler_are_armed_again_after_an_upgrade():
     name = lapse(fake_chain.now() + 100)
     fake_chain.state["timers"] = []
     setup.start()
-    assert len(fake_chain.state["timers"]) == 1
+    assert [secs for secs, _ in fake_chain.state["timers"]] == [100, 100 + tasks.STUCK]
     later(100)
     fire_timers()
     assert Task[name].status == "completed"
@@ -433,3 +429,14 @@ def test_the_tasks_of_the_scheduler_are_armed_again_after_an_upgrade():
 def test_task_names_that_task_schedule_gives_are_not_for_task_create():
     world.build()
     assert "named by task_schedule" in denied("task_create", "ctl", name="TASK-7", steps=[])
+
+
+def test_an_export_shows_a_steps_arguments_as_the_task_list_does():
+    world.build()
+    step = {"op": "invite_create", "args": {"code": "SECRET-CODE-1234567890", "profile": "member"}}
+    ok("task_create", "ctl", name="invite-later", steps=[step])
+    (row,) = [r for r in ok("realm_export", "ctl", entity="TaskStep")["rows"] if r.get("action")]
+    exported = json.loads(row["action"])
+    listed = next(t for t in ok("task_list", "ctl")["tasks"] if t["name"] == "invite-later")["steps"][0]
+    assert exported["op"] == "invite_create" and exported["args"] == listed["args"]
+    assert "SECRET-CODE-1234567890" not in row["action"]

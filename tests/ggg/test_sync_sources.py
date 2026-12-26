@@ -597,6 +597,7 @@ def test_a_release_names_chapters_the_realm_stores_and_is_never_edited():
 def test_a_publication_is_governed_by_the_root_and_needs_its_permission():
     assert "needs legislation.publish" in denied("legislation_release_publish", "alice", **release())
     world.policy(world.Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     assert ok("legislation_release_publish", "ctl", **release())["requires_vote"]
     assert Release["x/town@1.0.0"] is None
 

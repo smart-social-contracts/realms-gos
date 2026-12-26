@@ -5,7 +5,6 @@
 	import Footer from './Footer.svelte';
 	import DemoBanner from '$lib/components/DemoBanner.svelte';
 	import EnvironmentBar from '$lib/components/EnvironmentBar.svelte';
-	import DelegationBanner from '$lib/components/DelegationBanner.svelte';
 	import ApprovalSentNotice from '$lib/components/ApprovalSentNotice.svelte';
 	import PageBreadcrumb from '$lib/components/PageBreadcrumb.svelte';
 	import { afterNavigate, goto } from '$app/navigation';
@@ -305,7 +304,6 @@
 					aria-hidden="true"
 				></div>
 			{/if}
-			<DelegationBanner />
 			<ApprovalSentNotice />
 
 			<div

@@ -3,8 +3,10 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Optional
 
@@ -64,49 +66,95 @@ def _find_project_root() -> Path:
     return Path.cwd()
 
 
+# The file registry a reset installs: the release the product sheet (casals.json) pins, checked by its sha256 before
+# anything is touched (a test keeps these in step with the sheet).
+RESET_REGISTRY_RELEASE = "v0.1.2"
+RESET_REGISTRY_SHA256 = "9e6d85c8bf4695b38c3ae63b62a2636d54c5849073cc97e98e95415e8d1a7d21"
+RESET_REGISTRY_URL = ("https://github.com/smart-social-contracts/file-registry/releases/download/"
+                      f"{RESET_REGISTRY_RELEASE}/file_registry.wasm.gz")
+
+
+def _pinned_registry_wasm() -> Path:
+    """The pinned file registry wasm, from the cache or downloaded; its sha256 checked, else nothing is installed."""
+    from .local import realms_home
+
+    dest = realms_home() / "cache" / "file-registry" / RESET_REGISTRY_RELEASE / "file_registry.wasm.gz"
+    if not dest.is_file():
+        import urllib.request
+
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        part = dest.with_suffix(".part")
+        console.print(f"  download {RESET_REGISTRY_URL}")
+        try:
+            with urllib.request.urlopen(RESET_REGISTRY_URL, timeout=120) as resp:
+                part.write_bytes(resp.read())
+        except Exception as exc:
+            part.unlink(missing_ok=True)
+            raise RuntimeError(f"could not fetch file registry {RESET_REGISTRY_RELEASE}: {exc}; nothing was changed")
+        part.replace(dest)
+    actual = hashlib.sha256(dest.read_bytes()).hexdigest()
+    if actual != RESET_REGISTRY_SHA256:
+        dest.unlink(missing_ok=True)
+        raise RuntimeError(f"file registry {RESET_REGISTRY_RELEASE} has sha256 {actual}, not the pinned "
+                           f"{RESET_REGISTRY_SHA256} (deleted); nothing was changed")
+    return dest
+
+
 def files_reset_command(
     network: str,
     registry: Optional[str] = None,
     identity: Optional[str] = None,
+    allow_non_local: bool = False,
+    confirm_id: Optional[str] = None,
 ):
-    """Reinstall the file registry canister (wipes all stored files)."""
+    """Reinstall the file registry canister (wipes all stored files).
+
+    Only on a local replica, unless ``allow_non_local``. The pinned wasm is fetched and checked first, then the
+    canister id must be typed (or given as ``confirm_id``); one reinstall, as ``identity``, does the rest."""
+    from ..package_digest import is_local_network
+
+    if not is_local_network(network) and not allow_non_local:
+        raise RuntimeError(f"files reset wipes every published package: on {network} it needs --allow-non-local; "
+                           "nothing was changed")
     reg = _resolve_registry(network, registry)
     root = _find_project_root()
-
-    console.print(f"[bold red]Resetting file registry {reg} on {network}...[/bold red]")
+    wasm_path = _pinned_registry_wasm()
+    console.print(f"[bold red]This wipes every file of the file registry {reg} on {network} and installs "
+                  f"file-registry {RESET_REGISTRY_RELEASE}.[/bold red]")
+    typed = confirm_id
+    if typed is None:
+        if not sys.stdin.isatty():
+            raise RuntimeError("no terminal to type the canister id in: pass --confirm-id <id>; nothing was changed")
+        typed = typer.prompt("Type the canister id to wipe it")
+    if typed.strip() != reg:
+        raise RuntimeError(f"{typed.strip()!r} is not {reg}; nothing was changed")
 
     icp_network = ["-n", _ICP_NETWORK_ALIASES.get(network, network)]
-
-    console.print("  Uninstalling canister code...")
-    cmd = ["icp", "canister", "uninstall", reg, *icp_network]
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=root)
-    if result.returncode != 0:
-        raise RuntimeError(f"uninstall-code failed: {result.stderr}")
-
-    console.print("  Fetching file_registry WASM (gos-as-a-service release)...")
-    result = subprocess.run(
-        ["python3", "scripts/fetch_gos_artifacts.py", "--what", "wasms"],
-        capture_output=True, text=True, cwd=root,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"WASM fetch failed: {result.stderr or result.stdout}")
-
-    wasm_path = root / ".external-wasms" / "file_registry.wasm.gz"
-    if not wasm_path.exists():
-        raise RuntimeError(f"fetched wasm not found at {wasm_path}")
-    console.print("  Installing fresh canister...")
-    cmd = [
-        "icp", "canister", "install", reg,
-        "--wasm", str(wasm_path),
-        "--mode", "install", "--yes", *icp_network,
-    ]
+    console.print("  Reinstalling the canister...")
+    cmd = ["icp", "canister", "install", reg, "--wasm", str(wasm_path), "--mode", "reinstall", "--yes", *icp_network]
     if identity:
         cmd.extend(["--identity", _ICP_IDENTITY_ALIASES.get(identity, identity)])
     result = subprocess.run(cmd, capture_output=True, text=True, cwd=root)
     if result.returncode != 0:
-        raise RuntimeError(f"canister install failed: {result.stderr}")
+        raise RuntimeError(f"canister reinstall failed: {result.stderr}")
 
     console.print("[bold green]File registry reset complete.[/bold green]")
+
+
+# A page's packages are exactly the ones its package-lock.json lists, and no package's install script runs.
+NPM_CI = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+
+
+def install_page(fe_dir: Path) -> str:
+    """Install the packages of the page in ``fe_dir`` from its lockfile; "" once done, else why not."""
+    if not (fe_dir / "package-lock.json").is_file():
+        return ("it has no package-lock.json, and a page is built only from its lockfile: make one there with "
+                "`npm install --package-lock-only --ignore-scripts` and commit it")
+    result = subprocess.run(NPM_CI, cwd=fe_dir, capture_output=True, text=True)
+    if result.returncode != 0:
+        return ("npm ci refused its package-lock.json (it does not match package.json, or a locked package could "
+                f"not be fetched): {result.stderr.strip()[-300:]}")
+    return ""
 
 
 def files_build_command(
@@ -114,8 +162,8 @@ def files_build_command(
 ):
     """Build frontend-rt bundles for extensions that have a package.json.
 
-    Runs ``npm install && npm run build`` in each extension's frontend-rt/ directory
-    and verifies that dist/index.js is produced.
+    Installs each extension's frontend-rt/ from its package-lock.json (``npm ci --ignore-scripts``), runs
+    ``npm run build`` and verifies that dist/index.js is produced.
     """
     root = _find_project_root()
     ext_root = root / "extensions" / "extensions"
@@ -146,12 +194,9 @@ def files_build_command(
         fe_dir = ed / "frontend-rt"
         console.print(f"[blue]  Building {ed.name}...[/blue]")
 
-        result = subprocess.run(
-            ["npm", "install"], cwd=fe_dir, capture_output=True, text=True
-        )
-        if result.returncode != 0:
-            console.print(f"[red]    ✗ npm install failed[/red]")
-            console.print(f"[dim]      {result.stderr.strip()[:200]}[/dim]")
+        problem = install_page(fe_dir)
+        if problem:
+            console.print(f"[red]    ✗ {ed.name} is not built: {problem}[/red]")
             failed.append(ed.name)
             continue
 
@@ -180,6 +225,89 @@ def files_build_command(
     console.print(f"\n[bold green]All {len(ext_dirs)} extension bundles built successfully.[/bold green]")
 
 
+def checkout_packages(root: Path, codex_names=None, extension_names=None, codices=True, extensions=True) -> dict:
+    """The packages of the checkout at ``root``, ``{(id, version): {registry path: bytes}}``: every codex of
+    codices/codices and extension of extensions/extensions (not the ``_`` folders, and only those named when names are
+    given), each with the files a publish of it uploads (``extension_uploads``), as they are now."""
+    from .extension import extension_uploads
+
+    found: dict = {}
+    folders = ((root / "codices" / "codices", "codex", codices, codex_names),
+               (root / "extensions" / "extensions", "extension", extensions, extension_names))
+    for folder, kind, wanted, names in folders:
+        if not wanted or not folder.is_dir():
+            continue
+        for d in sorted(folder.iterdir()):
+            if not d.is_dir() or d.name.startswith("_") or not (d / "manifest.json").is_file():
+                continue
+            if names is not None and d.name not in names:
+                continue
+            manifest = json.loads((d / "manifest.json").read_text())
+            pid = (manifest.get("id") if kind == "codex" else None) or manifest.get("id") or manifest.get("name") or d.name
+            specs, _ = extension_uploads(str(d), manifest, pid)
+            found[(pid, manifest.get("version") or "0.0.0")] = {path: Path(local).read_bytes() for path, local in specs}
+    return found
+
+
+def files_lock_command(version: str, out: str, from_tar: Optional[str] = None) -> None:
+    """Write the list of the packages of release ``version`` (written without a leading "v": 0.8.3, main) as
+    ``packages.lock.json`` (package_digest.build_lock): from the checkout, or from a tar of ``realms files
+    pack-packages`` (``from_tar``), which runs no build."""
+    from ..package_digest import build_lock, lock_entries, read_packages_tar
+
+    try:
+        packages = read_packages_tar(Path(from_tar).read_bytes()) if from_tar else checkout_packages(
+            _find_project_root())
+        data = build_lock(lock_entries(packages), version)
+    except ValueError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+    Path(out).write_bytes(data)
+    count = len(json.loads(data)["packages"])
+    console.print(f"[green]✓ {out}: {count} packages of {version}[/green]")
+
+
+def files_pack_packages_command(out: str) -> None:
+    """Write every package of the checkout, the files a publish uploads as they are now (bundles built), as one tar of
+    ext/<id>/<version>/<path> (package_digest.write_packages_tar): what a release's packages are published from, by
+    ``realms files publish-packages``, so that the registry gets the bytes its list names."""
+    from ..package_digest import write_packages_tar
+
+    packages = checkout_packages(_find_project_root())
+    write_packages_tar(packages, out)
+    console.print(f"[green]✓ {out}: {len(packages)} packages[/green]")
+
+
+def files_publish_packages_command(tar: str, lock: str, network: str, registry: Optional[str] = None,
+                                   identity: Optional[str] = None) -> None:
+    """Publish a release's packages from its tar (``pack-packages``) with its list (``lock``): everything is checked
+    before the first upload (only regular files under ext/<id>/<version>/, no absolute path, "..", link or name twice;
+    every listed package there at its listed version and digest, nothing else), and then each package's files are
+    uploaded as the tar holds them."""
+    from ..package_digest import check_packages, read_lock, read_packages_tar
+
+    try:
+        listed = read_lock(Path(lock).read_bytes())
+        packages = read_packages_tar(Path(tar).read_bytes())
+        check_packages(packages, listed)
+    except ValueError as e:
+        console.print(f"[red]{tar}: {e}: nothing was published[/red]")
+        raise typer.Exit(1)
+    reg = _resolve_registry(network, registry)
+    with tempfile.TemporaryDirectory() as tmp:
+        for (pid, version), files in sorted(packages.items()):
+            namespace = f"ext/{pid}/{version}"
+            existing = _fetch_namespace_hashes(reg, namespace, network, identity)
+            for path, data in sorted(files.items()):
+                local = os.path.join(tmp, "file")
+                Path(local).write_bytes(data)
+                if _upload_one_file(reg, namespace, path, local, network, identity, existing) == "failed":
+                    console.print(f"[red]{namespace}/{path} did not upload[/red]")
+                    raise typer.Exit(1)
+            _publish_namespace(reg, namespace, network, identity)
+            console.print(f"[green]✓ {namespace}[/green]")
+
+
 def files_publish_command(
     network: str,
     registry: Optional[str] = None,
@@ -188,11 +316,27 @@ def files_publish_command(
     codices_only: bool = False,
     extension_names: Optional[list[str]] = None,
     codex_names: Optional[list[str]] = None,
+    lock: Optional[str] = None,
 ):
     """Publish extensions and codices to the file registry.
 
     extension_names / codex_names: if provided, only publish these specific IDs.
+    lock: a release's packages.lock.json; a package whose digest is not the one it lists is a failure, so what is
+    published is what the list names.
     """
+    from ..package_digest import lock_entries, read_lock
+
+    if lock:  # every chosen package against the list, before anything is uploaded
+        listed = read_lock(Path(lock).read_bytes())
+        chosen = checkout_packages(_find_project_root(), codex_names, extension_names, codices=not extensions_only,
+                                   extensions=not codices_only)
+        for entry in lock_entries(chosen):
+            want = listed.get(entry["id"])
+            if not want or (want["version"], want["digest"]) != (entry["version"], entry["digest"]):
+                console.print(f"[red]{entry['id']} {entry['version']} is {entry['digest']}, not what {lock} lists "
+                              f"({want}): nothing was published[/red]")
+                raise typer.Exit(1)
+
     reg = _resolve_registry(network, registry)
     root = _find_project_root()
     ext_root = root / "extensions" / "extensions"
@@ -217,7 +361,11 @@ def files_publish_command(
                         source_dir=str(cd),
                         network=network,
                         identity=identity,
+                        without_manifest=True,
                     )
+                    if lock:  # a release publishes what its list names, and main is not in it
+                        successes += 1
+                        continue
                     console.print(f"also publishing {cd.name}@main")
                     publish_codex_command(
                         registry=reg,
@@ -225,6 +373,7 @@ def files_publish_command(
                         network=network,
                         identity=identity,
                         version="main",
+                        without_manifest=True,
                     )
                     successes += 1
                 except (typer.Exit, SystemExit):
@@ -415,6 +564,7 @@ def files_publish_release_command(
     casals: Optional[str] = None,
     assets_wasm: Optional[str] = None,
     registry_backend: Optional[str] = None,
+    packages_lock: Optional[str] = None,
 ):
     """Publish a realm release fully on-chain (replaces the GitHub-release + off-chain
     worker download path).
@@ -428,11 +578,35 @@ def files_publish_release_command(
         WASM (the latter carrying bundle_namespace = the frontend namespace) so Casals
         can install + upload the bundle per realm;
       - --registry-backend: record the version in the realm version catalog.
+      - --packages-lock: the release's packages.lock.json, uploaded as release/<version>/packages.lock.json; its
+        sha256 (64 lowercase hex digits) goes to publish_version as ``packages_lock_sha256``. The version is written
+        without a leading "v" and must be the list's ``gos_version``, which is what the realm's ``status`` says without
+        its "v": a build published as ``main`` is packed with ``--version main``.
     """
     reg = _resolve_registry(network, registry)
+    lock_hash = ""
+    if packages_lock:
+        from ..package_digest import LOCK_NAME, lock_namespace, read_lock
 
-    if not backend_wasm and not frontend_dist:
-        raise typer.BadParameter("provide at least one of --backend-wasm / --frontend-dist")
+        if version.startswith("v"):
+            raise typer.BadParameter(f"a release's list is published for {version[1:]!r}, not {version!r}: no leading v")
+        try:
+            read_lock(Path(packages_lock).read_bytes(), version)
+        except ValueError as e:
+            raise typer.BadParameter(f"{packages_lock}: {e}")
+        lock_hash = _sha256_file(packages_lock)
+        lock_ns = lock_namespace(version)
+        console.print(f"\n[bold]Packages list → {reg}:{lock_ns}/{LOCK_NAME}[/bold]  sha256={lock_hash}")
+        existing = _fetch_namespace_hashes(reg, lock_ns, network, identity)
+        with tempfile.TemporaryDirectory() as tmp:
+            named = os.path.join(tmp, LOCK_NAME)
+            shutil.copyfile(packages_lock, named)
+            if _upload_one_file(reg, lock_ns, LOCK_NAME, named, network, identity, existing) == "failed":
+                raise typer.Exit(1)
+        _publish_namespace(reg, lock_ns, network, identity)
+
+    if not backend_wasm and not frontend_dist and not packages_lock:
+        raise typer.BadParameter("provide at least one of --backend-wasm / --frontend-dist / --packages-lock")
 
     backend_ns = f"wasm/{family}-backend/{version}"
     frontend_ns = f"frontend/{family}-assets/{version}"
@@ -524,6 +698,7 @@ def files_publish_release_command(
             "frontend_tar_url": f"fileregistry://{reg}/{frontend_ns}" if frontend_dist else "",
             "backend_wasm_hash": backend_hash,
             "frontend_tar_hash": "",
+            **({"packages_lock_sha256": lock_hash} if lock_hash else {}),
         })
         candid_arg = '("' + pv.replace("\\", "\\\\").replace('"', '\\"') + '")'
         raw = _dfx_call(registry_backend, "publish_version", candid_arg, network, identity, timeout=120)

@@ -148,7 +148,7 @@ def realm(request, wasm_of, people):
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=True)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
     ok(realm, "setup_step", founder, step="tokens", accounting_currency="DOM", accounting_currency_decimals=8)
-    ok(realm, "setup_launch", founder)
+    realm.launch(founder)
     for member in (alice, people["bob"]):
         ok(realm, "realm_join", member)
     ok(realm, "proposal_create", alice, title="Bike lane")

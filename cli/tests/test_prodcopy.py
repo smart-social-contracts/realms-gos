@@ -346,3 +346,123 @@ class TestCompare:
         assert next(r for r in rows if r["orchestra"] == "realms-product" and r["canister"] == "casals-backend")["result"] \
             == "unreproducible"
         assert not local.comparison_failed(rows) and local.comparison_failed(rows, strict=True)
+
+
+# ── the monitor's key ────────────────────────────────────────────────────────
+
+
+class _Reply:
+    def __init__(self, status, body=None):
+        self.status_code, self._body = status, body or {}
+
+    def json(self):
+        return self._body
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+def _monitor(monkeypatch, accepts):
+    """A monitor that answers /cycles to a bearer in ``accepts`` (None: to anyone) and 401 otherwise."""
+    seen = []
+
+    def get(url, headers=None, timeout=None):
+        seen.append(dict(headers or {}))
+        given = (headers or {}).get("Authorization", "").removeprefix("Bearer ")
+        return _Reply(200, {"canisters": []}) if accepts is None or given in accepts else _Reply(401)
+
+    monkeypatch.setattr(d.requests, "get", get)
+    return seen
+
+
+def test_the_monitor_gets_the_key_from_the_environment_as_a_bearer_and_no_record_keeps_it(monkeypatch):
+    monkeypatch.setenv(d.MONITOR_KEY_ENV, "read-key-1")
+    seen = _monitor(monkeypatch, {"read-key-1"})
+    reader = d.ProdReader("https://monitor.test")
+    assert reader.monitor("cond-1") == {"canisters": []}
+    assert seen == [{"Authorization": "Bearer read-key-1"}]
+    assert "read-key-1" not in json.dumps(reader.record)
+
+
+def test_without_a_key_a_monitor_that_asks_for_one_says_what_is_missing(monkeypatch):
+    monkeypatch.delenv(d.MONITOR_KEY_ENV, raising=False)
+    seen = _monitor(monkeypatch, {"read-key-1"})
+    with pytest.raises(d.MonitorKeyMissing, match="set CASALS_MONITOR_KEY to the operator's token, or to this "
+                                                  "conductor's read key"):
+        d.ProdReader("https://monitor.test").monitor("cond-1")
+    assert seen == [{}]  # nothing was sent in its place
+
+
+def test_a_key_the_monitor_refuses_is_named_as_refused(monkeypatch):
+    monkeypatch.setenv(d.MONITOR_KEY_ENV, "rotated")
+    _monitor(monkeypatch, {"read-key-1"})
+    with pytest.raises(d.MonitorKeyMissing, match="refused the key in CASALS_MONITOR_KEY for cond-1"):
+        d.ProdReader("https://monitor.test").monitor("cond-1")
+
+
+def test_a_monitor_that_asks_for_no_key_is_read_as_before(monkeypatch):
+    monkeypatch.delenv(d.MONITOR_KEY_ENV, raising=False)
+    seen = _monitor(monkeypatch, None)
+    assert d.ProdReader("https://monitor.test").monitor("cond-1") == {"canisters": []}
+    assert seen == [{}]
+
+
+class TestTheCopyStaysInItsFolders:
+    """A manifest someone else made cannot write outside the copy's folder nor take files from outside the checkout."""
+
+    @pytest.mark.parametrize("name", ["../elsewhere", "/tmp/prodcopy-elsewhere", "Realms Product", ""])
+    def test_an_orchestra_name_that_is_not_a_plain_folder_name_is_refused(self, manifest, name):
+        bad = copy.deepcopy(manifest)
+        bad["orchestras"][0]["sheet"]["document"]["name"] = name
+        with pytest.raises(ValueError, match="is not a-z, 0-9 and '-'"):
+            local.plan_copy(bad)
+
+    @pytest.mark.parametrize("source", ["local:../../outside", "local:/etc/hostname", "local:a/../../outside"])
+    def test_a_local_source_outside_the_checkout_is_refused(self, tmp_path, source):
+        (tmp_path / "outside").mkdir()
+        (tmp_path / "outside" / "secret").write_text("key")
+        checkout = tmp_path / "checkouts" / "casals"
+        checkout.mkdir(parents=True)
+        plan = local.OrchestraPlan("casals", {}, [local.Fetch(source, "bundles/x")])
+        with pytest.raises(ValueError, match="not a path inside the checkout|leads out of"):
+            local.fetch_all([plan], tmp_path / "work", {"casals": checkout}, None, None)
+        assert not (tmp_path / "work" / "casals" / "bundles" / "x").exists()
+
+    def test_a_link_in_a_local_source_is_refused(self, tmp_path):
+        (tmp_path / "outside").mkdir()
+        (tmp_path / "outside" / "id_ed25519").write_text("key")
+        checkout = tmp_path / "checkout"
+        (checkout / "dist").mkdir(parents=True)
+        (checkout / "dist" / "index.html").write_text("<html>")
+        (checkout / "dist" / "ssh").symlink_to(tmp_path / "outside")
+        plan = local.OrchestraPlan("casals", {}, [local.Fetch("local:dist", "bundles/dist")])
+        with pytest.raises(ValueError, match="symbolic link"):
+            local.fetch_all([plan], tmp_path / "work", {"casals": checkout}, None, None)
+        assert not list((tmp_path / "work").rglob("id_ed25519"))
+
+
+def test_apply_runs_casals_up_on_the_local_copy_without_asking(manifest, tmp_path, monkeypatch):
+    import types
+
+    from realms.cli.commands import prodcopy as pc
+
+    calls = []
+
+    class Net:
+        def __init__(self, **kw):
+            pass
+
+        def casals_run(self, path, *args, capture=False):
+            calls.append(args)
+            return types.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(pc.local_mod, "LocalNetwork", Net)
+    monkeypatch.setattr(pc.local_mod, "fetch_all", lambda *a, **k: None)
+    monkeypatch.setattr(pc, "_compare_and_report", lambda *a, **k: None)
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest))
+    pc.apply_cmd(manifest_path=path, to="local", workdir=tmp_path / "work", checkouts=[], only=[], casals="casals",
+                 casals_home=tmp_path / "home", port=8999, dry_run=False)
+    ups = [args for args in calls if args[:1] == ("up",)]
+    assert ups and all("--local" in args and "--yes" in args for args in ups)

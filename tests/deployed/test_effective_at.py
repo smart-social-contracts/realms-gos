@@ -41,12 +41,13 @@ def realm(wasm_of, people):
     ledger = mock_ledger.install(realm.pic, FUNDS)
     ok(realm, "token_register", ctl, symbol="DOM", ledger=ledger, decimals=8)
     ok(realm, "codex_install", founder, **codex_of("dominion"))
-    ok(realm, "setup_launch", founder)
+    # A proposal closes as soon as its outcome is certain, instead of after the voting window. Set in setup: from the
+    # launch the whole realm votes on it.
+    ok(realm, "governance_update", ctl, voting_window=0)
+    realm.launch(founder)
     code = ok(realm, "invite_create", ctl, max_uses=5)["invite"]["code"]
     for member in (alice, bob):
         ok(realm, "realm_join", member, code=code)
-    # A proposal closes as soon as its outcome is certain, instead of after the voting window.
-    ok(realm, "governance_update", ctl, voting_window=0)
     items = [{"concept": "funds", "amount": FUNDS}]  # paid into ROOT, the fund setup made for invoice payments
     invoice = ok(realm, "invoice_create", ctl, payer=alice, amount=FUNDS, items=items)["invoice"]
     assert ok(realm, "invoice_check", alice, invoice=invoice)["status"] == "paid"
@@ -69,6 +70,18 @@ def file_and_pass(realm, people, title, action, effective_at=None):
 
 def proposal(realm, who, proposal_id):
     return ok(realm, "proposal_get", who, query=True, proposal=proposal_id)["proposal"]
+
+
+def by_citizens(realm, people, op, **args):
+    """``op`` with ``args`` as the Dominion codex decides every governed call after the launch: as a vote of all the
+    citizens. The controller files it and the founder, Alice and Bob vote yes until it has run."""
+    filed = ok(realm, op, people["ctl"], **args)
+    assert filed.get("requires_vote"), filed
+    for voter in ("founder", "alice", "bob"):
+        if proposal(realm, people["alice"], filed["proposal"])["status"] != "voting":
+            break
+        ok(realm, "proposal_vote", people[voter], proposal=filed["proposal"], choice="yes")
+    assert proposal(realm, people["alice"], filed["proposal"])["status"] == "executed", filed
 
 
 def root_balance(realm, who):
@@ -146,9 +159,9 @@ def test_a_proposal_without_effective_at_runs_when_the_vote_closes(realm, people
 @pytest.fixture
 def hour_long_vote(realm, people):
     """Proposals filed in a test using this stay open for an hour, to their deadline, not just to the deciding vote."""
-    ok(realm, "governance_update", people["ctl"], voting_window=HOUR)
+    by_citizens(realm, people, "governance_update", voting_window=HOUR)
     yield
-    ok(realm, "governance_update", people["ctl"], voting_window=0)
+    by_citizens(realm, people, "governance_update", voting_window=0)
 
 
 def test_a_vote_that_ended_before_effective_at_is_accepted_though_its_timer_fires_after_it(realm, people, hour_long_vote):
@@ -203,17 +216,23 @@ GOVERNED = Types.Variant({"Done": Types.Opt(Types.Text), "Proposed": Types.Text}
 
 
 def test_ggg_proposal_stop_replies_done_without_an_id_then_proposed_under_a_voting_policy(realm, people):
-    """Last in the file: it gives the root department a voting policy, and nothing after it expects the old one."""
-    ctl, alice = people["ctl"], people["alice"]
+    """Last in the file: it gives the root department a seat and a voting policy, and nothing after it expects the old
+    ones. Under the Dominion codex no one decides alone for the root: the citizens' vote gives the founder its one seat,
+    which decides alone, first."""
+    founder, alice = people["founder"], people["alice"]
+    by_citizens(realm, people, "position_create", department="Administration", position="administration.chair",
+                title="Chair", profile="admin")
+    by_citizens(realm, people, "appoint", position="administration.chair", user=founder)
+    by_citizens(realm, people, "department_set_policy", department="Administration", m=1, n=1)
     scheduled = file_and_pass(realm, people, "Pay Bob, to be stopped", pay(realm, people["bob"], 50), realm.now() + HOUR)
     assert proposal(realm, alice, scheduled)["status"] == "execution_scheduled"
-    assert realm.ggg("ggg_proposal_stop", Types.Text, scheduled, GOVERNED, ctl) == {"Ok": {"Done": []}}  # no id
+    assert realm.ggg("ggg_proposal_stop", Types.Text, scheduled, GOVERNED, founder) == {"Ok": {"Done": []}}  # no id
     assert proposal(realm, alice, scheduled)["status"] == "withdrawn"
-    assert "Conflict" in realm.ggg("ggg_proposal_stop", Types.Text, scheduled, GOVERNED, ctl)["Err"]
+    assert "Conflict" in realm.ggg("ggg_proposal_stop", Types.Text, scheduled, GOVERNED, founder)["Err"]
 
     another = file_and_pass(realm, people, "Pay Bob, to be stopped by a vote", pay(realm, people["bob"], 50),
                             realm.now() + HOUR)
-    ok(realm, "department_set_policy", ctl, department="Administration", m=2, n=3)
-    filed = realm.ggg("ggg_proposal_stop", Types.Text, another, GOVERNED, ctl)["Ok"]["Proposed"]
+    ok(realm, "department_set_policy", founder, department="Administration", m=2, n=3)
+    filed = realm.ggg("ggg_proposal_stop", Types.Text, another, GOVERNED, founder)["Ok"]["Proposed"]
     assert proposal(realm, alice, filed)["action"] == {"op": "proposal_stop", "args": {"proposal": another}}
     assert proposal(realm, alice, another)["status"] == "execution_scheduled"  # a vote of the department stops it

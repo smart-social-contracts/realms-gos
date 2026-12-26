@@ -38,16 +38,20 @@ async function legacyExtensionCall(extension: string, fn: string, argsJson = '{}
 	return { success: true, response: typeof result === 'string' ? result : JSON.stringify(result) };
 }
 
+type OperationCall = (name: string, args?: Record<string, unknown>) => Promise<Reply>;
+
 /**
- * ``ctx.backend`` for in-process bundles: ``read`` / ``run`` of the active quarter, plus
- * ``extension_sync_call`` / ``extension_async_call`` with their old ``{success, response}`` reply.
+ * ``ctx.backend`` for the in-process bundle of extension ``id``: the ``read`` / ``run`` it is given, which reach only
+ * the operations its manifest declares, and ``extension_sync_call`` / ``extension_async_call`` of its own backend,
+ * with their old ``{success, response}`` reply.
  */
-export const realmExtensionBackend = {
-	read: quarter.read,
-	run: quarter.run,
-	extension_sync_call: legacyExtensionCall,
-	extension_async_call: legacyExtensionCall,
-};
+export function extensionBackend(id: string, read: OperationCall, run: OperationCall) {
+	const ownCall = (extension: string, fn: string, argsJson?: string) =>
+		extension === id
+			? legacyExtensionCall(id, fn, argsJson)
+			: Promise.resolve({ success: false, response: `${id} may call only its own backend, not ${extension}'s` });
+	return { read, run, extension_sync_call: ownCall, extension_async_call: ownCall };
+}
 
 // ── Re-exported helper types ───────────────────────────────────────────
 
@@ -121,10 +125,10 @@ export interface RealmExtensionContext {
 	version: string;
 
 	/**
-	 * The realm backend of the active quarter (`realmExtensionBackend`): `read(name, args)` and
-	 * `run(name, args)` call its operations and return `{ ok, ... }`; `extension_sync_call` /
-	 * `extension_async_call` remain for older bundles. The market_place extension gets the
-	 * marketplace adapter here instead.
+	 * The realm backend of the active quarter (`extensionBackend`): `read(name, args)` and
+	 * `run(name, args)` call the operations the manifest declares and return `{ ok, ... }`;
+	 * `extension_sync_call` / `extension_async_call` of the extension's own backend remain for older
+	 * bundles. The market_place extension gets the marketplace adapter here instead.
 	 */
 	backend: any;
 

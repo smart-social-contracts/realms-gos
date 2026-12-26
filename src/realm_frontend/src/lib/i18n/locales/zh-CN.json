@@ -208,6 +208,25 @@
       "review_token": "代币",
       "review_skipped": "已跳过",
       "review_color": "颜色",
+      "review_root_policy": "谁为领域做决定",
+      "review_root_policy_from_codex": "由法典设定。",
+      "review_root_policy_set_otherwise": "在向导之前已设定。除非你在下面两项中选择一项，否则保持不变。",
+      "review_root_policy_officer": "由一名负责人决定",
+      "review_root_policy_vote": "由全体成员投票决定",
+      "review_root_policy_choose": "请选择启动后谁为领域做决定：一名负责人，或全体成员投票。",
+      "review_root_policy_officer_means": "启动后，持有某项权限的一名负责人可独自代表整个领域行事，包括动用其资金。",
+      "review_root_policy_vote_means": "启动后，领域的根级事务（从普通基金付款、安装、配置、角色）由全体成员投票决定：{rule}；{quorum}。",
+      "review_root_policy_rule": "超过已投票数的 {percent}%",
+      "review_root_policy_rule_codex": "法典声明的已投票数多数",
+      "review_root_policy_quorum": "至少 {percent}% 的全体成员必须投票",
+      "review_root_policy_quorum_zero": "法定人数为 0 时，一票即可替所有人做决定",
+      "review_root_policy_quorum_codex": "适用法典声明的法定人数",
+      "review_root_policy_officer_is": "负责人：{who}。",
+      "review_root_policy_officer_you": "你",
+      "review_root_policy_nobody": "启动后没有人能担任这名负责人：除容器（canister）的控制者外，没有人在{department}中拥有席位，也没有人有权任命该部门的成员或改变其决策方式。",
+      "review_root_policy_empty_root": "以空的根部门启动",
+      "review_root_policy_empty_root_means": "这样一来，任何单独的负责人都无法填补{department}或改变其决策方式：只有全体成员投票才能做到，如果有容器的控制者，控制者也可以。",
+      "launch_blocked_empty_root": "该领域暂时无法启动：启动后，任何单独的负责人都无法填补{department}或改变其决策方式。请选择由全体成员投票，请领域的托管方将你设为管理员，或勾选“以空的根部门启动”。",
       "review_default": "默认",
       "how_it_will_look": "外观预览",
       "launch_progress": "启动进度",
@@ -443,6 +462,7 @@
     "decrypting": "正在解密私人数据...",
     "encrypted_banner": "您的私人数据使用 IC vetKeys 端到端加密。只有您可以解密。",
     "encryption_unavailable": "加密不可用{detail}。数据将以未加密方式存储。",
+    "encryption_retry": "加密暂时不可用{detail}。此领域的私人数据只以加密形式保存：请稍后再试。",
     "encryption_checking": "仍在检查加密。请稍后再试。",
     "not_signed_in": "未登录",
     "first_name": "名",
@@ -453,6 +473,17 @@
     "email": "电子邮件",
     "phone": "电话号码",
     "private_saved_encrypted": "私人数据已加密并成功保存！",
+    "private_not_saved_retry": "未保存：加密暂时不可用{detail}。请稍后再试。",
+    "private_not_saved_grant": "未保存：无法分发密钥{detail}。您之前的数据保持不变。",
+    "private_unreadable": "已保存，但无法分发密钥{detail}：在您再次保存之前，您的数据无法打开。",
+    "private_unread_notice": "无法读取您已保存的私人数据。在能读取之前不会覆盖保存：请重试。",
+    "private_locked_notice": "您已保存的私人数据现在无法打开：该领域可能已达到每日密钥上限，或周期不足。在能打开之前不会覆盖保存：请稍后重试。",
+    "private_loaded_check": "您已保存的私人数据现已加载。请检查后再保存。",
+    "try_again": "重试",
+    "replace_private": "替换我的私人数据",
+    "replace_confirm": "要用表单中的内容替换您已保存但现在无法打开的私人数据吗？之前保存的内容将永久丢失。",
+    "replace_confirm_button": "替换",
+    "private_saved_revoke_failed": "已保存，但仍有 {count} 位成员持有密钥：收回失败{detail}。",
     "private_saved_shared": "私人数据已加密、保存并与 {count} 位接收者共享。",
     "private_saved_unencrypted": "私人数据已保存（未加密）。",
     "private_update_failed": "更新私人数据失败",
@@ -468,6 +499,10 @@
     "no_share_audiences": "尚无管理员或部门可供共享。",
     "department": "（部门）",
     "members_gain_access": "{count} 位成员将获得读取权限。",
+    "partly_shared": "部分共享：{of} 位成员中有 {holding} 位持有您的数据。保持关闭不会新增任何人；打开即与所有成员共享。",
+    "sharing_stops": "保存后停止共享：{of} 位成员中的 {holding} 位将失去您的数据，除非您共享的另一个部门包含他们。",
+    "stop_sharing": "停止共享",
+    "stop_sharing_undo": "撤销",
     "save_sharing": "保存共享设置",
     "updating": "更新中…",
     "sharing_updated": "共享设置已更新。",
@@ -476,9 +511,6 @@
     "pending": "待处理"
   },
   "delegation": {
-    "acting_on_behalf": "代表 {grantor} 行事",
-    "your_identity": "您的身份 {you}",
-    "stop_acting": "停止代理",
     "action": {
       "member": {
         "asks": "{name} asks you to approve one action",
@@ -629,11 +661,11 @@
       "no_expiry": "No expiry",
       "pending_title": "Pending — accept to act on behalf",
       "pending_none": "No pending invitations.",
+      "link_not_pending": "此链接所指的授权并未等待您接受。",
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
-      "to_me_none": "None active.",
-      "act_as": "Act as them"
+      "to_me_none": "None active."
     },
     "form": {
       "title": "Grant power of attorney",
@@ -666,5 +698,16 @@
     "built_on_ic": "基于 Internet Computer 构建",
     "local_deployment": "本地部署",
     "test_flags": "测试标志"
+  },
+  "portal_session": {
+    "other_account_title": "另一个账户",
+    "other_account_body": "门户现在登录的是另一个账户，因此在你退出登录之前，此页面仍保持打开时使用的账户。"
+  },
+  "extension_runtime": {
+    "not_in_release": "此扩展不属于本领域的版本，因此只能在沙箱中运行（在其清单中设置 \"runtime\": \"sandboxed\"）。",
+    "no_checksum": "此扩展是在领域开始保存校验和之前安装的。请重新安装后在此打开。"
+  },
+  "extension_dialog": {
+    "from": "来自扩展 {extension}"
   }
 }

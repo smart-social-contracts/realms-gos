@@ -444,6 +444,8 @@ const ROWS: Row[] = [
 			await app.getByRole('button', { name: 'New request for proposal' }).click();
 			await app.getByLabel('Title').fill('Benches for the square');
 			await app.getByLabel('Description').fill('Twelve wooden benches.');
+			// The root, where one officer decides (root-vote.spec.ts leaves it so): a department that votes would only
+			// file the draft as a proposal.
 			await app.getByLabel('Requesting department').selectOption('Administration');
 			await app.getByRole('button', { name: 'Create draft' }).click();
 			await expect(app.getByText('Benches for the square').first()).toBeVisible();
@@ -508,6 +510,8 @@ const ROWS: Row[] = [
 				.getByRole('row', { name: new RegExp(id) })
 				.getByRole('button', { name: 'Install' })
 				.click();
+			// The page first shows what the registry's copy of that version names and declares, in the realm's dialog.
+			await frame.getByRole('button', { name: 'Install', exact: true }).last().click();
 			await expect.poll(installed, { timeout: 60_000 }).toContain(id);
 			await closeDialog(frame);
 

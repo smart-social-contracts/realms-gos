@@ -17,6 +17,9 @@ class Identity(Row):
     # The identifier a verifier the realm trusts gives for the person here (a passport's nullifier, hex): one person's
     # among that issuer's verified identities (core.verifiers). Empty for a proof a person reviewed.
     subject = String(default="")
+    # "<verifier canister>:<request number>": the request the realm made at a verifier it trusts for this identity
+    # (core.verifiers.ask). The verifier's answer counts for this identity only if it answers that request.
+    request = String(default="")
 
 
 class VerifierRequest(Row):

@@ -39,8 +39,17 @@ def self_id():
     return ic.id().to_str()
 
 
+_pinned = {"at": None}  # the time ``now`` reads while one is pinned (``pin``)
+
+
 def now():
-    return ic.time() // 1_000_000_000
+    return ic.time() // 1_000_000_000 if _pinned["at"] is None else _pinned["at"]
+
+
+def pin(seconds):
+    """Make ``now`` read ``seconds``, or the clock again with None: to work out once more, as of the time it was first
+    worked out, what was read from the clock then."""
+    _pinned["at"] = seconds
 
 
 def instructions():
@@ -71,11 +80,28 @@ def trap(message):
 
 
 def set_timer(secs, cb):
+    _outbound["calls"] += 1
     return ic.set_timer(Duration(secs), cb)
 
 
+_outbound = {"calls": 0}  # the calls to other canisters, HTTPS outcalls and timers made since the canister started
+
+
+def outbound():
+    """How many calls to other canisters, HTTPS outcalls and timers the canister has made, a count that only grows:
+    what changes something outside the database."""
+    return _outbound["calls"]
+
+
 def call(cid, method, candid="()", cycles=0):
-    res = yield ic.call_raw(Principal.from_str(cid), method, ic.candid_encode(candid), cycles)
+    return (yield from call_encoded(cid, method, ic.candid_encode(candid), cycles))
+
+
+def call_encoded(cid, method, arg, cycles=0):
+    """``call`` with ``arg`` encoded already, as binary Candid typed by its own types (ggg_api.to_binary): the IC's
+    encoder types Candid text by its values, so that a list takes its first item's type. Returns the reply as text."""
+    _outbound["calls"] += 1
+    res = yield ic.call_raw(Principal.from_str(cid), method, arg, cycles)
     if getattr(res, "Err", None) is not None:
         raise Exception(f"{method} on {cid} failed: {res.Err}")
     return ic.candid_decode(getattr(res, "Ok", res))
@@ -107,6 +133,7 @@ def http_get(url, max_bytes):
     request = {"url": url, "max_response_bytes": max_bytes, "method": {"get": None},
                "headers": [{"name": "Accept-Encoding", "value": "identity"}], "body": None,
                "transform": {"function": (ic.id(), "http_transform"), "context": b""}}
+    _outbound["calls"] += 1
     reply = yield management_canister.http_request(request).with_cycles(http_cycles(len(url.encode()) + 100, max_bytes))
     if "Ok" not in reply:
         raise Exception(f"GET {url} failed: {reply}")

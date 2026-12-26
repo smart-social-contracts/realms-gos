@@ -52,9 +52,9 @@ from core import legislation
 from core import packages
 from core import records
 from core.db import JSON_MAX, Conflict, Fail, each, find, first, next_id, view
-from core.frontend import store as store_file
+from core.frontend import EXT_HEADERS, store_files
 from core.op import GENERATOR, audit, op
-from ggg import ChapterSource, InstallJob, LayeredCodex, Proposal, Quarter, Realm
+from ggg import ChapterSource, Extension, InstallJob, LayeredCodex, Proposal, Quarter, Realm
 
 STEPS = ("fetch_change_list", "check_change_list", "fetch_chapters", "check_sources", "build", "switch")
 WAIT = "wait"  # staged: the pending codex waits for its proposal's effective_at, which switches it
@@ -68,6 +68,9 @@ LEFT = "this realm is no longer a quarter of the capital that announced the code
 MIXED = ("an install names a release (source and version) or a change list (url and checksum), not both: the realm "
          "installs the release and never reads the change list, so a vote would be told one install and the realm run "
          "another")
+PACKAGE_AND_LIST = ("an install names a codex of the file registry (codex and version) or what is at an address (url and "
+                    "checksum): a url without its checksum names nothing the realm checks, and the realm would install "
+                    "the codex of the registry")
 NO_OWN_LAYER = ("this realm has no layer of its own yet: its first layered codex names it, with a change list; a "
                 "release is installed after that")
 # A quarter stages what its capital announces: the change list, by its checksum, and the layers the capital staged. A
@@ -176,7 +179,7 @@ def announced_by_my_capital(job):
 def arm(job_id):
     """The job's current step in the next message, and a watch on it: a step that traps (the instruction limit)
     leaves nothing behind, not even a note that it started, so the mark is made here, in the message before."""
-    job = InstallJob[job_id]
+    job = InstallJob["id", job_id]
     staged, name = job.staged, job.step
     stamp = staged["armed"] = staged.get("armed", 0) + 1
     job.staged = staged
@@ -199,7 +202,7 @@ def begin(c, args):
         return {"codex": job.staged.get("codex"), "job": job.id}
     if job.status == "running" and job.step in (WAIT, "switch"):
         yield from switch(job)
-        return {"codex": InstallJob[job.id].staged["codex"], "job": job.id}
+        return {"codex": InstallJob["id", job.id].staged["codex"], "job": job.id}
     if job.status != "failed":
         fail(job, f"not done at the switch time: it was {job.status} in {job.step}")
     raise Fail(f"the install {job.id} failed in {job.step}: {job.error}")
@@ -213,8 +216,11 @@ def switch(job):
         else:
             yield from finish_package(job)
     except Fail as e:
-        fail(InstallJob[job.id], str(e))
+        fail(InstallJob["id", job.id], str(e))
         raise
+    ended_as = InstallJob["id", job.id]
+    if ended_as.status != "done":  # it ended while the switch waited: it says why, and nothing switched
+        raise Fail(f"the install {ended_as.id} failed in {ended_as.step}: {ended_as.error}")
 
 
 def prepare(proposal):
@@ -224,7 +230,7 @@ def prepare(proposal):
     action = proposal.action or {}
     args = action.get("args") or {}
     if (action.get("op") != "codex_install" or not isinstance(args, dict)
-            or not ("checksum" in args or change_list.names_release(args))):
+            or not (change_list.names_change_list(args) or change_list.names_release(args))):
         return
     from api import codex  # it imports this module
 
@@ -286,7 +292,7 @@ def view_of_named(job):
 def step(job_id):
     """One step of the job in its own message, then the timer for the next. A generator: steps 1 and 3 make
     outcalls, and the job may be stopped while one is out, so a step reads its job again after it."""
-    job = InstallJob[job_id]
+    job = InstallJob["id", job_id]
     if job is None or job.status != "running" or job.step == WAIT:
         return
     if chain.now() - began(job) > TIMEOUT:
@@ -296,12 +302,12 @@ def step(job_id):
         out = RUN[job.step](job)
         following = (yield from out) if isinstance(out, GENERATOR) else out  # the fetching steps are generators
     except Fail as e:
-        fail(InstallJob[job_id], str(e))
+        fail(InstallJob["id", job_id], str(e))
         return
     except Exception as e:  # noqa: BLE001  anything else is a bug in a step: the job records it instead of hanging
-        fail(InstallJob[job_id], f"{type(e).__name__}: {e}")
+        fail(InstallJob["id", job_id], f"{type(e).__name__}: {e}")
         return
-    job = InstallJob[job_id]
+    job = InstallJob["id", job_id]
     if following is None or job.status != "running":
         return
     job.step = following
@@ -311,14 +317,14 @@ def step(job_id):
 
 def expire(job_id):
     """The 24 hours are over: a job still at work fails. A staged job waits for its switch as before."""
-    job = InstallJob[job_id]
+    job = InstallJob["id", job_id]
     if job is not None and job.status == "running" and job.step != WAIT and chain.now() - began(job) >= TIMEOUT:
         fail(job, TIMED_OUT)
 
 
 def unfinished(job_id, name, stamp):
     """The step armed as ``stamp`` had STEP_LIMIT to finish: a job still running it has lost it."""
-    job = InstallJob[job_id]
+    job = InstallJob["id", job_id]
     if job is not None and job.status == "running" and job.step == name and job.staged.get("armed") == stamp:
         fail(job, f"step {name} did not complete (likely the instruction limit)")
 
@@ -332,7 +338,7 @@ def fail(job, reason):
 
     if announced(job):
         propagation.unschedule(job)
-    waiting = LayeredCodex[job.staged["codex"]] if job.staged.get("codex") else None
+    waiting = LayeredCodex["id", job.staged["codex"]] if job.staged.get("codex") else None
     if waiting is not None and waiting.status == "pending":
         codex_id = waiting.id
         if job.staged.get("was"):  # the row this legislation had before the install: back to what it was
@@ -354,15 +360,15 @@ def fetch_change_list(job):
         return "check_change_list"
     if "release" in job.change_list:
         yield from build_release_list(job)
-        return "check_change_list" if InstallJob[job.id].status == "running" else None
+        return "check_change_list" if InstallJob["id", job.id].status == "running" else None
     url, checksum = job.change_list["url"], job.change_list["checksum"]
-    if ChapterSource[checksum] is None:
+    if ChapterSource["sha256", checksum] is None:
         if announced(job):
-            if not (yield from fetch_from_capital(job, checksum, MAX_CHANGE_LIST)):
+            if not (yield from fetch_from_capital(job, checksum, MAX_CHANGE_LIST, store.store_text)):
                 return None
         else:
             status, body = yield from store.fetched(url, MAX_CHANGE_LIST)
-            job = InstallJob[job.id]
+            job = InstallJob["id", job.id]
             if job.status != "running":
                 return None
             receive_change_list(job, status, body)
@@ -374,7 +380,7 @@ def receive_change_list(job, status, body):
     url = job.change_list["url"]
     text = store.decoded(url, status, body, MAX_CHANGE_LIST, is_json=True)
     try:
-        store.store_chapter(job.change_list["checksum"], text)
+        store.store_text(job.change_list["checksum"], text)
     except Fail as e:
         raise Fail(f"the change list at {url}: {e}")
 
@@ -385,7 +391,7 @@ def build_release_list(job):
     record again. A generator."""
     release = release_of(job.change_list["release"])
     found = yield from records.read_active_records()
-    job = InstallJob[job.id]
+    job = InstallJob["id", job.id]
     if job.status != "running":
         return
     current = codex.active()
@@ -399,6 +405,9 @@ def check_change_list(job):
     """Step 2: the change list's rules, by itself and against this realm (core.change_list.parse and apply), or a
     package's list (core.packages.parse)."""
     if package_of(job) is not None:
+        if not store.of_extension(job) and not ("name" in job.change_list and "version" in job.change_list):
+            raise Fail(f"{job.change_list['url']} is a codex package's list: codex_install names the codex and version "
+                       "it installs beside url and checksum, for those who decide on it")
         return "fetch_package"
     if store.of_extension(job) or "name" in job.change_list or "version" in job.change_list:
         raise Fail(f"{job.change_list['url']} is not a package's list")
@@ -414,11 +423,11 @@ def fetch_chapters(job):
     listed, _, _ = prepared(job)
     if "layers" not in job.staged:
         yield from read_records(job, listed)
-        return "fetch_chapters" if InstallJob[job.id].status == "running" else None
+        return "fetch_chapters" if InstallJob["id", job.id].status == "running" else None
     for entry in wanted(job, listed):
-        if ChapterSource[entry["sha256"]] is None:
+        if ChapterSource["sha256", entry["sha256"]] is None:
             yield from fetch_chapter(job, entry)
-            return "fetch_chapters" if InstallJob[job.id].status == "running" else None
+            return "fetch_chapters" if InstallJob["id", job.id].status == "running" else None
     return "check_sources"
 
 
@@ -441,7 +450,7 @@ def read_records(job, listed):
     if release is not None:
         links.check_from_above(release["source"], release["version"])
     found = (yield from records.read_active_records()) if release is not None else []
-    job = InstallJob[job.id]
+    job = InstallJob["id", job.id]
     if job.status != "running":
         return
     stage_layers(job, found)
@@ -464,15 +473,15 @@ def fetch_chapter(job, entry):
     first of its URLs that serves the right ones. A capital that serves other bytes than the record names is noted
     (``refused_by_capital``) before the URLs are tried. A generator."""
     if announced(job):
-        if (yield from fetch_from_capital(job, entry["sha256"], MAX_CHAPTER)):
-            stage_fetched(InstallJob[job.id], entry, {"route": "capital"})
+        if (yield from fetch_from_capital(job, entry["sha256"], MAX_CHAPTER, store.store_chapter)):
+            stage_fetched(InstallJob["id", job.id], entry, {"route": "capital"})
         return
     refusals = []
     capital = vouching_capital(job, entry)
     if capital is not None:
         try:
             reply = yield from records.ask_realm(capital, "legislation_chapter", {"chapter": entry["sha256"]})
-            job = InstallJob[job.id]
+            job = InstallJob["id", job.id]
             if job.status != "running":
                 return
             receive_from_capital(job, entry, capital, reply.get("text"))
@@ -480,11 +489,11 @@ def fetch_chapter(job, entry):
         except Fail as e:
             refusals.append(str(e))
     for index, url in enumerate(entry["urls"]):
-        if InstallJob[job.id].status != "running":  # stopped while an earlier route was being tried
+        if InstallJob["id", job.id].status != "running":  # stopped while an earlier route was being tried
             return
         try:
             status, body = yield from store.fetched(url, MAX_CHAPTER)
-            job = InstallJob[job.id]
+            job = InstallJob["id", job.id]
             if job.status != "running":
                 return
             receive_chapter(job, entry, index, status, body)
@@ -545,13 +554,14 @@ def stage_fetched(job, entry, came):
     job.staged = staged
 
 
-def fetch_from_capital(job, sha256, most):
-    """The text the capital stores under ``sha256``, of at most ``most`` bytes, kept here under it. False when the job
+def fetch_from_capital(job, sha256, most, keep):
+    """The text the capital stores under ``sha256``, of at most ``most`` bytes, kept here under it by ``keep``
+    (``store.store_text`` for a change list, ``store.store_chapter`` for a chapter or a calendar). False when the job
     was stopped while the call was out. A generator."""
     if not announced_by_my_capital(job):
         raise Fail(LEFT)
     reply = yield from quarters.ask(quarters.capital(), "legislation_chapter", {"chapter": sha256})
-    if InstallJob[job.id].status != "running":
+    if InstallJob["id", job.id].status != "running":
         return False
     if not reply.get("ok"):
         raise Fail(f"the capital does not serve {sha256}: {reply.get('error')}")
@@ -559,7 +569,7 @@ def fetch_from_capital(job, sha256, most):
     if len(text.encode()) > most:
         raise Fail(f"{sha256} from the capital is above {most // 1024} KB")
     try:
-        store.store_chapter(sha256, text)
+        keep(sha256, text)
     except Fail as e:
         raise Fail(f"{sha256} from the capital: {e}")
     return True
@@ -570,7 +580,7 @@ def check_sources(job):
     chapter of the new codex has its bytes stored: a layer from above that the records moved on without this
     change list is caught here."""
     planned, _, _ = vouched(job)
-    missing = [chapter for chapter, item in change_list.named(planned) if ChapterSource[item["sha256"]] is None]
+    missing = [chapter for chapter, item in change_list.named(planned) if ChapterSource["sha256", item["sha256"]] is None]
     if missing:
         raise Fail(f"no bytes stored for {', '.join(missing)}: a layer from above is installed as a release")
     return "build"
@@ -582,7 +592,7 @@ def build(job):
     one again is refused, and one the realm ran before takes its old row. So is a change that the update rules of the
     codex in force do not allow, and a codex with update rules that could not be asked (api.update_rules). A generator."""
     planned, vouched_by, listed = vouched(job)
-    sources = {item["sha256"]: ChapterSource[item["sha256"]].source for _, item in change_list.named(planned)}
+    sources = {item["sha256"]: ChapterSource["sha256", item["sha256"]].source for _, item in change_list.named(planned)}
     out = legislation.build(planned, sources)
     if out["errors"]:
         raise Fail(out["errors"][0])
@@ -595,10 +605,11 @@ def build(job):
         raise Conflict(f"{codex_id} is already the active codex")
     if not announced(job):  # a quarter runs what its capital decided
         own = planned.layers[-1]
+        legislation.refuse_acts(out["views"], planned.paths, own)
         update_rules.refuse_unusable(out["views"], own)
         yield from update_rules.check(current, update_rules.chapters(entries, own), job.proposal,
                                       job.change_list.get("department", ""), out["views"], own)
-        job = InstallJob[job.id]
+        job = InstallJob["id", job.id]
         if job.status != "running":
             return None
         update_rules.attribute(current, entries, own, job.proposal, job.change_list.get("department", ""))
@@ -609,7 +620,7 @@ def build(job):
     if len(json.dumps(entries)) > JSON_MAX:
         raise Fail(f"a codex of {len(entries)} chapters with these URLs is more than the realm stores per codex")
     when = activates_at_of(job)
-    row = LayeredCodex[codex_id]
+    row = LayeredCodex["id", codex_id]
     was = view(row, *REUSED) if row is not None else None  # a legislation the realm ran before keeps its row
     if row is None:
         row = LayeredCodex(id=codex_id)
@@ -639,11 +650,11 @@ def confirm(job):
         if not reply.get("ok"):
             raise Fail(f"the capital refused: {reply.get('error')}")
     except Exception as e:  # noqa: BLE001  rejected, trapped or refused: the codex is not confirmed
-        job = InstallJob[job.id]
+        job = InstallJob["id", job.id]
         if job.status == "running":
             job.status, job.error = "paused", f"the capital did not confirm the codex: {e}"[:500]
         return None
-    job = InstallJob[job.id]
+    job = InstallJob["id", job.id]
     if job.status != "running":
         return None
     job.error = ""
@@ -683,7 +694,7 @@ def finish(job):
     active codex is checked first: already this one, nothing happens; another than the change list replaces, the
     install is stale and fails. The ``on_codex_activate`` hooks run in the message after (api.codex.switch): a hook
     never fails the switch (§9.3), and one that traps takes nothing of it with it."""
-    waiting = LayeredCodex[job.staged["codex"]] if job.staged.get("codex") else None
+    waiting = LayeredCodex["id", job.staged["codex"]] if job.staged.get("codex") else None
     if waiting is None:
         raise Fail("nothing is staged")
     current = codex.active()
@@ -708,7 +719,7 @@ def finish(job):
 def package_of(job):
     """The files of the package that ``job`` installs (core.packages.parse), or None when it installs a layered codex, or
     its list is not here yet."""
-    listed = ChapterSource[job.change_list["checksum"]] if "checksum" in job.change_list else None
+    listed = ChapterSource["sha256", job.change_list["checksum"]] if "checksum" in job.change_list else None
     if listed is None or not packages.is_package(listed.source):
         return None
     return packages.parse(listed.source, job.change_list["url"])
@@ -716,7 +727,7 @@ def package_of(job):
 
 def text_of(files, path):
     """The text of the package's file ``path``, if it is stored."""
-    row = ChapterSource["sha256:" + files[path]["sha256"]] if path in files else None
+    row = ChapterSource["sha256", "sha256:" + files[path]["sha256"]] if path in files else None
     return row.source if row is not None else None
 
 
@@ -741,6 +752,10 @@ def manifest_of(job, files):
     else:
         manifest = codex.read_manifest(text, "the package")
         name, version = manifest["id"], manifest["version"]
+        if not all(packages.safe(part) for part in (name, version)):  # a codex is known by its id alone, never its name
+            raise Fail("the package's manifest names no id and version: each is one part of a path, not empty")
+        if manifest.get("kind") != "codex":  # the files an approval's digest covers are a codex's only by this mark
+            raise Fail('the package\'s manifest does not say "kind": "codex": extension_install installs it')
         codex.runnable(manifest)
     wanted_name, wanted_version = named.get("name", name), named.get("version", version)
     if (wanted_name, wanted_version) != (name, version):
@@ -748,19 +763,20 @@ def manifest_of(job, files):
     return manifest, name, version
 
 
-def sealed(job, files):
-    """Who vouches for the package and its ``files``, or a Fail when the realm requires it and nobody does
-    (api.extensions.trust)."""
+def sealed(job, files, manifest):
+    """Who vouches for the package of ``files`` and ``manifest``, or a Fail when the realm requires it and nobody does
+    (api.extensions.trust_package): the approval must name the digest of the files the install takes."""
     named = job.change_list
-    return (yield from extensions.trust(named["checksum"].removeprefix("sha256:"), *extensions.place(named["url"]), files))
+    namespace, _ = extensions.place(named["url"])
+    return (yield from extensions.trust_package(named["checksum"], namespace, files, manifest))
 
 
-def publishing(name, version, checksum, but=""):
-    """The running job, other than ``but``, that puts the files of another package of ``name`` and ``version`` (one with
-    another ``checksum``) on the realm's frontend, or None."""
+def publishing(name, version, digest, but=""):
+    """The running job, other than ``but``, that puts the files of another package of ``name`` and ``version`` (one of
+    another package ``digest``) on the realm's frontend, or None."""
     return next((job.id for job in each(InstallJob, "status", "running")
                  if job.id != but and job.staged.get("publishing") == f"{name}@{version}"
-                 and job.change_list["checksum"] != checksum), None)
+                 and job.staged.get("files", job.change_list["checksum"]) != digest), None)
 
 
 def fetch_package(job):
@@ -770,6 +786,10 @@ def fetch_package(job):
     if text_of(files, packages.MANIFEST) is None:
         return (yield from fetch_text(job, files, packages.MANIFEST))
     manifest, name, version = manifest_of(job, files)
+    taken = sum(entry["size"] for path, entry in files.items() if packages.taken(path, manifest))
+    if taken > extensions.INSTALL_BYTES_MAX:  # by the list's sizes, before any file but the manifest is fetched
+        raise Fail(f"the package's files an install takes are {taken:,} bytes, more than the "
+                   f"{extensions.INSTALL_BYTES_MAX:,} the realm takes in one install")
     code = code_path(job, manifest)
     if code is not None and text_of(files, code) is None:
         return (yield from fetch_text(job, files, code))
@@ -778,15 +798,62 @@ def fetch_package(job):
     for path in files:
         if path.startswith("frontend/") and files[path]["size"] > extensions.FRONTEND_FILE_MAX:
             raise Fail(f"{path} is larger than the {extensions.FRONTEND_FILE_MAX} bytes the realm copies to its frontend")
-    approver = yield from sealed(job, files)
-    job = InstallJob[job.id]
-    extensions.refuse_overwrite(name, version, job.change_list["checksum"], job.id)
-    job.staged = {**job.staged, "approved_by": approver, "publishing": f"{name}@{version}"}
+    approver = yield from sealed(job, files, manifest)
+    job = InstallJob["id", job.id]
+    if job.status != "running":
+        return None
+    digest = extensions.listed_digest(files, manifest)
+    extensions.refuse_overwrite(name, version, digest, job.change_list["checksum"], job.id)
+    row = job.staged["row"] if "row" in job.staged else row_of(name)  # a step run twice keeps what it found first
+    job.staged = {**job.staged, "approved_by": approver, "publishing": f"{name}@{version}", "files": digest, "row": row}
     return "publish_package"
+
+
+def row_of(name):
+    """What the realm runs as extension ``name`` now: its ``version`` and the identity of its ``files`` (the checksum of
+    the package's list when it came from an address, else its package digest), or None when it is not installed."""
+    ext = Extension["id", name]
+    if ext is None or ext.status != "installed":
+        return None
+    return {"version": ext.version, "files": (ext.package or {}).get("checksum") or ext.digest or ""}
+
+
+def stale_row(job, name):
+    """Refuse to switch an extension whose row is no longer the one ``job`` found when it fetched its package: another
+    install finished in between, or an uninstall. A job that ended later than a newer one would otherwise bring back
+    the older version, and one that ended after an uninstall would install the extension again."""
+    found, now = job.staged.get("row"), row_of(name)
+    if now != found:
+        def said(row):
+            return f"{row['version']} ({row['files'] or 'no recorded files'})" if row else "not installed"
+
+        raise Fail(f"stale: {name} was {said(found)} when this install began and is {said(now)} now")
+
+
+def stop_installs_of(name, reason):
+    """End every running install of extension ``name``, with ``reason``."""
+    for job in list(each(InstallJob, "status", "running")):
+        if store.of_extension(job) and name in extension_of(job):
+            fail(job, reason)
+
+
+def extension_of(job):
+    """The names the running install ``job`` is known by: the one its call gave, the one it publishes, and the one its
+    package's manifest gives once it is fetched."""
+    names = {job.change_list.get("name"), job.staged.get("publishing", "").partition("@")[0]}
+    try:  # a list or a manifest the job has not checked yet may be one it refuses: then it is known by the rest
+        files = package_of(job)
+        if files is not None and text_of(files, packages.MANIFEST) is not None:
+            names.add(manifest_of(job, files)[1])
+    except Fail:
+        pass
+    return names - {None, ""}
 
 
 def fetch_text(job, files, path):
     body = yield from packages.fetch(files, path, MAX_CHAPTER)
+    if InstallJob["id", job.id].status != "running":  # stopped while the file was fetched
+        return None
     url = files[path]["url"]
     text = store.decoded(url, 200, body, MAX_CHAPTER, is_json=path == packages.MANIFEST)
     try:
@@ -800,20 +867,27 @@ def publish_package(job):
     """The extension's next ``frontend/`` file, copied to the realm's frontend, where the registry's go too
     (api.extensions.publish_frontend). A generator."""
     files, frontend = package_of(job), Realm["1"].frontend_canister_id
-    _, name, version = manifest_of(job, files)
+    manifest, name, version = manifest_of(job, files)
     paths, done = sorted(path for path in files if path.startswith("frontend/")), job.staged.get("published", 0)
     if not frontend or done >= len(paths):
         return "switch"
-    path = paths[done]
+    path, digest = paths[done], extensions.listed_digest(files, manifest)
+    keys = [f"/ext/{name}/{version}/{each_path}" for each_path in paths]
+    if done == 0:  # before the first file goes: the folder is this package's, or the package is refused
+        extensions.claim_folder(name, version, digest, keys)
     body = yield from packages.fetch(files, path, extensions.FRONTEND_FILE_MAX)
-    if InstallJob[job.id].status != "running":
+    if InstallJob["id", job.id].status != "running":
         return None
     key = f"/ext/{name}/{version}/{path}"
     try:
-        yield from store_file(frontend, key, packages.content_type(path), body, files[path]["sha256"])
+        yield from store_files(frontend, [(key, packages.content_type(path), body, files[path]["sha256"])],
+                               EXT_HEADERS)
     except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
         raise Fail(f"the realm's frontend did not store {key}: {str(e)[:200]}")
-    job = InstallJob[job.id]
+    job = InstallJob["id", job.id]
+    if job.status != "running":  # stopped while the file was on its way: the reason stays, the file is noted again
+        extensions.renote(name, version, digest, keys)
+        return None
     job.staged = {**job.staged, "published": done + 1}
     return "publish_package"
 
@@ -827,16 +901,35 @@ def finish_package(job):
     source = text_of(files, code) if code else ""
     named = {key: job.change_list[key] for key in ("url", "checksum")}
     if store.of_extension(job):
-        extensions.adopt(name, version, manifest, source, named)
-        done = {"approved_by": job.staged.get("approved_by", ""), "installed": f"{name}@{version}"}
-    else:
-        approver = yield from sealed(job, files)
-        if InstallJob[job.id].status != "running":
+        stale_row(job, name)
+        # Asked again: the files took messages to publish, and an approval or the trust policy may have changed since.
+        approver = yield from sealed(job, files, manifest)
+        job = InstallJob["id", job.id]
+        if job.status != "running":
             return
-        out = yield from codex.adopt(manifest, source, codex.digest_of(manifest, source), job.proposal,
-                                     job.change_list.get("department", ""))
-        done = {"approved_by": approver, "codex": out["codex"]}
-    job = InstallJob[job.id]
+        stale_row(job, name)
+        extensions.adopt(name, version, manifest, source, named, digest=extensions.listed_digest(files, manifest))
+        done = {"approved_by": approver, "installed": f"{name}@{version}"}
+    else:
+        approver = yield from sealed(job, files, manifest)
+        if InstallJob["id", job.id].status != "running":
+            return
+        job_id = job.id
+
+        def running():
+            return InstallJob["id", job_id].status == "running"
+
+        def switched(key):  # the job ends done in the message that switches, so a later failure finds it ended
+            ended(InstallJob["id", job_id], {"approved_by": approver, "codex": key})
+
+        yield from codex.adopt(manifest, source, codex.digest_of(manifest, source), job.proposal,
+                               job.change_list.get("department", ""), still=running, switched=switched)
+        return
+    ended(InstallJob["id", job.id], done)
+
+
+def ended(job, done):
+    """``job`` is done, with what it installed (``done``)."""
     job.staged, job.step, job.status, job.finished_at = done, "switch", "done", chain.now()
 
 
@@ -859,7 +952,7 @@ def prepared(job):
     if "listed" in job.staged:  # built from a record (a release), or sent by the capital (its codex whole)
         listed = job.staged["listed"]
     else:
-        listed = change_list.parse(ChapterSource[job.change_list["checksum"]].source)
+        listed = change_list.parse(ChapterSource["sha256", job.change_list["checksum"]].source)
     current, realm = codex.active(), store.own_source()
     realm, own = change_list.apply(listed, realm, current.id if current else None, own_layer(current, realm))
     return listed, realm, own
@@ -918,7 +1011,7 @@ def activates_at_of(job):
     the capital announced."""
     if announced(job):
         return job.staged["announced"]["at"]
-    proposal = Proposal[job.proposal] if job.proposal else None
+    proposal = Proposal["id", job.proposal] if job.proposal else None
     return proposal.effective_at if proposal is not None else 0
 
 
@@ -967,4 +1060,4 @@ def published_times(job, before):
 def stored_size(sha256):
     """The size of the bytes stored under ``sha256``: the change list's when it gives one, which they were checked
     against, and for a chapter a realm served, the only size there is."""
-    return len(ChapterSource[sha256].source.encode())
+    return len(ChapterSource["sha256", sha256].source.encode())

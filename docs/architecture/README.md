@@ -28,9 +28,6 @@ flowchart LR
 
 ## The backend in layers
 
-The backend is about 6,600 lines, with a hard budget of 10,000
-([`scripts/loc_budget.py`](../../scripts/loc_budget.py)).
-
 ```text
 src/realm_backend/
 ├── main.py         two endpoints: read (query) and run (update); init and post_upgrade

@@ -208,6 +208,25 @@
       "review_token": "Token",
       "review_skipped": "Omitit",
       "review_color": "Color",
+      "review_root_policy": "Qui decidix pel reialme",
+      "review_root_policy_from_codex": "Ho fixa el còdex.",
+      "review_root_policy_set_otherwise": "Fixat abans de l'assistent. Es manté si no tries una de les dues opcions de baix.",
+      "review_root_policy_officer": "Decidix un responsable",
+      "review_root_policy_vote": "Decidix una votació de tots els membres",
+      "review_root_policy_choose": "Tria qui decidix pel reialme després del llançament: un responsable o una votació de tots els membres.",
+      "review_root_policy_officer_means": "Després del llançament, un responsable que tinga un permís actua a soles per tot el reialme, també amb els seus diners.",
+      "review_root_policy_vote_means": "Després del llançament, les decisions arrel del reialme (pagaments del fons General, instal·lacions, configuració, rols) són votacions de tots els membres: {rule}; {quorum}.",
+      "review_root_policy_rule": "més del {percent} % dels vots emesos",
+      "review_root_policy_rule_codex": "la majoria dels vots emesos que declara el còdex",
+      "review_root_policy_quorum": "ha de votar almenys el {percent} % de tots els membres",
+      "review_root_policy_quorum_zero": "amb un quòrum de 0, un sol vot pot decidir per tots",
+      "review_root_policy_quorum_codex": "s'aplica el quòrum que declara el còdex",
+      "review_root_policy_officer_is": "El càrrec: {who}.",
+      "review_root_policy_officer_you": "tu",
+      "review_root_policy_nobody": "Ningú no podria ocupar eixe càrrec després del llançament: ningú, llevat d'un controlador del canister, té un lloc en {department} ni el dret de nomenar-hi o de canviar com decidix.",
+      "review_root_policy_empty_root": "Llançar amb l'arrel buida",
+      "review_root_policy_empty_root_means": "Aleshores cap càrrec tot sol no podria ocupar {department} ni canviar com decidix: només ho podria fer una votació de tots els membres, o un controlador del canister, si n'hi ha.",
+      "launch_blocked_empty_root": "El regne encara no es pot llançar: després del llançament cap càrrec tot sol no podria ocupar {department} ni canviar com decidix. Tria una votació de tots els membres, demana a l'amfitrió del regne que et faça administrador o marca «Llançar amb l'arrel buida».",
       "review_default": "Predeterminat",
       "how_it_will_look": "Com es veurà",
       "launch_progress": "Progrés del llançament",
@@ -443,6 +462,7 @@
     "decrypting": "Desxifrant dades privades...",
     "encrypted_banner": "Les teues dades privades estan xifrades d'extrem a extrem amb IC vetKeys. Només tu pots desxifrar-les.",
     "encryption_unavailable": "El xifrat no està disponible{detail}. Les dades es guardaran sense xifrar.",
+    "encryption_retry": "El xifratge no està disponible ara{detail}. En este regne les dades privades només es guarden xifrades: torna-ho a provar més tard.",
     "encryption_checking": "Encara comprovant el xifrat. Torna-ho a provar en un moment.",
     "not_signed_in": "No has iniciat sessió",
     "first_name": "Nom",
@@ -453,6 +473,17 @@
     "email": "Correu electrònic",
     "phone": "Telèfon",
     "private_saved_encrypted": "Dades privades xifrades i guardades correctament!",
+    "private_not_saved_retry": "No s'ha guardat: el xifratge no està disponible ara{detail}. Torna-ho a provar més tard.",
+    "private_not_saved_grant": "No s'ha guardat: no s'ha pogut lliurar la clau{detail}. Es conserven les teues dades anteriors.",
+    "private_unreadable": "S'ha guardat, però no s'ha pogut lliurar la clau{detail}: les teues dades no es poden obrir fins que les tornes a guardar.",
+    "private_unread_notice": "No s'han pogut llegir les teues dades privades guardades. No s'hi guarda res damunt fins que es puguen llegir: torna-ho a provar.",
+    "private_locked_notice": "Ara no es poden obrir les teues dades privades guardades: pot ser que el regne haja arribat al límit diari de claus o que li falten cicles. No s'hi guarda res damunt fins que s'òbriguen: torna-ho a provar més tard.",
+    "private_loaded_check": "Les teues dades privades guardades ja s'han carregat. Revisa-les i torna a guardar.",
+    "try_again": "Torna-ho a provar",
+    "replace_private": "Reemplaçar les meues dades privades",
+    "replace_confirm": "Vols reemplaçar les teues dades privades guardades, que ara no es poden obrir, pel que hi ha al formulari? El que vas guardar abans es perd per sempre.",
+    "replace_confirm_button": "Reemplaça-les",
+    "private_saved_revoke_failed": "S'ha guardat, però {count} membre(s) encara tenen la clau: no s'ha pogut retirar{detail}.",
     "private_saved_shared": "Dades privades xifrades, guardades i compartides amb {count} destinatari(s).",
     "private_saved_unencrypted": "Dades privades guardades (sense xifrar).",
     "private_update_failed": "No s'han pogut actualitzar les dades privades",
@@ -468,6 +499,10 @@
     "no_share_audiences": "Encara no hi ha administradors ni departaments amb qui compartir.",
     "department": "(departament)",
     "members_gain_access": "{count} membre(s) obtindrien accés de lectura.",
+    "partly_shared": "Compartit en part: {holding} de {of} membres tenen les teues dades. Apagat, no s'hi afig ningú; encén-lo per a compartir amb tots.",
+    "sharing_stops": "Es deixa de compartir en guardar: {holding} de {of} membres perden les teues dades, llevat que un altre departament amb què comparteixes els incloga.",
+    "stop_sharing": "Deixar de compartir",
+    "stop_sharing_undo": "Desfés",
     "save_sharing": "Guardar ajustos de compartició",
     "updating": "Actualitzant…",
     "sharing_updated": "Ajustos de compartició actualitzats.",
@@ -476,9 +511,6 @@
     "pending": "Pendent"
   },
   "delegation": {
-    "acting_on_behalf": "Actuant en nom de {grantor}",
-    "your_identity": "la teua identitat {you}",
-    "stop_acting": "Deixar d'actuar",
     "action": {
       "member": {
         "asks": "{name} asks you to approve one action",
@@ -629,11 +661,11 @@
       "no_expiry": "No expiry",
       "pending_title": "Pending — accept to act on behalf",
       "pending_none": "No pending invitations.",
+      "link_not_pending": "La concessió que nomena este enllaç no està esperant que l'acceptes.",
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
-      "to_me_none": "None active.",
-      "act_as": "Act as them"
+      "to_me_none": "None active."
     },
     "form": {
       "title": "Grant power of attorney",
@@ -666,5 +698,16 @@
     "built_on_ic": "Construït a Internet Computer",
     "local_deployment": "Desplegament local",
     "test_flags": "Banderes de prova"
+  },
+  "portal_session": {
+    "other_account_title": "Un altre compte",
+    "other_account_body": "El portal ha iniciat sessió amb un altre compte, així que esta pàgina es queda amb el compte amb què es va obrir fins que tanques la sessió."
+  },
+  "extension_runtime": {
+    "not_in_release": "Esta extensió no forma part de la versió d’este regne, així que només pot executar-se aïllada (\"runtime\": \"sandboxed\" en el seu manifest).",
+    "no_checksum": "Esta extensió es va instal·lar abans que el regne guardara sumes de verificació. Reinstal·la-la per a obrir-la ací."
+  },
+  "extension_dialog": {
+    "from": "De l’extensió {extension}"
   }
 }

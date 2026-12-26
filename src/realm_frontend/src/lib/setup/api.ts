@@ -3,13 +3,15 @@ import { read, run, must, type Reply } from '$lib/realm';
 import {
 	getExtensionManifest,
 	getFileRegistryCanisterIds,
-	listRegistryCodices,
-	listRegistryExtensions
+	getReleaseListText,
+	latestVersions,
+	listRegistryCodices
 } from '$lib/file-registry-client';
 import coreExtensions from '../../../../../core-extensions.json';
-import { lookupLedgerSymbol } from './ledgerSymbol';
+import { lookupLedgerDecimals, lookupLedgerSymbol } from './ledgerSymbol';
 import { catalogTokenOptions, configureTokenPayload, type SharedTokenOption } from './sharedTokens';
-import { LAUNCH_PHASES } from './wizardLogic';
+import { LAUNCH_PHASES, declaredVoting, type DeclaredVoting } from './wizardLogic';
+import { bareVersion, listedForInstall, readLock, type ReleaseList } from './releaseList';
 import type {
 	AvailableCodex,
 	SetupActionResult,
@@ -180,6 +182,8 @@ export async function fetchSetupState(): Promise<SetupState> {
 		realm_welcome_message: realm.welcome_message,
 		realm_token_canister_id: realm.token_canister_id || null,
 		token_catalog: catalog.ok ? catalogTokenOptions(catalog.tokens) : [],
+		voting_rules: (status.ok && status.governance?.rules) || undefined,
+		root_policy: state.root_policy || undefined,
 		draft: loadDraft().draft,
 		launch: launch ?? undefined
 	};
@@ -193,14 +197,57 @@ async function setupRegistry(): Promise<string> {
 	return registry || '';
 }
 
-/** The codices published in the realm's file registry (this build's when the caller cannot see the realm's). */
+/**
+ * The list of the packages of the realm's release that its file registry holds (release/<the version the realm's
+ * status says, without its v>/packages.lock.json), with the digests the realm pins (``trusted_approvers``). Null, so
+ * that the wizard installs as before and the trust policy decides, only where both reads worked, the realm pins no
+ * digest, and the registry holds no list. A realm that pins digests was set up from a list: that list missing is an
+ * Error, as is a read that failed, a status without a version, or a list that cannot be read.
+ */
+export async function realmReleaseList(): Promise<{ list: ReleaseList; pins: string[] } | null> {
+	const state = await must(setupRun('setup_state'));
+	const status = await must(setupRead('status'));
+	if (typeof status.version !== 'string' || !status.version) {
+		throw new Error("The realm's status names no version, so the list of its release cannot be found");
+	}
+	const version = bareVersion(status.version);
+	const pins: string[] = Array.isArray(state.realm.trusted_approvers) ? state.realm.trusted_approvers : [];
+	const registry = state.realm.file_registry_canister_id || getFileRegistryCanisterIds()[0];
+	if (!registry) throw new Error('This realm has no file registry configured');
+	const text = await getReleaseListText(registry, version);
+	if (text === null) {
+		if (pins.some((pin) => typeof pin === 'string' && pin.startsWith('sha256:'))) {
+			throw new Error(
+				`The list of release ${version}, which this realm was set up from, is not in its file registry`
+			);
+		}
+		return null;
+	}
+	return { list: readLock(text, version), pins };
+}
+
+/**
+ * The codices published in the realm's file registry (this build's when the caller cannot see the realm's); where the
+ * registry holds the list of the realm's release, only those it lists, at the version it lists: each is asked for by
+ * its id and version, and one whose manifest the registry does not hold there is left out. Otherwise every page of
+ * the registry's listing of codices (``listRegistryCodices``).
+ */
 export async function listAvailableCodices(): Promise<AvailableCodex[]> {
 	const registry = await setupRegistry();
 	if (!registry) return [];
-	const codices = (await listRegistryCodices(registry)).filter((c) => !HIDDEN_CODICES.has(c.codex_id));
-	return Promise.all(
-		codices.map(async (c) => {
+	// A caller who may not configure the realm browses this build's registry and can install nothing: no list applies.
+	const release = (await setupRun('setup_state')).ok ? await realmReleaseList() : null;
+	const codices = release
+		? [...release.list.packages]
+				.filter(([id, entry]) => entry.kind === 'codex' && !HIDDEN_CODICES.has(id))
+				.map(([id, entry]) => ({ codex_id: id, versions: [entry.version], latest: entry.version, listed: true }))
+		: (await listRegistryCodices(registry))
+				.filter((c) => !HIDDEN_CODICES.has(c.codex_id))
+				.map((c) => ({ ...c, listed: false }));
+	const shown = await Promise.all(
+		codices.map(async (c): Promise<AvailableCodex | null> => {
 			const manifest = c.latest ? await getExtensionManifest(registry, c.codex_id, c.latest) : null;
+			if (c.listed && !manifest) return null; // the registry does not hold the version the release lists
 			return {
 				id: c.codex_id,
 				versions: c.versions,
@@ -210,6 +257,17 @@ export async function listAvailableCodices(): Promise<AvailableCodex[]> {
 			};
 		})
 	);
+	return shown.filter((c): c is AvailableCodex => c !== null);
+}
+
+/**
+ * The voting rules ``codex`` declares, read from its manifest in the realm's file registry, or null when the manifest
+ * could not be read: the wizard then asks nothing and sends nothing over what the codex may declare.
+ */
+export async function codexVoting(codex: { package: string; version: string }): Promise<DeclaredVoting | null> {
+	const registry = await setupRegistry().catch(() => '');
+	const manifest = registry ? await getExtensionManifest(registry, codex.package, codex.version) : null;
+	return manifest ? declaredVoting(manifest) : null;
 }
 
 export function isAmbiguousInstallError(error: unknown): boolean {
@@ -297,7 +355,7 @@ export async function installSetupCodex(
 	}
 ): Promise<SetupActionResult> {
 	const { settled, result, error } = await raceWithGrace(
-		setupRun('codex_install', { codex: payload.package, version: payload.version }),
+		setupRun('codex_install', await codexInstallArgs(payload)),
 		options?.rawCallGraceMs ?? RAW_INSTALL_CALL_GRACE_MS
 	);
 	if (settled && error === undefined) {
@@ -319,15 +377,20 @@ export async function installSetupCodex(
 async function tokenStep(payload: Record<string, unknown>) {
 	const ledger = String(payload.token_canister_id);
 	const symbol = String(payload.symbol || '') || (await lookupLedgerSymbol(ledger).catch(() => ''));
+	// The realm counts its currency in its ledger's decimals and refuses any other: the ledger says which.
+	const decimals = await lookupLedgerDecimals(ledger).catch(() => payload.decimals);
 	return {
 		step: 'tokens',
 		token_canister_id: ledger,
 		accounting_currency: symbol || undefined,
-		accounting_currency_decimals: payload.decimals
+		accounting_currency_decimals: decimals
 	};
 }
 
-/** Adopt a treasury ledger: ``token_canister_id``, with ``symbol`` (read from the ledger when absent) and ``decimals``. */
+/**
+ * Adopt a treasury ledger: ``token_canister_id``, with ``symbol`` (read from the ledger when absent) and the
+ * ledger's own decimals (``decimals`` only when the ledger cannot be asked; the realm then checks them).
+ */
 export async function configureSetupToken(payload: Record<string, unknown>): Promise<SetupActionResult> {
 	const step = await tokenStep(payload);
 	return actionResult(await setupRun('setup_step', step), {
@@ -399,15 +462,37 @@ async function installRealmExtensions(codex: { package: string; version: string 
 		for (const ext of page.extensions) installed.add(ext.id);
 		from = page.next ?? null;
 	}
-	const latest = new Map((await listRegistryExtensions(registry)).map((e) => [e.ext_id, e.latest]));
+	const release = await realmReleaseList();
+	const wanted = new Set([...CORE_EXTENSIONS, ...dependencies].filter((id) => !installed.has(id)));
+	// Only these ids: the registry's pages, which sort by id, up to the last of them (latestVersions).
+	const latest = release ? new Map<string, string>() : await latestVersions(registry, 'ext', wanted);
 	for (const id of new Set([...CORE_EXTENSIONS, ...dependencies])) {
 		if (installed.has(id)) continue;
-		const version = latest.get(id);
-		if (!version) return { ok: false, error: `${id} is not published in the realm's file registry` };
-		const reply = await setupRun('extension_install', { extension: id, version });
-		if (!reply.ok) return { ok: false, error: `${id} ${version}: ${reply.error}` };
+		let args: Record<string, string>;
+		if (release) {
+			// The release's list: its version, named by its digest, which the realm must pin.
+			const entry = listedForInstall(release.list, id, release.pins);
+			args = { extension: id, version: entry.version, checksum: entry.digest };
+		} else {
+			const version = latest.get(id);
+			if (!version) return { ok: false, error: `${id} is not published in the realm's file registry` };
+			args = { extension: id, version };
+		}
+		const reply = await setupRun('extension_install', args);
+		if (!reply.ok) return { ok: false, error: `${id} ${args.version}: ${reply.error}` };
 	}
 	return null;
+}
+
+/** ``codex_install``'s arguments for ``codex``: named by the digest of the release's list where there is one. */
+async function codexInstallArgs(codex: { package: string; version: string }): Promise<Record<string, string>> {
+	const release = await realmReleaseList();
+	if (!release) return { codex: codex.package, version: codex.version };
+	const entry = listedForInstall(release.list, codex.package, release.pins);
+	if (entry.kind !== 'codex' || entry.version !== codex.version) {
+		throw new Error(`${codex.package} ${codex.version} is not the codex the list of release ${release.list.gosVersion} names`);
+	}
+	return { codex: codex.package, version: entry.version, checksum: entry.digest };
 }
 
 /** The founder's languages as the realm takes them (BCP 47 tags, the first its default), or none if they chose none. */
@@ -436,7 +521,7 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 		install_codex: async () => {
 			const status = await setupRead('codex_status', { count: 1 });
 			const active = status.ok && status.codex?.id === `${codex.package}@${codex.version}`;
-			return active ? null : setupRun('codex_install', { codex: codex.package, version: codex.version });
+			return active ? null : setupRun('codex_install', await codexInstallArgs(codex));
 		},
 		configure_token: async () => {
 			const payload = configureTokenPayload(draft.token, await fetchTokenCatalog());
@@ -466,12 +551,28 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 				welcome_message: draft.identity?.welcome_message,
 				languages: launchLanguages(draft.languages)
 			}),
-		// The voting window new proposals get (seconds; 0: open until the outcome is certain).
-		configure_governance: async () =>
-			draft.governance?.voting_window == null
-				? null
-				: setupRun('governance_update', { voting_window: draft.governance.voting_window }),
-		complete: () => setupRun('setup_launch')
+		// The voting window new proposals get (seconds; 0: open until the outcome is certain) when the founder changed it or
+		// the codex declares none, and the quorum the founder chose when the codex declares none. It comes after
+		// install_codex, and sends only those: a rule it leaves out stays the one the codex declares.
+		configure_governance: async () => {
+			const { voting_window, voting_quorum } = draft.governance ?? {};
+			const rules = {
+				...(voting_window == null ? {} : { voting_window }),
+				...(voting_quorum == null ? {} : { voting_quorum })
+			};
+			if (Object.keys(rules).length) {
+				const set = await setupRun('governance_update', rules);
+				if (!set.ok) return set;
+			}
+			// The root's policy the founder picked, after the voting rules: in setup the root decides it directly.
+			const root = draft.root_policy;
+			if (!root) return null;
+			const state = await setupRun('setup_state');
+			const department = (state.ok && state.root_policy?.department) || 'Administration';
+			return setupRun('department_set_policy', { department, ...root });
+		},
+		// A root nobody could act for launches only when the founder said so (setup_launch's empty_root)
+		complete: () => setupRun('setup_launch', draft.empty_root ? { empty_root: true } : {})
 	};
 	for (const { name } of LAUNCH_PHASES) {
 		setLaunchStep(name, 'running');

@@ -208,6 +208,25 @@
       "review_token": "Token",
       "review_skipped": "Omitido",
       "review_color": "Color",
+      "review_root_policy": "Quién decide por el reino",
+      "review_root_policy_from_codex": "Lo fija el códice.",
+      "review_root_policy_set_otherwise": "Fijado antes del asistente. Se mantiene salvo que elijas una de las dos opciones de abajo.",
+      "review_root_policy_officer": "Decide un responsable",
+      "review_root_policy_vote": "Decide una votación de todos los miembros",
+      "review_root_policy_choose": "Elige quién decide por el reino tras el lanzamiento: un responsable o una votación de todos los miembros.",
+      "review_root_policy_officer_means": "Tras el lanzamiento, un responsable que tenga un permiso actúa solo por todo el reino, también con su dinero.",
+      "review_root_policy_vote_means": "Tras el lanzamiento, las decisiones raíz del reino (pagos del fondo General, instalaciones, configuración, roles) son votaciones de todos los miembros: {rule}; {quorum}.",
+      "review_root_policy_rule": "más del {percent} % de los votos emitidos",
+      "review_root_policy_rule_codex": "la mayoría de los votos emitidos que declara el códice",
+      "review_root_policy_quorum": "debe votar al menos el {percent} % de todos los miembros",
+      "review_root_policy_quorum_zero": "con un quórum de 0, un solo voto puede decidir por todos",
+      "review_root_policy_quorum_codex": "se aplica el quórum que declara el códice",
+      "review_root_policy_officer_is": "El cargo: {who}.",
+      "review_root_policy_officer_you": "tú",
+      "review_root_policy_nobody": "Nadie podría ocupar ese cargo tras el lanzamiento: nadie, salvo un controlador del canister, tiene un puesto en {department} ni el derecho a nombrar en él o a cambiar cómo decide.",
+      "review_root_policy_empty_root": "Lanzar con la raíz vacía",
+      "review_root_policy_empty_root_means": "Entonces ningún cargo por sí solo podría ocupar {department} ni cambiar cómo decide: solo podría hacerlo una votación de todos los miembros, o un controlador del canister, si lo hay.",
+      "launch_blocked_empty_root": "El reino aún no puede lanzarse: tras el lanzamiento ningún cargo por sí solo podría ocupar {department} ni cambiar cómo decide. Elige una votación de todos los miembros, pide al anfitrión del reino que te haga su administrador o marca «Lanzar con la raíz vacía».",
       "review_default": "Predeterminado",
       "how_it_will_look": "Cómo se verá",
       "launch_progress": "Progreso del lanzamiento",
@@ -443,6 +462,7 @@
     "decrypting": "Descifrando datos privados...",
     "encrypted_banner": "Tus datos privados están cifrados de extremo a extremo con IC vetKeys. Solo tú puedes descifrarlos.",
     "encryption_unavailable": "El cifrado no está disponible{detail}. Los datos se guardarán sin cifrar.",
+    "encryption_retry": "El cifrado no está disponible ahora{detail}. En este reino los datos privados solo se guardan cifrados: inténtalo más tarde.",
     "encryption_checking": "Aún comprobando el cifrado. Inténtalo de nuevo en un momento.",
     "not_signed_in": "No has iniciado sesión",
     "first_name": "Nombre",
@@ -453,6 +473,17 @@
     "email": "Correo electrónico",
     "phone": "Teléfono",
     "private_saved_encrypted": "¡Datos privados cifrados y guardados correctamente!",
+    "private_not_saved_retry": "No se ha guardado: el cifrado no está disponible ahora{detail}. Inténtalo más tarde.",
+    "private_not_saved_grant": "No se ha guardado: no se pudo entregar la clave{detail}. Se conservan tus datos anteriores.",
+    "private_unreadable": "Guardado, pero no se pudo entregar la clave{detail}: tus datos no se pueden abrir hasta que los guardes de nuevo.",
+    "private_unread_notice": "No se pudieron leer tus datos privados guardados. No se guarda nada encima hasta que se puedan leer: vuelve a intentarlo.",
+    "private_locked_notice": "Ahora no se pueden abrir tus datos privados guardados: puede que el reino haya llegado a su límite diario de claves o que le falten ciclos. No se guarda nada encima hasta que se abran: vuelve a intentarlo más tarde.",
+    "private_loaded_check": "Tus datos privados guardados ya se han cargado. Revísalos y vuelve a guardar.",
+    "try_again": "Reintentar",
+    "replace_private": "Reemplazar mis datos privados",
+    "replace_confirm": "¿Reemplazar tus datos privados guardados, que ahora no se pueden abrir, por lo que hay en el formulario? Lo que guardaste antes se pierde para siempre.",
+    "replace_confirm_button": "Reemplazar",
+    "private_saved_revoke_failed": "Guardado, pero {count} miembro(s) aún tienen la clave: no se pudo retirar{detail}.",
     "private_saved_shared": "Datos privados cifrados, guardados y compartidos con {count} destinatario(s).",
     "private_saved_unencrypted": "Datos privados guardados (sin cifrar).",
     "private_update_failed": "No se pudieron actualizar los datos privados",
@@ -468,6 +499,10 @@
     "no_share_audiences": "Aún no hay administradores ni departamentos con quien compartir.",
     "department": "(departamento)",
     "members_gain_access": "{count} miembro(s) obtendrían acceso de lectura.",
+    "partly_shared": "Compartido en parte: {holding} de {of} miembros tienen tus datos. Apagado no se añade nadie; enciéndelo para compartir con todos.",
+    "sharing_stops": "Se deja de compartir al guardar: {holding} de {of} miembros pierden tus datos, salvo que otro departamento con el que compartes los incluya.",
+    "stop_sharing": "Dejar de compartir",
+    "stop_sharing_undo": "Deshacer",
     "save_sharing": "Guardar ajustes de compartición",
     "updating": "Actualizando…",
     "sharing_updated": "Ajustes de compartición actualizados.",
@@ -476,9 +511,6 @@
     "pending": "Pendiente"
   },
   "delegation": {
-    "acting_on_behalf": "Actuando en nombre de {grantor}",
-    "your_identity": "tu identidad {you}",
-    "stop_acting": "Dejar de actuar",
     "action": {
       "member": {
         "asks": "{name} asks you to approve one action",
@@ -629,11 +661,11 @@
       "no_expiry": "No expiry",
       "pending_title": "Pending — accept to act on behalf",
       "pending_none": "No pending invitations.",
+      "link_not_pending": "La concesión que nombra este enlace no está esperando a que la aceptes.",
       "accept": "Accept",
       "decline": "Decline",
       "to_me_title": "Granted to me (active)",
-      "to_me_none": "None active.",
-      "act_as": "Act as them"
+      "to_me_none": "None active."
     },
     "form": {
       "title": "Grant power of attorney",
@@ -666,5 +698,16 @@
     "built_on_ic": "Construido en Internet Computer",
     "local_deployment": "Despliegue local",
     "test_flags": "Banderas de prueba"
+  },
+  "portal_session": {
+    "other_account_title": "Otra cuenta",
+    "other_account_body": "El portal ha iniciado sesión con otra cuenta, así que esta página sigue con la cuenta con la que se abrió hasta que cierres la sesión."
+  },
+  "extension_runtime": {
+    "not_in_release": "Esta extensión no forma parte de la versión de este reino, así que solo puede ejecutarse aislada (\"runtime\": \"sandboxed\" en su manifiesto).",
+    "no_checksum": "Esta extensión se instaló antes de que el reino guardara sumas de verificación. Reinstálala para abrirla aquí."
+  },
+  "extension_dialog": {
+    "from": "De la extensión {extension}"
   }
 }

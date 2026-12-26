@@ -75,3 +75,43 @@ def test_to_is_required():
     with pytest.raises(typer.Exit) as exc:
         mt.marketplace_transfer_command("mkt", " ", "ic", None, call=FakeCanister())
     assert exc.value.exit_code == 2
+
+
+class FakeOwnerCanister(FakeCanister):
+    """A marketplace answering an owner's transfer with an offer, and the recipient's acceptance."""
+
+    def __call__(self, canister, method, arg, network, identity, **kw):
+        if method == "transfer_listing":
+            self.transfers.append(arg)
+            return '(variant { Ok = "offered" })'
+        if method == "accept_listing_transfer":
+            self.transfers.append(arg)
+            return '(variant { Ok = "transferred" })'
+        return super().__call__(canister, method, arg, network, identity, **kw)
+
+
+def test_an_owners_transfer_is_reported_as_offered_not_as_handed_over(capsys):
+    fake = FakeOwnerCanister()
+    mt.marketplace_transfer_command("mkt", "p", "ic", "dev", extensions="voting", call=fake)
+    out = " ".join(capsys.readouterr().out.split())
+    assert "1 listing(s) offered to p" in out and "accept-transfer" in out and "now owned by" not in out
+
+
+def test_the_recipient_accepts_named_listings():
+    fake = FakeOwnerCanister()
+    mt.marketplace_accept_transfer_command("mkt", "ic", "heir", extensions="voting", codices="agora", call=fake)
+    assert fake.transfers == ['("ext", "voting")', '("codex", "agora")']
+
+
+def test_accepting_needs_the_ids():
+    with pytest.raises(typer.Exit) as exc:
+        mt.marketplace_accept_transfer_command("mkt", "ic", "heir", call=FakeOwnerCanister())
+    assert exc.value.exit_code == 2
+
+
+def test_a_voucher_is_redeemed_only_at_an_https_billing_address_the_caller_names():
+    from realms.cli.commands import registry as reg
+
+    with pytest.raises(typer.Exit) as exc:
+        reg.billing_redeem_voucher_command("p", "CODE", "http://billing.example")
+    assert exc.value.exit_code == 2

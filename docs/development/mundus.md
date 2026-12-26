@@ -30,7 +30,7 @@ included: that is the point. It needs `icp`, `ic-wasm`, `node`, `python3`, `make
    orchestra and the GaaS orchestra (`scripts/local_up.sh --gaas`), under the mundus' own `CASALS_HOME`: never
    `~/.casals` or `~/casals-home`. The identity is a throwaway plaintext key, `realms-mundus`.
 5. **Realms.** Each realm of the file is minted through the portal (`request_deployment` on the realm registry,
-   signed by its founder, geister's key for its seed), then launched by the founder as the setup wizard does:
+   signed by its founder, geister's key for its seed and this machine's secret file), then launched by the founder as the setup wizard does:
    extensions, branding, tokens, a short voting window, the sign-in the file asks for, two invite codes.
 6. **Quarters.** A realm with `quarters` asks Casals for them (`quarter_add`) and waits until it has registered
    them. Quarters come before layers, so that they follow each install; the codex does not need that order any more,
@@ -64,6 +64,7 @@ commands act on; `--mundus NAME` picks another. Two mundi can run side by side, 
 | `name` | the mundus' folder under `~/.realms/mundi` (default: the file's name) |
 | `sources` | a git ref or a path for each of `gos-as-a-service`, `Casals`, `file-registry`, `geister` (default `main`) |
 | `voting_window` | seconds a proposal stays open (default 180): a week cannot pass on a live network |
+| `local_no_approval` | `true`: each realm, and each quarter the mundus furnishes, turns marketplace approval off and installs any code. The default keeps approval on: each install names the digest of the package as `realms files publish` publishes it from the checkout (in setup the founder approves it; after the launch it is a proposal the founder votes for), and a quarter's install names the digest the capital's row keeps |
 | `test_sign_in` | `true`: the realms and the portal show a picker of test identities; `false` (the default in both files): sign-in goes to the local Internet Identity, a test build that asks for a seed index instead of a passkey |
 | `day_seconds` | real seconds a simulated day of the swarm lasts |
 | `realms` | the realms, in the order they are minted |
@@ -75,7 +76,7 @@ Each realm:
 | `name` | its slug: the portal shows it at `/r/<name>` |
 | `display_name`, `manifesto`, `welcome_message` | what the portal and the realm show |
 | `demo` | a demo realm of `examples/demo/` whose logo, background and texts it takes |
-| `seed` | its keys: the founder is geister's key for `(seed, "founder")`, its people are geister's for the seed |
+| `seed` | its keys: the founder is geister's key for `(seed, "founder")`, its people are geister's for the seed; geister makes each from the seed, the name and this machine's secret file (`~/.local/share/geister/agents.secret`) |
 | `codex` | a codex package of `codices/codices` (agora, dominion, syntropia) that the installer installs |
 | `extensions` | extensions to install besides the core ones and the codex's |
 | `layer` | its own legislation layer: a source id of `codices/legislation` (`eu/es/vc/46250-valencia`) |

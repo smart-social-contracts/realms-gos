@@ -406,7 +406,10 @@ def furnish_quarters(m, record: dict) -> None:
     quarter and the capital adopts it, but no step gives it the capital's invite codes, file registry, trust policy
     or extensions. A person joins a quarter of their choice from the capital's join page, with an invite that is the
     canister's own, and then sees the screens of the extensions their quarter has. The mundus gives each quarter the
-    capital's, as the capital, which is a controller of each quarter, with the network held."""
+    capital's, as the capital, which is a controller of each quarter, with the network held. Each extension is the
+    capital's package, named by the digest the capital's row keeps; the quarter's approval stays on unless the mundus
+    file sets ``local_no_approval``. The realm's own furnish installs them while the quarter is in setup; one still
+    missing in a launched quarter is a refusal that says why."""
     import base64
 
     from ic.principal import Principal
@@ -430,13 +433,16 @@ def furnish_quarters(m, record: dict) -> None:
             for profile, code in (record.get("browser_invites") or {}).items():
                 do("invite_create", {"profile": profile, "code": code, "max_uses": 50 if profile == "member" else 5})
             do("realm_configure_infrastructure", {"file_registry_canister_id": registry})
-            do("realm_configure_trust_policy", {"require_marketplace_approval": False})
+            if m.spec.get("local_no_approval"):  # a local network only, and the mundus file says so
+                do("realm_configure_trust_policy", {"require_marketplace_approval": False})
             have = {x["id"]: x.get("version") for x in
                     net.call(q["backend"], record["backend"], "extension_list", {"count": 500}, read=True)
                     .get("extensions", [])}
             for x in extensions.get("extensions", []):
                 if have.get(x["id"]) != x.get("version"):
-                    do("extension_install", {"extension": x["id"], "version": x["version"]})
+                    # the capital's own package: the digest its row keeps, so the quarter runs the code it runs
+                    named = {"checksum": x["digest"]} if x.get("digest") else {}
+                    do("extension_install", {"extension": x["id"], "version": x["version"], **named})
             print(f"  {record['name']}: {q['name']} has the capital's invite codes and extensions", flush=True)
 
 

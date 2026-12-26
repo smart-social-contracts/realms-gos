@@ -26,4 +26,10 @@ class Sweep(Row):
     status = String(default="sending", indexed=True)
     reason = String(default="")
     reported_at = Integer(default=0)
+    # The realm's own, not GGG's: on a quarter, the second its transfer was last sent (0: never), the ledger's ICRC-3 log
+    # length just before it was first sent (-1: not known, or a ledger without ICRC-3), and how far the quarter has
+    # looked through that log for it since an answer was lost (api.sweeps.attempt).
+    sent_at = Integer(default=0)
+    log_from = Integer(default=-1)
+    searched_to = Integer(default=-1)
     ledger_entries = OneToMany("LedgerEntry", "sweep")

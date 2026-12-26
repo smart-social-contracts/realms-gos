@@ -10,7 +10,7 @@ import world
 from core import op, sandbox
 from core.db import Fail
 from ggg import Event, Fund, InstallJob, Invoice, LayeredCodex, Proposal, Realm, Task, TaskSchedule, User, UserProfile
-from kit import denied, fire_schedules, fire_timers, later, ok, rows
+from kit import denied, fire_timers, later, ok, rows
 from test_packages import package as served
 from test_installs import FOUR, active_id, change_list, install, job, realm, run_job  # noqa: F401  realm: a fixture
 
@@ -46,7 +46,7 @@ class Worker(above("worker")):
         if event.args["hook"] != "worker.tick":
             return
         kept = self.realm_read("codex_facts").memory
-        self.ggg.codex_remember(part="worker", memory={"runs": kept.worker.runs + 1 if kept.worker else 1})
+        self.ggg.codex_remember(part="worker", memory={"runs": kept.worker.runs + 1 if kept and kept.worker else 1})
 '''
 ACTS = '"fund_create", "codex_facts", "codex_remember"'
 SEVEN = (*FOUR, "elena", "erin", "frank")
@@ -174,8 +174,9 @@ def test_a_departments_bylaw_never_acts_beyond_the_department(trusting):
     assert "nobody votes on what a chapter does by itself" in judges({"arcadia/finances": text(grab)})
     assert active_id() == before and UserProfile["justice.judge"].allowed_to == held
     for act, reason in (("invoice_create", "does not hold treasury.manage"), ("no_such", "no operation of this realm"),
-                        ("codex_remember", "goes by who calls"), ("proposal_run_scheduled", "goes by who calls"),
-                        ("invite_create", "hands out permissions"), ("penalty_execute", "depends on its arguments")):
+                        ("codex_remember", "goes by who calls"), ("proposal_run_scheduled", "about a proposal or a vote"),
+                        ("invite_create", "a department votes on it"), ("representative_add", "hands out permissions"),
+                        ("penalty_execute", "depends on its arguments")):
         judge = UserProfile["justice.judge"]
         judge.allowed_to = [*held, "invite.manage", "fine.apply"]
         assert reason in judges({"arcadia/finances": text(BYLAW % (f'"{act}"', "case_list()"))})
@@ -195,7 +196,7 @@ def test_a_departments_bylaw_does_not_write_what_the_codex_remembers(trusting):
     """The realm's own chapters act on it."""
     assert judges({"arcadia/finances": bylaw('codex_remember(part="payroll", memory={"pay_to": "JUSTICE"})')}) == ""
     fire_timers()
-    assert ok("codex_facts", "ctl")["memory"] == {} and "goes by who calls" in failures()
+    assert kept() == {} and "goes by who calls" in failures()
 
 
 def test_a_departments_bylaw_does_what_the_department_may(trusting):
@@ -270,12 +271,16 @@ def test_a_department_does_not_act_through_the_realms_chapter(trusting):
 
 
 def test_every_operation_that_hands_out_permissions_is_kept_from_a_departments_codex():
-    """``within`` asks nothing of a codex, so what calls it is governed, or listed in ``members.HANDS_OUT``."""
+    """``within`` asks nothing of a codex, so what calls it is governed, or listed in ``members.HANDS_OUT``. An invite is
+    governed now (the department of the seat it carries decides it), and stays listed."""
     from api import members
 
-    calling = {n for n, spec in op.ops().items()
-               if not spec["governed"] and re.search(r"\b(within|profile_of)\(c,", inspect.getsource(spec["fn"]))}
-    assert calling - {"identity_invite_create"} == set(members.HANDS_OUT)  # an official makes a letter in person, no codex
+    calling = {n for n, spec in op.ops().items()  # api.tasks has a within of its own: an extension's steps, no permission
+               if not spec["governed"] and spec["fn"].__module__ != "api.tasks"
+               and re.search(r"\b(within|profile_of)\(c,", inspect.getsource(spec["fn"]))}
+    listed = {n for n in members.HANDS_OUT if not op.ops()[n]["governed"]}
+    assert calling - {"identity_invite_create"} == listed  # an official makes a letter in person, no codex
+    assert op.ops()["invite_create"]["governed"]
 
 
 def test_no_codex_installs_or_restores_a_codex_by_itself(ruled):
@@ -284,8 +289,8 @@ def test_no_codex_installs_or_restores_a_codex_by_itself(ruled):
     for name, args in (("codex_install", change_list({"arcadia/constitution": text(gutted)}, replaces=before)),
                        ("codex_activate", {"codex": before}), ("codex_uninstall", {}), ("codex_revert", {}),
                        ("codex_revert_fast", {})):
-        reply = op.run(sandbox.apply(name, args, (name,), legacy=True))
-        assert not reply["ok"] and "takes the realm's vote" in reply["error"]
+        reply = op.run(sandbox.apply(name, args, (name,), legacy=True))  # refused as no GGG operation, or as a vote's
+        assert not reply["ok"] and ("takes the realm's vote" in reply["error"] or "not an operation of GGG's" in reply["error"])
     run_job()
     assert active_id() == before
 
@@ -467,18 +472,19 @@ def test_a_single_file_codex_from_an_address_asks_the_rules_too(realm):  # noqa:
     source = SINGLE.replace('change["whole_realm"]', 'change["department"] == "Justice" or change["whole_realm"]')
 
     def listed(version, code):
-        manifest = {"id": "solo", "version": version, "codex_api_version": 2, "hooks": ["code", "text"], "capabilities": [],
-                    "update_rules": {"backend/hooks.py": "code", "*": "text"}}
+        manifest = {"id": "solo", "version": version, "kind": "codex", "codex_api_version": 2, "hooks": ["code", "text"],
+                    "capabilities": [], "update_rules": {"backend/hooks.py": "code", "*": "text"}}
         return served({"manifest.json": json.dumps(manifest).encode(), "backend/hooks.py": code.encode()},
                       f"https://raw.example.test/solo/{version}/")
 
     Realm["1"].require_marketplace_approval = False
-    ok("codex_install", "ctl", **listed("1.0.0", source))
+    ok("codex_install", "ctl", **listed("1.0.0", source), codex="solo", version="1.0.0")
     run_job()
     assert active_id() == "solo@1.0.0"
     Realm["1"].status = "alpha"
     p = ok("proposal_create", "alice", title="Codex",
-           action={"op": "codex_install", "args": listed("1.1.0", source + "\n")})["proposal"]
+           action={"op": "codex_install", "args": {**listed("1.1.0", source + "\n"), "codex": "solo",
+                                                         "version": "1.1.0"}})["proposal"]
     for voter in FOUR:
         if Proposal[p].status == "voting":
             ok("proposal_vote", voter, proposal=p, choice="yes")
@@ -486,7 +492,7 @@ def test_a_single_file_codex_from_an_address_asks_the_rules_too(realm):  # noqa:
     assert "five must agree" in job_error(rows(InstallJob)[-1].id) and active_id() == "solo@1.0.0"
     judge = UserProfile["justice.judge"]
     judge.allowed_to = [*judge.allowed_to, "codex.install"]
-    ok("codex_install", "elena", department="Justice", **listed("1.2.0", source + "\n\n"))
+    ok("codex_install", "elena", department="Justice", **listed("1.2.0", source + "\n\n"), codex="solo", version="1.2.0")
     run_job()
     assert job_error(rows(InstallJob)[-1].id) == "" and active_id() == "solo@1.2.0"
 
@@ -494,8 +500,23 @@ def test_a_single_file_codex_from_an_address_asks_the_rules_too(realm):  # noqa:
 # ---- acts
 
 
+def an_hour_later():
+    """An hour on: the schedules fire, and each run they start goes on in messages of its own until it is done
+    (api.tasks.fire); a schedule's next run, an hour ahead, is left for later."""
+    later(3600)
+    fire_timers()
+    run_job()
+
+
+def kept():
+    """What the active codex keeps (codex_remember), from its row: nobody but the codex reads it in codex_facts."""
+    from api import codex
+
+    return codex.memory() if codex.active() else {}
+
+
 def ticks():
-    return ok("codex_facts", "ctl")["memory"].get("worker")
+    return kept().get("worker")
 
 
 def test_a_chapter_of_the_own_layer_does_what_its_acts_list(realm):  # noqa: F811
@@ -503,18 +524,14 @@ def test_a_chapter_of_the_own_layer_does_what_its_acts_list(realm):  # noqa: F81
     assert ok("codex_status", "alice")["failures"] == {}
     assert Task["proposal codex function worker.too_often"] is None
     assert Fund["CHEST"] is not None and ticks() == {"runs": 1}
-    later(3600)
-    fire_schedules()
+    an_hour_later()
     assert ticks() == {"runs": 2}
     first = active_id()
     install(change_list({"arcadia/finances": text(FINANCES % 5)}, replaces=first, remove=["arcadia/worker"]))
-    later(3600)
-    fire_schedules()
+    an_hour_later()
     assert TaskSchedule["proposal codex function worker.tick@1"].disabled and ticks() == {"runs": 2}
     ok("codex_revert", "ctl", codex=first)  # back to the chapter, which goes on as before
-    fire_timers()  # the message after the revert schedules it, and an hour later it runs
-    later(3600)
-    fire_schedules()
+    an_hour_later()  # the message after the revert schedules it, and the run it was owed starts at once
     assert not TaskSchedule["proposal codex function worker.tick@1"].disabled and ticks() == {"runs": 3}
 
 
@@ -523,8 +540,7 @@ def test_a_scheduled_function_runs_its_own_chapter_and_clears_no_other_failure(r
         '        kept = ', '        1 // 0\n        kept = ') % '"codex_facts"'
     fine = WORKER.replace("Worker", "Zeal").replace("worker", "zeal") % ACTS
     install(change_list({"arcadia/broken": text(broken), "arcadia/zeal": text(fine)}))
-    later(3600)
-    fire_schedules()
+    an_hour_later()
     failures = ok("codex_status", "alice")["failures"]
     assert "ZeroDivisionError" in failures["arcadia/broken.py"]["on_codex_task_run"]["error"] and "arcadia/zeal.py" not in failures
 

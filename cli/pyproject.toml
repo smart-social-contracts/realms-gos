@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "realms-gos"
-version = "0.8.3-rc7"
+version = "0.8.3-rc8"
 description = "Realms GOS (Governance Operating System) - CLI and SDK for managing realms on the Internet Computer"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -34,7 +34,7 @@ dependencies = [
     "click>=8.0.0",
     "prompt-toolkit>=3.0.0",
     # Exact, as requirements.txt: the CLI packs realm backends, which bundle these
-    "ic-basilisk-toolkit==0.6.1",
+    "ic-basilisk-toolkit==0.6.4",
     "ic-python-db==0.17.0",
     "pyyaml>=6.0",
 ]

@@ -161,7 +161,8 @@ def _build_backend(
         return _build_realm_backend(root, variant=variant, version=version)
     bpy = _basilisk_python(root, canister)
     did = root / "src" / canister / f"{canister}.did"
-    env = {**os.environ, "CANISTER_CANDID_PATH": str(did)}
+    # One tree, one wasm: basilisk may order what it embeds by Python's hash seed.
+    env = {**os.environ, "CANISTER_CANDID_PATH": str(did), "PYTHONHASHSEED": "0"}
     _run([bpy, "-m", "basilisk", canister, main_py], cwd=root, env=env)
     wasm = root / ".basilisk" / canister / f"{canister}.wasm"
     if not wasm.exists():

@@ -27,11 +27,40 @@ HOUR, DAY = 3600, 86400
 VOTES_MAX, PAGES_MAX = 50, 20  # open votes of one realm that a member realm looks at, and the pages it reads for them
 OUTCOME = "federal_vote_outcome"  # the function of a single-file codex that decides which votes of member realms pass
 ACTION_MAX = 20_000  # characters of the action of another realm's vote, as JSON
+RULE_MAX = 4_000  # characters of its rule, as JSON: the longest that valid_rule takes is about half of it
+VOTE_MAX = ACTION_MAX + RULE_MAX + 2_000  # characters of the whole vote as another realm lists it, read before any hash
+OPEN_MAX = 50  # votes of one realm this one is a member of that it has open at once: the rest are begun at a later look
+# Characters of new votes one visit hashes (federation.freeze): hashing costs basilisk 0.15.2 about 84,000 instructions a
+# character (2.03 billion for the largest vote accepted, tests/deployed/test_member_realm_costs.py), so this keeps a visit
+# near 8.4 billion of the 40 an update may spend. A vote it does not reach is hashed at a later look.
+HASHED_MAX = 100_000
+WITHDRAW_BATCH = 20  # of a membership that ended, the open votes withdrawn in one message
+VISIT_STUCK = 6 * HOUR  # a visit of one membership still under way after this long is taken for dead
 INVOICES_MAX = 50  # of another realm's invoices, the newest page kept to be shown
+HEX = frozenset("0123456789abcdef")
+# The fields of an invoice another realm bills this one that are kept to be shown, each checked for its type.
+INVOICE_FIELDS = {
+    "id": lambda v: isinstance(v, str) and 0 < len(v) <= 100,
+    "status": lambda v: v in ("pending", "overdue"),
+    "amount": lambda v: (type(v) is int and v >= 0) or (isinstance(v, str) and 0 < len(v) <= 40 and v.isascii()
+                                                         and v.isdigit()),
+    "symbol": lambda v: isinstance(v, str) and len(v) <= 32,
+    "due_at": lambda v: type(v) is int and v >= 0,
+    "reason": lambda v: isinstance(v, str) and len(v) <= 200,
+    "pay_to": lambda v: (isinstance(v, dict) and set(v) == {"owner", "subaccount"} and isinstance(v["owner"], str)
+                         and len(v["owner"]) <= 100 and isinstance(v["subaccount"], str) and len(v["subaccount"]) <= 64
+                         and set(v["subaccount"]) <= HEX),
+    "decimals": lambda v: type(v) is int and 0 <= v <= 36,
+    "ledger": lambda v: isinstance(v, str) and len(v) <= 100,
+}
 MEASURES = ("realms", "population", "votes", "weight")
 ABSENT = ("no", "ignore", "wait")
 PASSED = ("accepted", "executed", "execution_scheduled")
 _timer = {"armed": False}  # one chain of ticks per heap: an upgrade empties it and ``resume`` starts it again
+LOOK_PAUSE = 5 * 60  # seconds: the shortest time between the starts of two looks
+# Whether a look waits, at most one, and when the last one started; an upgrade empties it, as it does the timers.
+_looks = {"set": False, "last": 0, "due": 0}
+_visiting = {}  # each membership whose visit is under way, and when it began: one at a time per membership
 
 
 # ---- The links
@@ -61,7 +90,7 @@ def membership_add(c, args):
     key = args["realm"]
     if key == chain.self_id():
         raise Conflict("a realm is not a member of itself")
-    links.refuse_standing(Membership[key], key, "realm this one is a member of")
+    links.refuse_standing(Membership["id", key], key, "realm this one is a member of")
     out = yield from links.vote_link(Membership, key, (key, chain.self_id()), name=args["name"])
     arm()
     return out
@@ -85,16 +114,23 @@ def member_realm_accept(c, args):
     key = args["member"]
     if key == chain.self_id():
         raise Conflict("a realm is not a member of itself")
-    links.refuse_standing(MemberRealm[key], key, "member realm")
+    links.refuse_standing(MemberRealm["id", key], key, "member realm")
     out = yield from links.vote_link(MemberRealm, key, (chain.self_id(), key))
-    try:
-        info = yield from records.ask_realm(key, "realm_info", {})
-        name = str((info.get("realm") or {}).get("name") or "")[:links.NAME_MAX]
-    except Fail:
-        name = ""  # it is read again from nobody: the id names the realm
-    MemberRealm[key].name = name
+    MemberRealm["id", key].name = yield from name_of(key)
     arm()
     return out
+
+
+def name_of(key):
+    """The name realm ``key`` gives itself in realm_info, cut to NAME_MAX; "" when it does not answer, or answers no realm
+    with a name in text: the id names the realm, and an answer of another kind changes nothing else. A generator."""
+    try:
+        info = yield from records.ask_realm(key, "realm_info", {})
+    except Fail:
+        return ""
+    named = info.get("realm")
+    name = named.get("name") if isinstance(named, dict) else None
+    return name[:links.NAME_MAX] if isinstance(name, str) else ""
 
 
 @op("follower.manage", governed=proposals.realm_wide, check=valid_member)
@@ -129,16 +165,42 @@ def changed(link):
     """A membership link became active, or ended (api.links): the first look comes in the next message, and an ended one
     withdraws the legs that were not cast, on both sides."""
     if link.status == "active":
-        chain.set_timer(0, look)
+        request_look()
     elif isinstance(link, Membership):
-        for mine in open_here(link.id):
-            withdraw(mine)
+        chain.set_timer(0, lambda key=link.id: withdraw_some(key))
     elif isinstance(link, MemberRealm):
-        for vote in open_votes():
-            leg = FederalVoteLeg[federation.leg_id(vote.id, link.id)]
-            if leg is not None and leg.status == "open":
-                leg.status = "cancelled"
-                finish_if_complete(vote)
+        chain.set_timer(0, lambda key=link.id: cancel_legs(key))
+
+
+def withdraw_some(key):
+    """After the membership of ``key`` ended, in a message of its own: up to WITHDRAW_BATCH of the votes this realm had
+    open there are withdrawn, and the next batch follows in the next message, so that however many there are, the
+    message that ends the membership stays small and a realm can always leave. A membership taken up again meanwhile
+    keeps the rest."""
+    link = Membership["id", key]
+    if link is None or link.status != "ended":
+        return
+    left = open_here(key)
+    for mine in left[:WITHDRAW_BATCH]:
+        withdraw(mine)
+    if len(left) > WITHDRAW_BATCH:
+        chain.set_timer(0, lambda: withdraw_some(key))
+
+
+def cancel_legs(key, start=1):
+    """After the membership of member realm ``key`` ended: its open legs cancelled, a page of this realm's open votes of
+    member realms at a time, each page in a message of its own."""
+    link = MemberRealm["id", key]
+    if link is None or link.status != "ended":
+        return
+    votes, following = page_by(FederalVote, "open_to", "member_realms", {"from": start, "count": WITHDRAW_BATCH})
+    for vote in votes:
+        leg = FederalVoteLeg["id", federation.leg_id(vote.id, key)]
+        if leg is not None and leg.status == "open":
+            leg.status = "cancelled"
+            finish_if_complete(vote)
+    if following is not None:
+        chain.set_timer(0, lambda: cancel_legs(key, following))
 
 
 # ---- How the legs count: the rule the realm votes
@@ -253,7 +315,7 @@ def judged(vote, tally):
             for leg in vote.legs]
     asked = {"vote": vote.id, "action": legislation.carried(vote.action), "legs": legs, "tally": tally}
     try:
-        out = yield from codex.hook(OUTCOME, asked, question=True)
+        out = yield from codex.hook(OUTCOME, asked, effects="refuse")
         if out is not None:
             answer = out.get("result") if out.get("ok") else str(out.get("error"))
         elif legislation.own_word("federal_vote_finalize"):
@@ -275,7 +337,12 @@ def open_votes():
 
 
 def open_vote(action, origin):
-    """Open a vote of the member realms on ``action`` and tell each: its leg waits for its report."""
+    """Open a vote of the member realms on ``action`` and tell each: its leg waits for its report. The action is checked
+    as a proposal's is (proposals.check_action), whoever opens the vote: one proposed here, and one a quarter passes on."""
+    proposals.check_action(action)
+    if FederalVote.count_by("open_to", "member_realms") >= federation.OPEN_MOST:
+        raise Conflict(f"the realm holds {federation.OPEN_MOST} votes of its member realms open, the most it holds at "
+                       "once: one must end first")
     members = list(each(MemberRealm, "status", "active"))
     if not members:
         raise Conflict("no realm is an active member of this one")
@@ -296,7 +363,7 @@ def open_vote(action, origin):
 def nudge(key):
     """Tell a member realm to look now rather than within the hour: the notice of its link, which changes nothing. One
     that is not answered costs nothing, as the member realm looks by itself. A generator."""
-    link = MemberRealm[key]
+    link = MemberRealm["id", key]
     if link is not None and link.status == "active":
         try:
             yield from quarters.ask(key, "link_notify", {"side": links.SIDES[MemberRealm], "status": "active"})
@@ -313,6 +380,8 @@ def valid_report(args):
     if not (isinstance(leg, dict) and isinstance(leg.get("vote"), str) and leg.get("outcome") in ("passed", "failed")
             and all(type(leg.get(k)) is int and leg[k] >= 0 for k in ("yes", "no", "abstain", "eligible"))):
         raise Fail("a leg has its vote, its outcome (passed or failed) and its yes, no, abstain and eligible counts")
+    if leg["yes"] + leg["no"] + leg["abstain"] > leg["eligible"]:
+        raise Fail("a leg's yes, no and abstain add up to no more than its eligible")
 
 
 @op("link.sync", check=valid_report, returns="member")
@@ -320,8 +389,10 @@ def member_realm_report(c, args):
     """From the capital of an active member realm: its ``population``, its own count of its members, and optionally its
     ``leg`` of an open vote (``vote``, ``outcome``, ``yes``, ``no``, ``abstain``, ``eligible`` and the vote's ``hash``),
     once: a leg is not changed after it is cast. The last leg ends the vote. A population reported while a vote is open
-    counts from the next vote on. Returns ``member``."""
-    member = MemberRealm[c.by]
+    counts from the next vote on. The population and a leg's eligible are the member realm's own word, which this realm
+    cannot check: a leg's yes, no and abstain add up to no more than its eligible, and eligible is not bounded by the
+    population reported, which may be old. Returns ``member``."""
+    member = MemberRealm["id", c.by]
     if member is None:
         raise Forbidden(f"{c.by} is not a member realm this realm has accepted")
     if member.status != "active":
@@ -333,7 +404,7 @@ def member_realm_report(c, args):
 
 
 def cast(member, data):
-    leg = FederalVoteLeg[federation.leg_id(data["vote"], member.id)]
+    leg = FederalVoteLeg["id", federation.leg_id(data["vote"], member.id)]
     if leg is None or leg.vote is None or leg.vote.voters != "member_realms":
         raise Fail(f"{member.id} has no leg of {data['vote']}")
     if leg.vote.status != "open" or leg.status != "open":
@@ -358,7 +429,7 @@ def finish_if_complete(vote):
 
 def finish(vid):
     """End vote ``vid`` if it is still open. A generator."""
-    vote = FederalVote[vid]
+    vote = FederalVote["id", vid]
     if vote is not None and vote.status == "open":
         yield from finalize(vote)
 
@@ -437,17 +508,33 @@ def deciding(realm, vote, action):
             chosen = yield from codex.compute("member_realm_report", {"realm": realm, "vote": vote, "action": action})
     except Exception:  # noqa: BLE001  the codex records its own failure
         chosen = None
-    found = Department[chosen] if isinstance(chosen, str) and chosen else None
+    found = Department["id", chosen] if isinstance(chosen, str) and chosen else None
     return found or proposals.root()
 
 
-def readable(v):
-    """Whether ``v`` is a vote as ``federal_vote_list`` lists it: what another realm sends is checked before it is kept."""
-    action = v.get("action") if isinstance(v, dict) else None
+def listed(v):
+    """Whether ``v`` reads as a vote as ``federal_vote_list`` lists it, of a size this realm takes: the whole vote at most
+    VOTE_MAX characters as JSON, its action ACTION_MAX and its rule RULE_MAX, with a hash in text. Nothing of it is hashed
+    here (``sealed``)."""
+    if not isinstance(v, dict) or len(json.dumps(v)) > VOTE_MAX:
+        return False
+    action = v.get("action")
     return (isinstance(action, dict) and isinstance(action.get("op"), str) and isinstance(v.get("rule"), dict)
             and isinstance(v.get("id"), str) and 0 < len(v["id"]) <= 100 and type(v.get("deadline")) is int
-            and len(json.dumps(action)) <= ACTION_MAX
-            and federation.freeze(action, v["rule"], v["deadline"]) == v.get("hash"))
+            and isinstance(v.get("hash"), str) and len(json.dumps(action)) <= ACTION_MAX
+            and len(json.dumps(v["rule"])) <= RULE_MAX)
+
+
+def sealed(v):
+    """Whether the hash ``v`` was published with is that of its action, rule and deadline: what this realm puts to its
+    members is what the other realm counts. It costs about 84,000 instructions a character (HASHED_MAX)."""
+    return federation.freeze(v["action"], v["rule"], v["deadline"]) == v["hash"]
+
+
+def readable(v):
+    """Whether ``v`` is a vote as ``federal_vote_list`` lists it, and the one its hash says: what another realm sends is
+    checked before it is kept, its size before anything of it is hashed."""
+    return listed(v) and sealed(v)
 
 
 def begin(realm, name, v):
@@ -459,7 +546,7 @@ def begin(realm, name, v):
     action, title = v["action"], str(v["action"].get("title") or v["action"]["op"])[:200]
     department = yield from deciding(realm, v["id"], action)
     key = f"{realm}:{v['id']}"
-    if MembershipVote[key] is not None or Membership[realm].status != "active":
+    if MembershipVote["id", key] is not None or Membership["id", realm].status != "active":
         return  # another look began it, or the realm left, while the codex answered
     row = {"id": key, "realm": realm, "vote": v["id"], "title": title, "action": action, "hash": v["hash"],
            "deadline": v["deadline"]}
@@ -471,9 +558,9 @@ def begin(realm, name, v):
         try:
             opened = yield from federation.open_vote(question, here, here, here, deadline=deadline)
         except Exception:  # noqa: BLE001  a quarter did not answer: the vote is put to all of them at the next look
-            MembershipVote[key].delete()
+            MembershipVote["id", key].delete()
             raise
-        MembershipVote[key].federal_vote = opened["vote"]
+        MembershipVote["id", key].federal_vote = opened["vote"]
         return
     about = (f"This realm's vote in {name}, a realm it is a member of. If {name} passes it, this runs there, not here:\n\n"
              + json.dumps({"op": action["op"], "args": action.get("args") or {}}, ensure_ascii=False, indent=1)[:4000])
@@ -487,11 +574,11 @@ def begin(realm, name, v):
 def result(mine):
     """This realm's leg once its own vote has ended, None before: the proposal, or the vote of its quarters."""
     if mine.federal_vote:
-        vote = FederalVote[mine.federal_vote]
+        vote = FederalVote["id", mine.federal_vote]
         if vote is None or vote.status not in ("passed", "failed"):
             return None
         return {"outcome": vote.status, **federation.votes_in(vote)}
-    p = Proposal[mine.proposal_id] if mine.proposal_id else None
+    p = Proposal["id", mine.proposal_id] if mine.proposal_id else None
     if p is None or p.status == "voting":
         return None
     tally = p.tally or {}
@@ -502,7 +589,7 @@ def result(mine):
 def settle_quarters(vid):
     """After its deadline, or once their votes are decided, have each quarter settle and report its leg of this realm's own
     vote ``vid``, then decide it. One that has not decided yet refuses, and is asked again at the next look. A generator."""
-    vote = FederalVote[vid]
+    vote = FederalVote["id", vid]
     if vote is None or vote.status != "open":
         return
     for key in [leg.quarter for leg in vote.legs if leg.status == "open" and leg.quarter != chain.self_id()]:
@@ -518,17 +605,17 @@ def settle_quarters(vid):
 
 def withdraw(mine):
     """The vote there ended, or this realm left, before this one was cast: it is not asked any more."""
-    p = Proposal[mine.proposal_id] if mine.proposal_id else None
+    p = Proposal["id", mine.proposal_id] if mine.proposal_id else None
     if p is not None and p.status in proposals.OPEN:
         proposals.end(p, "withdrawn")
-    vote = FederalVote[mine.federal_vote] if mine.federal_vote else None
+    vote = FederalVote["id", mine.federal_vote] if mine.federal_vote else None
     if vote is not None and vote.status == "open":
         chain.set_timer(0, lambda vid=vote.id: cancel(vid))
     mine.status = "closed"
 
 
 def cancel(vid):
-    vote = FederalVote[vid]
+    vote = FederalVote["id", vid]
     if vote is not None and vote.status == "open":
         yield from federation.cancel(vote)
 
@@ -540,8 +627,8 @@ def votes_of(key):
     for _ in range(PAGES_MAX):
         reply = yield from records.ask_realm(key, "federal_vote_list", {
             "status": "open", "voters": "member_realms", "caster": chain.self_id(), "from": start})
-        listed, start = reply.get("votes"), reply.get("next")
-        found.update({v["id"]: v for v in (listed if isinstance(listed, list) else [])[:VOTES_MAX] if readable(v)})
+        votes, start = reply.get("votes"), reply.get("next")
+        found.update({v["id"]: v for v in (votes if isinstance(votes, list) else [])[:VOTES_MAX] if listed(v)})
         if type(start) is not int or len(found) >= VOTES_MAX:
             break
     return found, start is None
@@ -550,19 +637,29 @@ def votes_of(key):
 def visit(key):
     """Look at one realm this one is a member of: put its new votes to this realm, withdraw those that ended there, report
     the ones decided here, and read its invoices. A generator."""
-    link, refused = Membership[key], ""
+    link, refused = Membership["id", key], ""
     theirs, whole = yield from votes_of(key)
-    for mine in open_here(key):
-        if whole and mine.vote not in theirs:
+    for mine in open_here(key):  # a vote begun here was hashed then: the one listed is it when its hash is the same
+        if whole and (mine.vote not in theirs or theirs[mine.vote]["hash"] != mine.hash):
             withdraw(mine)
+    room, budget = OPEN_MAX - len(open_here(key)), HASHED_MAX
     for vid, v in theirs.items():
-        if MembershipVote[f"{key}:{vid}"] is None:
+        if room <= 0:
+            break  # the others are begun at a later look, once some of these have ended
+        if MembershipVote["id", f"{key}:{vid}"] is not None:
+            continue
+        size = len(json.dumps(v))
+        if size > budget:
+            break  # hashed at a later look: one visit hashes HASHED_MAX characters at most
+        budget -= size
+        if sealed(v):  # else its hash is not its own, and it is never put to the members
             yield from begin(key, link.name, v)
+            room -= MembershipVote["id", f"{key}:{vid}"] is not None
     reported = False
     for mine in open_here(key):
         if mine.federal_vote:
             yield from settle_quarters(mine.federal_vote)
-            mine = MembershipVote[mine.id]
+            mine = MembershipVote["id", mine.id]
         leg = result(mine)
         if leg is not None and mine.status == "open":
             try:
@@ -570,27 +667,39 @@ def visit(key):
                     "population": population(), "leg": {"vote": mine.vote, "hash": mine.hash, **leg}})
             except Fail as e:  # the vote closed meanwhile, for one: the other legs are reported all the same
                 refused = refused or str(e)
+                if chain.now() > mine.deadline and (theirs.get(mine.vote) or {}).get("hash") != mine.hash:
+                    withdraw(mine)  # it ended there and takes no leg: it holds no place among the open ones here
                 continue
-            mine, reported = MembershipVote[mine.id], True
+            mine, reported = MembershipVote["id", mine.id], True
             mine.status, mine.outcome = "reported", leg["outcome"]
             mine.yes, mine.no, mine.abstain, mine.eligible = (leg[k] for k in ("yes", "no", "abstain", "eligible"))
-    link = Membership[key]
+    link = Membership["id", key]
     if not reported and (link.told != population() or chain.now() - link.reported_at >= DAY):
         yield from records.ask_realm(key, "member_realm_report", {"population": population()})
         reported = True
     if reported:
-        link = Membership[key]
+        link = Membership["id", key]
         link.told, link.reported_at = population(), chain.now()
-    for bill in Membership[key].invoices[:5]:  # one it has paid since the last look is checked there, which books it
+    for bill in Membership["id", key].invoices[:5]:  # one it has paid since the last look is checked there, which books it
         try:
             yield from records.ask_realm(key, "invoice_check", {"invoice": bill["id"]})
         except Fail:
             pass  # its ledger does not answer: it is asked again at the next look
     billed = (yield from records.ask_realm(key, "my_invoices", {"count": INVOICES_MAX})).get("invoices")
     if isinstance(billed, list) and len(json.dumps(billed)) <= 50_000:
-        Membership[key].invoices = [i for i in billed if isinstance(i, dict) and isinstance(i.get("id"), str) and i.get("status") in ("pending", "overdue")]
+        kept = [invoice_kept(i) for i in billed[:INVOICES_MAX]]
+        Membership["id", key].invoices = [i for i in kept if i is not None]
     if refused:
         raise Fail(refused)  # noted by the look
+
+
+def invoice_kept(invoice):
+    """An invoice another realm lists as billed to this one, as this realm keeps it to show: its ``id`` and its ``status``
+    (pending or overdue, else None), and of its other INVOICE_FIELDS those of their type; nothing else it sent."""
+    if not (isinstance(invoice, dict) and INVOICE_FIELDS["id"](invoice.get("id"))
+            and INVOICE_FIELDS["status"](invoice.get("status"))):
+        return None
+    return {field: invoice[field] for field, right in INVOICE_FIELDS.items() if field in invoice and right(invoice[field])}
 
 
 def population():
@@ -613,32 +722,79 @@ def arm():
 
 
 def resume():
-    """Timers do not survive an upgrade."""
+    """Timers do not survive an upgrade, nor does a look or a visit waiting or under way: the batches of votes still to
+    withdraw after a membership ended, and of legs to cancel, start again."""
     _timer["armed"] = False
+    _looks["set"] = False
+    _visiting.clear()
+    for link in each(Membership, "status", "ended"):
+        if open_here(link.id):
+            chain.set_timer(0, lambda key=link.id: withdraw_some(key))
+    for link in each(MemberRealm, "status", "ended"):
+        chain.set_timer(0, lambda key=link.id: cancel_legs(key))
     arm()
 
 
 def tick():
     _timer["armed"] = False
     arm()  # first: a look that fails leaves the next one set
-    yield from look()
+    request_look()
+
+
+def request_look():
+    """A look soon: at once when the last one started LOOK_PAUSE ago or more, else when that pause is over. At most one
+    waits at a time, and one that waits answers every notice that comes meanwhile, so none is lost: whoever can tell this
+    realm to look (link_notify, from any realm it is linked to) makes it look once a pause at most, however often it
+    tells it. A look whose message trapped, taking the end of its wait with it, is set again by the next request, the
+    hourly tick's at the latest."""
+    if _looks["set"] and chain.now() <= _looks["due"] + LOOK_PAUSE:
+        return  # one waits; one that has not run a pause after it was due was lost, its message trapped
+    due = max(chain.now(), _looks["last"] + LOOK_PAUSE)
+    _looks.update(set=True, due=due)
+    chain.set_timer(due - chain.now(), started)
+
+
+def started():
+    """The look that waited."""
+    _looks.update(set=False, last=chain.now())
+    look()
 
 
 def look():
-    """End the votes whose deadline has passed, then look at each realm this one is a member of, on its own: one that fails
-    is noted, and the others are looked at all the same. A generator."""
+    """End the votes whose deadline has passed, then look at each realm this one is a member of: each in a message of its
+    own, so that a vote whose action traps or waits for good, or a realm that does, holds up no other. It awaits
+    nothing itself."""
     if quarters.federated():
         return
     for vid in [v.id for v in open_votes() if chain.now() > v.deadline]:
-        try:
-            yield from finish(vid)
-        except Conflict:
-            pass  # its rule waits for every leg
+        chain.set_timer(0, lambda vid=vid: finish_due(vid))
     for key in [m.id for m in each(Membership, "status", "active")]:
-        error = ""
-        try:
-            yield from visit(key)
-        except Exception as e:  # noqa: BLE001  whatever fails for one realm, the others are still looked at
-            error = str(e)[:300]
-        if Membership[key] is not None:
-            Membership[key].error = error
+        began = _visiting.get(key)
+        if began is not None and chain.now() - began < VISIT_STUCK:
+            continue  # still under way: it is not visited twice at once
+        _visiting[key] = chain.now()
+        chain.set_timer(0, lambda key=key, began=chain.now(): visit_alone(key, began))
+
+
+def finish_due(vid):
+    """End vote ``vid``, past its deadline, in a message of its own. A generator."""
+    try:
+        yield from finish(vid)
+    except Conflict:
+        pass  # its rule waits for every leg
+
+
+def visit_alone(key, began):
+    """The visit of one realm this one is a member of, in a message of its own: one that traps, or waits for an answer
+    that never comes, holds up no other. What fails is noted on the membership. Its mark is cleared at the end, unless a
+    newer visit has taken its place since. A generator."""
+    error = ""
+    try:
+        yield from visit(key)
+    except Exception as e:  # noqa: BLE001  whatever fails for one realm, the others are still looked at
+        error = str(e)[:300]
+    finally:
+        if _visiting.get(key) == began:
+            del _visiting[key]
+    if Membership["id", key] is not None:
+        Membership["id", key].error = error

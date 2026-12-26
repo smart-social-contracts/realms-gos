@@ -3,6 +3,8 @@ quarters" in docs/architecture/quarters-and-federation.md). The multi-canister f
 
 import json
 
+import pytest
+
 import fake_chain
 from api import quarters
 from fake_chain import peer, rejects
@@ -26,6 +28,29 @@ def sent(cid, topic):
 
 
 # ---- The capital
+
+
+def latest_told(cid):
+    return [m.response for m in rows(FederationMessage) if m.topic == quarters.SETTINGS_TOPIC][-1][cid]
+
+
+@pytest.mark.parametrize("answer, conflict", [
+    ({"ok": True, "message": "FM-9"}, True),  # a quarter of a release before this one: ok, and nothing applied
+    ({"ok": False, "kind": "invalid_argument", "unknown_topic": quarters.SETTINGS_TOPIC,
+      "error": "'realm.settings' is no federation message this realm handles"}, True),  # one behind a later capital
+    ({"ok": False, "kind": "invalid_argument", "error": "something else"}, False),  # a refusal of its own
+], ids=["a release before", "a release behind a later capital", "a refusal that names no topic"])
+def test_a_quarter_behind_the_capital_is_told_to_upgrade_whichever_way_it_says_it_does_not_know_the_push(answer,
+                                                                                                         conflict):
+    capital("south")
+    fake_chain.state["replies"][("south", "federation_message")] = json.dumps(answer)
+    ok("realm_configure", "ctl", manifesto="Again")
+    fire_timers()
+    told = latest_told("south")
+    if conflict:
+        assert told["kind"] == "conflict" and "upgrade it to this release first" in told["error"]
+    else:
+        assert (told["kind"], told["error"]) == ("invalid_argument", "something else")
 
 
 def test_a_change_of_a_synced_setting_is_pushed_to_every_active_quarter_each_in_its_own_message():
@@ -142,7 +167,7 @@ def test_a_quarter_applies_the_capitals_push_and_no_one_else_s(monkeypatch):
         "Agora", "Be kind", "AGR", 2, ["ca", "en"], "beta")
     assert push({**SETTINGS, "name": "Fake"}, sender="north")["kind"] == "forbidden"
     refused = call("federation_message", "ctl", topic=quarters.SETTINGS_TOPIC, body=SETTINGS, to="north")
-    assert refused["kind"] == "forbidden" and "never relayed" in refused["error"]
+    assert refused["kind"] == "forbidden" and "nobody sends one by hand" in refused["error"]
     assert r.name == "Agora"
 
 
@@ -195,7 +220,7 @@ def test_a_quarter_in_setup_keeps_its_stage_and_launches_on_its_capitals(monkeyp
     assert "still in setup" in call("setup_launch", "ctl")["error"]
     push(SETTINGS)
     assert r.status == "setup"  # the push does not end a quarter's setup
-    assert ok("setup_launch", "ctl")["status"] == "beta"
+    assert world.launch("ctl")["status"] == "beta"
     push({**SETTINGS, "status": "production"})
     assert r.status == "production"
 
@@ -278,3 +303,17 @@ def test_the_join_arms_the_catch_up():
     fake_chain.state["timers"].clear()
     ok("quarter_join_federation", "ctl", capital="agora")
     assert [delay for delay, _ in fake_chain.state["timers"]] == [quarters.SYNC_EVERY]
+
+
+def test_a_launched_quarter_never_goes_back_to_setup_and_takes_only_a_stage_a_realm_has(monkeypatch):
+    quarter(monkeypatch, "south")
+    r = Realm["1"]
+    assert r.status == "beta"
+    out = push({**SETTINGS, "status": "setup"})
+    assert out["ok"] and r.status == "beta" and r.name == "Agora"
+    out = push({**SETTINGS, "status": "dissolved"})
+    assert out["ok"] and "status" not in out["configured"] and r.status == "beta"
+    push({**SETTINGS, "status": "production"})
+    assert r.status == "production"
+    push({**SETTINGS, "status": "setup"})
+    assert r.status == "production" and "already launched" in call("setup_launch", "ctl")["error"]

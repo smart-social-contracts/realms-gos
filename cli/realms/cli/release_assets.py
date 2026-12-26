@@ -9,8 +9,10 @@ it; resolve the latest tag first.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import urllib.request
+from pathlib import Path
 
 REALMS_RELEASE_REPO = "smart-social-contracts/realms-gos"
 FIRST_STAMPED_RELEASE = (0, 6, 1)
@@ -49,3 +51,21 @@ def latest_tag(*, repo: str = REALMS_RELEASE_REPO, timeout: int = 30) -> str:
     if "/releases/tag/" not in final or _semver(tag) is None:
         raise ValueError(f"no latest release for {repo} (resolved to {final})")
     return tag
+
+
+def parse_checksums(text: str) -> dict:
+    """{file name: sha256} from a ``sha256sum`` listing (``<hex>  <name>``, a ``*`` before binary names)."""
+    sums = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
+            sums[parts[1].lstrip("*")] = parts[0].lower()
+    return sums
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()

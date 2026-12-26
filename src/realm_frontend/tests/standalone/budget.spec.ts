@@ -5,9 +5,9 @@
 //
 // The journey: the realm opens a fiscal period and adopts a rule that splits what the treasury receives between the
 // funds of two departments it makes; a payment is made and the funds are credited; a budget is adopted for the roads
-// fund; the founder spends from the fund on the vault page, within the budget; an overspend is refused; a vote gives the second
-// member the finance role, with which they amend the budget, and a vote takes it away again. After each refusal the
-// realm's rows are what they were.
+// fund; the founder spends from the fund on the vault page, within the budget; an overspend is refused; a vote gives
+// the second member the finance role, with which they amend the budget, and a vote takes it away again. After each
+// refusal the realm's rows are what they were.
 //
 // A vote installs the budget_manager extension, but its page cannot run on this realm (see the fixme below), so the
 // steps it should offer are the realm's operations called as the member who would call them. Spending has a page:
@@ -34,8 +34,8 @@ let realm: StandaloneRealm;
 
 test.beforeAll(async () => {
 	realm = loadRealm();
-	// The codex's departments decide by two of their seats, and nobody holds one here. The journey budgets two
-	// departments of its own: a new department decides as one officer does.
+	// The codex's departments decide by two of their seats, and nobody holds one here: the journey budgets two
+	// departments of its own, which decide as one officer does, as every department a realm makes starts.
 	const departments = (await rows<{ id: string }>('Department')).map((d) => d.id);
 	const funds = (await rows<{ id: string }>('Fund')).map((f) => f.id);
 	for (const [department, fund] of [
@@ -57,7 +57,7 @@ const member = memberIdentity();
 const payee = Ed25519KeyIdentity.generate(new Uint8Array(32).fill(51));
 const principal = (who: Ed25519KeyIdentity) => who.getPrincipal().toText();
 
-// The funds of the journey's two departments, and the treasury and the ledger proposals.spec.ts registered.
+// The funds of the two departments the journey makes, and the treasury and ledger proposals.spec.ts made.
 const SOURCE = 'TREASURY';
 const ROADS = 'ROADS';
 const WELFARE = 'WELFARE';

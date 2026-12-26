@@ -1,8 +1,10 @@
+import json
+
 import fake_chain
 import world
 from ggg import (Case, Contract, Delegation, Department, Invoice, License, Member, Notification, Organization,
-                 Penalty, User, UserProfile, Verdict)
-from kit import denied, later, ok
+                 Penalty, User, UserProfile, Verdict, Realm)
+from kit import call, denied, later, ok
 
 DAY = 86400
 PLANS = {"ref": "vetkey:bob:plans", "hash": "sha256:4be1"}
@@ -117,6 +119,30 @@ def test_penalties_suspend_and_terminate_a_contract():
     assert Member["mallory"].status == "suspended" and Contract["C-9"].status == "terminated"
 
 
+
+def test_a_penalty_never_lowers_a_ban_nor_reopens_what_has_ended():
+    a = agora()
+    Contract(id="C-9", title="Done works", parties=["Organization:buildco"], status="active")
+    case, v = trial(a, "alice", "mallory", "Spam and fraud", [
+        {"target": "mallory", "kind": "suspension"}, {"target": "Organization:buildco", "kind": "suspension"},
+        {"target": "Contract:C-9", "kind": "termination"}, {"target": "dr-ana", "kind": "suspension"}])
+    later(15 * DAY)
+    ok("verdict_finalize", "elena", verdict=v)
+    member, org, contract, inactive = Verdict[v].penalties
+    world.seat("justice.enforcer", "carla", a["depts"]["Justice"], "access.revoke", "contract.terminate")
+    Member["mallory"].status, Organization["buildco"].status, Contract["C-9"].status = "banned", "dissolved", "fulfilled"
+    Member["dr-ana"].status = "inactive"
+    for p, kept in ((member, "banned"), (org, "dissolved"), (contract, "fulfilled")):
+        out = ok("penalty_execute", "carla", penalty=p.id)
+        assert f"is {kept} already" in out["note"] and Penalty[p.id].status == "executed"
+    assert (Member["mallory"].status, Organization["buildco"].status, Contract["C-9"].status) == (
+        "banned", "dissolved", "fulfilled")
+    assert "cannot become suspended" in denied("penalty_execute", "carla", penalty=inactive.id)
+    assert Penalty[inactive.id].status == "pending" and Member["dr-ana"].status == "inactive"
+    Member["dr-ana"].status = "active"  # back: the suspension is carried out now
+    assert "note" not in ok("penalty_execute", "carla", penalty=inactive.id)
+    assert Member["dr-ana"].status == "suspended"
+
 def test_penalty_execute_needs_the_permission_of_its_kind():
     a = agora()
     case, v = trial(a, "alice", "mallory", "Spam", [
@@ -163,10 +189,21 @@ def test_verdict_modify_terms_reopens_the_window():
     assert "can be appealed" in denied("verdict_finalize", "elena", verdict=v)
 
 
+def test_a_final_verdict_keeps_its_terms():
+    """Its judges correct an issued verdict, which reopens its appeal window; a final one they no longer change: only an
+    appeal or a decision of the root overturns a verdict (GGG I-JUS-2)."""
+    a = agora()
+    case, v = trial(a, "alice", "mallory", "Spam", [{"target": "mallory", "amount": 500, "symbol": "REALM"}])
+    later(15 * DAY)
+    ok("verdict_finalize", "elena", verdict=v)
+    assert "final and cannot change" in call("verdict_modify_terms", "elena", verdict=v, decision="x")["error"]
+    assert Verdict[v].status == "final" and [p.amount for p in Verdict[v].penalties] == [500]
+
+
 def test_dispute_withdraw_reject_and_delegation():
     a = agora()
     denied("dispute_file", "eve", respondent="mallory", title="x")
-    Delegation(id="d1", grantor="alice", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active",
                scope={"operations": ["dispute.create", "dispute.view"]}, expires_at=fake_chain.now() + DAY)
     d = ok("dispute_file", "claude-conn", respondent="mallory", title="Spam", on_behalf_of="alice")["dispute"]
     assert ok("dispute_get", "claude-conn", dispute=d, on_behalf_of="alice")["dispute"]["claimant"] == "alice"
@@ -197,6 +234,7 @@ def test_courts_and_judges_are_governed_realm_wide():
     denied("judge_revoke", "alice", judge=a["elena"])
     assert "already sits" in denied("judge_appoint", "ctl", user="elena", court=a["north"])
     world.policy(Department["Administration"], 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     out = ok("court_create", "ctl", name="South First Instance Court", operator="Department:Justice")
     assert out["requires_vote"]
     world.policy(Department["Administration"], 1, 1)
@@ -296,3 +334,36 @@ def test_I_JUS_5_private_court_needs_a_court_licence():
     d = ok("dispute_file", "bob", respondent="mallory", title="Unpaid invoice")["dispute"]
     lic.status = "revoked"
     assert "no active court licence" in denied("dispute_accept", "elena", dispute=d, court=court)
+
+
+def test_the_verdict_an_appeal_issued_is_changed_by_a_judge_of_the_appeals_court_only():
+    a = agora()
+    UserProfile["justice.appeals_judge"].allowed_to = UserProfile["justice.appeals_judge"].allowed_to + [
+        "resolution.modify_terms"]
+    case, v = trial(a, "bob", "mallory", "Unpaid works", penalties=[{"target": "mallory", "amount": 500,
+                                                                       "symbol": "REALM"}])
+    ap = ok("appeal_file", "mallory", verdict=v)["appeal"]
+    new = ok("appeal_decide", "ruth", appeal=ap, granted=True, decision="No fine")["verdict"]
+    out = call("verdict_modify_terms", "elena", verdict=new, decision="Fine restored",
+               penalties=[{"target": "mallory", "amount": 500, "symbol": "REALM"}])
+    assert not out["ok"] and "no judge of that court" in out["error"], out
+    assert Verdict[new].decision == "No fine" and list(Verdict[new].penalties) == []
+    ok("verdict_modify_terms", "ruth", verdict=new, reasoning_ref="file:appeal-reasons")
+    assert Verdict[new].reasoning_ref == "file:appeal-reasons"
+
+
+def test_one_side_of_a_case_fills_at_most_half_of_its_evidence_and_the_other_side_still_files():
+    a = agora()
+    d = ok("dispute_file", "bob", respondent="mallory", title="Unpaid works")["dispute"]
+    case = ok("dispute_accept", "elena", dispute=d, court=a["north"])["case"]
+    ok("case_assign", "ctl", case=case, judge=a["elena"])
+    ref = "vault:" + "r" * 240
+    refused = None
+    for n in range(200):
+        out = call("evidence_submit", "mallory", case=case, ref=ref, hash="sha256:" + f"{n:064x}")
+        if not out["ok"]:
+            refused = out
+            break
+    assert refused and refused["kind"] == "conflict" and "no more evidence from this side" in refused["error"]
+    assert ok("evidence_submit", "bob", case=case, **PLANS)["evidence"]
+    assert len(json.dumps(Case[case].evidence)) <= 65536

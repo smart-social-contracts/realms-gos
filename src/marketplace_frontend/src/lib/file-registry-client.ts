@@ -22,14 +22,18 @@ import { IDL } from '@icp-sdk/core/candid';
 
 import { getIdentity } from './auth';
 import { CONFIG } from './config';
-import { screenshots as parseScreenshots } from './format';
+import { packageNamespace, screenshotFiles, type PackageKind } from './package-digest';
+import { isPrincipalText } from './principal-text';
+import { registryNamespacePath, registryUrlPath } from './registry-path';
 import { withPackageList } from './package-list';
 
 // ---------------------------------------------------------------------------
 // URL helpers
 // ---------------------------------------------------------------------------
 
+/** The registry's URL, or "" when `canisterId` is not a principal: nothing else goes into a host name. */
 export function fileRegistryBaseUrl(canisterId: string): string {
+  if (!isPrincipalText(canisterId)) return '';
   if (typeof window === 'undefined') return `https://${canisterId}.icp0.io`;
   const host = window.location.host;
   const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
@@ -40,21 +44,39 @@ export function fileRegistryBaseUrl(canisterId: string): string {
   return `https://${canisterId}.icp0.io`;
 }
 
+/** The URL of ``path`` in ``namespace``, its segments encoded, or "" for a path that could name another file. */
 export function fileUrl(canisterId: string, namespace: string, path: string): string {
-  const cleanPath = path.replace(/^\/+/, '');
-  return `${fileRegistryBaseUrl(canisterId)}/${namespace}/${cleanPath}`;
+  const base = fileRegistryBaseUrl(canisterId);
+  const where = registryUrlPath(namespace, path);
+  if (!base || where === null) return '';
+  return `${base}/${where}`;
 }
 
-/** Builtin catalog rows leave canister id empty; use the env's registry. */
-export function listingScreenshotUrls(item: {
-  screenshots?: string;
-  file_registry_canister_id?: string;
-  file_registry_namespace?: string;
-}): string[] {
-  const canister = item.file_registry_canister_id || CONFIG.file_registry_canister_id;
-  const ns = item.file_registry_namespace || '';
-  if (!canister || !ns) return [];
-  return parseScreenshots(item.screenshots ?? '').map((p) => fileUrl(canister, ns, p));
+/**
+ * Where a listing's package is: the marketplace's own registry, at the namespace of the version on offer, the files a
+ * review vouches for. The canister and namespace a listing names are not used.
+ */
+export function packageLocation(
+  kind: PackageKind,
+  item: { extension_id?: string; codex_id?: string; assistant_id?: string; version?: string },
+): { registry: string; namespace: string } {
+  const id = item.extension_id ?? item.codex_id ?? item.assistant_id ?? '';
+  const registry = isPrincipalText(CONFIG.file_registry_canister_id) ? CONFIG.file_registry_canister_id : '';
+  return { registry, namespace: id && item.version ? packageNamespace(kind, id, item.version) : '' };
+}
+
+/**
+ * The URLs of a listing's screenshots: in its own package on the marketplace's registry (screenshotFiles), never in a
+ * canister or namespace the listing names, so that a look-alike listing cannot show another listing's screenshots.
+ */
+export function listingScreenshotUrls(
+  item: { extension_id?: string; codex_id?: string; assistant_id?: string; version?: string; screenshots?: string },
+  kind: PackageKind = 'ext',
+): string[] {
+  const registry = isPrincipalText(CONFIG.file_registry_canister_id) ? CONFIG.file_registry_canister_id : '';
+  const { namespace, paths } = screenshotFiles(kind, item);
+  if (!registry || !namespace) return [];
+  return paths.map((p) => fileUrl(registry, namespace, p)).filter(Boolean);
 }
 
 export interface RegistryFile {
@@ -66,7 +88,11 @@ export interface RegistryFile {
 }
 
 export async function listFiles(canisterId: string, namespace: string): Promise<RegistryFile[]> {
-  const url = `${fileRegistryBaseUrl(canisterId)}/${namespace}`;
+  const base = fileRegistryBaseUrl(canisterId);
+  if (!base) throw new Error('no file registry: the marketplace names none');
+  const ns = registryNamespacePath(namespace);
+  if (ns === null) throw new Error(`not a namespace: ${namespace}`);
+  const url = `${base}/${ns}`;
   const resp = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} from ${url}`);
   return (await resp.json()) as RegistryFile[];
@@ -84,6 +110,7 @@ const fileRegistryIdlFactory = ({ IDL: idl }: { IDL: typeof IDL }) =>
     publish_namespace: idl.Func([idl.Text], [idl.Text], []),
     list_files: idl.Func([idl.Text], [idl.Text], ['query']),
     list_namespaces: idl.Func([], [idl.Text], ['query']),
+    get_namespace_approval: idl.Func([idl.Text], [idl.Text], ['query']),
   });
 
 async function getRegistryActor(canisterId: string) {
@@ -100,6 +127,18 @@ async function getRegistryActor(canisterId: string) {
     agent,
     canisterId: Principal.fromText(canisterId),
   });
+}
+
+/**
+ * Whether the registry's approval of ``namespace`` holds now: approved, and the namespace still holds exactly the files
+ * the approval was given for (the registry's ``approved`` is both). Throws when the registry does not answer.
+ */
+export async function namespaceApproval(canisterId: string, namespace: string): Promise<{ approved: boolean }> {
+  if (!isPrincipalText(canisterId) || registryNamespacePath(namespace) === null) return { approved: false };
+  const actor: any = await getRegistryActor(canisterId);
+  const reply = JSON.parse(String(await actor.get_namespace_approval(JSON.stringify({ namespace }))));
+  if (reply?.error) throw new Error(String(reply.error));
+  return { approved: reply?.approved === true };
 }
 
 // ---------------------------------------------------------------------------

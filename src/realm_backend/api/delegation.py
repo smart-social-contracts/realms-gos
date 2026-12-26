@@ -2,7 +2,7 @@ from core import auth
 from core import chain
 from core import poa
 from core.db import Conflict, Fail, Forbidden, each, find, next_id, page_by, view, window as paging
-from ggg import Delegation, DelegationRequest, Event, User
+from ggg import Delegation, DelegationRequest, Event, Member, User
 from core.op import op, ops, oldest_event
 from core.pending import moment, principal
 
@@ -106,7 +106,7 @@ def open_requests(field, principal):
 
 def card(d):
     return {**view(d, "id", "grantor", "delegate", "scope", "label", "description", "starts_at", "expires_at",
-                   "accepted_at", "revoked_at"), "status": status(d)}
+                   "accepted_at", "revoked_at", "revoked_by", "requires_acceptance", "granted_by"), "status": status(d)}
 
 
 def mine(principal, args=None):
@@ -150,12 +150,12 @@ def reach(scope):
 
 def holder(delegate):
     """``delegate`` as the member reads it: a member, or an AI connection."""
-    return f"{principal(delegate)}, " + ("a member" if User[delegate] else "an AI connection")
+    return f"{principal(delegate)}, " + ("a member" if User["id", delegate] else "an AI connection")
 
 
 def granting(user, args, grant):
     delegate, scope, _, expires = terms(user, args)
-    waits = "; the grant waits until they accept it" if User[delegate] else ""
+    waits = "; the grant waits until they accept it" if User["id", delegate] else ""
     return [{"label": "Power goes to", "value": holder(delegate) + waits}, {"label": "Groups", "value": reach(scope)},
             {"label": "Lasts until", "value": moment(expires)},
             {"label": "What changes",
@@ -173,7 +173,7 @@ def delegation_grant(c, args):
     Returns ``delegation`` and ``status``: pending until a delegate who is a user accepts, otherwise active at once."""
     delegate, scope, starts, expires = terms(c.user, args)
     # An AI connection has no User row, hence no inbox: its grant is active at once.
-    return issue(c.user, delegate, scope, starts, expires, c.by, args, User[delegate] is not None)
+    return issue(c.user, delegate, scope, starts, expires, c.by, args, User["id", delegate] is not None)
 
 
 def acceptable(user, args):
@@ -220,9 +220,10 @@ def delegation_revoke(c, args):
 def delegation_request(c, args):
     """Ask ``grantor`` to let you act for them with ``groups`` (or "*") or ``operations`` (permission names), as
     ``delegation_grant`` takes them, from ``starts_at`` until ``expires_at`` or for ``expires_in`` seconds; optional
-    ``label`` and ``description``. Returns ``request``.
+    ``label`` (at most 256 characters) and ``description`` (at most 2048). Returns ``request``.
     The request stays open for an hour; asking the same grantor again replaces it. A grantor can have at most 10
-    open requests, and so can you."""
+    open requests from strangers, and 10 more from the realm's members and those they have granted a power of attorney
+    before, which strangers do not fill; you can have at most 10 open requests."""
     grantor, scope = args["grantor"], scope_of(args)
     find(User, grantor)
     if grantor == c.user:
@@ -234,7 +235,8 @@ def delegation_request(c, args):
     from_me = list(each(DelegationRequest, "delegate", c.user))
     gone = {r.id: r for r in to_them + from_me
             if r.request_expires_at <= chain.now() or (r.grantor, r.delegate) == (grantor, c.user)}
-    if sum(r.id not in gone for r in to_them) >= OPEN_REQUESTS_MAX:
+    known = known_to(grantor)
+    if sum(r.id not in gone and known(r.delegate) == known(c.user) for r in to_them) >= OPEN_REQUESTS_MAX:
         raise Conflict(f"{grantor} has too many open requests; try again later")
     if sum(r.id not in gone for r in from_me) >= OPEN_REQUESTS_MAX:
         raise Conflict("you have too many open requests; wait for answers first")
@@ -245,6 +247,17 @@ def delegation_request(c, args):
                           description=args.get("description", ""), starts_at=starts, expires_at=expires,
                           request_expires_at=chain.now() + REQUEST_TTL)
     return {"request": r.id}
+
+
+def known_to(grantor):
+    """Whether a principal asking ``grantor`` for a power of attorney is known to them: an active member of the realm,
+    or a delegate they have granted one before. Their requests have places of their own, which strangers' do not fill."""
+    granted = {d.delegate for d in each(Delegation, "grantor", grantor)}
+
+    def known(principal):
+        m = Member["id", principal]
+        return principal in granted or (m is not None and m.status == "active")
+    return known
 
 
 def open_request(user, args):
@@ -321,7 +334,7 @@ def delegation_list(c, args):
     requests = open_requests("grantor", c.user) + open_requests("delegate", c.user)
     return {**mine(c.user, args), "requests": [{**view(r, "id", "grantor", "delegate", "scope", "label", "description",
                                                        "starts_at", "expires_at", "request_expires_at"),
-                                                "delegate_is_member": User[r.delegate] is not None} for r in requests]}
+                                                "delegate_is_member": User["id", r.delegate] is not None} for r in requests]}
 
 
 @op("self.data_view", read=True, returns="operations")
@@ -347,7 +360,7 @@ def delegation_groups(c, args):
 def activity_permission(args):
     """The delegate of a grant reads that grant's activity as itself, with no permission of its own: an AI connection
     has no profile. Anyone else needs ``self.data_view``."""
-    d = Delegation[str(args.get("delegation", ""))]
+    d = Delegation["id", str(args.get("delegation", ""))]
     return "self.join" if d and chain.caller() == d.delegate else "self.data_view"
 
 
@@ -356,14 +369,19 @@ def delegation_activity(c, args):
     """The events recorded under ``delegation``, a grant of yours or to you, newest first: ``count`` (default 100, at
     most 500) with an id up to ``from`` (default the latest); ``next`` continues them (null at the end). The audit log
     keeps its last events only: ``since`` is the time of the oldest it still holds, and the ``poa`` notices are the
-    lasting record. The delegate of the grant reads its events without a permission of its own, and no others."""
+    lasting record. The delegate of the grant reads its events without a permission of its own, and no others. An event
+    shows as ``events`` shows it (notifications.shown_event): without the secrets of its operation and of its calls."""
     d = find(Delegation, args["delegation"])
     if c.user not in (d.grantor, d.delegate) or (c.delegated and c.by != d.delegate):  # another delegate's is not yours
         raise Forbidden(f"{d.id} is not yours")
+    if c.user != d.grantor and auth.is_banned(c.user):  # the grantor's acts are theirs, not the delegate's
+        raise Forbidden(f"{c.user} is banned, and a banned member reads for nobody")
     last, count = int(args.get("from") or Event.max_id()), paging(args)[1]
     newest = [e for e in reversed(list(each(Event, "grant", d.id))) if int(e.id) <= last]
     oldest = oldest_event()
-    return {"events": [view(e) for e in newest[:count]], "since": oldest.at if oldest else 0,
+    from api.notifications import shown_event  # here, so that the modules still load in core.op.MODULES' order
+
+    return {"events": [shown_event(e) for e in newest[:count]], "since": oldest.at if oldest else 0,
             "next": int(newest[count - 1].id) - 1 if len(newest) > count else None}
 
 

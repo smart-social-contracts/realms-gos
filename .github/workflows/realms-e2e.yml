@@ -24,11 +24,11 @@ env:
   NODE_VERSION: "22"
   # What this e2e runs against, pinned, so that a change in another repository cannot turn a PR red. To bump: change
   # one pin in a PR of its own, and this job shows whether the new version works.
-  # Casals: a commit, the tag v0.8.1-rc2 (a draft release). Main was there when this job was last green with it
-  # (22 Dec 2026); the latest published release, v0.7.2, is 20 commits older.
-  CASALS_VERSION: d3548d39d2090bd67e1f5aa564fbad34ea1fad39
-  # file-registry: a release tag. Its main (green here on 22 Dec 2026) adds only a LICENSE file to it.
-  FILE_REGISTRY_VERSION: v0.1.2
+  # Casals: the commit of the signed release v0.8.1-rc7, whose CLI and e2e harness up.sh runs; casals.local.json
+  # installs the same release's conductor, UI and multisig.
+  CASALS_VERSION: 5a6df65c7a35fe8354301aca078b952cb55b0df4
+  # file-registry: the signed release v0.2.0-rc1 (71cf078f), the one casals.local.json installs by its release asset.
+  FILE_REGISTRY_VERSION: v0.2.0-rc1
   # icp-cli: an npm version (npm view @icp-sdk/icp-cli versions). 1.11.0 was the latest, green here on 22 Dec 2026.
   ICP_CLI_VERSION: "1.11.0"
   IC_WASM_VERSION: "1.0.0"
@@ -65,8 +65,8 @@ jobs:
           submodules: recursive
 
       # The fleet file registry (realm branding, extensions, catalogs) is the
-      # standalone file-registry canister; casals.local.json reads its wasm from
-      # ../file-registry/.basilisk (sibling checkout).
+      # standalone file-registry canister. casals.local.json installs the signed
+      # release asset of FILE_REGISTRY_VERSION; up.sh still builds this checkout.
       - name: Checkout file-registry (fleet file registry wasm)
         uses: actions/checkout@v4
         with:
@@ -102,11 +102,12 @@ jobs:
           rm "$RUNNER_TEMP/local-dev.seed"
           icp identity principal --identity local-dev
 
-      # ── product wasms and dists referenced by casals.local.json as `local:` ───────
-      # scripts/up.sh owns the build recipes (fleet file registry wasm + UI,
-      # realm backend/frontend as the variant environments.local.build_variant
-      # declares, marketplace) so that CI, local_up.sh and a
-      # production deploy build the same way. The `local` environment enables
+      # ── the product builds casals.local.json takes as `local:` ───────────────────
+      # scripts/up.sh owns the build recipes (realm backend/frontend as the
+      # variant environments.local.build_variant declares, the marketplace
+      # backend and its page as the test variant, and the file registry, which
+      # the sheet does not install: it takes the signed release asset) so that
+      # CI, local_up.sh and a production deploy build the same way. The `local` environment enables
       # test flags and asserts build_variant=test in converged_when, so the
       # realm halves are built as the test variant here (see docs/deployment/build-variants.md).
       - name: Build everything the sheet references (scripts/up.sh --build-only)
@@ -122,7 +123,7 @@ jobs:
       # nothing) and leaves it up; the product CLI then publishes one package to
       # the fleet registry and lists it on the marketplace, and the script
       # asserts the listing ends `verified` — which only happens if the whole
-      # chain works: registry ACL → create_extension (license) → review_listing
+      # chain works: registry ACL → create_extension (license) → review_package
       # (reviewer) → set_namespace_approval on the registry (marketplace is
       # _approvers). One extension keeps the step short; production publishes all.
       - name: casals up + publish + verify (scripts/up.sh)

@@ -5,7 +5,7 @@ import pytest
 import fake_chain
 import world
 from core import localtime
-from ggg import Delegation, License, Organization, Procedure, Proposal
+from ggg import Delegation, License, Organization, Procedure, Proposal, Realm
 from kit import call, denied, direct, later, ok
 from api.entitlements import active
 
@@ -66,7 +66,7 @@ def test_apply_and_renew_authorization():
     assert "cannot apply" in call("entitlement_apply", "alice", kind="health", holder="Organization:clinic-b")["error"]
     mine = ok("entitlement_apply", "alice", kind="professional")["entitlement"]
     assert License[mine].holder == "User:alice"
-    Delegation(id="d1", grantor="alice", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="alice", delegate="claude-conn", link="alice|claude-conn", status="active",
                scope={"operations": ["license.apply"]}, expires_at=fake_chain.now() + 3600)
     ok("entitlement_apply", "claude-conn", kind="education", on_behalf_of="alice")
     assert "is applied" in call("entitlement_renew", "alice", entitlement=mine)["error"]
@@ -79,7 +79,7 @@ def test_decide_suspend_revoke_need_their_permissions():
     agora()
     lic = apply_clinic()
     assert "license.issue" in denied("entitlement_decide", "alice", entitlement=lic, approve=True)
-    Delegation(id="d1", grantor="hector", delegate="claude-conn", status="active",
+    Delegation(id="d1", grantor="hector", delegate="claude-conn", link="hector|claude-conn", status="active",
                scope={"operations": ["license.issue"]}, expires_at=fake_chain.now() + 3600)
     denied("entitlement_decide", "claude-conn", entitlement=lic, approve=True, on_behalf_of="hector")
     ok("entitlement_decide", "hector", entitlement=lic, approve=True)
@@ -157,6 +157,7 @@ def test_a_procedure_with_no_period_or_a_bad_silence_is_refused_before_anything_
 def test_defining_a_procedure_is_governed_by_the_root_department():
     depts = agora()
     world.policy(depts["Infrastructure"].parent, 2, 3)
+    Realm["1"].status = "alpha"  # launched: the root decides by its policy, which in setup it does not
     out = ok("procedure_define", "ctl", **HEALTH)
     assert out["requires_vote"] and Procedure["health"] is None
     assert Proposal[out["proposal"]].action["op"] == "procedure_define"
@@ -239,3 +240,92 @@ def test_a_renewal_is_dated_by_the_procedure_in_force_and_an_earlier_licence_kee
     renewal = ok("entitlement_renew", "dr-ana", entitlement=first)["entitlement"]
     assert License[first].decision_due == at(2026, 10, 2)
     assert License[renewal].decision_due == at(2026, 10, 12)
+
+
+def test_a_suspended_admin_who_filed_for_an_organization_writes_on_its_filing_no_more():
+    agora()
+    lic = apply_clinic()
+    ok("filing_message", "dr-ana", filing=f"License:{lic}", body="DOC-1")
+    ok("user_set_status", "ctl", user="dr-ana", status="suspended")
+    assert "only the filer" in denied("filing_message", "dr-ana", filing=f"License:{lic}", body="DOC-2")
+    assert ok("filing_messages", "dr-ana", filing=f"License:{lic}")["messages"]  # reads stay as they are
+
+
+def test_a_suspended_member_still_writes_on_a_filing_of_their_own():
+    agora()
+    own = "Request:" + ok("request_file", "dr-ana", kind="access_to_information", body={"text": "my file"})["request"]
+    ok("user_set_status", "ctl", user="dr-ana", status="suspended")
+    ok("filing_message", "dr-ana", filing=own, body="DOC-3")
+
+
+def test_which_entitlement_an_application_renews_is_recorded_by_entitlement_renew_only():
+    agora()
+    lic = apply_clinic()
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+    out = call("entitlement_apply", "alice", kind="health", department="Health", conditions={"renews": lic})
+    assert not out["ok"] and "entitlement_renew records it" in out["error"]
+    mine = ok("entitlement_apply", "alice", kind="health", department="Health", conditions={"hours": "9-17"})["entitlement"]
+    out = call("entitlement_decide", "hector", entitlement=mine, approve=True, conditions={"renews": lic})
+    assert not out["ok"] and "entitlement_renew records it" in out["error"]
+    assert License[mine].status == "applied" and not License[mine].issued_at  # refused before anything was written
+    ok("entitlement_decide", "hector", entitlement=mine, approve=True)
+    assert License[lic].status == "active" and License[mine].status == "active"
+    renewal = ok("entitlement_renew", "dr-ana", entitlement=lic)["entitlement"]
+    assert License[renewal].conditions["renews"] == lic
+    ok("entitlement_decide", "hector", entitlement=renewal, approve=True)
+    assert License[lic].status == "expired" and License[mine].status == "active"
+
+
+@pytest.mark.parametrize("theirs", ["other holder", "other kind"])
+def test_granting_a_stored_application_ends_only_the_same_holders_entitlement_of_its_kind(theirs):
+    """Stored before the realm recorded it alone: an application whose conditions name an entitlement it does not
+    renew. Granting it ends none."""
+    agora()
+    lic = apply_clinic()
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+    holder, kind = ("User:alice", "health") if theirs == "other holder" else ("Organization:clinic-b", "pharmacy")
+    stored = License(id="LIC-90", kind=kind, holder=holder, by="User:dr-ana", subject="", status="applied",
+                     applied_at=fake_chain.now(), conditions={"renews": lic}, issued_by=License[lic].issued_by)
+    ok("entitlement_decide", "hector", entitlement=stored.id, approve=True)
+    assert License[stored.id].status == "active" and License[lic].status == "active"
+
+
+def test_whether_someone_holds_an_entitlement_of_a_private_kind_is_told_only_to_who_reads_it():
+    agora()
+    Procedure(id="health_benefit", department="Health", private_filer=True)
+    lic = ok("entitlement_apply", "alice", kind="health_benefit")["entitlement"]
+    ok("entitlement_decide", "hector", entitlement=lic, approve=True)
+    asked = {"holder": "User:alice", "kind": "health_benefit"}
+    nobody = {"holder": "User:bob", "kind": "health_benefit"}
+    for who in (fake_chain.ANONYMOUS, "bob"):
+        assert ok("entitlement_verify", who, **asked) == ok("entitlement_verify", who, **nobody)
+        assert ok("entitlement_verify", who, **asked) == {"ok": True, "valid": False, "entitlement": None}
+        assert ok("entitlement_verify", who, entitlement=lic) == {"ok": True, "valid": False, "entitlement": None}
+        assert ok("license_verify", who, license=lic) == {"ok": True, "valid": False, "license": None}
+    for who in ("alice", "hector"):
+        out = ok("entitlement_verify", who, **asked)
+        assert out["valid"] and out["entitlement"]["id"] == lic
+        assert ok("license_verify", who, license=lic)["valid"]
+
+
+def test_a_holder_has_at_most_twenty_applications_waiting_at_once():
+    agora()
+    first = ok("entitlement_apply", "alice", kind="permit-0", department="Health")["entitlement"]
+    for n in range(1, 20):
+        ok("entitlement_apply", "alice", kind=f"permit-{n}")
+    refused = call("entitlement_apply", "alice", kind="permit-20")
+    assert refused["kind"] == "conflict" and "at most 20 wait at once" in refused["error"]
+    assert ok("entitlement_apply", "bob", kind="permit-0")["entitlement"]
+    ok("entitlement_decide", "hector", entitlement=first, approve=False)
+    assert ok("entitlement_apply", "alice", kind="permit-20")["entitlement"]
+
+
+def test_an_organization_has_at_most_a_hundred_applications_waiting_and_its_admin_their_own_twenty():
+    agora()
+    for n in range(100):
+        ok("entitlement_apply", "dr-ana", kind=f"permit-{n}", holder="Organization:clinic-b")
+    refused = call("entitlement_apply", "dr-ana", kind="permit-100", holder="Organization:clinic-b")
+    assert refused["kind"] == "conflict" and "at most 100 wait at once" in refused["error"]
+    for n in range(20):
+        ok("entitlement_apply", "dr-ana", kind=f"own-{n}")
+    assert "at most 20 wait at once" in call("entitlement_apply", "dr-ana", kind="own-20")["error"]

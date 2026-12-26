@@ -44,15 +44,38 @@ def user_add(c, args): ...
 
 When someone calls a governed operation:
 
-- If the governing department's policy is **direct**, the operation runs at once (it is still
-  authorized by Cedar and audited).
+- If the governing department's policy is **direct** and the caller decides for that department, the operation runs
+  at once (it is still authorized by Cedar and audited). One of the department's own seats decides for it (GGG
+  I-ORG-10, I-ORG-15), and so does a seat of a department above it whose policy is direct too, the root included
+  (I-ORG-14), or a seat of a department it granted the authority to use the permission with `authority_grant`
+  (I-ORG-1). A holder of the permission through any other seat files the call as a proposal of the governing
+  department, as under a vote. In this release a permission held through a profile, a direct grant or as a controller
+  decides too. GGG has the department's seats decide, so that is a known gap of the release, until the `admin` profile
+  ends (`core.op.decides`).
 - Otherwise the call **does not run**. It files a proposal instead and replies
   `{"ok": true, "proposal": "P-12", "requires_vote": true}`. If the proposal passes, the exact call
   is replayed.
 
-So a small realm can start with no policy and act directly, then add a policy to the root
-department when it wants votes. Setup is a special case: during setup the founder configures the
-realm directly; after `setup_launch`, configuration is governed by the root department.
+A launched realm can start with 1 of 1 and act directly, then give the root department another policy when it wants
+votes. After `setup_launch`, configuration is governed by the root department.
+
+**In setup the root decides without votes, and its policy is somebody's decision before the launch.** GGG has the
+founder configure a realm in setup without votes, so while the realm is in setup the root department decides directly,
+whatever its policy says; every other department keeps its own policy, and a delegate's call is filed or prepared as at
+any time. The root's policy holds from the launch, and `setup_launch` refuses a realm whose root policy nobody has
+decided: `department_set_policy` on the root (the founder holds `org.set_policy` in setup), an explicit 1 of 1 included,
+or a codex that declares one. Under 1 of 1 one officer of the root who holds a permission acts alone for the whole realm, its money
+included; with more than 1, each such act is a realm-wide vote. The realm records who chose each department's policy, as
+it does for the voting rules: a codex, or governance (`department_set_policy` by the founder, a vote, or a capital for
+its new quarter); a policy other than the default (1 of 1, no quorum, no veto) kept before the realm recorded it counts
+as governance's (`policy_decided` in `department_get` and `department_list`, and for the root `root_policy` in
+`setup_state`, with `chosen_by`). A codex that becomes active brings the policies its seed declares for departments that
+exist, the root among them: where nobody chose one, and in setup also where an earlier codex did. In setup a root policy
+an earlier codex chose that the new one does not declare goes back to the default, nobody's choice, which the launch
+then asks for; another department an earlier codex made keeps its policy. What governance chose stands, and the
+install's reply says so (`policies`). After the launch a policy a codex brought stays when another codex is installed. A
+realm launched before the launch asked runs as it did, and `realm_monitor` notes it. A quarter the capital grows starts
+from the capital's root policy, without its veto holders, who hold no seat in the quarter.
 
 ## The life of a proposal
 
@@ -77,6 +100,17 @@ stateDiagram-v2
 | Vote | `proposal_vote` | `choice`: `yes`, `no` or `abstain`. Voting again replaces your vote. Delegable. |
 | Close | `proposal_finalize` | Closes a vote that has ended and records it accepted or rejected; an accepted action runs at once, unless its `effective_at` is ahead. |
 | Act | `proposal_execute` | Replays the action of an accepted proposal that has not run, once, with origin `replay`, as the proposer (the grantor, for a call made under power of attorney). A department's proposal may only carry actions that department, or one under it, governs; a realm-wide proposal may carry any. A proposal made from a delegate's governed call runs unless its grant was revoked or replaced, and only if the grant could still make that call (see [Delegation](#delegation-power-of-attorney)). |
+
+**A call carried through more than 16 votes is no valid argument.** A proposal's action may file another proposal
+(or a federal vote), and that one another: past 16 of them, one inside the other, the call is refused as an invalid
+argument, whoever makes it (`legislation.carried_calls`).
+
+**A proposal shows no secret.** Anyone reads a proposal, its action and its result. So neither shows what the action's
+operation keeps secret (`secret=`), such as an invite's code and its id, the code's digest: not `proposal_get`, the
+audit log, an export or a task's runs, also for a proposal or an event an earlier release stored; and the result the
+realm keeps holds none of it. A proposal therefore carries an `invite_create` only with its `code`, of at least 16
+letters and digits, as many as a code the realm draws, which its proposer chose and hands on once the proposal is
+accepted; one without such a code is refused when it is filed. Managers find the invite in `invite_list`.
 
 **A proposal can state when it takes effect.** `proposal_create` takes an optional `effective_at` (whole seconds, UTC; a time in the past is refused).
 Once the proposal is accepted its action runs at that time instead of at the vote, and the proposal is
@@ -113,6 +147,14 @@ default rule is the scope's own:
   at that moment;
 - a department: m/n of its policy's `n` seats, with the policy's `quorum`, and no casting vote.
 
+Where the yes votes must *exceed* the threshold (realm-wide, and in a department that counts the votes cast), a
+threshold of 100 % can never be met, so no proposal would pass, not even one that lowers it: `governance_update`, a
+codex's `approval_threshold` of 1 and a proposal's stated threshold refuse it, and say that 99 999 999 (100 % less one
+unit) asks everyone who votes to agree, since one no fails the vote. Where they *reach* it (a department's m of n),
+100 % is every one of the n seats, and stands; so does a quorum of 100 %. An upgrade turns a realm-wide threshold of
+100 % stored by an earlier release into 99 999 999 and notes it in the audit log (origin `upgrade`); a proposal already
+open keeps the rule it opened with.
+
 A proposer may state a stricter rule in `proposal_create`, never a weaker one (`InvalidArgument`): a higher
 `threshold` or `quorum`, or `eligible` where the default is `cast`. A proposal a governed call files takes its scope's
 default rule. A stricter department threshold `t` needs ceil(`t` · `n`) yes votes. The electorate is counted when the
@@ -124,7 +166,7 @@ change what the rule is measured against.
 
 | | Realm-wide proposal (root department) | Department proposal |
 |---|---|---|
-| Eligible voters | every active member | the head and the holders of active seats |
+| Eligible voters | every active member | the holders of active seats in the department, the head among them only through a seat of their own (a head with no seat in it does not vote) |
 | Passes when | turnout ≥ the stored `quorum` and yes *exceed* the stored `threshold` of yes + no (`cast`) or of all the eligible voters (`eligible`). Under `cast`, a tie exactly at the threshold passes if the casting member is still a member and voted yes | yes *reach* the stored `threshold` of the policy's `n` seats (exactly `m` under the policy's own rule), turnout ≥ the stored `quorum` of the eligible voters, and no veto holder voted no |
 | Rejected when | the rule above fails at the end of the vote | the rule above fails at the end of the vote |
 | Can close early | yes, once every eligible member has voted | yes, once every eligible member has voted, or as soon as it passes and every veto holder who can still vote has voted. Only an acceptance ends it early: until the deadline, or until every eligible member has voted, a no (a veto holder's too) can be replaced, even when the threshold is out of reach |
@@ -135,6 +177,40 @@ is realm-wide: a proposal whose department is gone has no voters and runs nothin
 A department can only hand out what its own seats hold, but that is enough to be careful with: seating someone in a
 seat whose profile is `admin` makes them admin, and a department holding `role.revoke` or `user.update_status` can act
 on realm admins.
+
+**A suspended or banned member holds a seat but acts in none.** GGG: a suspended member keeps what concerns only
+themselves, and until reinstated holds none of the powers of their profiles and seats and does not vote; a banned member
+reads only what is public and their own records (`auth.BANNED_KEEP`): not what members read, not for anyone they act
+for, not an organization's they run, not with a key given to them in an office. Who occupies a seat and who acts in it are two questions, with two functions each: `holders` and
+`appointed` (occupancy: the headcount, a full seat, ending an appointment, expelling, a veto holder who must hold a
+seat) count every holder; `acting_holders` and `acting_seats` (and `auth.seats`) skip a member whose status is suspended
+or banned, never one with no membership, such as an agent. So a suspended or banned holder gets nothing from the seat,
+office reads included; is not eligible in the department and not counted in its electorate when a vote opens (a vote
+already open keeps the electorate it opened with, and a vote they cast before stays in the tally; one reinstated while a
+vote is open waits for the next, as a member does); holds no veto and no deciding vote as head; and does not count when
+`appointing` asks whether a department has enough people to pass its own vote. A suspended member keeps of their member
+profile alone what concerns themselves (`auth.SUSPENDED_KEEP`: the `self.*` permissions, reading the realm, extensions,
+their disputes, identity and attributes, filings, tax declarations and licence applications), acts for nobody as a
+delegate (reads aside; what they prepared reads `void`), and their own delegates and tasks do only what they still can.
+A suspended member acts for no organization, as its admin or in one of its seats, while its other admins do; they still
+answer for it as a party, as a conflict of interest does not end with a suspension. A verified guardian keeps acting for
+the person in their care. A suspended member cannot move to another quarter, as only an active member moves. Reinstated,
+they have everything back at once, grants included. A seat's salary is pay, not a power: payroll pays a suspended holder
+as before. Documents a department seals while a holder is suspended are sealed for every occupant, them included, by the
+department's screen, so they open them once reinstated and nobody seals again; while suspended they no longer read the
+department's documents as its staff, but still those whose key was wrapped for them: a key given stays until it is taken
+back (`document_revoke`), as GGG has it.
+
+**A seat is filled by its department's decision.** A department seat is filled in two ways, and both take the same:
+`appoint` (and `appoint_acting`), and an invite that carries the seat, `invite_create` with a `position`, redeemed by
+`realm_join`. Each needs `org.appoint`, and is decided by the seat's department, or by the one above it while the
+department has too few seat holders to pass its own vote (as one a codex seeds is in setup), up to the root. An invite
+also needs every permission the seat gives: its profile's, the department's own and those of the authorities granted to
+it. GGG's reply to `invite_create` cannot name a proposal, so where the deciding department votes, the call is refused
+and says so; a proposal in that department carries `invite_create` with its code instead, and its proposer hands the
+code on once it is accepted. A delegate's seat invite waits for the member, whose approval is refused the same way.
+Invites handed out before this rule still give their seat. An organization's seats are its admins' to fill
+(`representative_add`), and a quarter never redeems a code that gives a seat.
 
 ## Mandates and contracts
 
@@ -340,8 +416,8 @@ The delegate prepares it, and only the member's own approval runs it. The code i
    and `result` and absent from `summary`. A grant's activity (`delegation_activity`) is read the same way: by its
    grantor and its own delegate, not by another delegate of the member.
 7. **Lazy states.** Nothing sweeps. An action reads `expired` once its day has passed and `void` once its grant was
-   revoked, replaced, has ended or no longer covers the operation, whenever it is read, listed, approved or counted
-   against the limit of 10.
+   revoked, replaced, has ended or no longer covers the operation, or its delegate has been banned or suspended,
+   whenever it is read, listed, approved or counted against the limit of 10.
 
 ### Signing acts: the official's own tap
 
@@ -466,10 +542,11 @@ whoever starts the run: a timer, `task_run`, the wait between steps, a schedule 
   refused for a delegate on a task that was not made under the grant it holds, else it could run, or plant steps in, a
   task the member wrote, with the member's own authority. A grant that replaced the one a task was tied to has no say
   in it.
-- **Editing makes the task the editor's.** The steps run with the authority of whoever wrote them. When anyone but
-  its creator edits a task (the member editing a delegate's, or someone who holds `all` editing another member's), the
-  editor becomes its creator: the steps run as the editor from then on, never as the earlier creator, and a task a
-  member edits is no longer tied.
+- **Editing makes the task the editor's.** The steps run with the authority of whoever wrote them. Only a task's
+  creator or a controller may edit it: a holder of `all` may cancel another member's task, which runs nothing in its
+  creator's name, but not edit, run, schedule or delete it. When anyone but its creator edits a task (the member
+  editing a delegate's, or a controller editing a member's), the editor becomes its creator: the steps run as the
+  editor from then on, never as the earlier creator, and a task a member edits is no longer tied.
 - **Tasks the member made are unchanged**, and so is the realm's own scheduler (`rearm`, the tasks of scheduled
   proposals).
 

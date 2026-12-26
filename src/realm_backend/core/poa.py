@@ -76,6 +76,14 @@ OWN = {
     "ops_list": ("none", None, None, None),
     "scale_status": ("none", None, None, None),
     "quarter_invite_redeem": ("none", None, None, None),
+    # A quarter's canister keeps the capital's directory of homes (api.quarters): no member's act.
+    "quarter_home": ("none", None, None, None),
+    # Who is a member of more than one quarter, for the realm's people to settle: read as user_list is.
+    "home_conflicts": ("direct", "office", None, None),
+    # Ending one's own move that has had no answer (api.quarters): the member's own, as the move they confirmed.
+    # Looking on the ledger again for a sweep a quarter reported, and booking it once it is there: as sweep_resolve.
+    "sweep_confirm": ("direct", "money", None, None),
+    "move_cancel": ("member", None, None, None),
     # An official vouches for a person of the census, and looks one up. Theirs alone: a pending action that a delegate
     # prepared would keep the person's census id in clear.
     "identity_invite_create": ("none", None, None, None),
@@ -101,6 +109,7 @@ OWN = {
     "member_standing": ("direct", "office", None, None),
     "invoice_due_list": ("direct", "office", None, None),
     "invoice_surcharge": ("direct", "office", None, None),
+    "court_list": ("direct", "justice", None, None),
     "db_convert_indexes": ("none", None, None, None),
     # The installer's step that pins the realm's own folders on its frontend (api.setup): no member's act.
     "frontend_pin": ("none", None, None, None),
@@ -389,7 +398,7 @@ def inbox_recipient(name, args):
     if name == "notification_read" and not args.get("all"):
         from ggg import Notification
 
-        found = Notification[str(args.get("notification") or "")]
+        found = Notification["id", str(args.get("notification") or "")]
         return found.recipient if found else None
     return args.get("recipient")
 
@@ -420,8 +429,7 @@ def stands(principal, group, place):
 
     if group == "office":
         return bool(auth.seats_in(principal, place))
-    org = place_of(group, place)
-    return bool(org and principal in (org.admins or []))
+    return auth.acting_admin(place_of(group, place), principal)
 
 
 def is_legacy(name, spec):
@@ -616,12 +624,17 @@ def notice(grant_id, name, args, out):
     acts write only what changed."""
     if name in NO_NOTICE:
         return
-    from ggg import Delegation, Notification
+    from core import pending  # it imports this module
+    from ggg import Delegation, Notification, Proposal
 
-    grant, now = Delegation[grant_id], chain.now()
-    who, proposal = grant.label or grant.delegate, out.get("proposal") or args.get("proposal")
+    grant, now = Delegation["id", grant_id], chain.now()
+    # The realm's words: the label the requester chose is quoted, and the proposal is one the realm holds, never text a
+    # call carried, which could write lines of its own into the list of acts
+    proposal = next((p for p in (out.get("proposal"), args.get("proposal"))
+                     if isinstance(p, str) and len(p) <= 64 and Proposal["id", p] is not None), None)
+    who = pending.named(grant)
     act = f"{name} {proposal}" if proposal else name
-    shared = Notification[grant.notice] if grant.notice else None
+    shared = Notification["id", grant.notice] if grant.notice else None
     if shared is None or now - shared.at >= NOTICE_WINDOW:
         grant.notice = Notification(
             id=next_id(Notification, "N"), recipient=f"User:{grant.grantor}", topic=TOPIC, title=f"{who} did {act}",

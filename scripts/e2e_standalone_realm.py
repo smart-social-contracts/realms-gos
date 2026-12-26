@@ -4,14 +4,15 @@
 
 The script plays the installer: it creates the canisters, writes the frontend's
 ``canister_ids.js``, lets the backend publish into the frontend, then runs the installer's setup
-steps: ``install`` (network ``local``, the founder), ``realm`` (the name), ``infrastructure`` (the
-product's file registry and marketplace) and ``trust_policy``. The founder is a fresh Ed25519 key:
-its 32-byte seed goes into the output file so the browser test can sign as the founder. So does the
-invite code (``invite_code``) the script makes for the people of the specs, still in setup.
+steps: ``install`` (network ``local``, the founder), ``realm`` (the name) and ``infrastructure`` (the
+product's file registry and marketplace). The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
+file so the browser test can sign as the founder. Marketplace approval stays on. Still in setup, it chooses that one
+officer decides for the root department, and makes the invite code the specs' people join with (``invite_code``).
 
 Then it installs the extensions, as an operator does with `realms extension install`: the core ones
-and the ``--codex``'s dependencies, each at its newest published version (``extension_install``),
-with their registry ``frontend/`` files served from the frontend under ``/ext/<id>/<version>/``.
+and the ``--codex``'s dependencies, each at its newest published version (``extension_install``), naming as its
+``checksum`` the digest of the package as the registry holds it, read and hashed here as the realm will (not compared
+with a release), with their registry ``frontend/`` files served from the frontend under ``/ext/<id>/<version>/``.
 ``extension_install`` keeps only the manifest and backend; the bundles are the installer's job.
 
     python3 scripts/e2e_standalone_realm.py --out /tmp/e2e/realm.json
@@ -40,6 +41,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "cli"))
 
 from realms.cli.commands.extension import _dfx_call, latest_version  # noqa: E402
+from realms.cli.package_digest import (FROM_REGISTRY, is_local_network, registry_caller, registry_lock,  # noqa: E402
+                                      registry_package_digest)
 from realms.cli.realm_api import call_op  # noqa: E402
 from token_ledger import LEDGER_WASM, fetch_ledger_wasm  # noqa: E402
 
@@ -219,23 +222,44 @@ def main() -> None:
     step(step="realm", name=opts.name, test_flags={"test_mode_skip_passport_zkproof": True})
     step(step="infrastructure", frontend_canister_id=ids["realm_frontend"], file_registry_canister_id=registry,
          marketplace_canister_id=marketplace)
-    # The fleet registry has no namespace-approval API; installs must not wait on marketplace approval.
-    step(step="trust_policy", require_marketplace_approval=False)
+    # Approval stays on: each install names the digest of what the registry holds, which the setup authority approves.
 
-    # The realm takes members by invitation (syntropia): one code for all the people the specs make.
-    invited = call_op(ids["realm_backend"], "invite_create", {"max_uses": 50}, network=url, identity=opts.identity,
-                      timeout=300)
-    if not invited.get("ok"):
-        sys.exit(f"invite_create: {invited.get('error')}")
-    print("invite_create: one code for the members of the specs")
+    def setup_op(name, args):
+        reply = call_op(ids["realm_backend"], name, args, network=url, identity=opts.identity, timeout=300)
+        if not reply.get("ok") or reply.get("requires_vote"):
+            sys.exit(f"{name}: {reply.get('error') or reply}")
+        return reply
+
+    # The journeys are about land, budgets and courts, not about who decides: in setup one officer is chosen to decide
+    # for the root department, as a founder may choose, and that choice stands over the policy the codex declares
+    # when the wizard installs it (api.orgs.bring_policies). root-vote.spec.ts puts the root to a vote and back.
+    root = setup_op("setup_state", {})["root_policy"]["department"]
+    setup_op("department_set_policy", {"department": root, "m": 1, "n": 1})
+    print(f"department_set_policy {root} 1 of 1")
+    # The realm takes members by invitation (syntropia): one code, made in setup, for the people the specs make.
+    invite_code = setup_op("invite_create", {"max_uses": 50})["invite"]["code"]
 
     installed = {}
     if not opts.no_extensions:
         wanted = list(CORE_EXTENSIONS) + [e for e in (codex_dependencies(opts.codex) if opts.codex else [])
                                           if e not in CORE_EXTENSIONS]
+        # The list of the realm's release, where the registry holds one: its versions, and its digests to compare.
+        status = call_op(ids["realm_backend"], "status", {}, network=url, identity=opts.identity, read=True)
+        listed = registry_lock(registry_caller(registry, url, opts.identity), status.get("version") or "")
+        if listed is None and not is_local_network(url):
+            sys.exit(f"release {status.get('version')} lists no packages, and {url} is no local replica: a digest taken "
+                     "from what its registry holds would vouch for nothing")
         for ext in wanted:
-            version = latest_version(registry, ext, url, opts.identity)
-            reply = call_op(ids["realm_backend"], "extension_install", {"extension": ext, "version": version},
+            entry = (listed or {}).get(ext)
+            if listed is not None and entry is None:
+                sys.exit(f"{ext} is not in the list of release {status.get('version')}")
+            version = entry["version"] if entry else latest_version(registry, ext, url, opts.identity)
+            checksum = registry_package_digest(registry_caller(registry, url, opts.identity), f"ext/{ext}/{version}",
+                                               expected=entry["digest"] if entry else None)
+            said = "the digest the release's list gives" if entry else FROM_REGISTRY
+            print(f"extension {ext} {version}: {checksum} ({said})")
+            reply = call_op(ids["realm_backend"], "extension_install",
+                            {"extension": ext, "version": version, "checksum": checksum},
                             network=url, identity=opts.identity, timeout=300)
             if not reply.get("ok") or reply.get("proposal"):
                 sys.exit(f"extension_install {ext} {version}: {reply}")
@@ -255,7 +279,7 @@ def main() -> None:
         "token_ledger": ids["test_ledger"],
         "founder": founder,
         "founder_seed": seed,
-        "invite_code": invited["invite"]["code"],
+        "invite_code": invite_code,
         "name": opts.name,
         "identity": opts.identity,
         "codex": opts.codex,

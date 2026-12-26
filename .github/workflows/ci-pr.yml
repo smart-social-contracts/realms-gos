@@ -62,6 +62,10 @@ env:
   REALM_PREVIOUS_COMMIT: "a5135eb631c71c6772aa95051b17f181642bbbe5"
   REALM_PREVIOUS_TOOLKIT: "0.5.3"
   REALM_PREVIOUS_MODULE: "b0bfada748b8c45003933c9dc0c56eb2a57d3bf34f79f5a00c2d859a3c42a0db"
+  # The releases of this realm backend whose realms are in the field, which test_upgrade_from_releases upgrades from:
+  # each one's own realm wasm. Only a published release has assets anyone can download: add a candidate's tag when it
+  # is published (v0.8.3-rc7 is a draft), and drop a release once no realm runs it.
+  REALM_RELEASES: "v0.8.2"
   # `icp network start` resolves the network launcher through
   # api.github.com/repos/dfinity/icp-cli-network-launcher/releases/latest. Unauthenticated that
   # is 60 requests an hour per runner IP, and it has failed the job with a bare
@@ -109,8 +113,10 @@ jobs:
         # table there is the same bug one layer up. The only literals allowed
         # are DFINITY system canisters that are the same on every mainnet alias
         # (Candid UI, Internet Identity and its id.ai frontend, which icp-cli's
-        # local network installs at the same ids, the ICP ledger, and the ckBTC,
-        # ckUSDC and ckEURC ledgers + indexes).
+        # local network installs at the same ids, the ICP ledger and its index, and the
+        # ckBTC, ckUSDC and ckEURC ledgers + indexes), and the principal of the public
+        # test key TEST_IDENTITY_1 (cli/realms/cli/commands/new.py), which the CLI makes
+        # an admin on a local replica or the test environment only.
         run: |
           if grep -rnoE '\b[a-z0-9]{5}(-[a-z0-9]{5}){3,10}-[a-z0-9]{3}\b' \
                scripts .github src/realm_backend src/*/static src/realm_frontend/src cli/realms dfx.json \
@@ -120,7 +126,7 @@ jobs:
                --exclude-dir=node_modules --exclude-dir=tests --exclude-dir=__pycache__ --exclude-dir=declarations --exclude-dir=dist --exclude-dir=cycleops \
                --exclude=test_identity_seed.py --exclude='*.test.ts' --exclude='*.test.js' \
              | grep -v -- '-xxxxx-' \
-             | grep -vE ':(rxs6w-5qaaa-aaaah-avp2a-cai|rdmx6-jaaaa-aaaaa-aaadq-cai|uqzsh-gqaaa-aaaaq-qaada-cai|ryjl3-tyaaa-aaaaa-aaaba-cai|mxzaz-hqaaa-aaaar-qaada-cai|n5wcd-faaaa-aaaar-qaaea-cai|xevnm-gaaaa-aaaar-qafnq-cai|xrs4b-hiaaa-aaaar-qafoa-cai|pe5t5-diaaa-aaaar-qahwa-cai|pd4vj-oqaaa-aaaar-qahwq-cai)$'; then
+             | grep -vE ':(rxs6w-5qaaa-aaaah-avp2a-cai|rdmx6-jaaaa-aaaaa-aaadq-cai|uqzsh-gqaaa-aaaaq-qaada-cai|ryjl3-tyaaa-aaaaa-aaaba-cai|mxzaz-hqaaa-aaaar-qaada-cai|n5wcd-faaaa-aaaar-qaaea-cai|xevnm-gaaaa-aaaar-qafnq-cai|xrs4b-hiaaa-aaaar-qafoa-cai|pe5t5-diaaa-aaaar-qahwa-cai|pd4vj-oqaaa-aaaar-qahwq-cai|qhbym-qaaaa-aaaaa-aaafq-cai|2eqns-rmzes-7npxw-dxpw2-qdy2s-mw6ix-svdo2-oya7o-a6ldc-sqgwh-bqe)$'; then
             echo "::error::canister/principal ids belong in casals.json (read them with 'casals export')"; exit 1
           fi
 
@@ -135,10 +141,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+      # ic-py: tests/ggg/test_principal.py checks core/principal.py against its Principal, and tests/scripts makes the
+      # local reviewer's key with it. Those tests skip without it, so the job stops here when it does not import.
       - run: |
           pip install -e cli/
           pip install -r requirements.txt
-          pip install pytest pytest-cov cedarpy==4.12.2
+          pip install pytest pytest-cov cedarpy==4.12.2 ic-py==1.0.1
+          python3 -c "import ic.principal, ic.identity"
       - name: Extension sandbox ratchet
         # The list of extensions that still import host modules may only shrink.
         run: python3 scripts/declare_extension_runtime.py --check
@@ -224,8 +233,9 @@ jobs:
           cache-dependency-path: package-lock.json
       # The frontend imports @realmsgos/extension-bridge from its dist/, so that workspace package is built first.
       - name: Install the workspace
+        # As the release build installs: from package-lock.json, with no install script of a dependency.
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build --workspace packages/extension-bridge
       - name: Realm frontend tests, with the coverage floor
         # Every *.test.ts (vitest.config.ts), so a new test runs without being listed anywhere. The floor is the
@@ -256,6 +266,14 @@ jobs:
       - run: |
           pip install -r requirements.txt
           pip install pytest pocket-ic==3.1.2 cryptography cbor2
+      # The release ships src/realm_backend/realm_backend.did and embeds it in the wasm as candid:service. basilisk
+      # writes it from every type under src/, so a type added anywhere there changes it: the committed file must be
+      # what the pack of this tree writes, with this job's dependencies (requirements.txt), as release.yml packs.
+      - name: The pack writes the committed realm_backend.did
+        run: |
+          PYTHONHASHSEED=0 python3 scripts/pack_realm_backend.py --variant production
+          git diff --exit-code -- src/realm_backend/realm_backend.did \
+            || { echo "::error::src/realm_backend/realm_backend.did is not what the pack writes: commit the pack's .did, then run scripts/generate_declarations.py"; exit 1; }
       # The verify page's tests (tests/deployed/test_verify_page.py) run its script under Node: 22 or later, for WebCrypto's
       # Ed25519.
       - uses: actions/setup-node@v4
@@ -285,6 +303,23 @@ jobs:
           sha256sum --check --ignore-missing "checksums-$TAG.txt"
           gunzip "realm-backend-$TAG.wasm.gz"
           echo "REALM_PREVIOUS_WASM=$dir/realm-backend-$TAG.wasm" >> "$GITHUB_ENV"
+      # test_upgrade_from_releases upgrades the realms of REALM_RELEASES, from each release's own wasm, checked against
+      # its checksums file, and would skip without them: a release without the asset fails here instead.
+      - name: The realm wasms of the releases in the field
+        run: |
+          dir="$RUNNER_TEMP/releases"
+          mkdir -p "$dir" && cd "$dir"
+          wasms=()
+          for tag in $REALM_RELEASES; do
+            for asset in "realm-backend-$tag.wasm.gz" "checksums-$tag.txt"; do
+              curl -fsSL -o "$asset" "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset" \
+                || { echo "::error::release $tag has no $asset, which test_upgrade_from_releases installs"; exit 1; }
+            done
+            sha256sum --check --ignore-missing "checksums-$tag.txt"
+            gunzip "realm-backend-$tag.wasm.gz"
+            wasms+=("$dir/realm-backend-$tag.wasm")
+          done
+          echo "REALM_RELEASE_WASMS=$(IFS=:; echo "${wasms[*]}")" >> "$GITHUB_ENV"
       # The wasm of the earlier build test_upgrade_chain upgrades from (REALM_PREVIOUS_BUILD_WASM), packed from its own
       # tree with the dependencies it was built with, and checked against the module its realms run. It does not
       # change, so it is packed once and kept in the cache; the check runs on a cached copy too.

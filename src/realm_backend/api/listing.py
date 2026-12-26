@@ -227,7 +227,7 @@ def join(registry):
     """A registry lists this realm: the realm keeps its listing there up to date from now on, and publishes it at once."""
     if not chain.is_principal(registry):
         raise Fail(f"registry is the canister id of a realm registry, not '{registry}'")
-    if Registry[registry] is None:
+    if Registry["id", registry] is None:
         Registry(id=registry, principal_id=registry, description=Realm["1"].name)
     publish_soon()
 

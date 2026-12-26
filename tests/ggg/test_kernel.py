@@ -6,7 +6,7 @@ import fake_chain
 from core import op
 from core.db import Conflict, Fail
 from ggg import Appointment, Delegation, Event, Member, Position, User, UserProfile
-from kit import call, denied, later, ok
+from kit import call, denied, later, ok, touch
 
 
 @op.op(None, read=True, public=True)
@@ -16,6 +16,7 @@ def t_public(c, args):
 
 @op.op("proposal.vote", delegable=True)
 def t_vote(c, args):
+    touch()  # as a vote is stored
     return {"user": c.user, "by": c.by}
 
 
@@ -54,7 +55,7 @@ def member(principal, *perms):
 
 
 def grant(grantor, delegate, *perms, expires_in=3600):
-    Delegation(id=f"{grantor}>{delegate}", grantor=grantor, delegate=delegate, status="active",
+    Delegation(id=f"{grantor}>{delegate}", grantor=grantor, delegate=delegate, link=f"{grantor}|{delegate}", status="active",
                scope={"operations": list(perms)}, starts_at=0, expires_at=fake_chain.now() + expires_in)
 
 

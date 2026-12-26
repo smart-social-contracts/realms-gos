@@ -1,5 +1,6 @@
 <script lang="ts">import { page } from "$app/stores";
 import { _ } from "svelte-i18n";
+import { visiblePath } from "$lib/package-digest";
 import LikeButton from "$lib/components/LikeButton.svelte";
 import Spinner from "$lib/components/Spinner.svelte";
 import VerifiedBadge from "$lib/components/VerifiedBadge.svelte";
@@ -8,15 +9,22 @@ import { isAuthenticated, principalStore } from "$lib/auth";
 import {
   fileRegistryBaseUrl,
   fileUrl,
-  listFiles
+  listFiles,
+  namespaceApproval,
+  packageLocation
 } from "$lib/file-registry-client";
+import { shownVerification } from "$lib/verified-filter";
 import { marketplaceClient } from "$lib/marketplace-client";
 import { categories, formatCount, formatPrice, formatTimeAgo, shortPrincipal } from "$lib/format";
 let item = null;
+$: pkg = item ? packageLocation("codex", item) : { registry: "", namespace: "" };
 let loading = true;
 let error = "";
 let files = [];
 let filesError = "";
+// Whether the registry's approval of the version on offer holds now, read once per page: the badge shows
+// "verified" only then (shownVerification). null until it is known.
+let approved = null;
 let liked = false;
 let purchased = false;
 let busy = false;
@@ -34,11 +42,18 @@ async function load(codexId) {
   try {
     item = await marketplaceClient.getCodexDetails(codexId);
     filesError = "";
-    if (item.file_registry_canister_id && item.file_registry_namespace) {
+    approved = null;
+    const where = packageLocation("codex", item);
+    if (where.registry && where.namespace) {
       try {
-        files = await listFiles(item.file_registry_canister_id, item.file_registry_namespace);
+        files = await listFiles(where.registry, where.namespace);
       } catch (e) {
         filesError = e?.message ?? String(e);
+      }
+      try {
+        approved = (await namespaceApproval(where.registry, where.namespace)).approved;
+      } catch {
+        approved = false;
       }
     }
   } catch (e) {
@@ -131,14 +146,14 @@ function isOwner() {
       <div class="title-block">
         <div class="title-row">
           <h1>{item.name}</h1>
-          <VerifiedBadge status={item.verification_status} size="md" />
+          <VerifiedBadge status={shownVerification(item.verification_status, approved)} size="md" />
         </div>
         <p class="meta">
           v{item.version} · {$_('card.by')} {#if item.developer_name}{item.developer_name}{:else}<code>{shortPrincipal(item.developer)}</code>{/if} · {$_('detail.updated', { values: { time: formatTimeAgo(item.updated_at) } })}
           {#if item.realm_type} · {$_('detail.realm_badge', { values: { value: item.realm_type } })}{/if}
         </p>
         <div class="badges">
-          <span class="badge">{$_('detail.installs', { values: { count: formatCount(item.installs) } })}</span>
+          <span class="badge" title={$_('card.installs_note')}>{$_('detail.installs', { values: { count: formatCount(item.installs) } })}</span>
           <span class="badge">{item.price_e8s ? formatPrice(item.price_e8s) : $_('card.free')}</span>
           {#each categories(item.categories) as c}
             <span class="badge cat">{c.replace(/_/g, ' ')}</span>
@@ -201,31 +216,31 @@ function isOwner() {
       </section>
     {:else if activeTab === 'files'}
       <section class="block" role="tabpanel">
-        {#if !item.file_registry_canister_id || !item.file_registry_namespace}
+        {#if !pkg.registry || !pkg.namespace}
           <p class="muted">{$_('detail.no_namespace')}</p>
         {:else if filesError}
           <p class="error">{$_('detail.files_load_error', { values: { error: filesError } })}</p>
         {:else if files.length === 0}
-          <p class="muted">{$_('detail.no_files', { values: { namespace: item.file_registry_namespace } })}</p>
+          <p class="muted">{$_('detail.no_files', { values: { namespace: pkg.namespace } })}</p>
         {:else}
           <table class="files">
             <thead><tr><th>{$_('detail.col_path')}</th><th>{$_('detail.col_size')}</th><th>{$_('detail.col_type')}</th><th></th></tr></thead>
             <tbody>
               {#each files as f}
                 <tr>
-                  <td><code>{f.path}</code></td>
+                  <td><code>{visiblePath(f.path)}</code></td>
                   <td>{formatBytes(f.size)}</td>
                   <td><code>{f.content_type}</code></td>
                   <td>
-                    <a class="link" href={fileUrl(item.file_registry_canister_id, item.file_registry_namespace, f.path)} target="_blank" rel="noreferrer">{$_('detail.open')}</a>
+                    <a class="link" href={fileUrl(pkg.registry, pkg.namespace, f.path)} target="_blank" rel="noreferrer">{$_('detail.open')}</a>
                   </td>
                 </tr>
               {/each}
             </tbody>
           </table>
           <p class="muted small">
-            {$_('detail.served_from')} <code>{item.file_registry_canister_id}</code>
-            (<a href={fileRegistryBaseUrl(item.file_registry_canister_id)} target="_blank" rel="noreferrer">{$_('detail.registry_root')}</a>)
+            {$_('detail.served_from')} <code>{pkg.registry}</code>
+            (<a href={fileRegistryBaseUrl(pkg.registry)} target="_blank" rel="noreferrer">{$_('detail.registry_root')}</a>)
           </p>
         {/if}
       </section>

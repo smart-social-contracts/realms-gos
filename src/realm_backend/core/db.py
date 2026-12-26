@@ -3,7 +3,12 @@ import json
 from ic_python_db import Database, Entity, ManyToMany, ManyToOne, OneToOne, String
 
 PAGE, PAGE_MAX = 100, 500
-JSON_MAX = 65536  # characters of a Json field, unless it says otherwise
+# The most a page of rows may come to, in UTF-8 bytes of JSON: a reply may carry about 2 MiB to a canister and 3 MiB from
+# a query, and a page whose rows hold free text or a Json field could otherwise be larger (``sized``). It leaves about
+# as much again for the same rows in Candid, as GGG's typed methods reply them. The canister's json writes non-ASCII as
+# it is (core.fastjson), so a text's length counts characters, and a character takes up to 4 bytes.
+PAGE_BYTES = 1_000_000
+JSON_MAX = 65536  # characters (code points) of a Json field, unless it says otherwise, as String's max_length counts
 DRAFTS = 10  # how many drafts a read view lists, newest first
 # convert_legacy_indexes. The key prefixes of ic-python-db's field and relation indexes. The longest key it looks for:
 # the map ignores the max_key_size main.py declares, so nothing stops a longer one, but the realm's are far shorter and
@@ -14,6 +19,42 @@ INDEX_PREFIXES = ("_fi:", "_ri:")
 MAX_KEY = 256
 CONVERT_IDS, CONVERT_ROWS, CONVERT_PAGE = 10_000, 20_000, 500
 CONVERT_COST_PER_ID, CONVERT_BUDGET = 250_000, 35_000_000_000
+
+
+class Counted:
+    """The database's storage, with a count of the writes made through it (``writes``). Everything else is the
+    storage's own: its reads (READS) are its own methods, bound once, so that a read costs what it did."""
+
+    READS = ("get", "keys", "items", "range")
+
+    def __init__(self, store):
+        self.store, self.count = store, 0
+        for name in self.READS:
+            method = getattr(store, name, None)
+            if method is not None:
+                setattr(self, name, method)
+
+    def insert(self, key, value):
+        self.count += 1
+        return self.store.insert(key, value)
+
+    def remove(self, key):
+        self.count += 1
+        return self.store.remove(key)
+
+    def __getattr__(self, name):
+        if name == "store":
+            raise AttributeError(name)
+        return getattr(self.store, name)
+
+
+def writes():
+    """How many writes the database's storage has taken so far, a count that only grows: a call that leaves it as it
+    was wrote nothing. It is counted from the first time this is asked, whatever storage the database holds then."""
+    db = Database.get_instance()
+    if not isinstance(db._db_storage, Counted):
+        db._db_storage = Counted(db._db_storage)
+    return db._db_storage.count
 
 
 class Row(Entity):
@@ -54,9 +95,12 @@ class Row(Entity):
 
 class Fail(Exception):
     """A refusal the caller should see: raised before anything is written. ``kind`` is GGG's error for it, and
-    the reply carries it: Fail itself is a bad argument, the subclasses below the other reasons."""
+    the reply carries it: Fail itself is a bad argument, the subclasses below the other reasons. ``fields``: what the
+    reply of an operation (core.op.dispatch) carries besides the error and its kind, for a caller that reads it; GGG's
+    error carries none of them."""
 
     kind = "invalid_argument"
+    fields = {}
 
 
 class NotFound(Fail):
@@ -138,8 +182,18 @@ def bounded(reply, limit=JSON_MAX):
     return {**small, "error": note} if small.get("ok") is False else {**small, "cut": note}
 
 
+def named(cls, key):
+    """The row of ``cls`` that ``key`` names, or None: by the type's alias field alone (``Type["id", key]``), so that a
+    name made of digits is that name and never the row of that number, which ``Type[key]`` reads first. A type with no
+    alias is read by its row id."""
+    if key in (None, ""):
+        return None
+    alias = getattr(cls, "__alias__", None)
+    return cls[alias, str(key)] if alias else cls[str(key)]
+
+
 def find(cls, key):
-    row = cls[str(key)] if key not in (None, "") else None
+    row = named(cls, key)
     if row is None:
         raise NotFound(f"unknown {cls.__name__} '{key}'")
     return row
@@ -173,6 +227,27 @@ def page(cls, args, keep=lambda row: True, most=PAGE_MAX):
     following = int(loaded[-1]._id) + 1 if len(loaded) == count else None
     more = following is not None and following <= cls.max_id()
     return [r for r in loaded if keep(r)], (following if more else None)
+
+
+def json_bytes(value, **kw):
+    """The UTF-8 bytes of ``value``'s JSON text, as the canister writes it: what a reply or a message carries."""
+    return len(json.dumps(value, **kw).encode("utf-8", "surrogatepass"))
+
+
+def sized(rows, show, nxt, most=None):
+    """The rows of a page as ``show`` shows each, as many as come to at most ``most`` bytes of JSON in UTF-8 (default
+    PAGE_BYTES), and the page's ``next``: the id of the first row left out when the page ends by size, else ``nxt``.
+    Always at least one row, so that a reader goes on, whatever one row weighs."""
+    most = PAGE_BYTES if most is None else most
+    shown, used = [], 0
+    for row in rows:
+        item = show(row)
+        weight = json_bytes(item, default=str)
+        if shown and used + weight > most:
+            return shown, int(row._id)
+        shown.append(item)
+        used += weight
+    return shown, nxt
 
 
 def page_by(cls, field, value, args, most=PAGE_MAX):

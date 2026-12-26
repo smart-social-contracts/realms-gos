@@ -10,7 +10,7 @@ class Request(Row):
     __alias__ = "id"
     id = String()
     kind = String(default="")
-    by = String(default="")  # "User:alice", "Organization:clinic-b" or "Human:H-3", a dependant
+    by = String(default="", indexed=True)  # "User:alice", "Organization:clinic-b" or "Human:H-3", a dependant
     subject = String(default="")  # what it is about, in clear and with no personal data, for whoever routes it
     body = Json(None)
     filed_at = Integer(default=0)

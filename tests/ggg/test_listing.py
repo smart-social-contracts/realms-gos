@@ -5,6 +5,7 @@ import json
 import pytest
 
 import fake_chain
+import ggg_methods
 import world
 from api import assets, listing, quarters, setup
 from ggg import Case, Department, Member, Proposal, Quarter, Realm, Registry
@@ -51,7 +52,7 @@ def registry():
     """A launched realm called Agora, and a registry that takes every listing."""
     world.build()
     ok("setup_step", "ctl", step="realm", name="Agora")
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     publish_now()  # the launch's own publish: no registry is told yet
     return fake_chain.peer(REGISTRY, listing_publish=TAKEN)
 
@@ -201,7 +202,7 @@ def test_a_registry_that_refuses_is_told_again_at_the_next_look_and_what_it_said
 def test_a_registry_that_does_not_answer_does_not_stop_the_realm_or_its_next_look():
     world.build()
     ok("setup_step", "ctl", step="realm", name="Agora")
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     publish_now()
     gone = fake_chain.peer(REGISTRY)  # no listing_publish: the call is rejected
     host_says()
@@ -232,7 +233,7 @@ def test_the_registry_named_by_ggg_s_host_install_is_listed_in_too():
     taken = fake_chain.peer(REGISTRY, listing_publish=TAKEN)
     ok("host_install", "ctl", founder="alice", network="local", registry=REGISTRY, test_mode=False)
     ok("setup_step", "ctl", step="realm", name="Agora")
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     publish_now()
     assert [row["name"] for row in sent(taken)] == ["Agora"]
 
@@ -244,7 +245,7 @@ def test_a_launch_publishes_to_the_registry_the_host_named_during_setup():
     ok("host_registry", "ctl", registry=REGISTRY)
     publish_now()
     assert sent(taken) == [] and listing.kept() == {}  # in setup the registry has no stage to take
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     publish_now()
     assert [row["stage"] for row in sent(taken)] == ["alpha"]
 
@@ -260,11 +261,86 @@ def test_a_quarter_publishes_nothing_its_capital_is_the_listing(registry, monkey
 def test_a_realm_registered_in_a_registry_keeps_its_listing_there_too():
     world.build()
     ok("setup_step", "ctl", step="realm", name="Agora")
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     taken = fake_chain.peer(REGISTRY, register_realm='(variant { Ok = "registered" })', listing_publish=TAKEN)
     ok("realm_register", "ctl", registry=REGISTRY)
     publish_now()
     assert len(sent(taken)) == 1
+
+
+# ---- the stage, which the registry's directory and globe and the portal show
+
+# The stages a registry takes (gos-as-a-service, realm_registry_backend/api/listings.py STAGES). It refuses a whole
+# listing whose stage is another one, so a stage it did not know would hold up every figure of the listing.
+REGISTRY_STAGES = ("alpha", "beta", "production", "deprecation", "terminated")
+# The tags of GGG's RealmStatus that the portal declares, to read a realm's stage from its ggg_realm_info
+# (gos-as-a-service, realm_registry_frontend/src/lib/realm-gos-client.js STAGES).
+PORTAL_STAGES = ("Setup", "Alpha", "Beta", "Production", "Deprecation", "Terminated")
+STAGE_CODEX = '''
+from ggg_sdk import hook, realm
+
+
+@hook
+def init(args):
+    realm.effect("realm_stage_set", stage="beta")
+    return {}
+'''
+
+
+def stages_sent(registry):
+    return [row["stage"] for row in sent(registry)]
+
+
+def voted_into(stage):
+    """The realm enters ``stage`` by a vote of its members: no department was given realm.set_stage."""
+    filed = ok("realm_stage_set", "ctl", stage=stage)
+    assert filed["requires_vote"]
+    for voter in world.PEOPLE:
+        if Proposal[filed["proposal"]].status != "voting":
+            break
+        ok("proposal_vote", voter, proposal=filed["proposal"], choice="yes")
+    assert Realm["1"].status == stage
+
+
+def test_a_realm_voted_into_beta_and_then_production_tells_its_registry_each_at_once(registry):
+    host_says()
+    ok("governance_update", "ctl", voting_window=0)  # a proposal closes when its outcome is certain
+    world.policy(Department["Administration"], 2, 3)
+    voted_into("beta")
+    publish_now()  # the stage's own publish, not the next daily look
+    assert stages_sent(registry) == ["alpha", "beta"]
+    assert listing.kept()[REGISTRY]["sent"]["stage"] == "beta"
+    next_look()
+    assert len(sent(registry)) == 2
+    voted_into("production")
+    publish_now()
+    assert stages_sent(registry) == ["alpha", "beta", "production"]
+
+
+def test_a_stage_the_codex_sets_reaches_the_registry_at_once_too(registry):
+    host_says()
+    Realm["1"].require_marketplace_approval = False  # the codex below is no marketplace's
+    manifest = {"id": "stages", "version": "1.0.0", "codex_api_version": 2, "hooks": ["init"],
+                "capabilities": ["realm_stage_set"]}
+    effects = ok("codex_install", "ctl", manifest=manifest, source=STAGE_CODEX)["init"]["effects"]
+    assert [(e["op"], e["ok"]) for e in effects] == [("realm_stage_set", True)]
+    publish_now()
+    assert stages_sent(registry) == ["alpha", "beta"]
+
+
+def test_every_stage_a_launched_realm_can_be_in_is_one_the_registry_takes():
+    """A realm in setup publishes nothing (above), so the registry is told a stage of the lifecycle that follows."""
+    assert {"alpha", *setup.NEXT_STAGE, *setup.NEXT_STAGE.values()} <= set(REGISTRY_STAGES)
+    assert set(quarters.STAGES) - {"setup"} == set(REGISTRY_STAGES)
+
+
+def test_the_portal_reads_each_stage_as_its_own_tag_of_ggg_s_realm_status():
+    """A text that is no tag of RealmStatus would reach a GGG caller as its first tag, Setup."""
+    world.build()
+    for stage in quarters.STAGES:
+        Realm["1"].status = stage
+        (tag,) = ggg_methods.ggg_realm_info()["status"]
+        assert tag == stage.capitalize() and tag in PORTAL_STAGES, stage
 
 
 # ---- the zones, which put the realm on the registry's globe
@@ -337,6 +413,17 @@ def test_only_the_host_tells_the_realm_its_registry_and_it_must_be_a_canister_id
     denied("host_registry", "alice", registry=REGISTRY)
     assert "canister id" in call("host_registry", "ctl", registry="not a canister")["error"]
     Realm["1"].installer_canister_id = "installer"
+    denied("host_registry", "installer", registry=REGISTRY)  # launched: the installer's right ended with the setup
+    world.person("ada", "admin")  # holds all, and is no host
+    refused = denied("host_registry", "ada", registry=REGISTRY)
+    assert "only the realm's host does this" in refused and "setup" not in refused  # the host does it at any time
+    ok("host_registry", "ctl", registry=REGISTRY)
+    assert Registry[REGISTRY] is not None
+
+
+def test_the_installer_tells_a_realm_in_setup_its_registry():
+    world.build()
+    Realm["1"].installer_canister_id = "installer"
     ok("host_registry", "installer", registry=REGISTRY)
     assert Registry[REGISTRY] is not None
 
@@ -383,7 +470,7 @@ def launched_by_frank():
     world.build()
     ok("setup_step", "ctl", step="install", network="ic", founder="frank")
     ok("setup_step", "frank", step="realm", name="Agora")
-    ok("setup_launch", "frank")
+    world.launch("frank")
     publish_now()
 
 
@@ -395,7 +482,7 @@ def test_a_realm_unlisted_at_deploy_publishes_it_at_launch():
     taken = fake_chain.peer(REGISTRY, listing_publish=TAKEN)
     ok("host_registry", "ctl", registry=REGISTRY)
     publish_now()
-    ok("setup_launch", "ctl")
+    world.launch("ctl")
     publish_now()
     (first,) = sent(taken)
     assert first["unlisted"] is True and first["stage"] == "alpha"
