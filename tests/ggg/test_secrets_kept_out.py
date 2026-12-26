@@ -37,8 +37,10 @@ def test_a_voted_invite_shows_its_code_to_nobody_and_works_for_whom_its_proposer
         assert secret not in json.dumps(Proposal[p].result) and secret not in json.dumps(shown)
         assert secret not in json.dumps(ok("proposal_run_scheduled", fake_chain.ANONYMOUS, proposal=p))
         assert secret not in json.dumps(ok("events", "ctl"))
-        for entity in ("Proposal", "Event"):
+        for entity in ("Proposal", "Event", "Invite"):
             assert secret not in json.dumps(ok("realm_export", "ctl", entity=entity, count=500))
+    exported = ok("realm_export", "ctl", entity="Invite", count=500)["rows"]
+    assert handle(Invite["id", digest(CODE)]) in [row["id"] for row in exported]  # by its handle, as invite_list
     listed = ok("invite_list", "dana")
     assert handle(Invite["id", digest(CODE)]) in [i["id"] for i in listed["invites"]]  # managers find it
     assert digest(CODE) not in json.dumps(listed)  # by its handle: nothing a guess of the code can be tried against

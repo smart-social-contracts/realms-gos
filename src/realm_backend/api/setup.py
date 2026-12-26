@@ -928,6 +928,21 @@ def realm_monitor(c, args):
 READERS = {"Attribute": "attribute.review"}
 
 
+# The entities whose rows name an invite: by its id, the digest of its code, which no reply gives.
+INVITE_NAMED = ("Invite", "CensusRecord", "EmailOut")
+
+
+def invite_by_handle(entity, row, shown):
+    """``shown``, an exported row of ``entity``, with the invite it is or names given by its handle: a code a person
+    chose could be tried against its digest."""
+    from core import invites
+
+    if entity == "Invite":
+        return {**shown, "id": invites.handle(row)}
+    named = ggg.Invite["id", shown["invite"]] if shown.get("invite") else None
+    return {**shown, "invite": invites.handle(named) if named is not None else ""}
+
+
 @op("db.export", read=True, returns="rows")
 def realm_export(c, args):
     """One page of an entity's rows (``entity``, ``from``, ``count``); ``next`` continues it. An entity whose rows are
@@ -939,7 +954,9 @@ def realm_export(c, args):
     (notifications.shown_event, as ``events`` shows it), a task's step with its
     arguments as the task list shows them, a request without its body and reply to whoever does not read it whole
     (requests.exported), a sealed bid without its encrypted reference until its tender closes, as tender_get
-    shows it, and a membership without the reason its status was set for to whoever does not hold user.view."""
+    shows it, a membership without the reason its status was set for to whoever does not hold user.view, and an
+    invite by its handle in place of its id, the digest of its code (core.invites.handle), as are the invites a census
+    record's letter and a join mail name."""
     cls = getattr(ggg, args["entity"], None)
     if not (isinstance(cls, type) and issubclass(cls, Entity)) or cls in (ggg.RealmSecret, ggg.MemberEmail):
         raise Fail(f"unknown entity '{args['entity']}'")
@@ -976,6 +993,8 @@ def realm_export(c, args):
     if args["entity"] == "Bid":
         out = [{**shown, "payload_ref": ""} if bid.sealed and bid.tender and chain.now() < bid.tender.closes_at
                else shown for bid, shown in zip(rows, out)]
+    if args["entity"] in INVITE_NAMED:
+        out = [invite_by_handle(args["entity"], row, shown) for row, shown in zip(rows, out)]
     if args["entity"] == "Member" and not {"all", "user.view"} & auth.permissions(c.user):
         out = [{**shown, "status_reason": ""} for shown in out]  # personal data member_standing gives to user.view
     return {"entity": args["entity"], "rows": out, "next": nxt}

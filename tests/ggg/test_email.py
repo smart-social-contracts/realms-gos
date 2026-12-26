@@ -299,6 +299,17 @@ def test_join_links_are_capped_at_fifty_a_day(agora):
     assert "cannot be used" in denied("email_invite_send", "dana", **join)
 
 
+def test_an_exported_join_mail_names_its_invite_by_its_handle(agora):
+    """email_queue gives the sender the invite as the page named it; an export of the mail names it by its handle, as
+    invite_list does, never by the digest of its code."""
+    made = ok("invite_create", "dana", code="AGORA-SPRING", max_uses=5)["invite"]
+    invite = hashlib.sha256(made["code"].encode()).hexdigest()
+    ok("email_invite_send", "dana", invite=invite, ciphertext=ct('{"to": "zoe@example.org"}'), epoch=1)
+    exported = ok("realm_export", "ctl", entity="EmailOut", count=500)
+    assert [row["invite"] for row in exported["rows"] if row["kind"] == "join"] == [made["id"]]
+    assert invite not in json.dumps(exported)
+
+
 # ---- The senders
 
 

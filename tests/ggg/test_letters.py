@@ -41,6 +41,18 @@ def test_whoever_joins_with_a_letter_is_verified():
     assert (found["status"], found["user"], found["quarter"]) == ("joined", "maria", fake_chain.SELF)
 
 
+def test_an_exported_census_record_names_its_letter_by_the_invites_handle():
+    """The letter's invite is named by its handle in an export, as census_record_get names it: never by its id, the
+    digest of its code."""
+    import hashlib
+
+    world.build()
+    made = letter()
+    exported = ok("realm_export", "ctl", entity="CensusRecord", count=500)
+    assert [row["invite"] for row in exported["rows"]] == [made["id"]]
+    assert hashlib.sha256(made["code"].encode()).hexdigest() not in json.dumps(exported)
+
+
 def test_an_ordinary_invite_verifies_nobody():
     world.build()
     ok("realm_join", "maria", code=ok("invite_create", "bob")["invite"]["code"])
