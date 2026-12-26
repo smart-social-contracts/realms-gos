@@ -266,10 +266,11 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         chain.trap(f"{name}: {e}")
 
 
-def watched(gen, waited):
-    """What ``yield from gen`` gives, noting in ``waited`` each time ``gen`` waits for another canister."""
+def watched(gen, waited, item=None):
+    """What ``yield from gen`` gives, noting in ``waited`` each time ``gen`` waits for another canister. ``item`` is what
+    ``gen`` waits for already, when it was started before."""
     try:
-        item = gen.send(None)
+        item = gen.send(None) if item is None else item
     except StopIteration as stop:
         return stop.value
     while True:

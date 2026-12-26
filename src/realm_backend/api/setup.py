@@ -1,5 +1,10 @@
+import builtins
+import io
 import json
+import sys
+import traceback
 
+import basilisk
 from core import auth, build_variant, candid, chain, journal, language, legislation, localtime, zones
 import constants
 import ggg
@@ -10,7 +15,7 @@ from api.extensions import trust
 from ggg import Calendar, Department, Event, Fund, Member, Realm, Registry, Treasury, User, UserProfile
 from ic_python_db import Database, Entity
 from api import codex, installs, proposals
-from core.op import audit, by_one, call, op, ops
+from core.op import WouldWait, audit, by_one, call, dispatch, on_behalf, op, ops, watched
 from core.ratio import ONE
 from core.pending import quoted, without_secrets
 from api.members import in_charge
@@ -91,6 +96,66 @@ ops = _Ops()
 def main():
     return (%s)
 """
+# What a console's code runs in: ``ggg.<operation>(name=value)`` answers the reply, or raises its refusal. ``kept`` is the
+# repr of the plain values the caller's earlier lines left, and of those this one leaves.
+CONSOLE = """class Refused(Exception):
+    pass
+
+
+class GGG:
+    def __getattr__(self, name):
+        def operation(**args):
+            reply = rpc("op", name=name, args=args)
+            if reply.pop("ok"):
+                return reply
+            raise type(reply["kind"].title().replace("_", ""), (Refused,), {})(reply["error"])
+        return operation
+
+
+def plain(value, depth=0):
+    if type(value) in (list, tuple):
+        return depth < 20 and all(plain(v, depth + 1) for v in value)
+    if type(value) is dict:
+        return depth < 20 and all(plain(k, depth + 1) and plain(v, depth + 1) for k, v in value.items())
+    return value is None or type(value) in (str, int, float, bool)
+
+
+def where(error):
+    line, step = 0, error.__traceback__
+    while step:
+        line = step.tb_lineno if step.tb_frame.f_code.co_filename == "<console>" else line
+        step = step.tb_next
+    return " (line %d)" % line if line > 1 else ""
+
+
+def main(code, kept):
+    shown = []
+
+    def show(*values, sep=" ", end="\\n", **_):
+        shown.append(sep.join(map(str, values)) + end)
+
+    space = {"__name__": "__console__", "print": show, "ggg": GGG(), "Refused": Refused}
+    given = set(space)
+    space.update(eval(kept, {"inf": float("inf"), "nan": float("nan")}))
+    try:
+        try:
+            line = compile(code.strip(), "<console>", "eval")
+        except SyntaxError:
+            exec(compile(code, "<console>", "exec"), space)
+        else:
+            value = eval(line, space)
+            if value is not None:
+                show(repr(value))
+    except Exception as e:
+        show("%s: %s%s" % (type(e).__name__, e, where(e)))
+    left = {k: v for k, v in space.items() if k not in given and k[0] != "_" and plain(v)}
+    return {"output": "".join(shown), "kept": repr(left)}
+"""
+KEPT_MAX = 20_000  # characters of a console's values kept for its next line
+CONSOLES_MAX = 32  # consoles whose values are kept: the one used longest ago is dropped
+WAITS_MAX = 10  # times one line of a console may wait for another canister
+consoles = {}  # the kept values of each console, by who signs and for whom, until the next upgrade
+roots = {}  # the names of each controller's terminal, until the next upgrade
 
 
 # The realms the releases built, v0.1.1 to v0.8.0-rc3, run the realm backend this one replaced (tag v0.8.0-rc3),
@@ -1031,12 +1096,84 @@ def db_convert_indexes(c, args):
     return {"lists": out["lists"], "ids": out["ids"], "done": done, "refused": refused}
 
 
-@op("shell.execute")
+@op("shell.execute", private=("output",))
 def shell(c, args):
-    """Evaluate one expression ``expr`` in the sandbox; ``ops.<name>(args)`` calls an operation as you, through Cedar.
-    Called by your delegate, it calls them as the delegate for you, so under the grant.
-    Example: ``{"expr": "ops.proposal_list({'status': 'voting'})"}``."""
+    """Run Python in the sandbox as you, with your permissions: called by your delegate, as the delegate for you, so
+    under the grant. ``code`` is one or more lines, where ``ggg.<operation>(name=value)`` calls an operation; the reply's
+    ``output`` is what they print, and the plain values they leave are there for your next call. ``expr`` is one
+    expression instead, where ``ops.<name>(args)`` calls an operation, and the reply's ``result`` its value.
+    Example: ``{"code": "for p in ggg.proposal_list(status='voting')['proposals']: print(p['title'])"}``."""
     def as_caller(_, kw):
         return call(kw["name"], kw["args"], user=c.user, origin="shell", by=c.by, root=c.root)
 
+    if "code" in args:
+        return (yield from console(c, args["code"]))
     return {"result": sandbox.execute(SHELL % args["expr"], "main", {}, as_caller, ("op",))}
+
+
+def console(c, code):
+    """Run ``code`` in ``c``'s console. A sandbox cannot stop halfway, so when an operation has to wait for another
+    canister the run is dropped, the operation is finished here, and the code runs again from the top, given the replies
+    it already had: no operation runs twice."""
+    who, made = f"{c.user} {c.by}", []
+    kept = consoles.get(who, "{}")
+    for _ in range(WAITS_MAX + 1):
+        past, waiting = iter(list(made)), []
+
+        def as_caller(_, kw):
+            if waiting:
+                raise WouldWait("the console waits for another canister")
+            asked, before = json.dumps(kw), next(past, None)
+            if before:
+                if before[0] != asked:
+                    chain.trap("the code did not repeat the calls it made before it waited for another canister")
+                return before[1]
+            gen = dispatch(kw["name"], json.dumps(on_behalf(c.user, c.by, kw["args"])), origin="shell", signer=c.by,
+                           root=c.root)
+            try:
+                waiting.append((asked, gen, next(gen)))
+            except StopIteration as done:
+                made.append((asked, json.loads(done.value)))
+                return made[-1][1]
+            raise WouldWait("the console waits for another canister")
+
+        out = sandbox.execute(CONSOLE, "main", {"code": code, "kept": kept}, as_caller, ("op",))
+        if not waiting:
+            return {"output": out["output"] + keep(who, out["kept"])}
+        asked, gen, item = waiting.pop()
+        made.append((asked, json.loads((yield from watched(gen, [], item)))))
+    raise Fail(f"the code waited for other canisters {WAITS_MAX} times: what it did before stays, the rest did not run")
+
+
+def keep(who, kept):
+    """Keep the values a console left for its next line; what to tell its user when they are too long to keep."""
+    consoles.pop(who, None)
+    if len(kept) > KEPT_MAX:
+        return f"(your variables are longer than {KEPT_MAX} characters: none is kept)\n"
+    consoles[who] = kept
+    if len(consoles) > CONSOLES_MAX:
+        del consoles[next(iter(consoles))]
+    return ""
+
+
+def terminal(code):
+    """The canister's ``__shell__``, which ``basilisk-toolkit shell`` calls: a controller's Python runs in the canister
+    itself, past every permission; anyone else's runs through ``shell``, so with ``shell.execute`` and as themselves."""
+    if chain.is_controller(chain.caller()):
+        return as_root(chain.caller(), code)
+    reply = json.loads((yield from dispatch("shell", {"code": code}, ingress=True)))
+    return reply["output"] if reply["ok"] else f"{reply['kind'].title().replace('_', '')}: {reply['error']}"
+
+
+def as_root(who, code):
+    """What ``code`` prints, run in the canister as basilisk's own ``__shell__`` runs it, with the names ``who`` left."""
+    space = roots.setdefault(who, {"__builtins__": builtins, "ic": basilisk.ic, "basilisk": basilisk})
+    screen, streams = io.StringIO(), (sys.stdout, sys.stderr)
+    sys.stdout = sys.stderr = screen
+    try:
+        exec(code, space)
+    except Exception:
+        traceback.print_exc()
+    finally:
+        sys.stdout, sys.stderr = streams
+    return screen.getvalue()

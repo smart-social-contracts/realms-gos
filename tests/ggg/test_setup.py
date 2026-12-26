@@ -7,10 +7,10 @@ import pytest
 import fake_chain
 import world
 from api import setup
-from core import auth
+from core import auth, op
 from core.ratio import ONE, PERCENT
-from ggg import Appointment, Department, Invoice, Permission, Realm, Registry, Token, User, UserProfile
-from kit import call, denied, direct, ok
+from ggg import Appointment, Department, Event, Invoice, Permission, Proposal, Realm, Registry, Token, User, UserProfile
+from kit import call, denied, direct, ok, rows
 
 APPROVED = json.dumps({"approved": True, "approver": "market"})
 
@@ -387,6 +387,136 @@ def test_shell_calls_operations_as_the_caller():
     weak = ok("shell", "bob", expr=f'ops.proposal_finalize(proposal="{p}")')["result"]
     assert not weak["ok"] and "proposal.manage" in weak["error"]
     denied("shell", "alice", expr="1")
+
+
+@pytest.fixture
+def consoles():
+    """The world, with alice and bob holding the console, and no console used yet."""
+    setup.consoles.clear()
+    setup.roots.clear()
+    world.build()
+    world.profile("console", "shell.execute")
+    for who in ("alice", "bob"):
+        world.person(who, "member", "console")
+
+
+def typed(who, code):
+    """What the terminal shows ``who`` for ``code``, each wait for another canister answered at once."""
+    fake_chain.state["caller"] = who
+    gen = setup.terminal(code)
+    try:
+        while True:
+            next(gen)
+    except StopIteration as done:
+        return done.value
+
+
+def test_a_console_runs_python_as_its_user_and_shows_what_it_prints(consoles):
+    assert typed("alice", "1 + 1") == "2\n" and typed("alice", "None") == ""
+    out = typed("alice", "for t in ('Park', 'Bridge'):\n    print(ggg.proposal_create(title=t)['proposal'], t, sep=': ')")
+    assert [line.split(": ")[1] for line in out.splitlines()] == ["Park", "Bridge"]
+    assert {(e.user, e.by, e.origin) for e in rows(Event) if e.op == "proposal_create"} == {("alice", "alice", "shell")}
+    assert typed("bob", "len(ggg.proposal_list()['proposals'])") == "2\n"
+
+
+def test_a_console_says_why_a_call_is_refused_and_code_can_catch_it(consoles):
+    assert typed("bob", "ggg.department_create(department='Parks')") == "Forbidden: department_create needs org.create\n"
+    assert Department["Parks"] is None
+    assert typed("bob", "try:\n    ggg.department_create(department='Parks')\nexcept Refused as e:\n    print('no')") == "no\n"
+    assert typed("bob", "x = 1\n1 / 0") == "ZeroDivisionError: division by zero (line 2)\n"
+    assert typed("bob", "x = (").startswith("SyntaxError")
+
+
+def test_a_console_keeps_the_plain_values_of_its_own_user(consoles):
+    typed("alice", "seen, _hidden = {'n': [1, 2.5, None, True, float('inf')], 'who': 'Zoë'}, 1\nf = lambda: 1\nggg = 3")
+    assert typed("alice", "seen['n'][4] > 1, seen['who']") == "(True, 'Zoë')\n"
+    for name in ("_hidden", "f"):
+        assert typed("alice", name).startswith("NameError")
+    assert typed("alice", "len(ggg.proposal_list()['proposals'])") == "0\n"
+    assert typed("bob", "seen").startswith("NameError")
+    typed("alice", "loop = []\nloop.append(loop)")
+    assert typed("alice", "loop").startswith("NameError")
+
+
+def test_a_console_drops_values_too_long_to_keep_and_the_consoles_used_longest_ago(consoles, monkeypatch):
+    assert "none is kept" in typed("alice", f"x = 'a' * {setup.KEPT_MAX}")
+    assert typed("alice", "x").startswith("NameError")
+    monkeypatch.setattr(setup, "CONSOLES_MAX", 1)
+    typed("alice", "x = 1")
+    typed("bob", "x = 2")
+    assert typed("alice", "x").startswith("NameError") and len(setup.consoles) == 1
+
+
+@pytest.mark.parametrize("who", ["dana", fake_chain.ANONYMOUS])
+def test_a_terminal_refuses_whoever_does_not_hold_the_console(consoles, who):
+    shown = typed(who, "ggg.proposal_create(title='Park')")
+    assert shown in ("Forbidden: shell needs shell.execute", "Unauthenticated: sign in first")
+    assert Proposal.count() == 0 and not setup.consoles
+
+
+def test_a_controllers_terminal_is_root_and_keeps_its_names(consoles):
+    assert typed("ctl", "from ggg import User\nprint(User['alice'].id)") == "alice\n"
+    assert typed("ctl", "print(User.count() > 1)\n1 / 0").startswith("True\nTraceback")
+    assert typed("ctl", "print(ic is not None)") == "True\n" and not setup.consoles
+
+
+def test_the_audit_log_names_a_console_call_without_its_code_or_output(consoles):
+    typed("alice", "print('my private note')")
+    [event] = [e for e in rows(Event) if e.op == "shell"]
+    assert event.user == "alice" and "note" not in json.dumps([event.args, event.result])
+
+
+def test_a_delegates_console_is_not_the_members(consoles):
+    ok("delegation_grant", "alice", delegate="claude-conn", groups=["admin", "vote"], expires_in=86400)
+    typed("alice", "secret = 1")
+    out = ok("shell", "claude-conn", on_behalf_of="alice", code="secret")["output"]
+    assert out.startswith("NameError")
+    refused = ok("shell", "claude-conn", on_behalf_of="alice", code="ggg.proposal_create(title='Park')")["output"]
+    assert refused.startswith("Forbidden") and "does not cover" in refused and Proposal.count() == 0
+
+
+@pytest.fixture
+def waits(consoles, monkeypatch):
+    """An operation that waits for another canister, with what it did."""
+    did = []
+
+    def look(c, args):
+        did.append(("asked", c.user))
+        answer = yield "future"
+        did.append(("answered", answer))
+        return {"n": len(did)}
+    monkeypatch.setitem(op.OPS, "look", {**op.ops()["shell"], "fn": look})
+    return did
+
+
+def test_a_console_waits_for_another_canister_and_runs_no_operation_twice(waits):
+    code = "p = ggg.proposal_create(title='Park')['proposal']\nprint(ggg.look()['n'], ggg.look()['n'], p)"
+    p = typed("alice", code).split()
+    assert p[:2] == ["2", "4"] and Proposal.count() == 1 and Proposal[p[2]].title == "Park"
+    assert waits == [("asked", "alice"), ("answered", None)] * 2
+
+
+def test_code_that_hides_the_wait_does_nothing_until_it_is_answered(waits):
+    code = "try:\n    n = ggg.look()['n']\nexcept Exception:\n    n = 0\nggg.proposal_create(title=str(n))"
+    typed("alice", code)
+    assert [p.title for p in rows(Proposal)] == ["2"]
+
+
+def test_a_console_stops_after_too_many_waits(waits):
+    fake_chain.state["caller"] = "alice"
+    assert "waited for other canisters 10 times" in typed("alice", "while True:\n    ggg.look()")
+    assert len(waits) == 2 * (setup.WAITS_MAX + 1)
+
+
+def test_code_that_does_not_repeat_itself_traps(waits, monkeypatch):
+    run, times = setup.sandbox.execute, []
+
+    def changing(source, fn, kwargs, rpc, allowed):
+        times.append(1)
+        return run(source, fn, {**kwargs, "code": f"ggg.proposal_create(title='{len(times)}')\nggg.look()"}, rpc, allowed)
+    monkeypatch.setattr(setup.sandbox, "execute", changing)
+    with pytest.raises(fake_chain.Trap, match="did not repeat the calls"):
+        typed("alice", "anything")
 
 
 def test_a_test_flag_is_kept_under_the_name_the_shell_reads(test_build):

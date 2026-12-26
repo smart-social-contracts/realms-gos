@@ -211,8 +211,24 @@ Inside the backend, `core.op.call(name, args, user, origin)` runs an operation t
 and Cedar and returns its reply as a dict. Sandboxed code uses `rpc(name, **args)` instead; see
 [sandboxing](sandboxing.md).
 
-The admin REPL is the `shell` operation (permission `shell.execute`). It evaluates one expression
-in the sandbox, where `ops.<name>(args)` calls an operation as you:
+## The console
+
+Whoever holds `shell.execute` can open a Python console on the realm, as themselves:
+
+```bash
+basilisk-toolkit shell --canister realm_backend --network local --identity ana
+realm_backend# ggg.proposal_create(title="Bike lane")
+realm_backend# for p in ggg.proposal_list()["proposals"]: print(p["id"], p["title"], p["status"])
+```
+
+`ggg.<operation>(name=value)` runs an operation with the caller's own permissions, answers its reply as a dict, and raises
+a `Refused` (`Forbidden: department_create needs org.create`) when the realm refuses it. The code runs in the
+[sandbox](sandboxing.md). Plain values (text, numbers, lists, dicts) are kept for the next line; functions and imports are not, so
+send those as one script. No profile has `shell.execute` but `admin`: a realm's codex or its administrators decide who
+else does. A controller of the canister gets basilisk's own shell instead, which is root.
+
+Underneath, the canister's `__shell__` passes the code to the `shell` operation, which a program can call through `run`
+too: `code` for lines as above, or `expr` for one expression, where `ops.<name>(args)` answers the reply unraised:
 
 ```bash
 realms local call shell '{"expr": "ops.proposal_list({\"status\": \"voting\"})"}'

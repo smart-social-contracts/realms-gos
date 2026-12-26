@@ -1,39 +1,99 @@
-"""``__shell__`` (basilisk's ``shell`` feature) runs Python in the canister for its controllers alone, on the real wasm
-(tests/ggg/canister_methods.md): the anonymous principal and any other one are refused, and the code they sent never
-runs; a controller's runs."""
+"""``__shell__``, the terminal ``basilisk-toolkit shell`` opens, on the real wasm (tests/ggg/canister_methods.md): a
+controller's Python runs in the canister itself; anyone else's runs in the sandbox with their own permissions, and only
+for a holder of ``shell.execute``."""
 
+import mock_ledger
 import pytest
 from ic.candid import Types, decode, encode
 from ic.principal import Principal
 from pic import CONTROLLER, Canister
+from test_delegation_groups import ok
 
 MARK = "from core import chain\nchain._shell_probe = {who!r}\nprint('ran')"
 READ = "from core import chain\nprint(getattr(chain, '_shell_probe', 'nobody'))"
+TAX = 2500
 
 
 @pytest.fixture(scope="module")
 def realm(wasm_of, people):
-    return Canister(wasm_of("production"), installer=people["installer"])
+    """A launched realm where Alice and Bob hold the console, Alice may also create departments, and an invoice of
+    ``TAX`` waits for Bob, which the ledger says is paid."""
+    realm = Canister(wasm_of("production"), installer=people["installer"])
+    ctl, founder = people["ctl"], people["founder"]
+    ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
+    ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=True)
+    ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
+    ok(realm, "setup_step", founder, step="tokens", accounting_currency="DEMO", accounting_currency_decimals=2)
+    ok(realm, "token_register", ctl, symbol="DEMO", ledger=mock_ledger.install(realm.pic, TAX), decimals=2)
+    realm.launch(founder)
+    ok(realm, "profile_create", ctl, profile="console", allowed_to=["shell.execute"])
+    ok(realm, "profile_create", ctl, profile="mayor", allowed_to=["org.create"])
+    for who, profiles in (("alice", ("console", "mayor")), ("bob", ("console",)), ("mallory", ())):
+        ok(realm, "realm_join", people[who])
+        for profile in profiles:
+            ok(realm, "role_assign", ctl, user=people[who], profile=profile)
+    ok(realm, "invoice_create", ctl, payer=people["bob"], amount=TAX, items=[{"concept": "City tax", "amount": TAX}])
+    return realm
 
 
 def shell_as(realm, sender, code):
-    """``__shell__`` called by ``sender``: the text it printed, or the replica's refusal."""
+    """What ``__shell__`` prints for ``sender``."""
     realm.pic.set_sender(Principal.from_str(sender))
-    try:
-        reply = realm.pic.update_call(realm.id, "__shell__", encode([{"type": Types.Text, "value": code}]))
-    except Exception as e:  # noqa: BLE001  a trap or a reject, as the replica reports it
-        return f"refused: {e}"
-    return decode(bytes(reply))[0]["value"]
+    reply = realm.pic.update_call(realm.id, "__shell__", encode([{"type": Types.Text, "value": code}]))
+    return decode(bytes(reply))[0]["value"].rstrip("\n")
 
 
-@pytest.mark.parametrize("who", ["anonymous", "alice"])
-def test_the_shell_refuses_whoever_is_no_controller_and_runs_nothing_of_theirs(realm, people, who):
+@pytest.mark.parametrize("who, refusal", [("anonymous", "Unauthenticated: sign in first"),
+                                          ("mallory", "Forbidden: shell needs shell.execute")])
+def test_the_shell_refuses_whoever_does_not_hold_the_console_and_runs_nothing_of_theirs(realm, people, who, refusal):
     sender = Principal.anonymous().to_str() if who == "anonymous" else people[who]
-    out = shell_as(realm, sender, MARK.format(who=who))
-    assert out.startswith("refused") and "ran" not in out.removeprefix("refused"), out
-    assert shell_as(realm, CONTROLLER, READ).strip() == "nobody"
+    assert shell_as(realm, sender, MARK.format(who=who)) == refusal
+    assert shell_as(realm, CONTROLLER, READ) != who
 
 
-def test_the_shell_runs_a_controllers_code(realm):
-    assert shell_as(realm, CONTROLLER, MARK.format(who="controller")).strip() == "ran"
-    assert shell_as(realm, CONTROLLER, READ).strip() == "controller"
+def test_the_shell_runs_a_controllers_code_in_the_canister(realm):
+    assert shell_as(realm, CONTROLLER, MARK.format(who="controller")) == "ran"
+    assert shell_as(realm, CONTROLLER, READ) == "controller"
+
+
+def test_two_people_share_the_realms_records_and_nothing_else(realm, people):
+    alice, bob = people["alice"], people["bob"]
+    line = "ggg.department_create(department='Parks')['department']"
+    assert shell_as(realm, bob, line) == "Forbidden: department_create needs org.create"
+    assert shell_as(realm, alice, line) == "'Parks'"
+    assert shell_as(realm, bob, "'Parks' in [d['id'] for d in ggg.department_list()['departments']]") == "True"
+    assert shell_as(realm, alice, "note = 'mine'") == "" and shell_as(realm, alice, "note") == "'mine'"
+    assert shell_as(realm, bob, "note").startswith("NameError")
+
+
+def test_a_payment_checked_on_the_ledger_from_the_console_is_booked_once(realm, people):
+    bob = people["bob"]
+    shell_as(realm, bob, "tax = ggg.my_invoices()['invoices'][0]")
+    made = "p = ggg.proposal_create(title='Benches')\nprint(ggg.invoice_check(invoice=tax['id'])['status'])"
+    assert shell_as(realm, bob, made) == "paid"
+    assert shell_as(realm, bob, "[p['title'] for p in ggg.proposal_list()['proposals']]") == "['Benches']"
+
+
+@pytest.mark.parametrize("code", [
+    "open('/note', 'w').write('x')", "open('/note')", "import os\nos.listdir('/')", "import io\nio.FileIO('/note', 'w')",
+    "from core import chain", "from api import setup", "import basilisk", "import _basilisk_ic", "import _basilisk_sandbox",
+    "import sys\nsys.modules['core.chain']", "ggg.shell(code=\"import core\")['output'] == '' or 1 / 0",
+    "rpc('other')"])
+def test_a_console_reaches_no_file_and_nothing_of_the_canister(realm, people, code):
+    out = shell_as(realm, people["bob"], code + "\nprint('reached')")
+    print(out)
+    assert "Error" in out and "reached" not in out, out
+
+
+def test_code_that_never_ends_is_stopped_and_changes_nothing(realm, people):
+    bob = people["bob"]
+    with pytest.raises(Exception, match="budget"):
+        shell_as(realm, bob, "ggg.proposal_create(title='Endless')\nwhile True: pass")
+    assert "Endless" not in shell_as(realm, bob, "[p['title'] for p in ggg.proposal_list()['proposals']]")
+
+
+def test_what_a_line_of_the_console_costs(realm, people, costs):
+    for what, code in (("nothing", "1"), ("one read", "ggg.proposal_list()['next']")):
+        before = realm.pic.get_cycles_balance(realm.id)
+        shell_as(realm, people["bob"], code)
+        costs.report(f"cycles of a console line with {what}", before - realm.pic.get_cycles_balance(realm.id))
