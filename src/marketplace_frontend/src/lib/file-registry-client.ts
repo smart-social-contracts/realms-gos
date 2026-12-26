@@ -25,6 +25,7 @@ import { CONFIG } from './config';
 import { screenshots as parseScreenshots } from './format';
 import { packageNamespace, type PackageKind } from './package-digest';
 import { isPrincipalText } from './principal-text';
+import { registryNamespacePath, registryUrlPath } from './registry-path';
 
 // ---------------------------------------------------------------------------
 // URL helpers
@@ -43,11 +44,12 @@ export function fileRegistryBaseUrl(canisterId: string): string {
   return `https://${canisterId}.icp0.io`;
 }
 
+/** The URL of ``path`` in ``namespace``, its segments encoded, or "" for a path that could name another file. */
 export function fileUrl(canisterId: string, namespace: string, path: string): string {
   const base = fileRegistryBaseUrl(canisterId);
-  if (!base) return '';
-  const cleanPath = path.replace(/^\/+/, '');
-  return `${base}/${namespace}/${cleanPath}`;
+  const where = registryUrlPath(namespace, path);
+  if (!base || where === null) return '';
+  return `${base}/${where}`;
 }
 
 /**
@@ -89,7 +91,9 @@ export interface RegistryFile {
 export async function listFiles(canisterId: string, namespace: string): Promise<RegistryFile[]> {
   const base = fileRegistryBaseUrl(canisterId);
   if (!base) throw new Error('no file registry: the marketplace names none');
-  const url = `${base}/${namespace}`;
+  const ns = registryNamespacePath(namespace);
+  if (ns === null) throw new Error(`not a namespace: ${namespace}`);
+  const url = `${base}/${ns}`;
   const resp = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} from ${url}`);
   return (await resp.json()) as RegistryFile[];
