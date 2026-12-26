@@ -119,8 +119,15 @@ export async function launchThroughWizard(
 		if (choices.votingWindowDays != null) {
 			await frame.locator('#voting-window-days').fill(String(choices.votingWindowDays));
 		}
+		// A root that one officer decides for, where nobody could be that officer once the founder's profile ends at the
+		// launch, launches only if the founder asks for an empty root: then a vote of all members fills it or changes how
+		// it decides, which proposals.spec.ts does.
+		const emptyRoot = frame.getByTestId('review-root-policy-empty-root');
+		if (await emptyRoot.isVisible()) await emptyRoot.check();
 		await snap(page, 'review');
-		await toolbarButton(frame, 'Launch realm').click();
+		const launch = toolbarButton(frame, 'Launch realm');
+		await expect(launch, 'nothing holds the launch back').toBeEnabled({ timeout: 30_000 });
+		await launch.click();
 
 		const steps = frame.locator('.setup-wizard__launch-step');
 		await expect(steps).toHaveCount(LAUNCH_PHASES.length, { timeout: 30_000 });
