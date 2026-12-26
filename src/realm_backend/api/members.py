@@ -257,9 +257,13 @@ def quarter_invite_redeem(c, args):
 
 
 def redeemable(code, principal):
+    """The invite of ``code`` that ``principal`` may use now, before anything of it is written: one that gives the
+    founder profile is not valid after the launch (members.give), for admission, a quarter's check and the summary."""
     inv = Invite["id", digest(code)]
     if not inv or inv.revoked or inv.uses >= inv.max_uses or (inv.expires_at and chain.now() >= inv.expires_at):
         raise Fail("this invite code is not valid")
+    if inv.profile == "founder" and Realm["1"] is not None and Realm["1"].status != "setup":
+        raise Fail("this invite code is not valid: the founder profile it gives is held only while the realm is in setup")
     if principal in inv.redeemed_by:
         raise Conflict("you already used this invite")
     letters.check(inv, principal)
