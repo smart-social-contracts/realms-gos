@@ -659,8 +659,13 @@ def extension_install(c, args):
 
 @op("extension.uninstall", governed=realm_wide)
 def extension_uninstall(c, args):
-    """Remove ``extension``, with its access and menu settings."""
-    find(Extension, args["extension"]).delete()
+    """Remove ``extension``, with its access and menu settings. An install of it that is still running fails, with the
+    reason: it would install the extension again when it ended."""
+    from api import installs  # it imports the codex module, which imports this one
+
+    ext = find(Extension, args["extension"])
+    installs.stop_installs_of(ext.id, f"{ext.id} was uninstalled while this install ran")
+    ext.delete()
 
 
 @op("extension.call")

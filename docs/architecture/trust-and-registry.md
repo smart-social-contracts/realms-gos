@@ -65,7 +65,10 @@ and prints the checksum. A call may also name the `extension` or `codex` and its
 fails when the package is another one.
 
 The realm fetches one file per message in a background job. The call returns `{job}`, and `install_job {job}` tells how it
-went. Other bytes than the checksum's are refused, and the extension or codex in use stays as it is. The realm's frontend
+went. Other bytes than the checksum's are refused, and the extension or codex in use stays as it is. An extension's
+job notes the row it replaces when it has fetched the package, and its switch asks the trust policy again and refuses
+when the row changed meanwhile: another install of it finished first, or it was uninstalled. Uninstalling an extension
+also ends the installs of it that are still running. The realm's frontend
 keeps an extension's files by its name and version, so a package with the name and version of an installed one, but other
 files, is refused: give it another version, or uninstall the extension first.
 

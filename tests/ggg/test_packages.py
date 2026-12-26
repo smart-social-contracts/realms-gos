@@ -446,6 +446,62 @@ def test_a_page_too_large_is_refused_before_any_is_stored(realm, frontend):
     assert frontend[0] == {}
 
 
+# ---- one install at a time changes an extension's row
+
+
+OTHER = "https://raw.example.test/org/repo/ffff/other/"
+THIRD = "https://raw.example.test/org/repo/eeee/third/"
+
+
+def slow(at=SITE):
+    """The voting extension with six frontend files: its job takes a message for each."""
+    return voting(at, more={f"frontend/dist/f{i}.js": b"x" * 10 for i in range(6)})
+
+
+def test_an_install_that_ends_after_a_newer_one_does_not_bring_its_older_version_back(realm):
+    asset_canister.frontend()
+    Realm["1"].frontend_canister_id = "frontend"
+    older = ok("extension_install", "ctl", **slow())["job"]
+    for _ in range(3):
+        fire_due()
+    newer = ok("extension_install", "ctl", **voting(OTHER, version="3.0.0"))["job"]
+    for _ in range(6):
+        fire_due()
+    assert job(newer)["status"] == "done" and Extension["voting"].version == "3.0.0"
+    run_job()
+    assert job(older)["status"] == "failed" and "stale: voting was not installed" in job(older)["error"]
+    assert "is 3.0.0" in job(older)["error"] and Extension["voting"].version == "3.0.0"
+
+
+def test_uninstalling_an_extension_ends_the_install_of_it_that_is_running(realm):
+    asset_canister.frontend()
+    Realm["1"].frontend_canister_id = "frontend"
+    ok("extension_install", "ctl", **voting(THIRD, version="0.1.0"))
+    run_job()
+    running = ok("extension_install", "ctl", **{**slow(), "extension": "voting", "version": "2.1.0"})["job"]
+    fire_due()
+    ok("extension_uninstall", "ctl", extension="voting")
+    assert job(running)["status"] == "failed" and "voting was uninstalled while this install ran" in job(running)["error"]
+    run_job()
+    assert Extension["voting"] is None
+
+
+def test_an_approval_withdrawn_while_the_files_are_published_installs_nothing(registry):
+    asset_canister.frontend()
+    Realm["1"].frontend_canister_id = "frontend"
+    args = slow("https://registry-id.icp0.io/ext/voting/2.1.0/")
+    seal(registry, args)
+    running = ok("extension_install", "ctl", **args)["job"]
+    while job(running)["step"] != "publish_package":
+        fire_due()
+    fire_due()
+    _, approvals = registry
+    approvals["ext/voting/2.1.0"] = {"approved": False, "status": "revoked"}
+    run_job()
+    assert job(running)["status"] == "failed" and "is not approved by the marketplace (revoked)" in job(running)["error"]
+    assert Extension["voting"] is None
+
+
 # ---- who decides
 
 
