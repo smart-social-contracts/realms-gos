@@ -170,7 +170,7 @@ jobs:
 
   # Runs whatever the tests did, unless the run was cancelled: then it is skipped, and so is the release job, which
   # needs it to have succeeded. A final: exits 1 unless every test, and every job inside one, succeeded. A candidate: passes,
-  # and hands on the table for the draft's text.
+  # and hands on the table for the draft's text, unless a BLOCKING test (the submodule pins) did not pass.
   gate:
     name: Every test of the commit passed
     needs: [tag, ci, devenv, marketplace, gaas, submodules]
@@ -218,6 +218,9 @@ jobs:
           # realms-gaas-e2e.yml's tracking issue, which only its own runs update.
           SKIP_ALLOWED: |
             Realms GaaS E2E / issue
+          # Held back by these, a release candidate is not built either: it would pack work not on a default branch.
+          BLOCKING: |
+            submodules
         run: python3 scripts/release_gate.py
 
   # The release job needs this one, so a stale tz database stops the workflow before

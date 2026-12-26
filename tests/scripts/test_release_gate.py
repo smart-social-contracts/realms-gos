@@ -19,6 +19,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "release_gate.py"
 
 TESTS = "ci=CI (PR)\ndevenv=devenv\nsubmodules=Submodule pins\ngaas=Realms GaaS E2E\n"
 SKIP_ALLOWED = "Realms GaaS E2E / issue\n"
+BLOCKING = "submodules\n"  # as release.yml names it
 URL = "https://github.com/o/r/actions/runs/1/job/"
 
 
@@ -39,7 +40,7 @@ def green_jobs() -> list:
 
 
 def gate(tmp_path, *, final="true", needs=None, jobs=None, tests=TESTS, skip_allowed=SKIP_ALLOWED,
-         jobs_text=None):
+         jobs_text=None, blocking=BLOCKING):
     """The script's (exit status, stdout, GITHUB_OUTPUT text)."""
     jobs_file = tmp_path / "jobs.jsonl"
     if jobs_text is not None:
@@ -50,7 +51,8 @@ def gate(tmp_path, *, final="true", needs=None, jobs=None, tests=TESTS, skip_all
     output.unlink(missing_ok=True)
     summary.unlink(missing_ok=True)
     env = {**os.environ, "FINAL": final, "NEEDS": json.dumps(green_needs() if needs is None else needs),
-           "TESTS": tests, "SKIP_ALLOWED": skip_allowed, "JOBS_FILE": str(jobs_file), "SHA": "0123456789abcdef",
+           "TESTS": tests, "SKIP_ALLOWED": skip_allowed, "BLOCKING": blocking, "JOBS_FILE": str(jobs_file),
+           "SHA": "0123456789abcdef",
            "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)}
     if needs == "unreadable":
         env["NEEDS"] = "not json"
@@ -190,3 +192,38 @@ def test_a_green_release_candidate(tmp_path):
     status, out, output = gate(tmp_path, final="false")
     assert status == 0
     assert "passed=true" in output and "Release candidate: every test passed." in out
+
+
+def test_a_release_candidate_with_a_pin_off_its_default_branch_is_not_built(tmp_path):
+    needs = green_needs()
+    needs["submodules"]["result"] = "failure"
+    status, out, output = gate(tmp_path, final="false", needs=needs, jobs=with_conclusion("Submodule pins", "failure"))
+    assert status == 1, out
+    assert "passed=false" in output
+    assert "hold every release back, so nothing is built and no draft is made" in out
+    assert "::error::Submodule pins: failure" in out
+
+
+def test_a_release_candidate_whose_pin_check_cannot_be_read_is_not_built(tmp_path):
+    status, out, _ = gate(tmp_path, final="false", jobs_text="not json")
+    assert status == 1 and "::error::the gate cannot read this run's jobs" in out
+    status, out, _ = gate(tmp_path, final="false", needs="unreadable")
+    assert status == 1
+
+
+def test_a_blocking_test_the_gate_does_not_check_holds_every_release_back(tmp_path):
+    status, out, _ = gate(tmp_path, final="false", blocking="submodules\nlicences\n")
+    assert status == 1 and "the gate names no test `licences`, which holds every release back" in out
+
+
+def test_other_tests_still_do_not_hold_a_release_candidate_back(tmp_path):
+    needs = green_needs()
+    needs["devenv"]["result"] = "failure"
+    status, out, _ = gate(tmp_path, final="false", needs=needs, jobs=with_conclusion("devenv / vm", "failure"))
+    assert status == 0 and "::error::" not in out
+
+
+def test_release_yml_names_the_submodule_pins_as_holding_every_release_back():
+    workflow = (SCRIPT.parents[1] / ".github" / "workflows" / "release.yml").read_text()
+    gate_step = workflow.split("run: python3 scripts/release_gate.py", 1)[0].rsplit("- name:", 1)[1]
+    assert "BLOCKING: |\n            submodules\n" in gate_step
