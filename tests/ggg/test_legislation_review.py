@@ -11,7 +11,7 @@ import pytest
 from api import codex as codex_api
 from core import auth, legislation, op
 from core.db import Fail
-from ggg import Department, Event, FederalVote, Human, Identity, Land, LayeredCodex, Notification, Proposal, Realm
+from ggg import Department, Event, FederalVote, Human, Identity, Land, LayeredCodex, Notification, Proposal, Realm, Zone
 from kit import call, ok, rows
 import world
 from test_legislation_runtime import LOG, TOWN, TOWN_REALM, activate, layered, town  # noqa: F401
@@ -79,6 +79,51 @@ def test_the_view_shows_the_allowed_fields_of_the_allowed_entities_and_nothing_e
                           ("Request", "reply"), ("Request", "decision"), ("Dispatch", "body"), ("Procedure", "facts"),
                           ("Loan", "facts")):
         assert field not in legislation.VIEWS[entity]
+
+
+READER = '''
+from ggg import Department, Land
+from realms.legislation import above
+
+class Register(above("register")):
+    def check_t_poke(self, args):
+        if args.what == "zones":
+            return self.deny(str(Land.get("L-1").zones))
+        if args.what == "fund":
+            return self.deny(str(Department.get("Clinics").fund))
+'''
+
+
+def test_a_chapter_reads_the_zones_a_parcel_lies_in_and_the_fund_of_a_department():
+    Department(id="Clinics")
+    ok("fund_create", "ctl", fund="CLINICS", department="Clinics")
+    land = Land(id="L-1", owner="User:alice", lies_in=["Z-historic"])
+    Zone(id="8a2a1072b59ffff", user="alice", land=land)  # a home cell tied to the parcel, which no chapter sees
+    activate(layered({(TOWN, "register"): READER}, layers=[TOWN]))
+    assert call("t_poke", what="zones")["error"] == "('Z-historic',)"
+    assert call("t_poke", what="fund")["error"] == "CLINICS"
+
+
+# The fields of VIEWS that the row does not serialize under their own name, which the view derives (legislation.DERIVED).
+DERIVED_FIELDS = {("Land", "zones"), ("Department", "fund")}
+# A OneToOne is serialized by the row it was set on: fund_create sets the department on the Fund.
+SET_ON_THIS_SIDE = {("Fund", "department")}
+
+
+def test_every_field_a_chapter_reads_is_a_column_its_row_serializes_or_one_the_view_derives():
+    import ggg
+    from ic_python_db.properties import ManyToMany, ManyToOne, OneToOne, Property
+
+    assert {(entity, field) for entity, fields in legislation.DERIVED.items() for field in fields} == DERIVED_FIELDS
+    odd = []
+    for entity, fields in legislation.VIEWS.items():
+        for field in fields:
+            column = next((vars(c)[field] for c in getattr(ggg, entity).__mro__ if field in vars(c)), None)
+            serialized = isinstance(column, (Property, ManyToOne, ManyToMany)) or (
+                isinstance(column, OneToOne) and (entity, field) in SET_ON_THIS_SIDE)
+            if serialized == ((entity, field) in DERIVED_FIELDS):
+                odd.append((entity, field, type(column).__name__))
+    assert odd == []
 
 
 @pytest.mark.parametrize("entity", ["KeyEnvelope", "Vote", "Delegation", "PaymentAccount"])
