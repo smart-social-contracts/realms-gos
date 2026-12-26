@@ -60,7 +60,7 @@ def test_the_video_opens_with_the_versions_and_ends_with_each_check():
     assert red.background == rv.RED and texts(red) == [f"FAILED: Voting: {reason}", "A caption"]
     assert card.background == rv.RED and texts(card) == ["Ledger", "FAILED", "refused"]
     assert skipped.background == rv.GREY and texts(skipped) == ["Money", "NOT RUN", "not given: payer_key"]
-    assert texts(end)[:8] == ["Each check", "PASSED", "Portal", "", "", "FAILED", "Voting", reason]
+    assert texts(end)[:6] == ["Each check", "PASSED", "Portal", "FAILED", "Voting", reason]
 
 
 def test_the_latest_take_shows_in_the_agreed_order_and_no_take_is_hidden():

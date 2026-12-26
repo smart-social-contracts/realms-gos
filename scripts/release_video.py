@@ -99,8 +99,9 @@ def plan(scenes, result):
             told = [Text(word, 32, 60, 140), Text(reason, 22, 60, 210)]
             clips.append(card(5, background, scene["name"], told, scene))
         y = 135 + 80 * i
-        rows += [Text(word, 24, 60, y, colour), Text(scene["name"], 24, 230, y), Text(reason, 16, 230, y + 31, PALE)]
-        rows.append(Text(ended(scene.get("earlier", [])), 16, 230, y + 52, STATUS["fail"][1]))
+        rows += [Text(word, 24, 60, y, colour), Text(scene["name"], 24, 230, y)]
+        told = [(reason, PALE), (ended(scene.get("earlier", [])), STATUS["fail"][1])]
+        rows += [Text(text, 16, 230, y + 30 + 20 * n, tint) for n, (text, tint) in enumerate(t for t in told if t[0])]
     clips = make_room([*clips, card(20, NAVY, "Each check", rows)])
     seconds = length(clips) / FPS
     if seconds > LIMIT:
@@ -164,7 +165,7 @@ def render(clip, out):
         if clip.span.get("failed"):
             steps.append(f"drawbox=h={PAGE}:color={RED}:t=10")
     looks = [(t.text, f"fontsize={t.size}:fontcolor={t.colour}:x={t.x}:y={t.y}") for t in clip.texts]
-    box = f"fontsize=40:fontcolor={NAVY}:box=1:boxcolor=white:boxborderw=18:x=w-tw-50:y={PAGE}-th-50"
+    box = f"fontsize=40:fontcolor={NAVY}:box=1:boxcolor=0xfde047:boxborderw=18:x=w-tw-50:y={PAGE}-th-50"
     looks += [(text, f"{box}:enable='between(n,{first},{last})'") for text, first, last in clip.words]
     for i, (text, look) in enumerate(looks):
         words = out.with_suffix(f".{i}.txt")

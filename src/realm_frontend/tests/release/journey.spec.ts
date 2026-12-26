@@ -53,7 +53,8 @@ async function openExtension(page: Page, url: string, id: string): Promise<Exten
 	const frame = await openRealm(page, url, `/extensions/${id}`);
 	const mount = frame.locator(`[data-extension-id="${id}"]`);
 	const sandbox = mount.locator('iframe');
-	await expect(sandbox.or(mount.locator('button, h1, h2, p')).first()).toBeVisible(SLOW);
+	const shown = sandbox.or(mount.locator('button, h1, h2, p')).first();
+	await expect(shown, `the ${id} page opens`).toBeVisible(SLOW);
 	return (await sandbox.count()) ? sandbox.contentFrame() : mount;
 }
 
@@ -121,7 +122,9 @@ test('the release journey', async ({ browser }) => {
 			const card = await vote(page, say, id, 'The second member');
 			await expect(async () => {
 				if (!(await card.getByText('Executed').isVisible())) await page.reload();
-				await expect(card).toContainText('Executed', { timeout: 20_000 });
+				await expect(card, 'the vote carries it out').toContainText('Executed', {
+					timeout: 20_000
+				});
 			}).toPass({ timeout: 180_000 });
 			await say('Both said yes: the proposal is carried out');
 		});
@@ -148,18 +151,22 @@ test('the release journey', async ({ browser }) => {
 			await page.goto(PORTAL_URL);
 			await say('The portal, as a visitor sees it');
 			await page.goto(`${PORTAL_URL}/deploy-gos`);
-			await expect(page.getByRole('heading', { name: 'Sign In Required' })).toBeVisible(SLOW);
+			const signInFirst = page.getByRole('heading', { name: 'Sign In Required' });
+			await expect(signInFirst, 'the portal asks to sign in').toBeVisible(SLOW);
 			await say('Launching a realm asks to sign in');
 			await signIn(page, PORTAL_URL, founder);
 			await page.goto(`${PORTAL_URL}/my-dashboard`);
-			await expect(page.locator('.principal-text')).toHaveText(idOf(founder), SLOW);
+			const account = page.locator('.principal-text');
+			await expect(account, 'the portal knows who signed in').toHaveText(idOf(founder), SLOW);
 			await say('Signed in, with a test key in place of Internet Identity');
 			await page.goto(`${PORTAL_URL}/deploy-gos`);
-			await expect(page.getByRole('heading', { name: 'Invitation Required' })).toBeVisible(SLOW);
-			await say('A new account enters its invitation code (masked)');
+			const gate = page.getByRole('heading', { name: 'Invitation Required' });
+			await expect(gate, 'a new account is asked for a code').toBeVisible(SLOW);
 			await page.getByPlaceholder('Enter your invitation code').fill(T.invitation_code!);
+			await say('A new account enters its invitation code (masked)');
 			await page.getByRole('button', { name: 'Submit Code' }).click();
-			await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible(SLOW);
+			const accepted = page.getByRole('button', { name: 'Continue' });
+			await expect(accepted, 'the invitation code is accepted').toBeVisible(SLOW);
 			await say('The code is accepted: the account can launch a realm');
 		})
 	);
@@ -189,8 +196,9 @@ test('the release journey', async ({ browser }) => {
 					await launchFromPortal(page, PORTAL_URL, realm.name, snap);
 					const visit = page.getByRole('link', { name: /Visit Realm/ });
 					const failed = page.getByText('Deployment did not complete');
-					await expect(visit.or(failed).first()).toBeVisible({ timeout: 30 * 60_000 });
-					await expect(failed).toHaveCount(0);
+					const built = visit.or(failed).first();
+					await expect(built, 'the realm is built').toBeVisible({ timeout: 30 * 60_000 });
+					await expect(failed, 'the portal reports no failed deployment').toHaveCount(0);
 					await say('The realm is built');
 					const slug = /\/r\/([^/]+)/.exec((await visit.getAttribute('href')) ?? '')?.[1];
 					const named = realm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -206,7 +214,8 @@ test('the release journey', async ({ browser }) => {
 						snap
 					});
 					const dashboard = await openExtension(page, realm.realm_url, 'public_dashboard');
-					await expect(dashboard.getByText(`Welcome to ${realm.name}`)).toBeVisible(SLOW);
+					const welcome = dashboard.getByText(`Welcome to ${realm.name}`);
+					await expect(welcome, 'the realm shows its welcome message').toBeVisible(SLOW);
 					await runsVersion(realm);
 					await say(`The new realm is open, on ${T.realm_version}`);
 				},
@@ -231,14 +240,15 @@ test('the release journey', async ({ browser }) => {
 					await agree.check();
 					await frame.getByRole('button', { name: 'Continue' }).click({ timeout: 5_000 });
 				}
-				await expect(join).toBeEnabled({ timeout: 10_000 });
+				await expect(join, 'the invitation lets them join').toBeEnabled({ timeout: 10_000 });
 			}).toPass(SLOW);
 			await say('They accepted the terms, and join');
 			await join.click();
-			await expect(frame.getByText(/You've successfully joined the realm/)).toBeVisible(SLOW);
+			const joined = frame.getByText(/You've successfully joined the realm/);
+			await expect(joined, 'the realm says they joined').toBeVisible(SLOW);
 			await say('They are a member');
 			const dashboard = await openExtension(page, realm.realm_url, 'public_dashboard');
-			await expect(members(dashboard)).toHaveText('2', SLOW);
+			await expect(members(dashboard), 'the realm counts two members').toHaveText('2', SLOW);
 			await say('The realm counts two members');
 		});
 	});
@@ -253,13 +263,13 @@ test('the release journey', async ({ browser }) => {
 			const frame = page.frameLocator('iframe.realm-frame');
 			await frame.getByRole('button', { name: 'Continue' }).click();
 			const filed = settings.getByText(/Submitted as proposal P-\d+/).first();
-			await expect(filed).toBeVisible(SLOW);
+			await expect(filed, 'the change is filed as a proposal').toBeVisible(SLOW);
 			await say('It needs a vote: the realm files it as a proposal');
 			return /proposal (P-\d+)/.exec(await filed.innerText())![1];
 		});
 		await film.visit(async (page, say) => {
 			const dashboard = await openExtension(page, realm.realm_url, 'public_dashboard');
-			await expect(dashboard.getByText(welcome)).toBeVisible(SLOW);
+			await expect(dashboard.getByText(welcome), 'the voted message shows').toBeVisible(SLOW);
 			await say('The realm shows the message its members voted');
 		});
 	});
@@ -272,13 +282,13 @@ test('the release journey', async ({ browser }) => {
 			await film.visit(async (page, say) => {
 				await page.goto(`${T.marketplace_url}/extensions`);
 				const search = page.getByPlaceholder('Search extensions…');
-				await expect(search).toBeVisible(SLOW);
+				await expect(search, 'the marketplace opens').toBeVisible(SLOW);
 				await say('The marketplace lists the verified extensions');
 				await search.fill('hello');
 				await page.locator('a.card[href="/extensions/hello_world"]').click();
 				await page.waitForURL('**/extensions/hello_world');
 				const meta = page.locator('.meta').first();
-				await expect(meta).toContainText(/v\d+\.\d+\.\d+/, SLOW);
+				await expect(meta, 'its page names a version').toContainText(/v\d+\.\d+\.\d+/, SLOW);
 				version = /v(\d+\.\d+\.\d+)/.exec(await meta.innerText())![1];
 				await say(`One of them: hello_world ${version}`);
 			});
@@ -297,7 +307,7 @@ test('the release journey', async ({ browser }) => {
 				await say('The extension is installed; a member uses it');
 				await hello.locator('#hw-name').fill('staging');
 				await hello.getByRole('button', { name: 'Say Hello' }).click();
-				await expect(hello.getByText('Hello, staging!')).toBeVisible(SLOW);
+				await expect(hello.getByText('Hello, staging!'), 'the extension answers').toBeVisible(SLOW);
 				await say('It answers');
 			});
 		}
@@ -319,17 +329,21 @@ test('the release journey', async ({ browser }) => {
 			const upgraded = { ...realm, realm_backend: await backendOf(frame) };
 			await runsVersion(upgraded);
 			await say(`A realm from before this release, now on ${T.realm_version}`);
-			await expect(members(dashboard)).toHaveText(String(old.members), SLOW);
+			await expect(members(dashboard), 'its members are still there').toHaveText(
+				String(old.members),
+				SLOW
+			);
 			await say(`It still has its ${old.members} members`);
 			const voting = await openExtension(page, old.url!, 'voting');
 			const card = voting.locator('[data-proposal-id]', { hasText: old.proposal });
-			await expect(card).toBeVisible(SLOW);
+			await expect(card, 'its old proposal is still there').toBeVisible(SLOW);
 			await say('A proposal from before the upgrade');
 			await card.getByRole('button', { name: 'View' }).click();
 			const tally = (choice: string) =>
 				voting.locator('.text-center', { hasText: new RegExp(`^\\s*\\d+\\s*${choice}`) });
-			await expect(tally('Yes').locator('.text-2xl')).toHaveText(String(old.yes), SLOW);
-			await expect(tally('No').locator('.text-2xl')).toHaveText(String(old.no));
+			const count = (choice: string) => tally(choice).locator('.text-2xl');
+			await expect(count('Yes'), 'its yes votes are still there').toHaveText(String(old.yes), SLOW);
+			await expect(count('No'), 'its no votes are still there').toHaveText(String(old.no));
 			await tally('Yes').scrollIntoViewIfNeeded();
 			await say(`It still has its votes: ${old.yes} yes, ${old.no} no`);
 		})
@@ -340,7 +354,8 @@ test('the release journey', async ({ browser }) => {
 		film.visit(async (page, say) => {
 			await signIn(page, PORTAL_URL, await loadKey(old.key!));
 			const vault = await openExtension(page, old.url!, 'vault');
-			await expect(vault.locator('.tabular-nums').first()).toHaveText(old.balance!, SLOW);
+			const held = vault.locator('.tabular-nums').first();
+			await expect(held, 'its balance is still there').toHaveText(old.balance!, SLOW);
 			await say(`Its treasury still holds ${old.balance}`);
 		})
 	);
@@ -367,7 +382,7 @@ test('the release journey', async ({ browser }) => {
 			await film.visit(async (page, say) => {
 				await signIn(page, PORTAL_URL, founder);
 				const vault = await openExtension(page, realm.realm_url, 'vault');
-				await expect(holdings(vault, symbol)).toBeVisible(SLOW);
+				await expect(holdings(vault, symbol), 'the treasury shows its balance').toBeVisible(SLOW);
 				held = await holdings(vault, symbol).innerText();
 				await say(`The realm's treasury holds ${held}`);
 			});
@@ -380,12 +395,13 @@ test('the release journey', async ({ browser }) => {
 				},
 				'The founder proposes to pay the second member'
 			);
-			await expect.poll(() => balanceOf(realm, to), SLOW).toBe(before + PAID_OUT);
+			const message = 'the second member holds the payment';
+			await expect.poll(() => balanceOf(realm, to), { message, ...SLOW }).toBe(before + PAID_OUT);
 			await film.visit(async (page, say) => {
 				await signIn(page, PORTAL_URL, founder);
 				const vault = await openExtension(page, realm.realm_url, 'vault');
-				await expect(holdings(vault, symbol)).toBeVisible(SLOW);
-				await expect(holdings(vault, symbol)).not.toHaveText(held, SLOW);
+				await expect(holdings(vault, symbol), 'the treasury shows its balance').toBeVisible(SLOW);
+				await expect(holdings(vault, symbol), 'the balance went down').not.toHaveText(held, SLOW);
 				await say(`Paid: the treasury now holds ${await holdings(vault, symbol).innerText()}`);
 			});
 		}

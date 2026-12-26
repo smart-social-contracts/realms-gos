@@ -135,9 +135,11 @@ export class Film {
 		console.log(`[${scene.status}] ${name}${scene.reason ? `: ${scene.reason}` : ''}`);
 	}
 
+	/** What went wrong, for the viewer: the words of the check that did not hold where it has some; no secret. */
 	private redact(error: unknown): string {
 		return String((error as Error).message ?? error)
 			.replace(/\u001b\[\d+m/g, '')
+			.replace(/^(?:Error: )?(\S[^]*?)\s+expect\([^]*/, 'not so: $1')
 			.replace(new RegExp(this.pattern, 'gi'), '•••')
 			.replace(/\s+/g, ' ')
 			.trim()

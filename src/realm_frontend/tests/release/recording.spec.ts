@@ -189,7 +189,8 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 		})
 	);
 	await film.scene('Soft', free, async () => {
-		test.info().errors.push({ message: 'a soft check failed' });
+		const message = 'Error: 1 is 2\n\n\u001b[2mexpect(\u001b[22mreceived).toBe(expected)';
+		test.info().errors.push({ message });
 	});
 	test.info().errors.pop();
 	await film.scene('Late', free, () => film.visit((page) => page.waitForTimeout(60_000), 0.02));
@@ -213,7 +214,7 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 	const red = bad.spans.filter((s) => s.failed);
 	expect(new Set(red.map((s) => s.text))).toEqual(new Set(['Broken']));
 	expect(red.at(-1)!.to - red.at(-1)!.from).toBeCloseTo(3, 1);
-	expect(soft).toMatchObject({ status: 'fail', reason: 'a soft check failed', spans: [] });
+	expect(soft).toMatchObject({ status: 'fail', reason: 'not so: 1 is 2', spans: [] });
 	expect(late).toMatchObject({ status: 'fail', reason: 'it took more than 0.02 minutes' });
 	expect(late.spans).toMatchObject([{ text: 'Late', failed: true }]);
 	expect(blank).toMatchObject({ status: 'fail', reason: 'refused' });
