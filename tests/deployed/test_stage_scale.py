@@ -1,20 +1,21 @@
 """A realm of a few hundred members enters beta under our codices, Agora and Syntropia, on the real wasm.
 
-Both answer ``on_stage_change`` to beta with a membership invoice and a notice for every member who is not an admin
-(``realm.bill_members``) and a payroll run for each salaried department; Syntropia also asks every member for their
-identity. A legacy codex's hook and all of its effects run in the message that calls it, and ``realm_stage_set`` is
-decided by a vote of the whole realm: the message that closes the vote, here its deadline's, runs the hook.
+Both answer ``on_stage_change`` to beta by scheduling their billing (``bill_beta``), which gives a page of 100 members a
+run, an hour apart, a membership invoice and a notice each for every member who is not an admin (Syntropia also asks
+each of them for their identity), and a payroll run for each salaried department. A legacy codex's hook and all of its
+effects run in the message that calls it, and ``realm_stage_set`` is decided by a vote of the whole realm: the message
+that closes the vote, here its deadline's, runs the hook, and each run of the billing has a message of its own.
 
 Each realm launches with its codex and enrolls its members in the heap, as ``user_import`` enrolls them (which would
 take a vote after the launch). Then a fifth of the members vote yes to enter beta, the quorum the codices declare, and
 the week they declare for a vote passes. What a realm of each size gets: the vote concludes, the realm is in beta,
-every member has exactly one membership invoice and one notice of it, Syntropia's members one request for their
-identity each, and a second try bills nobody again: closing the proposal again is refused, and another vote to enter
-beta concludes failed.
+every member has, over the pages, exactly one membership invoice and one notice of it, Syntropia's members one request
+for their identity each, and a second try bills nobody again: closing the proposal again is refused, and another vote
+to enter beta concludes failed.
 
-``test_one_message_carries_the_stage_change`` measures what the stage change spends in the heap, at three sizes, and
-undoes it by trapping: the costs table has each count and how many members one update message (40 B instructions)
-bears.
+``test_one_message_carries_the_stage_change`` measures what the stage change itself spends in the heap, at three
+sizes, and undoes it by trapping: the costs table has each count and how many members one update message (40 B
+instructions) bears at that rate.
 """
 
 import json
@@ -168,14 +169,9 @@ def finalize(realm, pid):
         return {"trapped": str(e)[:300]}
 
 
-# One message carries the stage change of about 490 members under Agora 1.1.0 and about 330 under Syntropia 1.3.0
-# (test_one_message_carries_the_stage_change): a realm of 600 cannot enter beta yet under either. Its vote is undone
-# as a whole, and can be withdrawn. Strict: the mark goes once the codices bill in pages.
-TOO_MANY = pytest.mark.xfail(strict=True, reason="one message carries the stage change of about 490 members under "
-                             "Agora and about 330 under Syntropia")
-
-
-@pytest.mark.parametrize("members", [300, pytest.param(600, marks=TOO_MANY)])
+# 600 members are six pages of the billing: more than the 490 members (Agora 1.1.0) and 330 (Syntropia 1.3.0) whose
+# billing one message carried while the codices billed in the hook itself.
+@pytest.mark.parametrize("members", [300, 600])
 @pytest.mark.parametrize("codex", ["agora", "syntropia"])
 def test_the_vote_to_enter_beta_concludes_and_bills_each_member_once(net, codex, members):
     realm = launched(net, codex, f"{codex}-{members}")

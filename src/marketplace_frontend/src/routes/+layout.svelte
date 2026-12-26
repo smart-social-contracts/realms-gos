@@ -378,7 +378,6 @@ $: routeIsActive = (path) => {
     box-shadow: 0 1px 2px #0000000a;
     transition: background 0.15s ease, border-color 0.15s ease;
   }
-  .hero-chrome-btn .ti { font-size: 1.15rem; line-height: 1; }
   .hero-chrome-btn:hover { background: var(--surface); border-color: var(--border-strong); }
   .bar {
     display: flex;
@@ -452,21 +451,6 @@ $: routeIsActive = (path) => {
   .icon-btn:hover { background: var(--surface-2); color: var(--text); }
   .icon-btn.active { background: var(--surface-3); color: var(--text); }
   .search .icon-btn { border-color: var(--border); }
-  .text-btn {
-    display: inline-flex;
-    align-items: center;
-    height: 38px;
-    padding: 0 0.75rem;
-    border: none;
-    background: none;
-    color: var(--text);
-    font-size: 0.875rem;
-    font-weight: 600;
-    border-radius: 0.5rem;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .text-btn:hover { background: var(--surface-2); }
   .divider {
     width: 1px;
     height: 24px;

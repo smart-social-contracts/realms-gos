@@ -7,7 +7,6 @@ import os
 import re
 import subprocess
 import sys
-import venv
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -18,7 +17,6 @@ from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn
-from rich.table import Table
 from rich.text import Text
 
 # The IC's public Candid UI (a DFINITY-run system canister, identical on every
@@ -27,51 +25,6 @@ IC_CANDID_UI = "rxs6w-5qaaa-aaaah-avp2a-cai"
 
 console = Console()
 stderr_console = Console(stderr=True)  # For warnings/errors that shouldn't pollute JSON output
-
-
-def generate_timestamp() -> str:
-    """Generate timestamp string for directory naming.
-    
-    Returns:
-        Timestamp string in format YYYYMMDD_HHMMSS
-    """
-    return datetime.now().strftime("%Y%m%d_%H%M%S")
-
-
-def sanitize_name(name: str) -> str:
-    """Sanitize a name for use in directory/file names.
-    
-    Args:
-        name: Name to sanitize
-        
-    Returns:
-        Sanitized name with only alphanumeric and underscores
-    """
-    # Replace spaces and hyphens with underscores
-    name = name.replace(" ", "_").replace("-", "_")
-    # Remove any non-alphanumeric characters except underscores
-    name = re.sub(r'[^a-zA-Z0-9_]', '', name)
-    # Remove multiple consecutive underscores
-    name = re.sub(r'_+', '_', name)
-    # Remove leading/trailing underscores
-    name = name.strip('_')
-    return name
-
-
-# Global log directory for the current session
-_session_log_dir: Optional[Path] = None
-
-
-def set_log_dir(log_dir: Path) -> None:
-    """Set the log directory for the current session."""
-    global _session_log_dir
-    _session_log_dir = Path(log_dir)
-    _session_log_dir.mkdir(parents=True, exist_ok=True)
-
-
-def get_log_dir() -> Path:
-    """Get the current log directory, defaulting to current working directory."""
-    return _session_log_dir or Path.cwd()
 
 
 def get_logger(name: str) -> logging.Logger:

@@ -28,7 +28,6 @@ let filesError = "";
 let approved = null;
 let liked = false;
 let purchased = false;
-let busy = false;
 let busyAudit = false;
 let auditMsg = "";
 let activeTab = "overview";
@@ -86,19 +85,6 @@ async function refreshPurchased(_a, principal, assistantId) {
     purchased = await marketplaceClient.hasPurchasedAssistant(principal, assistantId);
   } catch {
     purchased = false;
-  }
-}
-async function doHire() {
-  if (!item || busy) return;
-  busy = true;
-  try {
-    await marketplaceClient.buyAssistant(item.assistant_id);
-    purchased = true;
-    item = await marketplaceClient.getAssistantDetails(item.assistant_id);
-  } catch (e) {
-    alert($_("detail.hire_failed", { values: { error: e?.message ?? e } }));
-  } finally {
-    busy = false;
   }
 }
 async function doRequestAudit() {
@@ -363,9 +349,6 @@ function isOwner() {
   }
   .btn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
   .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
-  .btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
-  .btn.big { padding: 0.7rem 1.4rem; font-size: 0.95rem; }
   .btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
   .btn.danger:hover { opacity: 0.92; }
   .tabs {
