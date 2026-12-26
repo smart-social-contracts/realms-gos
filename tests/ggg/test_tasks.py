@@ -3,7 +3,7 @@ import json
 import fake_chain
 import ggg_methods as g
 import pytest
-from api import setup, tasks
+from api import listing, setup, tasks
 import world
 from core import op
 from ggg import Event, Notification, Task, TaskExecution, TaskSchedule, UserProfile
@@ -15,7 +15,8 @@ DAY = 86400
 CHECK = [{"op": "notification_send", "args": {"recipient": "Department:Finance", "title": "Check overdue invoices"}}]
 
 
-def test_story_a_daily_invoice_check():
+def test_story_a_daily_invoice_check(monkeypatch):
+    monkeypatch.setitem(listing._timer, "armed", True)  # the realm's own daily timer is not counted here
     world.build()
     ok("task_create", "ctl", name="invoice-check", steps=CHECK)
     ok("task_add_schedule", "ctl", task="invoice-check", run_at=fake_chain.now() + 3600, repeat_every=DAY)
