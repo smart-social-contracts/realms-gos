@@ -440,3 +440,29 @@ class TestTheCopyStaysInItsFolders:
         with pytest.raises(ValueError, match="symbolic link"):
             local.fetch_all([plan], tmp_path / "work", {"casals": checkout}, None, None)
         assert not list((tmp_path / "work").rglob("id_ed25519"))
+
+
+def test_apply_runs_casals_up_on_the_local_copy_without_asking(manifest, tmp_path, monkeypatch):
+    import types
+
+    from realms.cli.commands import prodcopy as pc
+
+    calls = []
+
+    class Net:
+        def __init__(self, **kw):
+            pass
+
+        def casals_run(self, path, *args, capture=False):
+            calls.append(args)
+            return types.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(pc.local_mod, "LocalNetwork", Net)
+    monkeypatch.setattr(pc.local_mod, "fetch_all", lambda *a, **k: None)
+    monkeypatch.setattr(pc, "_compare_and_report", lambda *a, **k: None)
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest))
+    pc.apply_cmd(manifest_path=path, to="local", workdir=tmp_path / "work", checkouts=[], only=[], casals="casals",
+                 casals_home=tmp_path / "home", port=8999, dry_run=False)
+    ups = [args for args in calls if args[:1] == ("up",)]
+    assert ups and all("--local" in args and "--yes" in args for args in ups)
