@@ -94,8 +94,7 @@ def spent_on_the_stage_change(realm):
         if "TRIAL " not in text:
             assert "instructions for single message execution" in text, text
             return None
-        body = text[text.index("TRIAL ") + len("TRIAL "):]
-        trial = json.loads(body[:body.rindex("}") + 1])
+        trial, _ = json.JSONDecoder().raw_decode(text, text.index("TRIAL ") + len("TRIAL "))
         assert trial["ok"], trial
         return trial["instructions"]
     raise AssertionError("the trial did not trap")
