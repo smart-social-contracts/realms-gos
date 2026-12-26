@@ -27,6 +27,11 @@ HOUR, DAY = 3600, 86400
 VOTES_MAX, PAGES_MAX = 50, 20  # open votes of one realm that a member realm looks at, and the pages it reads for them
 OUTCOME = "federal_vote_outcome"  # the function of a single-file codex that decides which votes of member realms pass
 ACTION_MAX = 20_000  # characters of the action of another realm's vote, as JSON
+RULE_MAX = 4_000  # characters of its rule, as JSON: the longest that valid_rule takes is about half of it
+VOTE_MAX = ACTION_MAX + RULE_MAX + 2_000  # characters of the whole vote as another realm lists it, read before any hash
+OPEN_MAX = 50  # votes of one realm this one is a member of that it has open at once: the rest are begun at a later look
+WITHDRAW_BATCH = 20  # of a membership that ended, the open votes withdrawn in one message
+VISIT_STUCK = 6 * HOUR  # a visit of one membership still under way after this long is taken for dead
 INVOICES_MAX = 50  # of another realm's invoices, the newest page kept to be shown
 MEASURES = ("realms", "population", "votes", "weight")
 ABSENT = ("no", "ignore", "wait")
@@ -36,6 +41,7 @@ LOOK_PAUSE = 5 * 60  # seconds: the shortest time between the starts of two look
 LOOK_STUCK = 6 * HOUR  # a look still running after this long is taken for dead (it trapped, or waits for good)
 # At most one look waiting and one running, and when the last one started; an upgrade empties it, as it does the timers.
 _looks = {"set": False, "last": 0, "running": 0}
+_visiting = {}  # each membership whose visit is under way, and when it began: one at a time per membership
 
 
 # ---- The links
@@ -135,14 +141,40 @@ def changed(link):
     if link.status == "active":
         request_look()
     elif isinstance(link, Membership):
-        for mine in open_here(link.id):
-            withdraw(mine)
+        chain.set_timer(0, lambda key=link.id: withdraw_some(key))
     elif isinstance(link, MemberRealm):
-        for vote in open_votes():
-            leg = FederalVoteLeg["id", federation.leg_id(vote.id, link.id)]
-            if leg is not None and leg.status == "open":
-                leg.status = "cancelled"
-                finish_if_complete(vote)
+        chain.set_timer(0, lambda key=link.id: cancel_legs(key))
+
+
+def withdraw_some(key):
+    """After the membership of ``key`` ended, in a message of its own: up to WITHDRAW_BATCH of the votes this realm had
+    open there are withdrawn, and the next batch follows in the next message, so that however many there are, the
+    message that ends the membership stays small and a realm can always leave. A membership taken up again meanwhile
+    keeps the rest."""
+    link = Membership["id", key]
+    if link is None or link.status != "ended":
+        return
+    left = open_here(key)
+    for mine in left[:WITHDRAW_BATCH]:
+        withdraw(mine)
+    if len(left) > WITHDRAW_BATCH:
+        chain.set_timer(0, lambda: withdraw_some(key))
+
+
+def cancel_legs(key, start=1):
+    """After the membership of member realm ``key`` ended: its open legs cancelled, a page of this realm's open votes of
+    member realms at a time, each page in a message of its own."""
+    link = MemberRealm["id", key]
+    if link is None or link.status != "ended":
+        return
+    votes, following = page_by(FederalVote, "open_to", "member_realms", {"from": start, "count": WITHDRAW_BATCH})
+    for vote in votes:
+        leg = FederalVoteLeg["id", federation.leg_id(vote.id, key)]
+        if leg is not None and leg.status == "open":
+            leg.status = "cancelled"
+            finish_if_complete(vote)
+    if following is not None:
+        chain.set_timer(0, lambda: cancel_legs(key, following))
 
 
 # ---- How the legs count: the rule the realm votes
@@ -446,11 +478,15 @@ def deciding(realm, vote, action):
 
 
 def readable(v):
-    """Whether ``v`` is a vote as ``federal_vote_list`` lists it: what another realm sends is checked before it is kept."""
-    action = v.get("action") if isinstance(v, dict) else None
+    """Whether ``v`` is a vote as ``federal_vote_list`` lists it: what another realm sends is checked before it is kept,
+    its size before anything of it is hashed: the whole vote at most VOTE_MAX characters as JSON, its action ACTION_MAX
+    and its rule RULE_MAX."""
+    if not isinstance(v, dict) or len(json.dumps(v)) > VOTE_MAX:
+        return False
+    action = v.get("action")
     return (isinstance(action, dict) and isinstance(action.get("op"), str) and isinstance(v.get("rule"), dict)
             and isinstance(v.get("id"), str) and 0 < len(v["id"]) <= 100 and type(v.get("deadline")) is int
-            and len(json.dumps(action)) <= ACTION_MAX
+            and len(json.dumps(action)) <= ACTION_MAX and len(json.dumps(v["rule"])) <= RULE_MAX
             and federation.freeze(action, v["rule"], v["deadline"]) == v.get("hash"))
 
 
@@ -559,9 +595,13 @@ def visit(key):
     for mine in open_here(key):
         if whole and mine.vote not in theirs:
             withdraw(mine)
+    room = OPEN_MAX - len(open_here(key))
     for vid, v in theirs.items():
+        if room <= 0:
+            break  # the others are begun at a later look, once some of these have ended
         if MembershipVote["id", f"{key}:{vid}"] is None:
             yield from begin(key, link.name, v)
+            room -= MembershipVote["id", f"{key}:{vid}"] is not None
     reported = False
     for mine in open_here(key):
         if mine.federal_vote:
@@ -617,9 +657,16 @@ def arm():
 
 
 def resume():
-    """Timers do not survive an upgrade, nor does a look waiting or running."""
+    """Timers do not survive an upgrade, nor does a look or a visit waiting or under way: the batches of votes still to
+    withdraw after a membership ended, and of legs to cancel, start again."""
     _timer["armed"] = False
     _looks.update(set=False, running=0)
+    _visiting.clear()
+    for link in each(Membership, "status", "ended"):
+        if open_here(link.id):
+            chain.set_timer(0, lambda key=link.id: withdraw_some(key))
+    for link in each(MemberRealm, "status", "ended"):
+        chain.set_timer(0, lambda key=link.id: cancel_legs(key))
     arm()
 
 
@@ -646,11 +693,13 @@ def started():
     if running and chain.now() - running < LOOK_STUCK:
         chain.set_timer(LOOK_PAUSE, started)
         return
-    _looks.update(set=False, last=chain.now(), running=chain.now())
+    mine = chain.now()
+    _looks.update(set=False, last=mine, running=mine)
     try:
         yield from look()
     finally:
-        _looks["running"] = 0
+        if _looks["running"] == mine:  # not a newer look's, which began once this one was taken for dead
+            _looks["running"] = 0
 
 
 def look():
@@ -664,10 +713,24 @@ def look():
         except Conflict:
             pass  # its rule waits for every leg
     for key in [m.id for m in each(Membership, "status", "active")]:
-        error = ""
-        try:
-            yield from visit(key)
-        except Exception as e:  # noqa: BLE001  whatever fails for one realm, the others are still looked at
-            error = str(e)[:300]
-        if Membership["id", key] is not None:
-            Membership["id", key].error = error
+        began = _visiting.get(key)
+        if began is not None and chain.now() - began < VISIT_STUCK:
+            continue  # still under way: it is not visited twice at once
+        _visiting[key] = chain.now()
+        chain.set_timer(0, lambda key=key, began=chain.now(): visit_alone(key, began))
+
+
+def visit_alone(key, began):
+    """The visit of one realm this one is a member of, in a message of its own: one that traps, or waits for an answer
+    that never comes, holds up no other. What fails is noted on the membership. Its mark is cleared at the end, unless a
+    newer visit has taken its place since. A generator."""
+    error = ""
+    try:
+        yield from visit(key)
+    except Exception as e:  # noqa: BLE001  whatever fails for one realm, the others are still looked at
+        error = str(e)[:300]
+    finally:
+        if _visiting.get(key) == began:
+            del _visiting[key]
+    if Membership["id", key] is not None:
+        Membership["id", key].error = error

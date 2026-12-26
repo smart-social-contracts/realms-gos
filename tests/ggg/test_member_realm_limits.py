@@ -1,0 +1,154 @@
+"""What a realm of realms can make its member realm keep and do: at most OPEN_MAX open votes per membership, the rest
+begun at a later look; votes of a bounded size, checked before anything is hashed; each membership looked at in a message
+of its own, so that one that traps or never answers holds up no other, and none looked at twice at once; and a
+membership that ends at once in one small message, its open votes withdrawn in batches after it: a realm can always
+leave."""
+
+import fake_chain
+import world
+from api import federation, member_realms
+from ggg import Membership, MembershipVote, Proposal
+from kit import ok, rows
+from test_member_realm_looks import member_of_the_eu, run_timers
+from test_member_realms import ACTION, EU, QUALIFIED, VOTED, info, realm, their_vote  # noqa: F401  the realm fixture
+from test_task_traps import message
+
+UN = "un"
+
+
+def open_of(key=EU):
+    return [m for m in rows(MembershipVote) if m.status == "open" and m.realm == key]
+
+
+def endless(state):
+    """A realm of realms that lists 60 new votes at every look, and always more to come."""
+    return lambda args: {"ok": True, "votes": [their_vote(f"FV-{state['round']}-{i}") for i in range(60)], "next": 999}
+
+
+def test_a_membership_holds_at_most_OPEN_MAX_open_votes_and_begins_the_rest_at_a_later_look():
+    state = {"round": 0}
+    listed = endless(state)
+    eu = member_of_the_eu({"ok": True, "votes": [], "next": None})
+    eu.answer("federal_vote_list", listed)
+    for r in range(20):
+        state["round"] = r
+        run_timers(member_realms.HOUR)
+    assert len(open_of()) == member_realms.OPEN_MAX
+    # The EU lists two new votes and no others: the open ones there ended, and the new ones are begun.
+    eu.answer("federal_vote_list", {"ok": True, "votes": [their_vote("FV-new-1"), their_vote("FV-new-2")], "next": None})
+    run_timers(member_realms.HOUR)
+    assert sorted(m.vote for m in open_of()) == ["FV-new-1", "FV-new-2"]
+
+
+def test_a_vote_larger_than_the_limits_is_left_out_before_it_is_hashed(monkeypatch):
+    rule = {**QUALIFIED, "pad": "x" * member_realms.RULE_MAX}
+    deadline = fake_chain.now() + 7 * 86400
+    big = {"id": "FV-9", "action": {**ACTION, "title": "big"}, "rule": rule, "deadline": deadline, "status": "open",
+           "hash": federation.freeze({**ACTION, "title": "big"}, rule, deadline)}
+    fine = their_vote("FV-10")
+    hashed = []
+    real = federation.freeze
+    monkeypatch.setattr(federation, "freeze", lambda *a: hashed.append(a) or real(*a))
+    member_of_the_eu({"ok": True, "votes": [big, fine], "next": None})
+    assert len(hashed) == 1 and hashed[0][0]["title"] == fine["action"]["title"]  # the big one was never hashed
+    assert MembershipVote["id", f"{EU}:FV-9"] is None and MembershipVote["id", f"{EU}:FV-10"] is not None
+    assert not member_realms.readable({**fine, "pad": "x" * member_realms.VOTE_MAX})
+
+
+def test_the_largest_vote_accepted_is_hashed_once():
+    pad = member_realms.ACTION_MAX - len('{"op": "governance_update", "args": {}, "title": ""}') - 10
+    action = {"op": "governance_update", "args": {}, "title": "t" * pad}
+    rule = {**QUALIFIED, "note": "n" * (member_realms.RULE_MAX - len(str(QUALIFIED)) - 40)}
+    deadline = fake_chain.now() + 86400
+    vote = {"id": "FV-1", "action": action, "rule": rule, "deadline": deadline,
+            "hash": federation.freeze(action, rule, deadline)}
+    assert member_realms.readable(vote)
+
+
+def messages(elapsed=0):
+    """As run_timers, each timer a message of its own: one that traps undoes only itself (test_task_traps.message)."""
+    fake_chain.state["now"] += elapsed
+    for _ in range(20):
+        timers, fake_chain.state["timers"][:] = list(fake_chain.state["timers"]), []
+        now = [cb for secs, cb in timers if secs <= elapsed]
+        fake_chain.state["timers"] += [(secs - elapsed, cb) for secs, cb in timers if secs > elapsed]
+        elapsed = 0
+        for cb in now:
+            message(cb)
+        if not now:
+            return
+
+
+def test_a_membership_whose_visit_traps_holds_up_no_other_which_begins_and_reports_its_vote_within_the_hour():
+    def trapping(args):
+        fake_chain.trap("the EU's answer costs more than a message may spend")
+
+    member_of_the_eu()
+    fake_chain.state["peers"][EU].answer("federal_vote_list", trapping)
+    un = fake_chain.peer(UN, realm_info=info(), link_notify=VOTED,
+                         federal_vote_list={"ok": True, "votes": [their_vote("FV-2")], "next": None},
+                         member_realm_report={"ok": True}, my_invoices={"ok": True, "invoices": [], "next": None})
+    ok("membership_add", "ctl", realm=UN, name="The UN")
+    messages(member_realms.LOOK_PAUSE)  # the look its link asked for, a pause after the last
+    mine = MembershipVote["id", f"{UN}:FV-2"]
+    assert mine is not None and mine.status == "open"  # begun, though the EU's visit trapped
+    p = Proposal[mine.proposal_id]
+    for who in world.PEOPLE:  # every member votes yes: the last vote ends it
+        if Proposal[p.id].status == "voting":
+            ok("proposal_vote", who, proposal=p.id, choice="yes")
+    assert Proposal[p.id].status != "voting"
+    messages(member_realms.HOUR)  # the hour's look
+    legs = [r["leg"] for r in un.sent("member_realm_report") if r.get("leg")]
+    assert [leg["vote"] for leg in legs] == ["FV-2"] and legs[0]["outcome"] == "passed"
+    assert MembershipVote["id", f"{UN}:FV-2"].status == "reported"
+    assert MembershipVote["id", f"{EU}:FV-1"] is None
+
+
+def test_a_visit_taken_for_dead_clears_no_newer_visits_mark():
+    member_realms._visiting[EU] = 5
+    out = member_realms.visit_alone(EU, 4)  # the visit begun at 4 ends after the one begun at 5 took its place
+    try:
+        while True:
+            next(out)
+    except StopIteration:
+        pass
+    except Exception:  # noqa: BLE001  no membership: the visit fails, and its mark is what counts here
+        pass
+    assert member_realms._visiting == {EU: 5}
+
+
+def test_a_membership_being_looked_at_is_not_looked_at_again_until_it_ends_or_lapses():
+    eu = member_of_the_eu()
+    before = len(eu.sent("federal_vote_list"))
+    member_realms._visiting[EU] = fake_chain.now()  # a visit of the EU is under way, waiting for an answer
+    member_realms._looks.update(last=0, set=False)
+    member_realms.request_look()
+    run_timers()
+    assert len(eu.sent("federal_vote_list")) == before
+    run_timers(member_realms.VISIT_STUCK + 1)  # one that has not ended by then is taken for dead
+    assert len(eu.sent("federal_vote_list")) > before
+
+
+def test_a_realm_leaves_at_once_and_its_open_votes_are_withdrawn_in_batches_after_it():
+    eu = member_of_the_eu({"ok": True, "votes": [their_vote(f"FV-{i}") for i in range(member_realms.OPEN_MAX)],
+                           "next": None})
+    assert len(open_of()) == member_realms.OPEN_MAX
+    fake_chain.state["timers"][:] = []
+    ok("membership_remove", "ctl", realm=EU)
+    assert Membership["id", EU].status == "ended"
+    assert len(open_of()) == member_realms.OPEN_MAX  # the message that ended it withdrew nothing yet
+    sizes = []
+    for _ in range(member_realms.OPEN_MAX):
+        before = len(open_of())
+        timers, fake_chain.state["timers"][:] = list(fake_chain.state["timers"]), []
+        for secs, cb in timers:
+            if secs == 0:
+                message(cb)
+            else:
+                fake_chain.state["timers"].append((secs, cb))
+        sizes.append(before - len(open_of()))
+        if not open_of():
+            break
+    assert not open_of() and max(sizes) <= member_realms.WITHDRAW_BATCH
+    assert all(p.status == "withdrawn" for p in rows(Proposal) if p.title.startswith("The EU"))
+    assert eu.sent("link_notify")
