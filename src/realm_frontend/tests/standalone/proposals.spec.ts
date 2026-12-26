@@ -17,7 +17,7 @@ import {
 	type StandaloneRealm
 } from './fixtures/realm';
 import { balanceOf, mint } from './fixtures/ledger';
-import { publishNextVersion } from './fixtures/registry';
+import { packageDigest, publishNextVersion } from './fixtures/registry';
 import { snap } from './fixtures/snap';
 import { submitProposal, voteYes, type ProposalForm } from './fixtures/voting';
 
@@ -100,6 +100,30 @@ async function fileVoteExecute(page: Page, form: ProposalForm) {
 	expect(await decided(id), 'the accepted action ran').toBe('executed');
 }
 
+/** Files the install of `id` at `version` (`extension_install` or `codex_install`) naming the registry's package digest
+ * as its checksum, has both members vote yes and expects it to have run. The realm keeps marketplace approval on: a
+ * package nobody reviewed installs only by a vote that names what it installs, which the voting page's form does not
+ * ask for (it files `{extension, version}` alone), so the proposal is filed with proposal_create. */
+async function installByVote(
+	page: Page,
+	title: string,
+	op: 'extension_install' | 'codex_install',
+	id: string,
+	version: string
+) {
+	const checksum = packageDigest(realm, `ext/${id}/${version}`);
+	const target = op === 'codex_install' ? { codex: id } : { extension: id };
+	const filed = await runOp(
+		realm,
+		'proposal_create',
+		{ title, action: { op, args: { ...target, version, checksum } } },
+		founderIdentity(realm)
+	);
+	expect(filed, `proposal_create: ${filed.error}`).toMatchObject({ ok: true });
+	await bothVoteYes(page, filed.proposal as string);
+	expect(await decided(filed.proposal as string), 'the accepted action ran').toBe('executed');
+}
+
 test('a poll is voted and accepted', async ({ page }) => {
 	const id = await file(page, {
 		type: 'poll',
@@ -112,16 +136,13 @@ test('a poll is voted and accepted', async ({ page }) => {
 });
 
 test('an extension install is voted and executed', async ({ page }) => {
-	await fileVoteExecute(page, {
-		type: 'upgrade',
-		title: `Install hello_world ${RUN}`,
-		description: 'Install the hello_world extension from the registry.',
-		upgrade: {
-			target: 'extension',
-			packageId: 'hello_world',
-			version: extensionVersion('hello_world')
-		}
-	});
+	await installByVote(
+		page,
+		`Install hello_world ${RUN}`,
+		'extension_install',
+		'hello_world',
+		extensionVersion('hello_world')
+	);
 	expect(await installedExtensions()).toHaveProperty(
 		'hello_world',
 		extensionVersion('hello_world')
@@ -134,12 +155,13 @@ test('an extension upgrade is voted and executed', async ({ page }) => {
 		'extensions/extensions/hello_world',
 		(await installedExtensions()).hello_world
 	);
-	await fileVoteExecute(page, {
-		type: 'upgrade',
-		title: `Upgrade hello_world to ${newer} ${RUN}`,
-		description: 'Move hello_world to the newer published version.',
-		upgrade: { target: 'extension', packageId: 'hello_world', version: newer }
-	});
+	await installByVote(
+		page,
+		`Upgrade hello_world to ${newer} ${RUN}`,
+		'extension_install',
+		'hello_world',
+		newer
+	);
 	expect(await installedExtensions()).toHaveProperty('hello_world', newer);
 });
 
@@ -147,12 +169,13 @@ test('a codex install is voted and executed', async ({ page }) => {
 	const active = await readOp(realm, 'codex_status', { count: 1 }, founderIdentity(realm));
 	const [, running] = (active.codex as { id: string }).id.split('@');
 	const newer = publishNextVersion(realm, 'codices/codices/syntropia', running);
-	await fileVoteExecute(page, {
-		type: 'upgrade',
-		title: `Install syntropia ${newer} ${RUN}`,
-		description: 'Install the newer published syntropia codex.',
-		upgrade: { target: 'codex', packageId: 'syntropia', version: newer }
-	});
+	await installByVote(
+		page,
+		`Install syntropia ${newer} ${RUN}`,
+		'codex_install',
+		'syntropia',
+		newer
+	);
 	const status = await readOp(realm, 'codex_status', { count: 1 }, founderIdentity(realm));
 	expect((status.codex as { id: string }).id).toBe(`syntropia@${newer}`);
 });
