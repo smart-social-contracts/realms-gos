@@ -179,6 +179,7 @@ def test_the_capital_tells_the_quarters_how_everybody_voted():
     leg("north", v, "passed", 9, 1)
     later(8 * 86400)
     assert ok("federal_vote_finalize", ANON, vote=v)["status"] == "passed"
+    fire_timers()  # each quarter is told in a message of its own
     sent = json.loads(next(a for cid, m, a in fake_chain.state["calls"] if a and "federal_vote.result" in a))
     assert sent["body"]["votes"] == {"yes": 11, "no": 1, "abstain": 0, "eligible": 17}
 
@@ -198,6 +199,7 @@ def test_a_quarter_judges_an_install_by_the_votes_of_every_quarter(monkeypatch, 
             "hash": federation.freeze(action, rule, deadline)}
     ok("federation_message", CAPITAL, topic="federal_vote.open", body=body)
     local_vote("FV-3", "yes", "alice")
+    later(7 * 86400 + federation.GRACE + 1)  # a quarter takes the result once the time to report its leg has ended
     out = ok("federation_message", CAPITAL, topic="federal_vote.result", body={
         "vote": "FV-3", "status": "passed", "hash": body["hash"], "votes": {"yes": yes, "no": 0, "abstain": 0, "eligible": 9}})
     assert out["result"]["ok"] == installed and ("five must agree" in json.dumps(out)) != installed
