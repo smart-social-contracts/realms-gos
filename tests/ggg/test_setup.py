@@ -502,10 +502,53 @@ def test_code_that_hides_the_wait_does_nothing_until_it_is_answered(waits):
     assert [p.title for p in rows(Proposal)] == ["2"]
 
 
-def test_a_console_stops_after_too_many_waits(waits):
-    fake_chain.state["caller"] = "alice"
-    assert "waited for other canisters 10 times" in typed("alice", "while True:\n    ggg.look()")
-    assert len(waits) == 2 * (setup.WAITS_MAX + 1)
+def test_a_console_refuses_more_calls_after_too_many_waits_and_keeps_what_it_has(waits):
+    shown = typed("alice", "n = 0\nwhile True:\n    ggg.look()\n    n += 1\n    print(n)")
+    assert shown.splitlines()[-2] == str(setup.WAITS_MAX) and len(waits) == 2 * setup.WAITS_MAX
+    assert shown.splitlines()[-1].startswith(f"Unavailable: this code has waited for other canisters {setup.WAITS_MAX}")
+    assert typed("alice", "n") == f"{setup.WAITS_MAX}\n" and len([e for e in rows(Event) if e.op == "shell"]) == 2
+
+
+def test_what_a_console_waited_for_is_committed_before_the_rest_runs(waits, monkeypatch):
+    committed = []
+    monkeypatch.setattr(fake_chain, "own_hook_effects", lambda effects: iter(committed.append((effects, len(waits))) or ()))
+    typed("alice", "ggg.look()\nggg.look()")
+    assert committed == [("[]", 2), ("[]", 4)]
+
+
+def test_a_console_whose_commit_is_rejected_runs_nothing_more_and_says_what_is_done(waits, monkeypatch):
+    def rejected(effects):
+        raise Exception("the canister is stopping")
+        yield
+    monkeypatch.setattr(fake_chain, "own_hook_effects", rejected)
+    shown = typed("alice", "ggg.look()\nggg.proposal_create(title='Park')")
+    assert shown == "Unavailable: look is done, and the rest of the code did not run: the canister is stopping"
+    assert len(waits) == 2 and Proposal.count() == 0
+
+
+def test_only_a_persons_own_call_runs_code(consoles):
+    typed("alice", "mine = 1")
+    assert "a console runs code for the person who sends it" in typed("alice", "ggg.shell(code='mine')")
+    assert typed("alice", "ggg.shell(expr='1 + 1')['result']") == "2\n"
+    for origin in ("task", "replay", "extension", "codex", "confirmed"):
+        reply = json.loads(op.run(op.dispatch("shell", '{"code": "mine"}', origin=origin, signer="alice", declared=("shell",))))
+        assert not reply["ok"] and "output" not in reply
+
+
+def test_a_console_survives_what_its_code_leaves_and_raises(consoles):
+    for code in ("x = 10**5000", "x = [[0] * 30_000]", "globals()[1] = 1", "x = '\\ud800'", "import sys\nsys.exit(3)"):
+        typed("alice", code)
+        assert typed("alice", "1 + 1") == "2\n", code
+    assert typed("alice", "raise SystemExit('bye')") == "SystemExit: bye\n"
+    assert typed("alice", "print('a\\ud800b')") == "a?b\n"
+    setup.consoles["alice alice"] = "(("
+    assert typed("alice", "1").startswith("SyntaxError") and typed("alice", "1") == "1\n"
+
+
+def test_a_console_cuts_an_output_too_long_for_a_reply(consoles):
+    shown = typed("alice", "print('\\U0001f600' * 1_000_000)")
+    assert shown.endswith(f"(the output is longer than {setup.OUTPUT_MAX} characters: the rest is not shown)\n")
+    assert len(json.dumps(shown)) < 2 * 1024 * 1024
 
 
 def test_code_that_does_not_repeat_itself_traps(waits, monkeypatch):

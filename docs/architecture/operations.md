@@ -224,11 +224,16 @@ realm_backend# for p in ggg.proposal_list()["proposals"]: print(p["id"], p["titl
 `ggg.<operation>(name=value)` runs an operation with the caller's own permissions, answers its reply as a dict, and raises
 a `Refused` (`Forbidden: department_create needs org.create`) when the realm refuses it. The code runs in the
 [sandbox](sandboxing.md). Plain values (text, numbers, lists, dicts) are kept for the next line; functions and imports are not, so
-send those as one script. No profile has `shell.execute` but `admin`: a realm's codex or its administrators decide who
-else does. A controller of the canister gets basilisk's own shell instead, which is root.
+send those as one script. Code that waits for another canister, as a payment does, runs again from the top with the replies
+it already had, at most 30 times; each operation runs once. The audit log names every operation, never the code.
+
+No profile has `shell.execute` but `admin`: a realm's codex or its administrators decide who else does. A controller of
+the canister gets a root shell instead, past every permission; the toolkit's `%` commands that read the canister
+(`%ls`, `%df`, `%db`, `%cat`, `%task`) need it.
 
 Underneath, the canister's `__shell__` passes the code to the `shell` operation, which a program can call through `run`
-too: `code` for lines as above, or `expr` for one expression, where `ops.<name>(args)` answers the reply unraised:
+too: `code` for lines as above, in a person's own call only, or `expr` for one expression, where `ops.<name>(args)`
+answers the reply unraised:
 
 ```bash
 realms local call shell '{"expr": "ops.proposal_list({\"status\": \"voting\"})"}'

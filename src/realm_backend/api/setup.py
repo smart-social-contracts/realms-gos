@@ -96,8 +96,6 @@ ops = _Ops()
 def main():
     return (%s)
 """
-# What a console's code runs in: ``ggg.<operation>(name=value)`` answers the reply, or raises its refusal. ``kept`` is the
-# repr of the plain values the caller's earlier lines left, and of those this one leaves.
 CONSOLE = """class Refused(Exception):
     pass
 
@@ -112,12 +110,15 @@ class GGG:
         return operation
 
 
-def plain(value, depth=0):
+def plain(value, room, depth=0):
+    room[0] -= 1
+    if room[0] < 0 or depth > 20:
+        return False
     if type(value) in (list, tuple):
-        return depth < 20 and all(plain(v, depth + 1) for v in value)
+        return all(plain(v, room, depth + 1) for v in value)
     if type(value) is dict:
-        return depth < 20 and all(plain(k, depth + 1) and plain(v, depth + 1) for k, v in value.items())
-    return value is None or type(value) in (str, int, float, bool)
+        return all(plain(v, room, depth + 1) for pair in value.items() for v in pair)
+    return value is None or type(value) in (str, float, bool) or type(value) is int and abs(value) < 2**63
 
 
 def where(error):
@@ -128,16 +129,16 @@ def where(error):
     return " (line %d)" % line if line > 1 else ""
 
 
-def main(code, kept):
-    shown = []
+def main(code, kept, most):
+    shown, room = [], [20_000]
 
     def show(*values, sep=" ", end="\\n", **_):
         shown.append(sep.join(map(str, values)) + end)
 
     space = {"__name__": "__console__", "print": show, "ggg": GGG(), "Refused": Refused}
     given = set(space)
-    space.update(eval(kept, {"inf": float("inf"), "nan": float("nan")}))
     try:
+        space.update(eval(kept, {"inf": float("inf"), "nan": float("nan")}))
         try:
             line = compile(code.strip(), "<console>", "eval")
         except SyntaxError:
@@ -146,16 +147,20 @@ def main(code, kept):
             value = eval(line, space)
             if value is not None:
                 show(repr(value))
-    except Exception as e:
+    except (Exception, SystemExit) as e:
         show("%s: %s%s" % (type(e).__name__, e, where(e)))
-    left = {k: v for k, v in space.items() if k not in given and k[0] != "_" and plain(v)}
-    return {"output": "".join(shown), "kept": repr(left)}
+    left = {k: v for k, v in space.items() if type(k) is str and k not in given and k[:1] != "_" and plain(v, room)}
+    output = "".join(shown).encode("utf-8", "replace").decode()
+    if len(output) > most:
+        output = output[:most] + "\\n(the output is longer than %d characters: the rest is not shown)\\n" % most
+    return {"output": output, "kept": repr(left) if room[0] >= 0 else None}
 """
-KEPT_MAX = 20_000  # characters of a console's values kept for its next line
-CONSOLES_MAX = 32  # consoles whose values are kept: the one used longest ago is dropped
-WAITS_MAX = 10  # times one line of a console may wait for another canister
-consoles = {}  # the kept values of each console, by who signs and for whom, until the next upgrade
-roots = {}  # the names of each controller's terminal, until the next upgrade
+OUTPUT_MAX = 150_000  # characters: a reply holds 2 MiB, and JSON may write one character in 12 bytes
+KEPT_MAX = 20_000
+CONSOLES_MAX = 32
+WAITS_MAX = 30
+consoles = {}
+roots = {}
 
 
 # The realms the releases built, v0.1.1 to v0.8.0-rc3, run the realm backend this one replaced (tag v0.8.0-rc3),
@@ -1107,6 +1112,8 @@ def shell(c, args):
         return call(kw["name"], kw["args"], user=c.user, origin="shell", by=c.by, root=c.root)
 
     if "code" in args:
+        if c.origin != "user":
+            raise Fail("a console runs code for the person who sends it: a task, a proposal or other code uses expr")
         return (yield from console(c, args["code"]))
     return {"result": sandbox.execute(SHELL % args["expr"], "main", {}, as_caller, ("op",))}
 
@@ -1114,10 +1121,12 @@ def shell(c, args):
 def console(c, code):
     """Run ``code`` in ``c``'s console. A sandbox cannot stop halfway, so when an operation has to wait for another
     canister the run is dropped, the operation is finished here, and the code runs again from the top, given the replies
-    it already had: no operation runs twice."""
+    it already had: no operation runs twice. The realm calls itself before that second run, which commits what the
+    operation did: a trap in the rest of the code cannot undo a payment's record. After ``WAITS_MAX`` waits every further
+    operation of the line is refused."""
     who, made = f"{c.user} {c.by}", []
     kept = consoles.get(who, "{}")
-    for _ in range(WAITS_MAX + 1):
+    for left in range(WAITS_MAX, -1, -1):
         past, waiting = iter(list(made)), []
 
         def as_caller(_, kw):
@@ -1128,6 +1137,9 @@ def console(c, code):
                 if before[0] != asked:
                     chain.trap("the code did not repeat the calls it made before it waited for another canister")
                 return before[1]
+            if not left:
+                return {"ok": False, "kind": Unavailable.kind,
+                        "error": f"this code has waited for other canisters {WAITS_MAX} times: send the rest on its own"}
             gen = dispatch(kw["name"], json.dumps(on_behalf(c.user, c.by, kw["args"])), origin="shell", signer=c.by,
                            root=c.root)
             try:
@@ -1137,18 +1149,22 @@ def console(c, code):
                 return made[-1][1]
             raise WouldWait("the console waits for another canister")
 
-        out = sandbox.execute(CONSOLE, "main", {"code": code, "kept": kept}, as_caller, ("op",))
+        out = sandbox.execute(CONSOLE, "main", {"code": code, "kept": kept, "most": OUTPUT_MAX}, as_caller, ("op",))
         if not waiting:
             return {"output": out["output"] + keep(who, out["kept"])}
         asked, gen, item = waiting.pop()
         made.append((asked, json.loads((yield from watched(gen, [], item)))))
-    raise Fail(f"the code waited for other canisters {WAITS_MAX} times: what it did before stays, the rest did not run")
+        try:
+            yield from chain.call_text(chain.self_id(), "hook_effects", "[]")
+        except Exception as e:  # noqa: BLE001
+            raise Unavailable(f"{json.loads(asked)['name']} is done, and the rest of the code did not run: {e}")
 
 
 def keep(who, kept):
-    """Keep the values a console left for its next line; what to tell its user when they are too long to keep."""
+    """Keep the values a console left for its next line, dropping the console used longest ago when there are more than
+    ``CONSOLES_MAX``; what to tell its user when the values are too long to keep."""
     consoles.pop(who, None)
-    if len(kept) > KEPT_MAX:
+    if type(kept) is not str or len(kept) > KEPT_MAX:
         return f"(your variables are longer than {KEPT_MAX} characters: none is kept)\n"
     consoles[who] = kept
     if len(consoles) > CONSOLES_MAX:

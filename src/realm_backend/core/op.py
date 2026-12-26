@@ -484,7 +484,7 @@ def run(gen):
 
 def awaitable():
     """Whether the message running now may call other canisters: not while ``run`` drives it, as it does a query, the
-    shell and an extension's calls."""
+    calls of ``shell``'s ``expr`` and an extension's calls."""
     return not _synchronous
 
 
