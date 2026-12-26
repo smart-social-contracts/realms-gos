@@ -477,9 +477,10 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 					if (scale.pending?.error) console.log(`adoption: ${scale.pending.error}`);
 					const sub = (await directory()).find((q) => !q.capital);
 					quarter = sub?.id ?? '';
-					return sub?.status ?? 'waiting';
+					// It counts as active from its first sync: the capital gives it the extensions and launches it after that.
+					return `${sub?.status ?? 'waiting'}${scale.pending ? ', being set up' : ''}`;
 				},
-				{ message: 'the new quarter is registered and active', timeout: 20 * 60 * 1000, intervals: [5_000] }
+				{ message: 'the new quarter is active and set up', timeout: 20 * 60 * 1000, intervals: [5_000] }
 			)
 			.toBe('active');
 		const info = (await readOp({ ...realm, realm_backend: quarter }, 'realm_info')) as any;
