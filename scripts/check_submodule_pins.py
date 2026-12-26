@@ -5,7 +5,7 @@ A release packs only work that is on the default branch of every repository it p
 not matter here (that is pin_lag.py's daily report); a pin on a branch that was never merged, or on a commit that
 was pushed away, does. The default branch is the one the repository's HEAD names, whatever .gitmodules says. A
 submodule whose repository or default branch cannot be read fails: a check that cannot see the branch must not say
-the pin is on it.
+the pin is on it. Only the three repositories of EXPECTED are read: a .gitmodules that names another URL fails.
 
 Prints one Markdown line per submodule and exits 1 when any pin is not on its default branch.
 
@@ -18,6 +18,29 @@ import sys
 import tempfile
 
 from pin_lag import git, submodules
+
+# The repositories the submodules are. A pin is read from these only, whatever .gitmodules names: a URL changed to a
+# fork, a submodule added or one left out fails the check before anything is fetched.
+EXPECTED = {
+    "extensions": "https://github.com/smart-social-contracts/realms-extensions.git",
+    "codices": "https://github.com/smart-social-contracts/realms-codices.git",
+    "ggg": "https://github.com/smart-social-contracts/ggg.git",
+}
+
+
+def unexpected(found: list) -> list:
+    """The Markdown lines of each submodule of ``found`` ((path, url, branch) rows) that is not one of EXPECTED with
+    its URL, and of each one of EXPECTED that is missing."""
+    lines = []
+    for path, url, _ in found:
+        want = EXPECTED.get(path)
+        if want is None:
+            lines.append(f"- **`{path}` ({url}) is not one of the submodules a release packs**")
+        elif url != want:
+            lines.append(f"- **`{path}`: .gitmodules names {url}, not {want}**")
+    for path in sorted(set(EXPECTED) - {p for p, _, _ in found}):
+        lines.append(f"- **`{path}` is missing from .gitmodules**")
+    return lines
 
 
 def default_branch(url: str, cwd: str) -> str:
@@ -55,11 +78,16 @@ def on_default_branch(path: str, url: str, scratch: str) -> tuple:
 
 
 def main() -> int:
+    found = submodules()
+    wrong = unexpected(found)
+    if wrong:
+        print("\n".join(wrong))
+        return 1
     all_on = True
     # The answer is printed before the cleanup: a scratch directory that cannot be deleted must not fail the check.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
-        for path, url, _ in submodules():
-            on, line = on_default_branch(path, url, scratch)
+        for path, _url, _ in found:
+            on, line = on_default_branch(path, EXPECTED[path], scratch)
             print(line)
             all_on = all_on and on
     return 0 if all_on else 1
