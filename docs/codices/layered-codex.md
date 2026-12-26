@@ -2097,8 +2097,6 @@ It uses Python's parser (`ast`), so it runs only off-chain:
   tree: each source is checked as a realm with the sources above it as its layers;
 - the test cases of each chapter, `<subject_matter>.cases.json` (below).
 
-<!-- lead: check this list against the CLI agent's `realms legislation check` (no Cedar cross-check, no SymCC proof). -->
-
 A refusal of a layer is printed once, though every realm below it runs the layer.
 
 **A chapter that extends nothing** is a warning, `warning: <source>/<subject_matter>.py: <why>`, printed once, which
@@ -2157,8 +2155,6 @@ the sandbox enforces at run time today, and closes any gap. Until then, anything
 is listed in the proposal's report.
 
 ### 12.3 `realms legislation diff`: the change report (realms-codices CI, and attached to the change list)
-
-<!-- lead: check this section against the CLI agent's `realms legislation diff`. -->
 
 For a change list, it compares the old and new codices, in plain Python:
 

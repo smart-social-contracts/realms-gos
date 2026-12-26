@@ -6,8 +6,7 @@ library, and prints every refusal as ``<source>/<subject_matter>.py:<line>: <rea
 passes the readable subset on its syntax tree (``subset_ast``, the clear errors for authors), then
 loads, which runs the realm's own bytecode check and the marks. ``from ggg import ...`` resolves to
 inert placeholders named after GGG's entities: the check loads chapters, it never runs their hooks.
-This is the S1 stub: the full checker (the ``F`` rules, ``uses`` cycles, cases, Python versus Cedar)
-comes with S2 and C2.
+This is the S1 stub: the full checker (the ``F`` rules, ``uses`` cycles, cases) comes with S2 and C2.
 
 ``resolve`` and ``propose`` (§12.4, §12.5) have their logic in ``legislation_resolve`` and ``legislation_propose``;
 the commands below only read the options and print.
@@ -25,7 +24,6 @@ from typing import Dict, List, Optional
 import typer
 from rich.console import Console
 
-from realms.cli.commands.legislation_analysis import Analysis, MissingTools, cedar_tools
 from realms.cli.commands.legislation_cases import case_problems
 from realms.cli.commands.legislation_layout import commit_of, layout_problems, unextended
 from realms.cli.commands.legislation_load import CommitFiles, WorkingFiles, layers_of, load_realm
@@ -131,7 +129,6 @@ def check_realm(
     realm: str,
     operations,
     facts: dict,
-    analysis: Analysis,
 ) -> List[str]:
     """Load the realm's codex from the tree and check it; the refusals, as the checker prints them."""
     codex, problems = load_realm(files, realm, operations, facts, check_view())
@@ -145,9 +142,8 @@ def check_realm(
             not problems
         ):  # read from a codex that loaded whole: a chapter that did not load would be a false "no such subject matter"
             check_uses(codex)
-            problems += analysis.problems(codex) or case_problems(
-                files, codex, realm, reload
-            )
+            codex.forbids()
+            problems += case_problems(files, codex, realm, reload)
     except LegislationError as e:
         problems.append(str(e))
     return problems
@@ -180,12 +176,6 @@ def check_command(
         "--realm",
         help="Check this realm's codex only (its source id, eu/es/vc/46250-valencia)",
     ),
-    no_analysis: bool = typer.Option(
-        False,
-        "--no-analysis",
-        help="Do not run the Cedar analysis of the forbids (agreement with Python, never errors), which needs "
-        "cedarpy, the Cedar CLI and cvc5 (scripts/cedar_tools.sh)",
-    ),
 ) -> None:
     """Hold the tree to the layout of §3, then load every realm's chapters as the realm does and report what it refuses.
 
@@ -216,13 +206,9 @@ def check_command(
     except ImportError as e:
         console.print(f"[red]GGG's fact schema is unavailable: {e}[/red]")
         raise typer.Exit(2)
-    problems, analysis = [], Analysis(skip=no_analysis)
-    try:
-        for one in realms:
-            problems += check_realm(files, one, operations, facts, analysis)
-    except MissingTools as e:
-        console.print(f"[red]{e}[/red]")
-        raise typer.Exit(2)
+    problems = []
+    for one in realms:
+        problems += check_realm(files, one, operations, facts)
     refuse(
         list(dict.fromkeys(problems))
     )  # a layer's refusal shows once, though every realm below it runs the layer
@@ -268,10 +254,10 @@ def resolve_command(
         "--facts",
         exists=True,
         dir_okay=False,
-        help="The fact schema as JSON in the shape the Cedar generator reads (cedar.FactSchema); without it no Cedar is written",
+        help="The fact schema as JSON in the shape the binding reads (binding.FactSchema); without it the forbids are not bound",
     ),
 ) -> None:
-    """Print a realm's codex id, layer paths, flattened view (§5.9) and generated Cedar (§5.8), as the realm works them out.
+    """Print a realm's codex id, layer paths, flattened view (§5.9) and bound forbids (§5.8), as the realm works them out.
 
     Reads the tree with git and calls no network.
 
@@ -429,21 +415,18 @@ def diff_command(
         None,
         "--budget",
         min=1,
-        help="Seconds after which no query is started: the realms not reached are listed as not analysed, which fails",
+        help="Seconds after which no realm is started: the realms not reached are listed as not analysed, which fails",
     ),
 ) -> None:
     """Compare the tree at two commits for every realm the change reaches, and write the report of §12.3.
 
-    Needs the pinned Cedar CLI and cvc5 (CEDAR_CLI, CVC5; scripts/cedar_tools.sh). Exits 1 when the report lists a
-    failure: a forbid that can error, a nothing-permitted operation, a forbid that never fires, a query the solver did
-    not decide, a codex that does not load, a realm the --budget left no time for, or a test case that fails.
-    Exits 2 for a refusal: a realm or commit that is not there, missing tools.
+    Exits 1 when the report lists a failure: a codex that does not load, a realm the --budget left no time for, or a
+    test case that fails. Exits 2 for a refusal: a realm or commit that is not there.
 
     Runs the tree's code: the chapters' class bodies, settings checks and test cases run in this process, with
     your files and credentials and without the realm's sandbox. Run it only on chapters you trust.
     """
     try:
-        tools = cedar_tools("analysis of a change")
         facts = fact_schema()
         base_commit = commit_of(tree, base)
         realms, head_commit = list(realm), None
@@ -452,13 +435,10 @@ def diff_command(
             realms, head_commit = [data["realm"]], change_list_commit(data) or None
         head_commit = commit_of(tree, head_commit or head)
         comparison = Comparison(
-            tree, base_commit, head_commit, ggg_operations(), facts, check_view(), tools,
+            tree, base_commit, head_commit, ggg_operations(), facts, check_view(),
             None if budget is None else time.monotonic() + budget,
         )  # fmt: skip
         results = [comparison.realm(r) for r in comparison.affected(realms)]
-    except MissingTools as e:
-        console.print(f"[red]{e}[/red]")
-        raise typer.Exit(2)
     except (LegislationError, ImportError) as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(2)
