@@ -559,9 +559,11 @@ jobs:
             f="$(stamp "$src")"
             [ -f "$f" ] && sha256sum "$f" >> "$CHECKSUMS"
           done
-          sha256sum "token-backend-${TOKEN_RELEASE}.wasm.gz" "nft-backend-${NFT_RELEASE}.wasm.gz" >> "$CHECKSUMS"
-          sha256sum "packages-${RELEASE_TAG}.lock.json" "packages-${RELEASE_TAG}.tar.gz" >> "$CHECKSUMS"
-          (cd cli-dist && sha256sum realms_gos-*) >> "$CHECKSUMS"
+          {
+            sha256sum "token-backend-${TOKEN_RELEASE}.wasm.gz" "nft-backend-${NFT_RELEASE}.wasm.gz"
+            sha256sum "packages-${RELEASE_TAG}.lock.json" "packages-${RELEASE_TAG}.tar.gz"
+            (cd cli-dist && sha256sum realms_gos-*)
+          } >> "$CHECKSUMS"
           cat "$CHECKSUMS"
           RELEASE_TAG="$RELEASE_TAG" python3 - << 'PY' >> "$CHECKSUMS"
           import gzip, hashlib, json, os, pathlib
