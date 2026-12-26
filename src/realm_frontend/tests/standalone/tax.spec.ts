@@ -140,7 +140,7 @@ test.describe.configure({ mode: 'serial' });
 let policy: string;
 
 test('the finance officer is seated', async () => {
-	await done(realm, 'realm_join', {}, officer);
+	await done(realm, 'realm_join', { code: realm.invite_code }, officer);
 	await done(realm, 'role_assign', { user: principal(officer), profile: SEAT }, founder());
 	const users = await rows<{ id: string; profiles: string[] }>(realm, 'User');
 	expect(users.find((u) => u.id === principal(officer))?.profiles).toContain(SEAT);

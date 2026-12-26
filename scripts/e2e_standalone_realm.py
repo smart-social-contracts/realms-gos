@@ -6,7 +6,8 @@ The script plays the installer: it creates the canisters, writes the frontend's
 ``canister_ids.js``, lets the backend publish into the frontend, then runs the installer's setup
 steps: ``install`` (network ``local``, the founder), ``realm`` (the name), ``infrastructure`` (the
 product's file registry and marketplace) and ``trust_policy``. The founder is a fresh Ed25519 key:
-its 32-byte seed goes into the output file so the browser test can sign as the founder.
+its 32-byte seed goes into the output file so the browser test can sign as the founder. So does the
+invite code (``invite_code``) the script makes for the people of the specs, still in setup.
 
 Then it installs the extensions, as an operator does with `realms extension install`: the core ones
 and the ``--codex``'s dependencies, each at its newest published version (``extension_install``),
@@ -221,6 +222,13 @@ def main() -> None:
     # The fleet registry has no namespace-approval API; installs must not wait on marketplace approval.
     step(step="trust_policy", require_marketplace_approval=False)
 
+    # The realm takes members by invitation (syntropia): one code for all the people the specs make.
+    invited = call_op(ids["realm_backend"], "invite_create", {"max_uses": 50}, network=url, identity=opts.identity,
+                      timeout=300)
+    if not invited.get("ok"):
+        sys.exit(f"invite_create: {invited.get('error')}")
+    print("invite_create: one code for the members of the specs")
+
     installed = {}
     if not opts.no_extensions:
         wanted = list(CORE_EXTENSIONS) + [e for e in (codex_dependencies(opts.codex) if opts.codex else [])
@@ -247,6 +255,7 @@ def main() -> None:
         "token_ledger": ids["test_ledger"],
         "founder": founder,
         "founder_seed": seed,
+        "invite_code": invited["invite"]["code"],
         "name": opts.name,
         "identity": opts.identity,
         "codex": opts.codex,

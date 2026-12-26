@@ -3,9 +3,9 @@
 // ledger and a TREASURY fund:
 //   scripts/e2e_ui.sh
 //
-// The journey: the realm opens a fiscal period and adopts a rule that splits what the treasury receives between two
-// department funds; a payment is made and the funds are credited; a budget is adopted for the Infrastructure fund; the
-// founder spends from the fund on the vault page, within the budget; an overspend is refused; a vote gives the second
+// The journey: the realm opens a fiscal period and adopts a rule that splits what the treasury receives between the
+// funds of two departments it makes; a payment is made and the funds are credited; a budget is adopted for the roads
+// fund; the founder spends from the fund on the vault page, within the budget; an overspend is refused; a vote gives the second
 // member the finance role, with which they amend the budget, and a vote takes it away again. After each refusal the
 // realm's rows are what they were.
 //
@@ -18,6 +18,7 @@
 import { expect, test } from '@playwright/test';
 import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { extensionVersion, openExtension } from './fixtures/extension';
+import { expectDone } from './fixtures/ops';
 import {
 	founderIdentity,
 	loadRealm,
@@ -31,8 +32,21 @@ import { snap } from './fixtures/snap';
 
 let realm: StandaloneRealm;
 
-test.beforeAll(() => {
+test.beforeAll(async () => {
 	realm = loadRealm();
+	// The codex's departments decide by two of their seats, and nobody holds one here. The journey budgets two
+	// departments of its own: a new department decides as one officer does.
+	const departments = (await rows<{ id: string }>('Department')).map((d) => d.id);
+	const funds = (await rows<{ id: string }>('Fund')).map((f) => f.id);
+	for (const [department, fund] of [
+		['Roads', ROADS],
+		['Welfare', WELFARE]
+	]) {
+		if (!departments.includes(department))
+			await done('department_create', { department }, founder());
+		if (!funds.includes(fund))
+			await done('fund_create', { fund, name: department, department }, founder());
+	}
 });
 
 // Ids carry the run, so the runs of a realm's rows can be told apart.
@@ -43,10 +57,10 @@ const member = memberIdentity();
 const payee = Ed25519KeyIdentity.generate(new Uint8Array(32).fill(51));
 const principal = (who: Ed25519KeyIdentity) => who.getPrincipal().toText();
 
-// The departments' funds the codex seeded, and the ledger proposals.spec.ts registered.
+// The funds of the journey's two departments, and the treasury and the ledger proposals.spec.ts registered.
 const SOURCE = 'TREASURY';
-const ROADS = 'DEPT-INFRA';
-const WELFARE = 'DEPT-SOC';
+const ROADS = 'ROADS';
+const WELFARE = 'WELFARE';
 const SYMBOL = 'E2E';
 const FEE = 10_000;
 // The vault pays with the default category, so a budget for it plans for that category.
@@ -96,7 +110,7 @@ type Reply = Record<string, unknown>;
 /** Calls `op` as `who` and expects the realm to have done it. */
 async function done(op: string, args: Record<string, unknown>, who: Ed25519KeyIdentity) {
 	const reply: Reply = await runOp(realm, op, args, who);
-	expect(reply.ok, `${op}: ${reply.error}`).toBe(true);
+	expectDone(op, reply);
 	return reply;
 }
 
@@ -155,7 +169,7 @@ async function majority(): Promise<Ed25519KeyIdentity[]> {
 	let size = active.length;
 	while ((2 + supporters.length) * 2 <= size) {
 		const newcomer = Ed25519KeyIdentity.generate();
-		await done('realm_join', {}, newcomer);
+		await done('realm_join', { code: realm.invite_code }, newcomer);
 		supporters.push(newcomer);
 		size += 1;
 	}
