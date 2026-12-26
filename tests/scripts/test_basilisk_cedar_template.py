@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -21,8 +22,25 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import basilisk_cedar_template as bct  # noqa: E402
 import pack_realm_backend as pack  # noqa: E402
 
-
+CHECKOUT_SRC = pack.SRC  # the checkout's own source, which no test here writes
 FAKE_TEMPLATE = b"fake-wasm cedar"
+
+
+@pytest.fixture(autouse=True)
+def own_source(tmp_path, monkeypatch):
+    """A copy of what pack() writes and reads in the source, for each test: it stamps api/setup.py, copies the build
+    variant over core/build_variant.py and reads realm_backend.did, and puts the first two back afterwards. On the
+    checkout's own files, tests running at once (pytest-xdist) read each other's stamp, and one could put back what
+    another had half written."""
+    src = tmp_path / "copy" / "src" / "realm_backend"
+    (src / "api").mkdir(parents=True)
+    (src / "core").mkdir()
+    shutil.copyfile(CHECKOUT_SRC / "api" / "setup.py", src / "api" / "setup.py")
+    shutil.copyfile(CHECKOUT_SRC / "core" / "build_variant.py", src / "core" / "build_variant.py")
+    shutil.copyfile(CHECKOUT_SRC / "realm_backend.did", src / "realm_backend.did")
+    monkeypatch.setattr(pack, "SRC", src)
+    monkeypatch.setattr(pack, "ACTIVE_VARIANT", src / "core" / "build_variant.py")
+    return src
 
 
 def _write_fake_cedar(path: Path, monkeypatch) -> Path:
@@ -91,7 +109,7 @@ def test_the_pack_runs_basilisk_with_the_checked_cedar_template(tmp_path, monkey
         pack.pack(version="test")
     # Relative to the checkout: basilisk reads types under the first "src" on the entry's path.
     assert captured["cmd"][-2:] == ["realm_backend", "src/realm_backend/main.py"] and captured["cwd"] == pack.ROOT
-    assert pack.ROOT / pack.ENTRY == pack.SRC / "main.py"
+    assert pack.ROOT / pack.ENTRY == CHECKOUT_SRC / "main.py"
     assert captured["env"]["BASILISK_TEMPLATE_WASM"] == str(dest)
     assert captured["env"]["CANISTER_CANDID_PATH"].endswith("src/realm_backend/realm_backend.did")
 
