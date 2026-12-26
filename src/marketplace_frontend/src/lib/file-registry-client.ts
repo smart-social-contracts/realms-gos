@@ -109,6 +109,7 @@ const fileRegistryIdlFactory = ({ IDL: idl }: { IDL: typeof IDL }) =>
     publish_namespace: idl.Func([idl.Text], [idl.Text], []),
     list_files: idl.Func([idl.Text], [idl.Text], ['query']),
     list_namespaces: idl.Func([], [idl.Text], ['query']),
+    get_namespace_approval: idl.Func([idl.Text], [idl.Text], ['query']),
   });
 
 async function getRegistryActor(canisterId: string) {
@@ -125,6 +126,18 @@ async function getRegistryActor(canisterId: string) {
     agent,
     canisterId: Principal.fromText(canisterId),
   });
+}
+
+/**
+ * Whether the registry's approval of ``namespace`` holds now: approved, and the namespace still holds exactly the files
+ * the approval was given for (the registry's ``approved`` is both). Throws when the registry does not answer.
+ */
+export async function namespaceApproval(canisterId: string, namespace: string): Promise<{ approved: boolean }> {
+  if (!isPrincipalText(canisterId) || registryNamespacePath(namespace) === null) return { approved: false };
+  const actor: any = await getRegistryActor(canisterId);
+  const reply = JSON.parse(String(await actor.get_namespace_approval(JSON.stringify({ namespace }))));
+  if (reply?.error) throw new Error(String(reply.error));
+  return { approved: reply?.approved === true };
 }
 
 // ---------------------------------------------------------------------------

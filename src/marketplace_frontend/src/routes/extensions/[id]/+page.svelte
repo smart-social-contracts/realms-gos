@@ -11,9 +11,11 @@ import {
   fileRegistryBaseUrl,
   fileUrl,
   listFiles,
+  namespaceApproval,
   packageLocation,
   listingScreenshotUrls
 } from "$lib/file-registry-client";
+import { shownVerification } from "$lib/verified-filter";
 import {
   marketplaceClient
 } from "$lib/marketplace-client";
@@ -23,6 +25,9 @@ let loading = true;
 let error = "";
 let files = [];
 let filesError = "";
+// Whether the registry's approval of the version on offer holds now, read once per page: the badge shows
+// "verified" only then (shownVerification). null until it is known.
+let approved = null;
 let liked = false;
 let purchased = false;
 let busy = false;
@@ -63,12 +68,18 @@ async function load(extId) {
   try {
     item = await marketplaceClient.getExtensionDetails(extId);
     filesError = "";
+    approved = null;
     const where = packageLocation("ext", item);
     if (where.registry && where.namespace) {
       try {
         files = await listFiles(where.registry, where.namespace);
       } catch (e) {
         filesError = e?.message ?? String(e);
+      }
+      try {
+        approved = (await namespaceApproval(where.registry, where.namespace)).approved;
+      } catch {
+        approved = false;
       }
     }
   } catch (e) {
@@ -161,7 +172,7 @@ function isOwner() {
       <div class="title-block">
         <div class="title-row">
           <h1>{item.name}</h1>
-          <VerifiedBadge status={item.verification_status} size="md" />
+          <VerifiedBadge status={shownVerification(item.verification_status, approved)} size="md" />
         </div>
         <p class="meta">
           v{item.version} · {$_('card.by')} {#if item.developer_name}{item.developer_name}{:else}<code>{shortPrincipal(item.developer)}</code>{/if} · {$_('detail.updated', { values: { time: formatTimeAgo(item.updated_at) } })}
