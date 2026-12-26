@@ -15,9 +15,10 @@ step() { printf '\n== %s (%ss)\n' "$*" "$SECONDS"; }
 in_net() { (cd "$NET" && icp "$@"); }
 trap 'kill $(jobs -p) 2> /dev/null || true; in_net network stop local > /dev/null 2>&1 || true' EXIT
 
-step "Build: the backends, the realm's page and the extensions"
-mkdir -p "$NET/artifacts" "$CASALS_HOME/realms-product"
-packages=$(python3 - <<'PY'
+step "Start the builds and, beside them, the network with its file registry"
+rm -rf "$E2E_DIR/built"
+mkdir -p "$NET/artifacts" "$CASALS_HOME/realms-product" "$E2E_DIR/built"
+ids=$(python3 - <<'PY'
 import json, os
 core = json.load(open("core-extensions.json"))["core_extensions"]
 codex = json.load(open(f"codices/codices/{os.environ['E2E_CODEX']}/manifest.json"))
@@ -39,7 +40,9 @@ PY
   (cd src/realm_frontend && REALMS_BUILD_VARIANT=test npm run build)
   python3 scripts/check_frontend_variant.py src/realm_frontend/dist test
 } > "$E2E_DIR/page.log" 2>&1 & page=$!
-xargs -P 3 -I{} realms files build --extensions {} <<< "$packages" > "$E2E_DIR/extensions.log" 2>&1 & extensions=$!
+build() { realms files build --extensions "$1" && touch "$E2E_DIR/built/$1"; }
+export -f build
+xargs -P 3 -I{} bash -c 'build {}' <<< "$ids" > "$E2E_DIR/extensions.log" 2>&1 & extensions=$!
 
 python3 - "$NET/artifacts/file_registry.wasm" <<'PY'
 import gzip, hashlib, json, sys, urllib.request
@@ -65,17 +68,27 @@ canisters:
     recipe: {type: "@dfinity/prebuilt@v2.0.0", configuration: {path: artifacts/marketplace_backend.wasm}}
 YAML
 in_net network start -d local
-for part in backends page extensions; do
-  wait "${!part}" || { cat "$E2E_DIR/$part.log"; echo "::error::the build of the $part failed"; exit 1; }
-done
-
-step "Deploy the file registry and the marketplace"
-in_net deploy -e local --identity "$ID" --yes
+in_net deploy file_registry -e local --identity "$ID" --yes
 registry=$(in_net canister status file_registry -e local --identity "$ID" --id-only)
-marketplace=$(in_net canister status marketplace_backend -e local --identity "$ID" --id-only)
 call() { in_net canister call "$1" "$2" "$3" -e local --identity "$ID"; }
 quoted() { python3 -c 'import json, sys; print("(" + json.dumps(json.dumps(dict(zip(sys.argv[1::2], sys.argv[2::2])))) + ")")' "$@"; }
 call file_registry grant_publish "$(quoted namespace '*' principal "$(icp identity principal --identity "$ID")")"
+
+step "Publish each package once it is built"
+publish() { realms files publish --network "$URL" --registry "$registry" --identity "$ID" "$@"; }
+extension() {
+  for _ in {1..300}; do [ -e "$E2E_DIR/built/$1" ] && break; sleep 1; done
+  publish --extensions-only --extensions "$1"
+}
+export -f publish extension; export URL registry ID
+{
+  publish --codices-only --codices "$E2E_CODEX"
+  xargs -P 4 -I{} bash -c 'extension {}' <<< "$ids"
+} > "$E2E_DIR/packages.log" 2>&1 & packages=$!
+ready() { wait "${!1}" || { cat "$E2E_DIR/$1.log"; echo "::error::the $1 failed"; exit 1; }; }
+ready backends
+in_net deploy marketplace_backend -e local --identity "$ID" --yes
+marketplace=$(in_net canister status marketplace_backend -e local --identity "$ID" --id-only)
 call marketplace_backend set_file_registry_canister_id "(\"$registry\")"
 python3 - "$CASALS_HOME/realms-product/realms-product.local" "$URL" "$registry" "$marketplace" <<'PY'
 import json, sys
@@ -84,14 +97,16 @@ json.dump({"network_url": url}, open(out + ".json", "w"))
 json.dump({"bindings": {"fleet-file-registry": registry, "marketplace-backend": marketplace}},
           open(out + ".export.json", "w"))
 PY
+ready page
+ready extensions
 
-step "Publish the codex and the extensions"
-publish() { realms files publish --network "$URL" --registry "$registry" --identity "$ID" "$@"; }
-export -f publish; export URL registry ID
-publish --codices-only --codices "$E2E_CODEX" > "$E2E_DIR/publish.log" 2>&1 & codex=$!
-xargs -P 4 -I{} bash -c 'publish --extensions-only --extensions {}' <<< "$packages" >> "$E2E_DIR/publish.log" 2>&1 \
-  && wait "$codex" || { cat "$E2E_DIR/publish.log"; exit 1; }
+step "Create the realm, with each extension as soon as it is published"
+python3 -u scripts/e2e_standalone_realm.py --identity "$ID" --project "$E2E_DIR/standalone-realm" \
+  --codex "$E2E_CODEX" --out "$E2E_DIR/realm.json" --wait 180
+ready packages
 
-step "Create the realm and run the @basic tests"
-scripts/e2e_ui.sh --project=wizard --project=proposals --grep @basic "$@"
+step "Run the @basic tests"
+cd src/realm_frontend
+REALM_JSON="$E2E_DIR/realm.json" npx playwright test -c playwright.standalone.config.ts \
+  --project=wizard --project=proposals --grep @basic "$@"
 step "Done"

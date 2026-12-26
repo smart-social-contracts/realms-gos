@@ -338,8 +338,8 @@ on a difference.
 Where the release lists no packages, a digest could only be taken from what the registry holds now, and that says
 nothing about who published the package or whether anyone reviewed it: the founder's call would approve it all the
 same. So `realms new` stops there, unless the network is local, where the registry holds what its own operator
-published, or the operator passes `--install-unlisted`. The e2e script, which runs against a local replica, stops
-too on any other network. An install that goes on prints the digest with "digest computed from what the registry
-holds, not compared with a release".
+published, or the operator passes `--install-unlisted`; an install that goes on prints the digest with "digest computed
+from what the registry holds, not compared with a release". The e2e script stops too, unless the network is local: there
+it writes this checkout's list to the registry first, as `realms local` does, and pins its digests.
 
 Production realms keep the default.

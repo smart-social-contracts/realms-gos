@@ -176,13 +176,14 @@ jobs:
           retention-days: 7
 
       - name: Show orchestra state on failure
-        if: failure()
+        if: failure() || cancelled()
         working-directory: Casals
         env:
           CASALS_HOME: ${{ env.CASALS_HOME }}/realms-product
         run: |
           export TERM=xterm
           python3 -m casals_cli.main -e local --identity local-dev show ../realms/casals.local.json || true
+          python3 -m casals_cli.main -e local --identity local-dev cycles ../realms/casals.local.json || true
           python3 -m casals_cli.main -e local --identity local-dev events ../realms/casals.local.json || true
 
       - name: Stop local replica

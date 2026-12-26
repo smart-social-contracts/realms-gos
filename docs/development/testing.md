@@ -136,7 +136,7 @@ tools), the extension sandbox ratchet and the generated GGG methods and zone dat
 `src/realm_backend`. `tests/backend/marketplace` runs in the realm's environment, not on the marketplace's own pins
 (`src/marketplace_backend/requirements.txt`). Its `unit` job runs the CLI tests and every realm frontend test file, each
 with a coverage floor, and the svelte-check ratchet (`npm run check:ratchet` in `src/realm_frontend`, against
-`svelte-check-baseline.json`); `lint`, the packed wasms on PocketIC (`realm-wasm`) and four browser tests
+`svelte-check-baseline.json`); `lint`, the packed wasms on PocketIC (`realm-wasm`) and six browser tests
 (`browser`, which is [`scripts/e2e_basic.sh`](../../scripts/e2e_basic.sh)) complete it. The rest of the browser tests
 run every night ([`nightly.yml`](../../.github/workflows/nightly.yml)). `scripts/loc_budget.py` is not in CI
 yet. Run the unit gate before a pull request:

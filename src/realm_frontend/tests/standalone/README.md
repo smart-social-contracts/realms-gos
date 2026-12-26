@@ -19,7 +19,9 @@ setup it chooses that one officer decides for the root department (the codex wou
 output: the realm takes members by invitation.
 
 The wizard has no extension step: its launch installs the realm's core extensions (`core-extensions.json`) and the
-codex's dependencies. `scripts/e2e_standalone_realm.py` installs the same list first, frontends included.
+codex's dependencies. `scripts/e2e_standalone_realm.py` installs the same list first, frontends included. Before that it
+writes this checkout's list of packages (`packages.lock.json`) to the registry, if it holds none: a realm's page runs
+only the extensions its release lists inside itself.
 
 ## Run it
 

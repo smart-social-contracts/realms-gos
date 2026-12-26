@@ -182,7 +182,7 @@ test('a codex install is voted and executed', async ({ page }) => {
 
 // After launch the founder is a member like the others: administering the realm, as releasing it, is
 // something a vote gives. A role assignment is a proposal of its own kind, and the next ones need it.
-test('a role assignment is voted and executed', async ({ page }) => {
+test('a role assignment is voted and executed', { tag: '@basic' }, async ({ page }) => {
 	const founder = founderIdentity(realm);
 	const filed = await runOp(
 		realm,
@@ -201,7 +201,7 @@ test('a role assignment is voted and executed', async ({ page }) => {
 
 // From the launch on, the codex puts what the root department decides to a vote of the whole realm. The specs that
 // follow are about land, budgets and courts, not about who decides, so both members vote that one officer decides.
-test('the members vote that one officer decides for the realm', async ({ page }) => {
+test('the members vote that one officer decides for the realm', { tag: '@basic' }, async ({ page }) => {
 	const founder = founderIdentity(realm);
 	const policy = async () =>
 		(

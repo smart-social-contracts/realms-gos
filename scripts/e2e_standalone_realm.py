@@ -10,9 +10,10 @@ file so the browser test can sign as the founder. Marketplace approval stays on.
 officer decides for the root department, and makes the invite code the specs' people join with (``invite_code``).
 
 Then it installs the extensions, as an operator does with `realms extension install`: the core ones
-and the ``--codex``'s dependencies, each at its newest published version (``extension_install``), naming as its
-``checksum`` the digest of the package as the registry holds it, read and hashed here as the realm will (not compared
-with a release), with their registry ``frontend/`` files served from the frontend under ``/ext/<id>/<version>/``.
+and the ``--codex``'s dependencies, each at the version and digest the list of the realm's release gives
+(``extension_install``), with their registry ``frontend/`` files served from the frontend under
+``/ext/<id>/<version>/``. Where the local registry holds no such list, the script writes the one of this checkout, as
+`realms local` does: without it the realm's page runs no extension inside itself. The realm pins the list's digests.
 ``extension_install`` keeps only the manifest and backend; the bundles are the installer's job.
 
     python3 scripts/e2e_standalone_realm.py --out /tmp/e2e/realm.json
@@ -31,6 +32,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import zlib
 from pathlib import Path
 
@@ -40,8 +43,10 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "cli"))
 
-from realms.cli.commands.extension import _dfx_call, latest_version  # noqa: E402
-from realms.cli.package_digest import (FROM_REGISTRY, is_local_network, registry_caller, registry_lock,  # noqa: E402
+from realms.cli.commands.extension import _dfx_call, _upload_one_file  # noqa: E402
+from realms.cli.commands.files import checkout_packages  # noqa: E402
+from realms.cli.package_digest import (LOCK_NAME, bare_version, build_lock, is_local_network, lock_entries,  # noqa: E402
+                                      lock_namespace, read_lock, registry_caller, registry_lock,
                                       registry_package_digest)
 from realms.cli.realm_api import call_op  # noqa: E402
 from token_ledger import LEDGER_WASM, fetch_ledger_wasm  # noqa: E402
@@ -117,6 +122,27 @@ def codex_dependencies(codex: str) -> list:
     return list(json.loads(manifest.read_text()).get("dependencies") or [])
 
 
+def write_list(registry: str, version: str, url: str, identity: str) -> dict:
+    data = build_lock(lock_entries(checkout_packages(ROOT)), version)
+    with tempfile.NamedTemporaryFile() as file:
+        file.write(data)
+        file.flush()
+        if _upload_one_file(registry, lock_namespace(version), LOCK_NAME, file.name, url, identity) == "failed":
+            sys.exit(f"the list of {version} did not reach the registry")
+    return read_lock(data, version)
+
+
+def published_digest(call, namespace: str, expected: str, wait: int) -> str:
+    until = time.monotonic() + wait
+    while True:
+        try:
+            return registry_package_digest(call, namespace, expected=expected)
+        except ValueError as e:
+            if time.monotonic() > until:
+                sys.exit(str(e))
+        time.sleep(3)
+
+
 def copy_frontend(registry: str, ext: str, version: str, dest: Path, url: str, identity: str) -> int:
     """Write the registry's ``ext/<ext>/<version>/frontend/**`` files under ``dest``; return the count."""
     namespace = f"ext/{ext}/{version}"
@@ -151,6 +177,7 @@ def main() -> None:
     parser.add_argument("--project", default="/tmp/e2e/standalone-realm", help="icp project directory (recreated)")
     parser.add_argument("--out", default="/tmp/e2e/realm.json")
     parser.add_argument("--codex", default="syntropia", help="install this codex's dependencies ('' for none)")
+    parser.add_argument("--wait", type=int, default=0, help="seconds to wait for a package still being published")
     parser.add_argument("--no-extensions", action="store_true", help="leave the realm without extensions")
     opts = parser.parse_args()
 
@@ -243,21 +270,23 @@ def main() -> None:
     if not opts.no_extensions:
         wanted = list(CORE_EXTENSIONS) + [e for e in (codex_dependencies(opts.codex) if opts.codex else [])
                                           if e not in CORE_EXTENSIONS]
-        # The list of the realm's release, where the registry holds one: its versions, and its digests to compare.
         status = call_op(ids["realm_backend"], "status", {}, network=url, identity=opts.identity, read=True)
-        listed = registry_lock(registry_caller(registry, url, opts.identity), status.get("version") or "")
-        if listed is None and not is_local_network(url):
-            sys.exit(f"release {status.get('version')} lists no packages, and {url} is no local replica: a digest taken "
-                     "from what its registry holds would vouch for nothing")
+        release = bare_version(status["version"])
+        call = registry_caller(registry, url, opts.identity)
+        listed = registry_lock(call, release)
+        if listed is None:
+            if not is_local_network(url):
+                sys.exit(f"release {release} lists no packages, and {url} is no local replica: this checkout's list "
+                         "would vouch for nothing")
+            listed = write_list(registry, release, url, opts.identity)
+        step(step="trust_policy", trusted_approvers=sorted({entry["digest"] for entry in listed.values()}))
         for ext in wanted:
-            entry = (listed or {}).get(ext)
-            if listed is not None and entry is None:
-                sys.exit(f"{ext} is not in the list of release {status.get('version')}")
-            version = entry["version"] if entry else latest_version(registry, ext, url, opts.identity)
-            checksum = registry_package_digest(registry_caller(registry, url, opts.identity), f"ext/{ext}/{version}",
-                                               expected=entry["digest"] if entry else None)
-            said = "the digest the release's list gives" if entry else FROM_REGISTRY
-            print(f"extension {ext} {version}: {checksum} ({said})")
+            entry = listed.get(ext)
+            if entry is None:
+                sys.exit(f"{ext} is not in the list of release {release}")
+            version = entry["version"]
+            checksum = published_digest(call, f"ext/{ext}/{version}", entry["digest"], opts.wait)
+            print(f"extension {ext} {version}: {checksum}")
             reply = call_op(ids["realm_backend"], "extension_install",
                             {"extension": ext, "version": version, "checksum": checksum},
                             network=url, identity=opts.identity, timeout=300)
