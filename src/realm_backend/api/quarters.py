@@ -595,16 +595,6 @@ def furnished_root_policy():
     return {k: v for k, v in (proposals.root().policy or {}).items() if k != "veto"}
 
 
-def quarter_launch_args():
-    """What the capital launches a new quarter with. A root that decides by one officer, which the quarter takes from
-    the capital, has no officer in a quarter nobody has joined yet: it launches with ``empty_root``, as setup_launch
-    asks, and only a vote of the quarter's members can then fill its root or change how it decides. A root that votes
-    launches without it."""
-    from core.op import by_one
-
-    return {"empty_root": True} if by_one(furnished_root_policy()) else {}
-
-
 def adoption_step(step, cid, name):
     """One step of ``adopt`` for the quarter ``cid``, registered here as ``name``: it fails unless the quarter says it
     is done. A generator."""
@@ -619,7 +609,7 @@ def adoption_step(step, cid, name):
     operation, args = {"join": ("quarter_join_federation", {"capital": chain.self_id()}),
                        "configure": ("setup_step", registration),
                        "sync": ("quarter_sync", {}),
-                       "launch": ("setup_launch", quarter_launch_args())}[step]
+                       "launch": ("setup_launch", {})}[step]
     reply = json.loads((yield from chain.call_op(cid, operation, args)) or "{}")
     if not reply.get("ok") and not (step == "join" and "already belongs" in str(reply.get("error"))):
         raise Fail(f"{cid} did not {step}: {reply.get('error')}")
@@ -634,8 +624,8 @@ UNRECORDED = ("extension {extension} has no recorded digest on the capital: rein
 def furnish(cid):
     """Give the quarter ``cid`` what its capital has and no other step of ``adopt`` gives it: the file registry and
     marketplace it installs code from, the capital's trust policy, the capital's voting rules and its root department's
-    policy to start from (a quarter does not launch without a quorum and a decided root policy, and changes them later
-    by its own vote; the root's veto holders are left out, as they hold no seat in the quarter), and every extension
+    policy to start from (a quarter does not launch without a quorum, and changes both later by its own vote; the root's
+    veto holders are left out, as they hold no seat in the quarter), and every extension
     the capital has installed, at the capital's version and named by the package digest the capital's row keeps, so
     that the quarter, approval on, installs exactly the code the capital runs; a row installed before the capital kept
     digests fails the step until it is reinstalled with its checksum (``UNRECORDED``). One the capital installed from an

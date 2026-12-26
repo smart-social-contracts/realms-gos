@@ -56,26 +56,28 @@ When someone calls a governed operation:
   `{"ok": true, "proposal": "P-12", "requires_vote": true}`. If the proposal passes, the exact call
   is replayed.
 
-A launched realm can start with 1 of 1 and act directly, then give the root department another policy when it wants
-votes. After `setup_launch`, configuration is governed by the root department.
+**A realm starts with its founder, who decides alone.** While the realm is in setup the root department decides
+directly, whatever its policy says (GGG has the founder configure a realm in setup without votes); every other
+department keeps its own policy, and a delegate's call is filed or prepared as at any time. The root's policy holds from
+the launch. It starts as 1 of 1: whoever holds a permission acts alone for the whole realm, its money included, and
+`setup_launch` makes the founder that person, by giving them the `admin` profile in place of the setup one. Nobody is
+asked to choose it.
 
-**In setup the root decides without votes, and its policy is somebody's decision before the launch.** GGG has the
-founder configure a realm in setup without votes, so while the realm is in setup the root department decides directly,
-whatever its policy says; every other department keeps its own policy, and a delegate's call is filed or prepared as at
-any time. The root's policy holds from the launch, and `setup_launch` refuses a realm whose root policy nobody has
-decided: `department_set_policy` on the root (the founder holds `org.set_policy` in setup), an explicit 1 of 1 included,
-or a codex that declares one. Under 1 of 1 one officer of the root who holds a permission acts alone for the whole realm, its money
-included; with more than 1, each such act is a realm-wide vote. The realm records who chose each department's policy, as
-it does for the voting rules: a codex, or governance (`department_set_policy` by the founder, a vote, or a capital for
-its new quarter); a policy other than the default (1 of 1, no quorum, no veto) kept before the realm recorded it counts
-as governance's (`policy_decided` in `department_get` and `department_list`, and for the root `root_policy` in
-`setup_state`, with `chosen_by`). A codex that becomes active brings the policies its seed declares for departments that
-exist, the root among them: where nobody chose one, and in setup also where an earlier codex did. In setup a root policy
-an earlier codex chose that the new one does not declare goes back to the default, nobody's choice, which the launch
-then asks for; another department an earlier codex made keeps its policy. What governance chose stands, and the
-install's reply says so (`policies`). After the launch a policy a codex brought stays when another codex is installed. A
-realm launched before the launch asked runs as it did, and `realm_monitor` notes it. A quarter the capital grows starts
-from the capital's root policy, without its veto holders, who hold no seat in the quarter.
+**A codex, or the realm, changes that.** A codex that declares a policy for the root puts what the whole realm decides to
+a vote: the launch then leaves the founder a member like the others. A codex can also give the founder's place to
+somebody else, with `role_assign` and `role_revoke` in its `on_stage_change`, which runs at the launch. The founder can do
+either in setup or after the launch (`department_set_policy`, `role_assign`), and once the root votes, only a vote can. A
+realm launched before this release keeps its rule and its administrators.
+
+The realm records who chose each department's policy, as it does for the voting rules: a codex, or governance
+(`department_set_policy` by the founder, a vote, or a capital for its new quarter); a policy other than the default (1 of
+1, no quorum, no veto) kept before the realm recorded it counts as governance's (`policy_decided` in `department_get`
+and `department_list`). A codex that becomes active brings the policies its seed declares for departments that exist, the
+root among them: where nobody chose one, and in setup also where an earlier codex did. In setup a root policy an earlier
+codex chose that the new one does not declare goes back to the default; another department an earlier codex made keeps
+its policy. What governance chose stands, and the install's reply says so (`policies`). After the launch a policy a codex
+brought stays when another codex is installed. A quarter the capital grows has no founder: it starts from the capital's
+root policy, without its veto holders, who hold no seat in the quarter.
 
 ## The life of a proposal
 

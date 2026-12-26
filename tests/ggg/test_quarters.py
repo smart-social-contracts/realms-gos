@@ -304,8 +304,7 @@ TRUST = {"require_marketplace_approval": True, "trusted_approvers": [], "trusted
 VOTING_DIGEST = "sha256:" + "a" * 64  # the package digest the capital's voting row keeps
 VOTING = {"voting_threshold": 50 * PERCENT, "voting_quorum": 0, "voting_window": 7 * 86400}  # the capital's rule
 ROOT = {"department": "Administration", "m": 1, "n": 1, "quorum": 0}  # its root's policy, which nobody decided
-# A root of one officer has nobody in a quarter nobody has joined: the capital launches it with an empty root
-LAUNCH = ("setup_launch", {"empty_root": True})
+LAUNCH = ("setup_launch", {})
 FURNISHING = [("realm_configure_trust_policy", TRUST), ("governance_update", VOTING), ("department_set_policy", ROOT),
               ("extension_list", {"count": 500})]
 
@@ -390,8 +389,7 @@ def test_a_quarter_the_realm_grows_starts_from_its_capitals_voting_rules():
 
 
 def test_a_quarter_the_realm_grows_starts_from_its_capitals_root_policy_without_its_veto_holders():
-    """A new quarter whose root policy nobody decided would not launch: it starts from its capital's, which its own vote
-    changes later. The capital's veto holders hold no seat in the quarter, which would refuse them."""
+    """A new quarter starts from its capital's root policy, which its own vote changes later. The capital's veto holders hold no seat in the quarter, which would refuse them."""
     on_casals()
     reply(CONDUCTOR, "stand_grow")
     ok("quarter_add", "ctl", name="East")

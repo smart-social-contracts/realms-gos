@@ -478,11 +478,6 @@ def new(
     from the launch what the codex puts to a vote is only proposed.
     --from-stage resumes after a named stage (same idea as gaas new --from-phase).
 
-    A spec's "root_policy" says how the root department decides, as the wizard
-    asks: "officer" (one officer) or "vote" (a vote of all members), over what
-    the codex declares. With none, where the codex decides nothing either, one
-    officer decides, and the summary says how to change it.
-
     --deploy-mode=standalone deploys two canisters from the Realms GitHub
     release (or --version latest). No credits, no installer, not listed on
     any GaaS portal.
