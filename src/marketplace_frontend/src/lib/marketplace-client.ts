@@ -14,7 +14,7 @@ import { builtinExtensions, builtinCodices } from './builtin-catalog';
 import { listingsOrBuiltinFallback, paginateList } from './verified-filter';
 import { collectAll, usersWithListings, type UserRow } from './admin-pages';
 import { fileUrl, listFiles } from './file-registry-client';
-import { packageDigest, packageNamespace, taken, type PackageFile } from './package-digest';
+import { fileContent, packageDigest, packageNamespace, taken, type FileContent, type PackageFile } from './package-digest';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -487,7 +487,8 @@ export interface PackageForReview {
   namespace: string;
   version: string;
   digest: string;
-  files: PackageFile[];
+  /** Each file the digest covers, with its content decoded from the bytes that were hashed (one fetch). */
+  files: (PackageFile & { content: FileContent })[];
 }
 
 /** One page of a paged list or search, newest first. */
@@ -914,7 +915,9 @@ export const marketplaceClient = {
       if (f.path !== 'manifest.json' && taken(f.path, manifest)) files.set(f.path, await fetchBytes(f.path));
     }
     const { digest, files: hashed } = await packageDigest(files);
-    return { registry, namespace, version, digest, files: hashed };
+    // What the panel shows of each file comes from the same bytes the digest was computed from: no second fetch.
+    return { registry, namespace, version, digest,
+             files: hashed.map((f) => ({ ...f, content: fileContent(files.get(f.path)!) })) };
   },
 
   // --- browser uploads -------------------------------------------------

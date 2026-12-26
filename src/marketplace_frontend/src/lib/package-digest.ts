@@ -27,6 +27,22 @@ export function screenshotFiles(
   return { namespace: packageNamespace(kind, id, item.version), paths };
 }
 
+/** What a reviewer reads of a file: its text, or, for bytes that are not UTF-8, that it is binary and how it starts. */
+export type FileContent = { text: string } | { binary: true; head: string };
+
+/**
+ * ``data`` as the review panel shows it: decoded from the very bytes that were hashed, not fetched again, so that what
+ * the reviewer reads is what the approval's digest names. Bytes that are not valid UTF-8 are shown as binary, with
+ * the hex of their first 32 bytes.
+ */
+export function fileContent(data: Uint8Array): FileContent {
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(data) };
+  } catch {
+    return { binary: true, head: [...data.subarray(0, 32)].map((b) => b.toString(16).padStart(2, '0')).join(' ') };
+  }
+}
+
 /** Whether a realm's install takes the file at `path` of a package whose manifest is `manifest`. */
 export function taken(path: string, manifest: Record<string, unknown>): boolean {
   if (path === 'manifest.json') return true;
