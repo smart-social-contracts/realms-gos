@@ -582,15 +582,21 @@ def _resolve_portal_url(realm: dict, network: str, derivation_origin: str, regis
     slug = _normalize_slug(realm.get("display_name") or realm.get("name") or "")
     if not slug or not derivation_origin:
         return ""
+    origin = derivation_origin.rstrip("/")
     if registry_id:
         try:
             payload = _icp_call(registry_id, "resolve_slug", f'("{slug}")', network)
             inner = json.loads(payload.get("Ok", "{}"))
             if inner.get("success") and inner.get("portal_url"):
-                return str(inner["portal_url"]).rstrip("/")
+                portal = str(inner["portal_url"]).rstrip("/")
+                # The realm accepts sessions from its portal: only one on the environment's own origin is taken.
+                if portal == origin or portal.startswith(origin + "/"):
+                    return portal
+                console.print(f"  [yellow]resolve_slug({slug}) named a portal off {origin}; using {origin}/r/{slug}"
+                              "[/yellow]")
         except Exception as e:
             console.print(f"  [dim]resolve_slug({slug}) failed, using fallback portal_url: {e}[/dim]")
-    return f"{derivation_origin.rstrip('/')}/r/{slug}"
+    return f"{origin}/r/{slug}"
 
 
 def _canister_ids_bool_fields(network: str, parameters: dict | None = None) -> dict[str, bool]:
@@ -600,6 +606,25 @@ def _canister_ids_bool_fields(network: str, parameters: dict | None = None) -> d
         # Only what the descriptor declares; no environment gets a bypass by name.
         fields["test_mode_ii_bypass"] = bool(parameters["TEST_MODE_II_BYPASS"])
     return fields
+
+
+def canister_ids_js(backend_id: str, file_registry_id: str = "", derivation_origin: str = "", portal_url: str = "",
+                    flags: dict | None = None) -> str:
+    """The ``globalThis.__CANISTER_IDS`` statement of /canister_ids.js. Each value is written as JSON, so none can end
+    its string and add code of its own to the realm's origin."""
+    ids: dict = {"realm_backend": backend_id, "internet_identity": "https://identity.ic0.app"}
+    if file_registry_id:
+        ids["file_registry"] = file_registry_id
+    if derivation_origin:
+        ids["derivation_origin"] = derivation_origin
+    if portal_url:
+        # Drives the raw-origin → portal redirect in the SPA (auth.js
+        # getPortalRedirectUrl); without it a direct icp0.io visit tries II
+        # login on the raw origin and fails with "Unverified origin".
+        ids["portal_url"] = portal_url
+    for key, value in (flags or {}).items():
+        ids[key] = bool(value)
+    return "globalThis.__CANISTER_IDS=" + json.dumps(ids, separators=(",", ":")) + ";"
 
 
 def _store_canister_ids(frontend_id: str, backend_id: str, network: str,
@@ -623,20 +648,8 @@ def _store_canister_ids(frontend_id: str, backend_id: str, network: str,
     """
     if not frontend_id or not backend_id:
         return
-    fields = ['realm_backend:"' + backend_id + '"',
-              'internet_identity:"https://identity.ic0.app"']
-    if file_registry_id:
-        fields.append('file_registry:"' + file_registry_id + '"')
-    if derivation_origin:
-        fields.append('derivation_origin:"' + derivation_origin + '"')
-    if portal_url:
-        # Drives the raw-origin → portal redirect in the SPA (auth.js
-        # getPortalRedirectUrl); without it a direct icp0.io visit tries II
-        # login on the raw origin and fails with "Unverified origin".
-        fields.append('portal_url:"' + portal_url + '"')
-    for key, value in _canister_ids_bool_fields(network, parameters).items():
-        fields.append(f"{key}:{'true' if value else 'false'}")
-    js = 'globalThis.__CANISTER_IDS={' + ",".join(fields) + '};'
+    js = canister_ids_js(backend_id, file_registry_id, derivation_origin, portal_url,
+                         _canister_ids_bool_fields(network, parameters))
     js += _staging_test_identity_js(network, infra)
     escaped = js.replace('\\', '\\\\').replace('"', '\\"')
     arg = ('(record { key = "/canister_ids.js"; content_type = "application/javascript"; '
