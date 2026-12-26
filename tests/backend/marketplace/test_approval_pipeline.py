@@ -225,11 +225,31 @@ def test_reviewers_are_separate_from_controllers(as_caller):
     assert config_api.is_reviewer(OUTSIDER) is False
 
 
-def test_only_an_admin_can_appoint_reviewers(as_caller):
+def test_only_a_controller_can_appoint_reviewers(as_caller):
     as_caller(REVIEWER)
     r = config_api.add_reviewer(OUTSIDER)
     assert r["success"] is False
-    assert "admins only" in r["error"]
+    assert "controller-only" in r["error"]
+
+
+def test_an_admin_who_hands_its_own_listing_over_cannot_approve_it(as_caller, monkeypatch):
+    """One key must not both publish and approve: an admin publishes, hands the listing to another principal at once
+    (transfer_listing), and is then refused as no reviewer; the registry is not called."""
+    from marketplace_backend.api import developers as developers_api
+
+    from .conftest import settle
+
+    as_caller("controller", controller=True)
+    assert config_api.add_admin("admin-principal")["success"]
+    license_for("admin-principal", as_caller)
+    assert publish_extension("admin-principal")["success"]
+    handed = settle(developers_api.transfer_listing("admin-principal", "ext", "voting", OUTSIDER))
+    assert handed["action"] == "transferred", handed
+    registry = FakeRegistry()
+    r = run_review(monkeypatch, registry, caller="admin-principal", item_kind="ext", item_id="voting", approve=True,
+                   notes="")
+    assert r["success"] is False and "reviewers only" in r["error"]
+    assert registry.calls == []
 
 
 def test_a_removed_reviewer_loses_the_right(as_caller):

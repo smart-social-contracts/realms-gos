@@ -197,6 +197,8 @@ def grant_publisher_from_json(args: str) -> Dict:
         return {"success": False, "error": "duration_seconds must be an integer"}
     if duration <= 0:
         return {"success": False, "error": "duration_seconds must be positive"}
+    if params.get("reviewer") and not _is_controller():  # before the licence: nothing is granted when this is refused
+        return {"success": False, "error": "Unauthorized: controller-only (a reviewer is appointed by a controller)"}
     granted = grant_manual_license(
         principal=principal, duration_seconds=duration, note=str(params.get("note") or "sheet grant"),
     )

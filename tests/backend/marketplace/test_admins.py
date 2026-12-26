@@ -1,8 +1,9 @@
 """The admin role: who runs the marketplace from its UI.
 
   1. Only controllers decide who is an admin.
-  2. Admins manage every listing and every user (license, suspension, name,
-     reviewer role), but not canister settings.
+  2. Admins manage every listing and every user (license, suspension, name),
+     but not canister settings, and do not review: a controller appoints
+     reviewers.
   3. A suspended principal cannot publish or request audits.
 """
 
@@ -56,12 +57,12 @@ def test_add_is_idempotent_and_remove_revokes(as_caller):
     assert config_api.is_admin(ADMIN) is False
 
 
-def test_controllers_are_admins_and_admins_are_reviewers(as_caller):
+def test_controllers_are_admins_and_reviewers_and_an_admin_is_no_reviewer(as_caller):
     as_caller("controller", controller=True)
     assert admin_api.my_roles() == {"is_controller": True, "is_admin": True, "is_reviewer": True}
     make_admin(as_caller)
-    assert admin_api.my_roles() == {"is_controller": False, "is_admin": True, "is_reviewer": True}
-    assert config_api.is_reviewer(ADMIN) is True
+    assert admin_api.my_roles() == {"is_controller": False, "is_admin": True, "is_reviewer": False}
+    assert config_api.is_reviewer(ADMIN) is False
     as_caller(OUTSIDER)
     assert admin_api.my_roles() == {"is_controller": False, "is_admin": False, "is_reviewer": False}
 
@@ -119,9 +120,14 @@ def test_admin_can_use_the_owner_delist_and_transfer(as_caller):
     assert r["action"] == "transferred"
 
 
-def test_admin_reviews_without_being_appointed_reviewer(as_caller):
+def test_an_admin_reviews_only_once_a_controller_appoints_it(as_caller):
     create_extension()
     make_admin(as_caller)
+    r = ver_api.set_verification_status(item_kind="ext", item_id="voting", status="rejected", notes="no")
+    assert r["success"] is False and "reviewers" in r["error"]
+    as_caller("controller", controller=True)
+    assert config_api.add_reviewer(ADMIN)["success"]
+    as_caller(ADMIN)
     r = ver_api.set_verification_status(item_kind="ext", item_id="voting", status="rejected", notes="no")
     assert r["success"] is True
     assert [p["item_id"] for p in ver_api.list_pending_audits()] == []
@@ -141,9 +147,16 @@ def test_admin_grants_and_revokes_licenses(as_caller):
     assert lic_api.grant_manual_license(principal=OUTSIDER, duration_seconds=3600)["success"] is False
 
 
-def test_admin_manages_reviewers(as_caller):
+def test_only_a_controller_appoints_reviewers_and_an_admin_may_remove_one(as_caller):
     make_admin(as_caller)
+    r = config_api.add_reviewer("rev-1")
+    assert r["success"] is False and "controller-only" in r["error"]
+    r = lic_api.grant_publisher_from_json('{"principal": "rev-1", "duration_seconds": 3600, "reviewer": true}')
+    assert r["success"] is False and "controller-only" in r["error"]
+    assert config_api.get_reviewers() == [] and lic_api.has_active_license("rev-1") is False  # nothing granted
+    as_caller("controller", controller=True)
     assert config_api.add_reviewer("rev-1")["reviewers"] == ["rev-1"]
+    as_caller(ADMIN)
     assert config_api.remove_reviewer("rev-1")["reviewers"] == []
 
 
@@ -151,8 +164,9 @@ def test_user_list_gathers_everyone_with_their_state(as_caller):
     create_extension()
     create_extension(extension_id="second")
     create_codex(developer="dev-2")
+    as_caller("controller", controller=True)
+    config_api.add_reviewer("rev-1")  # a controller appoints reviewers
     make_admin(as_caller)
-    config_api.add_reviewer("rev-1")
     dev_api.set_developer_name(DEV, "Dev One")
     dev_api.set_user_suspended("dev-2", True, "spam")
 

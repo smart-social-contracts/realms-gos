@@ -424,7 +424,7 @@
     "admins_note": "Seuls les contrôleurs du canister peuvent ajouter ou retirer des admins, par un appel au canister. Les contrôleurs sont admins sans figurer dans la liste.",
     "no_admins": "Aucun admin listé : seuls les contrôleurs peuvent utiliser cette section.",
     "reviewers_h": "Relecteurs ({count})",
-    "reviewers_note": "Les relecteurs peuvent approuver et rejeter les soumissions, sans rien gérer d'autre. Les admins sont déjà relecteurs.",
+    "reviewers_note": "Les relecteurs peuvent approuver et rejeter les soumissions, sans rien gérer d'autre. Seul un contrôleur les nomme ; un admin n'est pas relecteur.",
     "remove": "Retirer",
     "add_reviewer": "Ajouter un relecteur",
     "config_h": "Réglages du canister",

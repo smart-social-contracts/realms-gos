@@ -433,7 +433,7 @@
     "admins_note": "Solo los controladores del canister pueden añadir o quitar administradores, con una llamada al canister. Los controladores son administradores sin figurar en la lista.",
     "no_admins": "No hay administradores en la lista: solo los controladores pueden usar esta sección.",
     "reviewers_h": "Revisores ({count})",
-    "reviewers_note": "Los revisores pueden aprobar y rechazar envíos, pero no gestionan nada más. Los administradores ya son revisores.",
+    "reviewers_note": "Los revisores pueden aprobar y rechazar envíos, pero no gestionan nada más. Solo un controlador los nombra; un administrador no es revisor.",
     "remove": "Quitar",
     "add_reviewer": "Añadir revisor",
     "config_h": "Ajustes del canister",

@@ -239,15 +239,20 @@ def get_reviewers() -> list:
 
 
 def is_reviewer(principal: str) -> bool:
-    """Controllers and admins are implicitly reviewers, so a fresh marketplace
-    is usable before anyone has been appointed."""
-    if is_admin(principal):
+    """Controllers are implicitly reviewers, so a fresh marketplace is usable
+    before anyone has been appointed; anyone else only once a controller
+    appoints them. An admin is not a reviewer for being an admin: an admin
+    can hand a listing over at once (transfer_listing), so the key that
+    publishes a package could otherwise also approve it. ``principal`` must be
+    the caller: the controller check is made against ``ic.caller()``."""
+    if _is_controller():
         return True
     return (principal or "").strip() in get_reviewers()
 
 
 def add_reviewer(principal: str) -> Dict:
-    err = _require_admin()
+    """Appoint a reviewer: a controller's decision, as appointing an admin is."""
+    err = _require_controller()
     if not err["success"]:
         return err
     principal = (principal or "").strip()

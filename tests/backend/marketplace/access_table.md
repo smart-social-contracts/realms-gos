@@ -29,8 +29,8 @@ whatever it finds.
 | get_casals_frontend_canister_id_q | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
 | set_casals_frontend_canister_id | refused | refused | refused | refused | refused | refused | refused | allowed | controller only |
 | list_reviewers | refused | refused | refused | refused | refused | allowed | refused | allowed | admins; get_my_roles tells anyone what they are |
-| add_reviewer | refused | refused | refused | refused | refused | allowed | refused | allowed | admins appoint reviewers |
-| remove_reviewer | refused | refused | refused | refused | refused | allowed | refused | allowed | admins appoint reviewers |
+| add_reviewer | refused | refused | refused | refused | refused | refused | refused | allowed | a controller appoints reviewers; an admin, who can hand a listing over, does not |
+| remove_reviewer | refused | refused | refused | refused | refused | allowed | refused | allowed | a controller appoints reviewers; an admin may remove one |
 | list_admins | refused | refused | refused | refused | refused | allowed | refused | allowed | admins; get_my_roles tells anyone what they are |
 | add_admin | refused | refused | refused | refused | refused | refused | refused | allowed | controller only |
 | remove_admin | refused | refused | refused | refused | refused | refused | refused | allowed | controller only |
@@ -42,8 +42,8 @@ whatever it finds.
 | admin_list_users | refused | refused | refused | refused | refused | allowed | refused | allowed | admins see every user |
 | admin_list_users_page | refused | refused | refused | refused | refused | allowed | refused | allowed | every user, a page at a time |
 | admin_set_user_suspended | refused | refused | refused | refused | refused | allowed | refused | allowed | admins suspend publishers |
-| review_listing | refused | refused | refused | refused | allowed | allowed | refused | allowed | a rejection; an approval names its digest (review_package) |
-| review_package | refused | refused | refused | refused | allowed | allowed | refused | allowed | reviewers decide, never on their own listing; it calls the registry |
+| review_listing | refused | refused | refused | refused | allowed | refused | refused | allowed | a rejection; an approval names its digest (review_package); an admin is no reviewer |
+| review_package | refused | refused | refused | refused | allowed | refused | refused | allowed | reviewers decide, never on their own listing; it calls the registry; an admin is no reviewer |
 | check_upload | refused | refused | refused | allowed | refused | refused | refused | allowed | may the caller upload these files: the owner, or a controller |
 | prepare_upload | refused | refused | refused | allowed | refused | refused | refused | allowed | the owner gets the registry grant for its own version |
 | admin_approve_namespace | refused | refused | refused | refused | refused | refused | refused | allowed | controller only: first-party packages with no listing |
@@ -102,8 +102,8 @@ whatever it finds.
 | get_license_status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | the caller's own licence |
 | record_license_payment | refused | refused | refused | refused | refused | refused | allowed | allowed | the billing service, or a controller |
 | grant_manual_license | refused | refused | refused | refused | refused | allowed | refused | allowed | admins |
-| admin_grant_publisher | refused | refused | refused | refused | refused | allowed | refused | allowed | admins: a licence, and with `reviewer` the right to review |
-| admin_add_reviewer | refused | refused | refused | refused | refused | allowed | refused | allowed | an admin appoints a reviewer, for a sheet row; no licence comes with it |
+| admin_grant_publisher | refused | refused | refused | refused | refused | allowed | refused | allowed | admins: a licence; with `reviewer`, the right to review, which only a controller grants |
+| admin_add_reviewer | refused | refused | refused | refused | refused | refused | refused | allowed | a controller appoints a reviewer, for a sheet row; no licence comes with it |
 | admin_set_developer_name | refused | refused | refused | refused | refused | allowed | refused | allowed | admins |
 | transfer_listing | refused | refused | refused | allowed | refused | allowed | refused | allowed | the owner offers, an admin hands over at once |
 | accept_listing_transfer | refused | refused | allowed | refused | refused | refused | refused | refused | whoever the listing is offered to, with a licence |
@@ -112,9 +112,9 @@ whatever it finds.
 | admin_status | refused | refused | refused | refused | refused | allowed | refused | allowed | admins (the conductor's sheet checks are a controller's) |
 | revoke_license | refused | refused | refused | refused | refused | allowed | refused | allowed | admins |
 | request_audit | refused | refused | refused | allowed | refused | refused | refused | refused | the licensed owner |
-| set_verification_status | refused | refused | refused | refused | allowed | allowed | refused | allowed | reviewers |
-| list_pending_audits | refused | refused | refused | refused | allowed | allowed | refused | allowed | the reviewer queue |
-| list_pending_audits_page | refused | refused | refused | refused | allowed | allowed | refused | allowed | the reviewer queue, a page at a time |
+| set_verification_status | refused | refused | refused | refused | allowed | refused | refused | allowed | reviewers |
+| list_pending_audits | refused | refused | refused | refused | allowed | refused | refused | allowed | the reviewer queue |
+| list_pending_audits_page | refused | refused | refused | refused | allowed | refused | refused | allowed | the reviewer queue, a page at a time |
 | greet | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
 | listing_indexes_ready | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public: whether the verified views read their indexes yet |
 | resume_reindex | refused | refused | refused | refused | refused | refused | refused | allowed | goes on with a reindex whose step trapped |

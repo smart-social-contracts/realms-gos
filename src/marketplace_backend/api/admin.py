@@ -71,7 +71,7 @@ def my_roles() -> Dict[str, bool]:
     return {
         "is_controller": is_controller,
         "is_admin": is_controller or caller in get_admins(),
-        "is_reviewer": is_controller or caller in get_admins() or caller in get_reviewers(),
+        "is_reviewer": is_controller or caller in get_reviewers(),
     }
 
 

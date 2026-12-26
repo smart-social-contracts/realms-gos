@@ -424,7 +424,7 @@
     "admins_note": "Solo i controller del canister possono aggiungere o rimuovere admin, con una chiamata al canister. I controller sono admin senza comparire nell'elenco.",
     "no_admins": "Nessun admin in elenco: solo i controller possono usare questa sezione.",
     "reviewers_h": "Revisori ({count})",
-    "reviewers_note": "I revisori possono approvare e rifiutare gli invii, ma non gestiscono altro. Gli admin sono già revisori.",
+    "reviewers_note": "I revisori possono approvare e rifiutare gli invii, ma non gestiscono altro. Solo un controller li nomina; un admin non è revisore.",
     "remove": "Rimuovi",
     "add_reviewer": "Aggiungi revisore",
     "config_h": "Impostazioni del canister",

@@ -424,7 +424,7 @@
     "admins_note": "只有 canister 控制者可以通过 canister 调用添加或移除管理员。控制者无需列出即为管理员。",
     "no_admins": "未列出管理员：只有控制者可以使用此部分。",
     "reviewers_h": "审核员（{count}）",
-    "reviewers_note": "审核员可以批准和拒绝提交，但不能管理其他内容。管理员本身已是审核员。",
+    "reviewers_note": "审核员可以批准和拒绝提交，但不能管理其他内容。只有控制者可以任命审核员；管理员不是审核员。",
     "remove": "移除",
     "add_reviewer": "添加审核员",
     "config_h": "Canister 设置",

@@ -433,7 +433,7 @@
     "admins_note": "Only canister controllers can add or remove admins, with a canister call. Controllers are admins without being listed.",
     "no_admins": "No admins listed: only controllers can use this section.",
     "reviewers_h": "Reviewers ({count})",
-    "reviewers_note": "Reviewers can approve and reject submissions but manage nothing else. Admins are reviewers already.",
+    "reviewers_note": "Reviewers can approve and reject submissions but manage nothing else. Only a controller appoints them; an admin is not a reviewer.",
     "remove": "Remove",
     "add_reviewer": "Add reviewer",
     "config_h": "Canister settings",
