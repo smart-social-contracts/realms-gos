@@ -5,13 +5,14 @@ there. A log it cannot read completely gives nothing back, and what the log show
 The ledger's log is read by the bytes of principals, so the realm and its payee are named by real canister ids."""
 
 import json
+import re
 
 import pytest
 
 import fake_chain
 from api import treasury
 from core import ledger_log
-from ggg import PaymentAccount, Transfer
+from ggg import PaymentAccount, Token, Transfer
 from kit import call, later, ok
 from test_sweeps import REAL_CAPITAL as REALM, REAL_NORTH as PAYEE, blob, raw
 from test_treasury import LEDGER, allocate, balanced, funds, receive, setup_finance, start, suspended
@@ -155,6 +156,39 @@ def test_on_a_ledger_without_icrc3_a_person_states_what_they_saw(unconfirmed):
 def test_a_block_a_person_names_completes_the_payout(unconfirmed):
     out = ok("transfer_revert", "bob", transfer=unconfirmed.id, block=7)
     assert (out["status"], out["ledger_tx"]) == ("completed", "7") and funds()["ROADS"] == 50
+
+
+def test_a_payout_the_ledger_took_whose_answer_was_lost_is_completed_in_the_stated_block_and_the_books_match(
+        monkeypatch):
+    """A ledger that keeps the realm's balance and no ICRC-3 log takes the payout, and its answer is lost. The money
+    stays reserved, a revert with nothing stated gives nothing back, and once a person states the block it arrived in
+    the payout is completed there: nothing is given back, it is not paid again, and the books hold what the ledger
+    holds."""
+    monkeypatch.setattr(fake_chain, "SELF", REALM)
+    setup_finance()
+    allocate(ROADS=100)
+    receive(100)
+    fee = Token["REALM"].fee
+    held, took = {"main": 100}, []  # the realm's main account on the ledger, after the payment received was moved in
+
+    def transfer(arg):
+        took.append(int(re.search(r"amount = ([\d_]+) : nat", arg).group(1).replace("_", "")))
+        held["main"] -= took[-1] + fee
+        raise RuntimeError("no answer")  # the ledger took it; its answer does not come back
+
+    ledger = fake_chain.peer(LEDGER, icrc1_transfer=transfer, icrc1_balance_of=lambda arg: f"({held['main']:_} : nat)")
+    assert sum(funds().values()) == held["main"]
+    out = ok("transfer_create", "ctl", fund="ROADS", to=PAYEE, amount=40)
+    tid = out["transfer"]
+    assert (out["status"], took, held["main"], funds()["ROADS"]) == ("unconfirmed", [40], 50, 50)
+    refused = call("transfer_revert", "bob", transfer=tid)
+    assert refused["kind"] == "conflict" and "not_there" in refused["error"] and funds()["ROADS"] == 50
+    done = ok("transfer_revert", "bob", transfer=tid, block=3)
+    assert (done["status"], done["ledger_tx"]) == ("completed", "3")
+    assert Transfer[tid].status == "completed" and Transfer[tid].ledger_tx == "3"
+    assert sum(funds().values()) == held["main"] == 50 and balanced()
+    assert call("transfer_revert", "bob", transfer=tid)["ok"] is False
+    assert (took, sum(funds().values()), len(ledger.sent("icrc1_transfer"))) == ([40], held["main"], 1)
 
 
 @pytest.mark.parametrize("memo, done", [("TR-1", True), ("TR-9", False)], ids=["the payout", "another transfer"])
