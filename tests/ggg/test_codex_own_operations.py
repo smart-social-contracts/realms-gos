@@ -58,7 +58,7 @@ EFFECTS = {
 
 def test_the_list_is_closed():
     assert legislation.CODEX_OWN == {"codex_task_schedule", "codex_remember", "invoice_surcharge", "realm_stage_set"}
-    assert set(legislation.CODEX_OWN_READS) == {"invoice_due_list", "member_standing", "profile_get"}
+    assert set(legislation.CODEX_OWN_READS) == {"codex_facts", "invoice_due_list", "member_standing", "profile_get"}
 
 
 @pytest.mark.parametrize("name", sorted(EFFECTS))
