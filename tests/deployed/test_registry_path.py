@@ -418,13 +418,15 @@ def no_board(net, realm):
     realm.call("extension_uninstall", {"extension": "board"}, sender=net.people["ctl"])
 
 
-def test_a_manifest_up_to_the_size_of_a_json_field_installs(net, realm, no_board):
-    for chars in (60_000, JSON_MAX):
-        serve_extension(realm, manifest=compact(manifest_of_size(chars)))
-        out = install_board(net, realm, "call")
-        assert out["ok"], out
-        asked, stored, installed = left(realm)
-        assert installed == ["board"] and len(stored) == 1  # the row was written, after the frontend
+@pytest.mark.parametrize("chars", [60_000, JSON_MAX], ids=["60,000 characters", "a JSON field's most"])
+def test_a_manifest_up_to_the_size_of_a_json_field_installs(net, realm, no_board, chars):
+    """Each size is its own install of board 1.0.0, uninstalled after it (no_board): one name and version is one set of
+    files on the realm's frontend, so a second manifest under them would be refused."""
+    serve_extension(realm, manifest=compact(manifest_of_size(chars)))
+    out = install_board(net, realm, "call")
+    assert out["ok"], out
+    asked, stored, installed = left(realm)
+    assert installed == ["board"] and len(stored) == 1  # the row was written, after the frontend
 
 
 @pytest.mark.parametrize("route", ROUTES)
