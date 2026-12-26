@@ -106,14 +106,15 @@ realms local status                   # prints the UI URL; open /extensions/hell
 ```
 
 `publish` uploads the package to the local file registry; `--install` runs `extension_install`.
-The local realm trusts any code, so no review is needed. Publish again after each change, with a
-new `version`. See [Getting started](../getting-started.md).
+The local realm keeps marketplace approval on, and what you publish yourself needs no review: the tool computes the
+package's digest over the files the realm will take and names it as the install's `checksum`. In setup the founder's
+call approves it; after the launch the tool files a realm-wide proposal that names it and votes for it as the founder
+([Locally](../architecture/trust-and-registry.md#locally)). Publish again after each change, with a new `version`. See
+[Getting started](../getting-started.md).
 
 > **Note.** `realms local start` deploys the **released** realm that matches your CLI version
-> (`--version` picks another tag). No release has this contract yet (the latest, v0.8.0-rc2,
-> predates it), so until the next release the local realm runs the
-> [previous contract](README.md#status-of-the-contract). Until then, step 3's realm tests are
-> the way to check an extension against the current backend.
+> (`--version` picks another tag). Releases after v0.8.0-rc2 run this contract; v0.8.0-rc2 and earlier run the
+> [previous contract](README.md#status-of-the-contract).
 
 ## 5. Publish for real realms
 

@@ -542,10 +542,11 @@ whoever starts the run: a timer, `task_run`, the wait between steps, a schedule 
   refused for a delegate on a task that was not made under the grant it holds, else it could run, or plant steps in, a
   task the member wrote, with the member's own authority. A grant that replaced the one a task was tied to has no say
   in it.
-- **Editing makes the task the editor's.** The steps run with the authority of whoever wrote them. When anyone but
-  its creator edits a task (the member editing a delegate's, or someone who holds `all` editing another member's), the
-  editor becomes its creator: the steps run as the editor from then on, never as the earlier creator, and a task a
-  member edits is no longer tied.
+- **Editing makes the task the editor's.** The steps run with the authority of whoever wrote them. Only a task's
+  creator or a controller may edit it: a holder of `all` may cancel another member's task, which runs nothing in its
+  creator's name, but not edit, run, schedule or delete it. When anyone but its creator edits a task (the member
+  editing a delegate's, or a controller editing a member's), the editor becomes its creator: the steps run as the
+  editor from then on, never as the earlier creator, and a task a member edits is no longer tied.
 - **Tasks the member made are unchanged**, and so is the realm's own scheduler (`rearm`, the tasks of scheduled
   proposals).
 

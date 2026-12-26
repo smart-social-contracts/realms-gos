@@ -43,9 +43,11 @@ A call is allowed when at least one `permit` matches and no `forbid` matches.
 // Anyone may call a public operation.
 permit (principal, action in Realm::Action::"call", resource) when { context.public };
 
-// A user who holds the permission (or "all") may call the operation.
+// A user who holds the permission, or "all" for any permission but the Email senders' (email.deliver), may call
+// the operation.
 permit (principal, action in Realm::Action::"call", resource)
-  when { principal.permissions.contains("all") || principal.permissions.contains(context.permission) };
+  when { (principal.permissions.contains("all") && context.permission != "email.deliver")
+         || principal.permissions.contains(context.permission) };
 
 // A codex may call the operations it declared.
 permit (principal, action in Realm::Action::"call", resource)
@@ -79,6 +81,11 @@ forbid (principal, action, resource) when { context.delegated && context.signer_
 // Extensions and codices reach only the operations their manifest declares.
 forbid (principal, action, resource)
   when { (context.origin == "extension" || context.origin == "codex") && !context.declared.contains(context.op) };
+// The Email senders' permission serves an Email sender calling for itself: never a holder of "all", a delegate, a
+// codex, an extension, the shell or a task.
+forbid (principal, action, resource)
+  when { context.permission == "email.deliver"
+         && (principal.permissions.contains("all") || context.origin != "user" || context.delegated) };
 ```
 
 `context.delegable` says the call's tier is direct, the release has switched the operation on, and, under a grant by
@@ -140,8 +147,13 @@ A refusal names the forbids that fired, their ids and citations
 | A guest from another quarter | `GuestUser.permissions` |
 | A canister registered as a quarter | `quarter.sync` |
 | The capital at the other side of a link this realm has voted on (`SyncSource` or `Follower`) | `link.sync` |
+| A principal the realm's settings name as an Email sender (`Realm.email_senders`) | `email.deliver`, which no other source gives (below) |
 | Each **active** appointment | the position's profile, the department's permissions, and the operations of `Authority` rows granted to the department; nothing while its holder is suspended or banned |
 | A **suspended** member, instead of all the above | only what concerns themselves, of their member profile: the `self.*` permissions, `realm.data_view`, `extension.call`, `dispute.create`, `dispute.view`, `identity.submit`, `attribute.submit`, `request.file`, `tax.declare` and `license.apply` (`auth.SUSPENDED_KEEP`), whatever else the profile holds |
+
+`all` covers every permission but `email.deliver`. Only the realm's list of Email senders gives that one: a profile,
+seat, permission row or power of attorney that names it gives nothing, and a controller or the installer canister,
+which hold `all`, never hold it ([`core/email_senders.py`](../../src/realm_backend/core/email_senders.py)).
 
 Profiles are created at setup ([`api/setup.py`](../../src/realm_backend/api/setup.py), `PROFILES`):
 
