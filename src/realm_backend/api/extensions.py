@@ -6,9 +6,10 @@ from core import packages
 from core import sandbox
 from core import surrogates
 from core.change_list import read_json
-from core.frontend import EXT_HEADERS, store_files
+from core import layered_codex
+from core.frontend import EXT_HEADERS, commit, quote, store_files
 from core.db import JSON_MAX, Conflict, Fail, Forbidden, Unavailable, find, page, view
-from ggg import Department, Extension, Realm, User, UserProfile
+from ggg import ChapterSource, Department, Extension, Realm, User, UserProfile
 from core.op import WouldWait, dispatch, on_behalf, op, run
 from api.proposals import acting_seats, realm_wide
 
@@ -378,9 +379,28 @@ def store_frontend(package, prefix):
     frontend = Realm["1"].frontend_canister_id
     if not frontend or not package.frontend:
         return 0
+    name, version = prefix.strip("/").split("/")[1:3]
+    digest, keys = package.digest(), [prefix + path for path, *_ in package.frontend]
+    owner, ext = folders_of(name).get(version), Extension["id", name]
+    by_name = ext is not None and ext.status == "installed" and ext.version == version and not (ext.package or {}).get("url")
+    if owner is not None and (owner["digest"] == digest or by_name):
+        # The same files again, or the installed one by name replaced by other files at its version (a release's list that
+        # names another digest for it): the note covers both until the old keys the new package has not are deleted.
+        note_keys(name, version, digest, noted_keys(owner) + keys)
+    else:
+        claim_folder(name, version, digest, keys)
     try:
         yield from store_files(frontend, [(prefix + path, content_type, data)
                                           for path, content_type, data in package.frontend], EXT_HEADERS)
+        if not renote(name, version, digest, noted_keys(folders_of(name).get(version)) or keys):
+            raise Conflict(f"{name} was uninstalled while this install ran: its files under {prefix} are noted again, "
+                           "for the next install or uninstall")
+        extra = sorted(set(noted_keys(folders_of(name)[version])) - set(keys))
+        if extra:
+            yield from delete_keys(frontend, extra)
+            note_keys(name, version, digest, keys)
+    except Fail:
+        raise
     except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
         raise Fail(f"the realm's frontend did not store the files under {prefix}: {str(e)[:200]}")
     return len(package.frontend)
@@ -584,6 +604,99 @@ def check_install_args(args):
         check_extension_args(args)
 
 
+# Where the realm keeps, in its ``manifest_data``, whose files its frontend holds under /ext/<name>/<version>/:
+# ``{name: {version: {"digest": <package digest>, "keys": <checksum of the stored list of keys written>, "left": why an
+# uninstall could not delete them, when it could not}}}``.
+FOLDERS = "frontend_folders"
+
+
+def folders_of(name):
+    """The folders /ext/<name>/<version>/ the realm's frontend holds files of ``name`` in, by version."""
+    return ((Realm["1"].manifest_data or {}).get(FOLDERS) or {}).get(name) or {}
+
+
+def note_folder(name, version, entry):
+    """Note ``entry`` for /ext/<name>/<version>/, or forget the folder when ``entry`` is None."""
+    realm = Realm["1"]
+    data = realm.manifest_data or {}
+    folders = dict(data.get(FOLDERS) or {})
+    versions = {**(folders.get(name) or {}), version: entry}
+    if entry is None:
+        del versions[version]
+    folders[name] = versions
+    if not versions:
+        del folders[name]
+    kept = {**data, FOLDERS: folders}
+    if len(json.dumps(kept)) > JSON_MAX:
+        raise Fail(f"the realm can note no more folders of its frontend: uninstall an extension it no longer uses")
+    realm.manifest_data = kept
+
+
+def claim_folder(name, version, digest, keys):
+    """Before the first file of the package of ``digest`` goes to the realm's frontend under /ext/<name>/<version>/ (its
+    ``keys``): refuse it when files of another package went there first, which the frontend keeps after an install that
+    failed half way, and after an uninstall that could not delete them; it keeps an extension's files by its name and
+    version, so a member's page would mix the two. The same files may go there again, from any list that names them.
+    Otherwise the folder is now this package's, with the keys an uninstall deletes."""
+    owner = folders_of(name).get(version)
+    if owner is not None and owner["digest"] == digest:
+        return
+    if owner is not None:
+        why = (f"an uninstall of {name} could not delete them ({owner['left']}): uninstall {name} again"
+               if owner.get("left") else f"they stay after an install of it that failed: uninstall {name}")
+        raise Conflict(f"the realm's frontend holds the files of another package of {name} {version} "
+                       f"({owner['digest']}) under /ext/{name}/{version}/: {why}, which deletes the files of every "
+                       "version of it, or give this package another version")
+    note_keys(name, version, digest, keys)
+
+
+def note_keys(name, version, digest, keys):
+    """Note that /ext/<name>/<version>/ holds files of the package of ``digest``, and that ``keys`` are those that can lie
+    there: the list of them is kept by its checksum, the note stays small."""
+    text = json.dumps(sorted(set(keys)))
+    ref = layered_codex.checksum(text)
+    layered_codex.store_text(ref, text)
+    note_folder(name, version, {"digest": digest, "keys": ref})
+
+
+def noted_keys(entry):
+    """The keys the note ``entry`` says can lie in its folder."""
+    stored = ChapterSource["sha256", entry["keys"]] if entry else None
+    return json.loads(stored.source) if stored is not None else []
+
+
+def delete_keys(frontend, keys):
+    """Delete ``keys`` from the realm's frontend, in one batch. A generator; raises when the frontend refuses."""
+    yield from commit(frontend, [f"variant {{ DeleteAsset = record {{ key = {quote(key)} }} }}" for key in keys])
+
+
+def renote(name, version, digest, keys):
+    """After files went to /ext/<name>/<version>/: note them again when an uninstall forgot the folder meanwhile, so that
+    the next install or uninstall deals with them. Returns whether the folder is still this package's."""
+    entry = folders_of(name).get(version)
+    if entry is None:
+        note_keys(name, version, digest, keys)
+    return entry is not None and entry["digest"] == digest
+
+
+def clear_folders(name):
+    """Delete from the realm's frontend the files of every folder of ``name`` the realm noted, one batch each, and forget
+    each one cleared; one the frontend did not clear keeps its note, with the reason. A generator; returns the versions
+    left."""
+    frontend, left = Realm["1"].frontend_canister_id, []
+    for version, entry in sorted(folders_of(name).items()):
+        keys = noted_keys(entry)
+        try:
+            if frontend and keys:
+                yield from delete_keys(frontend, keys)
+        except Exception as e:  # noqa: BLE001  the realm's frontend refused, or ran out of cycles
+            note_folder(name, version, {**entry, "left": str(e)[:200]})
+            left.append(version)
+            continue
+        note_folder(name, version, None)
+    return left
+
+
 def refuse_overwrite(name, version, checksum=None, job=""):
     """Refuse to put the files of ``name`` ``version`` where those of another package of that name and version are in use, or
     are being put by an install task: the frontend keeps them by name and version, so a member's page would mix the two.
@@ -658,13 +771,21 @@ def extension_install(c, args):
 
 @op("extension.uninstall", governed=realm_wide)
 def extension_uninstall(c, args):
-    """Remove ``extension``, with its access and menu settings. An install of it that is still running fails, with the
-    reason: it would install the extension again when it ended."""
+    """Remove ``extension``, with its access and menu settings, and delete from the realm's frontend the files of every
+    version of it the realm wrote there, an install's that failed too: the same version may then be installed again,
+    from other files. It also takes away the files a failed install left of an extension no longer installed. An install
+    of it that is still running fails, with the reason: it would install the extension again when it ended. Returns
+    ``left``: the versions whose files the frontend did not delete, which a next uninstall tries again. A generator."""
     from api import installs  # it imports the codex module, which imports this one
 
-    ext = find(Extension, args["extension"])
-    installs.stop_installs_of(ext.id, f"{ext.id} was uninstalled while this install ran")
-    ext.delete()
+    name = args["extension"]
+    ext = Extension["id", name]
+    if ext is None and not folders_of(name):
+        find(Extension, name)  # the refusal any lookup gives of what does not exist
+    installs.stop_installs_of(name, f"{name} was uninstalled while this install ran")
+    if ext is not None:
+        ext.delete()
+    return {"left": (yield from clear_folders(name))}
 
 
 @op("extension.call")

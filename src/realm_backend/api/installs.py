@@ -857,11 +857,14 @@ def publish_package(job):
     """The extension's next ``frontend/`` file, copied to the realm's frontend, where the registry's go too
     (api.extensions.publish_frontend). A generator."""
     files, frontend = package_of(job), Realm["1"].frontend_canister_id
-    _, name, version = manifest_of(job, files)
+    manifest, name, version = manifest_of(job, files)
     paths, done = sorted(path for path in files if path.startswith("frontend/")), job.staged.get("published", 0)
     if not frontend or done >= len(paths):
         return "switch"
-    path = paths[done]
+    path, digest = paths[done], extensions.listed_digest(files, manifest)
+    keys = [f"/ext/{name}/{version}/{each_path}" for each_path in paths]
+    if done == 0:  # before the first file goes: the folder is this package's, or the package is refused
+        extensions.claim_folder(name, version, digest, keys)
     body = yield from packages.fetch(files, path, extensions.FRONTEND_FILE_MAX)
     if InstallJob["id", job.id].status != "running":
         return None
@@ -872,6 +875,9 @@ def publish_package(job):
     except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
         raise Fail(f"the realm's frontend did not store {key}: {str(e)[:200]}")
     job = InstallJob["id", job.id]
+    if job.status != "running":  # an uninstall ended it while the file was on its way: the file is noted again
+        extensions.renote(name, version, digest, keys)
+        return None
     job.staged = {**job.staged, "published": done + 1}
     return "publish_package"
 
