@@ -38,7 +38,8 @@ HEX = frozenset("0123456789abcdef")
 INVOICE_FIELDS = {
     "id": lambda v: isinstance(v, str) and 0 < len(v) <= 100,
     "status": lambda v: v in ("pending", "overdue"),
-    "amount": lambda v: (type(v) is int and v >= 0) or (isinstance(v, str) and 0 < len(v) <= 40 and v.isdigit()),
+    "amount": lambda v: (type(v) is int and v >= 0) or (isinstance(v, str) and 0 < len(v) <= 40 and v.isascii()
+                                                         and v.isdigit()),
     "symbol": lambda v: isinstance(v, str) and len(v) <= 32,
     "due_at": lambda v: type(v) is int and v >= 0,
     "reason": lambda v: isinstance(v, str) and len(v) <= 200,
@@ -116,7 +117,6 @@ def member_realm_accept(c, args):
     return out
 
 
-@op("follower.manage", governed=proposals.realm_wide, check=valid_member)
 def name_of(key):
     """The name realm ``key`` gives itself in realm_info, cut to NAME_MAX; "" when it does not answer, or answers no realm
     with a name in text: the id names the realm, and an answer of another kind changes nothing else. A generator."""
@@ -129,6 +129,7 @@ def name_of(key):
     return name[:links.NAME_MAX] if isinstance(name, str) else ""
 
 
+@op("follower.manage", governed=proposals.realm_wide, check=valid_member)
 def member_realm_remove(c, args):
     """End the membership of ``member``: ended by this realm and now, and the member realm is told. The votes it had not
     cast here are withdrawn; invoices already billed to it stay."""

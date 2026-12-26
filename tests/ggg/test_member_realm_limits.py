@@ -195,3 +195,22 @@ def test_a_vote_that_ended_there_and_takes_no_leg_gives_up_its_place_though_the_
     run_timers(3 * 86400)
     assert MembershipVote["id", f"{EU}:FV-1"].status == "closed"  # it ended there, is listed no more, and was refused
     assert MembershipVote["id", f"{EU}:FV-3"].status == "open"  # still listed: it is reported again at the next look
+
+
+def test_a_realm_of_realms_ends_a_membership_and_a_vote_that_waited_only_for_it_ends():
+    from ggg import FederalVoteLeg, MemberRealm
+    from test_member_realms import ES, FR, TERMS, due, leg, propose, union
+
+    union({**TERMS, "more_than": {"realms": 0}}, es=48, fr=68)
+    vote = propose()
+    leg(ES, vote, "passed")  # the vote waits for France's leg only
+    fake_chain.state["timers"][:] = []
+    told = len(fake_chain.state["peers"][FR].sent("link_notify"))
+    ok("member_realm_remove", "ctl", member=FR)
+    assert MemberRealm["id", FR].status == "ended"
+    ended = fake_chain.state["peers"][FR].sent("link_notify")[told:]
+    assert ended and "Ended" in ended[-1]["status"]  # France is told, as an operation of the realm
+    assert FederalVoteLeg["id", f"{vote}:{FR}"].status == "open"  # its leg is cancelled in the messages after
+    due()
+    assert FederalVoteLeg["id", f"{vote}:{FR}"].status == "cancelled"
+    assert FederalVote["id", vote].status == "passed"  # all its legs are in: it ends
