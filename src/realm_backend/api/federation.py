@@ -243,9 +243,18 @@ def federal_vote_propose(c, args):
 @op("realm.data_view", read=True, returns="votes")
 def federal_vote_list(c, args):
     """One page of the federal votes this realm holds, by id (``from``, ``count``); with ``status`` (open, passed,
-    failed or cancelled) only those. Returns ``votes`` and ``next``."""
+    failed or cancelled) only those. Each vote names ``proposal``: this realm's own proposal that is the vote's local
+    leg, the ballot its members vote on, or "" while the realm has none for it. Returns ``votes`` and ``next``."""
     rows, more = page(FederalVote, args, lambda v: not args.get("status") or v.status == args["status"])
-    return {"votes": [shown(v) for v in rows], "next": more}
+    return {"votes": [{**shown(v), "proposal": own_proposal(v)} for v in rows], "next": more}
+
+
+def own_proposal(v):
+    """The id of this realm's own proposal that is the local leg of ``v``, or "" when it has none. The capital and a
+    quarter alike keep their own leg under ``leg_id(v.id, self)``; the capital's legs of the quarters name the
+    quarters' proposals, which are not this realm's."""
+    leg = FederalVoteLeg["id", leg_id(v.id, chain.self_id())]
+    return leg.proposal_id if leg is not None else ""
 
 
 def shown(v):

@@ -374,6 +374,43 @@ def test_a_quarter_finds_its_own_leg_by_its_proposal(monkeypatch):
     assert legislation.is_reserved("proposal_vote", {"proposal": out["proposal"], "choice": "yes"})
 
 
+# ---- The ballot federal_vote_list names for each vote
+
+
+def test_the_capital_lists_its_own_leg_as_a_votes_ballot_not_a_proposal_titled_like_it():
+    capital(*QUARTERS)
+    for q in QUARTERS:
+        reply(q, "federation_message", proposal="P-1", voters=9)  # each quarter's leg is its own P-1
+    titled = ok("proposal_create", "alice", title="FV-1: Adopt tax policy 3")["proposal"]
+    v = ok("federal_vote_propose", "alice", title="Adopt tax policy 3", action=ACTION)["vote"]
+    own = FederalVoteLeg[federation.leg_id(v, fake_chain.SELF)].proposal_id
+    assert titled == "P-1" and v == "FV-1"
+    [listed] = ok("federal_vote_list", "alice")["votes"]
+    assert (listed["id"], listed["proposal"]) == (v, own) and own != titled
+
+
+def test_a_quarter_lists_the_leg_the_capitals_message_opened_as_a_votes_ballot(monkeypatch):
+    quarter(monkeypatch, "north")
+    titled = ok("proposal_create", "alice", title="FV-7: Uninstall the codex")["proposal"]
+    out = ok("federation_message", CAPITAL, topic="federal_vote.open", body=opened("FV-7", CODEX_CHANGE))
+    [listed] = ok("federal_vote_list", "alice")["votes"]
+    assert (listed["id"], listed["proposal"]) == ("FV-7", out["proposal"]) and out["proposal"] != titled
+
+
+def test_a_vote_whose_leg_is_not_there_yet_names_no_ballot():
+    capital("north")
+    seen = {}
+
+    def opens(args):  # the vote is recorded before the quarters answer; its legs come after
+        seen["votes"] = ok("federal_vote_list", "alice")["votes"]
+        return {"ok": True, "proposal": "P-1"}
+
+    fake_chain.peer("north", federation_message=opens)
+    v = ok("federal_vote_propose", "alice", title="First", action=ACTION)["vote"]
+    assert [(x["id"], x["status"], x["proposal"]) for x in seen["votes"]] == [(v, "open", "")]
+    assert ok("federal_vote_list", "alice")["votes"][0]["proposal"] == FederalVoteLeg[f"{v}:{fake_chain.SELF}"].proposal_id
+
+
 # ---- How the quarters learn that a vote ended
 
 

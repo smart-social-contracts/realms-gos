@@ -1179,12 +1179,20 @@ def invoice_fee_rebook(c, args):
 
 @op("self.data_view", read=True)
 def my_invoices(c, args):
-    """One page of your ``invoices`` (``from``, ``count``), each with its status and ``pay_to``, the ledger account to
-    pay it into; ``next`` continues it. A page ends before the invoice that would take it past about a million
-    characters (core.db.sized), and then holds fewer than ``count``."""
+    """One page of your ``invoices`` (``from``, ``count``), each with its status, ``pay_to``, the ledger account to
+    pay it into, and the ``decimals`` and ``ledger`` of its token, which its ``amount`` is counted in base units of
+    (None and "" for a symbol the realm holds no token for); ``next`` continues it. A page ends before the invoice
+    that would take it past about a million characters (core.db.sized), and then holds fewer than ``count``."""
     rows, nxt = page_by(Invoice, "payer", f"User:{c.user}", args)
-    shown, nxt = sized(rows, show, nxt)
+    shown, nxt = sized(rows, owed, nxt)
     return {"invoices": shown, "next": nxt}
+
+
+def owed(inv):
+    """The invoice ``inv`` as its payer reads it: with the decimals and the ledger of its token, so that what to send
+    reads in tokens on the ledger the realm checks, not in base units."""
+    token = Token["id", inv.symbol] if inv.symbol else None
+    return {**show(inv), "decimals": token.decimals if token else None, "ledger": token.ledger if token else ""}
 
 
 # --- treasury -------------------------------------------------------------------------------------

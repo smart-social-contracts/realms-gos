@@ -1376,6 +1376,25 @@ def test_a_token_moved_while_its_account_is_read_changes_nothing(monkeypatch):
     assert funds()["ROOT"] == 120 and "collected" not in Invoice[inv].payment
 
 
+def test_my_invoices_name_the_decimals_and_the_ledger_of_each_invoices_token():
+    setup_finance()
+    ok("token_register", "bob", symbol="EURX", ledger="eurx-ledger", decimals=6, fee=10)
+    ok("invoice_create", "bob", payer="alice", amount=5_000_000, items=one_item(5_000_000), symbol="EURX")
+    ok("invoice_create", "bob", payer="alice", amount=10, items=one_item(10))
+    realm = Token["REALM"]
+    assert [(i["symbol"], i["amount"], i["decimals"], i["ledger"]) for i in ok("my_invoices", "alice")["invoices"]] == [
+        ("EURX", "5000000", 6, "eurx-ledger"), ("REALM", "10", realm.decimals, realm.ledger)]
+
+
+def test_an_invoice_in_a_symbol_the_realm_holds_no_token_for_names_no_decimals():
+    setup_finance()
+    ok("token_register", "bob", symbol="EURX", ledger="eurx-ledger", decimals=6, fee=10)
+    ok("invoice_create", "bob", payer="alice", amount=7, items=one_item(7), symbol="EURX")
+    Token["EURX"].delete()
+    [row] = ok("my_invoices", "alice")["invoices"]
+    assert (row["symbol"], row["decimals"], row["ledger"]) == ("EURX", None, "")
+
+
 def test_reports_and_my_invoices_are_paginated():
     setup_finance()
     reports = [ok("report_issue", "bob", period="FY2026")["report"] for _ in range(3)]

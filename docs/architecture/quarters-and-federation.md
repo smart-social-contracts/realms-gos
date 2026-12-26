@@ -450,7 +450,9 @@ result only once it has reported its own leg or the time to report has ended.
 open at once, since each opens a vote in every quarter: another is refused until one ends. `federal_vote_list` shows a vote's action and
 the result of running it without what the action's operation keeps secret (`secret=`), as a proposal is
 shown, and neither the capital's result nor a quarter's record of the messages that carry the vote keeps
-it: the quarters run the action from the vote itself.
+it: the quarters run the action from the vote itself. Each vote it lists names `proposal`, the realm's own proposal that is the
+vote's local leg and so its ballot, or "" while the realm has none for it: a page finds a vote's ballot by
+that id, never by a title.
 
 The capital tells each quarter how a vote ended, its result or its cancellation, in a message of its
 own, so a quarter that is down, upgrading, refuses it or answers what is no reply holds up no other.
