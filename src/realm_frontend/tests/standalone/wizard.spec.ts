@@ -143,7 +143,10 @@ test('a second member joins through the Terms step', async ({ page }) => {
 		await expect(next).toBeEnabled();
 		await next.click();
 
-		await frame.getByRole('button', { name: 'Join Realm' }).click();
+		// A button still disabled would make the click wait out the whole test.
+		const join = frame.getByRole('button', { name: 'Join Realm' });
+		await expect(join).toBeEnabled({ timeout: 60_000 });
+		await join.click();
 		await expect(frame.getByText(/You've successfully joined the realm/)).toBeVisible({
 			timeout: 120_000
 		});
