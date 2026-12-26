@@ -32,6 +32,10 @@ MEASURES = ("realms", "population", "votes", "weight")
 ABSENT = ("no", "ignore", "wait")
 PASSED = ("accepted", "executed", "execution_scheduled")
 _timer = {"armed": False}  # one chain of ticks per heap: an upgrade empties it and ``resume`` starts it again
+LOOK_PAUSE = 5 * 60  # seconds: the shortest time between the starts of two looks
+LOOK_STUCK = 6 * HOUR  # a look still running after this long is taken for dead (it trapped, or waits for good)
+# At most one look waiting and one running, and when the last one started; an upgrade empties it, as it does the timers.
+_looks = {"set": False, "last": 0, "running": 0}
 
 
 # ---- The links
@@ -129,7 +133,7 @@ def changed(link):
     """A membership link became active, or ended (api.links): the first look comes in the next message, and an ended one
     withdraws the legs that were not cast, on both sides."""
     if link.status == "active":
-        chain.set_timer(0, look)
+        request_look()
     elif isinstance(link, Membership):
         for mine in open_here(link.id):
             withdraw(mine)
@@ -613,15 +617,40 @@ def arm():
 
 
 def resume():
-    """Timers do not survive an upgrade."""
+    """Timers do not survive an upgrade, nor does a look waiting or running."""
     _timer["armed"] = False
+    _looks.update(set=False, running=0)
     arm()
 
 
 def tick():
     _timer["armed"] = False
     arm()  # first: a look that fails leaves the next one set
-    yield from look()
+    request_look()
+
+
+def request_look():
+    """A look soon: at once when the last one started LOOK_PAUSE ago or more, else when that pause is over. At most one
+    waits at a time, and one that waits answers every notice that comes meanwhile, so none is lost: whoever can tell this
+    realm to look (link_notify, from any realm it is linked to) makes it look once a pause at most, however often it
+    tells it."""
+    if _looks["set"]:
+        return
+    _looks["set"] = True
+    chain.set_timer(max(0, _looks["last"] + LOOK_PAUSE - chain.now()), started)
+
+
+def started():
+    """The look that waited, unless one is still running: then it waits a pause more. A generator."""
+    running = _looks["running"]
+    if running and chain.now() - running < LOOK_STUCK:
+        chain.set_timer(LOOK_PAUSE, started)
+        return
+    _looks.update(set=False, last=chain.now(), running=chain.now())
+    try:
+        yield from look()
+    finally:
+        _looks["running"] = 0
 
 
 def look():
