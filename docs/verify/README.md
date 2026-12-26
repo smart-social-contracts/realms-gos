@@ -39,9 +39,9 @@ Not from a realm's own frontend: the signer must not serve its own verifier. The
 
 > **https://smart-social-contracts.github.io/realms-gos/verify/**
 
-which is the address on every journal sheet's QR code, so it must not change. `.github/workflows/verify-pages.yml` assembles a
+which is the address on every journal sheet's QR code, so it must not change. The job `page` of `.github/workflows/live.yml` assembles a
 site with this folder's `index.html` as `verify/index.html` and nothing else, and deploys it. It runs on pushes to `main` that
-touch the page, and by hand (`workflow_dispatch`); a deployment to Pages comes from `main`, so the page goes out with the
+touch the page, and by hand (`workflow_dispatch` with `page`); a deployment to Pages comes from `main`, so the page goes out with the
 release that merges `feat/layered-codex` into `main`. To turn it on, in the repository's **Settings → Pages → Build and
 deployment → Source**, choose **GitHub Actions**. The same file can also be attached to each release, so that it runs from disk.
 It asks a replica only to read a proof (an anonymous query).

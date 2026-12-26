@@ -21,7 +21,7 @@
 #
 # packages/README.md has the full how-to.
 
-name: "[Extension SDK] Release: npm packages"
+name: npm
 
 on:
   push:

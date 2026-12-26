@@ -1,0 +1,95 @@
+name: Onboarding
+description: >-
+  A fresh Ubuntu 24.04 desktop in a virtual machine does what a new developer does (devenv/devenv.sh run): install the
+  realms CLI, start a local realm, scaffold an extension and a codex, publish them, press a button in the browser.
+  Run it after actions/checkout, on ubuntu-24.04.
+
+inputs:
+  cli-source:
+    description: "checkout (this tree's CLI, with the realm of the latest published release), pypi, or wheel"
+    required: true
+  cli-wheel:
+    description: "wheel: the realms_gos-*.whl to install"
+    default: ""
+  realm-files:
+    description: "wheel: the folder with the realm's files, when that release is not published yet"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Free disk space, enable KVM and install QEMU
+      shell: bash
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+          | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        ls -l /dev/kvm
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils genisoimage
+
+    - name: Restore base image
+      id: base
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/.cache/realms-devenv/base-qemu.qcow2
+          ~/.cache/realms-devenv/base-qemu.stamp
+          ~/.cache/realms-devenv/id_ed25519
+          ~/.cache/realms-devenv/id_ed25519.pub
+        key: devenv-base-qemu-${{ hashFiles('devenv/cloud-init/**', 'devenv/guest/provision.sh', 'devenv/browser-check/package.json') }}
+
+    - name: Build base image (Ubuntu 24.04 + GNOME)
+      shell: bash
+      env:
+        DEVENV_HYPERVISOR: qemu
+        DEVENV_CPUS: "4"
+        DEVENV_MEMORY_MB: "8192"
+      run: devenv/devenv.sh base
+
+    - name: Save base image
+      if: steps.base.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/.cache/realms-devenv/base-qemu.qcow2
+          ~/.cache/realms-devenv/base-qemu.stamp
+          ~/.cache/realms-devenv/id_ed25519
+          ~/.cache/realms-devenv/id_ed25519.pub
+        key: ${{ steps.base.outputs.cache-primary-key }}
+
+    # The VM gets this job's read-only token for the GitHub API requests of the CLI and icp-cli: without one, a runner
+    # shares 60 an hour with others on its address.
+    - name: Run the developer onboarding in a fresh VM
+      shell: bash
+      env:
+        DEVENV_HYPERVISOR: qemu
+        DEVENV_CPUS: "4"
+        DEVENV_MEMORY_MB: "8192"
+        DEVENV_OUT: ${{ github.workspace }}/devenv-artifacts
+        CLI_SOURCE: ${{ inputs.cli-source }}
+        CLI_WHEEL: ${{ inputs.cli-wheel }}
+        REALM_FILES: ${{ inputs.realm-files }}
+        GH_TOKEN: ${{ github.token }}
+        ICP_CLI_GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        if [ "$CLI_SOURCE" = checkout ]; then
+          REALM_VERSION=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          export REALM_VERSION
+        fi
+        devenv/devenv.sh run
+
+    - name: Console logs
+      if: failure()
+      shell: bash
+      run: tail -n 200 ~/.cache/realms-devenv/{provision-status,console-base,console-run}.log 2>/dev/null || true
+
+    - name: Upload the log, screenshots and console
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: onboarding-${{ inputs.cli-source }}
+        path: devenv-artifacts/
+        if-no-files-found: warn

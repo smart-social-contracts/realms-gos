@@ -8,7 +8,7 @@ when a blocking test did not pass.
 
 A test passed when its job in release.yml succeeded and so did every job of it in this run. Both are read, because
 GitHub counts a call of a reusable workflow a success when its jobs succeeded or were skipped: a job whose `if:` is
-false in a release (as realm-wasm and e2e of ci-pr.yml were on every push) would otherwise pass unseen. Failed,
+false in a release would otherwise pass unseen. Failed,
 cancelled, skipped, unfinished and missing all count as not passed, and so does anything this script cannot read.
 
 From the environment:

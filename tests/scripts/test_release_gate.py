@@ -92,7 +92,7 @@ def test_a_final_is_refused_when_a_test_job_did_not_succeed(tmp_path, result):
 
 @pytest.mark.parametrize("conclusion", ["failure", "cancelled", "skipped", "timed_out", None])
 def test_a_final_is_refused_when_a_job_inside_a_test_did_not_succeed(tmp_path, conclusion):
-    # The call of ci-pr.yml says success when its e2e job was skipped: the job itself is read too.
+    # The call of a workflow says success when a job of it was skipped: the job itself is read too.
     status, out, _ = gate(tmp_path, jobs=with_conclusion("CI (PR) / e2e / realms-local-e2e", conclusion))
     assert status == 1
     assert f"- CI (PR) / e2e / realms-local-e2e: {conclusion or 'completed'}" in out

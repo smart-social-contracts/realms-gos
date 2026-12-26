@@ -18,7 +18,7 @@ export default defineConfig({
 	reporter: [
 		['list'],
 		['html', { outputFolder: 'playwright-report/smoke', open: 'never' }],
-		// What scripts/smoke_issue.sh reads to say which checks failed.
+		// What scripts/red_issue.sh reads to say which checks failed.
 		['json', { outputFile: 'test-results/smoke/report.json' }]
 	],
 	use: {

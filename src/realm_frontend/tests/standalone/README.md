@@ -40,4 +40,5 @@ only learns where the replica is), and pass the same `CASALS_HOME` and an `E2E_D
 
 Every test records a screenshot and a video, and a failed test also a trace, into `test-results/standalone`, and the HTML report goes to
 `playwright-report/standalone` (`npx playwright show-report playwright-report/standalone`). CI runs the same
-commands in the `[GOS] Test: E2E whole product` workflow (`realms-e2e.yml`) and uploads both folders, whether the run passes or not.
+commands every night (`browser` in `nightly.yml`) and uploads both folders, whether the run passes or not. The tests tagged
+`@basic` also run on every pull request, on a small setup without Casals: `scripts/e2e_basic.sh`.

@@ -10,7 +10,6 @@ signed. This passes only when a run of release.yml for the tag, on the commit th
 run may have failed tests; its gate and its draft must still have succeeded.
 
 A release made before the gate existed has no run with a gate job, and is refused. Anything this cannot read fails.
-Writes `final` (true/false) to GITHUB_OUTPUT.
 """
 
 import json
@@ -61,9 +60,6 @@ def main() -> int:
     tag, repo = sys.argv[1], os.environ.get("GITHUB_REPOSITORY", "")
     final = is_final(tag)
     print(f"{tag} is a {'final release' if final else 'release candidate'}")
-    if os.environ.get("GITHUB_OUTPUT"):
-        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-            f.write(f"final={'true' if final else 'false'}\n")
     try:
         sha = gh(f"repos/{repo}/commits/{tag}", ".sha")[0]
         runs = gh(f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?head_sha={sha}&per_page=100",

@@ -17,6 +17,9 @@ NET="$E2E_DIR/network"
 export CASALS_HOME="$E2E_DIR/casals-home" REALM_IDENTITY="$ID"
 step() { printf '\n== %s (%ss)\n' "$*" "$SECONDS"; }
 
+in_net() { (cd "$NET" && icp "$@"); }
+trap 'kill $(jobs -p) 2> /dev/null || true; in_net network stop local > /dev/null 2>&1 || true' EXIT
+
 step "Build: the backends, the realm's page and the extensions"
 mkdir -p "$NET/artifacts" "$CASALS_HOME/realms-product"
 packages=$(python3 - <<'PY'
@@ -27,10 +30,11 @@ print("\n".join(dict.fromkeys(core + codex["dependencies"])))
 PY
 )
 {
+  export PYTHONHASHSEED=0
   CANISTER_CANDID_PATH="$PWD/src/realm_backend/realm_backend.did" python3 scripts/pack_realm_backend.py --variant test
   template=$(python3 scripts/basilisk_cedar_template.py marketplace)
   [ -f "$template" ]
-  BASILISK_TEMPLATE_WASM="$template" CANISTER_CANDID_PATH="$PWD/src/marketplace_backend/marketplace_backend.did" \
+  BASILISK_TEMPLATE_WASM="$template" CANISTER_CANDID_PATH="$NET/artifacts/marketplace_backend.did" \
     python3 -m basilisk marketplace_backend src/marketplace_backend/main.py
   cp .basilisk/marketplace_backend/marketplace_backend.wasm "$NET/artifacts/"
 } > "$E2E_DIR/backends.log" 2>&1 & backends=$!
@@ -43,11 +47,12 @@ PY
 # Three at a time: each is an npm ci and a vite build of its own.
 xargs -P 3 -I{} realms files build --extensions {} <<< "$packages" > "$E2E_DIR/extensions.log" 2>&1 & extensions=$!
 
-python3 - "$NET/artifacts/file_registry.wasm.gz" <<'PY'
-import hashlib, json, sys, urllib.request
+python3 - "$NET/artifacts/file_registry.wasm" <<'PY'
+import gzip, hashlib, json, sys, urllib.request
 wasm = next(w for w in json.load(open("casals.local.json"))["registry"]["wasms"] if w["family"] == "file-registry")
 repo, asset = wasm["source"].removeprefix("release:").rsplit(":", 1)
-data = urllib.request.urlopen("https://github.com/{}/releases/download/{}/{}".format(*repo.split("@"), asset)).read()
+url = "https://github.com/{}/releases/download/{}/{}".format(*repo.split("@"), asset)
+data = gzip.decompress(urllib.request.urlopen(url).read())
 if hashlib.sha256(data).hexdigest() != wasm["sha256"]:
     sys.exit(f"{asset} is not the file casals.local.json names")
 open(sys.argv[1], "wb").write(data)
@@ -62,12 +67,10 @@ environments:
   - {name: local, network: local}
 canisters:
   - name: file_registry
-    recipe: {type: "@dfinity/prebuilt@v2.0.0", configuration: {path: artifacts/file_registry.wasm.gz}}
+    recipe: {type: "@dfinity/prebuilt@v2.0.0", configuration: {path: artifacts/file_registry.wasm}}
   - name: marketplace_backend
     recipe: {type: "@dfinity/prebuilt@v2.0.0", configuration: {path: artifacts/marketplace_backend.wasm}}
 YAML
-in_net() { (cd "$NET" && icp "$@"); }
-trap 'in_net network stop local > /dev/null 2>&1 || true' EXIT
 in_net network start -d local
 for part in backends page extensions; do
   wait "${!part}" || { cat "$E2E_DIR/$part.log"; echo "::error::the build of the $part failed"; exit 1; }

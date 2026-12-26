@@ -2,10 +2,9 @@
 
 A fresh Ubuntu 24.04 + GNOME (minimal) VM that walks through the developer
 journey end to end, driven entirely from the command line. The same entry
-point runs on a laptop and in GitHub Actions (`.github/workflows/devenv.yml`):
-with this checkout's CLI on every pull request and push to `main`, with the CLI
-from PyPI weekly, and with a release's own wheel before that wheel goes to PyPI
-(`release-verify.yml` uploads it only if this run passes).
+point runs on a laptop and in GitHub Actions (`.github/actions/onboarding`):
+with this checkout's CLI every night, with the CLI from PyPI weekly, and with a
+release's own files before its draft is made (`release.yml`).
 
 ```bash
 devenv/devenv.sh run
@@ -58,6 +57,7 @@ virtualization), otherwise QEMU without KVM (very slow). Force one with
 devenv/devenv.sh run [--keep]   # whole flow; --keep leaves the VM running afterwards
 devenv/devenv.sh run --cli-source pypi [--cli-version X]   # the CLI from PyPI instead
 devenv/devenv.sh run --cli-source wheel --cli-wheel FILE    # the CLI from a wheel file
+#   … --realm-files DIR         # and the realm from files that are not published yet
 devenv/devenv.sh base [--force] # build (or rebuild) the base image only
 devenv/devenv.sh up [--gui]     # boot a fresh VM from the base image
 devenv/devenv.sh ssh [cmd]      # shell or command in the VM (user dev, password dev)

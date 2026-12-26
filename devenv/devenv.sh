@@ -31,6 +31,9 @@ CLI_SOURCE="${CLI_SOURCE:-checkout}"
 CLI_VERSION="${CLI_VERSION:-}"
 # With --cli-source wheel: the realms-gos wheel to install in the VM (guest/onboard.sh).
 CLI_WHEEL="${CLI_WHEEL:-}"
+# A folder with a release's files that nobody can download yet (realm-backend-TAG.wasm.gz, realm-frontend-TAG.tar.gz and
+# checksums-TAG.txt): they go where the CLI keeps what it downloads.
+REALM_FILES="${REALM_FILES:-}"
 UBUNTU_RELEASE=noble
 IMAGE_NAME="${UBUNTU_RELEASE}-server-cloudimg-amd64.img"
 IMAGE_BASE_URL="https://cloud-images.ubuntu.com/${UBUNTU_RELEASE}/current"
@@ -429,6 +432,12 @@ cmd_run() {
     local wheel_name; wheel_name=$(basename "$CLI_WHEEL")
     vm_ssh "rm -rf ~/wheel && mkdir ~/wheel && cat > ~/wheel/$wheel_name" < "$CLI_WHEEL"
   fi
+  if [ -n "$REALM_FILES" ]; then
+    local tag; tag=$(cd "$REALM_FILES" && ls checksums-*.txt); tag=${tag#checksums-}; tag=${tag%.txt}
+    log "copy the files of realm release $tag into the VM"
+    tar -C "$REALM_FILES" -cf - "realm-backend-$tag.wasm.gz" "realm-frontend-$tag.tar.gz" "checksums-$tag.txt" \
+      | vm_ssh "mkdir -p ~/.realms/cache/realms-gos/$tag && tar -xf - -C ~/.realms/cache/realms-gos/$tag"
+  fi
 
   log "running guest/onboard.sh in the VM"
   set +e
@@ -467,6 +476,7 @@ main() {
       --cli-source) CLI_SOURCE="$2"; shift 2 ;;
       --cli-version) CLI_VERSION="$2"; shift 2 ;;
       --cli-wheel) CLI_WHEEL="$2"; shift 2 ;;
+      --realm-files) REALM_FILES="$2"; shift 2 ;;
       --out) OUT="$2"; shift 2 ;;
       -h|--help) usage ;;
       *) args+=("$1"); shift ;;
