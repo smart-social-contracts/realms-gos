@@ -185,11 +185,13 @@ def tender_get(c, args):
     return {"tender": {**view(t, *SHOWN), "requester": t.requester.id, "bids": [shown(b) for b in t.bids]}}
 
 
-@op("bid.submit", returns="bid")
+@op("bid.submit", returns="bid", secret=("payload_ref",))
 def bid_submit(c, args):
     """For ``vendor``, an active organization you represent, bid on the open ``tender``: ``payload_ref`` (the encrypted
     bid) and ``payload_hash``, the ``sha256:`` of ``price:nonce``. One bid per vendor and tender, or per lot: a bid
-    prices the one ``lot`` it names, which a tender with lots needs and one without refuses. Returns ``bid``."""
+    prices the one ``lot`` it names, which a tender with lots needs and one without refuses. ``payload_ref`` is secret:
+    no audit event, proposal, pending action, log or legislation keeps it, and the bid shows it once bidding has closed
+    (``shown``). Returns ``bid``."""
     t, org = find(Tender, args["tender"]), find(Organization, args["vendor"])
     representing(c, org)
     now = chain.now()

@@ -102,6 +102,7 @@ OWN = {
     "member_standing": ("direct", "office", None, None),
     "invoice_due_list": ("direct", "office", None, None),
     "invoice_surcharge": ("direct", "office", None, None),
+    "court_list": ("direct", "justice", None, None),
     "db_convert_indexes": ("none", None, None, None),
     # The installer's step that pins the realm's own folders on its frontend (api.setup): no member's act.
     "frontend_pin": ("none", None, None, None),

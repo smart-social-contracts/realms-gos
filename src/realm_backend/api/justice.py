@@ -156,7 +156,7 @@ def notify(recipient, topic, title, body, sender):
     return n.id
 
 
-@op("dispute.create", returns="dispute")
+@op("dispute.create", returns="dispute", secret=("description_ref",))
 def dispute_file(c, args):
     """File a dispute titled ``title`` against ``respondent`` (an ``Entity:id`` ref, or a user id), with optional
     ``subject`` (e.g. ``Contract:C-9``) and ``description_ref``. Returns ``dispute``.
@@ -269,7 +269,7 @@ def case_assign(c, args):
 EVIDENCE_SIDE_MAX = (JSON_MAX - 2048) // 2
 
 
-@op("dispute.create", returns="evidence")
+@op("dispute.create", returns="evidence", secret=("ref",))
 def evidence_submit(c, args):
     """As a party to ``case`` (assigned or in progress), submit evidence: ``ref`` (an encrypted reference) and its
     ``hash`` (``sha256:…``). Each side, the plaintiff's and the defendant's, files at most half of what the case's
@@ -435,7 +435,7 @@ def verdict_modify_terms(c, args):
     return {"verdict": v.id}
 
 
-@op("dispute.create", returns="appeal")
+@op("dispute.create", returns="appeal", secret=("grounds_ref",))
 def appeal_file(c, args):
     """As a party, appeal the issued ``verdict`` within 14 days to ``court`` (default the issuing court's parent),
     which must rank above the issuing court; optional ``grounds_ref``. Returns ``appeal`` and ``court``."""
@@ -621,6 +621,21 @@ def court_create(c, args):
     court = Court(id=next_id(Court, "COURT"), name=args["name"], operator=operator, level=level,
                   jurisdiction=args.get("jurisdiction", ""), parent=parent, license=lic.id if lic else "")
     return {"court": court.id}
+
+
+COURT_SHOWN = ("id", "name", "operator", "level", "jurisdiction", "parent", "status")
+
+
+@op("dispute.create", read=True, returns="courts")
+def court_list(c, args):
+    """The realm's courts, ``count`` rows at a time (default 100, at most 500) from row ``from`` (default 1), a closed one
+    too: each one's ``id``, ``name``, ``operator`` (``Department:id`` or ``Organization:id``, whoever runs it), ``level``,
+    ``jurisdiction``, ``parent`` (the court its appeals go to) and ``status``. Whoever may file a dispute reads where it
+    may go; the court that takes it is named when it is accepted (dispute_accept). Returns ``courts`` and ``next``, the
+    ``from`` of the next page (null at the end). A page also ends by size (core.db.sized)."""
+    rows, nxt = page(Court, args)
+    shown, nxt = sized(rows, lambda court: view(court, *COURT_SHOWN), nxt)
+    return {"courts": shown, "next": nxt}
 
 
 @op("org.appoint", governed=realm_wide, returns="judge")

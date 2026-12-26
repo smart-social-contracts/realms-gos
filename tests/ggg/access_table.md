@@ -194,6 +194,7 @@ call and checks every cell.
 | dispute_list_all | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `dispute.view_all` |
 | resolution_query | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `resolution.query` |
 | dispute_file | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `dispute.create` |
+| court_list | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `dispute.create` |
 | dispute_withdraw | refused | refused | refused | refused | allowed | refused | refused | refused | refused | refused | `dispute.create`; only the claimant; the officer column is the claimant |
 | dispute_accept | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `dispute.accept` |
 | dispute_reject | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `dispute.reject` |

@@ -228,6 +228,7 @@ CALLS = {
     "dispute_list_all": (None, {}, "Justice"),
     "resolution_query": (None, {}, "Justice"),
     "dispute_file": (None, {"respondent": "mallory", "title": "Rubbish left in the street"}, None),
+    "court_list": (None, {}, None),
     "dispute_withdraw": (officer_disputes, lambda: {"dispute": ID["officers"]}, None),
     "dispute_accept": (None, lambda: {"dispute": ID["dispute"], "court": ID["north"]}, "Justice"),
     "dispute_reject": (None, lambda: {"dispute": ID["dispute"]}, "Justice"),
