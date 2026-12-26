@@ -53,9 +53,8 @@ ABSENT = ("no", "ignore", "wait")
 PASSED = ("accepted", "executed", "execution_scheduled")
 _timer = {"armed": False}  # one chain of ticks per heap: an upgrade empties it and ``resume`` starts it again
 LOOK_PAUSE = 5 * 60  # seconds: the shortest time between the starts of two looks
-LOOK_STUCK = 6 * HOUR  # a look still running after this long is taken for dead (it trapped, or waits for good)
-# At most one look waiting and one running, and when the last one started; an upgrade empties it, as it does the timers.
-_looks = {"set": False, "last": 0, "running": 0}
+# Whether a look waits, at most one, and when the last one started; an upgrade empties it, as it does the timers.
+_looks = {"set": False, "last": 0}
 _visiting = {}  # each membership whose visit is under way, and when it began: one at a time per membership
 
 
@@ -636,6 +635,8 @@ def visit(key):
                     "population": population(), "leg": {"vote": mine.vote, "hash": mine.hash, **leg}})
             except Fail as e:  # the vote closed meanwhile, for one: the other legs are reported all the same
                 refused = refused or str(e)
+                if chain.now() > mine.deadline and mine.vote not in theirs:
+                    withdraw(mine)  # it ended there and takes no leg: it holds no place among the open ones here
                 continue
             mine, reported = MembershipVote["id", mine.id], True
             mine.status, mine.outcome = "reported", leg["outcome"]
@@ -692,7 +693,7 @@ def resume():
     """Timers do not survive an upgrade, nor does a look or a visit waiting or under way: the batches of votes still to
     withdraw after a membership ended, and of legs to cancel, start again."""
     _timer["armed"] = False
-    _looks.update(set=False, running=0)
+    _looks["set"] = False
     _visiting.clear()
     for link in each(Membership, "status", "ended"):
         if open_here(link.id):
@@ -720,36 +721,33 @@ def request_look():
 
 
 def started():
-    """The look that waited, unless one is still running: then it waits a pause more. A generator."""
-    running = _looks["running"]
-    if running and chain.now() - running < LOOK_STUCK:
-        chain.set_timer(LOOK_PAUSE, started)
-        return
-    mine = chain.now()
-    _looks.update(set=False, last=mine, running=mine)
-    try:
-        yield from look()
-    finally:
-        if _looks["running"] == mine:  # not a newer look's, which began once this one was taken for dead
-            _looks["running"] = 0
+    """The look that waited."""
+    _looks.update(set=False, last=chain.now())
+    look()
 
 
 def look():
-    """End the votes whose deadline has passed, then look at each realm this one is a member of, on its own: one that fails
-    is noted, and the others are looked at all the same. A generator."""
+    """End the votes whose deadline has passed, then look at each realm this one is a member of: each in a message of its
+    own, so that a vote whose action traps or waits for good, or a realm that does, holds up no other. It awaits
+    nothing itself."""
     if quarters.federated():
         return
     for vid in [v.id for v in open_votes() if chain.now() > v.deadline]:
-        try:
-            yield from finish(vid)
-        except Conflict:
-            pass  # its rule waits for every leg
+        chain.set_timer(0, lambda vid=vid: finish_due(vid))
     for key in [m.id for m in each(Membership, "status", "active")]:
         began = _visiting.get(key)
         if began is not None and chain.now() - began < VISIT_STUCK:
             continue  # still under way: it is not visited twice at once
         _visiting[key] = chain.now()
         chain.set_timer(0, lambda key=key, began=chain.now(): visit_alone(key, began))
+
+
+def finish_due(vid):
+    """End vote ``vid``, past its deadline, in a message of its own. A generator."""
+    try:
+        yield from finish(vid)
+    except Conflict:
+        pass  # its rule waits for every leg
 
 
 def visit_alone(key, began):

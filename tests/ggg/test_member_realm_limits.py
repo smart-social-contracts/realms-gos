@@ -7,7 +7,8 @@ leave."""
 import fake_chain
 import world
 from api import federation, member_realms
-from ggg import Membership, MembershipVote, Proposal
+from core import op
+from ggg import FederalVote, Membership, MembershipVote, Proposal
 from kit import ok, rows
 from test_member_realm_looks import member_of_the_eu, run_timers
 from test_member_realms import ACTION, EU, QUALIFIED, VOTED, info, realm, their_vote  # noqa: F401  the realm fixture
@@ -152,3 +153,45 @@ def test_a_realm_leaves_at_once_and_its_open_votes_are_withdrawn_in_batches_afte
     assert not open_of() and max(sizes) <= member_realms.WITHDRAW_BATCH
     assert all(p.status == "withdrawn" for p in rows(Proposal) if p.title.startswith("The EU"))
     assert eu.sent("link_notify")
+
+
+@op.op(None)
+def t_traps_as_an_action(c, args):
+    fake_chain.trap("the action of a passed vote traps")
+
+
+def test_a_passed_vote_whose_action_traps_holds_up_no_other_vote_nor_any_visit():
+    from test_member_realms import ES, TERMS, leg, union
+
+    eu = member_of_the_eu()
+    union({**TERMS, "more_than": {"realms": 0}}, es=48, fr=68)
+    first = ok("federal_vote_propose", "alice", title="It traps", action={"op": "t_traps_as_an_action", "args": {}},
+               voters="member_realms")["vote"]
+    second = ok("federal_vote_propose", "alice", title="A threshold of 60 %", action=ACTION, voters="member_realms")["vote"]
+    for vote in (first, second):
+        leg(ES, vote, "passed")
+    before = len(eu.sent("federal_vote_list"))
+    fake_chain.state["timers"][:] = []
+    fake_chain.state["now"] += 8 * 86400  # both are past their deadline: France did not vote, and counts as no
+    member_realms._looks.update(last=0, set=False)
+    member_realms.request_look()
+    messages()
+    assert FederalVote["id", first].status == "open"  # its message trapped: it is tried again at the next look
+    assert FederalVote["id", second].status == "passed"
+    assert len(eu.sent("federal_vote_list")) == before + 1
+
+
+def test_a_vote_that_ended_there_and_takes_no_leg_gives_up_its_place_though_the_list_is_never_whole():
+    gone, kept = their_vote("FV-1", window=2 * 86400), their_vote("FV-3", window=2 * 86400)
+    eu = member_of_the_eu({"ok": True, "votes": [gone, kept], "next": 999})
+    for vid in ("FV-1", "FV-3"):
+        p = Proposal[MembershipVote["id", f"{EU}:{vid}"].proposal_id]
+        for who in world.PEOPLE:
+            if Proposal[p.id].status == "voting":
+                ok("proposal_vote", who, proposal=p.id, choice="yes")
+    eu.answer("federal_vote_list", {"ok": True, "votes": [kept], "next": 999})  # FV-3 still waits for legs (absent: wait)
+    eu.answer("member_realm_report", lambda args: {"ok": False, "error": "it takes no leg after its deadline"}
+              if args.get("leg") else {"ok": True, "member": fake_chain.SELF})
+    run_timers(3 * 86400)
+    assert MembershipVote["id", f"{EU}:FV-1"].status == "closed"  # it ended there, is listed no more, and was refused
+    assert MembershipVote["id", f"{EU}:FV-3"].status == "open"  # still listed: it is reported again at the next look
