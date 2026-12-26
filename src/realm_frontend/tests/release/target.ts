@@ -1,4 +1,4 @@
-// What a release journey is run against: one JSON file, named by JOURNEY_JSON. Keys are given as paths to files.
+// What a release journey runs against: the JSON file JOURNEY_JSON names. docs/development/testing.md explains its fields.
 import { createPublicKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { SignIdentity } from '@icp-sdk/core/agent';
@@ -10,37 +10,26 @@ import {
 } from '@icp-sdk/core/identity';
 import { Secp256k1KeyIdentity } from '@icp-sdk/core/identity/secp256k1';
 
-/**
- * A key file, or a session of an account whose key stays where it is: a throwaway key's file, and the chain
- * `icp identity delegation sign --key-pem <its public key> --identity <account>` prints.
- */
+/** A key file, or an account's session: a throwaway key's file and the chain `icp identity delegation sign` printed. */
 export type Key = string | { session: string; delegation: string };
 
 export interface Target {
-	/** A new folder for the results and the recordings of this sitting. */
 	out: string;
-	/** The scenes to film, by the words before the colon in their names; all of them when left out. */
 	scenes?: string[];
 	network_url: string;
 	portal_url?: string;
 	marketplace_url?: string;
 	token_ledger?: string;
-	/** Pages that name the version they run; each is opened and has to name this one. */
 	versions?: { url: string; version: string }[];
-	/** The new realm's founder and second member: people made for this sitting unless given. */
 	founder_key?: Key;
 	member_key?: Key;
 	invitation_code?: string;
 	realm_name?: string;
 	codex?: string;
-	/** The Realms GOS version under test: the new realm and the upgraded one have to run it. */
 	realm_version?: string;
-	/** The address in the portal of the realm an earlier sitting made, to film more scenes in it with the same two keys. */
 	realm_url?: string;
-	/** Who pays the new realm's treasury; or `mint`, on a ledger in test mode. */
 	payer_key?: Key;
 	mint?: boolean;
-	/** A realm this release upgraded, with what it held before. `url` is its address in the portal. */
 	upgraded?: {
 		url?: string;
 		key?: Key;
@@ -58,7 +47,6 @@ export const loadTarget = (path = process.env.JOURNEY_JSON): Target => {
 	return { out: 'test-results/release', ...JSON.parse(readFileSync(path, 'utf8')) };
 };
 
-/** Those of `inputs` ("a", "a.b", or "a|b" for either) that `target` does not give. */
 export function missing(target: Target, inputs: string[]): string[] {
 	const given = (path: string) => {
 		const value = path.split('.').reduce<unknown>((at, key) => (at as never)?.[key], target);
@@ -67,7 +55,6 @@ export function missing(target: Target, inputs: string[]): string[] {
 	return inputs.filter((input) => !input.split('|').some(given));
 }
 
-/** Who `key` signs for. A key file is a PEM (Ed25519, secp256k1 or P-256), an Ed25519 seed in hex, or a seed phrase. */
 export async function loadKey(key: Key): Promise<SignIdentity> {
 	if (typeof key === 'string') return readKey(key);
 	const { publicKey, delegations } = JSON.parse(readFileSync(key.delegation, 'utf8'));

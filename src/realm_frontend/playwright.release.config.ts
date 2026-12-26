@@ -1,8 +1,7 @@
 import { defineConfig } from '@playwright/test';
 import { loadTarget } from './tests/release/target';
 
-// The release journey (tests/release/journey.spec.ts) against what JOURNEY_JSON names. It films itself, and keeps no
-// trace: a trace would hold the invitation code.
+// The release journey films itself, and keeps no trace: a trace would hold the invitation code.
 export default defineConfig({
 	testDir: './tests/release',
 	workers: 1,

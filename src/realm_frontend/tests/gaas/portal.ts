@@ -7,7 +7,6 @@ import { Principal } from '@icp-sdk/core/principal';
 const SESSION_MS = 2 * 60 * 60 * 1000;
 const INTERNET_IDENTITY = Principal.fromText('rdmx6-jaaaa-aaaaa-aaadq-cai');
 
-/** In the page: two keys that cannot leave the browser, as @icp-sdk/auth makes them; returns their public halves. */
 async function makeKeys() {
 	const algorithm = { name: 'ECDSA', namedCurve: 'P-256' };
 	const pair = () => crypto.subtle.generateKey(algorithm, false, ['sign', 'verify']);
@@ -20,13 +19,11 @@ async function makeKeys() {
 }
 
 interface Stored {
-	/** What each sign-in library reads from IndexedDB, by name. */
 	slots: Record<string, unknown>;
 	chains: { session: string; app: string };
 	state: string;
 }
 
-/** In the page: keeps the session where the portal's sign-in library looks for it. */
 function storeSession({ slots, chains, state }: Stored) {
 	const { session, app } = (window as unknown as { __sessionKeys: Record<string, CryptoKeyPair> })
 		.__sessionKeys;
@@ -50,11 +47,7 @@ function storeSession({ slots, chains, state }: Stored) {
 	});
 }
 
-/**
- * Signs ``user`` in on the portal at ``portalUrl``, as Internet Identity would: their key delegates to the browser's
- * session keys (for a session of `user`, one more link of its chain). The session is kept for both libraries a portal may be built with: @dfinity/auth-client (`identity`,
- * `delegation`) and @icp-sdk/auth v11 (`session`, which may only call Internet Identity, `app`, and who is signed in).
- */
+/** Signs ``user`` in, as Internet Identity would, for a portal built with @dfinity/auth-client or @icp-sdk/auth v11. */
 export async function signIn(page: Page, portalUrl: string, user: SignIdentity) {
 	const previous = user instanceof DelegationIdentity ? user.getDelegation() : undefined;
 	const ends = previous?.delegations.map((d) => Number(d.delegation.expiration / 1_000_000n)) ?? [];

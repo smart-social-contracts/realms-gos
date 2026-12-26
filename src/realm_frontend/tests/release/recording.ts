@@ -6,7 +6,6 @@ import { test, type Browser, type Page } from '@playwright/test';
 import { missing, type Target } from './target';
 
 const SIZE = { width: 1280, height: 800 };
-/** A caption holds the picture this long; what is done under it then takes WAIT_S of the video at most. */
 const READ_S = 3;
 const WAIT_S = 5;
 const EMAIL = '[\\w.+-]+@(?:[\\w-]+\\.)+[a-z]{2,}';
@@ -24,6 +23,7 @@ export interface Scene {
 	name: string;
 	status: 'pass' | 'fail' | 'not run';
 	reason?: string;
+	error?: string;
 	started?: string;
 	ended?: string;
 	spans: Span[];
@@ -66,6 +66,7 @@ export class Film {
 	private readonly secrets: string[];
 	private current?: Scene;
 	private filmed = 0;
+	private step = '';
 
 	constructor(
 		private readonly browser: Browser,
@@ -85,7 +86,6 @@ export class Film {
 		this.save();
 	}
 
-	/** Never shows or writes `secret` from here on. */
 	hide(secret: string) {
 		this.secrets.push(secret);
 	}
@@ -99,10 +99,6 @@ export class Film {
 		writeFileSync(join(this.target.out, 'journey.json'), film);
 	}
 
-	/**
-	 * Runs one scene, if it is chosen, and keeps how it ended; it never throws. It is not run when the target lacks one of its `needs`, or
-	 * when a scene it comes `after` did not pass; one that is not chosen takes the inputs in `instead`.
-	 */
 	async scene(
 		name: string,
 		{ needs, after = [], instead = [] }: { needs: string[]; after?: string[]; instead?: string[] },
@@ -117,6 +113,7 @@ export class Film {
 		else if (stopped) scene.reason = `it needs "${stopped.name}", which did not pass`;
 		else {
 			this.current = scene;
+			this.step = '';
 			Object.assign(scene, { status: 'fail', reason: 'the run stopped during this scene' });
 			scene.started = new Date().toISOString();
 			this.save();
@@ -124,10 +121,10 @@ export class Film {
 			try {
 				await test.step(name, run);
 				const [error] = test.info().errors.slice(soft);
-				if (error) throw new Error(error.message);
+				if (error) throw error;
 				Object.assign(scene, { status: 'pass', reason: undefined });
 			} catch (error) {
-				scene.reason = this.redact(error);
+				this.explain(scene, error);
 			}
 			scene.ended = new Date().toISOString();
 		}
@@ -135,21 +132,22 @@ export class Film {
 		console.log(`[${scene.status}] ${name}${scene.reason ? `: ${scene.reason}` : ''}`);
 	}
 
-	/** What went wrong, for the viewer: the words of the check that did not hold where it has some; no secret. */
-	private redact(error: unknown): string {
-		return String((error as Error).message ?? error)
+	private explain(scene: Scene, error: unknown) {
+		scene.error = String((error as Error)?.message ?? error)
 			.replace(/\u001b\[\d+m/g, '')
-			.replace(/^(?:Error: )?(\S[^]*?)\s+expect\([^]*/, 'not so: $1')
 			.replace(new RegExp(this.pattern, 'gi'), '•••')
-			.replace(/\s+/g, ' ')
-			.trim()
-			.slice(0, 200);
+			.replace(/^Error: /, '')
+			.slice(0, 2000);
+		const words = scene.error.split(
+			/\s*\b(?:expect|(?:locator|page|frame\w*|browser\w*)\.\w+)[(:]/
+		)[0];
+		const plain = words.replace(/\s+/g, ' ').trim().slice(0, 200);
+		const step = this.step ? `this step did not finish: ${this.step}` : 'it did not finish';
+		const positive = plain !== scene.error && !/\b(not|no)\b/.test(plain);
+		scene.reason = plain ? (positive ? `this did not hold: ${plain}` : plain) : step;
 	}
 
-	/**
-	 * Films one person's visit in a browser of their own, `minutes` long at most. What happens before the first `say` is
-	 * only in the uncut recording; from then on the short video shows each caption with what is done under it.
-	 */
+	/** Films one person's visit. The short video starts at the first `say`; the uncut recording has all of it. */
 	async visit(run: (page: Page, say: Say) => Promise<void>, minutes = 6) {
 		const scene = this.current!;
 		const dir = join(this.target.out, 'recordings');
@@ -179,6 +177,7 @@ export class Film {
 		const say: Say = async (text) => {
 			cut();
 			caption = { text, from: now() };
+			this.step = text;
 			await page.waitForTimeout(READ_S * 1000);
 		};
 		let timer: NodeJS.Timeout | undefined;

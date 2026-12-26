@@ -36,7 +36,6 @@ def texts(clip):
 
 
 def shown(clips):
-    """Each word's first and last frame in the video, and the clips it is on."""
     at, seen = 0, {}
     for clip in clips:
         for text, first, last in clip.words:

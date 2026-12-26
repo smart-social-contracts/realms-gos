@@ -128,8 +128,7 @@ demand, and uploads both folders.
 
 One spec plays a release rehearsal and films the platform's own pages: portal, new realm, second member, vote,
 marketplace, upgraded realm and a treasury payment. The same spec runs on a local stack and on staging; only the JSON
-file differs, and [`target.ts`](../../src/realm_frontend/tests/release/target.ts) lists its fields. A scene that lacks an
-input is "not run", with the reason. `scenes` films some of them only; each sitting has an `out` folder of its own.
+file differs. A scene that lacks an input is "not run", with the reason.
 
 ```bash
 cd src/realm_frontend
@@ -137,6 +136,19 @@ JOURNEY_JSON=one.json npx playwright test -c playwright.release.config.ts journe
 JOURNEY_JSON=two.json npx playwright test -c playwright.release.config.ts journey.spec.ts
 ../../scripts/release_video.py OUT1 OUT2 --result result.json --staging-pass staging_pass.py --video release.mp4
 ```
+
+Fields of the JSON file ([`target.ts`](../../src/realm_frontend/tests/release/target.ts)). A key is the path of a file
+(PEM, hex seed or seed phrase), or `{"session": ..., "delegation": ...}`: a throwaway key's file and the chain
+`icp identity delegation sign` printed for it, so an account's own key stays where it is.
+
+- `out`: a new folder for this sitting. `scenes`: the ones to film, by the words before the colon; all when left out.
+- `network_url`, `portal_url`, `marketplace_url`, `token_ledger`; `browser_args`: extra arguments for Chromium.
+- `versions`: pages (`url`) that have to name a `version`. `realm_version`: what the new and the upgraded realm must run.
+- `invitation_code` (unused), `realm_name` (new) and `codex` make the realm. `founder_key` and `member_key` are its
+  people, made for the sitting when left out. With both, `realm_url` films more scenes in a realm made earlier.
+- `payer_key` pays the new treasury; on a ledger in test mode, `mint: true` does.
+- `upgraded`: `url` in the portal, a member's `key`, and what has to be there still: `members`, a `proposal` with its
+  `yes` and `no` votes, and the `balance` as the vault writes it (whoever holds `key` needs `treasury.view` for that).
 
 An `out` folder keeps `journey.json` (each scene's result) and the uncut `recordings`. The script prints the video's
 length and sha256, and refuses more than 10 minutes. A scene filmed twice shows its latest take, and the end card says how

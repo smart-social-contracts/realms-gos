@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Make the release video: ``release_video.py DIR [DIR ...] --result RESULT --staging-pass SCRIPT --video VIDEO``.
-
-Each DIR is the ``out`` of one sitting of the journey (src/realm_frontend/tests/release): its journey.json and its
-recordings. A scene filmed twice shows its latest take, and the end card says how the earlier ones ended. RESULT is the
-staging run's result.json: its name and the versions on the title card. SCRIPT is staging_pass.py of the organization's
-.github repository, which derives from RESULT the three code words the viewer types before signing. They show in the
-video and are never printed. Needs ffmpeg.
-"""
+"""Make the release video from the sittings of a filmed journey (docs/development/testing.md)."""
 
 import argparse
 import hashlib
@@ -45,7 +38,6 @@ class Clip(NamedTuple):
 
     @property
     def normal(self):
-        """A code word may show here: not on the title or end card, nor where the recording is sped up."""
         return bool(self.scene) and self.span.get("speed", 1) == 1
 
 
@@ -67,7 +59,6 @@ def filmed(scene, span):
 
 
 def merge(sittings):
-    """Each scene once, in the agreed order: its latest take, with the takes before it. ``sittings``: (folder, journey)."""
     scenes = []
     for name in dict.fromkeys(name for _, journey in sittings for name in journey["order"]):
         takes = [{**s, "folder": folder} for folder, journey in sittings for s in journey["scenes"] if s["name"] == name]
@@ -78,13 +69,11 @@ def merge(sittings):
 
 
 def ended(takes):
-    """How each of ``takes`` ended, in one line that keeps every status whatever the length of the reasons."""
     told = [STATUS[t["status"]][0] + (f" ({shorten(t['reason'], 80 // len(takes))})" if t.get("reason") else "") for t in takes]
     return f"Filmed again. Before: {', '.join(told)}" if told else ""
 
 
 def plan(scenes, result):
-    """The clips of the video, in order, with room for a code word in each third; at most LIMIT seconds."""
     days = " and ".join(sorted({s["started"][:10] for s in scenes if s.get("started")}))
     tested = [f"{v['repo']}  {v['tag']}  ({v['commit'][:8]})" for v in result["versions"]]
     versions = [Text(text, 24, 60, 210 + 40 * i) for i, text in enumerate(tested)]
@@ -114,7 +103,6 @@ def length(clips):
 
 
 def starts(clips, third):
-    """The ranges of frames, within one third of the video, where a code word can start."""
     low, high = length(clips) * third // 3, length(clips) * (third + 1) // 3
     stretches, at = [], 0
     for clip in clips:
@@ -128,7 +116,6 @@ def starts(clips, third):
 
 
 def make_room(clips):
-    """Slows down a sped-up part of each third that has no moment at normal speed for a code word."""
     for _ in range(len(clips)):
         full = next((third for third in range(3) if not starts(clips, third)), None)
         if full is None:
@@ -153,7 +140,6 @@ def make_room(clips):
 
 
 def render(clip, out):
-    """One clip as an mp4: a card, or a span of a recording above its caption."""
     given = ["-f", "lavfi", "-i", f"color=c={clip.background}:s={WIDTH}x{PAGE + BAR}:r={FPS}"]
     steps = []
     if clip.span:
@@ -180,7 +166,6 @@ def ffmpeg(*args):
 
 
 def code_words(staging_pass, result):
-    """What SCRIPT derives from RESULT. An error says nothing of what the script answered."""
     asked = subprocess.run([sys.executable, str(staging_pass), "words", str(result)], capture_output=True, text=True)
     try:
         words = [(str(w["word"]), float(w["at"])) for w in json.loads(asked.stdout)]
@@ -192,7 +177,6 @@ def code_words(staging_pass, result):
 
 
 def show_words(words, clips):
-    """``clips`` with each word boxed for WORD frames, above the caption and inside a failure's red frame."""
     for third, (word, at) in enumerate(words):
         wanted = round(at * length(clips))
         near = [min(max(wanted, first), last) for first, last in starts(clips, third)]
@@ -209,10 +193,10 @@ def show_words(words, clips):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("dirs", type=Path, nargs="+", metavar="DIR")
-    parser.add_argument("--result", type=Path, required=True)
-    parser.add_argument("--staging-pass", type=Path, required=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dirs", type=Path, nargs="+", metavar="DIR", help="the out folder of a sitting")
+    parser.add_argument("--result", type=Path, required=True, help="result.json: the run and its versions")
+    parser.add_argument("--staging-pass", type=Path, required=True, help="staging_pass.py: the code words")
     parser.add_argument("--video", type=Path, required=True)
     args = parser.parse_args(argv)
     video = args.video

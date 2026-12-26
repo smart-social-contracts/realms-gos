@@ -55,7 +55,6 @@ test('keys are read from every kind of file, and anything else is refused', asyn
 	await expect(principal(pem(p384))).rejects.toThrow('holds no key this reads');
 });
 
-/** A session of `account` as the icp CLI leaves it: a throwaway P-256 key, and the chain `delegation sign` prints. */
 async function sessionOf(account: Ed25519KeyIdentity, minutes: number): Promise<Key> {
 	const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 	const der = publicKey.export({ type: 'spki', format: 'der' });
@@ -166,7 +165,7 @@ test('codes and email addresses are covered wherever a page shows them', async (
 
 test('each scene ends as passed, failed or not run, and says why', async ({ browser }) => {
 	const out = test.info().outputPath('film');
-	const names = ['Good', 'Bad', 'Soft', 'Late', 'Blank', 'Lacking', 'Dependent', 'Never'];
+	const names = ['Good', 'Bad', 'Soft', 'Stuck', 'Late', 'Blank', 'Lacking', 'Dependent', 'Never'];
 	const film = new Film(browser, target(out), names);
 	const reason = 'the run stopped before this scene';
 	expect(filmed(out)[0]).toEqual({ name: 'Good', status: 'not run', reason, spans: [] });
@@ -189,16 +188,23 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 		})
 	);
 	await film.scene('Soft', free, async () => {
-		const message = 'Error: 1 is 2\n\n\u001b[2mexpect(\u001b[22mreceived).toBe(expected)';
+		const message =
+			'Error: it did not answer\n\n\u001b[2mexpect(\u001b[22mlocator).toBeVisible() failed';
 		test.info().errors.push({ message });
 	});
 	test.info().errors.pop();
+	await film.scene('Stuck', free, () =>
+		film.visit(async (page, say) => {
+			await say('Press it');
+			await page.locator('button').click({ timeout: 100 });
+		})
+	);
 	await film.scene('Late', free, () => film.visit((page) => page.waitForTimeout(60_000), 0.02));
 	await film.scene('Blank', free, () => Promise.reject('refused'));
 	await film.scene('Lacking', { needs: ['founder_key', 'out'] }, () => Promise.reject());
 	await film.scene('Dependent', { needs: [], after: ['Good', 'Bad'] }, () => Promise.reject());
 
-	const [good, bad, soft, late, blank, lacking, dependent, never] = filmed(out);
+	const [good, bad, soft, stuck, late, blank, lacking, dependent, never] = filmed(out);
 	expect(good.status).toBe('pass');
 	expect(good.reason).toBeUndefined();
 	expect(Date.parse(good.ended!)).toBeGreaterThan(Date.parse(good.started!));
@@ -214,7 +220,9 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 	const red = bad.spans.filter((s) => s.failed);
 	expect(new Set(red.map((s) => s.text))).toEqual(new Set(['Broken']));
 	expect(red.at(-1)!.to - red.at(-1)!.from).toBeCloseTo(3, 1);
-	expect(soft).toMatchObject({ status: 'fail', reason: 'not so: 1 is 2', spans: [] });
+	expect(soft).toMatchObject({ status: 'fail', reason: 'it did not answer', spans: [] });
+	expect(stuck.reason).toBe('this step did not finish: Press it');
+	expect(stuck.error).toContain('Timeout 100ms exceeded');
 	expect(late).toMatchObject({ status: 'fail', reason: 'it took more than 0.02 minutes' });
 	expect(late.spans).toMatchObject([{ text: 'Late', failed: true }]);
 	expect(blank).toMatchObject({ status: 'fail', reason: 'refused' });
