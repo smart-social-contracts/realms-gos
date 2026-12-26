@@ -510,6 +510,8 @@ const ROWS: Row[] = [
 				.getByRole('row', { name: new RegExp(id) })
 				.getByRole('button', { name: 'Install' })
 				.click();
+			// The page first shows what the registry's copy of that version names and declares, in the realm's dialog.
+			await frame.getByRole('button', { name: 'Install', exact: true }).last().click();
 			await expect.poll(installed, { timeout: 60_000 }).toContain(id);
 			await closeDialog(frame);
 
