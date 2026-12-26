@@ -199,8 +199,17 @@ form).
 ```
 
 `admin_grant_publisher {reviewer: false}` does not take away a seat the operator already holds, and a row cannot say
-"not in the list": on a marketplace that has one, call `remove_reviewer` for the operator once, after the sheet has
-converged. Nothing goes wrong in between, since the marketplace refuses the operator's review of its own listings.
+"not in the list". On a marketplace that ran before this form (staging, production), the old row left the operator in
+the stored reviewers, and it keeps that seat until it is removed. Once the upgrade and the sheet have converged, the
+operator (an admin, who may remove a reviewer) removes itself, and `admin_status` must then list only
+`principals.reviewer` under `reviewers`:
+
+```bash
+icp canister call <marketplace-backend> remove_reviewer '("<operator principal>")' -n ic --identity <operator>
+icp canister call <marketplace-backend> admin_status '()' --query -n ic --identity <operator>
+```
+
+`scripts/up.sh` warns at its end while `admin_status` lists the operator among the reviewers; it removes nobody.
 
 ```bash
 realms files publish -n ic --registry <fleet-file-registry> --identity <operator>

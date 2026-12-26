@@ -101,3 +101,16 @@ export function usersWithListings(
     return byName !== 0 ? byName : a.principal < b.principal ? -1 : a.principal > b.principal ? 1 : 0;
   });
 }
+
+/**
+ * The reviewer button a user's row shows the signed-in principal: an admin may remove a reviewer, only a controller
+ * appoints one (the canister checks both again). An admin's row has none, since an admin is no reviewer.
+ */
+export function reviewerAction(
+  row: Pick<UserRow, 'is_admin' | 'is_reviewer'>,
+  viewer: { is_controller: boolean },
+): 'remove' | 'appoint' | null {
+  if (row.is_admin) return null;
+  if (row.is_reviewer) return 'remove';
+  return viewer.is_controller ? 'appoint' : null;
+}

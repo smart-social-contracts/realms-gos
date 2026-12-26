@@ -1,6 +1,7 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n';
   import { visiblePath } from '$lib/package-digest';
+  import { reviewerAction } from '$lib/admin-pages';
   import Spinner from '$lib/components/Spinner.svelte';
   import { isAuthenticated } from '$lib/auth';
   import { roles, refreshRoles } from '$lib/roles';
@@ -422,7 +423,7 @@
                         {u.is_suspended ? $_('admin.reinstate') : $_('admin.suspend')}
                       </button>
                     {/if}
-                    {#if !u.is_admin}
+                    {#if reviewerAction(u, $roles)}
                       <button class="btn tiny ghost" disabled={!!busy} on:click={() => toggleReviewer(u.principal, u.is_reviewer)}>
                         {u.is_reviewer ? $_('admin.remove_reviewer') : $_('admin.make_reviewer')}
                       </button>
@@ -487,10 +488,13 @@ icp canister call &lt;marketplace_backend id&gt; remove_admin '("&lt;principal&g
           {/each}
         </ul>
       {/if}
-      <div class="inline-form">
-        <input type="text" placeholder={$_('admin.principal')} bind:value={newReviewer} />
-        <button class="btn primary" disabled={!newReviewer.trim() || !!busy} on:click={addReviewerByPrincipal}>{$_('admin.add_reviewer')}</button>
-      </div>
+      <!-- Only a controller appoints a reviewer; an admin may remove one (the list above). -->
+      {#if $roles.is_controller}
+        <div class="inline-form">
+          <input type="text" placeholder={$_('admin.principal')} bind:value={newReviewer} />
+          <button class="btn primary" disabled={!newReviewer.trim() || !!busy} on:click={addReviewerByPrincipal}>{$_('admin.add_reviewer')}</button>
+        </div>
+      {/if}
     </section>
 
     {#if status}

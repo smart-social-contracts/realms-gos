@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { collectAll, usersWithListings, type UserRow } from './admin-pages.ts';
+import { collectAll, reviewerAction, usersWithListings, type UserRow } from './admin-pages.ts';
 
 function user(principal: string, extra: Partial<UserRow> = {}): UserRow {
   return {
@@ -67,5 +67,24 @@ describe('usersWithListings', () => {
     const out = usersWithListings([user('dev-1'), user('dev-1')], [{ item_kind: 'ext', developer: 'dev-1' }]);
     assert.equal(out.length, 1);
     assert.equal(out[0].extensions_count, 1);
+  });
+});
+
+describe('reviewerAction', () => {
+  const controller = { is_controller: true };
+  const admin = { is_controller: false };
+
+  it('lets an admin remove a reviewer but not appoint one', () => {
+    assert.equal(reviewerAction(user('r', { is_reviewer: true }), admin), 'remove');
+    assert.equal(reviewerAction(user('dev-1'), admin), null);
+  });
+
+  it('lets a controller appoint and remove', () => {
+    assert.equal(reviewerAction(user('dev-1'), controller), 'appoint');
+    assert.equal(reviewerAction(user('r', { is_reviewer: true }), controller), 'remove');
+  });
+
+  it('offers nothing on an admin row', () => {
+    assert.equal(reviewerAction(user('a', { is_admin: true }), controller), null);
   });
 });
