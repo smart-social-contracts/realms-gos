@@ -22,7 +22,7 @@ import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import typer
 from rich.console import Console
@@ -296,7 +296,7 @@ def fetch_pinned_source(tag: str, packages: str) -> Path:
         try:
             extract_tar(tarball, Path(tmp) / "src")
         except (UnsafeArchive, tarfile.TarError) as exc:
-            _fail(f"realms-extensions@{sha[:7]}: {exc}")
+            _fail(f"{repo}@{sha[:7]}: {exc}")
         top = next(p for p in (Path(tmp) / "src").iterdir() if p.is_dir())
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(top), str(dest))
@@ -930,7 +930,10 @@ def install_codex_dependencies(state: Dict[str, Any], codex: str) -> None:
         _install_extension(state, ext_id)
 
 
-def setup_command(codex: str, codex_version: Optional[str], token_canister: str) -> None:
+def setup_command(codex: str, codex_version: Optional[str], token_canister: str,
+                  before_launch: Optional[Callable[[], None]] = None) -> None:
+    """Install ``codex`` and launch the local realm with it; ``before_launch`` runs while the realm is still in setup, the
+    last step before the launch (``launch_codex`` makes its invitation there)."""
     state = require_state()
     setup = op(state, "setup_state", timeout=60)
     if setup["status"] != "setup":
@@ -972,6 +975,8 @@ def setup_command(codex: str, codex_version: Optional[str], token_canister: str)
                       "and only a vote of all members could. Name another founder with realms local start --founder "
                       "to have one[/yellow]")
 
+    if before_launch is not None:
+        before_launch()
     console.print("  setup_launch" + (" empty_root" if empty else ""))
     op(state, "setup_launch", {"empty_root": True} if empty else None, timeout=600)
 
@@ -996,6 +1001,8 @@ def codex_packages(codex: str, tag: str) -> List[Path]:
     or the id of a codex of the release ``tag``; the extensions are always those of the release."""
     path = Path(codex).expanduser()
     if not (path / "manifest.json").is_file():
+        if not codex or "/" in codex or "\\" in codex or codex.strip(".") == "":
+            _fail(f"no codex {codex!r}: a codex of the release is named by its id, and a folder by its path")
         codices = fetch_pinned_source(tag, "codices")
         path = codices / codex
         if not codex or not (path / "manifest.json").is_file():
@@ -1015,27 +1022,60 @@ def codex_packages(codex: str, tag: str) -> List[Path]:
 
 
 def launch_codex(state: Dict[str, Any], packages: List[Path]) -> None:
-    """Publish ``packages`` (codex_packages), launch the realm with the codex, and say how to enter it."""
+    """Publish ``packages`` (codex_packages), launch the realm with the codex, and say how to enter it. The invitation is
+    made while the realm is in setup, the last step before its launch, where the founder's call makes it at once; after
+    the launch the realm decides it by its own rules (``invite_command``)."""
     codex = _package_id(json.loads((packages[-1] / "manifest.json").read_text()), packages[-1])
     if op(state, "setup_state", timeout=60)["status"] != "setup":
         if state.get("codex") != codex:
             _fail(f"the local realm has already launched with {state.get('codex') or 'another codex'}: "
                   "rerun with --fresh for a new one")
-    else:
-        publish_command([str(p) for p in packages])
-        setup_command(codex=codex, codex_version=None, token_canister=LOCAL_ICP_LEDGER)
-    invite_command("admin")
+        invite_command("admin")
+        return
+    publish_command([str(p) for p in packages])
+    codes: List[str] = []
+    setup_command(codex=codex, codex_version=None, token_canister=LOCAL_ICP_LEDGER,
+                  before_launch=lambda: codes.extend(filter(None, [new_invite(state, "admin")])))
+    if codes:
+        show_invite(state, codes[0], "admin")
+
+
+# An admin invitation is a key to the realm: it joins one person, within a day. Another profile's joins up to 50.
+ADMIN_INVITE = {"max_uses": 1, "expires_in": 24 * 3600}
+INVITE = {"max_uses": 50}
+
+
+def new_invite(state: Dict[str, Any], profile: str) -> Optional[str]:
+    """The code of a new invitation to ``profile``, which the realm draws: none is ever typed in. None, with what the
+    realm did, when it filed the call for a vote instead (``decided``, as ``add_admin_command``)."""
+    args = {"profile": profile, **(ADMIN_INVITE if profile == "admin" else INVITE)}
+    reply = op(state, "invite_create", args, check=False, timeout=180)
+    if not reply.get("ok"):
+        _fail(f"invite_create {profile}: {reply.get('error')}")
+    if reply.get("invite"):
+        return reply["invite"]["code"]
+    _, said = decided(state, reply)
+    console.print(f"[yellow]invite_create {profile}: {said}[/yellow]")
+    console.print("No invitation code: on this realm it takes the realm's vote, and a proposal carries an invitation "
+                  "only with a code its proposer gives and hands on")
+    return None
+
+
+def show_invite(state: Dict[str, Any], code: str, profile: str) -> None:
+    console.print(f"\n[bold]Open[/bold] {frontend_url(state)}/")
+    console.print("  Join this Realm, then Sign in with Internet Identity.\n"
+                  "  The first time: Create, Create with passkey, a name, and any number as the seed index.\n"
+                  "  Later: Sign in with passkey, and the same number.")
+    kept = " — it joins one person, within 24 hours" if profile == "admin" else ""
+    console.print(f"  Invitation code: [bold]{code}[/bold] ({profile}{kept})")
 
 
 def invite_command(profile: str) -> None:
     """A new invitation code of the local realm, and how to enter with it."""
     state = require_state()
-    code = op(state, "invite_create", {"profile": profile, "max_uses": 50})["invite"]["code"]
-    console.print(f"\n[bold]Open[/bold] {frontend_url(state)}/")
-    console.print("  Join this Realm, then Sign in with Internet Identity.\n"
-                  "  The first time: Create, Create with passkey, a name, and any number as the seed index.\n"
-                  "  Later: Sign in with passkey, and the same number.")
-    console.print(f"  Invitation code: [bold]{code}[/bold] ({profile})")
+    code = new_invite(state, profile)
+    if code:
+        show_invite(state, code, profile)
 
 
 def add_admin_command(principal: str) -> None:

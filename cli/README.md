@@ -27,8 +27,8 @@ are built with npm; `realms local` installs icp-cli through npm on first use).
 ## Quick Start: a Realm on Your Machine
 
 ```bash
-realms local start --codex agora     # a realm governed by Agora: prints its address and an invitation code
-realms local invite                  # another code
+realms local start --codex agora     # a realm governed by Agora: prints its address and an admin invitation code
+realms local invite                  # another code (an admin code joins one person, within 24 hours)
 realms local stop                    # stop it; its data is lost
 ```
 
