@@ -153,6 +153,27 @@ jobs:
         working-directory: realms/src/realm_frontend
         run: npx playwright install --with-deps chromium
 
+      # What the fleet file registry holds in cycles before the browser suite reads it: its row in the orchestra, and
+      # every balance the conductor reads now. Neither can fail the job.
+      - name: The fleet file registry's balance
+        working-directory: Casals
+        env:
+          CASALS_HOME: ${{ env.CASALS_HOME }}/realms-product
+        run: |
+          export TERM=xterm
+          python3 -m casals_cli.main -e local --identity local-dev show ../realms/casals.local.json > "$RUNNER_TEMP/orchestra.json" || true
+          python3 - "$RUNNER_TEMP/orchestra.json" <<'PY' || true
+          import json, sys
+          text = open(sys.argv[1]).read()
+          try:
+              data = json.loads(text[text.index("{"):])
+          except ValueError:
+              sys.exit(text[-2000:])
+          rows = [c for c in data.get("canisters") or [] if c.get("name") == "fleet-file-registry"]
+          print(json.dumps(rows, indent=2) if rows else text[-2000:])
+          PY
+          python3 -m casals_cli.main -e local --identity local-dev cycles ../realms/casals.local.json || true
+
       - name: Standalone realm UI e2e (scripts/e2e_ui.sh)
         working-directory: realms
         env:
@@ -174,7 +195,7 @@ jobs:
           retention-days: 7
 
       - name: Show orchestra state on failure
-        if: failure()
+        if: failure() || cancelled()
         working-directory: Casals
         env:
           CASALS_HOME: ${{ env.CASALS_HOME }}/realms-product

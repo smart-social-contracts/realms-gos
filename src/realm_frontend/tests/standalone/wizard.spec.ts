@@ -205,11 +205,24 @@ async function settle(page: Page, timeout = 45_000): Promise<boolean> {
 const TRACER_IN_SANDBOXED_SRCDOC =
 	"Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed and the 'allow-scripts' permission is not set.";
 
-function collectErrors(page: Page): string[] {
+/** The address of the list of the realm's release in its file registry (release/<version>/packages.lock.json, the
+ * version as the realm's status gives it, without its v). A page that loads extensions reads it
+ * (lib/extension-in-page.ts); this local realm's registry holds no such list, so it answers 404, and the browser logs
+ * that load as a console error. */
+async function releaseListUrl(): Promise<string> {
+	const version = String((await readOp(realm, 'status')).version ?? '').replace(/^v/, '');
+	const { port } = new URL(realm.realm_url);
+	return `http://${realm.file_registry}.localhost:${port}/release/${encodeURIComponent(version)}/packages.lock.json`;
+}
+
+/** The console errors and page errors of `page`. Only the 404 of the release's list (`releaseList`) is let through:
+ * any other answer for it, and every other failed load, is kept. */
+function collectErrors(page: Page, releaseList: string): string[] {
 	const errors: string[] = [];
 	page.on('console', (msg) => {
-		if (msg.type() === 'error' && msg.text() !== TRACER_IN_SANDBOXED_SRCDOC)
-			errors.push(`console: ${msg.text()}`);
+		if (msg.type() !== 'error' || msg.text() === TRACER_IN_SANDBOXED_SRCDOC) return;
+		if (msg.location().url === releaseList && /status of 404\b/.test(msg.text())) return;
+		errors.push(`console: ${msg.text()}`);
 	});
 	page.on('pageerror', (err) => errors.push(`page error: ${err.message}`));
 	return errors;
@@ -242,7 +255,7 @@ test('every installed extension opens without errors', async ({ page }) => {
 	test.setTimeout((5 + ids.length) * 60 * 1000);
 	expect(ids.length, 'realm.json lists the installed extensions').toBeGreaterThan(0);
 	await exposeSigner(page, founderIdentity(realm));
-	const errors = collectErrors(page);
+	const errors = collectErrors(page, await releaseListUrl());
 	for (const id of ids) {
 		await test.step(`/extensions/${id}`, async () => {
 			errors.length = 0;
@@ -280,7 +293,7 @@ test('every sidebar page of the launched realm loads without errors', async ({ p
 	test.setTimeout(30 * 60 * 1000);
 	const founder = founderIdentity(realm);
 	await exposeSigner(page, founder);
-	const errors = collectErrors(page);
+	const errors = collectErrors(page, await releaseListUrl());
 
 	const portal: { current?: Awaited<ReturnType<typeof openInPortal>> } = {};
 	// The sidebar folds its sections again after each navigation.
