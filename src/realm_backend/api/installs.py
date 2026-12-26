@@ -745,6 +745,8 @@ def manifest_of(job, files):
     else:
         manifest = codex.read_manifest(text, "the package")
         name, version = manifest["id"], manifest["version"]
+        if not all(packages.safe(part) for part in (name, version)):  # a codex is known by its id alone, never its name
+            raise Fail("the package's manifest names no id and version: each is one part of a path, not empty")
         if manifest.get("kind") != "codex":  # the files an approval's digest covers are a codex's only by this mark
             raise Fail('the package\'s manifest does not say "kind": "codex": extension_install installs it')
         codex.runnable(manifest)

@@ -201,6 +201,16 @@ def test_a_package_of_another_kind_or_name_is_refused(realm):
     assert Extension.count() == 0 and Codex.count() == 0
 
 
+@pytest.mark.parametrize("changes", [{"id": ""}, {"id": "../agora"}, {"id": "."}, {"version": ""}, {"version": "1/0"}])
+def test_a_codex_package_is_known_by_an_id_and_a_version_that_are_one_part_of_a_path(realm, changes):
+    """A codex is known by its id, whatever its name: one that names none would install under another name than the one
+    its voters were shown."""
+    served = {**manifest("1.0.0", name="casals", kind="codex"), **changes}
+    args = package({"manifest.json": json.dumps(served).encode(), "backend/hooks.py": SOURCE.encode()})
+    failing("codex_install", "names no id and version", **args)
+    assert Codex.count() == 0
+
+
 @pytest.mark.parametrize("args, reason", [
     ({"url": "http://a.test/x"}, "an https address"), ({"url": 5}, "an https address"),
     ({"checksum": "sha256:zz"}, "64 hex digits"),
