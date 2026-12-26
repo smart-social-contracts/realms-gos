@@ -4,6 +4,8 @@ of its own, so that one that traps or never answers holds up no other, and none 
 membership that ends at once in one small message, its open votes withdrawn in batches after it: a realm can always
 leave."""
 
+import json
+
 import fake_chain
 import world
 from api import federation, member_realms
@@ -214,3 +216,43 @@ def test_a_realm_of_realms_ends_a_membership_and_a_vote_that_waited_only_for_it_
     due()
     assert FederalVoteLeg["id", f"{vote}:{FR}"].status == "cancelled"
     assert FederalVote["id", vote].status == "passed"  # all its legs are in: it ends
+
+
+def large_vote(vid):
+    """A vote of the EU near the largest this realm takes, with its own hash."""
+    action = {**ACTION, "title": "t" * (member_realms.ACTION_MAX - 200)}
+    deadline = fake_chain.now() + 7 * 86400
+    return {"id": vid, "action": action, "rule": QUALIFIED, "deadline": deadline, "status": "open",
+            "hash": federation.freeze(action, QUALIFIED, deadline)}
+
+
+def counting_hashes(monkeypatch):
+    hashed = []
+    real = federation.freeze
+    monkeypatch.setattr(federation, "freeze", lambda *a: hashed.append(a) or real(*a))
+    return hashed
+
+
+def test_a_vote_begun_here_is_not_hashed_again_at_later_looks(monkeypatch):
+    votes = [their_vote(f"FV-{i}") for i in range(3)]
+    hashed = counting_hashes(monkeypatch)
+    member_of_the_eu({"ok": True, "votes": votes, "next": None})
+    assert len(hashed) == 3 and len(open_of()) == 3
+    for _ in range(3):
+        run_timers(member_realms.HOUR)
+    assert len(hashed) == 3 and len(open_of()) == 3  # listed with the hash it was begun with: the same vote
+
+
+def test_a_visit_hashes_at_most_HASHED_MAX_characters_of_new_votes_and_the_rest_at_later_looks(monkeypatch):
+    votes = [large_vote(f"FV-{i}") for i in range(10)]
+    size = len(json.dumps(votes[0]))
+    per_visit = member_realms.HASHED_MAX // size
+    assert 1 <= per_visit < 10
+    hashed = counting_hashes(monkeypatch)
+    member_of_the_eu({"ok": True, "votes": votes, "next": None})
+    assert len(hashed) == per_visit and len(open_of()) == per_visit
+    run_timers(member_realms.HOUR)
+    assert len(hashed) == 2 * per_visit and len(open_of()) == 2 * per_visit
+    for _ in range(10):
+        run_timers(member_realms.HOUR)
+    assert len(open_of()) == 10 and len(hashed) == 10  # each was hashed once

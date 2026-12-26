@@ -30,6 +30,10 @@ ACTION_MAX = 20_000  # characters of the action of another realm's vote, as JSON
 RULE_MAX = 4_000  # characters of its rule, as JSON: the longest that valid_rule takes is about half of it
 VOTE_MAX = ACTION_MAX + RULE_MAX + 2_000  # characters of the whole vote as another realm lists it, read before any hash
 OPEN_MAX = 50  # votes of one realm this one is a member of that it has open at once: the rest are begun at a later look
+# Characters of new votes one visit hashes (federation.freeze): hashing costs basilisk 0.15.2 about 84,000 instructions a
+# character (2.03 billion for the largest vote accepted, tests/deployed/test_member_realm_costs.py), so this keeps a visit
+# near 8.4 billion of the 40 an update may spend. A vote it does not reach is hashed at a later look.
+HASHED_MAX = 100_000
 WITHDRAW_BATCH = 20  # of a membership that ended, the open votes withdrawn in one message
 VISIT_STUCK = 6 * HOUR  # a visit of one membership still under way after this long is taken for dead
 INVOICES_MAX = 50  # of another realm's invoices, the newest page kept to be shown
@@ -501,17 +505,29 @@ def deciding(realm, vote, action):
     return found or proposals.root()
 
 
-def readable(v):
-    """Whether ``v`` is a vote as ``federal_vote_list`` lists it: what another realm sends is checked before it is kept,
-    its size before anything of it is hashed: the whole vote at most VOTE_MAX characters as JSON, its action ACTION_MAX
-    and its rule RULE_MAX."""
+def listed(v):
+    """Whether ``v`` reads as a vote as ``federal_vote_list`` lists it, of a size this realm takes: the whole vote at most
+    VOTE_MAX characters as JSON, its action ACTION_MAX and its rule RULE_MAX, with a hash in text. Nothing of it is hashed
+    here (``sealed``)."""
     if not isinstance(v, dict) or len(json.dumps(v)) > VOTE_MAX:
         return False
     action = v.get("action")
     return (isinstance(action, dict) and isinstance(action.get("op"), str) and isinstance(v.get("rule"), dict)
             and isinstance(v.get("id"), str) and 0 < len(v["id"]) <= 100 and type(v.get("deadline")) is int
-            and len(json.dumps(action)) <= ACTION_MAX and len(json.dumps(v["rule"])) <= RULE_MAX
-            and federation.freeze(action, v["rule"], v["deadline"]) == v.get("hash"))
+            and isinstance(v.get("hash"), str) and len(json.dumps(action)) <= ACTION_MAX
+            and len(json.dumps(v["rule"])) <= RULE_MAX)
+
+
+def sealed(v):
+    """Whether the hash ``v`` was published with is that of its action, rule and deadline: what this realm puts to its
+    members is what the other realm counts. It costs about 84,000 instructions a character (HASHED_MAX)."""
+    return federation.freeze(v["action"], v["rule"], v["deadline"]) == v["hash"]
+
+
+def readable(v):
+    """Whether ``v`` is a vote as ``federal_vote_list`` lists it, and the one its hash says: what another realm sends is
+    checked before it is kept, its size before anything of it is hashed."""
+    return listed(v) and sealed(v)
 
 
 def begin(realm, name, v):
@@ -604,8 +620,8 @@ def votes_of(key):
     for _ in range(PAGES_MAX):
         reply = yield from records.ask_realm(key, "federal_vote_list", {
             "status": "open", "voters": "member_realms", "caster": chain.self_id(), "from": start})
-        listed, start = reply.get("votes"), reply.get("next")
-        found.update({v["id"]: v for v in (listed if isinstance(listed, list) else [])[:VOTES_MAX] if readable(v)})
+        votes, start = reply.get("votes"), reply.get("next")
+        found.update({v["id"]: v for v in (votes if isinstance(votes, list) else [])[:VOTES_MAX] if listed(v)})
         if type(start) is not int or len(found) >= VOTES_MAX:
             break
     return found, start is None
@@ -616,14 +632,20 @@ def visit(key):
     the ones decided here, and read its invoices. A generator."""
     link, refused = Membership["id", key], ""
     theirs, whole = yield from votes_of(key)
-    for mine in open_here(key):
-        if whole and mine.vote not in theirs:
+    for mine in open_here(key):  # a vote begun here was hashed then: the one listed is it when its hash is the same
+        if whole and (mine.vote not in theirs or theirs[mine.vote]["hash"] != mine.hash):
             withdraw(mine)
-    room = OPEN_MAX - len(open_here(key))
+    room, budget = OPEN_MAX - len(open_here(key)), HASHED_MAX
     for vid, v in theirs.items():
         if room <= 0:
             break  # the others are begun at a later look, once some of these have ended
-        if MembershipVote["id", f"{key}:{vid}"] is None:
+        if MembershipVote["id", f"{key}:{vid}"] is not None:
+            continue
+        size = len(json.dumps(v))
+        if size > budget:
+            break  # hashed at a later look: one visit hashes HASHED_MAX characters at most
+        budget -= size
+        if sealed(v):  # else its hash is not its own, and it is never put to the members
             yield from begin(key, link.name, v)
             room -= MembershipVote["id", f"{key}:{vid}"] is not None
     reported = False
@@ -638,7 +660,7 @@ def visit(key):
                     "population": population(), "leg": {"vote": mine.vote, "hash": mine.hash, **leg}})
             except Fail as e:  # the vote closed meanwhile, for one: the other legs are reported all the same
                 refused = refused or str(e)
-                if chain.now() > mine.deadline and mine.vote not in theirs:
+                if chain.now() > mine.deadline and (theirs.get(mine.vote) or {}).get("hash") != mine.hash:
                     withdraw(mine)  # it ended there and takes no leg: it holds no place among the open ones here
                 continue
             mine, reported = MembershipVote["id", mine.id], True
