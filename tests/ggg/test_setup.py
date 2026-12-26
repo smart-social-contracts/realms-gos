@@ -459,6 +459,18 @@ def test_a_founder_who_decides_one_of_one_launches():
     assert "empty_root" not in setup.draft()
 
 
+def test_a_controller_that_founds_the_realm_is_refused_a_role_assign_on_itself_in_setup():
+    """`realms local start` names the local identity, which controls the canisters, the founder unless --founder names
+    another: the realm refuses it the admin profile, in setup as after it, and gives it to somebody else. The CLI's
+    stand-in realm (cli/tests/test_local_setup_launch.py) refuses the same."""
+    world.build()
+    ok("setup_step", "ctl", step="install", network="local", founder="ctl")
+    refused = call("role_assign", "ctl", user="ctl", profile="admin")
+    assert refused["ok"] is False and refused["error"] == "role_assign: you are a party to this matter"
+    assert Realm["1"].status == "setup"
+    ok("role_assign", "ctl", user="alice", profile="admin")
+
+
 def one_officer_nobody_holds():
     """Ready to launch with a root that decides by one officer, and nobody but the controller holds a seat in it or
     what would let them fill it or change how it decides."""
