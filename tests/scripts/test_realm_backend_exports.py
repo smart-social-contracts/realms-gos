@@ -17,6 +17,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+import basilisk_template as bct  # noqa: E402
 import pack_realm_backend as pack  # noqa: E402
 
 MAIN_PY = REPO_ROOT / "src" / "realm_backend" / "main.py"
@@ -71,7 +72,7 @@ def _pack_with_basilisk_writing(did_text, tmp_path, monkeypatch):
     wasm = tmp_path / "realm_backend.wasm"
 
     def basilisk(cmd, cwd=None, env=None, check=False):
-        wasm.write_bytes(b"\0asm")
+        wasm.write_bytes(b"\0asm" + bct.SANDBOX_MARKER)
         Path(env["CANISTER_CANDID_PATH"]).write_text(did_text)
 
     monkeypatch.setattr(pack, "SRC", src)

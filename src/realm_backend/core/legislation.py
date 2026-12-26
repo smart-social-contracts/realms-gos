@@ -944,8 +944,9 @@ def _generated(box):
 def _closed(items, known):
     """GGG's fact schema of the actions the forbids ``items`` name and those their ``also`` reaches: the realm checks
     them against just these, as the schema of every operation is some 100 KB to read."""
-    named = {item.get("action") for item in items if isinstance(item, dict)} if isinstance(items, list) else set()
-    todo, found = [a for a in named if isinstance(a, str) and a in known], {}
+    named = {item["action"] for item in items if isinstance(item, dict) and isinstance(item.get("action"), str)} \
+        if isinstance(items, list) else set()
+    todo, found = [a for a in named if a in known], {}
     while todo:
         action = todo.pop()
         if action not in found:

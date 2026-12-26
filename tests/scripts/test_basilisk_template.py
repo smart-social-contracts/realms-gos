@@ -230,8 +230,11 @@ def test_the_pack_returns_the_wasm_basilisk_built(tmp_path, monkeypatch):
     monkeypatch.setattr(bct, "realm_template_cache_path", lambda: dest)
     wasm = tmp_path / ".basilisk" / "realm_backend" / "realm_backend.wasm"
     monkeypatch.setattr(pack, "WASM", wasm)
-    monkeypatch.setattr(pack.subprocess, "run", _stub_basilisk_writing(wasm, b"\0asm"))
+    monkeypatch.setattr(pack.subprocess, "run", _stub_basilisk_writing(wasm, b"\0asm" + bct.SANDBOX_MARKER))
     assert pack.pack(version="test") == wasm
+    monkeypatch.setattr(pack.subprocess, "run", _stub_basilisk_writing(wasm, b"\0asm"))
+    with pytest.raises(SystemExit, match="no subinterpreter sandbox"):
+        pack.pack(version="test")
 
 
 def test_build_base_wasm_stops_without_the_candid_file(tmp_path, monkeypatch):
@@ -247,6 +250,9 @@ def test_build_base_wasm_stops_without_the_candid_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(bbw, "apply_realm_template_env", bct.apply_realm_template_env)
     monkeypatch.setattr(bbw.subprocess, "run", _stub_basilisk_writing(wasm, b"\0asm"))
+    with pytest.raises(SystemExit, match="no subinterpreter sandbox"):
+        bbw._run_basilisk(root, dry_run=False)
+    monkeypatch.setattr(bbw.subprocess, "run", _stub_basilisk_writing(wasm, b"\0asm" + bct.SANDBOX_MARKER))
     with pytest.raises(SystemExit, match="candid file"):
         bbw._run_basilisk(root, dry_run=False)
 

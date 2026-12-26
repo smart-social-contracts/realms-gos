@@ -427,10 +427,10 @@ def _deep(n):
         ([_item(settings={}, expression=["compare", ">", ["arith", [["+", PAGES], ["+", ["literal", 2**62]],
                                                                    ["+", ["literal", 2**62]]]], ONE])],
          "may overflow a 64-bit integer"),
-        ([_item(id="")], "a forbid's id is printable text of 1 to 200 characters"),
-        ([_item(id="a\nb")], "a forbid's id is printable text"),
-        ([_item(legislation="x" * 201)], "a forbid's citation is printable text"),
-        ([_item(subject_matter=3)], "a forbid's subject matter is printable text"),
+        ([_item(id="")], "a forbid's id is text"),
+        ([_item(legislation=3)], "a forbid's citation is text"),
+        ([_item(subject_matter=3)], "a forbid's subject matter is text"),
+        ([_item(settings={"cap": [[1]]})], "is not a value a forbid holds"),
         ([_item(), _item()], "two forbids share the id eu/es/data_protection/two_facts_added"),
     ],
 )
@@ -438,6 +438,11 @@ def test_data_that_is_not_a_bound_forbid_is_refused(items, reason):
     with pytest.raises(LegislationError) as e:
         load(items, FactSchema(FACTS))
     assert reason in str(e.value), str(e.value)
+
+
+def test_a_citation_is_any_text_a_chapter_may_write():
+    for citation in ("", "Art.\u00a072.3", "x" * 500, "Ley 39/2015\nArt. 30"):
+        assert load([_item(legislation=citation)], FactSchema(FACTS))[0].legislation == citation
 
 
 def test_the_fact_schema_a_check_and_a_bound_forbid_never_change():

@@ -49,7 +49,7 @@ from realms.cli.commands.legislation_resolve import (
     resolve_realm,
     tree_record,
 )
-from realms.legislation import LegislationError
+from realms.legislation import LegislationError, binding
 from realms.legislation.resolver import check_uses
 
 console = Console()
@@ -142,7 +142,7 @@ def check_realm(
             not problems
         ):  # read from a codex that loaded whole: a chapter that did not load would be a false "no such subject matter"
             check_uses(codex)
-            codex.forbids()
+            binding.load([f.data() for f in codex.forbids()], codex.facts)  # as the realm rebuilds them
             problems += case_problems(files, codex, realm, reload)
     except LegislationError as e:
         problems.append(str(e))

@@ -1,5 +1,5 @@
 from core import chain, email_senders, forbids, it_team, poa
-from core.db import Fail, Forbidden, each
+from core.db import Forbidden, each
 
 # A call is allowed when one permit holds and no guardrail refuses it. Each reads the call's context (``authorize``),
 # what the user holds and whether they are banned.
@@ -341,7 +341,7 @@ def refuse_forbidden_action(user, action):
 
 def refused_by(fired):
     """``: refused by <id> (<citation>)`` for the forbids that fired (core.forbids.firing), or nothing."""
-    by = ", ".join(f.id + (f" ({f.legislation})" if f.legislation else "") for f in fired[:8])
+    by = ", ".join(f.id[:200] + (f" ({f.legislation[:200]})" if f.legislation else "") for f in fired[:8])
     return f": refused by {by}" if by else ""
 
 

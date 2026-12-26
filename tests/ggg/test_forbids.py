@@ -541,6 +541,7 @@ def tampered(monkeypatch, change):
 
 @pytest.mark.parametrize("change, why", [
     (lambda items: items[0].update(action="call"), "names 'call', which has no facts"),
+    (lambda items: items[0].update(action=[]), "names [], which has no facts"),
     (lambda items: items[0].update(action="codex_revert", expression=["literal", True]), "no chapter may forbid"),
     (lambda items: items[0].update(permit=True), "a forbid is {id"),
     (lambda items: items[0].update(expression=["permit"]), "is not a node"),
@@ -548,9 +549,9 @@ def tampered(monkeypatch, change):
     (lambda items: items[0].update(expression=["not", ["fact", "nowhere"]]), "has no fact nowhere"),
     (lambda items: items[0]["settings"].update(capital=False), "the settings its tree reads"),
     (lambda items: items.append(dict(items[0])), "share the id"),
-    (lambda items: items[0].update(id="x\n"), "printable text"),
+    (lambda items: items[0].update(id=""), "a forbid's id is text"),
     (lambda items: items.__setitem__(0, "permit (principal, action, resource);"), "a forbid is {id"),
-], ids=["call", "reserved", "field", "tag", "not-a-condition", "unknown-fact", "settings", "same-id", "id",
+], ids=["call", "list-action", "reserved", "field", "tag", "not-a-condition", "unknown-fact", "settings", "same-id", "id",
         "text"])
 def test_a_codex_whose_sandbox_hands_over_forbids_the_realm_does_not_check_is_not_loaded_nor_built(
         agora, monkeypatch, change, why):

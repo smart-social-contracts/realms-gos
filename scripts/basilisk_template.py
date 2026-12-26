@@ -47,6 +47,16 @@ REALM_TEMPLATE_SHA256 = "9746f8c8e86919d42fe1e24246ab465cc8a0fea6823e9d806863238
 # the seed keeps a later pin from changing that unnoticed.
 BUILD_HASH_SEED = "0"
 
+# What basilisk's subinterpreter sandbox leaves in a packed wasm. Without it core/sandbox.py runs chapter code in the
+# realm's own interpreter, as the unit tests do, so a realm packed without it must not ship.
+SANDBOX_MARKER = b"spawn_subinterpreter"
+
+
+def require_sandbox(wasm: PathLike) -> None:
+    """Fail unless the packed *wasm* has the subinterpreter sandbox the codices run in."""
+    if SANDBOX_MARKER not in Path(wasm).read_bytes():
+        raise SystemExit(f"{wasm} has no subinterpreter sandbox: refusing the build")
+
 
 def _cache_path(version: str) -> Path:
     # Scoped by basilisk version so bumping the pin can never reuse a stale

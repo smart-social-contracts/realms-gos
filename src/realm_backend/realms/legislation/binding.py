@@ -55,8 +55,6 @@ from realms.legislation.sealed import MappingProxyType, Sealed
 TYPES = ("Long", "String", "Bool", "Period", "Set<String>", "Set<Long>", "Record")
 # The deepest tree ``load`` rebuilds: a chapter's & and | chains are flat, so a real forbid is a few levels deep.
 MAX_DEPTH = 64
-# The longest id and citation a forbid carries, as a refusal quotes them.
-MAX_LABEL = 200
 
 
 def is_identifier(name):
@@ -663,13 +661,13 @@ def value_data(value):
     return value
 
 
-def value_of(data):
+def value_of(data, inner=False):
     """The value ``value_data`` wrote, of the exact types a literal or a setting holds, or a refusal."""
     kind = type(data)
     if kind in (bool, int, str):
         return data
-    if kind is list:
-        return tuple(value_of(v) for v in data)
+    if kind is list and not inner:
+        return tuple(value_of(v, True) for v in data)
     if kind is dict and set(data) == {"count", "unit"}:
         return Period(data["count"], data["unit"])
     raise LegislationError(f"{data!r} is not a value a forbid holds")
@@ -762,10 +760,11 @@ def tree_of(data, depth=0):
 
 
 def label(value, what, optional=False):
+    """A name or a citation as a chapter may write it: text, and a name not empty."""
     if optional and value is None:
         return None
-    if type(value) is not str or not value or len(value) > MAX_LABEL or not value.isprintable():
-        raise LegislationError(f"a forbid's {what} is printable text of 1 to {MAX_LABEL} characters")
+    if type(value) is not str or not (value or optional):
+        raise LegislationError(f"a forbid's {what} is text")
     return value
 
 
