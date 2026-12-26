@@ -141,7 +141,7 @@ scripts/up.sh -e production … --publish-only                   # only the cata
 | Phase | Does | Skip or narrow |
 |---|---|---|
 | preflight | Tools, the CLI from this checkout (`pip install -e cli`, on local only), the identity and secrets; off local also the release's files: the checksums file signed by the release key, the tar and the list listed in it with their sha256 | |
-| build | Local only: pinned Python deps, the file registry, the backends and frontends. Off local nothing is built: the sheet takes every file from a release | `--skip-build`, `--build-only` |
+| build | Local only: pinned Python deps, the file registry, the backends and frontends. The local sheet takes the realm's and the marketplace's builds; the file registry it installs, as every other file, from a signed release. Off local nothing is built: the sheet takes every file from a release | `--skip-build`, `--build-only` |
 | up | `casals up` (locally, through the Casals e2e harness: fresh and idempotent scenarios) | `--publish-only` |
 | export | `casals export`: the live canister ids. Ids are never kept in the repo. | |
 | domains | `realms domains apply`, when the environment has a DNS provider | `--no-domains` |
