@@ -1,6 +1,9 @@
 """dispute_list_mine: the disputes a member filed or answers for, as dispute_get shows them, with or without a
 description. It reads nothing dispute_get does not give the same caller."""
+import fake_chain
 import world
+from core import auth
+from ggg import Delegation
 from kit import call, denied, ok
 from test_justice import agora
 
@@ -62,3 +65,22 @@ def test_a_banned_member_lists_their_own_disputes_and_not_their_organization_s()
 def test_it_is_refused_without_the_permission_to_read_ones_disputes():
     filed()
     assert "dispute.view" in denied("dispute_list_mine", "eve")
+
+
+def test_a_dispute_the_legislation_keeps_from_dispute_get_is_left_out():
+    d = filed()
+    auth.use_forbids(None, unloaded=("dispute_get",))
+    try:
+        assert "forbidden by the legislation" in denied("dispute_get", "alice", dispute=d["mallory"])
+        assert ids("alice") == set()
+    finally:
+        auth.use_forbids(None)
+    assert ids("alice") == {d["mallory"], d["buildco"]}
+
+
+def test_a_delegate_with_a_see_grant_lists_the_member_s_disputes():
+    d = filed()
+    Delegation(id="d1", grantor="mallory", delegate="claude-conn", link="mallory|claude-conn", status="active",
+               scope={"groups": ["see"]}, starts_at=fake_chain.now(), expires_at=fake_chain.now() + 86400)
+    listed = ok("dispute_list_mine", "claude-conn", on_behalf_of="mallory")["disputes"]
+    assert [x["id"] for x in listed] == [d["mallory"]]

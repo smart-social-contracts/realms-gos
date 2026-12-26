@@ -183,6 +183,7 @@ ENABLED = LEGACY | {"payment_account_add", "payment_account_remove", "identity_s
                     "dispatch_confirm",
                     "dispatch_list",
                     "dispute_list_all",
+                    "dispute_list_mine",
                     "enforcement_escalate",
                     "enforcement_notify",
                     "enforcement_record",
