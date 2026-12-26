@@ -333,7 +333,9 @@ def open_votes():
 
 
 def open_vote(action, origin):
-    """Open a vote of the member realms on ``action`` and tell each: its leg waits for its report."""
+    """Open a vote of the member realms on ``action`` and tell each: its leg waits for its report. The action is checked
+    as a proposal's is (proposals.check_action), whoever opens the vote: one proposed here, and one a quarter passes on."""
+    proposals.check_action(action)
     members = list(each(MemberRealm, "status", "active"))
     if not members:
         raise Conflict("no realm is an active member of this one")
