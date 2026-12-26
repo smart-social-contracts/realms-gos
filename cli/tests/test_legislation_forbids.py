@@ -1597,3 +1597,13 @@ def test_two_forbids_never_share_an_id():
         LegislationError, match="two forbids share the id eu/es/tax/ibi_urban_cap"
     ):
         policies(bound + [bound[3]])
+
+
+def test_the_facts_tried_stay_in_the_integers_cedar_has():
+    """GGG's longest range ends where Cedar's integers do: one past it makes a request Cedar cannot read."""
+    from realms.cli.commands.legislation_analysis import Draw
+
+    draw, top = Draw(1, []), 2**63 - 1
+    tried = {draw.long((0, top)) for _ in range(500)}
+    assert max(tried) == top and -1 in tried and min(tried) >= -(2**63)
+    assert 11 in {draw.long((0, 10)) for _ in range(500)}  # a shorter range is still tried past its end

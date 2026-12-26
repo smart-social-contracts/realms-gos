@@ -5,4 +5,6 @@ ic-basilisk==0.15.2
 ic-basilisk-toolkit==0.6.1
 ic-python-db==0.17.0
 ic-python-logging==0.3.4
+# Who may change which files of a codex (api.update_rules). Not on PyPI: pinned by its commit.
+ic-python-repo @ git+https://github.com/smart-social-contracts/ic-python-repo@ea71c559dceab249df326a33c4ece4c8ee0b6b0fb405fa06d284d2b1f043ca52
 setuptools<71

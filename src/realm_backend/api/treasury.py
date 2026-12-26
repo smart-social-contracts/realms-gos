@@ -7,7 +7,7 @@ from core import compliance, ledger_log, localtime, ranges, sync_log
 from core.db import (DRAFTS, Conflict, Fail, Forbidden, Unavailable, each, find, first, latest, named, next_id, page,
                      page_by, sized, view, window)
 from ggg import (AllocationRule, Budget, Contract, Department, External, FinancialReport, FiscalPeriod, Fund, Invoice,
-                 LedgerEntry, Loan, Member, NFTToken, Organization, PaymentAccount, Realm, TaxDeclaration, Token,
+                 LedgerEntry, Loan, Member, MemberRealm, NFTToken, Organization, PaymentAccount, Realm, TaxDeclaration, Token,
                  Transfer, Treasury)
 from ggg.finance.budget import KINDS
 from core.op import op
@@ -321,7 +321,7 @@ def address(to, symbol):
     a = payout_account(to, symbol)
     if a is not None:
         return a.address
-    return to.removeprefix("User:").removeprefix("Follower:")  # a user, or a follower realm, is paid at its principal
+    return to.removeprefix("User:").removeprefix("Follower:").removeprefix("MemberRealm:")  # a user, or a linked realm, is paid at its principal
 
 
 def not_the_fee(args):
@@ -752,7 +752,7 @@ def show(inv):
 
 def owns(inv, user):
     kind, _, key = inv.payer.partition(":")
-    if kind == "User":
+    if kind in ("User", "MemberRealm"):
         return key == user
     return kind == "Organization" and auth.acting_admin(Organization["id", key], user)
 
@@ -1182,8 +1182,10 @@ def my_invoices(c, args):
     """One page of your ``invoices`` (``from``, ``count``), each with its status, ``pay_to``, the ledger account to
     pay it into, and the ``decimals`` and ``ledger`` of its token, which its ``amount`` is counted in base units of
     (None and "" for a symbol the realm holds no token for); ``next`` continues it. A page ends before the invoice
-    that would take it past about a million characters (core.db.sized), and then holds fewer than ``count``."""
-    rows, nxt = page_by(Invoice, "payer", f"User:{c.user}", args)
+    that would take it past about a million characters (core.db.sized), and then holds fewer than ``count``. For the
+    capital of a member realm, the invoices of that realm."""
+    kind = "MemberRealm" if MemberRealm[c.user] else "User"
+    rows, nxt = page_by(Invoice, "payer", f"{kind}:{c.user}", args)
     shown, nxt = sized(rows, owed, nxt)
     return {"invoices": shown, "next": nxt}
 

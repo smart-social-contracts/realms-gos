@@ -721,7 +721,8 @@ def codex_lines(what):
                 ("Installed from", "the record of the sync source that vouches for it, whole; the realm's own layer "
                                    "stays as it is")]
     if change_list.names_change_list(what):
-        return [("Codex source", quoted(what.get("url", ""))), ("Codex checksum", quoted(what["checksum"]))]
+        return [("Codex source", quoted(what.get("url", ""))), ("Codex checksum", quoted(what["checksum"]))] + must_be(
+            what, "codex")
     if "manifest" in what:  # code sent with the call, whatever name is written beside it (which the install refuses)
         manifest, source = what["manifest"], what.get("source")
         manifest = manifest if isinstance(manifest, dict) else {}
@@ -735,6 +736,21 @@ def codex_lines(what):
                 ("Checked against", "the realm hashes the manifest and code it fetches and installs nothing unless "
                                     "they have this digest")]
     return [("Codex to install", quoted(what.get("codex"))), ("Codex version", quoted(what.get("version")))]
+
+
+def extension_lines(what):
+    """What an ``extension_install`` action would install, as (label, value). Everything the proposer wrote is quoted."""
+    if "checksum" in what:
+        return [("Extension source", quoted(what.get("url"))), ("Extension checksum", quoted(what["checksum"]))] + must_be(
+            what, "extension")
+    return [("Extension to install", quoted(what.get("extension"))), ("Extension version", quoted(what.get("version")))]
+
+
+def must_be(what, kind):
+    """The name and version the proposer gives a package named by its checksum. The realm has not read the package yet: it
+    refuses it at the install when it is another one (api.installs.manifest_of), and the line says no more."""
+    said = " ".join(str(what[key]) for key in (kind, "version") if key in what)
+    return [("Installs only if the package is", quoted(said))] if said else []
 
 
 def proposing_action(user, args, grant):
@@ -751,6 +767,8 @@ def proposing_action(user, args, grant):
              {"label": "What it would run", "value": quoted(action.get("op"))}]
     if action.get("op") == "codex_install":
         lines += [{"label": label, "value": value} for label, value in codex_lines(what)]
+    if action.get("op") == "extension_install":
+        lines += [{"label": label, "value": value} for label, value in extension_lines(what)]
     nested = ops().get(action.get("op"))
     if nested and nested["summary"] and action["op"] != "proposal_create":  # a proposal of a proposal is not unrolled
         lines += nested["summary"](user, what, grant)

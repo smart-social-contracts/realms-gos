@@ -1,6 +1,6 @@
 from core import chain, language, legislation, poa
 from core.db import Fail, Forbidden, deref, find, next_id, page_by, ref, view
-from ggg import Delegation, Event, External, Follower, Notification, Quarter, Realm, SyncSource, User
+from ggg import Delegation, Event, External, Follower, Membership, MemberRealm, Notification, Quarter, Realm, SyncSource, User
 from core.op import op, ops, redacted
 from api.external import queue
 from api.proposals import acting_seats, appointed
@@ -46,7 +46,7 @@ def sender_card(sender, sent_as=""):
     quarter = Quarter["id", sender]
     if quarter:
         return {"kind": "quarter", "name": quarter.name or f"Quarter {quarter.index}"}
-    for link in (SyncSource["id", sender], Follower["id", sender]):
+    for link in (Membership["id", sender], MemberRealm["id", sender], SyncSource["id", sender], Follower["id", sender]):
         if link:
             return {"kind": "realm", "name": link.name or ""}
     if sender == (realm.federation_realm_id or ""):

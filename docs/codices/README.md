@@ -57,6 +57,8 @@ All are optional. The manifest's `hooks` lists the ones the codex implements.
 | `on_invoice_paid` | the check that finds an invoice paid | `{"invoice", "payer", "reason"}` | anything |
 | `check_appointment` | `appoint` and `appoint_acting`, for a member | `{"user", "position", "status", "reason"}`, the last two of the membership | `{"refuse": "<why>"}` refuses it; anything else lets it through, and so does a hook that fails: the codex is then unhealthy |
 | `assign_quarter` | `join_targets`, in a federation | `{"user", "quarters": [{"id", "name", "population", …}]}` | `{"quarter": "<id>"}`, one of the offered ids; anything else keeps the default |
+| `federal_vote_outcome` | the end of a vote of this realm's member realms: every leg is in, or the deadline has passed | `{"vote", "action", "legs": [{"realm", "name", "population", "member", "status", "outcome", "yes", "no", "abstain", "eligible"}], "tally"}` | `True` passes the vote; anything else fails it, a text being the reason. It only answers: with an effect it fails |
+| `member_realm_vote` | the look at a realm this one is a member of, when it finds a new vote of its member realms | `{"realm", "vote", "action"}` | `{"department": "<id>"}`, who decides this realm's word; anything else leaves it to the whole realm |
 
 A codex may list more functions in `hooks` and have the realm run them on a schedule: `realm.schedule(pay_salaries)`
 in a hook runs the codex's `pay_salaries` (also a `@hook`) at once and then every hour, with `args` `{}`. It needs
@@ -169,6 +171,7 @@ hooks, which read it with `realm.setting`; the core neither applies nor refuses 
 
 | Operation | Governed | Does |
 |---|---|---|
+| `codex_install {url, checksum}` | realm-wide | Installs a package, or a layered codex, from an https address ([how](../architecture/trust-and-registry.md#one-way-to-install-an-address-and-a-checksum)). Returns `job`. |
 | `codex_install {codex, version}` | realm-wide | Fetches `ext/<id>/<version>/` (manifest + `backend/hooks.py`), checks the trust policy, activates it, runs `init`. The replaced codex is kept. |
 | `codex_install {manifest, source}` | realm-wide | The same from inline code; its checksum must be pinned in the trust policy. |
 | `codex_revert` | realm-wide | Back to the codex it replaced. |

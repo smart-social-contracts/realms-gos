@@ -49,6 +49,7 @@ NOTABLE = ("name", "index", "status", "codex_id", "codex_version", "compliance")
 POPULATION_STEP = 100  # a quarter's population is told when it has moved by one in this many of the quarter's capacity
 # Seconds between looks at the conductor while Casals builds a quarter quarter_add asked for.
 ADOPT_EVERY = 60
+INSTALL_AGAIN = 3600  # seconds after which an install that failed in a new quarter is tried again
 # What adopt() does for a quarter Casals has built, in order.
 ADOPTION = ("join", "configure", "register", "sync", "furnish", "launch")
 # The canisters a quarter installs code from, which ``furnish`` gives it from its capital's own settings. The others of
@@ -575,7 +576,7 @@ def adopt():
                 set_pending(p)
         set_pending(None)
     except Exception as e:
-        set_pending({**p, "error": str(e)[:300]})
+        set_pending({**(pending() or p), "error": str(e)[:300]})
         chain.set_timer(ADOPT_EVERY, adopt)
 
 
@@ -637,7 +638,9 @@ def furnish(cid):
     by its own vote; the root's veto holders are left out, as they hold no seat in the quarter), and every extension
     the capital has installed, at the capital's version and named by the package digest the capital's row keeps, so
     that the quarter, approval on, installs exactly the code the capital runs; a row installed before the capital kept
-    digests fails the step until it is reinstalled with its checksum (``UNRECORDED``). Without it the quarter's members
+    digests fails the step until it is reinstalled with its checksum (``UNRECORDED``). One the capital installed from an
+    address is named by that address and checksum, which pin every byte of it: it is an install task in the quarter, the
+    step is not done until the task is, and a later look asks how it went (``jobs``). Without it the quarter's members
     see none of the realm's
     screens. It runs before the quarter launches, while its root department still decides alone, so that each call runs
     at once instead of becoming a proposal in a quarter that has no members yet. An extension the quarter already has
@@ -659,15 +662,29 @@ def furnish(cid):
             yield from furnished(cid, operation, args)
     listed = yield from furnished(cid, "extension_list", {"count": 500})
     has = {e["id"]: e.get("version") for e in listed.get("extensions") or []}
-    start = 1
+    start, jobs = 1, {}
     while start is not None:
         rows, start = page(Extension, {"from": start, "count": 500})
         for e in rows:
             if e.status == "installed" and e.version and has.get(e.id) != e.version:
+                if e.package:  # installed from an address: its url and checksum name every byte the capital runs
+                    job = (pending().get("jobs") or {}).get(e.id) or (yield from furnished(
+                        cid, "extension_install", {"extension": e.id, "version": e.version, **e.package})).get("job")
+                    if job:
+                        jobs[e.id] = job
+                    continue
                 if not e.digest:
                     raise Fail(UNRECORDED.format(extension=e.id, version=e.version))
                 yield from furnished(cid, "extension_install",
                                      {"extension": e.id, "version": e.version, "checksum": e.digest})
+    if jobs:
+        set_pending({**pending(), "jobs": jobs})
+    for name, job in jobs.items():
+        state = (yield from furnished(cid, "install_job", {"job": job}))["job"]
+        if state["status"] == "failed" and chain.now() - state["finished_at"] >= INSTALL_AGAIN:
+            set_pending({**pending(), "jobs": {n: j for n, j in pending()["jobs"].items() if n != name}})
+        if state["status"] != "done":
+            raise Fail(f"{cid} has not installed {name}: {state['error'] or state['status']}")
 
 
 def furnished(cid, operation, args):
@@ -750,6 +767,11 @@ def federal_rule(args):
     rule = args.get("rule")
     if not rule:
         return
+    if isinstance(rule, dict) and rule.get("voters") == "member_realms":
+        from api import member_realms  # it imports this module
+
+        member_realms.valid_rule(rule)
+        return
     threshold = int(rule.get("threshold", RULE["threshold"]))
     if 0 < threshold < 100:
         raise Fail(f"the threshold is in hundred-millionths: 60 % is {60 * PERCENT}")
@@ -805,11 +827,18 @@ def quarter_configure(c, args):
     between a quarter's catch-up syncs, an hour to a week) and the federal vote ``rule``: kind majority_of_quarters or
     majority_of_members, absent wait, no or ignore, threshold below 100 % (100000000), in hundred-millionths, ``grace``
     (the seconds after the deadline in which the quarters report, a day unless set) and ``wait_at_most`` (how much
-    longer a vote that waits for absent quarters waits, a week unless set; null for as long as it takes). A quarter
+    longer a vote that waits for absent quarters waits, a week unless set; null for as long as it takes). A ``rule``
+    with ``voters`` ``member_realms`` is the one of the votes of member realms (api.member_realms.valid_rule), none of
+    which opens before the realm has voted it: it states the ``window`` in seconds, what an ``absent`` realm counts as,
+    and, unless the codex decides which votes pass, the shares they must reach. A quarter
     that refuses its own settings, does not apply them (an older release) or cannot be reached fails the call, and
     nothing changes."""
     q = find(Quarter, args["quarter"]) if args.get("quarter") else None
-    status, rule = args.get("status"), args.get("rule")
+    status, rule, of_members = args.get("status"), args.get("rule"), None
+    if isinstance(rule, dict) and rule.get("voters") == "member_realms":
+        from api import member_realms  # it imports this module
+
+        rule, of_members = None, member_realms.valid_rule(rule)
     if status and (q is None or status not in MOVES.get(q.status, ())):
         raise Conflict(f"a {q.status if q else 'missing'} quarter cannot become {status}")
     local = local_settings(args)
@@ -828,10 +857,12 @@ def quarter_configure(c, args):
     _scale["check"] = _scale["check"] or "capacity" in args or "auto_scale_enabled" in args
     if rule:
         data["federation"] = {**data.get("federation", {}), "rule": {**RULE, **rule}}
+    if of_members:
+        data["federation"] = {**data.get("federation", {}), "member_rule": of_members}
     if "sync_every" in args:
         data["federation"] = {**data.get("federation", {}), "sync_every": int(args["sync_every"])}
     r.manifest_data = data
-    return {"quarter": view(q, *FIELDS) if q else None, "rule": published_rule()}
+    return {"quarter": view(q, *FIELDS) if q else None, "rule": of_members or published_rule()}
 
 
 @op("quarter.configure", governed=proposals.realm_wide, returns="result")

@@ -7,7 +7,7 @@ import json
 from core import chain
 from core import sandbox
 from core import surrogates
-from core.db import Conflict, Fail, first, next_id
+from core.db import Conflict, Fail, each, latest, next_id
 from ggg import ChapterSource, InstallJob, Realm
 
 MAX_CHAPTER = 256 * 1024  # bytes (§7)
@@ -94,15 +94,27 @@ def remember_in_force(at):
     row.manifest_data = data
 
 
+def of_extension(job):
+    """Whether ``job`` installs an extension (``extension_install``), not a codex."""
+    return "extension" in job.change_list
+
+
 def live_job():
-    """The install job that is running or paused, if there is one."""
-    return first(InstallJob, "status", "running") or first(InstallJob, "status", "paused")
+    """The codex's install job that is running or paused, if there is one. An extension's job holds no place: several
+    run at once, and beside a codex's."""
+    return next((job for status in ("running", "paused") for job in each(InstallJob, "status", status)
+                 if not of_extension(job)), None)
+
+
+def newest_job():
+    """The latest install job of a codex, among the last hundred jobs."""
+    return next((job for job in latest(InstallJob) if not of_extension(job)), None)
 
 
 def start_job(proposal, change_list):
-    """Begin the install of ``change_list`` (``{url, checksum}``) for ``proposal``. Refused while another job is
+    """Begin the install of ``change_list`` (``{url, checksum}``) for ``proposal``. A codex's is refused while another is
     running or paused (a paused one waits for an admin, a staged one for its switch time, §9.2)."""
-    if live_job() is not None:
+    if "extension" not in change_list and live_job() is not None:
         raise Conflict("an install is running")
     return InstallJob(id=next_id(InstallJob, "J"), proposal=proposal, change_list=change_list, started_at=chain.now())
 

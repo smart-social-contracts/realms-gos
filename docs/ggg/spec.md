@@ -6,7 +6,7 @@ operations, lifecycles, invariants and permissions. The model lives in the
 submodule, and is the same for every GOS.
 
 Realms GOS implements GGG 0.3.1, ggg main at
-[`96da211`](https://github.com/smart-social-contracts/ggg/commit/96da211). It does not yet implement member realms.
+[`96da211`](https://github.com/smart-social-contracts/ggg/commit/96da211).
 
 This page holds only what Realms GOS adds to the model and how it binds it. Look up an entity, an
 operation or a rule in the model first. GGG leaves the permissions to each GOS:
@@ -327,9 +327,34 @@ Release 0.8.3 implements GGG 0.3.1. What changed for a realm, and how Realms GOS
   - `Human.date_of_birth` stays text.
   
   The `ggg.did` methods convert at the boundary. A text that is not a real date is `InvalidArgument`.
-- **Member realms are not implemented yet.** `membership_add`, `membership_remove`, `member_realm_accept`,
-  `member_realm_remove` and `member_realm_report` answer `Unavailable`. `member_realm_list` is always empty, every
-  federal vote's `voters` is `Quarters`, and `federal_vote_propose` with other voters answers `Unavailable`.
+- **Member realms.** A membership is a link both sides vote on, separate from a legislation link, and a cycle of
+  memberships is refused like one of legislation. A realm looks once an hour at the realms it is a member of, and at once
+  when one tells it (`ggg_link_notify`):
+  - *How the votes count* is no part of the core. The realm votes the rule with `quarter_configure` (`rule` with
+    `voters: "member_realms"`), and until it has, `federal_vote_propose` with `MemberRealms` is a `Conflict`, since the
+    action of such a vote runs as the realm itself. The rule always states how long a vote is open (`window`, in seconds,
+    an hour at least) and what a leg that is not in at the deadline counts as (`absent`): `no`, left out (`ignore`), or
+    the vote waits for it (`wait`). Neither has a default. A leg reported after the deadline is refused, unless the rule
+    waits.
+  - *Which votes pass* is decided by the realm's codex, when it has a function for it: the hook `federal_vote_outcome` of
+    a single-file codex or `compute_federal_vote_finalize` of a layered one. It gets the action, every leg with its
+    counts and population, and the tally, and only `True` passes the vote. A function that fails passes nothing. The
+    vote's published rule then says `decided_by: "codex"`, and no codex decides on a reserved operation such as a
+    revert. For a realm whose codex has no such function the rule it voted decides: each condition must hold, `at_least`
+    or `more_than` a share, in hundred-millionths, of the `realms`, of their `population`, of the `weight` that `weights`
+    gives each by population, or of the members' `votes`. The EU's (TEU Art. 16(4)) is `{"at_least": {"realms": 55000000,
+    "population": 65000000}}`; the Bundesrat's (Grundgesetz Art. 51(2), 52(3)) is `{"more_than": {"weight": 50000000},
+    "weights": [[0, 3], [2000000, 4], [6000000, 5], [7000000, 6]]}`, each with `voters`, `window` and `absent`.
+  - *Who decides a member realm's leg* is its codex's choice: the hook `member_realm_vote` of a single-file codex, which
+    returns `{"department": <id>}`, or `compute_member_realm_report` of a layered one, which returns the id. Without one
+    the whole realm votes, in every quarter if it has them. The vote ends two hours before the other realm's, or a
+    quarter of the time left if that is less.
+  - A population is the member realm's own claim; the one of the day a vote opens counts in it.
+  - Only a passed vote's action runs, and only in the realm that opened it. A codex's `update_rules` see
+    `voters: "member_realms"` and `whole_realm: false` for it, so rules that ask for the whole realm refuse it unless they
+    say otherwise.
+  - The capital of an active member realm reads what a member reads, and its own invoices (payer `MemberRealm:<capital>`),
+    which `membership_vote_list` shows on the other side. It pays them by a transfer, decided by its own rules.
 - **Quarters.** GGG 0.3.1 has no `splitting` or `merging` status. No quarter enters either. One that an earlier
   release left in one is still listed, reads `Active` through `ggg.did`, and can be set back to `active`.
 - **Grants made before groups.** A grant whose `scope` names permissions covers only these operations, with the rules
@@ -439,9 +464,11 @@ of an entity gives whole, as the department and its seats with the number of the
 | `task_logs` | `task.view` | read, delegable | Payroll task and its last 3 runs |
 | `proposal_run_scheduled` (runs the action of a proposal waiting for its effective time once that time has come, else does nothing; the task scheduler calls it) | — (public) | | At `effective_at`, the realm runs `P-12`'s transfer |
 | `codex_switch_staged` (a quarter switches to the codex it staged from its capital once the capital's switch time has come, else does nothing; the task scheduler calls it) | — (public) | | At `effective_at`, each quarter switches to the codex the realm voted for |
-| `codex_task_schedule` (the active codex has the realm run one of its functions, a hook its manifest lists, now and then every `every` seconds, an hour at least; only a codex's hook may ask), `codex_task_run` (runs that function; only the realm's scheduler may call it, and the task ends when the active codex no longer lists the function) | — (public) | | Agora pays the salaries of the month in batches, every hour |
+| `codex_task_schedule` (the active codex has the realm run one of its functions, a hook its manifest lists or, in a layered codex, what a chapter lists in `schedules`, now and then every `every` seconds, an hour at least; only a codex's hook may ask), `codex_task_run` (runs that function; only the realm's scheduler may call it, and the task ends when the active codex no longer lists the function) | — (public) | | Agora pays the salaries of the month in batches, every hour |
 | `realm_stage_set` (the next stage of the lifecycle, `beta` from alpha or `production` from beta; `department` decides if the realm gave it the permission, else the whole realm votes; quarters follow their capital) | `realm.set_stage` | governed, delegable | Agora's Parliament votes to enter beta |
 | `codex_remember` (what the active codex keeps for its later runs and versions, a record of at most 16,000 characters; only a codex's hook may ask) | — (public) | | Agora keeps which permissions it gave each department, to change them in its next version |
+| `codex_facts` (what a codex's hook needs of the realm besides its entities: the memory it keeps, the voting rules in force, the date each stage began) | `realm.data_view` | read, delegable | Agora's next version reads which permissions it gave |
+| `codex_update_rules` (who may change which files of the codex in force: the function the codex names for each, or none, when the whole realm votes on every change) | `realm.data_view` | read, delegable | Parliament may change `finances`; the rest takes the whole realm |
 | `profile_get` (the permissions a profile gives) | `user.view` | read, delegable | Agora compares a seat's permissions with those of its new version |
 | `codex_setting_set` (a number the active codex lets a department change: the entry of its `parameters` for `path` names it in `decided_by`, with the bounds) | `codex.configure` | governed, delegable | Agora's Parliament lowers the surcharge on late taxes to 3 % |
 | `member_standing` (the status of a membership and the reason it was set for) | `user.view` | read, delegable | Agora asks whether Alice is suspended for a debt |
@@ -452,7 +479,9 @@ of an entity gives whole, as the department and its seats with the number of the
 | `license_list` (deprecated since 0.8.3: `entitlement_list` under the name GGG 0.2 gave it, replying `licenses`; the `land_registry` and `admin_dashboard` extensions still call it) | — (public) | read | The land registry marks the parcels that hold a building permit |
 | `license_verify` (deprecated since 0.8.3: `entitlement_verify` under the name GGG 0.2 gave it, taking and replying `license`; no extension calls it) | — (public) | read | A patient checks that Clinic B holds an active `health` entitlement |
 | `orchestration_decide` (approve or reject a Casals baton action for this realm) | `orchestration.approve` | confirm | Approve Casals' action "upgrade North to 0.9.1" |
-| `extension_install`, `extension_uninstall` | `extension.install`, `extension.uninstall` | governed, delegable | Install `procurement` 1.0.3 (marketplace-approved) → vote |
+| `extension_install`, `extension_uninstall` (an install names a package by its `url` and `checksum`, from any https address, as `codex_install` does, or one of the file registry by its name and version; the whole realm decides, or for an install the `department` named, which must handle `extension.install` and decides at once only through a seat in it; an install by `url` returns its `job`) | `extension.install`, `extension.uninstall` | governed, delegable | Install `procurement` 1.0.3 (marketplace-approved) → vote |
+| `package_seal` (whether somebody the realm trusts for it, by default its marketplace, vouches for the package or change list of a `url` and `checksum`, and who; an update because it asks the file registry, but it changes nothing, so it leaves no audit event and runs no legislation) | `realm.data_view` | delegable | A voter sees that the marketplace approved the package a proposal installs |
+| `install_job` (one install of a codex or an extension: its step, status and error, the address and checksum it was given, and what it installed) | `realm.data_view` | read, delegable | After the vote, `J-4` installed `procurement@1.0.3` |
 | `extension_call` | `extension.call` + the extension's declared operation | delegable (each operation it calls is held to the grant) | The voting extension casts Alice's vote through `proposal_vote` |
 | `extension_set_access`, `sidebar_configure` | `realm.configure` | governed, delegable | Show `vault` only to Finance |
 | `extension_list` | — (public) | read | Alice's sidebar shows `voting`, not `vault`; a visitor's shows the public dashboard |
@@ -486,6 +515,8 @@ of an entity gives whole, as the department and its seats with the number of the
 | `codex_revert_fast` (go back to the codex the active one replaced, decided by the IT admin team's department under its own policy; refused when no team is designated; reserved) | `codex.revert_fast` | governed, delegable | `check_proposal_create` of the new legislation refuses every proposal: two of the three `IT` seats approve the revert |
 | `codex_check_config` (check the sync sources every `interval` hours, 1 to 168, 24 until set; reserved), `codex_check_now` (check them at once, in the next message; reserved) | `realm.configure` | delegable | The admins check hourly while a release is due, and force a check the day the source publishes |
 | `codex_views` (the flattened view of every subject matter of the active layered codex: its layer path and a row for each public member of its resolved chapter, with the layers that define it and the legislation each cites; empty when no layered codex is active) | — (public) | read | The codex page shows how `tax` applies in València: Spain's forbid on the IBI cap, València's own bonus |
+| `membership_vote_list` (the votes of the realms this one is a member of, as this realm casts them, with the proposal that decides each here; and its memberships, with the invoices each has billed it) | `realm.data_view` | read, delegable | Spain's members open the EU's vote they are deciding |
+| `membership_vote_cast` (the word of a realm with quarters on such a vote, which each quarter votes on; it changes nothing by itself) | `sync_source.manage` | governed | Spain asks its quarters about the EU's budget |
 | `codex_releases_found` (the releases the checks of the sync sources found, once each, with the sync source whose record listed it and when: what the official journal reports) | — (public) | read | The journal lists arcadia 2.0.0, found on 3 Nov |
 | `db_convert_indexes` | `db.convert` | | After an upgrade from a release before ic-python-db 0.13: converts the index lists saved as one array each, a batch per call, until `done` (a list too long for one call is skipped and named in `refused`); a new realm, or one already converted, does nothing |
 | `invoice_collect` (move the payment of a paid invoice from the invoice's own account into the realm's main account, for an invoice paid before the realm did so itself, which the fund it was booked into pays the ledger's fee for; refused unless the invoice's account still holds what it was paid with, so a payment that is not on the token's ledger is never marked moved) | `treasury.manage` | governed, delegable | Finance moves `INV-7`, paid in October, into the realm's account: the fund pays 0.0001 DOM, and `INV-7` can be paid out |

@@ -220,6 +220,7 @@ def test_f_no_chapter_runs_for_the_reserved_operations_and_the_checker_refuses_a
     from realms.legislation import RESERVED
 
     assert set(RESERVED) == {"codex_revert", "codex_revert_fast", "codex_uninstall", "it_team_set", "sync_source_remove",
+                             "membership_remove",
                              "codex_check_config", "codex_check_now"}
     names = run(realm, "import json\nfrom core import legislation\n"
                 "print(json.dumps({'reserved': list(legislation.RESERVED), 'action': legislation.is_reserved("

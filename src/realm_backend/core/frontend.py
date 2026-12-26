@@ -13,7 +13,9 @@ CUSTOM_HEADERS = (("X-Content-Type-Options", "nosniff"),)
 
 
 def store_files(frontend, files, headers):
-    """Store ``files`` (``(key, content_type, data)`` each) on ``frontend``, each served with ``headers``, through the
+    """Store ``files`` (``(key, content_type, data)`` each, or ``(key, content_type, data, sha256)`` with the hex SHA-256
+    the bytes must have, which the frontend checks: the realm's own SHA-256 of bytes is Python and would cost more than a
+    message may run) on ``frontend``, each served with ``headers``, through the
     asset canister's batches, which certify the headers with the content (a lone ``set_asset_properties`` leaves its
     certification stale, and the gateway refuses the file). Each batch holds one kind of operation, as a Candid text
     list can (chain.call types a list by its first item).
@@ -25,15 +27,16 @@ def store_files(frontend, files, headers):
     a batch and one a file for its bytes. A generator; raises when the frontend refuses."""
     batch = yield from open_batch(frontend)
     contents = []
-    for key, _, data in files:
+    for key, _, data, *sha256 in files:
         reply = yield from chain.call(frontend, "create_chunk",
                                       f"(record {{ batch_id = {batch} : nat; content = {blob(data)} }})")
+        expected = f"opt {blob(bytes.fromhex(sha256[0]))}" if sha256 and sha256[0] else "null"
         contents.append(f"variant {{ SetAssetContent = record {{ key = {quote(key)}; content_encoding = \"identity\"; "
-                        f"chunk_ids = vec {{ {only_nat(reply)} : nat }}; sha256 = null }} }}")
-    yield from commit(frontend, [f"variant {{ DeleteAsset = record {{ key = {quote(key)} }} }}" for key, _, _ in files])
+                        f"chunk_ids = vec {{ {only_nat(reply)} : nat }}; sha256 = {expected} }} }}")
+    yield from commit(frontend, [f"variant {{ DeleteAsset = record {{ key = {quote(key)} }} }}" for key, *_ in files])
     served = "; ".join(f"record {{ {quote(name)}; {quote(value)} }}" for name, value in headers)
     yield from commit(frontend, [f"variant {{ CreateAsset = record {{ key = {quote(key)}; content_type = {quote(kind)}; "
-                                 f"headers = opt vec {{ {served} }} }} }}" for key, kind, _ in files])
+                                 f"headers = opt vec {{ {served} }} }} }}" for key, kind, *_ in files])
     # The batch of the bytes expires about five minutes after its last use, when another batch is opened: the two
     # commits above open two, seconds after the last upload.
     yield from commit(frontend, contents, batch)

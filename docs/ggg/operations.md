@@ -283,7 +283,7 @@ Flags:
 | `quarter_secede` | `quarter.secede` | delegable, governed |  |
 | `quarter_join_federation` | `quarter.join_federation` | delegable, governed |  |
 | `self_change_quarter` | `self.change_quarter` | confirm |  |
-| `federal_vote_propose` | `federal_vote.propose` | confirm | `voters` other than `Quarters` answers `Unavailable` (member realms are not implemented yet) |
+| `federal_vote_propose` | `federal_vote.propose` | confirm |  |
 | `federal_vote_cancel` | `federal_vote.manage` | delegable, governed |  |
 | `federal_vote_finalize` | — (public) |  |  |
 | `federal_vote_list` | `realm.data_view` | read, delegable |  |
@@ -295,12 +295,12 @@ Flags:
 | `follower_remove` | `follower.manage` | delegable, governed |  |
 | `follower_report` | `link.sync` |  |  |
 | `link_notify` | `link.sync` |  |  |
-| `membership_add` | `sync_source.manage` | delegable, governed | not implemented yet: answers `Unavailable` |
-| `membership_remove` | `sync_source.manage` | delegable, governed | not implemented yet: answers `Unavailable` |
-| `member_realm_accept` | `follower.manage` | delegable, governed | not implemented yet: answers `Unavailable` |
-| `member_realm_remove` | `follower.manage` | delegable, governed | not implemented yet: answers `Unavailable` |
-| `member_realm_report` | `link.sync` |  | not implemented yet: answers `Unavailable` |
-| `member_realm_list` | `realm.data_view` | read, delegable | member realms are not implemented yet: always an empty page |
+| `membership_add` | `sync_source.manage` | delegable, governed | |
+| `membership_remove` | `sync_source.manage` | delegable, governed | |
+| `member_realm_accept` | `follower.manage` | delegable, governed | |
+| `member_realm_remove` | `follower.manage` | delegable, governed | |
+| `member_realm_report` | `link.sync` |  | |
+| `member_realm_list` | `realm.data_view` | read, delegable |  |
 
 ### Domain 10: Codex, notifications and audit
 

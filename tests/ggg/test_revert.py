@@ -760,6 +760,7 @@ def test_a_reserved_operation_and_a_proposal_about_one_are_reserved_and_the_list
     from realms.legislation import RESERVED
 
     assert set(RESERVED) == {"codex_revert", "codex_revert_fast", "codex_uninstall", "it_team_set", "sync_source_remove",
+                             "membership_remove",
                              "codex_check_config", "codex_check_now"}
     for name in RESERVED:
         assert legislation.is_reserved(name, {})

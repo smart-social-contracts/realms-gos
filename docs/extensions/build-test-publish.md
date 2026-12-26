@@ -132,8 +132,13 @@ approved, or that they pinned by checksum. See
 3. **Review.** Another marketplace reviewer (nobody reviews their own listing) approves the version on offer
    (`review_package`), naming the package digest of the files it saw; the registry records the approval only for the
    digest of the files it holds ([What a review vouches for](../architecture/trust-and-registry.md#what-a-review-vouches-for)).
-4. **Install.** A realm runs `extension_install {"extension": "hello", "version": "1.0.0"}`. It is
+4. **Install.** A realm runs `extension_install {"extension": "hello", "version": "1.0.0"}`, or the Package Manager
+   runs it with the address and checksum of the package's `realms-package.json`, which the publish printed. It is
    governed: in a realm with a root policy, this becomes a vote.
+
+A package can also be at another https address, such as a GitHub repository at a commit: write it with
+`realms extension package-files --source-dir ./hello --package-path ./out`, commit `./out`, and give the realm the
+address of its `realms-package.json` and the checksum printed. A realm that requires approval has to pin that checksum.
 
 A new version is a new namespace (`ext/hello/1.0.1`) and needs its own approval.
 

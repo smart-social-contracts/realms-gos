@@ -6,7 +6,7 @@ from api import quarters
 from core.ratio import ONE, PERCENT
 import world
 from ggg import Codex, Department, Extension, Forward, GuestUser, Member, Proposal, Quarter, Realm, User, Zone
-from kit import call, denied, ok, rows, timers_but_the_look
+from kit import call, denied, later, ok, rows, timers_but_the_look
 
 CAPITAL = fake_chain.SELF
 
@@ -415,11 +415,14 @@ def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
     r.require_marketplace_approval, r.trusted_approvers = False, ["approver-id"]
     Extension(id="voting", version="2.1.0", digest=VOTING_DIGEST)
     Extension(id="vault", version="0.3.0", digest="sha256:" + "b" * 64)
+    package = {"url": "https://raw.example.test/ballot/realms-package.json", "checksum": "sha256:" + "ab" * 32}
+    Extension(id="ballot", version="1.0.0", package=package)  # from an address, which the quarter fetches it from too
     Extension(id="retired", version="1.0.0", status="uninstalled")
     reply(CONDUCTOR, "stand_grow")
     ok("quarter_add", "ctl", name="East")
     built("agora-quarter-1", "east-id")
     adoptable("east-id", has=[("vault", "0.3.0"), ("voting", "2.0.0")])
+    reply("east-id", "install_job", job={"status": "done", "error": "", "finished_at": 1})
     fire_timers()
     to_east = [(m, json.loads(a)) for cid, m, a in fake_chain.state["calls"] if cid == "east-id"]
     furnishing = to_east[to_east.index(("quarter_sync", {})) + 1:]
@@ -433,6 +436,7 @@ def test_a_quarter_is_furnished_from_its_capital_before_it_launches():
         ("extension_list", {"count": 500}),
         # an older one is brought up to date, with the digest of the package the capital runs
         ("extension_install", {"extension": "voting", "version": "2.1.0", "checksum": VOTING_DIGEST}),
+        ("extension_install", {"extension": "ballot", "version": "1.0.0", **package}),
         LAUNCH]
     assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None
 
@@ -476,6 +480,39 @@ def test_an_extension_the_capital_installed_before_it_kept_digests_stops_the_fur
     assert ok("scale_status", fake_chain.ANONYMOUS)["pending"] is None
     installed = [json.loads(a) for cid, m, a in fake_chain.state["calls"] if cid == "east-id" and m == "extension_install"]
     assert installed == [{"extension": "voting", "version": "2.1.0", "checksum": VOTING_DIGEST}]
+
+
+def test_a_quarter_launches_only_once_the_extensions_from_an_address_are_installed():
+    """The quarter installs them in a task: a task that has begun is not an extension that is there."""
+    on_casals()
+    package = {"url": "https://raw.example.test/ballot/realms-package.json", "checksum": "sha256:" + "ab" * 32}
+    Extension(id="ballot", version="1.0.0", package=package)
+    reply(CONDUCTOR, "stand_grow")
+    ok("quarter_add", "ctl", name="East")
+    built("agora-quarter-1", "east-id")
+    adoptable("east-id")
+    reply("east-id", "extension_install", job="J-1")
+
+    def look(status, error="", finished=0):
+        fake_chain.state["calls"].clear()
+        reply("east-id", "install_job", job={"status": status, "error": error, "finished_at": finished})
+        fire_timers()
+        return ok("scale_status", fake_chain.ANONYMOUS)["pending"], [
+            m for cid, m, _ in fake_chain.state["calls"] if cid == "east-id"]
+
+    p, asked = look("running")
+    assert "has not installed ballot: running" in p["error"] and "setup_launch" not in asked
+    p, asked = look("running")
+    assert p and "extension_install" not in asked  # the same task is asked about, not a second one started
+    failed_at = fake_chain.now()
+    p, asked = look("failed", "HTTP 404", failed_at)
+    assert "HTTP 404" in p["error"] and "extension_install" not in asked
+    later(3600)
+    look("failed", "HTTP 404", failed_at)
+    p, asked = look("running")
+    assert p and "extension_install" in asked  # an hour later it is tried again
+    p, asked = look("done")
+    assert p is None and "setup_launch" in asked
 
 
 def test_a_quarter_still_being_built_is_looked_for_after_an_upgrade():

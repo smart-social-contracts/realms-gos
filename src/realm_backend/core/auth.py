@@ -195,7 +195,7 @@ def permissions(principal, seated=None):
         return {"all"}
     if principal == chain.ANONYMOUS:
         return set()
-    from ggg import Follower, GuestUser, Quarter, Realm, SyncSource, User
+    from ggg import Follower, GuestUser, Membership, MemberRealm, Quarter, Realm, SyncSource, User
 
     realm = Realm["1"]
     if realm and realm.status == "setup" and realm.installer_canister_id and realm.installer_canister_id == principal:
@@ -216,7 +216,11 @@ def permissions(principal, seated=None):
     if guest:
         held |= set(guest.permissions or [])
     held |= {"quarter.sync"} if Quarter["id", principal] else set()
-    held |= {"link.sync"} if Follower["id", principal] or SyncSource["id", principal] else set()  # the capitals of its links
+    linked = any(cls["id", principal] for cls in (Follower, SyncSource, Membership, MemberRealm))  # the capitals of its links
+    held |= {"link.sync"} if linked else set()
+    member = MemberRealm[principal]
+    if member and member.status == "active":  # a member realm reads as a member does: its votes, and its own invoices
+        held |= {"realm.data_view", "self.data_view", "self.invoice_refresh"}
     for a in seats(principal):
         if seated is None or seated(a):
             held |= seat_permissions(a)

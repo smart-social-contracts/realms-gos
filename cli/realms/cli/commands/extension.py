@@ -8,6 +8,7 @@ in the Smart Social Contracts platform.
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1222,8 +1223,20 @@ def checkout_package_digest(source_dir: str, extension_id: Optional[str] = None)
     return ext_id, manifest.get("version") or "0.0.0", digest_of_published(dict(specs))
 
 
+PACKAGE_LIST = "realms-package.json"
+
+
+def package_list(files) -> bytes:
+    """The list of a package's ``files`` (``{path: local file}``): each path, checksum and size. Its own SHA-256 is the
+    checksum that ``extension_install`` and ``codex_install`` take with its address, and pins every file of the package
+    (src/realm_backend/core/packages.py)."""
+    entries = [{"path": path, "sha256": _local_file_sha256(local), "size": os.path.getsize(local)}
+               for path, local in sorted(files.items())]
+    return (json.dumps({"kind": "realms-gos/package", "format": 1, "files": entries}, indent=1) + "\n").encode()
+
+
 def publish_extension_command(
-    registry: str,
+    registry: Optional[str],
     source_dir: str,
     extension_id: Optional[str] = None,
     version: Optional[str] = None,
@@ -1232,6 +1245,7 @@ def publish_extension_command(
     skip_publish: bool = False,
     network: str = "ic",
     identity: Optional[str] = None,
+    out_dir: Optional[str] = None,
 ):
     """Publish an extension (manifest, backend/, optional frontend-rt bundle, i18n)
     to a file_registry canister under ``{namespace_prefix}/<id>/<version>/``. Returns ``{namespace, id, version,
@@ -1244,6 +1258,10 @@ def publish_extension_command(
       frontend/dist/index.html, index.js, assets/…   (frontend-rt/dist; frontend/dist only for paths the runtime build does not ship)
       frontend/i18n/locales/<locale>.json         (if frontend/i18n/ exists)
       screenshots/<image files>                   (manifest ``screenshots`` list)
+      realms-package.json                         (the list of the above, last: see ``package_list``)
+
+    With ``out_dir`` the same files are written to that folder instead of a registry, to be served from any https
+    address, such as a GitHub repository at a commit.
 
     Then, unless ``skip_publish`` is set, marks the namespace as published so
     realm canisters can install it via ``install_extension_from_registry``.
@@ -1273,18 +1291,29 @@ def publish_extension_command(
     ver = version or manifest.get("version") or "0.0.0"
     namespace = f"{namespace_prefix}/{ext_id}/{ver}"
 
-    console.print(
-        f"[blue]Publishing extension '{ext_id}' v{ver} → {namespace} on "
-        f"{registry} ({network})…[/blue]"
-    )
-
-    existing = _fetch_namespace_hashes(registry, namespace, network, identity)
+    if out_dir:
+        console.print(f"[blue]Writing '{ext_id}' v{ver} to {out_dir}…[/blue]")
+        existing = {}
+    else:
+        console.print(
+            f"[blue]Publishing extension '{ext_id}' v{ver} → {namespace} on "
+            f"{registry} ({network})…[/blue]"
+        )
+        existing = _fetch_namespace_hashes(registry, namespace, network, identity)
     failed = 0
     uploaded = 0
     sent: dict = {}  # registry path → local file: what this publish holds, for its package digest
+    packaged = {}
 
     def _upload(reg_path, local):
         nonlocal failed, uploaded
+        packaged[reg_path] = local
+        if out_dir:
+            target = os.path.join(out_dir, *reg_path.split("/"))
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copyfile(local, target)
+            uploaded += 1
+            return
         result = _upload_one_file(
             registry, namespace, reg_path, local, network, identity,
             existing_hashes=existing,
@@ -1318,7 +1347,22 @@ def publish_extension_command(
         published["digest"] = digest_of_published(sent)
         return published
 
-    if not skip_publish and uploaded > 0:
+    # The list goes last, and only with a file that is new or changed: a file added to a version already approved would
+    # void its approval, which is on the hashes of all its files.
+    if not failed:
+        with tempfile.TemporaryDirectory() as folder:
+            listed = os.path.join(folder, PACKAGE_LIST)
+            Path(listed).write_bytes(package_list(packaged))
+            checksum = _local_file_sha256(listed)
+            _upload(PACKAGE_LIST, listed)
+        if not failed:
+            console.print(f"  To install it by address: the https url of its {PACKAGE_LIST}, and sha256:{checksum}")
+
+    if out_dir and not failed:
+        console.print(f"[green]✓ Wrote {ext_id}@{ver} to {out_dir}[/green]")
+        return
+
+    if not out_dir and not skip_publish and uploaded > 0:
         if not _publish_namespace(registry, namespace, network, identity):
             failed += 1
 
@@ -1562,7 +1606,7 @@ def codex_registry_install_command(canister: str, registry: str, codex_id: str, 
 def extension_command(
     action: str = typer.Argument(
         ...,
-        help="Action to perform: list, install-from-source, package, install, uninstall, generate-manifests, runtime-install, runtime-uninstall, runtime-list, registry-install, reinstall-by-list, resync-frontends, publish",
+        help="Action to perform: list, install-from-source, package, install, uninstall, generate-manifests, runtime-install, runtime-uninstall, runtime-list, registry-install, reinstall-by-list, resync-frontends, publish, package-files",
     ),
     extension_id: Optional[str] = typer.Option(
         None, "--extension-id", help="Extension ID for package/uninstall operations"
@@ -1683,9 +1727,12 @@ def extension_command(
             console.print("[red]Error: --canister is required for resync-frontends[/red]")
             raise typer.Exit(1)
         resync_frontends_command(canister, registry, frontend_canister, network, identity)
-    elif action == "publish":
-        if not registry:
+    elif action in ("publish", "package-files"):
+        if action == "publish" and not registry:
             console.print("[red]Error: --registry is required for publish[/red]")
+            raise typer.Exit(1)
+        if action == "package-files" and not package_path:
+            console.print("[red]Error: --package-path is the folder that package-files writes to[/red]")
             raise typer.Exit(1)
         # For publish, --source-dir points to a single extension dir (containing manifest.json),
         # not the parent directory. We accept either the typer default ('extensions') or an
@@ -1703,11 +1750,12 @@ def extension_command(
             skip_publish=skip_publish_marker,
             network=network,
             identity=identity,
+            out_dir=package_path if action == "package-files" else None,
         )
     else:
         console.print(f"[red]Unknown action: {action}[/red]")
         console.print(
-            "[yellow]Available actions: list, install-from-source, generate-manifests, package, install, uninstall, runtime-install, runtime-uninstall, runtime-list, registry-install, reinstall-by-list, resync-frontends, publish[/yellow]"
+            "[yellow]Available actions: list, install-from-source, generate-manifests, package, package-files, install, uninstall, runtime-install, runtime-uninstall, runtime-list, registry-install, reinstall-by-list, resync-frontends, publish[/yellow]"
         )
         raise typer.Exit(1)
 

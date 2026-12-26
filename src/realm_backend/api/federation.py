@@ -2,7 +2,7 @@ import json
 
 from core import auth, chain, it_team, legislation
 from api import propagation, proposals, quarters
-from core.db import PAGE_MAX, Conflict, Fail, Forbidden, Unavailable, bounded, each, find, next_id, page, view
+from core.db import PAGE_MAX, Conflict, Fail, Forbidden, Unavailable, bounded, each, find, next_id, page, page_by, view
 from ggg import FederalVote, FederalVoteLeg, FederationMessage, Proposal, Quarter
 from core.op import GENERATOR, dispatch, op, ops
 from core.ratio import ONE
@@ -26,6 +26,7 @@ _told = {}
 # (``report_leg``). Not stored: after an upgrade the next federal_vote_finalize reports it again.
 REPORT_AGAIN = 60
 _reported = {}
+REPLY_MAX = 200_000  # characters of the votes in one page for a member realm, which checks the hash of each it reads
 
 
 def leg_id(vote, quarter):
@@ -65,12 +66,13 @@ def federal_rule():
     return rule
 
 
-def open_vote(action, proposer, by, origin, prepared_by=""):
+def open_vote(action, proposer, by, origin, prepared_by="", deadline=0):
+    """Open a vote of the quarters, until ``deadline`` or for the realm's voting window. A generator."""
     proposals.check_action(action)
     if FederalVote.count_by("status", "open") >= OPEN_MOST:
         raise Conflict(f"the realm holds {OPEN_MOST} federal votes open, the most it holds at once: one must end first")
     rule = federal_rule()
-    deadline = chain.now() + rule["window"]
+    deadline = deadline or chain.now() + rule["window"]
     vid, h = next_id(FederalVote, "FV"), freeze(action, rule, deadline)
     # Recorded before the first call, so that a vote opened while the quarters answer takes the next id, not this one.
     FederalVote(id=vid, origin_quarter=origin, action=action, rule=rule, hash=h, deadline=deadline)
@@ -194,6 +196,13 @@ def count(v):
     return status, {"yes": yes, "no": no, "absent": absent, "quarters": len(legs)}
 
 
+def votes_in(v):
+    """The votes of the members of every quarter in ``v``: those of its legs, on the capital. A quarter holds its own leg
+    alone, so there they are what the capital sent with the result (``on_result``)."""
+    return (v.tally or {}).get("votes") or {k: sum(int(getattr(leg, k)) for leg in v.legs)
+                                            for k in ("yes", "no", "abstain", "eligible")}
+
+
 def withdraw(leg):
     p = Proposal["id", leg.proposal_id]
     if p is not None and p.status in proposals.OPEN:
@@ -214,38 +223,73 @@ def proposing(user, args, grant):
     """What a federal vote does: its action runs in every quarter, as the realm itself, if it passes."""
     effect = ("The vote opens in every quarter of the federation. If it passes, its action runs in each of them as the "
               "realm itself, not as you")
+    if args.get("voters") == "member_realms":
+        effect = ("Each realm that is a member of this one votes. If they pass it, its action runs here as the realm itself, "
+                  "not as you")
     return [{"label": "What changes", "value": effect}]
 
 
-def quarters_vote(args):
-    """GGG 0.3.1's voters: the quarters, as every federal vote of this release; member realms are not in it."""
-    if args.get("voters") not in (None, "quarters"):
-        raise Unavailable("member realms are not implemented in this release of Realms GOS: the quarters vote")
+def valid_voters(args):
+    """GGG 0.3.1's voters: the realm's quarters, or its member realms (api.member_realms)."""
+    if args.get("voters") not in (None, "quarters", "member_realms"):
+        raise Fail("voters is quarters or member_realms")
 
 
-@op("federal_vote.propose", summary=proposing, title="Propose a federal vote", check=quarters_vote)
+def opened(action, voters, user, by, origin, prepared_by=""):
+    from api import member_realms  # it imports this module
+
+    if voters == "member_realms":
+        return member_realms.open_vote(action, origin)
+    return (yield from open_vote(action, user, by, origin, prepared_by))
+
+
+@op("federal_vote.propose", summary=proposing, title="Propose a federal vote", check=valid_voters)
 def federal_vote_propose(c, args):
     """Propose a federal vote titled ``title`` on ``action`` (``{"op": …, "args": …}``), held in every active quarter
-    under the published rule; a quarter passes it to the capital. Returns ``vote``."""
+    under the published rule; a quarter passes it to the capital. With ``voters`` ``member_realms`` each member realm casts
+    one vote, under the rule this realm voted for them (quarter_configure), and the action runs here. Returns ``vote``."""
     action = {**args["action"], "title": args["title"]}
     proposals.check_action(action)
     auth.refuse_forbidden_action(c.user, action)
+    voters = args.get("voters") or "quarters"
     if not quarters.federated():
-        return (yield from open_vote(action, c.user, c.by, chain.self_id(), c.prepared_by))
+        return (yield from opened(action, voters, c.user, c.by, chain.self_id(), c.prepared_by))
     reply = yield from quarters.ask(quarters.capital(), "federation_message",
                                     {"topic": "federal_vote.propose",
-                                     "body": {"action": action, "proposer": c.user, "prepared_by": c.prepared_by}})
+                                     "body": {"action": action, "voters": voters, "proposer": c.user,
+                                              "prepared_by": c.prepared_by}})
     if not reply.get("ok"):
         raise Fail(f"the capital refused the vote: {reply.get('error')}")
     return {"vote": reply["vote"]}
 
 
+def waiting_for(caster, args):
+    """One page of the open votes of member realms that wait for the leg of ``caster``: ``count`` votes are looked at from
+    row ``from``, and fewer when those found reach ``REPLY_MAX``, one at least."""
+    rows, following = page_by(FederalVote, "open_to", "member_realms", args)
+    votes, size = [], 0
+    for v in rows:
+        leg = FederalVoteLeg[leg_id(v.id, caster)]
+        if leg is not None and leg.status == "open":
+            shown = view(v)
+            size += len(json.dumps(shown))
+            if votes and size > REPLY_MAX:
+                return {"votes": votes, "next": int(v._id)}
+            votes.append(shown)
+    return {"votes": votes, "next": following}
+
+
 @op("realm.data_view", read=True, returns="votes")
 def federal_vote_list(c, args):
     """One page of the federal votes this realm holds, by id (``from``, ``count``); with ``status`` (open, passed,
-    failed or cancelled) only those. Each vote names ``proposal``: this realm's own proposal that is the vote's local
-    leg, the ballot its members vote on, or "" while the realm has none for it. Returns ``votes`` and ``next``."""
-    rows, more = page(FederalVote, args, lambda v: not args.get("status") or v.status == args["status"])
+    failed or cancelled) only those, with ``voters`` (quarters or member_realms) only theirs, and with ``caster`` the open
+    votes of member realms that wait for the leg of this one, of which a page also ends where the reply would get too
+    long. Each vote names ``proposal``: this realm's own proposal that is the vote's local leg, the ballot its members
+    vote on, or "" while the realm has none for it. Returns ``votes`` and ``next``."""
+    if args.get("caster"):
+        return waiting_for(args["caster"], args)
+    rows, more = page(FederalVote, args, lambda v: (not args.get("status") or v.status == args["status"])
+                      and (not args.get("voters") or v.voters == args["voters"]))
     return {"votes": [{**shown(v), "proposal": own_proposal(v)} for v in rows], "next": more}
 
 
@@ -295,10 +339,23 @@ def federal_vote_cancel(c, args):
     v = find(FederalVote, args["vote"])
     if quarters.federated() or v.status != "open":
         raise Conflict(f"{v.id} can only be cancelled on the capital while open")
-    v.status = "cancelled"
-    withdraw(find(FederalVoteLeg, leg_id(v.id, chain.self_id())))
-    announce(v)
+    yield from cancel(v)
     return {"status": "cancelled"}
+
+
+def cancel(v):
+    """Cancel the open vote ``v``. The member realms see that it is no longer open when they look; the quarters are told. A
+    generator."""
+    v.status = "cancelled"
+    if v.voters == "member_realms":
+        v.open_to = ""
+        for leg in list(v.legs):
+            leg.status = "cancelled"
+        return
+    withdraw(find(FederalVoteLeg, leg_id(v.id, chain.self_id())))
+    announce(v)  # each quarter is told in a message of its own
+    return
+    yield  # noqa: unreachable, on purpose: a generator, as its callers take it
 
 
 @op(None, public=True, returns="vote")
@@ -311,6 +368,15 @@ def federal_vote_finalize(c, args):
     v = find(FederalVote, args["vote"])
     if v.status != "open":
         raise Conflict(f"{v.id} is already {v.status}")
+    return (yield from finalize(v))
+
+
+def finalize(v):
+    """Settle, report or decide the open vote ``v`` (federal_vote_finalize). A generator."""
+    from api import member_realms  # it imports this module
+
+    if v.voters == "member_realms":
+        return (yield from member_realms.finalize(v))
     here = chain.self_id()
     own = find(FederalVoteLeg, leg_id(v.id, here))
     if quarters.federated():
@@ -361,10 +427,11 @@ def announce(v):
 
 
 def ending(v):
-    """The message that tells a quarter how ``v`` ended: its cancellation, or its result."""
+    """The message that tells a quarter how ``v`` ended: its cancellation, or its result with the votes of the members of
+    every quarter (``votes_in``)."""
     if v.status == "cancelled":
         return "federal_vote.cancel", {"vote": v.id, "hash": v.hash}
-    return "federal_vote.result", {"vote": v.id, "status": v.status, "hash": v.hash}
+    return "federal_vote.result", {"vote": v.id, "status": v.status, "hash": v.hash, "votes": votes_in(v)}
 
 
 def tell(vote, cid):
@@ -411,7 +478,7 @@ def on_propose(c, body):
     action = body["action"]
     proposals.check_action(action)
     refuse_forbidden(proposer, action, prepared_by)
-    return (yield from open_vote(action, proposer, c.by, c.by, prepared_by))
+    return (yield from opened(action, body.get("voters") or "quarters", proposer, c.by, c.by, prepared_by))
 
 
 def refuse_forbidden(proposer, action, prepared_by):
@@ -458,6 +525,8 @@ def on_result(c, body):
         raise Conflict(f"a result of {v.id} comes once every quarter has reported or the time to report has ended: this "
                        "quarter has not reported its leg")
     v.status = body["status"]
+    if body.get("votes"):  # what a codex's update rules count, here as on the capital; an older capital sends none
+        v.tally = {"votes": body["votes"]}
     if v.status == "passed" and quarters.changes_synced(v.action):
         return {"status": v.status, "result": {"ok": True, "skipped": "the capital's settings push carries it"}}
     if v.status == "passed":

@@ -13,9 +13,9 @@ from core.db import Fail, Forbidden, bounded, each, writes
 
 OPS = {}
 MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entitlements", "extensions", "external",
-           "federation", "filings", "installs", "journal", "justice", "links", "listing", "members", "notifications",
+           "federation", "filings", "installs", "journal", "justice", "links", "listing", "member_realms", "members", "notifications",
            "orgs", "procurement", "propagation", "proposals", "quarters", "requests", "setup", "signing", "sweeps",
-           "sync_checks", "tasks", "taxes", "treasury")
+           "sync_checks", "tasks", "taxes", "treasury", "update_rules")
 SECRET = {"code", "private_data", "payload", "ciphertext"}
 # Operations whose audit event is their record (api.external, api.justice): their reply names it, ``event``
 RECORDED_IN_LOG = ("external_report", "enforcement_record")
@@ -55,7 +55,7 @@ class Call:
 
 def op(perm, read=False, delegable=False, governed=None, signing=False, parties=None, public=False, perm_for=None,
        returns=None, check=None, private=(), derived=None, secret=(), fixes=None, releases=None, summary=None,
-       title=None, lists=None, delivers=(), only_reads=False, names=None, unfiled=None):
+       title=None, lists=None, delivers=(), only_reads=False, names=None, unfiled=None, by_seat=False):
     """Register an operation.
 
     governed(args) -> the Department whose policy governs the call; a policy that is not direct turns
@@ -80,6 +80,8 @@ def op(perm, read=False, delegable=False, governed=None, signing=False, parties=
     names(args) -> the arguments with what the call acts on named, for a call that leaves it to the state of the realm (a
     revert names the codex it restores): a governed call is filed as a proposal with these, so that what the vote
     approves is what runs.
+    by_seat -> the department that ``governed`` gives, when it is not the root, decides directly only through a holder of
+    ``perm`` by a seat in it (api.members.decides_alone); a call of anyone else is filed as a proposal of that department.
     delivers -> the ``secret`` reply fields that the member's approval hands to the delegate that prepared the call: the
     pending action keeps them in its result, where the member and that delegate read them (core.pending.blank). Nothing
     else keeps them, and a name in SECRET is never kept.
@@ -109,7 +111,7 @@ def op(perm, read=False, delegable=False, governed=None, signing=False, parties=
                             "returns": returns, "check": check, "private": private, "derived": derived,
                             "secret": tuple(secret), "fixes": fixes, "releases": releases, "summary": summary,
                             "title": title, "lists": lists or {}, "delivers": tuple(delivers),
-                            "only_reads": only_reads, "names": names, "unfiled": unfiled}
+                            "only_reads": only_reads, "names": names, "unfiled": unfiled, "by_seat": by_seat}
         poa.classify(OPS[fn.__name__], fn.__name__)
         return fn
     return wrap
@@ -227,9 +229,12 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
 
         record = None if reading else audited
         # A delegate's governed call is always a proposal: where the department decides directly, the member's own
-        # vote is what lets it through. So is the call of a holder the department does not decide through (decides).
-        # The filing is a proposal_create to the legislation.
-        if governing is not None and (grant or not decides(governing, user, auth.permission_needed(spec, args))):
+        # vote is what lets it through. So is the call of a holder the department does not decide through (decides),
+        # and, for an operation decided by seat (by_seat), of one who holds the permission through no seat in that
+        # department itself. The filing is a proposal_create to the legislation.
+        needed = auth.permission_needed(spec, args)
+        if governing is not None and (grant or not decides(governing, user, needed) or (
+                spec["by_seat"] and not decides_alone(user, governing, needed))):
             if spec["unfiled"]:  # GGG's reply for this operation has no Proposed to answer the filing with
                 raise Forbidden(spec["unfiled"](args, governing))
             from api import proposals
@@ -374,6 +379,18 @@ def above(department):
         seen.add(d.id)
         d = None if d.is_root else (d.parent or root())
     return chain_
+
+
+def decides_alone(user, department, perm):
+    from api import members  # it imports this module
+
+    return members.decides_alone(user, department, perm)
+
+
+def beyond_department(name, department, held):
+    from api import members  # it imports this module
+
+    return members.beyond(name, department, held)
 
 
 def direct(department):

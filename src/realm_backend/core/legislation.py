@@ -36,7 +36,7 @@ from core import sandbox
 from core import surrogates
 from core.db import PAGE, Fail, Forbidden, first, named, next_id, view
 from core.federal_legs import leg_of
-from core.op import FORWARDING, GENERATOR, Call, awaitable, filing, ops
+from core.op import FORWARDING, GENERATOR, Call, awaitable, beyond_department, filing, ops
 import core.legislation_sandbox  # bundled with the realm for its text (core.sandbox.module_source); the realm runs only its pure ``readable``
 import ggg_facts  # GGG's fact schema: the sandbox imports it from text, and the realm builds the Cedar schema from it
 
@@ -44,7 +44,7 @@ import ggg_facts  # GGG's fact schema: the sandbox imports it from text, and the
 # them; written here too because the realm compiles the library in its own interpreter only when an install checks a
 # change list, and the runtime needs the lists before that (a test keeps them equal).
 RESERVED = ("codex_revert", "codex_revert_fast", "codex_uninstall", "it_team_set", "sync_source_remove",
-            "codex_check_config", "codex_check_now")
+            "membership_remove", "codex_check_config", "codex_check_now")
 HOOK_ONLY = ("link_notify", "email_done")
 # The federation_message topics that carry a codex across a realm's quarters (api.propagation): like the reserved
 # operations, no chapter, hook or forbid runs on a message that carries one, or a codex could refuse its own revert.
@@ -54,10 +54,11 @@ PROPAGATION = ("codex.stage", "codex.unstage", "codex.revert")
 VOTE_OPENS = ("federal_vote.propose", "federal_vote.open")
 VOTE_ENDS = ("federal_vote.result", "federal_vote.cancel")
 CARRIED_DEPTH = 16  # how deep is_reserved follows a call carried to a vote that carries another one
-ACTIONS = ("ggg_read", "local_day")  # what a chapter may ask the realm, through the sandbox's rpc
+ACTIONS = ("ggg_read", "local_day", "realm_read")  # what a chapter may ask the realm, through the sandbox's rpc
 # The operation that switches codices: after it the runtime runs the new codex, so the hooks the dispatcher would
 # run for it are the new codex's, which the switch runs once in a message of its own (``activate``), never the old one's.
 ACTIVATE = "codex_activate"
+SCHEDULED = "codex_task_run"  # its ``hook`` is "<subject matter>.<name>", from the chapter's ``schedules``
 # Instructions the realm spends answering one sandbox call's reads, at most: past it the reads are refused and the
 # call fails, so a chapter that loops on reads costs the caller this much and never the whole message.
 READS = 2_000_000_000
@@ -98,7 +99,7 @@ VIEWS = {
     "License": ("id", "kind", "holder", "issued_by", "status", "applied_at", "issued_at", "expires_at", "conditions"),
     "Loan": ("id", "lender", "amount", "symbol", "term", "rate", "fund", "outstanding", "status"),
     "Mandate": ("id", "title", "scope", "executor", "proposal", "status", "expires_at"),
-    "Member": ("id", "status", "joined_at"),
+    "Member": ("id", "status", "status_reason", "joined_at"),
     "Notification": ("id", "recipient", "topic", "sender", "at"),
     "Organization": ("id", "description", "status"),
     "Penalty": ("id", "verdict", "target", "kind", "amount", "symbol", "status", "due_at", "executed_at"),
@@ -145,7 +146,8 @@ UNKNOWN = object()  # the running codex before the first look in a new heap
 # codex: the id of the codex the runtime runs (None: a legacy codex or none); box: its sandbox, None when it did not
 # load; failing: whether its row records failures, so a success need not read the row to clear one; reads: the
 # instruction count when the current sandbox call began, and why its reads were stopped, if they were.
-_state = {"codex": UNKNOWN, "box": None, "failing": False, "reads": {"since": 0, "stopped": None}}
+# acts: what the subject matter whose hook is running declares in ``acts``, for its reads.
+_state = {"acts": (), "codex": UNKNOWN, "box": None, "failing": False, "reads": {"since": 0, "stopped": None}}
 
 
 def active():
@@ -368,6 +370,91 @@ def _vote_action(vote_id):
     return vote.action if vote is not None else None
 
 
+def own_only(codex, subject_matter):
+    """Whether only the realm's own layer writes on ``subject_matter`` in ``codex``."""
+    return codex.layer_paths.get(subject_matter) == [codex.layers[-1]]
+
+
+def setting(view, name):
+    """The value of the setting ``name`` in the flattened ``view`` of a subject matter, or None."""
+    return next((m["value"] for m in view["members"] if m["name"] == name and m["kind"] == "setting"), None)
+
+
+def acts_in(view):
+    """The operations the chapter of the flattened ``view`` lists in ``acts``."""
+    names = setting(view, "acts")
+    return tuple(n for n in names if isinstance(n, str)) if isinstance(names, list) else ()
+
+
+def acts_of(entry):
+    """The operations the hooks of a subject matter (``entry``, as the sandbox describes it) run directly, as the realm,
+    instead of filing a proposal, and the reads they may make (``self.realm_read``): what its chapter lists in ``acts``, which
+    the vote on the codex approved. Only where the realm's own layer alone writes on the subject matter: legislation from
+    above, whose text the realm did not vote on, never acts for it."""
+    codex = _row_of_running() if entry["acts"] else None
+    return tuple(entry["acts"]) if codex is not None and own_only(codex, entry["subject_matter"]) else ()
+
+
+def own_word(op):
+    """Whether the running codex has a ``compute_<op>`` that may answer in the realm's name, as one that decides a vote does:
+    only a chapter of the realm's own layer, as with ``acts_of``, and not legislation from above, nor a department's word."""
+    codex = _row_of_running()
+    having = [name for name, view in views().items() if any(m["name"] == f"compute_{op}" for m in view["members"])]
+    return bool(having) and all(own_only(codex, name) and not decided_by(codex, name) for name in having)
+
+
+def decided_by(codex, subject_matter):
+    """The department that alone changed the realm's chapter on ``subject_matter`` last (api.update_rules.attribute), or ""."""
+    return codex.chapters.get(f"{codex.layers[-1]}/{subject_matter}", {}).get("decided_by", "")
+
+
+def lacking(op, by):
+    """Which of the subject matters ``by``, those whose methods were running, each with its ``acts``, do not list ``op``: a
+    hook does it by itself when none is missing. A chapter that another uses may be another body's word, or from above,
+    so neither acts through the other."""
+    return [name for name, acts in by.items() if op not in acts_of({"subject_matter": name, "acts": acts})]
+
+
+def beyond(op, by):
+    """Why no hook does ``op`` itself while the methods of the subject matters ``by`` are running, or "": a chapter of the
+    realm's own layer that a department changed (``decided_by``, api.update_rules.attribute) is that department's word, and
+    does nothing that the department may not (api.members.beyond). In a quarter the department is its capital's, which said
+    what it held (``held``, api.propagation.words). The chapters that the whole realm decided do what the realm may."""
+    codex = _row_of_running()
+    for name in by:
+        entry = codex.chapters.get(f"{codex.layers[-1]}/{name}", {}) if codex is not None else {}
+        if entry.get("decided_by"):
+            why = beyond_department(op, entry["decided_by"], entry.get("held"))
+            if why:
+                return f"{name} is the word of {entry['decided_by']} alone: {why}"
+    return ""
+
+
+def update_rules(codex):
+    """``stated_rules`` of the running ``codex``."""
+    return stated_rules(views(), codex.layers[-1])
+
+
+def stated_rules(views, own):
+    """``(subject matter, rules)``: the ``update_rules`` that the one chapter of the realm's layer ``own`` states, of a codex
+    with the flattened ``views``, or None. What a layer from above states on the same subject matter is not the realm's
+    word, and never takes the realm's away. Two chapters that have them are refused: each would undo the other."""
+    found = [(name, layer["value"]) for name, view in sorted(views.items()) for member in view["members"]
+             if member["name"] == "update_rules" and member["kind"] == "setting"
+             for layer in member["layers"] if layer["source"] == own]
+    if len(found) > 1:
+        raise Fail(f"update_rules is in {' and '.join(name for name, _ in found)}: one chapter holds the rules")
+    return found[0] if found else None
+
+
+def ask(subject_matter, method, change):
+    """What ``method`` of the running codex's ``subject_matter`` says of ``change``: True, False or a reason."""
+    out = _call("ask", subject_matter=subject_matter, method=method, change={**change, "now": chain.now()})
+    if "error" in out:
+        raise Fail(f"legislation error in {out['chapter'] or subject_matter}: {out['error']}")
+    return out["answer"]
+
+
 def _approvals(call, department):
     """The departments whose approval the operation carries: the one deciding it directly, or the one whose
     accepted proposal it replays."""
@@ -417,19 +504,25 @@ def _hooks(op, args, result, call, department):
         _record("codex", method, str(e))
         return
     _clear(["codex"], method)
+    if op == SCHEDULED:  # a chapter's function runs that chapter alone: another's run would clear its failure
+        subject_matters = [e for e in subject_matters if e["subject_matter"] == args["hook"].partition(".")[0]]
     running = _state["codex"]
     for entry in subject_matters:
         files = entry["files"]
+        _state["acts"] = acts_of(entry)
         try:
             outcome = _call("hook", op=op, subject_matter=entry["subject_matter"], event=event, now=chain.now(),
                             approvals=approvals)
         except Fail as e:  # the sandbox failed on this subject matter: its budget or its reads spent
             _record(files[-1], method, str(e))
             continue
+        finally:
+            _state["acts"] = ()
         if "error" in outcome:
             _record(outcome["chapter"] or files[-1], method, outcome["error"])
             continue
-        errors = yield from _in_own_message(outcome["effects"])
+        errors = yield from _in_own_message([[name, given, not lacking(name, by), beyond(name, by)]
+                                             for (name, given), by in zip(outcome["effects"], outcome["by"])])
         if _state["codex"] != running:
             # Another message switched the codex while these effects waited. The subject matters left, and the
             # failure of this one, belong to the codex it replaced: the sandbox and the record of failures are now the
@@ -442,7 +535,7 @@ def _hooks(op, args, result, call, department):
 
 
 def _in_own_message(effects):
-    """Apply a subject matter's effects in a message of their own, by calling the realm's own ``hook_effects``. An
+    """Apply a subject matter's effects (``[name, args, act, beyond]`` each, as ``_effect`` takes them) in a message of their own, by calling the realm's own ``hook_effects``. An
     operation that raises what it does not expect traps, and a trap undoes the whole message and no handler here sees
     it: here it undoes only that message, and comes back as a rejected call, which is the chapter's failure, while the
     operation that ran the hook, and a scheduled codex switch it belongs to, stand (§9.3). A call and not a timer: a
@@ -462,9 +555,9 @@ def _in_own_message(effects):
 
 
 def hook_effects(effects):
-    """The message in which a hook subject matter's effects run (main.hook_effects): ``effects`` as JSON,
-    ``[name, args]`` each, applied by ``_effects``; returns its errors as JSON. Only the realm calls it, from
-    ``_in_own_message``. A generator."""
+    """The message in which a hook subject matter's effects run (main.hook_effects): ``effects``
+    as JSON, applied by ``_effects``; returns its errors as JSON. Only the realm calls it, from ``_in_own_message``. A
+    generator."""
     if chain.caller() != chain.self_id():
         chain.trap("only the realm applies the effects of its hooks")
     return json.dumps((yield from _effects(json.loads(effects))))
@@ -475,8 +568,8 @@ def _effects(effects):
     ``$eff`` references to earlier results resolved as a legacy codex's are, from replies without their secrets.
     Returns the errors (one at most). A generator."""
     results = []
-    for name, args in effects:
-        reply = yield from _effect(name, sandbox.resolve(args, results))
+    for name, args, act, why in effects:
+        reply = yield from _effect(name, sandbox.resolve(args, results), act, why)
         results.append(_public(reply, _secret(name)))
         if not reply.get("ok"):
             return [f"{name}: {reply.get('error')}"]
@@ -495,11 +588,14 @@ def _entity_refs(value):
     return value
 
 
-def _effect(name, args):
+def _effect(name, args, act=False, why=""):
     """One effect, as a reply ``{ok, ...}``: a governed operation becomes a proposal the realm files, whatever its
     department's policy, never a direct call; a reserved operation, one that is no effect of a codex's
     (``refused_effect``: a read, one about a proposal or a vote on one, the realm's own beyond GGG's) and an effect
-    that would set a time zone (§4.5) are refused; whatever else fails is the chapter's failure, never the caller's."""
+    that would set a time zone (§4.5) are refused; whatever else fails is the chapter's failure, never the caller's.
+    An ``act``, one that the realm's own layer declares in its ``acts`` (see ``lacking``), runs as the realm's, as a
+    legacy codex's capability does: the vote that installed the chapter allowed it. ``why`` is the reason the chapter
+    may not do the operation itself (see ``beyond``): it is proposed if a vote decides it, and else refused."""
     args = _entity_refs(args)
     if name in RESERVED or is_reserved(name, args):
         return {"ok": False, "error": f"{name} is about a reserved operation: no chapter may call it"}
@@ -512,9 +608,13 @@ def _effect(name, args):
     if sets_timezone(name, args):
         return {"ok": False, "error": "a chapter never sets a time zone"}
     try:
+        if act and not why:
+            return (yield from sandbox.apply(name, args, (name,), legacy=True))
         department = spec["governed"](args) if spec["governed"] else None
         if department is not None:
             name, args = "proposal_create", filing(name, args, department)
+        elif why:
+            return {"ok": False, "error": why}
         return (yield from sandbox.apply(name, args, (name,)))
     except Exception as e:  # noqa: BLE001  a trap is not an Exception and still undoes the message
         return {"ok": False, "error": str(e) if isinstance(e, Fail) else f"{type(e).__name__}: {e}"}
@@ -931,6 +1031,17 @@ def _answer(action, kw):
         return f"{year:04d}-{month:02d}-{dom:02d}"
     if action == "ggg_read":
         return _read(kw)
+    if action == "realm_read":
+        missing = lacking(kw["op"], kw["by"])
+        if missing or not _state["acts"]:
+            raise Fail(f"{kw['op']} is not in the acts of {' and '.join(missing) or 'a hook that runs now'}")
+        why = beyond(kw["op"], kw["by"])
+        if why:
+            raise Fail(why)
+        reply = sandbox.read(kw["op"], kw["args"], (kw["op"],))
+        if not reply.get("ok"):
+            raise Fail(f"{kw['op']}: {reply.get('error')}")
+        return _public(reply, _secret(kw["op"]))
     raise Fail(f"a chapter cannot ask the realm for {action!r}")
 
 

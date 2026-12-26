@@ -359,7 +359,7 @@ def realm_fix(r):
     facts = public_facts(r)
     return {k: facts[k] for k in ("member_count", "voting_threshold", "voting_quorum", "casting_vote", "installed_version",
                                   "accounting_currency_rounding")} | {
-        "sync_sources": list(links.sources()),
+        "sync_sources": list(links.sources()), "memberships": list(links.links_of(links.Membership)),
         "accounting_currency_decimals": get(r, "accounting_currency_decimals") if get(r, "accounting_currency") else None}
 
 
@@ -368,13 +368,14 @@ def realm_fix(r):
 # and result as its card shows them to this caller (core.pending.card), which blanks the secrets for other readers.
 FIXED_FROM_VIEW = {"PendingAction"}
 FIX_FIELDS = {"Realm": ("member_count", "voting_threshold", "voting_quorum", "casting_vote", "installed_version",
-                        "accounting_currency_rounding", "sync_sources", "accounting_currency_decimals")}
+                        "accounting_currency_rounding", "sync_sources", "memberships", "accounting_currency_decimals")}
 
 
 def realm_record():
-    """GGG's realm_info: the realm's own realm_info reply, with its sync sources, in GGG's shape."""
+    """GGG's realm_info: the realm's own realm_info reply, with its sync sources and memberships, in GGG's shape."""
     out = local("realm_info")
-    shown = {**(out.get("realm") or {}), "sync_sources": out.get("sync_sources", [])}
+    shown = {**(out.get("realm") or {}), "sync_sources": out.get("sync_sources", []),
+             "memberships": out.get("memberships", [])}
     return to_ggg(shown if shown.get("id") else ggg.Realm["1"], "Realm")
 
 
@@ -534,12 +535,19 @@ def named(row):
     return [GROUP + g for g in groups] if groups else scope(row, "operations") or []
 
 
+def status_of_link(m):
+    """The status of a membership link, from its row or from a list that already has it as GGG does."""
+    return links.link_status(m) if hasattr(m, "ended_by") else get(m, "status")
+
+
 FIX = {
     "Realm": realm_fix,
     "Token": lambda t: {"rounding": rounding(get(t, "rounding"), get(t, "decimals"))},
     "SyncSource": lambda s: {"source": links.source_ref(s), "status": links.link_status(s)},
     "Follower": lambda f: {"capital": get(f, "id"), "status": links.link_status(f),
                            "compliance": compliance.of(get(f, "compliance"))},
+    "Membership": lambda m: {"realm": get(m, "id") or get(m, "realm"), "status": status_of_link(m)},
+    "MemberRealm": lambda m: {"capital": get(m, "id"), "status": status_of_link(m)},
     # A quarter left splitting or merging by a release before 0.8.3 is active to GGG 0.3.1, which has neither.
     "Quarter": lambda q: {"compliance": compliance.of(get(q, "compliance")),
                           "status": "active" if get(q, "status") in ("splitting", "merging") else get(q, "status")},
@@ -549,7 +557,7 @@ FIX = {
     "Mandate": lambda m: {"max_value": get(m, "max_value") or scope(m, "max_value"),
                           "symbol": get(m, "symbol") or scope(m, "symbol")},
     "FederalVote": lambda v: {"title": get(v, "title") or (get(v, "action") or {}).get("title", ""),
-                              "voters": "quarters"},  # member realms are not in this release
+                              "voters": get(v, "voters") or "quarters"},
     "Event": lambda e: {"agent": bool(get(e, "agent"))},
     # The ciphertext of a document stays with its staff and key holders (I-PRV-4), as in crypto.document_get.
     "Document": lambda d: {} if reads_document(d) else crypto.CONCEALED,

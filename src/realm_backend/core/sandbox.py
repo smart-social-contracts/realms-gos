@@ -148,9 +148,12 @@ def plain(value):
     return out
 
 
-# What a legacy codex's effect, which acts as the realm, never does: link the realm to another or publish its record
-# (api.links), which only the realm's own vote may do.
-VOTED = ("sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish",
+# What an effect that acts as the realm, a legacy codex's or one of a chapter's ``acts``, never does: link the realm to
+# another, join or leave a federation, or publish its record (api.links), and install, activate, restore or remove a
+# codex, its own rules included. Only a vote may, and a codex can file the proposal.
+VOTED = ("codex_install", "codex_activate", "codex_revert", "codex_revert_fast", "codex_uninstall",
+         "sync_source_add", "sync_source_remove", "follower_accept", "follower_remove", "legislation_release_publish",
+         "membership_add", "membership_remove", "member_realm_accept", "member_realm_remove",
          "quarter_join_federation", "quarter_secede", "quarter_register", "quarter_deregister")
 
 
@@ -193,9 +196,16 @@ def local(source, fn, kwargs, rpc):
     return space[fn](**kwargs)
 
 
-def call(source, fn, args, context, declared, apply_effects=True):
-    """Run a codex hook, then apply the effects it returned, as the realm with codex authority; with
-    ``apply_effects`` false, a hook that answers a question, none of them: each is reported as not applied.
+# What becomes of the effects a hook returns (``call``): applied, as the realm with codex authority; dropped, for a hook
+# that answers the realm a question, each reported as not applied while its answer stands; or refused, for a function
+# that only answers, which fails if it queues one.
+EFFECTS = ("apply", "drop", "refuse")
+
+
+def call(source, fn, args, context, declared, effects="apply"):
+    """Run a codex hook, then do with the effects it returned what ``effects`` says (``EFFECTS``): ``apply`` them, as the
+    realm with codex authority; ``drop`` them, each reported as not applied; or ``refuse`` them: a function that queues
+    one fails, and none is applied.
 
     A generator: an effect may call other canisters. Returns ``{ok, result, effects}`` with one
     ``{op, ok, ...}`` per effect, or ``{ok: false, error}`` when the hook itself failed.
@@ -207,9 +217,13 @@ def call(source, fn, args, context, declared, apply_effects=True):
         return envelope
     from core import legislation
 
+    if effects not in EFFECTS:
+        raise ValueError(f"effects is one of {', '.join(EFFECTS)}")
+    if effects == "refuse" and envelope["effects"]:
+        return {"ok": False, "error": f"{fn} asks for {envelope['effects'][0][0]}: it only answers"}
     results = []
     for name, kwargs in envelope["effects"]:
-        if not apply_effects:
+        if effects == "drop":
             results.append({"ok": False, "error": f"{fn} answers a question, and changes nothing: its effects are not "
                                                   "applied"})
             continue
@@ -251,7 +265,7 @@ def apply(name, args, declared, legacy=False):
     if refused:
         return {"ok": False, "error": refused}
     if legacy and name in VOTED:
-        return {"ok": False, "error": f"{name} takes the realm's vote, which a legacy codex does not hold"}
+        return {"ok": False, "error": f"{name} takes the realm's vote, which no codex holds"}
     if legacy and legislation.sets_timezone(name, args):
         return {"ok": False, "error": "a codex never sets a time zone"}
     reply = yield from dispatch(name, json.dumps(args), origin="codex", signer=chain.self_id(), declared=declared,

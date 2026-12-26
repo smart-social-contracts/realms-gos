@@ -462,3 +462,18 @@ def test_a_chapter_that_extends_nothing_is_warned_of_and_its_change_list_still_w
     assert out.stderr == (f"warning: {VALENCIA}/tx.py: no layer above has a tx chapter, so this one extends nothing: "
                           "eu/es/tax.py, one letter away, defines capital, ibi_bonus, surface_public_transport too\n")
     assert "warning" not in out.stdout and (tmp_path / "tx.json").is_file()
+
+
+def test_a_realm_adopts_a_model_as_its_own_layer(tree, tmp_path, chapters_commit, no_network):
+    """``--adopt`` sets every chapter of a model source under the realm's id, with the model's bytes and URLs."""
+    out = tmp_path / "adopt.json"
+    args = ("--commit", chapters_commit, "--replaces", "none")
+    result = propose(tree, out, *args, "--adopt", "eu/es", realm="xx/town")
+    assert result.exit_code == 0, result.output
+    entries = json.loads(out.read_bytes())["set"]
+    chapters = sorted((tree / "eu/es").glob("*.py"))
+    assert [e["chapter"] for e in entries] == [f"xx/town/{p.stem}" for p in chapters]
+    assert all(e["url"].endswith(f"legislation/eu/es/{p.name}") for e, p in zip(entries, chapters))
+    assert [e["sha256"] for e in entries] == [hashlib.sha256(p.read_bytes()).hexdigest() for p in chapters]
+    assert "has no chapter" in propose(tree, out, *args, "--adopt", "nowhere", realm="xx/town").output
+    assert "its own chapters" in propose(tree, out, *args, "--adopt", "eu/es", realm="eu/es").output
