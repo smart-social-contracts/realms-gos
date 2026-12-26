@@ -158,21 +158,21 @@ def test_the_flattened_view_of_tax_shows_which_layer_sets_what(valencia):
 
 
 def test_the_fixture_is_the_codices_submodules_tree():
-    """The fixture is a copy of realms-codices' ``legislation/`` (its SOURCE.md): the same files with the same bytes
-    as the commit of the ``codices`` submodule this repository pins, bar the README the copy leaves out.
+    """The fixture is a copy of ``eu/`` in realms-codices' ``legislation/`` (its SOURCE.md): the same files with the same
+    bytes as the commit of the ``codices`` submodule this repository pins. Other realms' own layers sit beside it.
     """
     if not CODICES.is_dir():
         pytest.skip(
             "the codices submodule is not checked out, or its pin has no legislation/"
         )
 
-    def files(root, left_out):
+    def files(root):
         return {
             f.relative_to(root).as_posix(): f.read_bytes()
-            for f in root.rglob("*")
-            if f.is_file() and f.relative_to(root).as_posix() not in left_out
+            for f in (root / "eu").rglob("*")
+            if f.is_file()
         }
 
-    copy, tree = files(TREE, {"SOURCE.md"}), files(CODICES, {"README.md"})
+    copy, tree = files(TREE), files(CODICES)
     assert sorted(copy) == sorted(tree)
     assert [name for name in tree if copy[name] != tree[name]] == []
