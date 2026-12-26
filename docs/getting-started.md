@@ -18,6 +18,24 @@ realms --version
 
 To work on the CLI itself, use `pip install -e cli` from a clone instead.
 
+## The short way
+
+```bash
+realms local start --codex agora
+```
+
+This starts a realm, publishes the codex and the extensions it needs, launches the realm with it, and prints the
+address and an invitation code that makes you an administrator. Use the id of any
+[first-party codex](https://github.com/smart-social-contracts/realms-codices) (`agora`, `dominion`, `syntropia`), in the
+version the release has, or the folder of a codex of yours. `realms local invite` makes another code, and
+`realms local stop` stops the realm and discards its data. The first start takes longer: it builds the
+extensions' pages.
+
+To sign in, the local Internet Identity asks for a *seed index* instead of a passkey: any number, which stands for one
+person. Create the identity the first time, and sign in with the same number later.
+
+The rest of this page does it step by step, as you do when you write your own packages.
+
 ## 1. Start a local realm
 
 ```bash
@@ -83,8 +101,8 @@ The CLI picks `read` (query) or `run` (update) for you, from `ops_list`.
 realms local status          # prints the realm URL and canister ids
 ```
 
-Open the URL and sign in with the local Internet Identity. To make your browser login an admin,
-copy its principal and run:
+Open the URL and sign in with the local Internet Identity. `realms local invite` prints a code to join as an
+administrator with. To make someone who has joined already an admin, copy their principal and run:
 
 ```bash
 realms local add-admin <principal>
