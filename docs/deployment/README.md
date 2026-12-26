@@ -173,9 +173,10 @@ keys").
 | `marketplace-backend` | `admin_grant_publisher {reviewer: false}` to the operator | the operator holds a developer licence, and no reviewer seat |
 | `marketplace-backend` | `admin_add_reviewer {principal}` to the reviewer | the reviewer holds a reviewer seat, and no licence |
 
-For staging, test, demo and production the release lead fills in the reviewer's principal, changes the operator's row
-and adds the reviewer's in one edit of the sheet. Until then the sheet holds the placeholder below, which is no
-principal: Casals refuses to apply it, and `scripts/up.sh` stops on it before it builds anything.
+The sheets of staging, test, demo and production have these two rows; what the release lead still fills in is the
+reviewer's principal. Until then each holds the placeholder below, which is no principal: Casals refuses to apply it,
+and `scripts/up.sh` stops on it before it builds anything (`tests/scripts/test_sheet_reviewer_form.py` holds the
+form).
 
 ```json
 "principals": {
