@@ -51,6 +51,36 @@ describe('shareRecipients', () => {
 		expect(shareRecipients(audiences, states, off, holders, OWNER)).toEqual(['alice']);
 	});
 
+	it('stops sharing with a partly shared department: its holders lose the key', () => {
+		const off = { 'dept:finance': false, 'dept:justice': false };
+		const stopped = { 'dept:justice': true };
+		expect(shareRecipients(audiences, states, off, holders, OWNER, stopped)).toEqual([]);
+	});
+
+	it('a holder of a stopped department keeps the key through a department that stays on', () => {
+		// Alice sits in finance, still shared, and in justice, which the member stopped sharing with.
+		const stopped = { 'dept:justice': true };
+		expect(shareRecipients(audiences, states, initial, holders, OWNER, stopped).sort()).toEqual(['alice', 'bob']);
+		// Another partly shared department left as it is keeps its holders too.
+		const board: ShareAudience = { id: 'dept:board', principals: ['alice', 'erin'] };
+		const three = [finance, justice, board];
+		const off = { 'dept:finance': false, 'dept:justice': false, 'dept:board': false };
+		expect(shareRecipients(three, audienceStates(three, holders, OWNER), off, holders, OWNER, stopped)).toEqual([
+			'alice'
+		]);
+	});
+
+	it('turning a stopped department on shares with all its members', () => {
+		const on = { ...initial, 'dept:justice': true };
+		const stopped = { 'dept:justice': true };
+		expect(shareRecipients(audiences, states, on, holders, OWNER, stopped).sort()).toEqual([
+			'alice',
+			'bob',
+			'carol',
+			'dave'
+		]);
+	});
+
 	it('drops a holder who is in none of the departments listed, and never lists the owner', () => {
 		const result = shareRecipients([finance], audienceStates([finance], ['bob', 'eve'], OWNER), { 'dept:finance': true }, ['bob', 'eve', OWNER], OWNER);
 		expect(result.sort()).toEqual(['alice', 'bob']);

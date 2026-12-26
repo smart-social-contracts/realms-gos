@@ -45,17 +45,19 @@ export function holdersOf(audience: ShareAudience, holders: string[], owner: str
 /**
  * Who receives the new data key, the owner aside: every member of an audience
  * the member has turned on; and of an audience only partly shared that the
- * member left off, the members who hold the key now, and no one else. A
- * member of an audience the member turned off keeps the key only through
- * another audience. A holder in none of the audiences listed loses it, as
- * sharing follows the departments.
+ * member left off, the members who hold the key now, and no one else, unless
+ * the member stopped sharing with it (``stopped``). A member of an audience
+ * the member turned off, or stopped sharing with, keeps the key only through
+ * another audience that stays on. A holder in none of the audiences listed
+ * loses it, as sharing follows the departments.
  */
 export function shareRecipients(
 	audiences: ShareAudience[],
 	states: Record<string, ShareState>,
 	selected: Record<string, boolean>,
 	holders: string[],
-	owner: string
+	owner: string,
+	stopped: Record<string, boolean> = {}
 ): string[] {
 	const held = new Set(holders);
 	const recipients = new Set<string>();
@@ -63,7 +65,7 @@ export function shareRecipients(
 		const members = othersIn(audience, owner);
 		if (selected[audience.id]) {
 			members.forEach((p) => recipients.add(p));
-		} else if (states[audience.id] === 'partial') {
+		} else if (states[audience.id] === 'partial' && !stopped[audience.id]) {
 			members.filter((p) => held.has(p)).forEach((p) => recipients.add(p));
 		}
 	}

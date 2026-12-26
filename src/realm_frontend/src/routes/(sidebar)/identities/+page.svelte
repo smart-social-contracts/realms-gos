@@ -75,6 +75,8 @@
 	let audiences: ShareAudience[] = $state([]);
 	let selectedAudiences: Record<string, boolean> = $state({});
 	let audienceState: Record<string, ShareState> = $state({});
+	/** Partly shared departments the member stopped sharing with: their holders lose the key at the next save. */
+	let stoppedAudiences: Record<string, boolean> = $state({});
 	let currentlySharedWith: string[] = $state([]);
 
 	const privateDataFields = $derived([
@@ -296,10 +298,11 @@
 	function showSharing(owner: string) {
 		audienceState = audienceStates(audiences, currentlySharedWith, owner);
 		selectedAudiences = Object.fromEntries(audiences.map((a) => [a.id, audienceState[a.id] === 'shared']));
+		stoppedAudiences = {};
 	}
 
 	function selectedRecipients(owner: string): string[] {
-		return shareRecipients(audiences, audienceState, selectedAudiences, currentlySharedWith, owner);
+		return shareRecipients(audiences, audienceState, selectedAudiences, currentlySharedWith, owner, stoppedAudiences);
 	}
 
 	async function savePublicProfile() {
@@ -593,14 +596,28 @@
 								{/if}
 							</p>
 							<p class="text-xs text-gray-500 dark:text-gray-400">
-								{#if audienceState[audience.id] === 'partial'}
+								{#if audienceState[audience.id] === 'partial' && stoppedAudiences[audience.id] && !selectedAudiences[audience.id]}
+									{$_('identities.sharing_stops', { values: holdersOf(audience, currentlySharedWith, signedInPrincipal()) })}
+								{:else if audienceState[audience.id] === 'partial'}
 									{$_('identities.partly_shared', { values: holdersOf(audience, currentlySharedWith, signedInPrincipal()) })}
 								{:else}
 									{$_('identities.members_gain_access', { values: { count: audience.principals.length } })}
 								{/if}
 							</p>
 						</div>
-						<Toggle bind:checked={selectedAudiences[audience.id]} disabled={sharingSaving || privateSaving} />
+						<div class="flex items-center gap-3">
+							{#if audienceState[audience.id] === 'partial' && !selectedAudiences[audience.id]}
+								<Button
+									size="xs"
+									color="alternative"
+									on:click={() => (stoppedAudiences[audience.id] = !stoppedAudiences[audience.id])}
+									disabled={sharingSaving || privateSaving}
+								>
+									{stoppedAudiences[audience.id] ? $_('identities.stop_sharing_undo') : $_('identities.stop_sharing')}
+								</Button>
+							{/if}
+							<Toggle bind:checked={selectedAudiences[audience.id]} disabled={sharingSaving || privateSaving} />
+						</div>
 					</li>
 				{/each}
 			</ul>
