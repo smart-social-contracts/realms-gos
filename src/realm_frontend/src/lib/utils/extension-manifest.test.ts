@@ -27,7 +27,13 @@ vi.mock('$lib/file-registry-client', () => ({
 const DASHBOARD_PAGE = {
 	ok: true,
 	extensions: [
-		{ id: 'member_dashboard', version: '1.0.0', sidebar: {}, access: { profiles: ['member'] } },
+		{
+			id: 'member_dashboard',
+			version: '1.0.0',
+			sidebar: {},
+			access: { profiles: ['member'] },
+			manifest: { runtime: 'sandboxed' },
+		},
 	],
 	next: null,
 };
@@ -39,7 +45,7 @@ describe('fetchInstalledExtensions', () => {
 		clearExtensionManifestCache();
 		realmRead.mockReset();
 		publishedManifest.mockReset();
-		publishedManifest.mockResolvedValue({ name: 'Member dashboard', runtime: 'sandboxed' });
+		publishedManifest.mockResolvedValue({ name: 'Member dashboard' });
 	});
 
 	afterEach(async () => {
@@ -103,20 +109,65 @@ describe('getExtensionManifest', () => {
 		clearExtensionManifestCache();
 		realmRead.mockReset();
 		publishedManifest.mockReset();
-		publishedManifest.mockImplementation(async (_registry: string, id: string) => ({ name: id, runtime: 'sandboxed' }));
+		publishedManifest.mockImplementation(async (_registry: string, id: string) => ({ name: id, author: 'Realms' }));
 		realmRead.mockResolvedValue({
 			ok: true,
-			extensions: ['voting', 'vault', 'journal'].map((id) => ({ id, version: '1.0.0', sidebar: {}, access: {} })),
+			extensions: ['voting', 'vault', 'journal'].map((id) => ({
+				id,
+				version: '1.0.0',
+				sidebar: {},
+				access: {},
+				manifest: { runtime: 'sandboxed' },
+			})),
 			next: null,
 		});
 		await getInstalledExtensionVersion('vault');
 		expect(publishedManifest).not.toHaveBeenCalled();
 		const [first, second] = await Promise.all([getExtensionManifest('vault'), getExtensionManifest('vault')]);
-		expect(first).toMatchObject({ id: 'vault', runtime: 'sandboxed', version: '1.0.0' });
+		expect(first).toMatchObject({ id: 'vault', runtime: 'sandboxed', author: 'Realms', version: '1.0.0' });
 		expect(second).toEqual(first);
 		expect(publishedManifest.mock.calls.map((call) => call[1])).toEqual(['vault']);
 		await expect(getExtensionManifest('missing')).resolves.toBeNull();
 		clearExtensionManifestCache();
+	});
+});
+
+describe('installedManifest', () => {
+	const row = (manifest: Record<string, unknown>) => ({
+		id: 'vault',
+		version: '1.0.0',
+		sidebar: {},
+		access: { profiles: ['member'] },
+		manifest,
+	});
+	// What a publisher could upload again for the same version, after the realm installed it.
+	const republished = {
+		name: 'vault',
+		author: 'Realms',
+		runtime: 'sandboxed',
+		capabilities: ['navigate', 'modal', 'notify'],
+		entry_access: { functions: { pay: 'public' } },
+	};
+
+	it('takes how the extension opens, what it may ask and who calls it from the realm\'s row only', async () => {
+		const { installedManifest } = await import('./extension-manifest');
+		const out = installedManifest(row({ runtime: 'in_process' }), republished);
+		expect(out.runtime).toBe('in_process');
+		expect(out.capabilities).toBeUndefined();
+		expect(out.entry_access).toBeUndefined();
+		expect(out.author).toBe('Realms');
+	});
+
+	it('keeps what the realm installed', async () => {
+		const { installedManifest } = await import('./extension-manifest');
+		const installed = { runtime: 'sandboxed', capabilities: ['notify'], entry_access: { functions: { get: 'member' } } };
+		expect(installedManifest(row(installed), republished)).toMatchObject({
+			...installed,
+			id: 'vault',
+			version: '1.0.0',
+			profiles: ['member'],
+		});
+		expect(installedManifest(row({}), null)).toMatchObject({ id: 'vault', name: 'vault', operations: [] });
 	});
 });
 
