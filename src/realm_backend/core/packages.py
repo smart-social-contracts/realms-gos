@@ -83,7 +83,7 @@ def parse(text, url):
 
 def fetch(files, path, most):
     """The bytes of the package's file ``path``, of at most ``most`` and of the size its list gives. Whoever keeps them
-    checks them against its ``sha256``: core.layered_codex.store_chapter, or the realm's frontend (core.frontend.store).
+    checks them against its ``sha256``: core.layered_codex.store_chapter, or the realm's frontend (core.frontend.store_files).
     A file is asked for twice before it fails: an outcall can fail for a moment, and the vote that approved the package is
     over. A generator."""
     if path not in files:

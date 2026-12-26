@@ -14,8 +14,9 @@ CUSTOM_HEADERS = (("X-Content-Type-Options", "nosniff"),)
 
 def store_files(frontend, files, headers):
     """Store ``files`` (``(key, content_type, data)`` each, or ``(key, content_type, data, sha256)`` with the hex SHA-256
-    the bytes must have, which the frontend checks: the realm's own SHA-256 of bytes is Python and would cost more than a
-    message may run) on ``frontend``, each served with ``headers``, through the
+    the bytes must have, which the frontend checks before it serves them; the realm's own SHA-256 costs about 780
+    instructions a byte on basilisk 0.15.2, so a file of FRONTEND_FILE_MAX bytes hashes well within a message,
+    tests/deployed/test_registry_path.py) on ``frontend``, each served with ``headers``, through the
     asset canister's batches, which certify the headers with the content (a lone ``set_asset_properties`` leaves its
     certification stale, and the gateway refuses the file). Each batch holds one kind of operation, as a Candid text
     list can (chain.call types a list by its first item).

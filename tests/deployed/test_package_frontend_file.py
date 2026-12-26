@@ -11,6 +11,7 @@ import hashlib
 import json
 
 import pytest
+from ic.candid import Types, decode, encode
 from network import Network
 
 SITE = "https://raw.example.test/org/repo/0123abcd/board/"
@@ -111,3 +112,32 @@ def test_a_frontend_file_of_the_most_the_realm_copies_installs_from_an_address(n
     costs.report(f"extension_install from an address: the message that takes the outcall's reply and stores a "
                  f"frontend file of {size:,} bytes", stored["instructions"])
     assert stored["instructions"] < 20_000_000_000  # half of what a message may run
+
+
+HEADER = Types.Record({"name": Types.Text, "value": Types.Text})
+RESPONSE = Types.Record({"status": Types.Nat, "headers": Types.Vec(HEADER), "body": Types.Vec(Types.Nat8)})
+TRANSFORM_ARGS = Types.Record({"response": RESPONSE, "context": Types.Vec(Types.Nat8)})
+
+
+def transformed(realm, body):
+    """``http_transform`` called as the replica calls it, on a reply of ``body`` with two headers: its raw reply."""
+    reply = {"status": 200, "body": body,
+             "headers": [{"name": "date", "value": "Sat, 26 Dec 2026 10:00:00 GMT"}, {"name": "etag", "value": '"a1"'}]}
+    arg = encode([{"type": TRANSFORM_ARGS, "value": {"response": reply, "context": b""}}])
+    return bytes(realm.pic.query_call(realm.id, "http_transform", arg))
+
+
+def test_the_transform_of_an_outcalls_reply_of_the_most_the_realm_copies_answers_within_a_query(net, realm):
+    """The replica passes every node's reply to an outcall through ``http_transform``, a query of the realm, before it
+    compares them, and a query may run 5 billion instructions. The reply that carries a frontend file of the most the
+    realm copies goes through it whole, its status and body as they came and its headers dropped. A small reply is
+    decoded in full; the large one is read by its bytes, which ic-py would take minutes to decode: the same reply but
+    for the body and its length, two bytes longer in LEB128."""
+    small = b"x" * 100
+    out = transformed(realm, small)
+    [answered] = decode(out, RESPONSE)
+    assert (answered["value"]["status"], answered["value"]["headers"], bytes(answered["value"]["body"])) == (200, [], small)
+    size = frontend_file_max(realm)
+    body = b"x" * size
+    large = transformed(realm, body)
+    assert body in large and len(large) - size == len(out) - len(small) + 2
