@@ -521,6 +521,31 @@ def test_a_federal_vote_a_quarter_passes_on_is_asked_the_capitals_forbids(agora)
     assert passed_on(allowed)["vote"] == "FV-1"
 
 
+NO_MEMBER_REALMS_VOTE = LOW_THRESHOLD + """
+    no_member_realms = forbid("federal_vote_propose", F.voters.is_some() & (F.voters == "MemberRealms"),
+                              legislation="no vote of the member realms")
+"""
+
+
+def test_the_voters_a_quarter_names_are_among_the_facts_the_capitals_forbids_see_and_must_be_known(agora):
+    from test_quarters import reply
+
+    ok("quarter_register", "ctl", quarter="north", name="North")
+    ok("quarter_report", "north", population=0)
+    reply("north", "federation_message", proposal="P-1", voters=1)
+    codex_of({("x/town", "local_regime"): NO_MEMBER_REALMS_VOTE})
+    action = {"op": "governance_update", "args": {"voting_threshold": 50_000_000}, "title": "Adopt"}
+
+    def passed_on(**voters):
+        return call("federation_message", "north", topic="federal_vote.propose",
+                    body={"action": action, "proposer": "zoe", **voters})
+
+    assert "refused by x/town/local_regime/no_member_realms" in passed_on(voters="member_realms")["error"]
+    assert "voters is quarters or member_realms" in passed_on(voters="everyone")["error"]
+    assert FederalVote.count() == 0
+    assert passed_on(voters="quarters")["vote"] == "FV-1"
+
+
 # ── What the realm will load, and what it can say ────────────────────────────────────────────────────────────────
 
 FORBID = 'forbid (principal, action == Realm::Action::"a", resource)\n  when { true };\n'

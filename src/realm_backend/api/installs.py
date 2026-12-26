@@ -202,7 +202,7 @@ def begin(c, args):
         return {"codex": job.staged.get("codex"), "job": job.id}
     if job.status == "running" and job.step in (WAIT, "switch"):
         yield from switch(job)
-        return {"codex": InstallJob[job.id].staged["codex"], "job": job.id}
+        return {"codex": InstallJob["id", job.id].staged["codex"], "job": job.id}
     if job.status != "failed":
         fail(job, f"not done at the switch time: it was {job.status} in {job.step}")
     raise Fail(f"the install {job.id} failed in {job.step}: {job.error}")
@@ -602,7 +602,7 @@ def build(job):
         update_rules.refuse_unusable(out["views"], own)
         yield from update_rules.check(current, update_rules.chapters(entries, own), job.proposal,
                                       job.change_list.get("department", ""), out["views"], own)
-        job = InstallJob[job.id]
+        job = InstallJob["id", job.id]
         if job.status != "running":
             return None
         update_rules.attribute(current, entries, own, job.proposal, job.change_list.get("department", ""))
@@ -712,7 +712,7 @@ def finish(job):
 def package_of(job):
     """The files of the package that ``job`` installs (core.packages.parse), or None when it installs a layered codex, or
     its list is not here yet."""
-    listed = ChapterSource[job.change_list["checksum"]] if "checksum" in job.change_list else None
+    listed = ChapterSource["sha256", job.change_list["checksum"]] if "checksum" in job.change_list else None
     if listed is None or not packages.is_package(listed.source):
         return None
     return packages.parse(listed.source, job.change_list["url"])
@@ -720,7 +720,7 @@ def package_of(job):
 
 def text_of(files, path):
     """The text of the package's file ``path``, if it is stored."""
-    row = ChapterSource["sha256:" + files[path]["sha256"]] if path in files else None
+    row = ChapterSource["sha256", "sha256:" + files[path]["sha256"]] if path in files else None
     return row.source if row is not None else None
 
 
@@ -788,7 +788,7 @@ def fetch_package(job):
         if path.startswith("frontend/") and files[path]["size"] > extensions.FRONTEND_FILE_MAX:
             raise Fail(f"{path} is larger than the {extensions.FRONTEND_FILE_MAX} bytes the realm copies to its frontend")
     approver = yield from sealed(job, files, manifest)
-    job = InstallJob[job.id]
+    job = InstallJob["id", job.id]
     if job.status != "running":
         return None
     extensions.refuse_overwrite(name, version, job.change_list["checksum"], job.id)
@@ -859,7 +859,7 @@ def publish_package(job):
         return "switch"
     path = paths[done]
     body = yield from packages.fetch(files, path, extensions.FRONTEND_FILE_MAX)
-    if InstallJob[job.id].status != "running":
+    if InstallJob["id", job.id].status != "running":
         return None
     key = f"/ext/{name}/{version}/{path}"
     try:
@@ -867,7 +867,7 @@ def publish_package(job):
                                EXT_HEADERS)
     except Exception as e:  # noqa: BLE001  the realm's frontend rejected it, or ran out of cycles
         raise Fail(f"the realm's frontend did not store {key}: {str(e)[:200]}")
-    job = InstallJob[job.id]
+    job = InstallJob["id", job.id]
     job.staged = {**job.staged, "published": done + 1}
     return "publish_package"
 
@@ -892,12 +892,12 @@ def finish_package(job):
         done = {"approved_by": approver, "installed": f"{name}@{version}"}
     else:
         approver = yield from sealed(job, files, manifest)
-        if InstallJob[job.id].status != "running":
+        if InstallJob["id", job.id].status != "running":
             return
         out = yield from codex.adopt(manifest, source, codex.digest_of(manifest, source), job.proposal,
                                      job.change_list.get("department", ""))
         done = {"approved_by": approver, "codex": out["codex"]}
-    job = InstallJob[job.id]
+    job = InstallJob["id", job.id]
     job.staged, job.step, job.status, job.finished_at = done, "switch", "done", chain.now()
 
 

@@ -1184,7 +1184,7 @@ def my_invoices(c, args):
     (None and "" for a symbol the realm holds no token for); ``next`` continues it. A page ends before the invoice
     that would take it past about a million characters (core.db.sized), and then holds fewer than ``count``. For the
     capital of a member realm, the invoices of that realm."""
-    kind = "MemberRealm" if MemberRealm[c.user] else "User"
+    kind = "MemberRealm" if MemberRealm["id", c.user] else "User"
     rows, nxt = page_by(Invoice, "payer", f"{kind}:{c.user}", args)
     shown, nxt = sized(rows, owed, nxt)
     return {"invoices": shown, "next": nxt}

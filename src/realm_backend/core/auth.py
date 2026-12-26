@@ -218,7 +218,7 @@ def permissions(principal, seated=None):
     held |= {"quarter.sync"} if Quarter["id", principal] else set()
     linked = any(cls["id", principal] for cls in (Follower, SyncSource, Membership, MemberRealm))  # the capitals of its links
     held |= {"link.sync"} if linked else set()
-    member = MemberRealm[principal]
+    member = MemberRealm["id", principal]
     if member and member.status == "active":  # a member realm reads as a member does: its votes, and its own invoices
         held |= {"realm.data_view", "self.data_view", "self.invoice_refresh"}
     for a in seats(principal):

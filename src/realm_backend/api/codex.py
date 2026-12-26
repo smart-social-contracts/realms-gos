@@ -350,7 +350,7 @@ def chapter_schedules(codex):
 def schedule_chapters(codex_id):
     """Start what the layered codex now in force schedules (chapter_schedules): in the message after the switch, in the
     capital, in each quarter and after a revert alike."""
-    row = LayeredCodex[codex_id]
+    row = LayeredCodex["id", codex_id]
     if row is not None and row.status == "active":
         for fn, every in chapter_schedules(row).items():
             start_task(fn, every)
