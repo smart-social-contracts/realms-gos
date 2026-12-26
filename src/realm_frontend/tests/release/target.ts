@@ -33,6 +33,8 @@ export interface Target {
 	invitation_code?: string;
 	realm_name?: string;
 	codex?: string;
+	/** The Realms GOS version under test: the new realm and the upgraded one have to run it. */
+	realm_version?: string;
 	/** The address in the portal of the realm an earlier sitting made, to film more scenes in it with the same two keys. */
 	realm_url?: string;
 	/** Who pays the new realm's treasury; or `mint`, on a ledger in test mode. */
@@ -42,7 +44,6 @@ export interface Target {
 	upgraded?: {
 		url?: string;
 		key?: Key;
-		version?: string;
 		members?: number;
 		proposal?: string;
 		yes?: number;

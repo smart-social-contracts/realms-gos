@@ -6,7 +6,7 @@ import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { launchFromPortal, signIn } from '../gaas/portal';
 import type { ExtensionPage } from '../standalone/fixtures/extension';
 import { balanceOf, mint, symbolOf, transfer } from '../standalone/fixtures/ledger';
-import { expectDone, type Reply } from '../standalone/fixtures/ops';
+import { expectDone } from '../standalone/fixtures/ops';
 import { readOp, runOp, type StandaloneRealm } from '../standalone/fixtures/realm';
 import { submitProposal, voteYes, type ProposalForm } from '../standalone/fixtures/voting';
 import { LAUNCH_TIMEOUT, launchThroughWizard, passDemoNotice } from '../standalone/fixtures/wizard';
@@ -61,6 +61,13 @@ async function openExtension(page: Page, url: string, id: string): Promise<Exten
 async function backendOf(frame: FrameLocator): Promise<string> {
 	const ids = () => (globalThis as never as { __CANISTER_IDS: StandaloneRealm }).__CANISTER_IDS;
 	return (await frame.locator('head').evaluate(ids, null, SLOW)).realm_backend;
+}
+
+/** Expects `realm` to run the version under test. */
+async function runsVersion(realm: StandaloneRealm) {
+	const { version } = await readOp(realm, 'version');
+	const bare = (tag: unknown) => String(tag).replace(/^v/, '');
+	expect(bare(version), 'the version the realm runs').toBe(bare(T.realm_version));
 }
 
 const members = (dashboard: ExtensionPage) =>
@@ -157,7 +164,7 @@ test('the release journey', async ({ browser }) => {
 		})
 	);
 
-	const realmNeeds = ['network_url', 'token_ledger', 'realm_name', 'codex'];
+	const realmNeeds = ['network_url', 'token_ledger', 'realm_name', 'codex', 'realm_version'];
 	await film.scene(
 		NEW_REALM,
 		{ needs: realmNeeds, after: [PORTAL], instead: ['founder_key'] },
@@ -200,7 +207,8 @@ test('the release journey', async ({ browser }) => {
 					});
 					const dashboard = await openExtension(page, realm.realm_url, 'public_dashboard');
 					await expect(dashboard.getByText(`Welcome to ${realm.name}`)).toBeVisible(SLOW);
-					await say('The new realm is open');
+					await runsVersion(realm);
+					await say(`The new realm is open, on ${T.realm_version}`);
 				},
 				40 + LAUNCH_TIMEOUT / 60_000
 			)
@@ -296,17 +304,21 @@ test('the release journey', async ({ browser }) => {
 	);
 
 	const old = T.upgraded!;
-	const oldNeeds = ['url', 'key', 'version', 'members', 'proposal', 'yes', 'no'];
-	const upgradedNeeds = ['portal_url', 'network_url', ...oldNeeds.map((n) => `upgraded.${n}`)];
+	const oldNeeds = ['url', 'key', 'members', 'proposal', 'yes', 'no'];
+	const upgradedNeeds = [
+		'portal_url',
+		'network_url',
+		'realm_version',
+		...oldNeeds.map((n) => `upgraded.${n}`)
+	];
 	await film.scene(UPGRADED, { needs: upgradedNeeds }, () =>
 		film.visit(async (page, say) => {
 			await signIn(page, PORTAL_URL, await loadKey(old.key!));
 			const dashboard = await openExtension(page, old.url!, 'public_dashboard');
 			const frame = page.frameLocator('iframe.realm-frame');
 			const upgraded = { ...realm, realm_backend: await backendOf(frame) };
-			const info = (await readOp(upgraded, 'realm_info')).realm as Reply;
-			expect(info.installed_version, 'the version the realm runs').toBe(old.version);
-			await say(`A realm from before this release, now on ${old.version}`);
+			await runsVersion(upgraded);
+			await say(`A realm from before this release, now on ${T.realm_version}`);
 			await expect(members(dashboard)).toHaveText(String(old.members), SLOW);
 			await say(`It still has its ${old.members} members`);
 			const voting = await openExtension(page, old.url!, 'voting');

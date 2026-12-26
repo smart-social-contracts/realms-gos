@@ -127,20 +127,22 @@ demand, and uploads both folders.
 ### The release video
 
 One spec plays a release rehearsal and films the platform's own pages: portal, new realm, second member, vote,
-marketplace, an upgraded realm and a treasury payment. The same spec runs on a local stack and on staging; only the JSON
-file differs. [`target.ts`](../../src/realm_frontend/tests/release/target.ts) lists its fields. Keys are paths to files
-(PEM, hex seed or seed phrase). A scene that lacks an input is "not run", with the reason.
+marketplace, upgraded realm and a treasury payment. The same spec runs on a local stack and on staging; only the JSON
+file differs, and [`target.ts`](../../src/realm_frontend/tests/release/target.ts) lists its fields. A scene that lacks an
+input is "not run", with the reason. `scenes` films some of them only; each sitting has an `out` folder of its own.
 
 ```bash
 cd src/realm_frontend
-JOURNEY_JSON=target.json npx playwright test -c playwright.release.config.ts journey.spec.ts
-../../scripts/release_video.py OUT --result result.json --staging-pass ../../../dot-github/scripts/staging_pass.py
+JOURNEY_JSON=one.json npx playwright test -c playwright.release.config.ts journey.spec.ts
+JOURNEY_JSON=two.json npx playwright test -c playwright.release.config.ts journey.spec.ts
+../../scripts/release_video.py OUT1 OUT2 --result result.json --staging-pass staging_pass.py --video release.mp4
 ```
 
-`OUT` is the JSON's `out`: it keeps `journey.json` (each scene's result) and the uncut `recordings`. The second command
-writes `OUT/release.mp4` and prints its length and sha256, and refuses more than 10 minutes. Each run needs a founder key
-that was never used, an unused invitation code and a new realm name. Codes and email addresses are masked in every
-recording. `npx playwright test -c playwright.release.config.ts recording.spec.ts` tests the filming, without a network.
+An `out` folder keeps `journey.json` (each scene's result) and the uncut `recordings`. The script prints the video's
+length and sha256, and refuses more than 10 minutes. A scene filmed twice shows its latest take, and the end card says how
+the earlier ones ended. Invitation codes and email addresses are masked in every recording. Each new realm needs an unused
+invitation code and a new name. `npx playwright test -c playwright.release.config.ts recording.spec.ts` tests the filming,
+without a network.
 
 ## In CI
 
