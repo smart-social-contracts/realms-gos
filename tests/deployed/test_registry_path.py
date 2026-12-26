@@ -336,7 +336,9 @@ def test_an_extension_with_a_frontend_installs_through_the_stubs(net, realm):
 
 @pytest.mark.parametrize("name", list(EXTENSION_SHAPES))
 def test_what_the_registry_sends_or_fails_to_send_for_an_extension_is_a_refusal_by_a_call_a_vote_and_a_timer(
-        net, realm, name):
+        net, realm, no_board, name):
+    """An install refused after some of its files reached the frontend leaves them there, and its folder is that
+    package's until an uninstall deletes them (no_board, after each shape)."""
     served, reason = EXTENSION_SHAPES[name]
     serve_extension(realm, **served)
     args = {"extension": "board", "version": "1.0.0"}
