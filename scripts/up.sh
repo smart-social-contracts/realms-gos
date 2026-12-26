@@ -18,7 +18,7 @@
 #                               local, where it is local-reviewer, from a public seed (local replica only)
 #   --packages-lock FILE        a release's packages.lock.json: the reviews name the digests it lists
 #                               (or PACKAGES_LOCK); required except on local
-#   --packages-tar FILE         the release's packages-<tag>.tar.gz: all the fleet registry gets
+#   --packages-tar FILE         the release's packages-<tag>.tar.gz: the packages the fleet registry gets
 #                               (or PACKAGES_TAR); required except on local, where the checkout is published
 #   --checksums FILE            the release's checksums-<tag>.txt, signed by the release key (its signature
 #                               FILE.asc beside it, or --checksums-sig FILE); required except on local. The
@@ -188,8 +188,9 @@ fi
 [ "$ENV" = local ] || [ -n "$PACKAGES_LOCK" ] \
   || die "--packages-lock is required on -e $ENV: the reviews name the digests the release's packages.lock.json lists"
 if [ "$ENV" != local ]; then
-  # Off local the fleet registry gets only what the release signed: its packages tar and list, each listed with its
-  # sha256 in checksums-<tag>.txt, which the release key signed. Checked before anything runs.
+  # Off local the fleet registry's packages are only what the release signed: its packages tar and list, each listed
+  # with its sha256 in checksums-<tag>.txt, which the release key signed. Checked before anything runs. (--branding
+  # alone adds the demo realm branding, from the checkout.)
   { [ -n "$PACKAGES_TAR" ] && [ -f "$PACKAGES_TAR" ]; } \
     || die "--packages-tar is required on -e $ENV: the release's packages-<tag>.tar.gz (the registry never gets the checkout)"
   { [ -n "$RELEASE_CHECKSUMS" ] && [ -f "$RELEASE_CHECKSUMS" ]; } \
@@ -413,8 +414,9 @@ say "Publish: packages → fleet file registry $FLEET_REGISTRY"
 if [ "$ENV" = local ]; then
   (cd "$REALMS_DIR" && realms files publish --network "$PUBLISH_NET" --registry "$FLEET_REGISTRY" --identity "$IDENTITY" ${pub_filter[@]+"${pub_filter[@]}"})
 else
-  # The release's own packages, as its tar holds them and its list names them: no file of the checkout, and no codex
-  # again as ext/<id>/main. The filters narrow the marketplace listings only.
+  # The release's own packages, as its tar holds them and its list names them: no package file of the checkout, and no
+  # codex again as ext/<id>/main. The filters narrow the marketplace listings only. Only --branding, below, publishes
+  # from the checkout: the demo realm branding.
   note "signed by $IDENTITY (a hardware key: one touch per upload batch); from $PACKAGES_TAR"
   (cd "$REALMS_DIR" && realms files publish-packages "$PACKAGES_TAR" --lock "$PACKAGES_LOCK" --network "$PUBLISH_NET" \
      --registry "$FLEET_REGISTRY" --identity "$IDENTITY")

@@ -222,10 +222,11 @@ realms marketplace publish -n ic --marketplace <marketplace-backend> --registry 
   --identity <operator> --reviewer-identity <reviewer> --packages-lock packages-<tag>.lock.json
 ```
 
-On staging, test, demo and production the fleet registry gets only what the release signed: `files publish-packages`
-uploads the packages as the release's tar holds them, after checking them against its list, once the checksums file
-is known to carry the release key's signature and to list both. Nothing comes from the checkout there, and no codex
-is published again as `ext/<id>/main`. On a local replica, `realms files publish` uploads the first-party extensions
+On staging, test, demo and production the fleet registry gets only the packages the release signed: `files
+publish-packages` uploads them as the release's tar holds them, after checking them against its list, once the
+checksums file is known to carry the release key's signature and to list both. No package comes from the checkout
+there, and no codex is published again as `ext/<id>/main`. The one exception is `--branding`: it also publishes the demo
+realm branding from the checkout (`realms files publish-branding`), and only when it is given. On a local replica, `realms files publish` uploads the first-party extensions
 and codices from the `extensions/` and `codices/` submodules; unchanged files are skipped. `marketplace publish`
 creates or updates a listing for each, as the
 operator, and has the reviewer approve the version it lists. The review names the package digest the release's list
