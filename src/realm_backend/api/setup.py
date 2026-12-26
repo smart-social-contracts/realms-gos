@@ -28,8 +28,9 @@ PROFILES = {
         "identity.submit", "attribute.submit", "license.apply", "request.file", "tax.declare", "bid.submit",
         "extension.call",
     ],
-    # Held by the founder only while the realm is in setup (I-ADM-2). org.set_policy decides how the root department,
-    # and any other, decides: the launch asks for the root's (setup_launch).
+    # Held only while the realm is in setup (I-ADM-2): the launch takes it from whoever holds it, and nobody is given it
+    # after (members.give). org.set_policy decides how the root department, and any other, decides: the launch asks for
+    # the root's (setup_launch).
     "founder": [
         "realm.configure", "realm.configure.branding", "realm.configure.tokens", "realm.configure.infrastructure",
         "realm.configure.trust_policy", "realm.register", "codex.install", "extension.install", "governance.update",
@@ -664,12 +665,23 @@ def setup_launch(c, args):
     nobody = policy["by_one"] and not policy["officer"]
     if nobody and not empty:
         raise Conflict(empty_root(root()))
-    if d.get("founder"):
-        founder = User["id", d["founder"]]
-        founder.profiles = [p for p in founder.profiles if p.id != "founder"]
+    for holder in founder_holders():  # the recorded founder, and whoever else was given the profile in setup
+        holder.profiles = [p for p in holder.profiles if p.id != "founder"]
     remember("setup", {**d, "launched_at": chain.now(), **({"empty_root": True} if nobody else {})})
     yield from enter(stage)
     return {"realm": realm.id, "status": stage, **({"empty_root": True} if nobody else {})}
+
+
+def founder_holders():
+    """Who holds the founder profile, which the launch takes from each: its permissions are held only in setup."""
+    from ic_python_db.errors import TooLargeError
+
+    profile = UserProfile["id", "founder"]
+    try:
+        return list(profile.users) if profile is not None else []
+    except TooLargeError:
+        raise Conflict("more members hold the founder profile than the launch can take it from in one call: revoke it "
+                       "from some first (role_revoke)")
 
 
 def enter(stage, hook_now=True):

@@ -124,6 +124,9 @@ def has(user, profile):
 
 
 def give(user, profile):
+    """Give ``user`` the ``profile``: by role_assign, an invite or user_add alike. The founder profile only in setup."""
+    if profile.id == "founder" and Realm["1"] is not None and Realm["1"].status != "setup":
+        raise Forbidden("the founder profile is held only while the realm is in setup: nobody is given it after the launch")
     if not has(user, profile):
         user.profiles = list(user.profiles) + [profile]
 
