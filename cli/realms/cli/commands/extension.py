@@ -38,21 +38,34 @@ _FRONTEND_DIST_SUFFIXES = (
 )
 
 
+def publishable_files(top: str, suffixes: Optional[tuple] = None) -> list[tuple[str, str]]:
+    """(path relative to ``top``, local path) of the files below ``top`` that a publish may upload, sorted: no dot folder
+    or dot file (.git, .venv, .env and the like), only names ending in ``suffixes`` when given, and no symbolic link
+    anywhere below ``top`` (a link's target is not part of the package): a link stops the publish."""
+    out: list[tuple[str, str]] = []
+    for root, dirs, files in os.walk(top):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        links = [d for d in dirs if os.path.islink(os.path.join(root, d))]
+        links += [f for f in files if not f.startswith(".") and os.path.islink(os.path.join(root, f))]
+        if links:
+            where = os.path.relpath(os.path.join(root, links[0]), top)
+            console.print(f"[red]Error: {where} under {top} is a symbolic link; a package is published without links, "
+                          "so nothing was uploaded[/red]")
+            raise typer.Exit(1)
+        for fname in sorted(files):
+            if fname.startswith(".") or (suffixes and not fname.endswith(suffixes)):
+                continue
+            local = os.path.join(root, fname)
+            out.append((os.path.relpath(local, top).replace(os.sep, "/"), local))
+    return out
+
+
 def _iter_frontend_dist_uploads(dist_dir: str) -> list[tuple[str, str]]:
     """Return (registry_path, local_path) pairs for allowlisted dist artifacts."""
     if not os.path.isdir(dist_dir):
         return []
-    specs: list[tuple[str, str]] = []
-    for root, _dirs, files in os.walk(dist_dir):
-        for fname in sorted(files):
-            if fname.endswith(".map"):
-                continue
-            if not fname.endswith(_FRONTEND_DIST_SUFFIXES):
-                continue
-            local = os.path.join(root, fname)
-            rel = os.path.relpath(local, dist_dir).replace(os.sep, "/")
-            specs.append((f"frontend/dist/{rel}", local))
-    return specs
+    return [(f"frontend/dist/{rel}", local) for rel, local in publishable_files(dist_dir, _FRONTEND_DIST_SUFFIXES)
+            if not rel.endswith(".map")]
 
 
 def _remember_uploaded_hash(existing_hashes, registry_path: str, local_sha: str) -> None:
@@ -374,13 +387,10 @@ def package_extension_command(extension_id: str, output_dir: Optional[str] = Non
 
             if "backend" in locations:
                 backend_src = locations["backend"]
-                for root, _, files in os.walk(backend_src):
-                    for file in files:
-                        if file.endswith(".py") or file == "manifest.json":
-                            file_path = os.path.join(root, file)
-                            rel_path = os.path.relpath(file_path, backend_src)
-                            zipf.write(file_path, os.path.join("backend", rel_path))
-                            console.print(f"[blue]Added backend/{rel_path}[/blue]")
+                for rel_path, file_path in publishable_files(backend_src):
+                    if rel_path.endswith(".py") or os.path.basename(rel_path) == "manifest.json":
+                        zipf.write(file_path, os.path.join("backend", rel_path))
+                        console.print(f"[blue]Added backend/{rel_path}[/blue]")
 
             # frontend/ and i18n/ are no longer bundled into packages;
             # extensions are loaded dynamically via frontend-rt at runtime.
@@ -1148,13 +1158,7 @@ def extension_uploads(
     # manifest.data_files — departments.json, zones.json, …; issue #244).
     backend_dir = os.path.join(source_dir, "backend")
     if os.path.isdir(backend_dir):
-        for root, _dirs, files in os.walk(backend_dir):
-            for fname in sorted(files):
-                if not fname.endswith((".py", ".json")):
-                    continue
-                local = os.path.join(root, fname)
-                rel = os.path.relpath(local, backend_dir).replace(os.sep, "/")
-                specs.append((f"backend/{rel}", local))
+        specs += [(f"backend/{rel}", local) for rel, local in publishable_files(backend_dir, (".py", ".json"))]
 
     if bundle_path and not os.path.isfile(bundle_path):
         console.print(
@@ -1179,16 +1183,11 @@ def extension_uploads(
     i18n_legacy_root = os.path.join(source_dir, "i18n")
 
     def _i18n_files(i18n_root: str, registry_rel_from_locale_rel) -> None:
-        for walk_root, _dirs, files in os.walk(i18n_root):
-            for fname in sorted(files):
-                if not fname.endswith(".json"):
-                    continue
-                local = os.path.join(walk_root, fname)
-                rel = os.path.relpath(local, i18n_root).replace(os.sep, "/")
-                registry_rel = registry_rel_from_locale_rel(rel)
-                if registry_rel is None:
-                    continue
-                specs.append((f"frontend/i18n/{registry_rel}", local))
+        for rel, local in publishable_files(i18n_root, (".json",)):
+            registry_rel = registry_rel_from_locale_rel(rel)
+            if registry_rel is None:
+                continue
+            specs.append((f"frontend/i18n/{registry_rel}", local))
 
     if os.path.isdir(i18n_ext_dir):
         _i18n_files(i18n_ext_dir, lambda r: r)
@@ -1343,8 +1342,12 @@ def publish_codex_command(
     skip_publish: bool = False,
     network: str = "ic",
     identity: Optional[str] = None,
+    without_manifest: bool = False,
 ):
     """Publish a codex package to a file_registry canister.
+
+    A codex is published from its manifest.json; only ``without_manifest`` (the files publish of a checkout's
+    codices/codices, where ``common`` has none) takes a folder without one.
 
     Unified pipeline (issue #244): a codex whose manifest declares
     ``"kind": "codex"`` and ships a ``backend/`` directory is an extension
@@ -1364,6 +1367,10 @@ def publish_codex_command(
     if os.path.exists(manifest_path):
         with open(manifest_path, "r") as fh:
             manifest = json.load(fh)
+    elif not without_manifest:
+        console.print(f"[red]Error: no manifest.json in {source_dir}: a codex is published from its manifest; "
+                      "nothing was uploaded[/red]")
+        raise typer.Exit(1)
     else:
         manifest = {}
 
@@ -1439,20 +1446,15 @@ def publish_codex_command(
         finally:
             os.unlink(tmp_path)
 
-    for root, _dirs, files in os.walk(source_dir):
-        for fname in sorted(files):
-            # Include JSON data files (departments.json, zones.json, …) referenced
-            # by manifest.data_files — init.py reads them at install time.
-            if not (fname.endswith(".py") or fname.endswith(".json")):
-                continue
-            local = os.path.join(root, fname)
-            if fname == "manifest.json" and os.path.dirname(local) == source_dir:
-                continue
-            rel = os.path.relpath(local, source_dir).replace(os.sep, "/")
-            _track(_upload_one_file(
-                registry, namespace, rel, local, network, identity,
-                existing_hashes=existing,
-            ))
+    # Include JSON data files (departments.json, zones.json, …) referenced
+    # by manifest.data_files — init.py reads them at install time.
+    for rel, local in publishable_files(source_dir, (".py", ".json")):
+        if rel == "manifest.json":
+            continue
+        _track(_upload_one_file(
+            registry, namespace, rel, local, network, identity,
+            existing_hashes=existing,
+        ))
 
     if uploaded == 0 and failed == 0:
         console.print(
@@ -1516,19 +1518,13 @@ def publish_assistant_command(
         elif result == "uploaded":
             uploaded += 1
 
-    skip_names = {"manifest.json"}
-    for root, _dirs, files in os.walk(source_dir):
-        for fname in sorted(files):
-            if fname.startswith("."):
-                continue
-            local = os.path.join(root, fname)
-            rel = os.path.relpath(local, source_dir).replace(os.sep, "/")
-            if rel in skip_names:
-                continue
-            _track(_upload_one_file(
-                registry, namespace, rel, local, network, identity,
-                existing_hashes=existing,
-            ))
+    for rel, local in publishable_files(source_dir):
+        if rel == "manifest.json":
+            continue
+        _track(_upload_one_file(
+            registry, namespace, rel, local, network, identity,
+            existing_hashes=existing,
+        ))
 
     _track(_upload_one_file(
         registry, namespace, "manifest.json", manifest_path, network, identity,

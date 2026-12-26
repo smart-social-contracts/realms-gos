@@ -361,6 +361,7 @@ def files_publish_command(
                         source_dir=str(cd),
                         network=network,
                         identity=identity,
+                        without_manifest=True,
                     )
                     if lock:  # a release publishes what its list names, and main is not in it
                         successes += 1
@@ -372,6 +373,7 @@ def files_publish_command(
                         network=network,
                         identity=identity,
                         version="main",
+                        without_manifest=True,
                     )
                     successes += 1
                 except (typer.Exit, SystemExit):
