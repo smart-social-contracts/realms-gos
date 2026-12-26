@@ -10,6 +10,7 @@ import pytest
 import fake_chain
 import world
 from api import orgs, setup
+from core import auth
 from core.op import direct
 from core.ratio import PERCENT
 from ggg import Department, Member, Proposal, Realm, Token, Transfer, User, UserProfile
@@ -113,12 +114,12 @@ def paid():
 @pytest.mark.parametrize("codex", CODICES)
 def test_the_codex_decides_the_root_policy_and_the_quorum_so_its_realm_launches(codex):
     out = founded(codex)
-    root = ok("setup_state", FOUNDER)["root_policy"]
-    assert (root["decided"], root["chosen_by"]) == (True, "codex") and out["policies"] == []
+    assert orgs.policy_chosen_by(Department["Administration"]) == "codex" and out["policies"] == []
     assert orgs.shown_policy(Department["Administration"].policy) == "a majority of the votes cast, quorum 20 %"
     members(PAYEE)
+    ok("role_revoke", "ctl", user=FOUNDER, profile="admin")  # as where no host made the founder one
     assert ok("setup_launch", FOUNDER)["status"] == "alpha"
-    assert not direct(Department["Administration"])
+    assert not direct(Department["Administration"]) and "all" not in auth.permissions(FOUNDER)  # a member like the others
 
 
 @pytest.mark.parametrize("codex", SEEDED)

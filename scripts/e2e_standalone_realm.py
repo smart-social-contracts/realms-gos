@@ -230,12 +230,6 @@ def main() -> None:
             sys.exit(f"{name}: {reply.get('error') or reply}")
         return reply
 
-    # The journeys are about land, budgets and courts, not about who decides: in setup one officer is chosen to decide
-    # for the root department, as a founder may choose, and that choice stands over the policy the codex declares
-    # when the wizard installs it (api.orgs.bring_policies). root-vote.spec.ts puts the root to a vote and back.
-    root = setup_op("setup_state", {})["root_policy"]["department"]
-    setup_op("department_set_policy", {"department": root, "m": 1, "n": 1})
-    print(f"department_set_policy {root} 1 of 1")
     # The realm takes members by invitation (syntropia): one code, made in setup, for the people the specs make.
     invite_code = setup_op("invite_create", {"max_uses": 50})["invite"]["code"]
 
