@@ -7,6 +7,8 @@ name: PR
 on:
   pull_request:
     branches: [main, "feat/**"]
+  push:
+    branches: [main]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -19,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: "pr-${{ inputs.called && github.run_id || github.ref }}"
+  group: "pr-${{ (inputs.called || github.event_name == 'push') && github.run_id || github.ref }}"
   cancel-in-progress: true
 
 env:
