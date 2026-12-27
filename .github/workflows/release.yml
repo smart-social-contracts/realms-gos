@@ -66,6 +66,9 @@ jobs:
   tag:
     name: The tag is the version on main
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
     outputs:
       # The commit checked here. The later jobs build it, not whatever the tag names
       # by then: a tag can be moved.
@@ -91,8 +94,10 @@ jobs:
           ref: ${{ inputs.dry_run && github.sha || format('refs/tags/{0}', env.RELEASE_TAG) }}
           fetch-depth: 0
 
-      - name: Every version file says the tag, at a commit on main
+      - name: Every version file says the tag, at a commit on main, and no high-priority issue holds a final release
         if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check_release_tag.py "$RELEASE_TAG"
 
       # The tests are called workflows, and a called workflow checks out the commit the run is on. A tag push runs on
