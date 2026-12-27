@@ -444,7 +444,9 @@ test('a sitting that breaks keeps its results, and no text of the pages', () => 
 	const people = { founder_key, member_key };
 	const realm = { realm_name: 'R', realm_version: 'v1', token_ledger: 'aaaaa-aa' };
 	const given = { ...urls, ...people, ...realm };
-	const sitting = { ...given, out: join(dir, 'film'), scenes: ['Second member', 'Voting'] };
+	const versions = [{ url: nowhere, version: 'v1' }];
+	const scenes = ['Second member', 'Voting'];
+	const sitting = { ...given, versions, out: join(dir, 'film'), scenes };
 	const { PLAYWRIGHT_NO_COPY_PROMPT: _, ...env } = process.env;
 	const JOURNEY_JSON = file('target.json', JSON.stringify(sitting));
 	const play = (args: string[], more = {}) =>
@@ -453,9 +455,14 @@ test('a sitting that breaks keeps its results, and no text of the pages', () => 
 	expect(readdirSync(join(dir, 'kept'), { recursive: true }).join()).not.toContain('error-context');
 	const journey = ['-c', config, '--output', join(dir, 'journey'), 'journey.spec.ts'];
 	expect(play(journey, { JOURNEY_JSON })).toBe(1);
-	const [join_, voting] = filmed(sitting.out);
+	const [served, join_, voting] = filmed(sitting.out);
+	expect([served.name, served.status]).toEqual(['Versions: what is running', 'fail']);
 	expect(join_.status).toBe('fail');
 	expect(voting.reason).toContain('did not pass');
+	const nameless = { ...sitting, versions: [], out: join(dir, 'nameless') };
+	const other = file('nameless.json', JSON.stringify(nameless));
+	expect(play(journey, { JOURNEY_JSON: other })).toBe(1);
+	expect(existsSync(nameless.out)).toBe(false);
 });
 
 test('a sitting films the scenes chosen, in a folder of its own', async ({ browser }) => {

@@ -143,7 +143,8 @@ Fields of the JSON file ([`target.ts`](../../src/realm_frontend/tests/release/ta
 
 - `out`: a new folder for this sitting. `scenes`: the ones to film, by the words before the colon; all when left out.
 - `network_url`, `portal_url`, `marketplace_url`, `token_ledger`; `browser_args`: extra arguments for Chromium.
-- `versions`: pages (`url`) that have to name a `version`. `realm_version`: what every realm filmed must run.
+- `versions` (always): pages (`url`) that have to name a `version`, filmed first in every sitting. `realm_version`: what
+  every realm filmed must run.
 - `invitation_code` (unused), `realm_name` (new) and `codex` make the realm. `founder_key` and `member_key` are its
   people, made for the sitting when left out. With both, `realm_url` films more scenes in a realm made earlier.
 - `payer_key` pays the new treasury (give both people's keys too); on a ledger in test mode, `mint: true` does.
@@ -153,9 +154,9 @@ Fields of the JSON file ([`target.ts`](../../src/realm_frontend/tests/release/ta
 An `out` folder keeps `journey.json` (each scene's result) and the uncut `recordings`. The script prints the video's
 length and sha256, and refuses more than 10 minutes. A scene filmed twice shows its latest take, and the end card says how
 the earlier ones ended. A visit shows from its first caption on, which says how much came before. The title names the
-versions a scene checked; a video filmed on a local platform says so. Invitation codes and email addresses are masked in every recording. Each new realm needs an unused
-invitation code and a new name. `npx playwright test -c playwright.release.config.ts recording.spec.ts` tests the filming,
-without a network; Nightly runs it.
+versions a scene checked; a video filmed on a local platform says so. Invitation codes and email addresses are masked in
+every recording. Each new realm needs an unused invitation code and a new name. `npx playwright test -c
+playwright.release.config.ts recording.spec.ts` tests the filming, without a network; Nightly runs it.
 
 ## In CI
 

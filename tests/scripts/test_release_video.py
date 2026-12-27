@@ -164,6 +164,8 @@ def test_only_versions_that_a_scene_checked_and_the_result_names_are_vouched_for
     assert texts(title)[2:] == [
         "org/realms-gos v1.2.0-rc3 (abababab)", "org/registry v0.2.0-rc1 (cdcdcdcd): not seen in this video",
     ]
+    twins = {**RESULT, "versions": [*RESULT["versions"], {**other, "tag": "v1.2.0-rc3"}]}
+    assert rv.versions_seen([sitting("a", portal="1.2.0-rc3")], twins) == set()
     for given in ({"the_realms": "1.2.0-rc2"}, {"the_realms": "0.2.0-rc1"}, {"portal": "ababab"}, {"portal": "efefefef"}):
         with pytest.raises(SystemExit, match="which the result does not name"):
             rv.versions_seen([sitting("a", **given)], result)

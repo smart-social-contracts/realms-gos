@@ -142,7 +142,7 @@ def versions_seen(sittings, result):
                 sys.exit(f"{folder} filmed {version} on {what}, which the result does not name")
             if said.setdefault(what, version) != version:
                 sys.exit(f"{folder} filmed {version} on {what}, an earlier sitting {said[what]}")
-            repos.update(known)
+            repos.update(known if len(known) == 1 else [])
     return repos
 
 

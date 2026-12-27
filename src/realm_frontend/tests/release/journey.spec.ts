@@ -38,6 +38,9 @@ const FUND = 'ROOT';
 const TAKE = `${new Date().toISOString().slice(11, 16)} UTC`;
 
 const T = loadTarget();
+if (!T.versions?.length)
+	throw new Error('versions is not given: the video has to show what was filmed');
+if (T.scenes) T.scenes = ['Versions', ...T.scenes.filter((scene) => scene !== 'Versions')];
 const PAID_IN = BigInt(T.amount ?? 2_000_000);
 const PAID_OUT = PAID_IN / 2n;
 const PORTAL_URL = T.portal_url!;
