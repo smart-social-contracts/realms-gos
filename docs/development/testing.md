@@ -121,23 +121,24 @@ It needs sibling checkouts of Casals, file-registry and gos-as-a-service, both C
 (or `CASALS_DIR`, `FILE_REGISTRY_DIR`, `GAAS_DIR`), and the tools of [`scripts/local_up.sh`](../../scripts/local_up.sh).
 It builds in those checkouts (`.basilisk`, `node_modules`, `dist`, regenerated `.did` files in gos-as-a-service), so
 use clean ones. Every test records screenshots and video into `src/realm_frontend/test-results/gaas`, and the HTML report is in `playwright-report/gaas`. A step the
-spec had to repeat (a reloaded join page) is a `workaround` annotation in the report. The workflow [`realms-gaas-e2e.yml`](../../.github/workflows/realms-gaas-e2e.yml) runs the same script nightly and on
-demand, and uploads both folders.
+spec had to repeat (a reloaded join page) is a `workaround` annotation in the report. The job `gaas` of [`nightly.yml`](../../.github/workflows/nightly.yml) runs the same script every night and in a
+release, and uploads both folders.
 
 ## In CI
 
 [The GitHub workflows](ci.md) lists every workflow, when it runs and what to do when it is red.
 
-[`ci-pr.yml`](../../.github/workflows/ci-pr.yml) runs on every pull request to `main` or a `feat/**` branch, on every
-push to `main` and by hand. Its `backend` job is the unit gate: it needs no secrets and no replica, and is the one place
+[`pr.yml`](../../.github/workflows/pr.yml) runs on every pull request to `main` or a `feat/**` branch, every night on
+`main` and in a release. Its `backend` job is the unit gate: it needs no secrets and no replica, and is the one place
 these suites run: `tests/ggg` (with `cedarpy`, once through each operation's `ggg_` method, with coverage floors),
 `tests/backend`, `tests/scripts`, the layered codex library (`cli/tests/test_legislation*.py`, with the pinned Cedar
 tools), the extension sandbox ratchet and the generated GGG methods and zone data, then a coverage floor for all of
 `src/realm_backend`. `tests/backend/marketplace` runs in the realm's environment, not on the marketplace's own pins
 (`src/marketplace_backend/requirements.txt`). Its `unit` job runs the CLI tests and every realm frontend test file, each
 with a coverage floor, and the svelte-check ratchet (`npm run check:ratchet` in `src/realm_frontend`, against
-`svelte-check-baseline.json`); `lint`, the packed wasms on PocketIC (`realm-wasm`) and e2e (`realms-e2e.yml`) complete
-it, the last two on pull requests only. `realms-e2e.yml` can also be run by hand. `scripts/loc_budget.py` is not in CI
+`svelte-check-baseline.json`); `lint`, the packed wasms on PocketIC (`realm-wasm`) and six browser tests
+(`browser`, which is [`scripts/e2e_basic.sh`](../../scripts/e2e_basic.sh)) complete it. The rest of the browser tests
+run every night ([`nightly.yml`](../../.github/workflows/nightly.yml)). `scripts/loc_budget.py` is not in CI
 yet. Run the unit gate before a pull request:
 
 ```bash

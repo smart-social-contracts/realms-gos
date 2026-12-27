@@ -45,9 +45,13 @@ mkdir -p "$E2E_DIR"
 export GAAS_JSON="$E2E_DIR/gaas.json"
 
 if [ "${SKIP_STACK:-0}" != 1 ]; then
-  say "Build: the product, the extension bundles, the Casals conductor"
+  say "Build: the product, the extension bundles, the page again with their list (it opens no other), the Casals conductor"
   "$REALMS_DIR/scripts/up.sh" -e local --build-only
-  (cd "$REALMS_DIR" && realms files build)
+  (cd "$REALMS_DIR"
+   realms files build
+   realms files lock --version "$(cat version.txt)" --out "$E2E_DIR/packages.lock.json"
+   cd src/realm_frontend
+   REALMS_BUILD_VARIANT=test REALMS_PACKAGES_LOCK="$E2E_DIR/packages.lock.json" npm run build)
   make -C "$CASALS_DIR" build-backend
 
   say "Build: the installer, the registry and the portal of gos-as-a-service (registry and portal: test builds)"
