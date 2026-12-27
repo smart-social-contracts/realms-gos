@@ -467,9 +467,11 @@ def test_a_terminal_refuses_whoever_no_longer_holds_the_console_and_their_delega
     assert Proposal.count() == 0
 
 
-def test_a_console_opens_for_nobody_without_a_power_of_attorney(consoles):
-    denied("shell", "dana", on_behalf_of="alice", code="ggg.proposal_create(title='Park')")
-    assert Proposal.count() == 0
+def test_a_power_of_attorney_opens_a_console_only_for_the_delegate_it_names(consoles):
+    ok("delegation_grant", "alice", delegate="claude-conn", groups=["admin"], expires_in=86400)
+    for who in ("bob", "dana"):
+        assert "no active power of attorney from alice" in denied("shell", who, on_behalf_of="alice", code="1 + 1")
+    assert not setup.consoles
 
 
 def test_a_controllers_terminal_is_root_and_keeps_its_names(consoles):
