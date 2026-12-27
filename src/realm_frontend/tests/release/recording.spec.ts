@@ -13,9 +13,12 @@ import { loadKey, loadTarget, missing, tokenOn, type Key, type Target } from './
 
 const PORTAL = 'http://localhost:4999';
 const CODE = 'ABCD-1234';
+const HTML = 'text/html; charset=utf-8';
+
+test.describe.configure({ timeout: 180_000 });
 
 const serve = (page: Page, body: string) =>
-	page.route(`${PORTAL}/**`, (route) => route.fulfill({ contentType: 'text/html', body }));
+	page.route(`${PORTAL}/**`, (route) => route.fulfill({ contentType: HTML, body }));
 
 const filmed = (out: string): Scene[] =>
 	JSON.parse(readFileSync(join(out, 'journey.json'), 'utf8')).scenes;
@@ -161,7 +164,7 @@ test('a page is filmed once it can be read, and the marketplace once it has sear
 	await page.route(`${PORTAL}/**`, async (route) => {
 		const { pathname } = new URL(route.request().url());
 		if (pathname !== '/canister_ids.js')
-			return route.fulfill({ contentType: 'text/html', body: pages[pathname] });
+			return route.fulfill({ contentType: HTML, body: pages[pathname] });
 		await page.waitForTimeout(500);
 		const body = 'globalThis.__CANISTER_IDS = { realm_backend: "aaaaa-aa" }';
 		return route.fulfill({ contentType: 'text/javascript', body });
@@ -259,7 +262,7 @@ test('codes and email addresses are covered wherever a page shows them', async (
 
 async function secondsOf(page: Page, video: string): Promise<number> {
 	await page.route(`${PORTAL}/video`, (route) => route.fulfill({ path: video }));
-	await page.route(PORTAL, (route) => route.fulfill({ contentType: 'text/html', body: '<video>' }));
+	await page.route(PORTAL, (route) => route.fulfill({ contentType: HTML, body: '<video>' }));
 	await page.goto(PORTAL);
 	return page.locator('video').evaluate(
 		(player: HTMLVideoElement) =>

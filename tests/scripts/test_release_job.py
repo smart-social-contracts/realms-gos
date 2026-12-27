@@ -1,8 +1,11 @@
 """release.yml's release job, the one that may write the repository: its checkout keeps no token, it asks for no
-permission it does not use, and it installs its release tools at fixed versions."""
+permission it does not use, and it builds and installs nothing. The build job can only read, and installs its tools at
+fixed versions. The files are installed in a virtual machine before the gate lets a draft be made."""
 
 import re
 from pathlib import Path
+
+import pytest
 
 RELEASE = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "release.yml"
 
@@ -27,24 +30,46 @@ def steps(lines):
     return ["\n".join(step) for step in found]
 
 
-def test_the_release_job_keeps_no_token_in_its_checkout():
-    checkouts = [s for s in steps(job("release")) if "actions/checkout@" in s]
+@pytest.mark.parametrize("name", ["build", "release"])
+def test_the_checkout_keeps_no_token(name):
+    checkouts = [s for s in steps(job(name)) if "actions/checkout@" in s]
     assert checkouts
     assert all(re.search(r"^\s+persist-credentials: false\s*$", s, re.M) for s in checkouts), checkouts
 
 
-def test_the_release_job_asks_to_write_the_repository_and_nothing_else():
-    lines = job("release")
+@pytest.mark.parametrize("name, permission", [("build", "contents: read"), ("release", "contents: write")])
+def test_the_job_asks_for_one_permission(name, permission):
+    lines = job(name)
     start = lines.index("    permissions:")
     granted = [line.strip() for line in lines[start + 1:] if line.startswith("      ")]
     granted = granted[:next((i for i, g in enumerate(granted) if not re.fullmatch(r"[\w-]+: \w+", g)), len(granted))]
-    assert granted == ["contents: write"]
+    assert granted == [permission]
 
 
-def test_the_release_job_installs_pip_build_and_twine_at_fixed_versions():
-    installs = [line for line in job("release") if re.search(r"\bpip install\b", line)]
+def test_the_build_job_installs_pip_build_and_twine_at_fixed_versions():
+    installs = [line for line in job("build") if re.search(r"\bpip install\b", line)]
     wanted = [word for line in installs for word in re.split(r"\bpip install\b", line, maxsplit=1)[1].split()]
     named = {word.split("==")[0]: word for word in wanted if word.split("==")[0] in ("pip", "build", "twine")}
     assert set(named) == {"pip", "build", "twine"}, installs
     assert all("==" in word for word in named.values()), named
     assert not any("--upgrade" in line for line in installs), installs
+
+
+def test_the_release_job_builds_nothing():
+    assert not re.search(r"\b(pip|npm|npx|python3? -m)\b", "\n".join(job("release")))
+
+
+@pytest.mark.parametrize("name, use", [("install", "uses: ./.github/actions/onboarding"),
+                                       ("release", "- name: Create GitHub Release")])
+def test_the_files_are_checked_against_what_the_build_job_said_before_they_are_used(name, use):
+    text = "\n".join(job(name))
+    assert "BUILT: ${{ needs.build.outputs.sha256 }}" in text
+    assert text.index('echo "$BUILT  checksums-') < text.index('--strict "$RUNNER_TEMP/listed"') < text.index(use)
+    assert "sha256: ${{ steps.files.outputs.sha256 }}" in "\n".join(job("build"))
+
+
+def test_the_built_files_are_installed_before_the_gate():
+    install, gate = "\n".join(job("install")), "\n".join(job("gate"))
+    assert "needs: [tag, build]" in install and "name: release-files" in install
+    assert "uses: ./.github/actions/onboarding" in install and "realm-files: " in install
+    assert re.search(r"needs: \[.*\binstall\b.*\]", gate) and "install=Install the built files" in gate

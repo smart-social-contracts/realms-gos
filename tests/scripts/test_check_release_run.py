@@ -35,12 +35,15 @@ def run_of(run_id: int, tag: str, conclusion: str = "success") -> dict:
             "html_url": f"https://github.com/{REPO}/actions/runs/{run_id}"}
 
 
-def jobs_of(gate: str | None = "success", release: str = "success", create: str | None = "success") -> list:
+def jobs_of(gate: str | None = "success", release: str = "success", create: str | None = "success",
+            install: str | None = "success") -> list:
     jobs = [{"name": "The tag is the version on main", "conclusion": "success", "steps": []},
-            {"name": "CI (PR) / lint", "conclusion": "success", "steps": []}]
+            {"name": "Tests / PR / lint", "conclusion": "success", "steps": []}]
     if gate is not None:
         jobs.append({"name": "Every test of the commit passed", "status": "completed", "conclusion": gate,
                      "steps": []})
+    if install is not None:
+        jobs.append({"name": "Install the built files", "conclusion": install, "steps": []})
     steps = [{"name": "Checkout code", "conclusion": "success"}]
     if create is not None:
         steps.append({"name": "Create GitHub Release", "conclusion": create})
@@ -49,7 +52,7 @@ def jobs_of(gate: str | None = "success", release: str = "success", create: str 
 
 
 def check(tmp_path, tag: str, runs: list | None, jobs: dict) -> tuple:
-    """(exit status, output, GITHUB_OUTPUT text) of the script, with `runs` of release.yml on SHA and `jobs` by run."""
+    """(exit status, output) of the script, with `runs` of release.yml on SHA and `jobs` by run."""
     answers = {f"repos/{REPO}/commits/{tag}": [SHA]}
     if runs is not None:
         answers[f"repos/{REPO}/actions/workflows/release.yml/runs?head_sha={SHA}&per_page=100"] = runs
@@ -61,25 +64,22 @@ def check(tmp_path, tag: str, runs: list | None, jobs: dict) -> tuple:
     fake = bin_dir / "gh"
     fake.write_text(FAKE_GH.format(python=sys.executable))
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-    output = tmp_path / "output"
-    output.unlink(missing_ok=True)
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "GITHUB_REPOSITORY": REPO,
-           "FAKE_GH_ANSWERS": str(tmp_path / "answers.json"), "GITHUB_OUTPUT": str(output)}
+           "FAKE_GH_ANSWERS": str(tmp_path / "answers.json")}
     run = subprocess.run([sys.executable, str(SCRIPT), tag], env=env, capture_output=True, text=True, check=False)
     assert not run.stderr, run.stderr
-    return run.returncode, run.stdout, output.read_text() if output.exists() else ""
+    return run.returncode, run.stdout
 
 
 def test_a_final_made_by_a_green_run_goes_on(tmp_path):
-    status, out, output = check(tmp_path, "v0.8.3", [run_of(7, "v0.8.3")], {7: jobs_of()})
+    status, out = check(tmp_path, "v0.8.3", [run_of(7, "v0.8.3")], {7: jobs_of()})
     assert status == 0, out
     assert "runs/7 made the draft of v0.8.3 (1a6ad1e1eab9) past its gate" in out
-    assert output == "final=true\n"
 
 
 def test_a_final_whose_run_failed_a_test_is_refused(tmp_path):
     # The gate refuses a final with a failed test, so its draft never exists; a run that is red anyway is refused.
-    status, out, _ = check(tmp_path, "v0.8.3", [run_of(7, "v0.8.3", "failure")], {7: jobs_of()})
+    status, out = check(tmp_path, "v0.8.3", [run_of(7, "v0.8.3", "failure")], {7: jobs_of()})
     assert status == 1
     assert "the run: failure, and a final release needs every test" in out
     assert "::error::No run of release.yml made the draft of v0.8.3" in out
@@ -88,7 +88,7 @@ def test_a_final_whose_run_failed_a_test_is_refused(tmp_path):
 @pytest.mark.parametrize("gate", ["failure", "cancelled", "skipped", None])
 def test_a_run_whose_gate_did_not_succeed_is_refused(tmp_path, gate):
     for tag in ("v0.8.3", "v0.8.3-rc1"):
-        status, out, _ = check(tmp_path, tag, [run_of(7, tag)], {7: jobs_of(gate=gate)})
+        status, out = check(tmp_path, tag, [run_of(7, tag)], {7: jobs_of(gate=gate)})
         assert status == 1, (tag, out)
         assert ("a run from before the gate" if gate is None else f"the gate: {gate}") in out
 
@@ -96,41 +96,48 @@ def test_a_run_whose_gate_did_not_succeed_is_refused(tmp_path, gate):
 @pytest.mark.parametrize("create", ["skipped", None])
 def test_a_run_that_made_no_draft_is_refused(tmp_path, create):
     # A dry run on the tag is green but makes no draft: the draft came from somewhere else.
-    status, out, _ = check(tmp_path, "v0.8.3", [run_of(7, "v0.8.3")], {7: jobs_of(create=create)})
+    status, out = check(tmp_path, "v0.8.3", [run_of(7, "v0.8.3")], {7: jobs_of(create=create)})
     assert status == 1
     assert "'Create GitHub Release': " + (create or "not run") in out
 
 
 def test_a_release_made_by_hand_has_no_run_and_is_refused(tmp_path):
-    status, out, _ = check(tmp_path, "v0.8.3", [], {})
+    status, out = check(tmp_path, "v0.8.3", [], {})
     assert status == 1
     assert "::error::No run of release.yml made the draft of v0.8.3" in out
 
 
 def test_a_run_of_the_same_commit_for_another_ref_does_not_count(tmp_path):
-    status, out, _ = check(tmp_path, "v0.8.3", [run_of(7, "main")], {7: jobs_of()})
+    status, out = check(tmp_path, "v0.8.3", [run_of(7, "main")], {7: jobs_of()})
     assert status == 1
     assert "on main, not v0.8.3" in out
 
 
 def test_a_release_candidate_with_failed_tests_goes_on_when_its_gate_and_draft_succeeded(tmp_path):
-    status, out, output = check(tmp_path, "v0.8.3-rc1", [run_of(7, "v0.8.3-rc1", "failure")], {7: jobs_of()})
+    status, out = check(tmp_path, "v0.8.3-rc1", [run_of(7, "v0.8.3-rc1", "failure")], {7: jobs_of()})
     assert status == 0, out
-    assert output == "final=false\n"
+
+
+@pytest.mark.parametrize("install", ["failure", "skipped", None])
+def test_only_a_final_needs_its_files_installed_in_the_run_that_made_the_draft(tmp_path, install):
+    status, out = check(tmp_path, "v0.8.3", [run_of(7, "v0.8.3")], {7: jobs_of(install=install)})
+    assert status == 1 and "'Install the built files': " + (install or "not in the run") in out
+    status, out = check(tmp_path, "v0.8.3-rc1", [run_of(7, "v0.8.3-rc1", "failure")], {7: jobs_of(install=install)})
+    assert status == 0, out
 
 
 def test_any_run_that_made_the_draft_counts(tmp_path):
     # The tag's own run failed a test; a later run on the tag (by hand, after the fix of a flaky job) made the draft.
     runs = [run_of(8, "v0.8.3"), run_of(7, "v0.8.3", "failure")]
-    status, out, _ = check(tmp_path, "v0.8.3", runs[::-1], {7: jobs_of(release="skipped", create=None), 8: jobs_of()})
+    status, out = check(tmp_path, "v0.8.3", runs[::-1], {7: jobs_of(release="skipped", create=None), 8: jobs_of()})
     assert status == 0, out
     assert "runs/8 made the draft" in out
 
 
 def test_what_it_cannot_read_fails(tmp_path):
-    status, out, _ = check(tmp_path, "v0.8.3", None, {})
+    status, out = check(tmp_path, "v0.8.3", None, {})
     assert status == 1
     assert "Cannot read the runs of release.yml for v0.8.3" in out
-    status, out, _ = check(tmp_path, "v0.8.3", [run_of(7, "v0.8.3")], {})
+    status, out = check(tmp_path, "v0.8.3", [run_of(7, "v0.8.3")], {})
     assert status == 1
     assert "cannot read its jobs" in out

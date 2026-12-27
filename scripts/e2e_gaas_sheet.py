@@ -29,4 +29,12 @@ portal = next(b for b in sheet["registry"]["bundles"] if b["path"].startswith("f
 portal["source"] = local_sheet.local_source(os.environ["REGISTRY_FRONTEND"])
 portal.pop("sha256", None)
 
+# The GaaS file registry takes every first-party package (local_up.sh publishes them there too, beside the product's
+# fleet registry): created with 20 TC and kept above 10 TC, as casals.local.json does for the fleet registry.
+file_registries = [c for sec in sheet["sections"] for st in sec.get("stands") or [] for c in st.get("canisters") or []
+                   if c.get("name") == "file-registry"]
+if len(file_registries) != 1:
+    sys.exit(f"the GaaS sheet has {len(file_registries)} canisters named file-registry, not one")
+file_registries[0]["cycles"] = {"create_tc": 20, "min_balance_tc": 10}
+
 Path(sys.argv[1]).write_text(json.dumps(sheet, indent=2) + "\n")

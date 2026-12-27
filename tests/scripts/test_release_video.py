@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import release_video as rv  # noqa: E402
 
-RESULT = {"run": "2026-12-27-staging-7", "versions": [{"repo": "org/realms", "tag": "v1.2.0-rc3", "commit": "ab" * 20}]}
+RESULT = {"run": "2026-12-27-staging-7", "versions": [{"repo": "org/realms-gos", "tag": "v1.2.0-rc3", "commit": "ab" * 20}]}
 WORDS = [("alpha", 0.1), ("bravo", 0.5), ("carol", 0.9)]
 STUB = """import json, sys
 assert sys.argv[1] == "words" and json.load(open(sys.argv[2]))["run"]
@@ -53,9 +53,9 @@ def test_the_video_opens_with_the_versions_and_ends_with_each_check():
         scene("Money", "not run", reason="not given: payer_key", started=None),
     ]
     title, read, wait, _, red, card, skipped, end = rv.plan(scenes, RESULT)
-    assert texts(title) == ["Staging run 2026-12-27-staging-7", "Filmed on 2026-12-27", "org/realms  v1.2.0-rc3  (abababab)"]
+    assert texts(title) == ["Staging run 2026-12-27-staging-7", "Filmed on 2026-12-27", "org/realms-gos v1.2.0-rc3 (abababab)"]
     assert [seconds([c]) for c in (title, read, wait, red, card, end)] == [10, 20, 5, 3, 5, 20]
-    assert texts(read) == ["Portal", "A caption"] and texts(wait) == ["Portal (12.0 times faster)", "A caption"]
+    assert texts(read) == ["Portal", "A caption"] and texts(wait) == ["Portal (a wait of 1 min 0 s, 12.0 times faster)", "A caption"]
     assert red.background == rv.RED and texts(red) == [f"FAILED: Voting: {reason}", "A caption"]
     assert card.background == rv.RED and texts(card) == ["Ledger", "FAILED", "refused"]
     assert skipped.background == rv.GREY and texts(skipped) == ["Money", "NOT RUN", "not given: payer_key"]
@@ -142,10 +142,50 @@ def run_main(tmp_path, scenes):
     rv.main([str(tmp_path), *named])
 
 
+LASTED = {"recordings/01.webm": 9}
 SCENES = [
-    scene("Portal", spans=[span(0, 3), span(3, 9, 2)]),
-    scene("Voting", "fail", [span(0, 8, failed=True)], reason="No"),
+    scene("Portal", spans=[span(0, 3), span(3, 9, 2)], lengths=LASTED),
+    scene("Voting", "fail", [span(0, 8, failed=True)], reason="No", lengths=LASTED),
 ]
+
+
+def test_a_sitting_that_filmed_another_version_is_refused():
+    def sitting(name, realm=None, **pages):
+        return Path(name), {"realm_version": realm, "versions": [{"url": u, "version": v} for u, v in pages.items()]}
+
+    rv.refuse_other_versions([sitting("a", "1.2.0-rc3", portal="abababab"), (Path("b"), {})], RESULT)
+    for given in ({"realm": "1.2.0-rc2"}, {"portal": "ababab"}, {"portal": "cdcdcdcd"}):
+        with pytest.raises(SystemExit, match="which the result does not name"):
+            rv.refuse_other_versions([sitting("a", **given)], RESULT)
+    with pytest.raises(SystemExit, match="b filmed abababab on portal, an earlier sitting 1.2.0-rc3"):
+        rv.refuse_other_versions([sitting("a", portal="1.2.0-rc3"), sitting("b", portal="abababab")], RESULT)
+
+
+def test_a_recording_that_lost_time_is_refused(monkeypatch):
+    monkeypatch.setattr(rv, "duration", lambda video: {"01": 9.0, "02": 0.0}[video.stem])
+
+    def kept(status, clocked, video="recordings/01.webm"):
+        filmed = scene("Portal", status, [span(0, 3) | {"video": video}], lengths={video: clocked}, folder=Path("a"))
+        return len(rv.within_recordings(filmed)["spans"])
+
+    assert kept("pass", 9.5) == kept("fail", 20) == 1
+    assert kept("fail", 3, "recordings/02.webm") == 0
+    for status, clocked in (("pass", 20), ("pass", 5), ("fail", 5)):
+        with pytest.raises(SystemExit, match="lasts 9.0 s, but its visit .* film it again"):
+            kept(status, clocked)
+
+
+def test_sittings_without_a_scene_make_no_video(tmp_path):
+    with pytest.raises(SystemExit, match="no scene ran"):
+        run_main(tmp_path, [scene("Portal", "not run", reason="not given: network_url", started=None)])
+
+
+def test_a_video_shorter_than_planned_is_not_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(rv, "duration", lambda video: 9.0)
+    monkeypatch.setattr(rv, "ffmpeg", lambda *args: Path(args[-1]).write_bytes(b"video"))
+    with pytest.raises(SystemExit, match="lasts 9.0 s instead of the 79.0 s planned"):
+        run_main(tmp_path, SCENES)
+    assert not (tmp_path / "release.mp4").exists()
 
 
 def test_the_words_reach_ffmpeg_in_files_only(tmp_path, monkeypatch, capsys):
@@ -156,7 +196,7 @@ def test_the_words_reach_ffmpeg_in_files_only(tmp_path, monkeypatch, capsys):
             return real(args, **options)
         calls.append(args)
         if args[0] == "ffprobe":
-            return subprocess.CompletedProcess(args, 0, "61.6\n")
+            return subprocess.CompletedProcess(args, 0, "9.0\n" if args[-1].endswith(".webm") else "78.6\n")
         filters = args[args.index("-vf") + 1] if "-vf" in args else ""
         boxed.extend(Path(f.split("textfile=")[1].split(":")[0]).read_text() for f in filters.split(",") if ":box=1" in f)
         Path(args[-1]).write_bytes(b"video")
@@ -166,7 +206,7 @@ def test_the_words_reach_ffmpeg_in_files_only(tmp_path, monkeypatch, capsys):
     assert set(boxed) == {f"Code word {i} of 3: {word}" for i, (word, _) in enumerate(WORDS, 1)}
     assert any("drawbox" in " ".join(args) for args in calls)
     out = capsys.readouterr().out
-    assert "length 1 min 2 s" in out and "video_sha256 " in out
+    assert "length 1 min 19 s" in out and "video_sha256 " in out
     assert not any(word in out + str(calls) for word, _ in WORDS)
 
 

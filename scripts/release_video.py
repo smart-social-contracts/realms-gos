@@ -84,7 +84,7 @@ def ended(takes):
 
 def plan(scenes, result):
     days = " and ".join(sorted({s["started"][:10] for s in scenes if s.get("started")}))
-    tested = [f"{v['repo']}  {v['tag']}  ({v['commit'][:8]})" for v in result["versions"]]
+    tested = [f"{v['repo']} {v['tag']} ({v['commit'][:8]})" for v in result["versions"]]
     line = min(40, 640 // len(tested))
     versions = [Text(shorten(text, 85), min(24, line * 2 // 3), 60, 210 + line * i) for i, text in enumerate(tested)]
     clips = [card(10, NAVY, f"Staging run {result['run']}", [Text(f"Filmed on {days}", 24, 60, 130, PALE), *versions])]

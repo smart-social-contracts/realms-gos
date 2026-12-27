@@ -216,7 +216,8 @@ def three_of_each():
     return r
 
 
-LISTS = [("dispute_list_all", "ctl", "disputes", {}), ("request_list", "carla", "requests", {}),
+LISTS = [("dispute_list_all", "ctl", "disputes", {}), ("dispute_list_mine", "alice", "disputes", {}),
+         ("request_list", "carla", "requests", {}),
          ("entitlement_list", "alice", "entitlements", {}), ("attribute_list", "alice", "attributes", {}),
          ("attribute_pending_list", "carla", "attributes", {}), ("user_list", "ctl", "users", {}),
          ("organization_list", "ctl", "organizations", {}), ("land_map", "ctl", "zones", {})]
