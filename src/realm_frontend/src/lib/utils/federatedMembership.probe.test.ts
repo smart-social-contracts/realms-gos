@@ -348,15 +348,16 @@ describe('tryQuarter', () => {
 		members.add('q3');
 		held(gates, 'q1');
 		held(gates, 'q2');
-		const listed = held(portal.covers, 'q3');
+		held(portal.covers, 'q3');
 		const search = searchQuarters();
 		await settle();
+		const listed = held(portal.covers, 'q3');
 		const tried = tryQuarter(ref('q3', 3));
 		await settle();
 		expect(portal.asked).toEqual(['q3']);
 		await listed(true);
 		expect(await tried).toBe('member');
-		expect((await search).named || (await search).hits[0]?.canisterId === 'q3').toBe(true);
+		expect((await search).named).toBe(true);
 		expect(remembered.get('visitor')?.quarter).toBe('q3');
 		expect(get(quarterSearch).looking).toBe(false);
 	});
