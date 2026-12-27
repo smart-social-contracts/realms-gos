@@ -65,11 +65,30 @@ export function loadTarget(path = process.env.JOURNEY_JSON): Target {
 		if (target[field]) target[field] = address(field, target[field])!;
 	if (target.upgraded) target.upgraded.url = address('upgraded.url', target.upgraded.url);
 	for (const { url } of target.versions ?? []) address('versions.url', url);
-	if (target.payer_key && !target.member_key)
+	if (target.payer_key && !(target.founder_key && target.member_key))
 		throw new Error(
-			'payer_key needs member_key: a key made for the sitting is lost, with its money'
+			'payer_key needs founder_key and member_key: a key made for the sitting is lost, with its money'
 		);
 	return target;
+}
+
+/** Where a sitting films: "staging" only when every address it was given is there. */
+export function placeOf(t: Target): 'staging' | 'local' {
+	const pages = [t.portal_url, t.marketplace_url, t.realm_url, t.upgraded?.url];
+	const given = [t.network_url, ...pages, ...(t.versions ?? []).map((v) => v.url)].filter(Boolean);
+	const local = given.some((url) =>
+		/^(127\.0\.0\.1|(.+\.)?localhost)$/.test(new URL(url!).hostname)
+	);
+	return local || !given.length ? 'local' : 'staging';
+}
+
+/** Finds `version` in a page's text and no other version around it: rc1 is not rc10, 1.2.0 is not 1.2.0-rc3. */
+export function exactly(version: string): RegExp {
+	const plain = version.replace(/^v(?=\d)/, '').replace(/[^\w]/g, '\\$&');
+	const commit = /^[0-9a-f]{7,40}$/.test(version);
+	return commit
+		? new RegExp(`(?<![\\w.-])${plain}[0-9a-f]*(?![\\w-])`)
+		: new RegExp(`(?<![\\w.-])v?${plain}(?![\\w+-]|\\.\\w)`);
 }
 
 export function missing(target: Target, inputs: string[]): string[] {

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { missing, type Target } from './target';
+import { missing, placeOf, type Target } from './target';
 
 const SIZE = { width: 1280, height: 800 };
 const READ_S = 3;
@@ -17,6 +17,8 @@ export interface Span {
 	to: number;
 	speed: number;
 	failed?: boolean;
+	/** Seconds of the visit before this span that no span shows. */
+	skipped?: number;
 }
 
 export interface Scene {
@@ -85,6 +87,7 @@ export class Film {
 	private current?: Scene;
 	private filmed = 0;
 	private step = '';
+	private readonly seen: Record<string, string> = {};
 
 	constructor(
 		private readonly browser: Browser,
@@ -112,9 +115,14 @@ export class Film {
 		return [...this.secrets.map((s) => s.replace(/[^\w]/g, '\\$&')), EMAIL].join('|');
 	}
 
+	/** A scene checked that `what` runs `version`: the video vouches for these versions and no others. */
+	saw(what: string, version: string) {
+		this.seen[what] = version;
+	}
+
 	private save() {
-		const { versions, realm_version } = this.target;
-		const film = { versions, realm_version, order: this.order, scenes: this.scenes };
+		const place = placeOf(this.target);
+		const film = { place, seen: this.seen, order: this.order, scenes: this.scenes };
 		writeFileSync(join(this.target.out, 'journey.json'), JSON.stringify(film, null, 1));
 	}
 
@@ -193,8 +201,12 @@ export class Film {
 		const page = await context.newPage();
 		const start = Date.now();
 		const now = () => (Date.now() - start) / 1000;
-		const show = (text: string, from: number, to: number, speed: number, failed?: true) =>
-			scene.spans.push({ video: `recordings/${video}`, text, from, to, speed, failed });
+		let shown = 0;
+		const show = (text: string, from: number, to: number, speed: number, failed?: true) => {
+			const skipped = from - shown > 1 ? from - shown : undefined;
+			scene.spans.push({ video: `recordings/${video}`, text, from, to, speed, failed, skipped });
+			shown = to;
+		};
 		let caption: { text: string; from: number } | undefined;
 		const cut = (failed?: true) => {
 			if (!caption) return;

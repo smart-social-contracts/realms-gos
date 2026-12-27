@@ -9,7 +9,16 @@ import { Secp256k1KeyIdentity } from '@icp-sdk/core/identity/secp256k1';
 import { buildSync } from 'esbuild';
 import { backendOf, findInMarketplace, realmIn, signIn } from '../gaas/portal';
 import { Film, onScreen, type Scene } from './recording';
-import { loadKey, loadTarget, missing, tokenOn, type Key, type Target } from './target';
+import {
+	exactly,
+	loadKey,
+	loadTarget,
+	missing,
+	placeOf,
+	tokenOn,
+	type Key,
+	type Target
+} from './target';
 
 const PORTAL = 'http://localhost:4999';
 const CODE = 'ABCD-1234';
@@ -134,12 +143,36 @@ test('the target names what it lacks', () => {
 			`${Object.keys(field)[0]}${'upgraded' in field || 'versions' in field ? '.url' : ''} is not an address on staging`
 		);
 
-	expect(() => load({ payer_key: 'a' })).toThrow('payer_key needs member_key');
-	expect(load({ payer_key: 'a', member_key: 'b' }).payer_key).toBe('a');
+	for (const people of [{}, { member_key: 'b' }, { founder_key: 'c' }])
+		expect(() => load({ payer_key: 'a', ...people })).toThrow('needs founder_key and member_key');
+	expect(load({ payer_key: 'a', member_key: 'b', founder_key: 'c' }).payer_key).toBe('a');
+
+	const { realm_url: _, ...there } = staging;
+	expect(placeOf(load(there))).toBe('staging');
+	expect(placeOf(load(staging))).toBe('local');
+	expect(placeOf(load({}))).toBe('local');
 	const tokens = [{ ledger: '' }, { ledger: 'aaaaa-aa', fee: 7 }];
 	expect(tokenOn(tokens, 'aaaaa-aa')).toBe(tokens[1]);
 	for (const other of ['', undefined, 'bbbbb-bb'])
 		expect(() => tokenOn(tokens, other)).toThrow('not the ledger the realm keeps its money on');
+});
+
+test('a version is found, and never inside another one', () => {
+	const found: [string, string][] = [
+		['v1.2.0-rc1', '{"version":"1.2.0-rc1"}'],
+		['1.2.0', 'It runs v1.2.0.'],
+		['abababa', `commit ${'ab'.repeat(20)}`]
+	];
+	for (const [version, text] of found) expect(text).toMatch(exactly(version));
+	const other: [string, string][] = [
+		['v1.2.0-rc1', 'v1.2.0-rc10'],
+		['1.2.0', '1.2.0-rc3'],
+		['1.2.0', '1.2.0.1'],
+		['1.2.0', '11.2.0'],
+		['1.2.0', '0.1.2.0'],
+		['abababa', 'cdabababa']
+	];
+	for (const [version, text] of other) expect(text).not.toMatch(exactly(version));
 });
 
 test('a page is filmed once it can be read, and the marketplace once it has searched', async ({
@@ -284,8 +317,8 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 	];
 	const versions = [{ url: PORTAL, version: 'v1' }];
 	const film = new Film(browser, target(out, { versions, realm_version: 'v2' }), names);
-	const kept = JSON.parse(readFileSync(join(out, 'journey.json'), 'utf8'));
-	expect(kept).toMatchObject({ versions, realm_version: 'v2', order: names });
+	const kept = () => JSON.parse(readFileSync(join(out, 'journey.json'), 'utf8'));
+	expect(kept()).toMatchObject({ place: 'local', seen: {}, order: names });
 	expect(film.problems).toEqual(['no scene ran']);
 	const reason = 'the run stopped before this scene';
 	expect(filmed(out)[0]).toEqual({ name: 'Good', status: 'not run', reason, spans: [] });
@@ -296,6 +329,8 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 			await page.setContent(`<style>@keyframes turn { to { transform: rotate(1turn) } }
 				i { display: block; width: 90px; height: 90px; background: linear-gradient(red, blue);
 					animation: turn 1s linear infinite }</style><i></i><h1>One</h1>`);
+			await page.waitForTimeout(2_000);
+			film.saw('the realms', 'v2');
 			await say('First');
 			await page.waitForTimeout(7_000);
 			await say('Second');
@@ -337,6 +372,8 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 	expect(good.reason).toBeUndefined();
 	expect(Date.parse(good.ended!)).toBeGreaterThan(Date.parse(good.started!));
 	expect(good.spans.map((s) => s.text)).toEqual(['First', 'First', 'Second']);
+	expect(good.spans.map((s) => Math.round(s.skipped ?? 0))).toEqual([2, 0, 0]);
+	expect(kept().seen).toEqual({ 'the realms': 'v2' });
 	const [read, wait] = good.spans;
 	expect(read).toMatchObject({ video: 'recordings/01-good.webm', speed: 1 });
 	expect(read.to - read.from).toBeCloseTo(3, 1);
@@ -390,7 +427,7 @@ test('a sitting that breaks keeps its results, and no text of the pages', () => 
 		writeFileSync(join(dir, name), text);
 		return join(dir, name);
 	};
-	const config = join(process.cwd(), 'playwright.release.config');
+	const config = join(process.cwd(), 'playwright.release.config.ts');
 	file(
 		'playwright.config.ts',
 		`import base from '${config}'; export default { ...base, testDir: '.', outputDir: 'kept' };`
@@ -404,7 +441,9 @@ test('a sitting that breaks keeps its results, and no text of the pages', () => 
 	const [founder_key, member_key] = Object.entries(seeds).map(([name, seed]) => file(name, seed));
 	const nowhere = 'http://localhost:1';
 	const urls = { network_url: nowhere, portal_url: nowhere, realm_url: nowhere };
-	const given = { ...urls, founder_key, member_key, realm_name: 'R', token_ledger: 'aaaaa-aa' };
+	const people = { founder_key, member_key };
+	const realm = { realm_name: 'R', realm_version: 'v1', token_ledger: 'aaaaa-aa' };
+	const given = { ...urls, ...people, ...realm };
 	const sitting = { ...given, out: join(dir, 'film'), scenes: ['Second member', 'Voting'] };
 	const { PLAYWRIGHT_NO_COPY_PROMPT: _, ...env } = process.env;
 	const JOURNEY_JSON = file('target.json', JSON.stringify(sitting));

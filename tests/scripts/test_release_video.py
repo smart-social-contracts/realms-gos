@@ -135,7 +135,8 @@ MISSING = [f"Scene {i}" for i in range(7)]
 
 
 def run_main(tmp_path, scenes):
-    (tmp_path / "journey.json").write_text(json.dumps({"order": ["Portal", "Voting", *MISSING], "scenes": scenes}))
+    journey = {"place": "staging", "seen": {"the realms": "v1.2.0-rc3"}, "order": ["Portal", "Voting", *MISSING]}
+    (tmp_path / "journey.json").write_text(json.dumps({**journey, "scenes": scenes}))
     (tmp_path / "result.json").write_text(json.dumps(RESULT))
     (tmp_path / "stub.py").write_text(STUB % WORDS)
     named = [f"--{name}={tmp_path / file}" for name, file in FILES.items()]
@@ -149,16 +150,40 @@ SCENES = [
 ]
 
 
-def test_a_sitting_that_filmed_another_version_is_refused():
-    def sitting(name, realm=None, **pages):
-        return Path(name), {"realm_version": realm, "versions": [{"url": u, "version": v} for u, v in pages.items()]}
+def sitting(name, status="pass", place="staging", **seen):
+    seen = {what.replace("_", " "): version for what, version in seen.items()}
+    return Path(name), {"place": place, "seen": seen, "scenes": [scene("Portal", status)]}
 
-    rv.refuse_other_versions([sitting("a", "1.2.0-rc3", portal="abababab"), (Path("b"), {})], RESULT)
-    for given in ({"realm": "1.2.0-rc2"}, {"portal": "ababab"}, {"portal": "cdcdcdcd"}):
+
+def test_only_versions_that_a_scene_checked_and_the_result_names_are_vouched_for():
+    other = {"repo": "org/registry", "tag": "v0.2.0-rc1", "commit": "cd" * 20}
+    result = {**RESULT, "versions": [*RESULT["versions"], other]}
+    seen = rv.versions_seen([sitting("a", the_realms="1.2.0-rc3", portal="abababab"), sitting("b", "fail")], result)
+    assert seen == {"org/realms-gos"}
+    title = rv.plan([scene("Portal")], result, "staging", seen)[0]
+    assert texts(title)[2:] == [
+        "org/realms-gos v1.2.0-rc3 (abababab)", "org/registry v0.2.0-rc1 (cdcdcdcd): not seen in this video",
+    ]
+    for given in ({"the_realms": "1.2.0-rc2"}, {"the_realms": "0.2.0-rc1"}, {"portal": "ababab"}, {"portal": "efefefef"}):
         with pytest.raises(SystemExit, match="which the result does not name"):
-            rv.refuse_other_versions([sitting("a", **given)], RESULT)
+            rv.versions_seen([sitting("a", **given)], result)
     with pytest.raises(SystemExit, match="b filmed abababab on portal, an earlier sitting 1.2.0-rc3"):
-        rv.refuse_other_versions([sitting("a", portal="1.2.0-rc3"), sitting("b", portal="abababab")], RESULT)
+        rv.versions_seen([sitting("a", portal="1.2.0-rc3"), sitting("b", portal="abababab")], result)
+    with pytest.raises(SystemExit, match="b has scenes that passed, but none checked a version"):
+        rv.versions_seen([sitting("a", portal="1.2.0-rc3"), sitting("b")], result)
+
+
+def test_a_local_trial_says_so_and_never_mixes_with_staging():
+    assert rv.one_place([sitting("a"), sitting("b")]) == "staging"
+    assert texts(rv.plan([scene("Portal")], RESULT, "local")[0])[0] == "A trial on a local platform, not on staging"
+    for places in (("staging", "local"), (None, None), ("production",)):
+        with pytest.raises(SystemExit, match="not all filmed in one place"):
+            rv.one_place([sitting("a", place=place) for place in places])
+
+
+def test_a_caption_says_what_was_left_out_before_it():
+    clip = rv.plan([scene("Portal", spans=[span(12, 15, skipped=12.2)])], RESULT)[1]
+    assert texts(clip)[0] == "Portal (starts 12 s into the visit)"
 
 
 def test_a_recording_that_lost_time_is_refused(monkeypatch):

@@ -58,6 +58,8 @@ def filmed(scene, span):
     small, background = scene["name"], NAVY
     if scene.get("earlier"):
         small += f" (take {len(scene['earlier']) + 1})"
+    if span.get("skipped"):
+        small += f" (starts {clock(round(span['skipped']))} into the visit)"
     if span["speed"] > 1:
         small += f" (a wait of {clock(round(span['to'] - span['from']))}, {span['speed']:.1f} times faster)"
     if span.get("failed"):
@@ -82,12 +84,16 @@ def ended(takes):
     return f"Filmed again. Before: {', '.join(told)}" if told else ""
 
 
-def plan(scenes, result):
+def plan(scenes, result, place="staging", seen=None):
     days = " and ".join(sorted({s["started"][:10] for s in scenes if s.get("started")}))
-    tested = [f"{v['repo']} {v['tag']} ({v['commit'][:8]})" for v in result["versions"]]
+    tested = [
+        f"{v['repo']} {v['tag']} ({v['commit'][:8]})" + ("" if seen is None or v["repo"] in seen else ": not seen in this video")
+        for v in result["versions"]
+    ]
     line = min(40, 640 // len(tested))
     versions = [Text(shorten(text, 85), min(24, line * 2 // 3), 60, 210 + line * i) for i, text in enumerate(tested)]
-    clips = [card(10, NAVY, f"Staging run {result['run']}", [Text(f"Filmed on {days}", 24, 60, 130, PALE), *versions])]
+    title = f"Staging run {result['run']}" if place == "staging" else "A trial on a local platform, not on staging"
+    clips = [card(10, NAVY, title, [Text(f"Filmed on {days}", 24, 60, 130, PALE), *versions])]
     rows = []
     for i, scene in enumerate(scenes):
         word, colour = STATUS[scene["status"]]
@@ -112,20 +118,32 @@ def bare(version):
     return version.removeprefix("v")
 
 
-def refuse_other_versions(sittings, result):
-    def known(version, repo=""):
-        tested = [v for v in result["versions"] if v["repo"].endswith(repo)]
-        return any(bare(version) == bare(v["tag"]) or len(version) > 6 and v["commit"].startswith(version) for v in tested)
+def one_place(sittings):
+    places = {journey.get("place") for _, journey in sittings}
+    if len(places) != 1 or not places <= {"staging", "local"}:
+        sys.exit("these sittings were not all filmed in one place: staging, or a local platform")
+    return places.pop()
 
-    said = {}
+
+def versions_seen(sittings, result):
+    """The repositories whose version a scene checked; refuses any other version, and passed scenes that checked none."""
+    said, repos = {}, set()
     for folder, journey in sittings:
-        pages = [(v["url"], v["version"], "") for v in journey.get("versions") or []]
-        realms = [("the realms", v, "/realms-gos") for v in [journey.get("realm_version")] if v]
-        for what, version, repo in pages + realms:
-            if not known(version, repo):
+        seen = journey.get("seen") or {}
+        if not seen and any(scene["status"] == "pass" for scene in journey["scenes"]):
+            sys.exit(f"{folder} has scenes that passed, but none checked a version: film it with the scene Versions")
+        for what, version in seen.items():
+            repo = "/realms-gos" if what == "the realms" else ""
+            known = [
+                v["repo"] for v in result["versions"]
+                if v["repo"].endswith(repo) and (bare(version) == bare(v["tag"]) or len(version) > 6 and v["commit"].startswith(version))
+            ]
+            if not known:
                 sys.exit(f"{folder} filmed {version} on {what}, which the result does not name")
             if said.setdefault(what, version) != version:
                 sys.exit(f"{folder} filmed {version} on {what}, an earlier sitting {said[what]}")
+            repos.update(known)
+    return repos
 
 
 def duration(video):
@@ -251,11 +269,11 @@ def main(argv=None):
     video.unlink(missing_ok=True)
     sittings = [(folder, json.loads((folder / "journey.json").read_text())) for folder in args.dirs]
     result = json.loads(args.result.read_text())
-    refuse_other_versions(sittings, result)
+    place, seen = one_place(sittings), versions_seen(sittings, result)
     scenes = [within_recordings(scene) for scene in merge(sittings)]
     if all(scene["status"] == "not run" for scene in scenes):
         sys.exit("no scene ran in these sittings")
-    clips = plan(scenes, result)
+    clips = plan(scenes, result, place, seen)
     clips = show_words(code_words(args.staging_pass, args.result), clips)
     with tempfile.TemporaryDirectory() as made:
         parts = [Path(made) / f"{i:03}.mp4" for i in range(len(clips))]

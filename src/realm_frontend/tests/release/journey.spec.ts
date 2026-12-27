@@ -10,7 +10,7 @@ import { readOp, runOp, type StandaloneRealm } from '../standalone/fixtures/real
 import { submitProposal, voteYes, type ProposalForm } from '../standalone/fixtures/voting';
 import { LAUNCH_TIMEOUT, launchThroughWizard, passDemoNotice } from '../standalone/fixtures/wizard';
 import { Film, onScreen, type Say } from './recording';
-import { loadKey, loadTarget, tokenOn, type Key } from './target';
+import { exactly, loadKey, loadTarget, tokenOn, type Key } from './target';
 
 const VERSIONS = 'Versions: what is running';
 const PORTAL = 'Portal: sign in and invitation';
@@ -26,6 +26,7 @@ const REALM_MADE = [
 	'network_url',
 	'portal_url',
 	'realm_url',
+	'realm_version',
 	'realm_name',
 	'founder_key',
 	'member_key',
@@ -62,10 +63,11 @@ async function openExtension(page: Page, url: string, id: string): Promise<Exten
 	return (await sandbox.count()) ? sandbox.contentFrame() : mount;
 }
 
-async function runsVersion(realm: StandaloneRealm) {
+async function runsVersion(film: Film, realm: StandaloneRealm) {
 	const { version } = await readOp(realm, 'version');
 	const bare = (tag: unknown) => String(tag).replace(/^v/, '');
 	expect(bare(version), `the realm does not run ${T.realm_version}`).toBe(bare(T.realm_version));
+	film.saw('the realms', T.realm_version!);
 }
 
 const members = (dashboard: ExtensionPage) =>
@@ -104,8 +106,10 @@ test('the release journey', async ({ browser }) => {
 		if (realm.realm_backend) return;
 		const page = await browser.newPage();
 		realm.realm_url = T.realm_url!;
-		realm.realm_backend = await backendOf(await openRealm(page, realm.realm_url, '/'));
+		const realm_backend = await backendOf(await openRealm(page, realm.realm_url, '/'));
 		await page.close();
+		await runsVersion(film, { ...realm, realm_backend });
+		realm.realm_backend = realm_backend;
 	};
 
 	const carryOut = async (file: (page: Page, say: Say) => Promise<string>) => {
@@ -153,8 +157,9 @@ test('the release journey', async ({ browser }) => {
 			for (const { url, version } of T.versions!) {
 				const { host } = new URL(url);
 				const served = await (await page.goto(url))!.text();
-				expect(served, `${host} does not serve ${version}`).toContain(version);
-				const named = page.getByText(version).first();
+				expect(served, `${host} does not serve ${version}`).toMatch(exactly(version));
+				film.saw(url, version);
+				const named = page.getByText(exactly(version)).first();
 				if (await named.isVisible()) await named.scrollIntoViewIfNeeded();
 				await say(`${host} serves ${version}`);
 			}
@@ -240,7 +245,7 @@ test('the release journey', async ({ browser }) => {
 					});
 					const dashboard = await openExtension(page, realm.realm_url, 'public_dashboard');
 					const welcome = dashboard.getByText(`Welcome to ${realm.name}`);
-					await runsVersion(realm);
+					await runsVersion(film, realm);
 					await onScreen(welcome, 'the new realm did not show its welcome message');
 					await say(`The new realm is open, on ${T.realm_version}`);
 				},
@@ -363,7 +368,7 @@ test('the release journey', async ({ browser }) => {
 			const dashboard = await openExtension(page, old.url!, 'public_dashboard');
 			const frame = page.frameLocator('iframe.realm-frame');
 			const upgraded = { ...realm, realm_backend: await backendOf(frame) };
-			await runsVersion(upgraded);
+			await runsVersion(film, upgraded);
 			await say(`A realm from before this release, now on ${T.realm_version}`);
 			await expect(
 				members(dashboard),
@@ -392,16 +397,25 @@ test('the release journey', async ({ browser }) => {
 		})
 	);
 
-	const balanceNeeds = ['portal_url', 'upgraded.url', 'upgraded.key', 'upgraded.balance'];
+	const balanceNeeds = [
+		'portal_url',
+		'network_url',
+		'realm_version',
+		...['url', 'key', 'balance'].map((n) => `upgraded.${n}`)
+	];
 	await film.scene(UPGRADED_BALANCE, { needs: balanceNeeds }, () =>
 		film.visit(async (page, say) => {
 			await signIn(page, PORTAL_URL, await oldMember());
 			const vault = await openExtension(page, old.url!, 'vault');
+			const frame = page.frameLocator('iframe.realm-frame');
+			await runsVersion(film, { ...realm, realm_backend: await backendOf(frame) });
 			const held = vault.locator('.tabular-nums').first();
 			await onScreen(held, 'the upgraded realm did not show its balance');
-			const amount = async () => amountIn(await held.innerText());
-			const message = 'the upgraded realm did not keep its balance';
-			await expect.poll(amount, { message, ...SLOW }).toBe(amountIn(old.balance!));
+			await say(`The treasury of a realm from before this release, now on ${T.realm_version}`);
+			await expect(held, 'the upgraded realm did not keep its balance').toHaveText(
+				old.balance!,
+				SLOW
+			);
 			await say(`Its treasury still holds ${await held.innerText()}`);
 		})
 	);
@@ -412,11 +426,14 @@ test('the release journey', async ({ browser }) => {
 		async () => {
 			await findRealm();
 			const { tokens } = await readOp(realm, 'treasury_view', {}, founder);
-			const { fee } = tokenOn(tokens as { ledger: string; fee: number }[], T.token_ledger);
-			const symbol = await symbolOf(realm);
+			const token = tokenOn(
+				tokens as { id: string; ledger: string; fee: number }[],
+				T.token_ledger
+			);
+			const { id: symbol, fee } = token;
 			const amount = Number(PAID_IN);
 			const items = [{ concept: 'treasury', amount }];
-			const bill = { payer: idOf(founder), amount, items };
+			const bill = { payer: idOf(founder), amount, items, symbol };
 			const billed = await runOp(realm, 'invoice_create', bill, founder);
 			expectDone('invoice_create', billed);
 			const account = billed.pay_to as { owner: string; subaccount: string };
