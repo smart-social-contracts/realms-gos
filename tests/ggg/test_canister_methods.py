@@ -117,8 +117,8 @@ def test_only_the_realm_applies_the_effects_of_its_hooks(caller):
 
 def test_the_canister_offers_no_browsing_of_its_storage():
     """basilisk's ``browse`` feature adds __browse__, a query any caller may make over the stable structures main.py
-    names. The realm asks basilisk for ``shell`` alone, and its built interface has no __browse__."""
-    assert features(main()) == {"shell"}
+    names. The realm asks basilisk for no feature: its ``__shell__`` is its own (api.setup.terminal)."""
+    assert features(main()) == set()
     assert "__browse__" not in DID.read_text()
 
 

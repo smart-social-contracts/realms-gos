@@ -1576,9 +1576,10 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
     **Known limit:** an operation that another operation runs through `core.op.call` cannot wait for another
     canister (`op.run` drives it, as it does a query), so its hooks' effects run in the message that is running, and
     an effect that traps still takes that message with it. Whoever calls: the controller's `__shell__`; the
-    `shell.execute` operation (an admin's, through `run` or as a task's step) for the operations it runs; and the
+    `shell` operation's `expr` (an admin's, through `run` or as a task's step) for the operations it runs, while its
+    `code` waits for them; and the
     `extension.call` operation for the operations an extension's own backend calls, which any member who may use the
-    extension reaches through `run`. The hooks of `shell.execute` and `extension.call` themselves run after the
+    extension reaches through `run`. The hooks of `shell` and `extension.call` themselves run after the
     operation, outside that call, and are isolated. Collecting the effects the nested operations queue and applying
     them through the realm's own message once `sandbox.execute` returns would close this (the follow-up to
     [#679](https://github.com/smart-social-contracts/realms-gos/issues/679));

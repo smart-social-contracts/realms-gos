@@ -49,7 +49,7 @@ export async function launchThroughWizard(
 		// never launched), so what has to show is the spinner or, already, the welcome.
 		const begin = frame.locator('.setup-wizard__hero-cta');
 		await expect(
-			frame.locator('.setup-wizard__loading[role="status"]').or(begin).first()
+			frame.locator('.setup-wizard__loading[role="status"], .demo-notice').or(begin).first()
 		).toBeVisible({ timeout: 60_000 });
 		await passDemoNotice(frame, begin);
 		await expect(begin).toBeVisible({ timeout: 120_000 });
