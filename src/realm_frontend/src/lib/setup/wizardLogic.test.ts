@@ -5,13 +5,6 @@ import {
 	founderLaunchError,
 	founderRules,
 	launchGovernance,
-	ROOT_POLICIES,
-	rootChoiceOf,
-	rootNobodyActs,
-	rootPolicyBlocksLaunch,
-	rootPolicyIsVote,
-	rootPolicyToSend,
-	rootVoteThreshold,
 	quorumFromPercent,
 	votingWindowToSend,
 	canAdvanceFromCodexStep,
@@ -553,7 +546,7 @@ describe('the voting rules the founder already set in the realm', () => {
 				voting_window: { value: 10 * 86400, chosen_by: 'governance' },
 				voting_threshold: { value: 50_000_000, chosen_by: 'codex' }
 			})
-		).toEqual({ quorumPercent: 30, windowDays: 10, thresholdPercent: null });
+		).toEqual({ quorumPercent: 30, windowDays: 10 });
 		expect(founderRules({ voting_quorum: { value: 0, chosen_by: 'governance' } }).quorumPercent).toBe(0);
 	});
 
@@ -562,10 +555,12 @@ describe('the voting rules the founder already set in the realm', () => {
 			voting_quorum: { value: 20_000_000, chosen_by: 'codex' as const },
 			voting_window: { value: 7 * 86400, chosen_by: '' as const }
 		};
-		const none = { quorumPercent: null, windowDays: null, thresholdPercent: null };
-		expect(founderRules(rules)).toEqual(none);
-		expect(founderRules({ voting_quorum: { value: null, chosen_by: '' } })).toEqual(none);
-		expect(founderRules(undefined)).toEqual(none);
+		expect(founderRules(rules)).toEqual({ quorumPercent: null, windowDays: null });
+		expect(founderRules({ voting_quorum: { value: null, chosen_by: '' } })).toEqual({
+			quorumPercent: null,
+			windowDays: null
+		});
+		expect(founderRules(undefined)).toEqual({ quorumPercent: null, windowDays: null });
 	});
 
 	it("keep sending the founder's quorum after a failed launch, over the one the next codex declares", () => {
@@ -614,93 +609,5 @@ describe('the quorum of realm-wide votes', () => {
 		);
 		expect(founderLaunchError('name the realm first')).toBe('name the realm first');
 		expect(founderLaunchError(null)).toBe('');
-	});
-});
-
-
-describe('who decides for the realm after the launch (the root department)', () => {
-	const undecided = { department: 'Administration', policy: { m: 1, n: 1 }, decided: false, chosen_by: '' as const };
-
-	it('offers two choices and picks none: the launch waits for the founder', () => {
-		expect(ROOT_POLICIES).toEqual({ officer: { m: 1, n: 1 }, vote: { m: 1, n: 1, threshold_of: 'cast' } });
-		expect(rootPolicyBlocksLaunch(undecided, null)).toBe(true);
-		expect(rootPolicyBlocksLaunch(undecided, 'vote')).toBe(false);
-		expect(rootPolicyToSend(undecided, null)).toBeNull();
-		expect(rootPolicyToSend(undecided, 'vote')).toEqual({ m: 1, n: 1, threshold_of: 'cast' });
-		expect(rootPolicyToSend(undecided, 'officer')).toEqual({ m: 1, n: 1 });
-	});
-
-	it('waits, under one officer nobody could be, until the founder asks for an empty root', () => {
-		const nobody = { ...undecided, decided: true, chosen_by: 'governance' as const, officer: '' };
-		expect(rootNobodyActs(nobody, null)).toBe(true);
-		expect(rootPolicyBlocksLaunch(nobody, null)).toBe(true);
-		expect(rootPolicyBlocksLaunch(nobody, null, true)).toBe(false);
-		expect(rootNobodyActs(nobody, 'vote')).toBe(false); // a vote needs no officer
-		const nobodyYet = { ...undecided, officer: '' };
-		expect(rootPolicyBlocksLaunch(nobodyYet, 'officer')).toBe(true);
-		expect(rootPolicyBlocksLaunch(nobodyYet, 'officer', true)).toBe(false);
-		expect(rootNobodyActs(undecided, 'officer')).toBe(false); // a realm that does not report the officer: unknown
-		expect(rootNobodyActs({ ...nobody, officer: 'founder-principal' }, 'officer')).toBe(false); // on GaaS, the founder
-		const byCodex = {
-			...undecided,
-			policy: { m: 2, n: 2, threshold_of: 'cast' as const },
-			decided: true,
-			chosen_by: 'codex' as const,
-			officer: ''
-		};
-		expect(rootNobodyActs(byCodex, 'officer')).toBe(false); // a codex's vote stands, whatever was picked
-		expect(rootNobodyActs(nobodyYet, null)).toBe(false); // the choice itself waits first
-	});
-
-	it('reads a vote as the realm does: cast, more than 1 of 1, a quorum or a veto make one', () => {
-		expect(rootPolicyIsVote({ m: 1, n: 1 })).toBe(false);
-		expect(rootPolicyIsVote({ m: 1, n: 1, threshold_of: 'cast' })).toBe(true);
-		expect(rootPolicyIsVote({ m: 2, n: 3 })).toBe(true);
-		expect(rootPolicyIsVote({ m: 1, n: 1, quorum: 5 })).toBe(true);
-		expect(rootPolicyIsVote({ m: 1, n: 1, veto: ['x'] })).toBe(true);
-	});
-
-	it('never sends over a codex decision, and leaves a policy set otherwise alone unless the founder picks', () => {
-		const byCodex = { ...undecided, decided: true, chosen_by: 'codex' as const };
-		expect(rootPolicyToSend(byCodex, 'officer')).toBeNull();
-		expect(rootPolicyBlocksLaunch(byCodex, null)).toBe(false);
-		const twoOfThree = { ...undecided, policy: { m: 2, n: 3 }, decided: true, chosen_by: 'governance' as const };
-		expect(rootChoiceOf(twoOfThree.policy)).toBeNull();
-		expect(rootPolicyBlocksLaunch(twoOfThree, null)).toBe(false);
-		expect(rootPolicyToSend(twoOfThree, null)).toBeNull();
-		expect(rootPolicyToSend(twoOfThree, 'vote')).toEqual({ m: 1, n: 1, threshold_of: 'cast' });
-	});
-
-	it("sends nothing when the founder's earlier pick stands", () => {
-		const earlier = { ...undecided, policy: { m: 1, n: 1, threshold_of: 'cast' as const }, decided: true,
-			chosen_by: 'governance' as const };
-		expect(rootChoiceOf(earlier.policy)).toBe('vote');
-		expect(rootPolicyToSend(earlier, 'vote')).toBeNull();
-		expect(rootPolicyToSend(earlier, 'officer')).toEqual({ m: 1, n: 1 });
-	});
-});
-
-
-describe('the rule that decides a root vote', () => {
-	const root = (threshold: number) => ({
-		department: 'Administration',
-		policy: { m: 2, n: 3 },
-		decided: true,
-		chosen_by: 'governance' as const,
-		realm_rule: { threshold, words: '' }
-	});
-	const nobody = { quorumPercent: null, windowDays: null, thresholdPercent: null };
-
-	it("is the realm's own: the founder's threshold, else the codex's, else the realm's as it stands", () => {
-		expect(rootVoteThreshold(root(66_666_667), { ...nobody, thresholdPercent: 66.7 }, null)).toBe(66.7);
-		expect(rootVoteThreshold(root(50_000_000), nobody, { ...nobody, thresholdPercent: 60 })).toBe(60);
-		expect(rootVoteThreshold(root(66_666_667), nobody, nobody)).toBe(66.7);
-		expect(rootVoteThreshold(root(50_000_000), nobody, null)).toBeNull(); // the codex's, not read yet
-	});
-
-	it('reads the threshold a codex declares as a share of the votes cast', () => {
-		expect(declaredVoting({ governance: { approval_threshold: 0.5 } }).thresholdPercent).toBe(50);
-		expect(declaredVoting({ governance: { approval_threshold: 2 / 3 } }).thresholdPercent).toBe(66.7);
-		expect(declaredVoting({ governance: { approval_threshold: 1 } }).thresholdPercent).toBeNull();
 	});
 });

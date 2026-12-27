@@ -30,7 +30,7 @@
 | **Capital** | The quarter that publishes the shared codex and admits quarters. |
 | **Federal vote** | A vote held in every quarter, decided by a published rule over their results. |
 | **Stage** | The realm's lifecycle status: `setup` → `alpha` → `beta` → `production` → `deprecation` → `terminated`. |
-| **Founder** | The user who sets up a new realm. Their setup rights end at launch. |
+| **Founder** | The user who sets up a new realm. They decide alone until a codex or the realm says otherwise. |
 | **File registry** | A canister that stores published extension and codex files, by namespace `ext/<id>/<version>`. |
 | **Marketplace** | The canister that lists packages and approves (stamps) them on the file registry. |
 | **Trust policy** | The realm's rule for which code it accepts: `require_marketplace_approval` and `trusted_approvers`. |

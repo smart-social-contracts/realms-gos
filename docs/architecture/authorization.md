@@ -165,7 +165,8 @@ Profiles are created at setup ([`api/setup.py`](../../src/realm_backend/api/setu
   `extension.call`.
 - `founder` holds the setup permissions: `realm.configure` and its parts `realm.configure.branding`, `.tokens`,
   `.infrastructure` and `.trust_policy`, `realm.register`, `codex.install`, `extension.install`, `governance.update`,
-  `it_team.set` and `org.set_policy`. It is removed when the realm launches.
+  `it_team.set` and `org.set_policy`. It is removed when the realm launches: the founder then gets `admin`, unless the
+  root department decides by a vote (an `admin` the host gave in setup stays).
 
 ## Special cases
 

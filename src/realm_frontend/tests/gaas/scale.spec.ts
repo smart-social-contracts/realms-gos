@@ -2,7 +2,7 @@
 // brings the stack up and prepares the portal (scripts/e2e_gaas_scale.py writes GAAS_JSON, with a voucher);
 // on a stack that is up, `npx playwright test -c playwright.gaas.config.ts scale.spec.ts` runs this file alone.
 // A visitor signs in on the portal and launches a realm (Alpha: credits, no payment); the founder walks the
-// setup wizard, choosing a voting window of zero (open until certain) and one officer, the founder, for the root;
+// setup wizard, choosing a voting window of zero (open until certain);
 // auto-scaling is on. The realm takes members by invitation: the founder makes a code, and members join with it
 // through the Terms until the capital is 90% full and the realm proposes its next quarter. A
 // member files a proposal through the voting form, the members vote both through, Casals builds the quarter,
@@ -394,7 +394,6 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 				welcome: WELCOME,
 				manifesto: MANIFESTO,
 				votingWindowDays: 0,
-				rootChoice: 'officer',
 				snap
 			});
 		} finally {

@@ -9,7 +9,7 @@ import pytest
 
 import ggg_api
 import ggg_methods as g
-from api import codex
+from api import codex, orgs
 from core import layered_codex as store
 import fake_chain
 from core import op
@@ -545,8 +545,6 @@ def agora_declaring(policy):
 
 
 def test_a_codex_sets_the_policy_it_declares_for_a_department_nobody_has_decided():
-    from api import orgs
-
     build()
     assert not orgs.policy_decided(Department["Administration"])
     ok("codex_install", "ctl", **agora_declaring({"m": 2, "n": 3}))
@@ -568,7 +566,6 @@ def test_a_root_policy_a_codex_declares_in_setup_holds_from_the_launch_and_the_s
     ok("setup_step", "ctl", step="install", network="ic", founder="frank")
     ok("setup_step", "frank", step="realm", name="Agora")
     ok("codex_install", "frank", **agora_declaring({"m": 2, "n": 3}))
-    assert ok("setup_state", "frank")["root_policy"]["decided"]
     token = ok("token_register", "ctl", symbol="AGO", ledger="ago-ledger", decimals=8, fee=10)
     assert "requires_vote" not in token  # the steps after it still run at once
     assert ok("setup_launch", "frank")["status"] == "alpha"  # the codex decided the root's policy
@@ -589,8 +586,6 @@ def in_setup_with(policy):
 
 
 def test_a_policy_a_vote_set_before_the_record_was_kept_stays_when_a_codex_declares_another():
-    from api import orgs
-
     build()
     ok("codex_install", "ctl", **package("agora"))
     Department["Administration"].policy = {"m": 3, "n": 5, "quorum": 0, "veto": []}  # as an earlier release kept it
@@ -604,21 +599,17 @@ def test_a_policy_a_vote_set_before_the_record_was_kept_stays_when_a_codex_decla
 def test_a_second_codex_picked_in_setup_brings_its_own_policy_in_place_of_the_first_ones():
     in_setup_with({"m": 2, "n": 3})
     ok("codex_install", "frank", **another(agora_declaring({"m": 3, "n": 5})))
-    assert (Department["Administration"].policy["m"], ok("setup_state", "frank")["root_policy"]["chosen_by"]) == (
-        3, "codex")
+    assert (Department["Administration"].policy["m"], orgs.policy_chosen_by(Department["Administration"])) == (3, "codex")
 
 
-def test_a_second_codex_that_declares_no_policy_leaves_the_root_undecided_again():
+def test_a_second_codex_that_declares_no_policy_leaves_the_root_to_the_founder_again():
     in_setup_with({"m": 2, "n": 3})
     ok("codex_install", "frank", **another(agora_declaring(None)))
-    root = ok("setup_state", "frank")["root_policy"]
-    assert (root["policy"], root["decided"]) == ({"m": 1, "n": 1, "quorum": 0, "veto": []}, False)
-    assert "nobody has decided how Administration" in call("setup_launch", "frank")["error"]
+    assert Department["Administration"].policy == {"m": 1, "n": 1, "quorum": 0, "veto": []}
+    assert orgs.policy_chosen_by(Department["Administration"]) == ""
 
 
 def test_a_department_an_earlier_codex_made_keeps_its_policy_when_the_next_codex_has_none_for_it():
-    from api import orgs
-
     in_setup_with({"m": 2, "n": 3})
     assert Department["Economy"].policy["m"] == 3  # Agora's own code made it 3 of its 5 seats
     pkg = another(package("agora"))
@@ -638,7 +629,7 @@ def test_a_department_an_earlier_codex_made_keeps_its_policy_when_the_next_codex
 def test_uninstalling_the_codex_in_setup_takes_back_the_policy_it_brought():
     in_setup_with({"m": 2, "n": 3})
     ok("codex_uninstall", "ctl")
-    assert not ok("setup_state", "frank")["root_policy"]["decided"]
+    assert orgs.policy_chosen_by(Department["Administration"]) == ""
 
 
 def test_what_the_founder_set_stands_and_the_install_says_so():
@@ -664,8 +655,6 @@ def test_after_the_launch_a_policy_a_codex_brought_stays_when_another_codex_is_i
 
 
 def test_a_department_made_again_under_a_deleted_ones_name_starts_with_nobodys_policy():
-    from api import orgs
-
     build()
     ok("department_create", "ctl", department="Parks")
     ok("department_set_policy", "ctl", department="Parks", m=1, n=1)

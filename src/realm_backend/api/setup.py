@@ -13,7 +13,7 @@ from api import codex, installs, proposals
 from core.op import audit, by_one, call, op, ops
 from core.ratio import ONE
 from core.pending import quoted, without_secrets
-from api.members import in_charge
+from api.members import give, has, in_charge
 from api.proposals import root
 
 VERSION = "VERSION_PLACEHOLDER"
@@ -29,8 +29,7 @@ PROFILES = {
         "extension.call",
     ],
     # Held only while the realm is in setup (I-ADM-2): the launch takes it from whoever holds it, and nobody is given it
-    # after (members.give). org.set_policy decides how the root department, and any other, decides: the launch asks for
-    # the root's (setup_launch).
+    # after (members.give). Where one officer decides for the realm, its founder is then the administrator (setup_launch).
     "founder": [
         "realm.configure", "realm.configure.branding", "realm.configure.tokens", "realm.configure.infrastructure",
         "realm.configure.trust_policy", "realm.register", "codex.install", "extension.install", "governance.update",
@@ -141,7 +140,7 @@ def start(installer=""):
             UserProfile(id=name, allowed_to=allowed)
     founder = UserProfile["founder"]
     if Realm["1"].status == "setup" and list(founder.allowed_to or []) == EARLIER_FOUNDER:
-        founder.allowed_to = PROFILES["founder"]  # as it was made, so the founder can decide the root's policy
+        founder.allowed_to = PROFILES["founder"]  # as it is made now
     # The parsed zone is gone after an upgrade, and a query could not keep one it parsed: read it here. A zone the
     # release lacks traps the upgrade on purpose: tz names only grow, and the realm must not turn UTC without a word.
     if Realm["1"].timezone != "UTC":  # a UTC realm needs no zone file, nor the reader
@@ -384,98 +383,14 @@ def install(values):
     return founder or ""
 
 
-def undecided_root(department):
-    """Why a realm whose root ``department``'s policy nobody has decided does not launch, and how to decide it."""
-    return (f"nobody has decided how {department.id}, the root department, decides: under 1 of 1 one officer who holds "
-            f"a permission acts alone for the whole realm, its money included; with more than 1, each such act is a "
-            f"realm-wide vote. Decide it with department_set_policy on {department.id}, an explicit 1 of 1 included, "
-            f"or install a codex that declares it")
-
-
-# What lets somebody fill the root department or change how it decides: every permission, appointing to it, or setting
-# its policy. A holder of anything less acts for it only in that, and cannot hand the rest on.
-ROOT_KEYS = frozenset({"all", "org.appoint", "org.set_policy"})
-
-
-def root_officer(department):
-    """Somebody other than a controller of the canister who, once the realm has launched, could fill the root
-    ``department`` or change how it decides, or "": a holder of one of its seats whose seat gives every permission,
-    org.appoint or org.set_policy (``auth.seat_permissions``), or a user who holds one of them through the admin
-    profile, the profile of one of the root's positions or a direct grant; the founder's profile, which the launch ends,
-    does not count. Those are the profiles looked in, not every profile (a read of a whole collection): a profile a codex
-    made elsewhere is not, and such a realm launches with ``empty_root`` or once its host gives somebody the admin
-    profile. A holder who is suspended or banned acts in nothing (``auth.acts_in_office``), as in ``acting_holders``."""
-    from ggg import Permission
-
-    def able(principal):
-        return not chain.is_controller(principal) and auth.acts_in_office(principal)
-
-    for pos in sorted(department.positions, key=lambda pos: pos.id):
-        for a in pos.appointments:
-            if a.status == "active" and able(a.user) and ROOT_KEYS & auth.seat_permissions(a):
-                return a.user
-    profiles = [UserProfile["admin"]] + [pos.profile for pos in department.positions]
-    for profile in profiles:
-        if profile is not None and profile.id != "founder" and ROOT_KEYS & set(profile.allowed_to or []):
-            for user in profile.users:
-                if able(user.id):
-                    return user.id
-    for name in sorted(ROOT_KEYS):
-        permission = Permission["id", name]
-        for user in (permission.users if permission else []):
-            if able(user.id):
-                return user.id
-    return ""
-
-
-def empty_root(department):
-    """Why a realm whose root ``department`` decides by one officer, and no single officer could fill or re-decide, does
-    not launch, and the ways out."""
-    return (f"after the launch no single officer could fill {department.id}, the root department, or change how it "
-            f"decides: it decides by one officer, and nobody but a controller of the canister holds a seat in it, or "
-            f"every permission, org.appoint or org.set_policy, that would let them. Seat an officer who holds one of "
-            f"them, give somebody such a profile (role_assign, which takes a holder of every permission it gives: the "
-            f"realm's host can make the founder its administrator), or let the members vote (department_set_policy on "
-            f"{department.id} with threshold_of cast); or launch with empty_root true: then only a vote of all members "
-            f"could fill the root or change how it decides")
-
-
-def root_policy():
-    """The root department's policy, and whether somebody has decided it, for the setup wizard, with the policy in
-    words as a notice reads it (``shown``: ``orgs.shown_policy``), and ``realm_rule``: the realm's own rule, its
-    threshold and its words (``proposals.rule_words``), which decides the root's calls once its policy puts them to a
-    vote (``proposals.default_rule``), whatever m of n or quorum the policy names."""
-    from api import orgs  # it imports this module through api.members
-
-    department = root()
-    by = orgs.policy_chosen_by(department)
-    rule = proposals.realm_rule()  # what decides the root's votes: proposals.default_rule
-    alone = by_one(department.policy)
-    return {"department": department.id, "policy": department.policy, "decided": bool(by), "chosen_by": by,
-            "shown": orgs.shown_policy({"m": 1, "n": 1, **(department.policy or {})}),
-            "realm_rule": {"threshold": rule["threshold"], "words": proposals.rule_words(rule)},
-            "by_one": alone, "officer": root_officer(department)}
-
-
-def notes():
-    """What realm_monitor notes of a launched realm whose root policy nobody decided: it launched before the launch
-    asked, and runs as it did."""
-    if Realm["1"].status == "setup" or root_policy()["decided"]:
-        return []
-    return [f"nobody has decided how {root().id} decides: one officer who holds a permission acts alone for the "
-            f"whole realm, its money included; department_set_policy on {root().id} decides it"]
-
-
 @op("realm.configure")
 def setup_state(c, args):
-    """Setup progress: the realm's ``status``, its ``founder``, the steps ``done`` and ``todo``, its settings, and
-    ``root_policy``: the root department's policy, whether somebody has decided it, which the launch needs, and who
-    (``chosen_by``: ``codex``, ``governance`` or "")."""
+    """Setup progress: the realm's ``status``, its ``founder``, the steps ``done`` and ``todo``, and its settings."""
     realm, d = Realm["1"], draft()
     fields = [f for group in FIELDS.values() for f in group if f not in CASALS]
     return {"status": realm.status, "founder": d.get("founder", ""), "done": d["done"],
             "todo": [s for s in ("install", *FIELDS) if s not in d["done"]],
-            "realm": view(realm, "network", "can_test_mode", *fields), "root_policy": root_policy()}
+            "realm": view(realm, "network", "can_test_mode", *fields)}
 
 
 # The permission each setup step needs: the one of the operation that sets the same fields after the launch. The
@@ -642,12 +557,12 @@ def host_infrastructure(c, args):
 
 @op("realm.configure", returns="realm")
 def setup_launch(c, args):
-    """Open the realm (status ``alpha``; a quarter takes its capital's stage). The founder's setup rights end;
-    configuration is governed from now on. Returns ``realm`` and its ``status``.
-    A root department that decides by one officer needs somebody who could fill it or change how it decides: a realm
-    where nobody but a controller of the canister could (``root_officer``) launches only with ``empty_root`` true, which
-    the audit log keeps with the call and the reply repeats. Only a vote of all members can then fill the root or change
-    how it decides."""
+    """Open the realm (status ``alpha``; a quarter takes its capital's stage). Configuration is governed from now on, and
+    the setup rights end. Where one officer decides for the root department, as in every realm until its codex or
+    somebody in setup says otherwise, the founder becomes the realm's administrator and goes on deciding alone; where the
+    root votes, also when the codex's ``on_stage_change`` puts it to a vote now, the launch makes nobody administrator.
+    That hook may also give the founder's place to somebody else. An administrator the host named in setup stays one.
+    Returns ``realm`` and its ``status``."""
     realm, d = Realm["1"], draft()
     if realm.status != "setup":
         raise Conflict("the realm has already launched")
@@ -656,20 +571,20 @@ def setup_launch(c, args):
     stage = launch_stage()
     if not proposals.quorum_decided():
         raise Conflict(proposals.UNDECIDED_QUORUM)
-    policy = root_policy()
-    if not policy["decided"]:
-        raise Conflict(undecided_root(root()))
-    empty = args.get("empty_root", False)
-    if not isinstance(empty, bool):
-        raise Fail("empty_root is true or false")
-    nobody = policy["by_one"] and not policy["officer"]
-    if nobody and not empty:
-        raise Conflict(empty_root(root()))
-    for holder in founder_holders():  # the recorded founder, and whoever else was given the profile in setup
+    holders, admin = {u.id: u for u in founder_holders()}, UserProfile["admin"]
+    for holder in holders.values():
         holder.profiles = [p for p in holder.profiles if p.id != "founder"]
-    remember("setup", {**d, "launched_at": chain.now(), **({"empty_root": True} if nobody else {})})
+    # The recorded founder or, where the host took the profile from them, whoever holds it and launches
+    founder = holders.get(d.get("founder")) or holders.get(c.by)
+    made = founder is not None and by_one(root().policy) and not has(founder, admin)
+    if made:
+        give(founder, admin)
+    remember("setup", {**d, "launched_at": chain.now()})
     yield from enter(stage)
-    return {"realm": realm.id, "status": stage, **({"empty_root": True} if nobody else {})}
+    if made and not by_one(root().policy):  # the codex put the root to a vote as the realm launched
+        founder = User["id", founder.id]
+        founder.profiles = [p for p in founder.profiles if p.id != "admin"]
+    return {"realm": realm.id, "status": stage}
 
 
 def founder_holders():
@@ -933,7 +848,7 @@ def realm_monitor(c, args):
     return {"status": realm.status, "version": VERSION, "installed_version": realm.installed_version or VERSION,
             "cycles": chain.cycles(), "memory": chain.memory(), "operations": len(ops()), "events": Event.max_id(),
             "rows": {n: getattr(ggg, n).count() for n in COUNTED}, "upgrade": realm.manifest_data.get("upgrade", {}),
-            "problems": treasury.problems(), "notes": proposals.notes() + notes()}
+            "problems": treasury.problems(), "notes": proposals.notes()}
 
 
 # Entities whose rows hold personal data in clear: exporting them takes their readers' permission too (I-PRV-1).

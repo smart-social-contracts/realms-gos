@@ -20,7 +20,6 @@
 		startSetupLaunch
 	} from '$lib/setup/api';
 	import { defaultCodexBranding, fetchCodexDescription, repositoryUrl } from '$lib/setup/codexDocs';
-	import RootPolicyRow from '$lib/setup/RootPolicyRow.svelte';
 	import { httpsOnly } from '$lib/outside-links';
 	import type { AvailableCodex, SetupLaunchState, SetupState } from '$lib/setup/types';
 	import {
@@ -30,12 +29,6 @@
 		founderLaunchError,
 		founderRules,
 		launchGovernance,
-		rootChoiceOf,
-		rootNobodyActs,
-		rootPolicyBlocksLaunch,
-		rootPolicyToSend,
-		rootVoteThreshold,
-		type RootChoice,
 		type DeclaredVoting,
 		canNavigateToWizardStep,
 		codexDefaultsApply,
@@ -139,24 +132,7 @@
 	let windowTouched = $state(false);
 	// The quorum the founder already set in the realm, in an earlier launch attempt; it stands over the codex's.
 	let founderQuorum = $state<number | null>(null);
-	// The root department's policy (setup_state) and the founder's pick: nothing is picked for them.
-	let rootPolicy = $state<SetupState['root_policy'] | null>(null);
-	let rootChoice = $state<RootChoice | null>(null);
-	let rootChoiceTouched = false;
-	// A root of one officer nobody could fill or re-decide launches only when the founder ticks "empty root"
-	let emptyRoot = $state(false);
-	const rootNobody = $derived(rootNobodyActs(rootPolicy, rootChoice));
-	const rootBlocked = $derived(rootPolicyBlocksLaunch(rootPolicy, rootChoice, emptyRoot));
 	let quorumPercent = $state<number | null>(DEFAULT_QUORUM_PERCENT);
-	// The quorum root votes will use: the realm-wide one (proposals.default_rule decides the root by realm_rule), as
-	// the review above has it; null while the codex's is unknown.
-	const rootVoteQuorum = $derived(
-		founderQuorum !== null || (codexRules && codexRules.quorumPercent === null)
-			? Number(quorumPercent)
-			: codexRules
-				? codexRules.quorumPercent
-				: null
-	);
 	let welcomeMessageTouched = $state(false);
 	let manifestoTouched = $state(false);
 	let leftSetup = $state(false);
@@ -431,12 +407,6 @@
 		}
 		const draftQuorum = state?.draft?.governance?.voting_quorum;
 		if (typeof draftQuorum === 'number') quorumPercent = draftQuorum / 1_000_000;
-		rootPolicy = state?.root_policy ?? null;
-		if (!rootChoiceTouched) {
-			// A policy the founder decided earlier is their pick again; one set otherwise (the API) is left alone.
-			rootChoice =
-				rootPolicy?.decided && rootPolicy.chosen_by === 'governance' ? rootChoiceOf(rootPolicy.policy) : null;
-		}
 		// What the founder already set in the realm stands over what the codex declares: the review shows it.
 		const founder = founderRules(state?.voting_rules);
 		founderQuorum = founder.quorumPercent;
@@ -991,14 +961,7 @@
 				error = launch.error;
 				return;
 			}
-			await persistDraft(
-				{
-					governance: launch.governance,
-					root_policy: rootPolicyToSend(rootPolicy, rootChoice),
-					empty_root: emptyRoot && rootNobody
-				},
-				{ refresh: false }
-			);
+			await persistDraft({ governance: launch.governance }, { refresh: false });
 			const result = await startSetupLaunch();
 			if (!result.success) {
 				error = result.error || 'Could not start launch';
@@ -1338,25 +1301,11 @@
 								type="button"
 								class="{toolbarNativeClass} {primaryButtonClass}"
 								style={primaryColor ? `background:${primaryColor};border-color:${primaryColor}` : ''}
-								disabled={busy || !summaryCodexPackage || !!rootBlocked}
-								title={rootBlocked
-									? rootNobody
-										? $_('setup.wizard.launch_blocked_empty_root', {
-												values: { department: rootPolicy?.department ?? '' }
-											})
-										: $_('setup.wizard.review_root_policy_choose')
-									: undefined}
+								disabled={busy || !summaryCodexPackage}
 								onclick={handleLaunch}
 							>
 								{busy ? $_('setup.wizard.launch_starting') : $_('setup.wizard.launch_start')}
 							</button>
-							{#if rootBlocked && rootNobody}
-								<p class="setup-wizard__launch-blocked" role="note" data-testid="launch-blocked-empty-root">
-									{$_('setup.wizard.launch_blocked_empty_root', {
-										values: { department: rootPolicy?.department ?? '' }
-									})}
-								</p>
-							{/if}
 						{/if}
 					{/if}
 				</div>
@@ -1835,22 +1784,6 @@
 									</em>
 								{/if}
 							</li>
-							{#if rootPolicy}
-								<RootPolicyRow
-									root={rootPolicy}
-									bind:choice={rootChoice}
-									thresholdPercent={rootVoteThreshold(
-										rootPolicy,
-										founderRules(setupState?.voting_rules),
-										codexRules
-									)}
-									quorumPercent={rootVoteQuorum}
-									disabled={!!launchState && !launchIdle}
-									founder={setupState?.creator ?? ''}
-									bind:emptyRoot
-									onpick={() => (rootChoiceTouched = true)}
-								/>
-							{/if}
 							<li>
 								<span>{$_('setup.wizard.review_color')}</span>
 								<strong class="setup-wizard__review-color">

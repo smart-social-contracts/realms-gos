@@ -347,7 +347,7 @@ has the new quarter join, gives it the capital's `open_registration`, registers 
   offered to can join. Registration stays local: a realm that joins on its own keeps its own, and
   nothing follows after the build.
 - Before the launch, the capital furnishes the quarter with its voting rules and its root department's policy (m, n,
-  quorum and `threshold_of`, without the veto holders, who hold no seat there), which a launch needs.
+  quorum and `threshold_of`, without the veto holders, who hold no seat there). A launch needs a quorum.
 - The launch (`setup_launch`) comes right after the first sync, which brings the realm's name the launch
   needs, and the quarter takes the capital's stage at once.
 - The quarter stays pending, and `adopt()` looks again every `ADOPT_EVERY` seconds, until the first
