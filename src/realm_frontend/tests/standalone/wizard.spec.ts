@@ -95,7 +95,9 @@ test('the founder sets up and launches a realm through the wizard', { tag: '@bas
 
 		await test.step('the public dashboard', async () => {
 			const proceed = toolbarButton(frame, 'Continue to the public dashboard');
-			if (await proceed.isVisible().catch(() => false)) await proceed.click();
+			// The page may leave on its own between the look and the click: the next line tells whether it left.
+			if (await proceed.isVisible().catch(() => false))
+				await proceed.click({ timeout: 10_000 }).catch(() => undefined);
 			await expect(frame.locator('.setup-wizard')).toHaveCount(0, { timeout: 60_000 });
 			await expect(frame.getByText(WELCOME).first()).toBeVisible({ timeout: 120_000 });
 			// The wizard's preview shows the same words: the page must have left the setup, for good.
