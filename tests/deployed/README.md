@@ -3,7 +3,7 @@
 `pytest -q tests/deployed` packs the realm wasm (`wasm_of` in `conftest.py`, once per session and variant) and runs
 it on a local PocketIC server, because basilisk stubs parts of the standard library inside a canister and only the
 built artifact shows how the code behaves. Set `POCKET_IC_BIN` to a PocketIC server: the one
-CI pins (pocket-ic-server 13.0.0, `POCKET_IC_URL` in `.github/workflows/ci-pr.yml`). Create instances with `pic.new_pocket_ic()` (the classes below do): on a loaded machine the server
+CI pins (pocket-ic-server 13.0.0, `POCKET_IC_URL` in `.github/workflows/pr.yml`). Create instances with `pic.new_pocket_ic()` (the classes below do): on a loaded machine the server
 answers 409 "busy" to anything sent during a slow round, such as the install of an 11 MB wasm, and it waits instead
 of failing.
 
@@ -11,13 +11,13 @@ The upgrade tests start from an earlier wasm, and skip without it:
 
 - **`REALM_PREVIOUS_BUILD_WASM`**, an earlier build of this backend: `test_upgrade_chain.py` and the `previous` case of
   the others. CI packs it from `REALM_PREVIOUS_COMMIT` (a5135eb6, the oldest build any realm runs), as the module those
-  realms run, in `.github/workflows/ci-pr.yml`. A case that needs what a5135eb6 lacks (a layered codex, the journal, a
+  realms run, in `.github/workflows/pr.yml`. A case that needs what a5135eb6 lacks (a layered codex, the journal, a
   grant on events, ic-python-db 0.13) is skipped from it when `REALM_PREVIOUS_COMMIT` names it, with the reason. Set
   `REALM_PREVIOUS_BUILD_WASM` to another build's wasm, such as 1297f512's, to run those cases from it.
 - **`REALM_RELEASE_WASMS`**, the wasms of the releases of this backend whose realms are in the field, separated by
   `os.pathsep`: `test_upgrade_from_releases.py` seeds a realm of each through its own API (members, an invoice, a
   payroll, a codex reverted to, a scheduled task) and upgrades it to this build, twice. CI downloads the
-  `realm-backend-<tag>.wasm.gz` of each tag in `REALM_RELEASES` (`.github/workflows/ci-pr.yml`), checked against the
+  `realm-backend-<tag>.wasm.gz` of each tag in `REALM_RELEASES` (`.github/workflows/pr.yml`), checked against the
   release's checksums file, and unpacks it. A draft candidate's assets cannot be downloaded there: run it locally from a
   copy you can read.
 - **`REALM_PREVIOUS_WASM`**, a release's own wasm: only `test_upgrade_chain.py`, which checks that the upgrade of a

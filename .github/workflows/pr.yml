@@ -1,45 +1,26 @@
-# ci-pr.yml — the checks of every pull request, and of every push to main.
-#
-#   lint        ruff (syntax errors, undefined names), actionlint, no canister ids in code
-#   backend     the Python unit suites (tests/ggg, tests/backend, tests/scripts, the layered codex library), the
-#               extension sandbox ratchet, the GGG checks, and the backend's coverage floors
-#   unit        the CLI tests and every realm frontend test, each with its coverage floor, and the svelte-check
-#               ratchet
-#   realm-wasm  the packed realm wasms on PocketIC
-#   e2e         realms-e2e.yml: casals up on a local replica, then the realm UI in a browser
-#
-# None of them needs a secret. A push to main runs lint, backend and unit; realm-wasm and e2e run on pull requests,
-# by hand, and in release.yml, which calls this workflow on the commit it releases. main's ruleset requires backend,
-# lint, unit and realm-wasm by job name: keep the names.
-#
+# What a pull request must pass. What each job does: docs/development/ci.md. Nothing here needs a secret.
 # The coverage floors are ratchets, not targets: each is the level reached when it was set, rounded down. Raise one
 # by hand when its number grows; never lower one to let a change through.
 
-name: "[GOS] Test: lint, backend, web, CLI, build, per PR"
+name: PR
 
 on:
   pull_request:
     branches: [main, "feat/**"]
-  push:
-    branches: [main]
   workflow_dispatch:
-    inputs:
-      previous_release:
-        description: "Release tag whose realm wasm the realm-wasm upgrade tests start from (empty: REALM_PREVIOUS_RELEASE)"
-        required: false
-        default: ""
-  # release.yml: every job runs, on the commit released.
   workflow_call:
+    inputs:
+      called:
+        description: "Always true: github.workflow and github.ref are the caller's in a called workflow"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  # Called by release.yml, github.workflow and github.ref are the release's: the run's own id keeps a release's tests
-  # out of the group of the pull request and main runs, where one would cancel or hold up the other.
-  group: "ci-pr-${{ github.workflow == '[GOS] Test: lint, backend, web, CLI, build, per PR' && github.ref || github.run_id }}"
-  # A newer push to a pull request makes the older run pointless; a push to main is checked whatever comes after it.
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: "pr-${{ inputs.called && github.run_id || github.ref }}"
+  cancel-in-progress: true
 
 env:
   PYTHON_VERSION: "3.10"
@@ -75,6 +56,9 @@ env:
   # didc-v* release of https://github.com/dfinity/candid and the sha256 of its didc-x86_64-unknown-linux-gnu.tar.xz.
   DIDC_VERSION: "0.6.2"
   DIDC_SHA256: "9990d2646a2b023df50c8765fd34e43951ba947303d3ce9d06590b2d58e89469"
+
+  ICP_CLI_VERSION: "1.11.0"
+  IC_WASM_VERSION: "1.0.0"
 
 jobs:
   lint:
@@ -146,7 +130,7 @@ jobs:
       - run: |
           pip install -e cli/
           pip install -r requirements.txt
-          pip install pytest pytest-cov cedarpy==4.12.2 ic-py==1.0.1
+          pip install pytest pytest-cov pytest-xdist==3.9.0 cedarpy==4.12.2 ic-py==1.0.1
           python3 -c "import ic.principal, ic.identity"
       - name: Extension sandbox ratchet
         # The list of extensions that still import host modules may only shrink.
@@ -160,9 +144,7 @@ jobs:
       - name: tests/ggg
         # Its own process: its fake chain replaces the ggg entities the other suites load.
         run: |
-          pytest -q tests/ggg --cov=src/realm_backend --cov-report=
-          # Again, each operation through its ggg_ method, every reply checked against ggg.did.
-          GGG_MIRROR=strict pytest -q tests/ggg
+          pytest -q -n auto tests/ggg --cov=src/realm_backend --cov-report=
       - name: GGG coverage floors
         # A ratchet, not a target: each floor is the level reached when it was set. Raise it when the
         # number above it grows. Measured on tests/ggg alone, before the other suites add to the data.
@@ -181,7 +163,7 @@ jobs:
         # Source scans and contracts of the extensions, codices, build variants and the marketplace
         # (all in the realm's environment: the marketplace pins its own ic-python-db and ic-basilisk, which these do
         # not run on).
-        run: pytest -q tests/backend --cov=src/realm_backend --cov-append --cov-report=
+        run: pytest -q -n auto tests/backend --cov=src/realm_backend --cov-append --cov-report=
       - name: tests/scripts
         # The build and publish scripts: the Cedar template's pinned sha256 (the only check the
         # template gets, realms-gos#793), the methods a packed realm must export, and where the
@@ -200,13 +182,25 @@ jobs:
       - name: Layered codex library
         # realms.legislation is the code the realm runs at install; these tests are in-process
         # (cedarpy, the pinned CLI), with no canister or DB.
-        run: pytest -q cli/tests/test_legislation*.py --cov=src/realm_backend --cov-append --cov-report=
+        run: pytest -q -n auto cli/tests/test_legislation*.py --cov=src/realm_backend --cov-append --cov-report=
       - name: Backend coverage floor
         # All of src/realm_backend, from tests/ggg, tests/backend, tests/scripts and the layered codex library
         # together; files no test imports count as uncovered. Generated files are left out. A ratchet: 95.80% on
         # 22 Dec 2026, rounded down; raise it by hand. --precision=2: without it the total is rounded before the
         # comparison, and 95.5% would pass a floor of 96.
         run: coverage report --omit='src/realm_backend/ggg_did.py,src/realm_backend/ggg_methods.py' --precision=2 --fail-under=95 --format=total
+
+  ggg-strict:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -e cli/ -r requirements.txt pytest pytest-xdist==3.9.0 cedarpy==4.12.2 ic-py==1.0.1
+      - run: GGG_MIRROR=strict pytest -q -n auto tests/ggg
 
   unit:
     runs-on: ubuntu-latest
@@ -253,8 +247,10 @@ jobs:
   # canister, so only the built artifact shows how the production and the test
   # variant behave (production refuses every test flag, realms-gos#395).
   realm-wasm:
-    # Not on a push to main. A release is a push too (of a tag), and runs it.
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -265,7 +261,7 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - run: |
           pip install -r requirements.txt
-          pip install pytest pocket-ic==3.1.2 cryptography cbor2
+          pip install pytest pytest-xdist==3.9.0 pocket-ic==3.1.2 cryptography cbor2
       # The release ships src/realm_backend/realm_backend.did and embeds it in the wasm as candid:service. basilisk
       # writes it from every type under src/, so a type added anywhere there changes it: the committed file must be
       # what the pack of this tree writes, with this job's dependencies (requirements.txt), as release.yml packs.
@@ -289,10 +285,10 @@ jobs:
           echo "POCKET_IC_BIN=$RUNNER_TEMP/pocket-ic" >> "$GITHUB_ENV"
       # test_upgrade_chain reads the previous release's own wasm from REALM_PREVIOUS_WASM, to check that the upgrade of
       # its realms is refused, and would skip without it. A release without the asset fails here rather than letting it
-      # skip. A dispatch may name another release, such as the one a given canister runs.
+      # skip.
       - name: The previous release's realm wasm
         env:
-          TAG: ${{ inputs.previous_release || env.REALM_PREVIOUS_RELEASE }}
+          TAG: ${{ env.REALM_PREVIOUS_RELEASE }}
         run: |
           dir="$RUNNER_TEMP/previous-release"
           mkdir -p "$dir" && cd "$dir"
@@ -349,12 +345,63 @@ jobs:
       # The upgrade tests start from REALM_PREVIOUS_BUILD_WASM. A case that needs what that build lacks says so in its
       # own skip, with the reason (realms-gos#792).
       - name: Realm wasms on PocketIC
-        run: pytest -q tests/deployed
+        run: |
+          mapfile -t files < <(wc -c tests/deployed/test_*.py | grep -v ' total$' | sort -k1,1nr -k2 \
+            | awk 'NR % 4 == ${{ matrix.part }} {print $2}')
+          pytest -q -n auto --dist loadfile --durations=15 "${files[@]}"
 
-  # casals up from an empty replica, one extension put on the marketplace and verified, then the
-  # standalone realm UI suite in a browser. The job body is realms-e2e.yml (also runnable by hand via
-  # workflow_dispatch).
-  e2e:
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
-    needs: [lint, unit]
-    uses: ./.github/workflows/realms-e2e.yml
+  browser:
+    # Playwright 1.55 has no chromium for ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            extensions/extensions/*/frontend-rt/package-lock.json
+      - name: Install the tools
+        run: |
+          npm install -g "@icp-sdk/icp-cli@${ICP_CLI_VERSION}" "@icp-sdk/ic-wasm@${IC_WASM_VERSION}"
+          pip install -e cli/ -r requirements.txt cryptography
+          icp identity new local-dev --storage plaintext --output-seed "$RUNNER_TEMP/seed"
+          rm "$RUNNER_TEMP/seed"
+      - name: Install Playwright chromium
+        run: |
+          version=$(node -p 'require("./src/realm_frontend/package.json").devDependencies.playwright')
+          npx --yes "playwright@$version" install --with-deps chromium
+      - name: The basic journey (scripts/e2e_basic.sh)
+        env:
+          E2E_DIR: ${{ runner.temp }}/realms-e2e
+        run: scripts/e2e_basic.sh
+      - name: Upload the videos and the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: basic-journey
+          path: |
+            src/realm_frontend/playwright-report/standalone
+            src/realm_frontend/test-results/standalone
+          if-no-files-found: ignore
+          retention-days: 7
+
+  result:
+    name: PR
+    needs: [lint, backend, ggg-strict, unit, realm-wasm, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
