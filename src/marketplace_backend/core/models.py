@@ -148,6 +148,10 @@ class AssistantListingEntity(Entity, TimestampedMixin):
     __sorted_indexes__ = LISTING_SORTED_INDEXES
     on_event = staticmethod(_keep_state_in_step)
 
+    @classmethod
+    def migrate(cls, obj, from_version, to_version):
+        return obj  # admin_delisted, shown and queued missing from an old row already mean no
+
     assistant_alias               = String(max_length=128)
     assistant_id                  = String(max_length=128)
     developer                     = String(max_length=128, indexed=True)
@@ -200,6 +204,10 @@ class CodexListingEntity(Entity, TimestampedMixin):
     # other (see _keep_state_in_step).
     __sorted_indexes__ = LISTING_SORTED_INDEXES
     on_event = staticmethod(_keep_state_in_step)
+
+    @classmethod
+    def migrate(cls, obj, from_version, to_version):
+        return obj  # admin_delisted, shown and queued missing from an old row already mean no
 
     codex_alias               = String(max_length=128)
     codex_id                  = String(max_length=128)
