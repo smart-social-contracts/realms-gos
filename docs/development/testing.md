@@ -128,8 +128,8 @@ release, and uploads both folders.
 
 [The GitHub workflows](ci.md) lists every workflow, when it runs and what to do when it is red.
 
-[`pr.yml`](../../.github/workflows/pr.yml) runs on every pull request to `main` or a `feat/**` branch, every night on
-`main` and in a release. Its `backend` job is the unit gate: it needs no secrets and no replica, and is the one place
+[`pr.yml`](../../.github/workflows/pr.yml) runs on every pull request to `main` or a `feat/**` branch, on `main` after
+every merge and every night, and in a release. Its `backend` job is the unit gate: it needs no secrets and no replica, and is the one place
 these suites run: `tests/ggg` (with `cedarpy`, once through each operation's `ggg_` method, with coverage floors),
 `tests/backend`, `tests/scripts`, the layered codex library (`cli/tests/test_legislation*.py`, with the pinned Cedar
 tools), the extension sandbox ratchet and the generated GGG methods and zone data, then a coverage floor for all of
