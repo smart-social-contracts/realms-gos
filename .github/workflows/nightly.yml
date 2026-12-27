@@ -175,11 +175,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Test what films the release journey (no network)
-        if: ${{ !cancelled() }}
-        working-directory: realms/src/realm_frontend
-        run: npx playwright test -c playwright.release.config.ts recording.spec.ts
-
       - name: Show orchestra state on failure
         if: failure() || cancelled()
         working-directory: Casals

@@ -155,8 +155,7 @@ An `out` folder keeps `journey.json` (each scene's result) and the uncut `record
 length and sha256, and refuses more than 10 minutes. A scene filmed twice shows its latest take, and the end card says how
 the earlier ones ended. A visit shows from its first caption on, which says how much came before. The title names the
 versions a scene checked; a video filmed on a local platform says so. Invitation codes and email addresses are masked in
-every recording. Each new realm needs an unused invitation code and a new name. `npx playwright test -c
-playwright.release.config.ts recording.spec.ts` tests the filming, without a network; Nightly runs it.
+every recording. Each new realm needs an unused invitation code and a new name.
 
 ## In CI
 

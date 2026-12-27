@@ -10,7 +10,7 @@ const READ_S = 3;
 const WAIT_S = 5;
 const EMAIL = '[\\w.+-]+@(?:[\\w-]+\\.)+[a-z]{2,}';
 
-export interface Span {
+interface Span {
 	video: string;
 	text: string;
 	from: number;
@@ -21,7 +21,7 @@ export interface Span {
 	skipped?: number;
 }
 
-export interface Scene {
+interface Scene {
 	name: string;
 	status: 'pass' | 'fail' | 'not run';
 	reason?: string;
