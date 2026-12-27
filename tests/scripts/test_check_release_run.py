@@ -1,7 +1,7 @@
 """scripts/check_release_run.py: release-verify.yml sends a release to PyPI only when release.yml made its draft past
 the gate. A final release needs that whole run green; a release candidate its gate and its draft.
 
-`gh` is a stand-in here that answers each API path from a table, as the API would after --jq.
+`gh` is a stand-in here that answers each API path from a table, as the API would after --jq: text without quotes.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ path = sys.argv[3]
 if path not in answers:
     sys.exit("gh: HTTP 404: Not Found (" + path + ")")
 for value in answers[path]:
-    print(json.dumps(value))
+    print(value if isinstance(value, str) else json.dumps(value))
 """
 
 
@@ -53,7 +53,7 @@ def jobs_of(gate: str | None = "success", release: str = "success", create: str 
 
 def check(tmp_path, tag: str, runs: list | None, jobs: dict) -> tuple:
     """(exit status, output) of the script, with `runs` of release.yml on SHA and `jobs` by run."""
-    answers = {f"repos/{REPO}/commits/{tag}": [SHA]}
+    answers = {f"repos/{REPO}/commits/{tag}": [{"sha": SHA}]}
     if runs is not None:
         answers[f"repos/{REPO}/actions/workflows/release.yml/runs?head_sha={SHA}&per_page=100"] = runs
     for run_id, run_jobs in jobs.items():

@@ -65,7 +65,7 @@ def main() -> int:
     final = is_final(tag)
     print(f"{tag} is a {'final release' if final else 'release candidate'}")
     try:
-        sha = gh(f"repos/{repo}/commits/{tag}", ".sha")[0]
+        sha = gh(f"repos/{repo}/commits/{tag}", "{sha}")[0]["sha"]
         runs = gh(f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?head_sha={sha}&per_page=100",
                   ".workflow_runs[] | {id, head_branch, event, status, conclusion, html_url}")
     except (subprocess.CalledProcessError, IndexError, ValueError) as e:
