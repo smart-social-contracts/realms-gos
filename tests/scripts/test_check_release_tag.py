@@ -64,10 +64,10 @@ def answer(repo: Path, answers: dict[str, list]) -> None:
     (repo / "bin" / "gh.json").write_text(json.dumps(answers))
 
 
-def check(repo: Path, tag: str) -> subprocess.CompletedProcess:
+def check(repo: Path, *args: str) -> subprocess.CompletedProcess:
     env = {**os.environ, "PATH": f"{repo / 'bin'}{os.pathsep}{os.environ['PATH']}"}
     return subprocess.run(
-        [sys.executable, str(SCRIPT), tag], cwd=repo, capture_output=True, text=True, env=env
+        [sys.executable, str(SCRIPT), *args], cwd=repo, capture_output=True, text=True, env=env
     )
 
 
@@ -147,16 +147,20 @@ def release(repo: Path, tag: str, answers: dict[str, list]) -> subprocess.Comple
     return check(repo, tag)
 
 
-@pytest.mark.parametrize("title", ["0.9.0", "v0.9.0"])
-def test_an_open_high_priority_issue_holds_a_final_release(repo: Path, title: str) -> None:
+@pytest.mark.parametrize(
+    "tag, title",
+    [("v0.9.0", "0.9.0"), ("v0.9.0", "v0.9.0"), ("v0.9.0-1", "0.9.0"), ("v0.9.0-rc.1", "0.9.0"), ("v0.9.0-beta1", "0.9.0")],
+)
+def test_an_open_high_priority_issue_holds_a_final_release(repo: Path, tag: str, title: str) -> None:
     milestones = [{"number": 3, "title": "0.9.1"}, {"number": 7, "title": title}]
     issues = [{"number": 951, "title": "Explicit values"}, {"number": 952, "title": "A PR", "pull_request": {}}]
 
-    result = release(repo, "v0.9.0", {MILESTONES: milestones, LABEL: [{}], ISSUES: issues})
+    result = release(repo, tag, {MILESTONES: milestones, LABEL: [{}], ISSUES: issues})
 
     assert result.returncode != 0
     assert "priority: high issue #951 is open in milestone 0.9.0: Explicit values" in result.stderr
     assert "#952" not in result.stderr
+    assert check(repo, "--issues", tag).stderr == result.stderr
 
 
 def test_a_final_release_passes_once_they_are_closed(repo: Path) -> None:
@@ -165,13 +169,14 @@ def test_a_final_release_passes_once_they_are_closed(repo: Path) -> None:
     result = release(repo, "v0.9.0", answers)
 
     assert result.returncode == 0, result.stderr
+    assert check(repo, "--issues", "v0.9.0").returncode == 0
 
 
 def test_a_version_without_a_milestone_passes_and_says_so(repo: Path) -> None:
     result = release(repo, "v0.8.3", {MILESTONES: [{"number": 7, "title": "0.9.0"}]})
 
     assert result.returncode == 0, result.stderr
-    assert "there is no milestone 0.8.3" in result.stdout
+    assert "::warning::there is no milestone 0.8.3" in result.stdout
 
 
 def test_no_issue_holds_a_release_candidate(repo: Path) -> None:
