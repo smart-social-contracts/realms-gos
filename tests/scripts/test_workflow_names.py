@@ -25,9 +25,9 @@ def jobs(name: str) -> dict:
 
 
 def test_a_called_workflow_knows_it_is_called():
-    for name in ("pr.yml", "nightly.yml"):
+    for name, own in (("pr.yml", "(inputs.called || github.event_name == 'push')"), ("nightly.yml", "inputs.called")):
         assert re.search(r"workflow_call:\n    inputs:\n      called:\n(?:        .*\n)*        default: true\n", text(name))
-        assert "${{ inputs.called && github.run_id || github.ref }}" in text(name)
+        assert "${{ " + own + " && github.run_id || github.ref }}" in text(name)
         assert "github.workflow ==" not in text(name)
 
 
@@ -38,9 +38,8 @@ def test_the_required_result_needs_every_other_job_of_a_pull_request():
     assert set(re.search(r"needs: \[(.*)\]", result).group(1).split(", ")) == set(found)
 
 
-def test_main_is_tested_after_every_merge_and_the_next_merge_does_not_cancel_it():
+def test_main_is_tested_after_every_merge():
     assert "\n  push:\n    branches: [main]\n" in text("pr.yml")
-    assert "\n  cancel-in-progress: ${{ github.event_name != 'push' }}\n" in text("pr.yml")
 
 
 def test_the_nights_issue_needs_every_test_and_only_the_night_writes_issues():

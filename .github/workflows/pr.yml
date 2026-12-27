@@ -21,8 +21,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: "pr-${{ inputs.called && github.run_id || github.ref }}"
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: "pr-${{ (inputs.called || github.event_name == 'push') && github.run_id || github.ref }}"
+  cancel-in-progress: true
 
 env:
   PYTHON_VERSION: "3.10"
