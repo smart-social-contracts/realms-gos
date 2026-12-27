@@ -3,5 +3,5 @@
 	{ "name": "realmsgos.org marketplace", "kind": "marketplace", "env": "production", "url": "https://realmsgos.org/" },
 	{ "name": "staging.gos.earth portal", "kind": "portal", "env": "staging", "url": "https://staging.gos.earth/" },
 	{ "name": "staging.realmsgos.org marketplace", "kind": "marketplace", "env": "staging", "url": "https://staging.realmsgos.org/" },
-	{ "name": "staging.gos.earth realm valencia", "kind": "realm", "env": "staging", "url": "https://staging.gos.earth/r/valencia" }
+	{ "name": "demo.gos.earth realm valencia", "kind": "realm", "env": "staging", "url": "https://demo.gos.earth/r/valencia" }
 ]

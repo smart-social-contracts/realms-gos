@@ -25,7 +25,7 @@ THIS_PHASE = frozenset((
     "case_assign", "codex_activate", "codex_status", "contract_create", "court_create", "delegable_operations",
     "delegation_activity", "delegation_groups", "delegation_list", "department_chart", "department_expel",
     "department_get", "department_list", "dispatch_confirm", "dispatch_list", "dispute_list_all",
-    "enforcement_escalate", "enforcement_notify", "enforcement_record", "events", "external_add",
+    "dispute_list_mine", "enforcement_escalate", "enforcement_notify", "enforcement_record", "events", "external_add",
     "external_list", "external_report", "federal_vote_cancel", "invite_list", "invite_revoke", "invoice_create",
     "invoice_item_add", "invoice_refresh", "judge_revoke", "land_list", "land_map", "land_mint_nft",
     "land_register", "ledger_view", "loan_create", "loan_list", "loan_repay", "mandate_assign_executor",
@@ -108,7 +108,7 @@ def test_this_phase_switches_on_exactly_these_operations_of_its_groups():
     assert THIS_PHASE <= poa.ENABLED
     unexplained = in_groups - poa.LEGACY - OTHER_PHASES - THIS_PHASE
     assert not unexplained, f"an operation was switched on that no phase accounts for: {sorted(unexplained)}"
-    assert len(THIS_PHASE) == 103 and all(poa.row(n)[0] == "direct" for n in THIS_PHASE - {"contract_create"})
+    assert len(THIS_PHASE) == 104 and all(poa.row(n)[0] == "direct" for n in THIS_PHASE - {"contract_create"})
 
 
 # ---- Office work follows the seats

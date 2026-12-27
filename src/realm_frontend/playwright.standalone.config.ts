@@ -17,6 +17,9 @@ export default defineConfig({
 	use: {
 		// The run has no retries, so 'on-first-retry' would record nothing: a trace is kept for failures only.
 		trace: 'retain-on-failure',
+		// A click, fill or selection waits at most 2 minutes for its element, not the whole test: a control that never
+		// becomes usable fails its test then.
+		actionTimeout: 2 * 60 * 1000,
 		screenshot: 'on',
 		video: 'on',
 		headless: true,

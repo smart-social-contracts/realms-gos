@@ -1017,8 +1017,10 @@
 	}
 
 	// Not '/': it sends a member (the founder, once launched) to their own dashboard.
-	function goToPublicDashboard() {
+	// The gate brings a realm it still knows as in setup back here, so it reads the realm again first.
+	async function goToPublicDashboard() {
 		leftSetup = true;
+		await setupStateStore.refresh().catch(() => {});
 		void goto(hrefWithPreservedTestIdentityParams(window.location.search, '/extensions/public_dashboard'), {
 			replaceState: true
 		});
@@ -1133,9 +1135,7 @@
 			try {
 				const state = await pollSetupStatus();
 				if (state.status !== 'setup') {
-					leftSetup = true;
-					await setupStateStore.refresh();
-					goToPublicDashboard();
+					void goToPublicDashboard();
 					return;
 				}
 				if (state.launch) {

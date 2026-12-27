@@ -124,7 +124,7 @@ async function installByVote(
 	expect(await decided(filed.proposal as string), 'the accepted action ran').toBe('executed');
 }
 
-test('a poll is voted and accepted', async ({ page }) => {
+test('a poll is voted and accepted', { tag: '@basic' }, async ({ page }) => {
 	const id = await file(page, {
 		type: 'poll',
 		title: `Plant a tree in the square ${RUN}`,
@@ -182,7 +182,7 @@ test('a codex install is voted and executed', async ({ page }) => {
 
 // After launch the founder is a member like the others: administering the realm, as releasing it, is
 // something a vote gives. A role assignment is a proposal of its own kind, and the next ones need it.
-test('a role assignment is voted and executed', async ({ page }) => {
+test('a role assignment is voted and executed', { tag: '@basic' }, async ({ page }) => {
 	const founder = founderIdentity(realm);
 	const filed = await runOp(
 		realm,
@@ -201,7 +201,7 @@ test('a role assignment is voted and executed', async ({ page }) => {
 
 // From the launch on, the codex puts what the root department decides to a vote of the whole realm. The specs that
 // follow are about land, budgets and courts, not about who decides, so both members vote that one officer decides.
-test('the members vote that one officer decides for the realm', async ({ page }) => {
+test('the members vote that one officer decides for the realm', { tag: '@basic' }, async ({ page }) => {
 	const founder = founderIdentity(realm);
 	const policy = async () =>
 		(
@@ -230,7 +230,7 @@ test('the members vote that one officer decides for the realm', async ({ page })
 // files it too, but only when the realm's own policy asks a vote for administrators' calls.)
 test('a Realms GOS release is voted and executed', async ({ page }) => {
 	const version = `99.0.${Date.now()}`;
-	// The realm accepts a release only if its trust policy approves that module; the local realm asks no approval.
+	// The realm accepts a release only if its trust policy approves that module: e2e_standalone_realm.py pins this one.
 	const moduleHash = `sha256:${'ab'.repeat(32)}`;
 	const filed = await runOp(
 		realm,
@@ -305,7 +305,7 @@ test('a realm-wide vote is voted and executed', async ({ page }) => {
 
 // The treasury pays through the realm's ledger. The fund is filled the way it is in life: an invoice is billed and
 // paid into the account the realm names, and the realm books it. (The test ledger lets anyone mint.)
-test('a treasury transaction is voted and executed', async ({ page }) => {
+test('a treasury transaction is voted and executed', { tag: '@basic' }, async ({ page }) => {
 	const founder = founderIdentity(realm);
 	const symbol = 'E2E';
 	const run = async (op: string, args: Record<string, unknown>) => {

@@ -75,7 +75,18 @@ START_EXTRA=()
 if before_checksums "$REALM_VERSION"; then START_EXTRA=(--local-no-approval); fi
 
 step "realms local start ${REALM_VERSION:+--version $REALM_VERSION }${START_EXTRA[*]:+${START_EXTRA[*]} }(installs icp-cli on first use)"
-realms local start --port "$REALM_PORT" --yes ${REALM_VERSION:+--version "$REALM_VERSION"} ${START_EXTRA[@]+"${START_EXTRA[@]}"}
+# icp-cli asks GitHub for its latest network launcher, and that connection is sometimes refused for a while: five tries.
+start_realm() {
+  realms local start --port "$REALM_PORT" --yes ${REALM_VERSION:+--version "$REALM_VERSION"} \
+    ${START_EXTRA[@]+"${START_EXTRA[@]}"} 2>&1 | tee "$ARTIFACTS/start.log"
+}
+tries=1
+until start_realm; do
+  grep "failed to fetch latest network launcher version from GitHub" "$ARTIFACTS/start.log"
+  [ "$tries" -lt 5 ]
+  tries=$((tries + 1))
+  sleep 60
+done
 
 mkdir -p "$HOME/work"
 cd "$HOME/work"

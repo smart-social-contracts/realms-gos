@@ -226,6 +226,7 @@ CALLS = {
     # Domain 7: justice. Whoever holds a seat in Infrastructure is on the respondent's side of a dispute against it.
     "dispute_get": (None, lambda: {"dispute": ID["dispute_infra"]}, "Infrastructure"),
     "dispute_list_all": (None, {}, "Justice"),
+    "dispute_list_mine": (None, {}, None),
     "resolution_query": (None, {}, "Justice"),
     "dispute_file": (None, {"respondent": "mallory", "title": "Rubbish left in the street"}, None),
     "court_list": (None, {}, None),

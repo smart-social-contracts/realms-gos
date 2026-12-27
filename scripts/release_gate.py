@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """release.yml's gate: whether every test of the commit passed, and the table that says how each one did.
 
-A final release (a tag without -rc) is built only when every test passed: this script exits 1 otherwise, and the
-release job, which needs it, does not run. A release candidate runs the same tests and is built whatever they say,
+A final release (a tag without -rc) is drafted only when every test passed: this script exits 1 otherwise, and the
+release job, which needs it, does not run. A release candidate runs the same tests and is drafted whatever they say,
 except the BLOCKING ones (the submodule pins): the script exits 0 and the table goes into the draft's text, or exits 1
 when a blocking test did not pass.
 
 A test passed when its job in release.yml succeeded and so did every job of it in this run. Both are read, because
 GitHub counts a call of a reusable workflow a success when its jobs succeeded or were skipped: a job whose `if:` is
-false in a release (as realm-wasm and e2e of ci-pr.yml were on every push) would otherwise pass unseen. Failed,
-cancelled, skipped, unfinished and missing all count as not passed, and so does anything this script cannot read.
+false in a release would otherwise pass unseen. Failed, cancelled, skipped, unfinished and missing all count as not
+passed, and so does anything this script cannot read.
 
 From the environment:
     FINAL         "true" for a final release, "false" for a release candidate (anything else counts as final)
@@ -18,7 +18,7 @@ From the environment:
                   in this run (the name of the job, or "<name> / ..." for the jobs of a reusable workflow it calls)
     SKIP_ALLOWED  jobs that may be skipped, by full name, one per line (a test's job that does not run in a release)
     BLOCKING      ids of the tests that hold back every release, candidates included, one per line (the submodule
-                  pins): a candidate is not built either when one of them did not pass, or cannot be read
+                  pins): a candidate is not drafted either when one of them did not pass, or cannot be read
     JOBS_FILE     this run's jobs as the API lists them, one JSON object per line: name, status, conclusion, html_url
     SHA           the commit tested
 Writes the table to stdout and to GITHUB_STEP_SUMMARY, and `passed` (true/false) and `table` to GITHUB_OUTPUT.
@@ -101,13 +101,13 @@ def blocking_problems(problems: list, tests: list, blocking: set, needs: dict | 
 def table(rows: list, problems: list, final: bool, sha: str, blocked: list | None = None) -> str:
     out = [f"## The tests of `{sha[:12]}`", ""]
     if final and problems:
-        out.append(f"**Final release: {len(problems)} problem(s), so nothing is built and no draft is made.** "
+        out.append(f"**Final release: {len(problems)} problem(s), so no draft is made.** "
                    "Re-run the failed jobs to try again.")
     elif final:
         out.append("Final release: every test passed.")
     elif blocked:
-        out.append(f"**Release candidate: {len(blocked)} problem(s) that hold every release back, so nothing is built "
-                   "and no draft is made.**")
+        out.append(f"**Release candidate: {len(blocked)} problem(s) that hold every release back, so no draft is "
+                   "made.**")
     elif problems:
         out.append(f"Release candidate: {len(problems)} problem(s). The tests do not hold a release candidate back.")
     else:
