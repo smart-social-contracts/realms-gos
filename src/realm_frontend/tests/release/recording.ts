@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { missing, type Target } from './target';
 
 const SIZE = { width: 1280, height: 800 };
@@ -26,6 +26,8 @@ export interface Scene {
 	error?: string;
 	started?: string;
 	ended?: string;
+	/** How long each of its recordings lasted, in seconds, by the clock. */
+	lengths?: Record<string, number>;
 	spans: Span[];
 }
 
@@ -35,7 +37,9 @@ export type Say = (text: string) => Promise<void>;
 function mask(pattern: string) {
 	const secret = new RegExp(pattern, 'gi');
 	const sheet = new CSSStyleSheet();
-	sheet.replaceSync('::highlight(masked){color:transparent;background-color:#475569}');
+	sheet.replaceSync(`::highlight(masked) { color: transparent; background-color: #475569 }
+		*, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important;
+			transition-duration: 1ms !important; transition-delay: 0s !important }`);
 	const masked = new Highlight();
 	CSS.highlights.set('masked', masked);
 	const cover = (root: Node) => {
@@ -59,6 +63,20 @@ function mask(pattern: string) {
 		requestAnimationFrame(fields);
 	};
 	fields();
+}
+
+/** Waits until a person can read `what` in the picture: it is there, has faded in, and is scrolled to. */
+export async function onScreen(what: Locator, message: string, timeout = 120_000) {
+	await expect(what, message).toBeVisible({ timeout });
+	const opacity = (element: Element) => {
+		let seen = 1;
+		for (let at: Element | null = element; at; at = at.parentElement)
+			seen *= Number(getComputedStyle(at).opacity);
+		return seen;
+	};
+	await expect.poll(() => what.evaluate(opacity), { message, timeout }).toBeGreaterThan(0.5);
+	await what.scrollIntoViewIfNeeded();
+	await expect(what, message).toBeInViewport();
 }
 
 export class Film {
@@ -95,8 +113,16 @@ export class Film {
 	}
 
 	private save() {
-		const film = JSON.stringify({ order: this.order, scenes: this.scenes }, null, 1);
-		writeFileSync(join(this.target.out, 'journey.json'), film);
+		const { versions, realm_version } = this.target;
+		const film = { versions, realm_version, order: this.order, scenes: this.scenes };
+		writeFileSync(join(this.target.out, 'journey.json'), JSON.stringify(film, null, 1));
+	}
+
+	/** What the sitting has to answer for: its failed scenes, or that it filmed none. */
+	get problems(): string[] {
+		if (this.scenes.every((s) => s.status === 'not run')) return ['no scene ran'];
+		const failed = this.scenes.filter((s) => s.status === 'fail');
+		return failed.map((s) => `${s.name}: ${s.reason}`);
 	}
 
 	async scene(
@@ -142,7 +168,10 @@ export class Film {
 			/\s*\b(?:expect|(?:locator|page|frame\w*|browser\w*)\.\w+)[(:]/
 		)[0];
 		const plain = words.replace(/\s+/g, ' ').trim().slice(0, 200);
-		const step = this.step ? `this step did not finish: ${this.step}` : 'it did not finish';
+		const ended = /^\s*expect\b/.test(scene.error)
+			? 'a check failed at'
+			: 'this step did not finish';
+		const step = `${ended}: ${this.step || scene.name}`;
 		const positive = plain !== scene.error && !/\b(not|no)\b/.test(plain);
 		scene.reason = plain ? (positive ? `this did not hold: ${plain}` : plain) : step;
 	}
@@ -155,6 +184,8 @@ export class Film {
 		const video = `${number}-${scene.name.toLowerCase().replace(/\W+/g, '-')}.webm`;
 		const context = await this.browser.newContext({
 			viewport: SIZE,
+			locale: 'en-US',
+			reducedMotion: 'reduce',
 			recordVideo: { dir, size: SIZE }
 		});
 		context.setDefaultTimeout(60_000);
@@ -197,8 +228,10 @@ export class Film {
 			throw error;
 		} finally {
 			clearTimeout(timer);
-			await context.close();
-			renameSync(await page.video()!.path(), join(dir, video));
+			scene.lengths = { ...scene.lengths, [`recordings/${video}`]: now() };
+			await context.close().catch(() => {});
+			const made = await page.video()!.path();
+			if (existsSync(made)) renameSync(made, join(dir, video));
 		}
 	}
 }

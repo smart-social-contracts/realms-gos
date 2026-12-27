@@ -8,13 +8,13 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from textwrap import shorten
 from typing import NamedTuple
 
 LIMIT = 600
 FPS = 25
 WORD = 5 * FPS
 SLOWED = 6
+DRIFT = 1
 WIDTH, PAGE, BAR = 1280, 800, 80
 NAVY, RED, GREY, WHITE, PALE = "0x0f172a", "0xb91c1c", "0x475569", "white", "0xcbd5e1"
 STATUS = {"pass": ("PASSED", "0x4ade80"), "fail": ("FAILED", "0xf87171"), "not run": ("NOT RUN", PALE)}
@@ -41,6 +41,15 @@ class Clip(NamedTuple):
         return bool(self.scene) and self.span.get("speed", 1) == 1
 
 
+def shorten(text, width):
+    text = " ".join(text.split())
+    return text if len(text) <= width else text[:width - 1].rstrip() + "…"
+
+
+def clock(seconds):
+    return f"{seconds // 60} min {seconds % 60} s" if seconds >= 60 else f"{seconds} s"
+
+
 def card(seconds, background, title, rows, scene={}):
     return Clip(seconds * FPS, background, [Text(title, 44, 60, 60), *rows], scene)
 
@@ -50,7 +59,7 @@ def filmed(scene, span):
     if scene.get("earlier"):
         small += f" (take {len(scene['earlier']) + 1})"
     if span["speed"] > 1:
-        small += f" ({span['speed']:.1f} times faster)"
+        small += f" (a wait of {clock(round(span['to'] - span['from']))}, {span['speed']:.1f} times faster)"
     if span.get("failed"):
         small, background = f"FAILED: {small}: {scene['reason']}", RED
     texts = [Text(shorten(small, 125), 17, 20, PAGE + 12, PALE), Text(shorten(span["text"], 85), 26, 20, PAGE + 40)]
@@ -76,7 +85,8 @@ def ended(takes):
 def plan(scenes, result):
     days = " and ".join(sorted({s["started"][:10] for s in scenes if s.get("started")}))
     tested = [f"{v['repo']}  {v['tag']}  ({v['commit'][:8]})" for v in result["versions"]]
-    versions = [Text(text, 24, 60, 210 + 40 * i) for i, text in enumerate(tested)]
+    line = min(40, 640 // len(tested))
+    versions = [Text(shorten(text, 85), min(24, line * 2 // 3), 60, 210 + line * i) for i, text in enumerate(tested)]
     clips = [card(10, NAVY, f"Staging run {result['run']}", [Text(f"Filmed on {days}", 24, 60, 130, PALE), *versions])]
     rows = []
     for i, scene in enumerate(scenes):
@@ -96,6 +106,42 @@ def plan(scenes, result):
     if seconds > LIMIT:
         sys.exit(f"the video would last {seconds:.0f} s, more than the {LIMIT} s allowed")
     return clips
+
+
+def bare(version):
+    return version.removeprefix("v")
+
+
+def refuse_other_versions(sittings, result):
+    def known(version, repo=""):
+        tested = [v for v in result["versions"] if v["repo"].endswith(repo)]
+        return any(bare(version) == bare(v["tag"]) or len(version) > 6 and v["commit"].startswith(version) for v in tested)
+
+    said = {}
+    for folder, journey in sittings:
+        pages = [(v["url"], v["version"], "") for v in journey.get("versions") or []]
+        realms = [("the realms", v, "/realms-gos") for v in [journey.get("realm_version")] if v]
+        for what, version, repo in pages + realms:
+            if not known(version, repo):
+                sys.exit(f"{folder} filmed {version} on {what}, which the result does not name")
+            if said.setdefault(what, version) != version:
+                sys.exit(f"{folder} filmed {version} on {what}, an earlier sitting {said[what]}")
+
+
+def duration(video):
+    probe = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)]
+    try:
+        return float(subprocess.run(probe, capture_output=True, text=True).stdout)
+    except ValueError:
+        return 0.0
+
+
+def within_recordings(scene):
+    lasted = {video: duration(scene["folder"] / video) for video in scene.get("lengths", {})}
+    for video, clocked in scene.get("lengths", {}).items():
+        if lasted[video] > clocked + DRIFT or lasted[video] < clocked - DRIFT and scene["status"] == "pass":
+            sys.exit(f"{scene['folder'] / video} lasts {lasted[video]:.1f} s, but its visit {clocked:.1f} s: film it again")
+    return {**scene, "lasted": lasted, "spans": [span for span in scene["spans"] if lasted[span["video"]]]}
 
 
 def length(clips):
@@ -143,7 +189,9 @@ def render(clip, out):
     given = ["-f", "lavfi", "-i", f"color=c={clip.background}:s={WIDTH}x{PAGE + BAR}:r={FPS}"]
     steps = []
     if clip.span:
-        given = ["-ss", str(clip.span["from"]), "-to", str(clip.span["to"]), "-i", str(clip.scene["folder"] / clip.span["video"])]
+        video, end = clip.span["video"], clip.scene["lasted"][clip.span["video"]]
+        start = min(clip.span["from"], max(0, end - 0.2))
+        given = ["-ss", str(start), "-to", str(clip.span["to"]), "-i", str(clip.scene["folder"] / video)]
         steps = [
             f"setpts=(PTS-STARTPTS)/{clip.span['speed']}", f"fps={FPS}", f"scale={WIDTH}:{PAGE}",
             f"pad={WIDTH}:{PAGE + BAR}:0:0:color={clip.background}", "tpad=stop=-1:stop_mode=clone",
@@ -201,8 +249,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     video = args.video
     video.unlink(missing_ok=True)
-    scenes = merge([(folder, json.loads((folder / "journey.json").read_text())) for folder in args.dirs])
-    clips = plan(scenes, json.loads(args.result.read_text()))
+    sittings = [(folder, json.loads((folder / "journey.json").read_text())) for folder in args.dirs]
+    result = json.loads(args.result.read_text())
+    refuse_other_versions(sittings, result)
+    scenes = [within_recordings(scene) for scene in merge(sittings)]
+    if all(scene["status"] == "not run" for scene in scenes):
+        sys.exit("no scene ran in these sittings")
+    clips = plan(scenes, result)
     clips = show_words(code_words(args.staging_pass, args.result), clips)
     with tempfile.TemporaryDirectory() as made:
         parts = [Path(made) / f"{i:03}.mp4" for i in range(len(clips))]
@@ -211,9 +264,11 @@ def main(argv=None):
         listed = Path(made) / "parts.txt"
         listed.write_text("".join(f"file '{part}'\n" for part in parts))
         ffmpeg("-f", "concat", "-safe", "0", "-i", str(listed), "-c", "copy", "-movflags", "+faststart", str(video))
-    probe = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)]
-    seconds = round(float(subprocess.run(probe, check=True, capture_output=True, text=True).stdout))
-    print(f"{video}\nlength {seconds // 60} min {seconds % 60} s")
+    planned, made = length(clips) / FPS, duration(video)
+    if abs(planned - made) > DRIFT:
+        video.unlink()
+        sys.exit(f"the video lasts {made:.1f} s instead of the {planned:.1f} s planned: it was not made")
+    print(f"{video}\nlength {clock(round(made))}")
     print(f"video_sha256 {hashlib.sha256(video.read_bytes()).hexdigest()}")
 
 

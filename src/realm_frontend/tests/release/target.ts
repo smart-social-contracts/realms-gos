@@ -29,6 +29,7 @@ export interface Target {
 	realm_version?: string;
 	realm_url?: string;
 	payer_key?: Key;
+	amount?: number;
 	mint?: boolean;
 	upgraded?: {
 		url?: string;
@@ -42,21 +43,59 @@ export interface Target {
 	browser_args?: string[];
 }
 
-export const loadTarget = (path = process.env.JOURNEY_JSON): Target => {
-	if (!path) throw new Error('JOURNEY_JSON names the JSON file that says what to run against');
-	return { out: 'test-results/release', ...JSON.parse(readFileSync(path, 'utf8')) };
-};
+const REHEARSAL = /^(127\.0\.0\.1|(.+\.)?(localhost|staging\.gos\.earth|staging\.realmsgos\.org))$/;
+const GATEWAYS = ['icp-api.io', 'icp0.io', 'ic0.app'];
+
+function address(field: string, given?: string): string | undefined {
+	if (!given) return given;
+	const host = URL.canParse(given) ? new URL(given).hostname : '';
+	if (!REHEARSAL.test(host) && !(field === 'network_url' && GATEWAYS.includes(host)))
+		throw new Error(`${field} is not an address on staging or on this computer`);
+	return given.replace(/\/+$/, '');
+}
+
+export function loadTarget(path = process.env.JOURNEY_JSON): Target {
+	let target: Target;
+	try {
+		target = { out: 'test-results/release', ...JSON.parse(readFileSync(path ?? '', 'utf8')) };
+	} catch {
+		throw new Error('JOURNEY_JSON does not name a JSON file that can be read');
+	}
+	for (const field of ['network_url', 'portal_url', 'marketplace_url', 'realm_url'] as const)
+		if (target[field]) target[field] = address(field, target[field])!;
+	if (target.upgraded) target.upgraded.url = address('upgraded.url', target.upgraded.url);
+	for (const { url } of target.versions ?? []) address('versions.url', url);
+	if (target.payer_key && !target.member_key)
+		throw new Error(
+			'payer_key needs member_key: a key made for the sitting is lost, with its money'
+		);
+	return target;
+}
 
 export function missing(target: Target, inputs: string[]): string[] {
 	const given = (path: string) => {
 		const value = path.split('.').reduce<unknown>((at, key) => (at as never)?.[key], target);
-		return value !== undefined && value !== '' && value !== false;
+		return value !== undefined && value !== false && String(value) !== '';
 	};
 	return inputs.filter((input) => !input.split('|').some(given));
 }
 
-export async function loadKey(key: Key): Promise<SignIdentity> {
-	if (typeof key === 'string') return readKey(key);
+/** The token whose ledger is `ledger`, among those a realm's treasury keeps: money sent on another ledger is lost to it. */
+export function tokenOn<T extends { ledger?: string }>(tokens: T[], ledger?: string): T {
+	const token = tokens.find((t) => t.ledger && t.ledger === ledger);
+	if (!token) throw new Error('token_ledger is not the ledger the realm keeps its money on');
+	return token;
+}
+
+export async function loadKey(key: Key, field: string): Promise<SignIdentity> {
+	try {
+		return await (typeof key === 'string' ? readKey(key) : readSession(key));
+	} catch {
+		throw new Error(`${field} does not name a key this can read`);
+	}
+}
+
+async function readSession(key: Exclude<Key, string>): Promise<SignIdentity> {
 	const { publicKey, delegations } = JSON.parse(readFileSync(key.delegation, 'utf8'));
 	for (const { delegation } of delegations) delegation.targets ??= undefined;
 	const chain = DelegationChain.fromJSON({ publicKey, delegations });
@@ -81,5 +120,5 @@ async function readKey(path: string): Promise<SignIdentity> {
 		const publicKey = await crypto.subtle.importKey('spki', spki, p256, true, ['verify']);
 		return ECDSAKeyIdentity.fromKeyPair({ privateKey, publicKey });
 	}
-	throw new Error(`${path} holds no key this reads`);
+	throw new Error('no key');
 }

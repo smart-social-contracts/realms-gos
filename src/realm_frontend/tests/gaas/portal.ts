@@ -1,5 +1,5 @@
 // The GaaS portal as the gos.earth specs use it: signed in without Internet Identity, and a realm launched from it.
-import { expect, type Page } from '@playwright/test';
+import { expect, type FrameLocator, type Page } from '@playwright/test';
 import type { PublicKey, SignIdentity } from '@icp-sdk/core/agent';
 import { DelegationChain, DelegationIdentity, Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { Principal } from '@icp-sdk/core/principal';
@@ -111,4 +111,39 @@ export async function launchFromPortal(
 	await page.waitForURL(/\/my-dashboard\/deployments\?job=/, { timeout: 120_000 });
 	await snap(page, 'portal-deployment');
 	return new URL(page.url()).searchParams.get('job')!;
+}
+
+/** The realm that `page` shows in the portal, once the portal's splash no longer covers it. */
+export async function realmIn(page: Page): Promise<FrameLocator> {
+	const timeout = 120_000;
+	await expect(
+		page.locator('iframe.realm-frame'),
+		'the portal did not open the realm'
+	).toBeAttached({
+		timeout
+	});
+	await expect(page.locator('.loading-overlay'), 'the realm did not finish loading').toHaveCount(
+		0,
+		{
+			timeout
+		}
+	);
+	return page.frameLocator('iframe.realm-frame');
+}
+
+/** The backend of the realm in `frame`: its page names it in a script that has run once there is a body. */
+export async function backendOf(frame: FrameLocator): Promise<string> {
+	const ids = () =>
+		(globalThis as never as { __CANISTER_IDS: { realm_backend: string } }).__CANISTER_IDS;
+	return (await frame.locator('body').evaluate(ids, null, { timeout: 120_000 })).realm_backend;
+}
+
+/** Opens the page of the extension `id` from the marketplace's search, which only runs on Enter. */
+export async function findInMarketplace(page: Page, id: string) {
+	const search = page.getByPlaceholder('Search extensions…');
+	await search.fill(id);
+	await search.press('Enter');
+	await page.waitForURL(/[?&]q=/);
+	await page.locator(`a.card[href="/extensions/${id}"]`).click();
+	await page.waitForURL(`**/extensions/${id}`);
 }

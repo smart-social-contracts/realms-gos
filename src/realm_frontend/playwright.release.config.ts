@@ -1,7 +1,9 @@
 import { defineConfig } from '@playwright/test';
 import { loadTarget } from './tests/release/target';
 
-// The release journey films itself, and keeps no trace: a trace would hold the invitation code.
+// The release journey films itself, and keeps no trace and no error page: both would hold the invitation code.
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+
 export default defineConfig({
 	testDir: './tests/release',
 	workers: 1,

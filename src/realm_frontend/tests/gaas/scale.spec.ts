@@ -14,7 +14,6 @@ import { Actor, HttpAgent } from '@icp-sdk/core/agent';
 import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { exposeSigner, needsRootKey, openInPortal, readOp, type StandaloneRealm } from '../standalone/fixtures/realm';
 import { LAUNCH_TIMEOUT, launchThroughWizard } from '../standalone/fixtures/wizard';
-import { symbolOf } from '../standalone/fixtures/ledger';
 import { launchFromPortal } from './portal';
 
 interface Gaas {
@@ -344,7 +343,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 		try {
 			await launchThroughWizard(page, frame, realm, {
 				codex: CODEX,
-				symbol: await symbolOf(realm),
+				symbol: await ledgerSymbol(),
 				welcome: WELCOME,
 				manifesto: MANIFESTO,
 				votingWindowDays: 0,
@@ -475,4 +474,14 @@ test('#58: a realm is live only after its frontend has finished uploading', asyn
 	}
 	await expect(visitRealm, 'the portal shows the completed realm').toBeVisible({ timeout: 60_000 });
 });
+
+async function ledgerSymbol(): Promise<string> {
+	const idl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) =>
+		IDL.Service({ icrc1_symbol: IDL.Func([], [IDL.Text], ['query']) });
+	const ledger = Actor.createActor<{ icrc1_symbol: () => Promise<string> }>(idl as never, {
+		agent: await agentAs(),
+		canisterId: G.token_ledger
+	});
+	return ledger.icrc1_symbol();
+}
 

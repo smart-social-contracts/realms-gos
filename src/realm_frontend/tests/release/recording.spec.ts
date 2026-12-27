@@ -1,14 +1,15 @@
 // What films the release journey, tested on pages of its own: no network, no canister, no JOURNEY_JSON.
+import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, type KeyObject } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { DelegationChain, Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { Secp256k1KeyIdentity } from '@icp-sdk/core/identity/secp256k1';
 import { buildSync } from 'esbuild';
-import { signIn } from '../gaas/portal';
-import { Film, type Scene } from './recording';
-import { loadKey, loadTarget, missing, type Key, type Target } from './target';
+import { backendOf, findInMarketplace, realmIn, signIn } from '../gaas/portal';
+import { Film, onScreen, type Scene } from './recording';
+import { loadKey, loadTarget, missing, tokenOn, type Key, type Target } from './target';
 
 const PORTAL = 'http://localhost:4999';
 const CODE = 'ABCD-1234';
@@ -32,7 +33,8 @@ test('keys are read from every kind of file, and anything else is refused', asyn
 		writeFileSync(path, text);
 		return path;
 	};
-	const principal = async (text: string) => (await loadKey(file(text))).getPrincipal().toText();
+	const read = (text: string) => loadKey(file(text), 'member_key');
+	const principal = async (text: string) => (await read(text)).getPrincipal().toText();
 	const pem = (key: KeyObject, type: 'pkcs8' | 'sec1' = 'pkcs8') =>
 		key.export({ format: 'pem', type }) as string;
 	const secret = (key: KeyObject) => Buffer.from(key.export({ format: 'jwk' }).d!, 'base64url');
@@ -52,7 +54,13 @@ test('keys are read from every kind of file, and anything else is refused', asyn
 	expect(await principal(`${phrase}\n`)).toBe(phrased);
 
 	const p384 = generateKeyPairSync('ec', { namedCurve: 'P-384' }).privateKey;
-	await expect(principal(pem(p384))).rejects.toThrow('holds no key this reads');
+	const refused = 'member_key does not name a key this can read';
+	const seed = 'a1b2c3d4'.repeat(8);
+	for (const text of [pem(p384), `${seed}00`, 'legal winner thank yellow', '{"a": 1}'])
+		expect((await read(text).catch((e) => e)).message).toBe(refused);
+	const secretly = { session: file(seed), delegation: file(seed) };
+	for (const key of [secretly, test.info().outputPath('no such file')])
+		expect((await loadKey(key, 'member_key').catch((e) => e)).message).toBe(refused);
 });
 
 async function sessionOf(account: Ed25519KeyIdentity, minutes: number): Promise<Key> {
@@ -71,12 +79,18 @@ async function sessionOf(account: Ed25519KeyIdentity, minutes: number): Promise<
 }
 
 test('the target names what it lacks', () => {
-	expect(() => loadTarget('')).toThrow('JOURNEY_JSON');
+	const unreadable = 'JOURNEY_JSON does not name a JSON file that can be read';
+	expect(() => loadTarget('')).toThrow(unreadable);
 	const path = test.info().outputPath('target.json');
-	const given = { network_url: 'N', mint: false, upgraded: { yes: 0, no: 1 } };
-	writeFileSync(path, JSON.stringify(given));
-	const t = loadTarget(path);
+	const load = (given: object | string) => {
+		writeFileSync(path, typeof given === 'string' ? given : JSON.stringify(given));
+		return loadTarget(path);
+	};
+	expect(() => load(`{"invitation_code": ${CODE}}`)).toThrow(new RegExp(`^${unreadable}$`));
+	const network_url = 'http://localhost:4943';
+	const t = load({ network_url, versions: [], mint: false, upgraded: { yes: 0, no: 1 } });
 	expect(t.out).toBe('test-results/release');
+	expect(missing(t, ['versions'])).toEqual(['versions']);
 	const inputs = [
 		'network_url',
 		'upgraded.yes',
@@ -89,6 +103,86 @@ test('the target names what it lacks', () => {
 		'upgraded.yes',
 		'upgraded.balance'
 	]);
+
+	const staging = {
+		network_url: 'https://icp-api.io',
+		portal_url: 'https://staging.gos.earth/',
+		marketplace_url: 'https://staging.realmsgos.org',
+		realm_url: 'http://abc.localhost:4943/',
+		upgraded: { url: 'https://staging.gos.earth/r/old/' },
+		versions: [{ url: 'https://mcp.staging.gos.earth/version', version: '1' }]
+	};
+	expect(load(staging)).toMatchObject({
+		portal_url: 'https://staging.gos.earth',
+		realm_url: 'http://abc.localhost:4943',
+		upgraded: { url: 'https://staging.gos.earth/r/old' }
+	});
+	const production = 'https://gos.earth';
+	const elsewhere = [
+		{ portal_url: production },
+		{ network_url: 'https://staging.gos.earth@gos.earth' },
+		{ marketplace_url: 'https://icp-api.io' },
+		{ realm_url: 'https://notstaging.gos.earth' },
+		{ upgraded: { url: 'not an address' } },
+		{ versions: [{ url: `${production}/version`, version: '1' }] }
+	];
+	for (const field of elsewhere)
+		expect(() => load({ ...staging, ...field })).toThrow(
+			`${Object.keys(field)[0]}${'upgraded' in field || 'versions' in field ? '.url' : ''} is not an address on staging`
+		);
+
+	expect(() => load({ payer_key: 'a' })).toThrow('payer_key needs member_key');
+	expect(load({ payer_key: 'a', member_key: 'b' }).payer_key).toBe('a');
+	const tokens = [{ ledger: '' }, { ledger: 'aaaaa-aa', fee: 7 }];
+	expect(tokenOn(tokens, 'aaaaa-aa')).toBe(tokens[1]);
+	for (const other of ['', undefined, 'bbbbb-bb'])
+		expect(() => tokenOn(tokens, other)).toThrow('not the ledger the realm keeps its money on');
+});
+
+test('a page is filmed once it can be read, and the marketplace once it has searched', async ({
+	page
+}) => {
+	const frame = '<iframe class="realm-frame" src="/realm"></iframe>';
+	const splash = '<div class="loading-overlay" style="position:absolute;inset:0"></div>';
+	const uncover = `<script>setTimeout(() => document.querySelector('.loading-overlay').remove(), 1500)</script>`;
+	const cards = `<input placeholder="Search extensions…"><script>
+		const input = document.querySelector('input');
+		input.onkeydown = (e) => { if (e.key !== 'Enter') return; history.replaceState({}, '', '?q=' + input.value);
+			document.body.insertAdjacentHTML('beforeend', '<a class="card" href="/extensions/' + input.value + '">It</a>'); };
+		</script>`;
+	const pages: Record<string, string> = {
+		'/portal': splash + frame + uncover,
+		'/realm': '<head><script src="/canister_ids.js"></script></head><body><h1>Realm</h1></body>',
+		'/extensions': cards,
+		'/extensions/hello': '<h1>Hello</h1>',
+		'/faded': `<div style="height:3000px"></div><div id="hero" style="opacity:0"><p>Welcome</p></div>
+			<script>setTimeout(() => document.querySelector('#hero').style.opacity = 1, 1500)</script>`
+	};
+	await page.route(`${PORTAL}/**`, async (route) => {
+		const { pathname } = new URL(route.request().url());
+		if (pathname !== '/canister_ids.js')
+			return route.fulfill({ contentType: 'text/html', body: pages[pathname] });
+		await page.waitForTimeout(500);
+		const body = 'globalThis.__CANISTER_IDS = { realm_backend: "aaaaa-aa" }';
+		return route.fulfill({ contentType: 'text/javascript', body });
+	});
+	await page.goto(`${PORTAL}/portal`, { waitUntil: 'commit' });
+	expect(await backendOf(page.frameLocator('iframe.realm-frame'))).toBe('aaaaa-aa');
+	const realm = await realmIn(page);
+	expect(await page.locator('.loading-overlay').count()).toBe(0);
+	await expect(realm.getByText('Realm')).toBeVisible();
+
+	await page.goto(`${PORTAL}/extensions`);
+	await findInMarketplace(page, 'hello');
+	await expect(page.getByRole('heading', { name: 'Hello' })).toBeVisible();
+
+	await page.goto(`${PORTAL}/faded`);
+	const welcome = page.getByText('Welcome');
+	await expect(welcome).toBeVisible();
+	await onScreen(welcome, 'no welcome');
+	await expect(page.locator('#hero')).toHaveCSS('opacity', '1');
+	await expect(welcome).toBeInViewport();
+	await expect(onScreen(page.locator('h6'), 'no h6', 100)).rejects.toThrow('no h6');
 });
 
 test('a portal finds the session signIn stores, with either library', async ({ page }) => {
@@ -107,7 +201,7 @@ test('a portal finds the session signIn stores, with either library', async ({ p
 	await serve(page, `<body><script type="module">${outputFiles[0].text}</script></body>`);
 	const user = Ed25519KeyIdentity.generate();
 	const signedInAs = `true ${user.getPrincipal().toText()}`;
-	await signIn(page, PORTAL, await loadKey(await sessionOf(user, 30)));
+	await signIn(page, PORTAL, await loadKey(await sessionOf(user, 30), 'upgraded.key'));
 	await page.goto(PORTAL);
 	await expect(page).toHaveTitle(signedInAs);
 	const state = await page.evaluate(() => localStorage.getItem('ic-session-state')!);
@@ -163,17 +257,42 @@ test('codes and email addresses are covered wherever a page shows them', async (
 	expect(await shot('QRST-2222', 'nobody at all, here')).not.toBe(covered);
 });
 
-test('each scene ends as passed, failed or not run, and says why', async ({ browser }) => {
+async function secondsOf(page: Page, video: string): Promise<number> {
+	await page.route(`${PORTAL}/video`, (route) => route.fulfill({ path: video }));
+	await page.route(PORTAL, (route) => route.fulfill({ contentType: 'text/html', body: '<video>' }));
+	await page.goto(PORTAL);
+	return page.locator('video').evaluate(
+		(player: HTMLVideoElement) =>
+			new Promise<number>((resolve, reject) => {
+				player.onerror = () => reject(new Error('no video'));
+				player.ondurationchange = () =>
+					Number.isFinite(player.duration) && resolve(player.duration);
+				player.onloadedmetadata = () => (player.currentTime = 1e9);
+				player.src = '/video';
+			})
+	);
+}
+
+test('each scene ends as passed, failed or not run, and says why', async ({ browser, page }) => {
 	const out = test.info().outputPath('film');
-	const names = ['Good', 'Bad', 'Soft', 'Stuck', 'Late', 'Blank', 'Lacking', 'Dependent', 'Never'];
-	const film = new Film(browser, target(out), names);
+	const names = [
+		...['Good', 'Bad', 'Soft', 'Silent', 'Stuck', 'Late', 'Blank'],
+		...['Lacking', 'Dependent', 'Never']
+	];
+	const versions = [{ url: PORTAL, version: 'v1' }];
+	const film = new Film(browser, target(out, { versions, realm_version: 'v2' }), names);
+	const kept = JSON.parse(readFileSync(join(out, 'journey.json'), 'utf8'));
+	expect(kept).toMatchObject({ versions, realm_version: 'v2', order: names });
+	expect(film.problems).toEqual(['no scene ran']);
 	const reason = 'the run stopped before this scene';
 	expect(filmed(out)[0]).toEqual({ name: 'Good', status: 'not run', reason, spans: [] });
 
 	const free = { needs: [] };
 	await film.scene('Good', free, () =>
 		film.visit(async (page, say) => {
-			await page.setContent('<h1>One</h1>');
+			await page.setContent(`<style>@keyframes turn { to { transform: rotate(1turn) } }
+				i { display: block; width: 90px; height: 90px; background: linear-gradient(red, blue);
+					animation: turn 1s linear infinite }</style><i></i><h1>One</h1>`);
 			await say('First');
 			await page.waitForTimeout(7_000);
 			await say('Second');
@@ -193,6 +312,12 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 		test.info().errors.push({ message });
 	});
 	test.info().errors.pop();
+	await film.scene('Silent', free, () =>
+		film.visit(async (page, say) => {
+			await say('Look at it');
+			await expect(page.locator('h1')).toBeVisible({ timeout: 100 });
+		})
+	);
 	await film.scene('Stuck', free, () =>
 		film.visit(async (page, say) => {
 			await say('Press it');
@@ -204,7 +329,7 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 	await film.scene('Lacking', { needs: ['founder_key', 'out'] }, () => Promise.reject());
 	await film.scene('Dependent', { needs: [], after: ['Good', 'Bad'] }, () => Promise.reject());
 
-	const [good, bad, soft, stuck, late, blank, lacking, dependent, never] = filmed(out);
+	const [good, bad, soft, silent, stuck, late, blank, lacking, dependent, never] = filmed(out);
 	expect(good.status).toBe('pass');
 	expect(good.reason).toBeUndefined();
 	expect(Date.parse(good.ended!)).toBeGreaterThan(Date.parse(good.started!));
@@ -214,13 +339,17 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 	expect(read.to - read.from).toBeCloseTo(3, 1);
 	expect(wait.from).toBe(read.to);
 	expect((wait.to - wait.from) / wait.speed).toBeCloseTo(5, 1);
-	expect(existsSync(join(out, wait.video))).toBe(true);
+	const lasts = await secondsOf(page, join(out, wait.video));
+	expect(Math.abs(lasts - good.lengths![wait.video]), 'the clock and the recording').toBeLessThan(
+		1
+	);
 
 	expect(bad).toMatchObject({ status: 'fail', reason: 'no ••• for •••' });
 	const red = bad.spans.filter((s) => s.failed);
 	expect(new Set(red.map((s) => s.text))).toEqual(new Set(['Broken']));
 	expect(red.at(-1)!.to - red.at(-1)!.from).toBeCloseTo(3, 1);
 	expect(soft).toMatchObject({ status: 'fail', reason: 'it did not answer', spans: [] });
+	expect(silent.reason).toBe('a check failed at: Look at it');
 	expect(stuck.reason).toBe('this step did not finish: Press it');
 	expect(stuck.error).toContain('Timeout 100ms exceeded');
 	expect(late).toMatchObject({ status: 'fail', reason: 'it took more than 0.02 minutes' });
@@ -229,6 +358,62 @@ test('each scene ends as passed, failed or not run, and says why', async ({ brow
 	expect(lacking).toMatchObject({ status: 'not run', reason: 'not given: founder_key' });
 	expect(dependent.reason).toBe('it needs "Bad", which did not pass');
 	expect(never.reason).toBe(reason);
+	expect(film.problems).toHaveLength(6);
+	expect(film.problems[0]).toBe('Bad: no ••• for •••');
+});
+
+test('a browser that dies fails its scene, and leaves the results', async ({ playwright }) => {
+	const browser = await playwright.chromium.launch();
+	const out = test.info().outputPath('film');
+	const film = new Film(browser, target(out), ['One', 'Two']);
+	await film.scene('One', { needs: [] }, () =>
+		film.visit(async (page, say) => {
+			await say('First');
+			await browser.close();
+			await say('Second');
+		})
+	);
+	await film.scene('Two', { needs: [] }, () => film.visit((page) => page.waitForTimeout(1)));
+	const [one, two] = filmed(out);
+	expect(one).toMatchObject({ status: 'fail', reason: 'this step did not finish: Second' });
+	expect(one.spans.at(-1)).toMatchObject({ text: 'Second', failed: true });
+	expect(two.status).toBe('fail');
+});
+
+test('a sitting that breaks keeps its results, and no text of the pages', () => {
+	const dir = test.info().outputPath('run');
+	mkdirSync(dir);
+	const file = (name: string, text: string) => {
+		writeFileSync(join(dir, name), text);
+		return join(dir, name);
+	};
+	const config = join(process.cwd(), 'playwright.release.config');
+	file(
+		'playwright.config.ts',
+		`import base from '${config}'; export default { ...base, testDir: '.', outputDir: 'kept' };`
+	);
+	file(
+		'leak.spec.ts',
+		`import { test } from '@playwright/test';
+		test('leak', async ({ page }) => { await page.setContent('<p>${CODE}</p>'); throw new Error('stop'); });`
+	);
+	const seeds = { founder_key: '11'.repeat(32), member_key: '22'.repeat(32) };
+	const [founder_key, member_key] = Object.entries(seeds).map(([name, seed]) => file(name, seed));
+	const nowhere = 'http://localhost:1';
+	const urls = { network_url: nowhere, portal_url: nowhere, realm_url: nowhere };
+	const given = { ...urls, founder_key, member_key, realm_name: 'R', token_ledger: 'aaaaa-aa' };
+	const sitting = { ...given, out: join(dir, 'film'), scenes: ['Second member', 'Voting'] };
+	const { PLAYWRIGHT_NO_COPY_PROMPT: _, ...env } = process.env;
+	const JOURNEY_JSON = file('target.json', JSON.stringify(sitting));
+	const play = (args: string[], more = {}) =>
+		spawnSync('npx', ['playwright', 'test', ...args], { env: { ...env, ...more } }).status;
+	expect(play(['-c', dir])).toBe(1);
+	expect(readdirSync(join(dir, 'kept'), { recursive: true }).join()).not.toContain('error-context');
+	const journey = ['-c', config, '--output', join(dir, 'journey'), 'journey.spec.ts'];
+	expect(play(journey, { JOURNEY_JSON })).toBe(1);
+	const [join_, voting] = filmed(sitting.out);
+	expect(join_.status).toBe('fail');
+	expect(voting.reason).toContain('did not pass');
 });
 
 test('a sitting films the scenes chosen, in a folder of its own', async ({ browser }) => {
