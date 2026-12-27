@@ -454,6 +454,24 @@ def test_a_terminal_refuses_whoever_does_not_hold_the_console(consoles, who):
     assert Proposal.count() == 0 and not setup.consoles
 
 
+@pytest.mark.parametrize("name, args, refusal", [
+    ("role_revoke", {"profile": "console"}, "Forbidden: shell needs shell.execute"),
+    ("user_set_status", {"status": "suspended", "reason": "debt"}, "Forbidden: shell needs shell.execute"),
+    ("user_set_status", {"status": "banned", "reason": "fraud"}, "Forbidden: shell: alice is banned")])
+def test_a_terminal_refuses_whoever_no_longer_holds_the_console_and_their_delegate(consoles, name, args, refusal):
+    ok("delegation_grant", "alice", delegate="claude-conn", groups=["admin"], expires_in=86400)
+    assert ok("shell", "claude-conn", on_behalf_of="alice", code="1 + 1")["output"] == typed("alice", "1 + 1") == "2\n"
+    ok(name, "ctl", user="alice", **args)
+    assert typed("alice", "ggg.proposal_create(title='Park')").startswith(refusal)
+    denied("shell", "claude-conn", on_behalf_of="alice", code="ggg.proposal_create(title='Park')")
+    assert Proposal.count() == 0
+
+
+def test_a_console_opens_for_nobody_without_a_power_of_attorney(consoles):
+    denied("shell", "dana", on_behalf_of="alice", code="ggg.proposal_create(title='Park')")
+    assert Proposal.count() == 0
+
+
 def test_a_controllers_terminal_is_root_and_keeps_its_names(consoles):
     assert typed("ctl", "from ggg import User\nprint(User['alice'].id)") == "alice\n"
     assert typed("ctl", "print(User.count() > 1)\n1 / 0").startswith("True\nTraceback")

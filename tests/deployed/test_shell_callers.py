@@ -51,6 +51,19 @@ def test_the_shell_refuses_whoever_does_not_hold_the_console_and_runs_nothing_of
     assert shell_as(realm, CONTROLLER, READ) != who
 
 
+@pytest.mark.parametrize("name, args", [("role_revoke", {"profile": "console"}),
+                                        ("user_set_status", {"status": "suspended", "reason": "debt"}),
+                                        ("user_set_status", {"status": "banned", "reason": "fraud"})])
+def test_the_shell_refuses_whoever_no_longer_holds_the_console(realm, people, name, args):
+    carol = Principal.self_authenticating(f"carol {args}".encode()).to_str()
+    ok(realm, "realm_join", carol)
+    ok(realm, "role_assign", people["ctl"], user=carol, profile="console")
+    assert shell_as(realm, carol, "1 + 1") == "2"
+    ok(realm, name, people["ctl"], user=carol, **args)
+    assert shell_as(realm, carol, MARK.format(who="carol")).startswith("Forbidden: shell")
+    assert shell_as(realm, CONTROLLER, READ) != "carol"
+
+
 def test_the_shell_runs_a_controllers_code_in_the_canister(realm):
     assert shell_as(realm, CONTROLLER, MARK.format(who="controller")) == "ran"
     assert shell_as(realm, CONTROLLER, READ) == "controller"
