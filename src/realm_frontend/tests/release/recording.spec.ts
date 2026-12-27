@@ -192,7 +192,10 @@ test('a page is filmed once it can be read, and the marketplace once it has sear
 		'/extensions': cards,
 		'/extensions/hello': '<h1>Hello</h1>',
 		'/faded': `<div style="height:3000px"></div><div id="hero" style="opacity:0"><p>Welcome</p></div>
-			<script>setTimeout(() => document.querySelector('#hero').style.opacity = 1, 1500)</script>`
+			<script>setTimeout(() => document.querySelector('#hero').style.opacity = 1, 1500)</script>`,
+		'/redrawn': `<style>@keyframes slide { to { margin-left: 200px } } p { animation: slide 1s infinite alternate }</style>
+			<div style="height:3000px"></div><div id="votes"><p>1 Yes</p></div>
+			<script>setTimeout(() => document.querySelector('#votes').innerHTML = '<b>1 Yes</b>', 1500)</script>`
 	};
 	await page.route(`${PORTAL}/**`, async (route) => {
 		const { pathname } = new URL(route.request().url());
@@ -219,6 +222,10 @@ test('a page is filmed once it can be read, and the marketplace once it has sear
 	await expect(page.locator('#hero')).toHaveCSS('opacity', '1');
 	await expect(welcome).toBeInViewport();
 	await expect(onScreen(page.locator('h6'), 'no h6', 100)).rejects.toThrow('no h6');
+
+	await page.goto(`${PORTAL}/redrawn`);
+	await onScreen(page.getByText('1 Yes'), 'no votes');
+	await expect(page.locator('b')).toBeInViewport();
 });
 
 test('a portal finds the session signIn stores, with either library', async ({ page }) => {

@@ -77,8 +77,10 @@ export async function onScreen(what: Locator, message: string, timeout = 120_000
 		return seen;
 	};
 	await expect.poll(() => what.evaluate(opacity), { message, timeout }).toBeGreaterThan(0.5);
-	await what.scrollIntoViewIfNeeded();
-	await expect(what, message).toBeInViewport();
+	await expect(async () => {
+		await what.scrollIntoViewIfNeeded({ timeout: 5_000 });
+		await expect(what, message).toBeInViewport({ timeout: 5_000 });
+	}).toPass({ timeout });
 }
 
 export class Film {
