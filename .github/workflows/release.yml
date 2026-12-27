@@ -66,6 +66,9 @@ jobs:
   tag:
     name: The tag is the version on main
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
     outputs:
       # The commit checked here. The later jobs build it, not whatever the tag names
       # by then: a tag can be moved.
@@ -91,8 +94,10 @@ jobs:
           ref: ${{ inputs.dry_run && github.sha || format('refs/tags/{0}', env.RELEASE_TAG) }}
           fetch-depth: 0
 
-      - name: Every version file says the tag, at a commit on main
+      - name: Every version file says the tag, at a commit on main, and no high-priority issue holds a final release
         if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check_release_tag.py "$RELEASE_TAG"
 
       # The tests are called workflows, and a called workflow checks out the commit the run is on. A tag push runs on
@@ -542,6 +547,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      issues: read
     outputs:
       passed: ${{ steps.gate.outputs.passed }}
       table: ${{ steps.gate.outputs.table }}
@@ -549,7 +555,9 @@ jobs:
       - name: Checkout the gate
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sparse-checkout: scripts/release_gate.py
+          sparse-checkout: |
+            scripts/release_gate.py
+            scripts/check_release_tag.py
           sparse-checkout-cone-mode: false
 
       # The latest attempt of each job, so a re-run of the failed jobs is judged on what it re-ran. If the list
@@ -582,6 +590,13 @@ jobs:
           BLOCKING: |
             submodules
         run: python3 scripts/release_gate.py
+
+      # The tag job asked an hour ago, and a re-run of the failed jobs does not repeat it.
+      - name: Still no high-priority issue holds a final release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_release_tag.py --issues "$RELEASE_TAG"
 
   # Runs only when tag, tzdata, build and the gate each succeeded, each by name, because the default rule (success())
   # also looks at the jobs before the gate: a release candidate's failed test would skip its draft.

@@ -73,3 +73,13 @@ def test_the_built_files_are_installed_before_the_gate():
     assert "needs: [tag, build]" in install and "name: release-files" in install
     assert "uses: ./.github/actions/onboarding" in install and "realm-files: " in install
     assert re.search(r"needs: \[.*\binstall\b.*\]", gate) and "install=Install the built files" in gate
+
+
+@pytest.mark.parametrize("name, command", [
+    ("tag", 'python3 scripts/check_release_tag.py "$RELEASE_TAG"'),
+    ("gate", 'python3 scripts/check_release_tag.py --issues "$RELEASE_TAG"'),
+])
+def test_the_issues_are_read_before_and_after_the_tests(name, command):
+    lines = job(name)
+    assert "      issues: read" in lines
+    assert [s for s in steps(lines) if command in s and "continue-on-error" not in s]

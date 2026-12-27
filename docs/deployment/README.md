@@ -20,10 +20,14 @@ A release starts from a tag on main. Nothing writes to main but a merged PR, so 
 2. A version PR sets the version in `version.txt`, `cli/pyproject.toml` and `cli/realms/__init__.py`, and adds the
    release's summary as `.github/release-notes/<tag>.md` (the draft's text; without it the draft has none). Merge it
    on green.
-3. Tag the merge commit and push the tag: `git tag v0.8.2 <merge commit> && git push origin v0.8.2`.
+3. Tag the merge commit (`git tag v0.8.2 <merge commit>`), check the tag before anyone sees it
+   (`python3 scripts/check_release_tag.py v0.8.2`) and push it (`git push origin v0.8.2`).
 4. The tag runs the *Release* workflow ([`.github/workflows/release.yml`](../../.github/workflows/release.yml)), the
    same for a final release and a release candidate. It refuses a tag that is not the version in all three files, or
-   not on main ([`scripts/check_release_tag.py`](../../scripts/check_release_tag.py)). Then, on the tagged commit:
+   not on main, and a final release while its milestone (`0.8.2`) has an open issue labelled `priority: high`: close
+   it or move it to a later milestone, then *Re-run failed jobs*
+   ([`scripts/check_release_tag.py`](../../scripts/check_release_tag.py)). The issues are read again after the tests. A
+   version without a milestone passes, with a warning. Then, on the tagged commit:
    - every test we have runs ([`nightly.yml`](../../.github/workflows/nightly.yml), which includes a pull request's);
    - every submodule pin must be a commit on its repository's default branch
      ([`scripts/check_submodule_pins.py`](../../scripts/check_submodule_pins.py));
