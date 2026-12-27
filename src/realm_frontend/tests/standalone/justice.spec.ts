@@ -253,15 +253,27 @@ test('a member files a case against another member', async ({ page }) => {
 	});
 });
 
-// "My litigations" finds a case by the member's key to its description, so one filed without a description is in no
-// member's list. The defendant misses it for the same reason (realms-extensions#39).
-test.fixme('the member finds the case in their list, with no button to accept it', async ({
-	page
-}) => {
+test('the member finds the case in their list, with no button to accept it', async ({ page }) => {
 	const { app, close } = await justiceOf(page, claimant);
 	try {
 		await openDispute(app, title);
 		await expect(app.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);
+	} finally {
+		await close();
+	}
+});
+
+// The defendant above is a court clerk, who lists every case: a member who is not finds a case against them too.
+test('a member finds the case against them in their list', async ({ page }) => {
+	const against = `The hedge ${RUN}`;
+	const filed = await done('dispute_file', { respondent: principal(claimant), title: against }, defendant);
+	const { disputes } = await readOp(realm, 'dispute_list_mine', {}, claimant);
+	expect((disputes as Dispute[]).map((d) => d.id)).toEqual(expect.arrayContaining([dispute, filed.dispute]));
+	const { app, close } = await justiceOf(page, claimant);
+	try {
+		await expect(app.getByText(against).first()).toBeVisible();
+		await expect(app.getByText(title).first()).toBeVisible();
+		await snap(page, 'the member lists the case against them');
 	} finally {
 		await close();
 	}

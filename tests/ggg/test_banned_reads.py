@@ -17,7 +17,8 @@ DAY = 86400
 # The reads of one's own records that need a permission: everything else a banned member reads is public.
 OWN = {"action_get", "action_list", "attribute_list", "crypto_access", "crypto_envelope", "crypto_scopes",
        "delegable_operations", "delegation_activity", "delegation_groups", "delegation_list", "dispute_get",
-       "email_status", "me", "my_invoices", "notification_list", "read_for", "request_get", "user_picture"}
+       "dispute_list_mine", "email_status", "me", "my_invoices", "notification_list", "read_for", "request_get",
+       "user_picture"}
 READS = sorted(name for name, spec in op.ops().items() if spec["read"])
 
 
