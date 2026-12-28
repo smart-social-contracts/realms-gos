@@ -1,6 +1,5 @@
 import type { SetupGovernance, SetupRootPolicy, SetupRootPolicyValue, SetupState, SetupVotingRule } from './types';
-import { isTokenChoiceSelectable } from '$lib/config/hostTestFlags';
-import { CUSTOM_TOKEN_ID, configureTokenPayload, type CatalogTokenDraftInput, type SharedTokenOption } from './sharedTokens';
+import { configureTokenPayload, type CatalogTokenDraftInput } from './sharedTokens';
 
 export type WizardStep = 'welcome' | 'codex' | 'token' | 'branding' | 'languages' | 'review';
 
@@ -279,19 +278,6 @@ export function isCodexPrimaryActionDisabled(
 	if (busy) return true;
 	if (canAdvanceFromCodexStep(setupState)) return false;
 	return !selectedCodexId.trim() || !selectedVersion.trim();
-}
-
-/** The token step continues with a token the founder may still choose, or a custom one that is filled in. */
-export function isTokenContinueDisabled(
-	busy: boolean,
-	choice: string,
-	options: SharedTokenOption[],
-	monetaryDisabled: boolean,
-	custom: string[]
-): boolean {
-	if (busy || !choice) return true;
-	if (choice === CUSTOM_TOKEN_ID) return custom.some((value) => !value.trim());
-	return !isTokenChoiceSelectable(options.find((token) => token.id === choice), monetaryDisabled);
 }
 
 export interface WizardStepNavigationResult {

@@ -26,7 +26,6 @@ import {
 	isCodexChosen,
 	isCodexInstalled,
 	isCodexPrimaryActionDisabled,
-	isTokenContinueDisabled,
 	applyDraftTokenDidPersist,
 	firstFailedLaunchStepError,
 	founderConfigureTokenFromSetupState,
@@ -703,26 +702,5 @@ describe('the rule that decides a root vote', () => {
 		expect(declaredVoting({ governance: { approval_threshold: 0.5 } }).thresholdPercent).toBe(50);
 		expect(declaredVoting({ governance: { approval_threshold: 2 / 3 } }).thresholdPercent).toBe(66.7);
 		expect(declaredVoting({ governance: { approval_threshold: 1 } }).thresholdPercent).toBeNull();
-	});
-});
-
-describe('isTokenContinueDisabled', () => {
-	const [btc, eurc, test] = catalogTokenOptions([
-		{ symbol: 'ckBTC', ledger: 'b', available: false },
-		{ symbol: 'ckEURC', ledger: 'e' },
-		{ symbol: 'TEST', ledger: 't', monetary: false }
-	]);
-	const disabled = (choice: string, { busy = false, noMoney = false, custom = ['', '', ''] } = {}) =>
-		isTokenContinueDisabled(busy, choice, [btc, eurc, test], noMoney, custom);
-
-	it('refuses a saved token the realm no longer offers', () => {
-		expect([disabled('ckBTC'), disabled('ckEURC'), disabled('TEST')]).toEqual([true, false, false]);
-		expect([disabled('ckEURC', { noMoney: true }), disabled('TEST', { noMoney: true })]).toEqual([true, false]);
-	});
-
-	it('waits for a choice, and for every field of a custom token', () => {
-		expect([disabled(''), disabled('TEST', { busy: true }), disabled('custom')]).toEqual([true, true, true]);
-		expect(disabled('custom', { custom: ['MINE', 'm', ' '] })).toBe(true);
-		expect(disabled('custom', { custom: ['MINE', 'm', 'i'] })).toBe(false);
 	});
 });

@@ -1,4 +1,5 @@
 import demoNoticeDefaults from './demo_notice_defaults.json';
+import { CUSTOM_TOKEN_ID, type SharedTokenOption } from '$lib/setup/sharedTokens';
 
 export type DemoNoticeBodies = Record<string, string>;
 
@@ -79,6 +80,19 @@ export function isTokenChoiceSelectable(
 	monetaryDisabled: boolean
 ): boolean {
 	return !token || (token.available && !(token.monetary && monetaryDisabled));
+}
+
+/** The token step continues with a token the founder may still choose, or a custom one that is filled in. */
+export function isTokenContinueDisabled(
+	busy: boolean,
+	choice: string,
+	options: SharedTokenOption[],
+	monetaryDisabled: boolean,
+	custom: string[]
+): boolean {
+	if (busy || !choice) return true;
+	if (choice === CUSTOM_TOKEN_ID) return custom.some((value) => !value.trim());
+	return !isTokenChoiceSelectable(options.find((token) => token.id === choice), monetaryDisabled);
 }
 
 /** Locale → body: the stored bodies, with English seeded from Legal. Translations are never invented. */

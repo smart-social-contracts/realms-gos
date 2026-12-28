@@ -44,7 +44,6 @@
 		getPreviousWizardStep,
 		getWelcomeAdvanceStep,
 		isCodexPrimaryActionDisabled,
-		isTokenContinueDisabled,
 		isSetupCatalogCodex,
 		reconcileCodexVersion,
 		resolveInitialWizardStep,
@@ -80,7 +79,7 @@
 	} from '$lib/stores/realmInfo';
 	import DemoNotice from '$lib/components/DemoNotice.svelte';
 	import TokenChoiceList from '$lib/components/TokenChoiceList.svelte';
-	import { isTokenChoiceSelectable } from '$lib/config/hostTestFlags';
+	import { isTokenChoiceSelectable, isTokenContinueDisabled } from '$lib/config/hostTestFlags';
 	import PublicDashboardPreview from '$lib/setup/PublicDashboardPreview.svelte';
 	import BrandingDropzone from '$lib/setup/BrandingDropzone.svelte';
 	import { get } from 'svelte/store';

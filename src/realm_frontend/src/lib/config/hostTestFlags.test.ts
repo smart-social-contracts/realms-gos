@@ -3,6 +3,7 @@ import {
 	DEFAULT_DEMO_NOTICE_EN,
 	filledNoticeTranslationCount,
 	isTokenChoiceSelectable,
+	isTokenContinueDisabled,
 	NOTICE_LOCALE_SLOTS,
 	noticeTranslationSlots,
 	resolveDemoNoticeBodies,
@@ -12,6 +13,7 @@ import {
 	shouldShowJoinNotice,
 	shouldShowJoinTerms
 } from './hostTestFlags';
+import { catalogTokenOptions } from '$lib/setup/sharedTokens';
 
 describe('hostTestFlags', () => {
 	it('defaults monetary tokens off on gos.earth networks', () => {
@@ -100,5 +102,26 @@ describe('hostTestFlags', () => {
 				'ca-valencia': ''
 			})
 		).toBe(2);
+	});
+});
+
+describe('isTokenContinueDisabled', () => {
+	const [btc, eurc, test] = catalogTokenOptions([
+		{ symbol: 'ckBTC', ledger: 'b', available: false },
+		{ symbol: 'ckEURC', ledger: 'e' },
+		{ symbol: 'TEST', ledger: 't', monetary: false }
+	]);
+	const disabled = (choice: string, { busy = false, noMoney = false, custom = ['', '', ''] } = {}) =>
+		isTokenContinueDisabled(busy, choice, [btc, eurc, test], noMoney, custom);
+
+	it('refuses a saved token the realm no longer offers', () => {
+		expect([disabled('ckBTC'), disabled('ckEURC'), disabled('TEST')]).toEqual([true, false, false]);
+		expect([disabled('ckEURC', { noMoney: true }), disabled('TEST', { noMoney: true })]).toEqual([true, false]);
+	});
+
+	it('waits for a choice, and for every field of a custom token', () => {
+		expect([disabled(''), disabled('TEST', { busy: true }), disabled('custom')]).toEqual([true, true, true]);
+		expect(disabled('custom', { custom: ['MINE', 'm', ' '] })).toBe(true);
+		expect(disabled('custom', { custom: ['MINE', 'm', 'i'] })).toBe(false);
 	});
 });
