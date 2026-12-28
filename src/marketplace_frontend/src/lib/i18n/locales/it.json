@@ -303,9 +303,9 @@
     "paid_via": " — pagata tramite {method}",
     "license_grants": "La licenza ti dà accesso al flusso di audit. Chiunque può pubblicare senza di essa.",
     "no_license": "Nessuna licenza attiva.",
-    "benefit_1": "Ottieni audit e approvazione da Smart Social Contracts",
-    "benefit_2": "Mostra un badge \"Verificato\" sui tuoi annunci",
-    "benefit_3": "Compari nei filtri e nelle classifiche solo verificati",
+    "benefit_1": "Sottoponi ad audit le tue estensioni, i tuoi codici e i tuoi assistenti",
+    "benefit_2": "Mostra un badge \"Verificato\" su ogni annuncio che supera l’audit",
+    "benefit_3": "Compari nelle ricerche e nelle classifiche di soli verificati",
     "per_month": "{price} / mese",
     "pay_card": "Paga con carta di credito →",
     "redirecting": "Reindirizzamento…",
@@ -329,7 +329,7 @@
     "could_not_audit": "Impossibile richiedere l’audit: {error}",
     "could_not_delist": "Impossibile rimuovere: {error}",
     "delist_confirm": "Rimuovere {kind} '{id}'?",
-    "license_by_admin": "In questo ambiente le licenze da sviluppatore le concede un amministratore. Inviagli il tuo principal:"
+    "request_license": "Per richiedere una licenza, invia un'email a"
   },
   "admin": {
     "title": "Admin",
