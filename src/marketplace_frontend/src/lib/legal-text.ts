@@ -34,32 +34,39 @@ async function askRegistry(args: string): Promise<string> {
 /** What no registry, or one of a release from before the texts, amounts to: nobody can have set one there. */
 const NONE = '{"success": true, "blocks": [], "version": 0, "versions": []}';
 
-/** The current text. Throws when the registry does not answer. */
-export async function readLegalText(doc: LegalDoc, ask = askRegistry): Promise<LegalText> {
-	const answer = await ask(JSON.stringify({ doc })).catch((error) => {
-		if (/has no query method/.test(String(error?.message ?? error))) return NONE;
-		throw error;
+/** The current text. Throws when the registry does not answer, or not in time. */
+export async function readLegalText(doc: LegalDoc, ask = askRegistry, timeoutMs = 10_000): Promise<LegalText> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error('no answer in time')), timeoutMs);
 	});
+	const answer = await Promise.race([ask(JSON.stringify({ doc })), late])
+		.catch((error) => {
+			if (/has no query method/.test(String(error?.message ?? error))) return NONE;
+			throw error;
+		})
+		.finally(() => clearTimeout(timer));
 	const reply = JSON.parse(answer);
 	if (!reply.success) throw new Error(reply.error);
 	return { blocks: reply.blocks, name: `${reply.version}:${reply.versions.at(-1)}` };
 }
 
-const ACCEPTED = 'developer_terms_accepted';
+/** Each account accepts for itself: a browser may have several. */
+const keyOf = (principal: string) => `developer_terms_accepted:${principal}`;
 
-/** Whether this browser's user accepted these Developer Terms, or there are none to accept. */
-export function acceptedBefore(terms: LegalText): boolean {
+/** Whether this account accepted these Developer Terms in this browser, or there are none to accept. */
+export function acceptedBefore(terms: LegalText, principal: string): boolean {
 	try {
-		return !terms.blocks.length || localStorage.getItem(ACCEPTED) === terms.name;
+		return !terms.blocks.length || localStorage.getItem(keyOf(principal)) === terms.name;
 	} catch {
 		return false; // no storage: it asks each time
 	}
 }
 
-export function rememberAccepted(terms: LegalText, accepted: boolean): void {
+export function rememberAccepted(terms: LegalText, principal: string, accepted: boolean): void {
 	try {
-		if (accepted) localStorage.setItem(ACCEPTED, terms.name);
-		else localStorage.removeItem(ACCEPTED);
+		if (accepted) localStorage.setItem(keyOf(principal), terms.name);
+		else localStorage.removeItem(keyOf(principal));
 	} catch {
 		// no storage: it asks again next time
 	}

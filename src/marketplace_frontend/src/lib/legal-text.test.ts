@@ -24,6 +24,7 @@ describe('the Terms of Use, the Privacy Policy and the Developer Terms', () => {
 	it('are an error, never a text of this site, when the registry refuses or fails', async () => {
 		await assert.rejects(readLegalText('terms', async () => '{"success": false, "error": "no"}'), /no/);
 		await assert.rejects(readLegalText('terms', async () => { throw new Error('offline'); }), /offline/);
+		await assert.rejects(readLegalText('developer', () => new Promise<string>(() => {}), 20), /no answer in time/);
 	});
 
 	it("are on the environment's portal too", () => {
@@ -33,23 +34,24 @@ describe('the Terms of Use, the Privacy Policy and the Developer Terms', () => {
 		assert.equal(portalPage('production', 'developer'), '', 'the Developer Terms are on this site only');
 	});
 
-	it('are accepted once in a browser, and again when they change', () => {
+	it('are accepted once by each account of a browser, and again when they change', () => {
 		const kept = new Map<string, string>();
 		const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 		const store = (value: unknown) => Object.defineProperty(globalThis, 'localStorage', { value, configurable: true });
 		const terms = { blocks: BLOCKS as never, name: '1:5' };
 		try {
 			store({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) });
-			assert.equal(acceptedBefore(terms), false);
-			assert.equal(acceptedBefore({ blocks: [], name: '0:undefined' }), true, 'nothing to accept');
-			rememberAccepted(terms, true);
-			assert.equal(acceptedBefore(terms), true);
-			assert.equal(acceptedBefore({ ...terms, name: '1:6' }), false, 'version 1 of a registry set up again');
-			rememberAccepted(terms, false);
-			assert.equal(acceptedBefore(terms), false);
+			assert.equal(acceptedBefore(terms, 'ann'), false);
+			assert.equal(acceptedBefore({ blocks: [], name: '0:undefined' }, 'ann'), true, 'nothing to accept');
+			rememberAccepted(terms, 'ann', true);
+			assert.equal(acceptedBefore(terms, 'ann'), true);
+			assert.equal(acceptedBefore(terms, 'bob'), false, 'another account of the same browser');
+			assert.equal(acceptedBefore({ ...terms, name: '1:6' }, 'ann'), false, 'version 1 of a registry set up again');
+			rememberAccepted(terms, 'ann', false);
+			assert.equal(acceptedBefore(terms, 'ann'), false);
 			store(null);
-			rememberAccepted(terms, true);
-			assert.equal(acceptedBefore(terms), false, 'no storage: it asks each time');
+			rememberAccepted(terms, 'ann', true);
+			assert.equal(acceptedBefore(terms, 'ann'), false, 'no storage: it asks each time');
 		} finally {
 			if (before) Object.defineProperty(globalThis, 'localStorage', before);
 			else delete (globalThis as { localStorage?: unknown }).localStorage;
@@ -58,7 +60,7 @@ describe('the Terms of Use, the Privacy Policy and the Developer Terms', () => {
 
 	it('are asked for before a license is requested and before a package is published', () => {
 		const page = (name: string) => readFileSync(new URL(`../routes/(account)/${name}/+page.svelte`, import.meta.url), 'utf8');
-		assert.match(page('developer'), /<DeveloperTerms bind:accepted=\{termsAccepted\} \/>\s*\{#if !termsAccepted\}[^{]*\{\$_\('developer\.terms_first'\)\}<\/p>\s*\{:else if/);
+		assert.match(page('developer'), /<DeveloperTerms bind:accepted=\{termsAccepted\}>[\s\S]*\{#if termsAccepted && [\s\S]*\{:else if termsAccepted\}/);
 		assert.match(page('upload'), /<DeveloperTerms bind:accepted=\{termsAccepted\} \/>[\s\S]*\|\| !termsAccepted\} on:click=\{startUpload\}/);
 	});
 

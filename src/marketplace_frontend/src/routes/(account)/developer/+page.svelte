@@ -144,13 +144,13 @@ async function delist(kind, id) {
       <p class="price">
         {$_('developer.per_month', { values: { price: formatPriceUsd(pricing.license_price_usd_cents) } })}
       </p>
-      <DeveloperTerms bind:accepted={termsAccepted} />
-      {#if !termsAccepted}
+      <DeveloperTerms bind:accepted={termsAccepted}>
         <p class="small muted">{$_('developer.terms_first')}</p>
-      {:else if ACCOUNT_ALPHA || !CONFIG.billing_service_url}
+      </DeveloperTerms>
+      {#if termsAccepted && (ACCOUNT_ALPHA || !CONFIG.billing_service_url)}
         <p class="small">{$_('developer.license_by_admin')}</p>
         <p class="small"><code class="principal">{$principalStore?.toText() ?? ''}</code></p>
-      {:else}
+      {:else if termsAccepted}
         <button class="btn primary" disabled={buyingLicense} on:click={buyLicense}>
           {buyingLicense ? $_('developer.redirecting') : $_('developer.pay_card')}
         </button>

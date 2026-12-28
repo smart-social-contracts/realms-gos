@@ -1,23 +1,36 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { _ } from 'svelte-i18n';
+  import Spinner from '$lib/components/Spinner.svelte';
+  import { principalStore } from '$lib/auth';
   import { acceptedBefore, readLegalText, rememberAccepted, type LegalText } from '$lib/legal-text';
 
-  /** Whether the visitor accepts the current Developer Terms; also when there are none to accept. */
+  /** Whether the signed-in person accepts the current Developer Terms; also when there are none to accept. The slot shows
+   *  until they do. */
   export let accepted = false;
 
   let terms: LegalText | null = null;
   let failed = false;
+  $: principal = $principalStore?.toText() ?? '';
+  $: recall(terms, principal);
   $: box = terms?.blocks.flatMap((block) => (block.kind === 'box' ? block.runs : [])) ?? [];
+
+  function recall(current: LegalText | null, account: string) {
+    accepted = current !== null && acceptedBefore(current, account);
+  }
+
+  function choose(event: Event & { currentTarget: HTMLInputElement }) {
+    accepted = event.currentTarget.checked;
+    if (terms) rememberAccepted(terms, principal, accepted);
+  }
 
   async function read() {
     failed = false;
+    terms = null;
     try {
       terms = await readLegalText('developer');
-      accepted = acceptedBefore(terms);
     } catch (error) {
       console.warn('[legal] developer not read from the registry:', error);
-      accepted = false;
       failed = true;
     }
   }
@@ -30,11 +43,14 @@
     {$_('developer.terms_failed')}
     <button type="button" on:click={read}>{$_('upload.retry')}</button>
   </p>
-{:else if terms && box.length}
+{:else if !terms}
+  <Spinner />
+{:else if box.length}
   <label lang="en">
-    <input type="checkbox" bind:checked={accepted} on:change={() => terms && rememberAccepted(terms, accepted)} />
+    <input type="checkbox" checked={accepted} on:change={choose} />
     <span>{#each box as run}{#if run.href}<a href={run.href} target="_blank" rel="noreferrer" class:bold={run.bold}>{run.text}</a>{:else}<span class:bold={run.bold}>{run.text}</span>{/if}{/each}</span>
   </label>
+  {#if !accepted}<slot />{/if}
 {/if}
 
 <style>
