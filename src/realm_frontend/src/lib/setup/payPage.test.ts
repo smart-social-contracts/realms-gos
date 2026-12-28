@@ -98,3 +98,19 @@ it('looks for the invoice in every page of the list', async () => {
 		['my_invoices', { count: 100, from: 101 }]
 	]);
 });
+
+it('forgets an error, and the invoice of whoever was here before, at the next sign-in', async () => {
+	auth.settleAuthSession.mockRejectedValueOnce(new Error('the portal did not answer'));
+	open('INV-1');
+	expect((await screen.findByRole('alert')).textContent).toBe('the portal did not answer');
+	isAuthenticated.set(true);
+	expect(await screen.findByRole('button', { name: 'Open the test money page' })).toBeTruthy();
+	expect(screen.queryByRole('alert')).toBeNull();
+
+	isAuthenticated.set(false);
+	realm.read.mockReturnValue(new Promise(() => {}));
+	await screen.findByRole('button', { name: 'Sign in' });
+	isAuthenticated.set(true);
+	await vi.waitUntil(() => realm.read.mock.calls.length === 2);
+	expect(screen.queryByRole('button', { name: 'Open the test money page' })).toBeNull();
+});

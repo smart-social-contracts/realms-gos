@@ -19,25 +19,24 @@
 	let invoice = $state<Record<string, any> | undefined>();
 	const payment = $derived(invoice && testMoneyPayment(invoice as Parameters<typeof testMoneyPayment>[0]));
 
-	const attempt = (work: () => Promise<void>) =>
-		work().catch((e) => {
-			error = e instanceof Error ? e.message : String(e);
-		});
+	onMount(() => {
+		void settleAuthSession()
+			.catch(report)
+			.finally(() => (settled = true));
+	});
 
-	onMount(() =>
-		void attempt(async () => {
-			await settleAuthSession();
-			settled = true;
-		})
-	);
+	function report(e: unknown) {
+		error = e instanceof Error ? e.message : String(e);
+	}
 
 	// Also when the visitor signs in while the page is open, as in the portal.
 	$effect(() => {
-		if (settled && $isAuthenticated) void attempt(find);
+		if (settled && $isAuthenticated) find().catch(report);
 	});
 
 	async function find() {
 		const id = $page.url.searchParams.get('invoice');
+		[error, loaded, invoice] = ['', false, undefined];
 		await settleAuthSession();
 		let from: unknown;
 		do {
