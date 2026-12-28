@@ -18,7 +18,7 @@ from api import codex, installs, proposals
 from core.op import WouldWait, audit, call, dispatch, on_behalf, op, ops, watched
 from core.ratio import ONE
 from core.pending import quoted, without_secrets
-from api.members import give, in_charge
+from api.members import has, in_charge
 from api.proposals import root
 
 VERSION = "VERSION_PLACEHOLDER"
@@ -447,21 +447,16 @@ def install(values):
 
 
 def end_founder_profile():
-    """Earlier releases gave the founder a profile of their own until the launch. In a realm still in setup the founder
-    who holds it becomes an administrator, as ``install`` makes one now, and it ends for anybody else and for the seats
-    that carry it. A launched realm keeps it only while somebody or a seat has it."""
+    """Earlier releases gave the founder a profile of their own until the launch (members.ENDED). In a realm still in setup
+    it gives nothing any more, to anybody or any seat, and the founder who holds it becomes an administrator, as
+    ``install`` makes one now."""
     rights = UserProfile["id", "founder"]
-    if rights is None:
+    if rights is None or Realm["1"].status != "setup":
         return
-    if Realm["1"].status == "setup":
-        for user in list(rights.users):
-            user.profiles = [p for p in user.profiles if p.id != "founder"]
-            if user.id == draft().get("founder"):
-                give(user, UserProfile["admin"])
-        for seat in list(rights.positions):
-            seat.profile = None
-    if not list(rights.users) and not list(rights.positions):
-        rights.delete()
+    rights.allowed_to = []
+    founder = User["id", draft().get("founder", "")]
+    if founder is not None and has(founder, rights):
+        founder.profiles = [p for p in founder.profiles if p.id not in ("founder", "admin")] + [UserProfile["admin"]]
 
 
 @op("realm.configure")
@@ -490,8 +485,8 @@ def setup_step(c, args):
     """One setup step: ``step`` (install, realm, branding, tokens, infrastructure, trust_policy) and its values.
     The values are the fields of the matching realm_configure operation, and the step needs that operation's permission
     (STEP_PERMISSIONS); install takes network, can_test_mode and founder, once. Returns the setup progress, as setup_state. A tokens step that leaves the realm with a currency
-    and a ledger registers the currency as a token (``register_currency``). Only the realm's host names its installer
-    (HOST_FIELDS)."""
+    and a ledger registers the currency as a token (``register_currency``). Only the realm's host runs install, which
+    names the founder, and names its installer (HOST_FIELDS)."""
     from core import frontend_branding
 
     if Realm["1"].status != "setup":  # before any call to the ledger the step names
@@ -500,6 +495,8 @@ def setup_step(c, args):
     host_only = sorted(set(values) & set(HOST_FIELDS))
     if host_only and not is_host(c.by):
         raise Forbidden(f"only the realm's host sets {', '.join(host_only)}")
+    if args["step"] == "install":
+        hosted(c)
     fee = (yield from ledger_fee(values)) if args["step"] == "tokens" else None
     apply_step(args["step"], values)
     register_currency(fee)

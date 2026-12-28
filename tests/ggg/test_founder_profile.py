@@ -1,9 +1,8 @@
 """Earlier releases gave a realm's founder a profile of their own, ``founder``, until the launch. The founder is an
-administrator from the install on now (test_setup.py), and an upgrade ends the profile (setup.end_founder_profile)."""
+administrator from the install on now (test_setup.py), and nobody gets the profile any more (setup.end_founder_profile)."""
 
 import pytest
 
-import world
 from api import members, setup
 from ggg import Appointment, Invite, Member, Position, Realm, User, UserProfile
 from kit import call, denied, ok, rows
@@ -21,10 +20,16 @@ def in_setup_as_before(*holders):
         User[who].profiles = [*User[who].profiles, UserProfile["founder"]]
 
 
+def a_seat_with_it(who):
+    Appointment(id="A-1", user=who, position=Position(id="setup.helper", department=setup.root(),
+                                                      profile=UserProfile["founder"]))
+
+
 def test_a_new_realm_has_no_founder_profile():
     ready_to_launch()
     assert UserProfile["id", "founder"] is None
     assert "founder" in call("role_assign", "ctl", user="alice", profile="founder")["error"]
+    assert "has ended" in call("profile_create", "ctl", profile="founder", allowed_to=["realm.configure"])["error"]
 
 
 @pytest.mark.parametrize("holders, administrators", [
@@ -37,7 +42,7 @@ def test_an_upgrade_in_setup_makes_the_founder_who_holds_it_an_administrator(hol
     in_setup_as_before(*holders)
     setup.start()
     assert [who for who in ("frank", "alice") if "admin" in profiles(who)] == administrators
-    assert UserProfile["id", "founder"] is None and ok("setup_state", "ctl")["founder"] == "frank"
+    assert UserProfile["founder"].allowed_to == [] and ok("setup_state", "ctl")["founder"] == "frank"
     denied("setup_step", "alice", step="realm", name="Hers")
 
 
@@ -45,12 +50,14 @@ def test_a_founder_the_host_had_made_administrator_is_one_once():
     in_setup_as_before("frank")
     ok("role_assign", "ctl", user="frank", profile="admin")
     setup.start()
+    setup.start()
     assert profiles("frank") == ["admin", "member"]
 
 
-def a_seat_with_it(who):
-    Appointment(id="A-1", user=who, position=Position(id="setup.helper", department=setup.root(),
-                                                      profile=UserProfile["founder"]))
+def test_an_upgrade_before_the_install_leaves_nobody_an_administrator():
+    UserProfile(id="founder", allowed_to=EARLIER)
+    setup.start()
+    assert UserProfile["founder"].allowed_to == [] and not list(UserProfile["admin"].users)
 
 
 def test_a_seat_with_it_gives_nothing_after_an_upgrade_in_setup():
@@ -58,20 +65,20 @@ def test_a_seat_with_it_gives_nothing_after_an_upgrade_in_setup():
     a_seat_with_it("alice")
     ok("setup_step", "alice", step="realm", name="Hers")
     setup.start()
-    assert Position["setup.helper"].profile is None and UserProfile["id", "founder"] is None
     denied("setup_step", "alice", step="realm", name="Mine")
 
 
-@pytest.mark.parametrize("seated", [False, True])
-def test_a_launched_realm_keeps_it_only_for_a_seat_that_has_it(seated):
+def test_a_launched_realm_keeps_it_for_the_seats_that_have_it_and_gives_it_to_nobody_else():
     in_setup_as_before()
     Realm["1"].status = "alpha"
-    if seated:
-        a_seat_with_it("alice")
+    a_seat_with_it("alice")
+    code = ok("invite_create", "ctl", max_uses=1)["invite"]["code"]
+    rows(Invite)[-1].profile = "founder"
     setup.start()
-    assert (UserProfile["id", "founder"] is not None) is seated
-    if seated:
-        assert "requires_vote" not in ok("realm_configure", "alice", welcome_message="Hello")
+    assert UserProfile["founder"].allowed_to == EARLIER
+    assert "requires_vote" not in ok("realm_configure", "alice", welcome_message="Hello")
+    assert "has ended" in call("role_assign", "ctl", user="bob", profile="founder")["error"]
+    nobody_joined(call("realm_join", "stranger", code=code))
 
 
 def nobody_joined(refused):

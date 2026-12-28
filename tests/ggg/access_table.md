@@ -8,7 +8,7 @@ call and checks every cell.
   **invalid**: the call fails for another reason (a wrong argument, a record the caller has none of, a realm launched).
 - **(open)**: what the realm answers in this release where the rule for that caller is not settled. A profile, a
   direct grant and the controller make a governed call directly where its department decides 1 of 1; GGG has that
-  department's seats decide. This is a known gap of this release, until the `admin` profile ends at the launch.
+  department's seats decide. This is a known gap of this release.
 - **(not yet)**: what the rule says where the realm still allows the call in this release.
 - A governed call is decided by its department's policy, which the codex or the founder sets: a vote where the policy
   asks one. Where the department decides 1 of 1, one of its own seats decides, or a seat of a department above it

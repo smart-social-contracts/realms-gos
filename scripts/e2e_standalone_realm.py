@@ -6,8 +6,8 @@ The script plays the installer: it creates the canisters, writes the frontend's
 ``canister_ids.js``, lets the backend publish into the frontend, then runs the installer's setup
 steps: ``install`` (network ``local``, the founder), ``realm`` (the name) and ``infrastructure`` (the
 product's file registry and marketplace). The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
-file so the browser test can sign as the founder. Marketplace approval stays on. Still in setup, it chooses that one
-officer decides for the root department, and makes the invite code the specs' people join with (``invite_code``).
+file so the browser test can sign as the founder. Marketplace approval stays on. Still in setup, it makes the
+invite code the specs' people join with (``invite_code``).
 
 Then it installs the extensions, as an operator does with `realms extension install`: the core ones
 and the ``--codex``'s dependencies, each at the version and digest the list of the realm's release gives

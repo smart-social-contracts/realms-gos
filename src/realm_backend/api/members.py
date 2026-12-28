@@ -123,8 +123,13 @@ def has(user, profile):
     return profile.id in {p.id for p in user.profiles}
 
 
+ENDED = "the founder profile of earlier releases has ended: a realm's founder is an administrator"
+
+
 def give(user, profile):
     """Give ``user`` the ``profile``: by role_assign, an invite or user_add alike."""
+    if profile.id == "founder":  # a realm of an earlier release still has it
+        raise Forbidden(ENDED)
     if not has(user, profile):
         user.profiles = list(user.profiles) + [profile]
 
@@ -260,8 +265,8 @@ def redeemable(code, principal):
     inv = Invite["id", digest(code)]
     if not inv or inv.revoked or inv.uses >= inv.max_uses or (inv.expires_at and chain.now() >= inv.expires_at):
         raise Fail("this invite code is not valid")
-    if UserProfile["id", inv.profile] is None:  # the founder's, in an invite of an earlier release
-        raise Fail(f"this invite code is not valid: the realm has no profile {inv.profile} any more")
+    if inv.profile == "founder":
+        raise Fail(f"this invite code is not valid: {ENDED}")
     if principal in inv.redeemed_by:
         raise Conflict("you already used this invite")
     letters.check(inv, principal)
@@ -343,8 +348,8 @@ def admission(c, args):
 def enter(c, args, inv, profile=None, record=""):
     """realm_join's writes, once ``admission`` has accepted it: the seat and profile of ``inv``, or the ``profile`` and
     census ``record`` the capital gave with its code. A generator."""
-    if profile:
-        find(UserProfile, profile)  # a capital of an earlier release may give one that has ended: before anything is written
+    if profile == "founder":  # from a capital of an earlier release: refused before anything is written
+        raise Forbidden(ENDED)
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
@@ -951,6 +956,8 @@ def profile_create(c, args):
     hold. Returns ``profile``. An optional ``department`` decides as in user_add."""
     if UserProfile["id", args["profile"]]:
         raise Conflict(f"profile {args['profile']} exists")
+    if args["profile"] == "founder":
+        raise Conflict(ENDED)
     within(c, args.get("allowed_to", []))
     it_team.refuse_grant(args.get("allowed_to"))
     UserProfile(id=args["profile"], description=args.get("description", ""), allowed_to=args.get("allowed_to", []))
