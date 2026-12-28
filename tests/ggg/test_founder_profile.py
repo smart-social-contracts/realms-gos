@@ -12,7 +12,7 @@ from api import members, setup
 from core import op
 from ggg import Invite, Member, Realm, User, UserProfile
 from kit import call, denied, ok, rows
-from test_setup import profiles, ready_to_launch
+from test_setup import at_the_root, profiles, ready_to_launch
 
 
 def founders():
@@ -75,7 +75,7 @@ def test_an_upgrade_in_setup_settles_the_one_founder_of_a_realm_an_earlier_relea
     if not founder:
         ok("role_assign", "ctl", user="bob", profile="founder")
     ok("setup_launch", founder or "bob")
-    assert "admin" in profiles(founder or "bob")
+    assert at_the_root() == [(setup.ROOT_SEAT, founder or "bob")]
     for who in {"frank", "alice", "bob"} - {founder or "bob"}:
         assert profiles(who) == ["member"]
         assert "codex.install" in call("codex_install", who, manifest={}, source="")["error"]

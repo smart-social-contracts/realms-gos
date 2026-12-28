@@ -1,33 +1,25 @@
-"""`realms local setup` launches as a GaaS install does: the host makes the founder the realm's administrator while it
-is in setup. A founder that is the local identity, which controls the canisters and makes the calls, is not given it
-(the realm refuses anybody a role_assign on themselves)."""
+"""`realms local setup` launches the realm, which seats its founder in the root department (tests/ggg/test_setup.py)."""
 
 import json
 from contextlib import ExitStack
 from unittest.mock import patch
+
+import pytest
 
 from realms.cli.commands import local
 
 
 class Realm:
     """A local realm in setup, as far as `realms local setup` calls it. Every call comes from ``controller``, the local
-    identity, and like the realm (role.assign's parties, tests/ggg/test_setup.py) it refuses a role_assign on the
-    caller."""
+    identity."""
 
     def __init__(self, founder, controller="ctl-principal"):
-        self.founder, self.controller, self.admins, self.calls = founder, controller, set(), []
+        self.founder, self.controller, self.calls = founder, controller, []
 
     def op(self, state, name, args=None, *, read=False, check=True, timeout=300):
         self.calls.append((name, args))
         if name == "setup_state":
             return {"status": "setup", "founder": self.founder, "realm": {"name": "Agora"}}
-        if name == "role_assign":
-            if args["user"] == self.controller:
-                return {"ok": False, "kind": "forbidden", "error": "role_assign: you are a party to this matter"}
-            if args["user"] in self.admins:
-                return {"ok": False, "error": f"{args['user']} already has admin"}
-            self.admins.add(args["user"])
-            return {"ok": True}
         if name == "setup_launch":
             return {"ok": True, "status": "alpha"}
         if name == "invite_create":
@@ -58,26 +50,9 @@ def run(realm):
     return [(name, args) for name, args in realm.calls if name in ("role_assign", "setup_launch")]
 
 
-def test_the_founder_is_made_administrator_before_the_launch():
-    realm = Realm(founder="founder-principal")
-    assert run(realm) == [("role_assign", {"user": "founder-principal", "profile": "admin"}), ("setup_launch", None)]
-
-
-def test_a_founder_who_already_is_administrator_is_not_made_one_twice():
-    realm = Realm(founder="founder-principal")
-    realm.admins.add("founder-principal")
-    assert run(realm)[-1] == ("setup_launch", None)
-
-
-def test_a_founder_that_controls_the_canisters_is_not_made_administrator_by_its_own_call():
-    """The default of `realms local start`: the founder is the local identity, which makes the calls."""
-    assert run(Realm(founder="ctl-principal")) == [("setup_launch", None)]
-
-
-def test_the_stand_in_refuses_the_caller_a_role_assign_on_itself_as_the_realm_does():
-    realm = Realm(founder="ctl-principal")
-    refused = realm.op({}, "role_assign", {"user": "ctl-principal", "profile": "admin"})
-    assert refused["ok"] is False and "you are a party to this matter" in refused["error"]
+@pytest.mark.parametrize("founder", ["founder-principal", "ctl-principal"])
+def test_the_realm_launches_and_gives_its_founder_their_seat_itself(founder):
+    assert run(Realm(founder=founder)) == [("setup_launch", None)]
 
 
 def test_start_codex_with_the_local_identity_as_founder_invites_and_launches(tmp_path, capsys):

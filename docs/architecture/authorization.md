@@ -166,8 +166,9 @@ Profiles are created at setup ([`api/setup.py`](../../src/realm_backend/api/setu
 - `founder` holds the setup permissions: `realm.configure` and its parts `realm.configure.branding`, `.tokens`,
   `.infrastructure` and `.trust_policy`, `realm.register`, `codex.install`, `extension.install`, `governance.update`,
   `it_team.set` and `org.set_policy`. A realm has one founder. In setup its host alone can name another in their place,
-  with `role_assign`; no invite does. It is removed when the realm launches: the founder then gets `admin`, unless the
-  root department decides by a vote (an `admin` the host gave in setup stays).
+  with `role_assign`; no invite does. It is removed when the realm launches, with an `admin` the host
+  gave the founder in setup: from then on their permissions come from a seat of the root department
+  ([how a realm starts](governance-and-delegation.md#governed-operations)).
 
 ## Special cases
 

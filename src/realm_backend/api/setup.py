@@ -12,13 +12,13 @@ from core import sandbox
 from api import tasks
 from core.db import CONVERT_IDS, PAGE_MAX, Conflict, Fail, Forbidden, Unavailable, convert_legacy_indexes, page, view
 from api.extensions import trust
-from ggg import Calendar, Department, Event, Fund, Member, Realm, Registry, Treasury, User, UserProfile
+from ggg import Calendar, Department, Event, Fund, Member, Position, Realm, Registry, Treasury, User, UserProfile
 from ic_python_db import Database, Entity
 from api import codex, installs, proposals
-from core.op import WouldWait, audit, by_one, call, dispatch, on_behalf, op, ops, watched
+from core.op import WouldWait, audit, call, dispatch, on_behalf, op, ops, watched
 from core.ratio import ONE
 from core.pending import quoted, without_secrets
-from api.members import give, has, in_charge
+from api.members import has, in_charge
 from api.proposals import root
 
 VERSION = "VERSION_PLACEHOLDER"
@@ -33,8 +33,8 @@ PROFILES = {
         "identity.submit", "attribute.submit", "license.apply", "request.file", "tax.declare", "bid.submit",
         "extension.call",
     ],
-    # Held by the realm's one founder (name_founder), only while the realm is in setup (I-ADM-2): the launch ends it. Where
-    # one officer decides for the realm, its founder is then the administrator (setup_launch).
+    # Held by the realm's one founder (name_founder), only while the realm is in setup (I-ADM-2): from the launch the
+    # founder has a seat of the root department instead (seat_founder).
     "founder": [
         "realm.configure", "realm.configure.branding", "realm.configure.tokens", "realm.configure.infrastructure",
         "realm.configure.trust_policy", "realm.register", "codex.install", "extension.install", "governance.update",
@@ -667,11 +667,11 @@ def host_infrastructure(c, args):
 @op("realm.configure", returns="realm")
 def setup_launch(c, args):
     """Open the realm (status ``alpha``; a quarter takes its capital's stage). Configuration is governed from now on, and
-    the setup rights end. Where one officer decides for the root department, as in every realm until its codex or
-    somebody in setup says otherwise, the founder becomes the realm's administrator and goes on deciding alone; where the
-    root votes, also when the codex's ``on_stage_change`` puts it to a vote now, the launch makes nobody administrator.
-    That hook may also give the founder's place to somebody else. An administrator the host named in setup stays one.
-    Returns ``realm`` and its ``status``."""
+    the setup rights end: the founder takes a seat of the root department (``seat_founder``), its only one unless a codex
+    or somebody in setup made others. Where the root decides by one officer, as in every realm until its codex or somebody
+    in setup says otherwise, they go on deciding alone; where it votes, the members decide. The codex's
+    ``on_stage_change`` runs next, and may end that seat or give it to somebody else. Returns ``realm`` and its
+    ``status``."""
     realm, d = Realm["1"], draft()
     if realm.status != "setup":
         raise Conflict("the realm has already launched")
@@ -680,20 +680,27 @@ def setup_launch(c, args):
     stage = launch_stage()
     if not proposals.quorum_decided():
         raise Conflict(proposals.UNDECIDED_QUORUM)
-    founder = User["id", d["founder"]] if d.get("founder") else None
-    rights, admin = UserProfile["founder"], UserProfile["admin"]
-    made = founder is not None and has(founder, rights) and by_one(root().policy) and not has(founder, admin)
-    if founder is not None:
-        founder.profiles = [p for p in founder.profiles if p.id != rights.id]
-    if made:
-        give(founder, admin)
+    founder, rights = User["id", d["founder"]] if d.get("founder") else None, UserProfile["founder"]
+    if founder is not None and has(founder, rights):
+        seat_founder(founder)
     rights.allowed_to = []  # from the launch it gives nobody anything, a seat an earlier release made with it included
     remember("setup", {**d, "launched_at": chain.now()})
     yield from enter(stage)
-    if made and not by_one(root().policy):  # the codex put the root to a vote as the realm launched
-        founder = User["id", founder.id]
-        founder.profiles = [p for p in founder.profiles if p.id != "admin"]
     return {"realm": realm.id, "status": stage}
+
+
+ROOT_SEAT = "administration.root"
+
+
+def seat_founder(founder):
+    """Give ``founder`` the seat of the root department that holds every permission, in place of the founder profile and
+    of an ``admin`` one the host gave them in setup."""
+    from api import orgs  # it imports this module through api.members
+
+    seat = Position["id", ROOT_SEAT] or Position(id=ROOT_SEAT, department=root(), title="Root", profile=UserProfile["admin"])
+    if not any(a.user == founder.id for a in orgs.seated(seat)):
+        orgs.fill(seat, founder.id)
+    founder.profiles = [p for p in founder.profiles if p.id not in ("founder", "admin")]
 
 
 def enter(stage, hook_now=True):

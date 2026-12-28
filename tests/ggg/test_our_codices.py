@@ -36,7 +36,8 @@ DAY = 86_400
 
 
 def founded(codex):
-    """A realm in setup with ``codex`` installed by its founder, who holds the admin profile, as on GaaS."""
+    """A realm in setup with ``codex`` installed by its founder, whom the host makes an administrator too: the tests seat people
+    in setup as them."""
     setup.start()
     Realm["1"].require_marketplace_approval = False  # the package is sent inline, as in test_codex
     Token["REALM"] or Token(id="REALM", ledger=LEDGER, indexer="realm-indexer", decimals=8, fee=10)
@@ -117,9 +118,10 @@ def test_the_codex_decides_the_root_policy_and_the_quorum_so_its_realm_launches(
     assert orgs.policy_chosen_by(Department["Administration"]) == "codex" and out["policies"] == []
     assert orgs.shown_policy(Department["Administration"].policy) == "a majority of the votes cast, quorum 20 %"
     members(PAYEE)
-    ok("role_revoke", "ctl", user=FOUNDER, profile="admin")  # as where no host made the founder one
     assert ok("setup_launch", FOUNDER)["status"] == "alpha"
-    assert not direct(Department["Administration"]) and "all" not in auth.permissions(FOUNDER)  # a member like the others
+    assert not direct(Department["Administration"]) and "all" in auth.permissions(FOUNDER)  # from their seat of the root
+    assert [p.id for p in User[FOUNDER].profiles] == ["member"]
+    assert ok("realm_configure", FOUNDER, welcome_message="Hello")["requires_vote"]  # where the members decide
 
 
 @pytest.mark.parametrize("codex", SEEDED)

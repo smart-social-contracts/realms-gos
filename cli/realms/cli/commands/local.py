@@ -966,14 +966,6 @@ def setup_command(codex: str, codex_version: Optional[str], token_canister: str,
     setup = op(state, "setup_state")
     if not setup["realm"].get("name"):
         op(state, "setup_step", {"step": "realm", "name": codex})
-    founder = setup.get("founder") or ""
-    if founder and founder != state.get("principal"):
-        # As GaaS does, so that the founder is an administrator under a codex that votes too. Not a founder that is the
-        # local identity, which makes these calls: the realm refuses anybody a role_assign on themselves.
-        console.print(f"  role_assign {founder} admin")
-        given = op(state, "role_assign", {"user": founder, "profile": "admin"}, check=False)
-        if not given.get("ok") and "already has" not in str(given.get("error")):
-            _fail(f"role_assign {founder} admin: {given.get('error')}")
 
     if before_launch is not None:
         before_launch()

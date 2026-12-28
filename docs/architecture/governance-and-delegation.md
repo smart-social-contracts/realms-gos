@@ -59,17 +59,18 @@ When someone calls a governed operation:
 **A realm starts with its founder, who decides alone.** While the realm is in setup the root department decides
 directly, whatever its policy says (GGG has the founder configure a realm in setup without votes); every other
 department keeps its own policy, and a delegate's call is filed or prepared as at any time. The root's policy holds from
-the launch. It starts as 1 of 1: whoever holds a permission acts alone for the whole realm, its money included, and
-`setup_launch` makes the founder that person, by giving them the `admin` profile in place of the setup one. Nobody is
-asked to choose it.
+the launch. It starts as 1 of 1: whoever holds a seat of the root acts alone for the whole realm, its money included, and
+`setup_launch` seats the founder there, in the position `administration.root`, whose profile gives every permission. By
+default it is the root's only seat. The founder keeps no other profile than `member`: an `admin` one the host gave them
+in setup ends at the launch. Nobody is asked to choose any of this.
 
 **A codex, or the realm, changes that.** Where a codex puts what the whole realm decides to a vote, when it is installed
-or in its `on_stage_change` at the launch, the launch makes nobody administrator: the founder is a member like the
-others. That hook can also give the founder's place to somebody else, with `role_assign` and `role_revoke`; a layered
-codex's `on_setup_launch` runs once the launch is over, so it takes the profile itself. The founder can put the root to a
-vote in setup or after the launch (`department_set_policy`), and name other administrators once the realm has launched
-(`role_assign`). An administrator the host named in setup, as the hosted portal and `realms local` name the founder, stays
-one, also where the root votes. A realm launched before this release keeps its rule and its administrators.
+or in its `on_stage_change` at the launch, the founder has the seat and the members decide: what the root or a department
+under it decides, the founder proposes, and what no vote governs, such as an invite, they do. That hook can also give the
+seat to somebody else, with `department_expel` and `appoint`; a layered codex's `on_setup_launch` does so once the launch
+is over. The founder can put the root to a vote in setup or after the launch (`department_set_policy`), and once the realm
+has launched seat others beside them (`position_edit` for the `headcount`, `appoint`). A realm launched before this
+release keeps its rule and its administrators.
 
 The realm records who chose each department's policy, as it does for the voting rules: a codex, or governance
 (`department_set_policy` by the founder, a vote, or a capital for its new quarter); a policy other than the default (1 of

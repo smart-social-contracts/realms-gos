@@ -180,8 +180,8 @@ test('a codex install is voted and executed', async ({ page }) => {
 	expect((status.codex as { id: string }).id).toBe(`syntropia@${newer}`);
 });
 
-// After launch the founder is a member like the others: administering the realm, as releasing it, is
-// something a vote gives. A role assignment is a proposal of its own kind, and the next ones need it.
+// After the launch the founder has a seat of the root department, which decides by a vote here: they file, the members
+// decide. A role assignment is a proposal of its own kind, and tax.spec.ts exempts who has this profile.
 test('a role assignment is voted and executed', { tag: '@basic' }, async ({ page }) => {
 	const founder = founderIdentity(realm);
 	const filed = await runOp(
