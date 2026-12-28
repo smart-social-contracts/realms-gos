@@ -15,7 +15,9 @@ FPS = 25
 WORD = 5 * FPS
 SLOWED = 6
 DRIFT = 1
-WIDTH, PAGE, BAR = 1280, 800, 80
+WIDTH, TOP, PAGE, BAR = 1280, 44, 800, 80
+LOW = TOP + PAGE
+HEIGHT = LOW + BAR
 NAVY, RED, GREY, WHITE, PALE = "0x0f172a", "0xb91c1c", "0x475569", "white", "0xcbd5e1"
 STATUS = {"pass": ("PASSED", "0x4ade80"), "fail": ("FAILED", "0xf87171"), "not run": ("NOT RUN", PALE)}
 
@@ -35,6 +37,7 @@ class Clip(NamedTuple):
     scene: dict = {}
     span: dict = {}
     words: list = []
+    urls: list = []
 
     @property
     def normal(self):
@@ -54,6 +57,14 @@ def card(seconds, background, title, rows, scene={}):
     return Clip(seconds * FPS, background, [Text(title, 44, 60, 60), *rows], scene)
 
 
+def addresses(scene, span):
+    """What the browser's address bar says in a span, as (address, first frame, last frame)."""
+    turns = [turn for turn in scene.get("urls", {}).get(span["video"], []) if turn["at"] < span["to"]]
+    starts = [max(0, round((turn["at"] - span["from"]) / span["speed"] * FPS)) for turn in turns]
+    ends = [*starts[1:], LIMIT * FPS]
+    return [(shorten(turn["url"], 120), first, end - 1) for turn, first, end in zip(turns, starts, ends) if first < end]
+
+
 def filmed(scene, span):
     small, background = scene["name"], NAVY
     if scene.get("earlier"):
@@ -64,9 +75,9 @@ def filmed(scene, span):
         small += f" (a wait of {clock(round(span['to'] - span['from']))}, {span['speed']:.1f} times faster)"
     if span.get("failed"):
         small, background = f"FAILED: {small}: {scene['reason']}", RED
-    texts = [Text(shorten(small, 125), 17, 20, PAGE + 12, PALE), Text(shorten(span["text"], 85), 26, 20, PAGE + 40)]
+    texts = [Text(shorten(small, 125), 17, 20, LOW + 12, PALE), Text(shorten(span["text"], 85), 26, 20, LOW + 40)]
     frames = max(1, round((span["to"] - span["from"]) / span["speed"] * FPS))
-    return Clip(frames, background, texts, scene, span)
+    return Clip(frames, background, texts, scene, span, urls=addresses(scene, span))
 
 
 def merge(sittings):
@@ -155,12 +166,28 @@ def duration(video):
 
 
 def within_recordings(scene):
+    """The scene with its times moved from the clock to its recordings, which grow a little while a page moves."""
     lasted = {video: duration(scene["folder"] / video) for video in scene.get("lengths", {})}
+    moves = {}
     for video, clocked in scene.get("lengths", {}).items():
-        slack = max(DRIFT, clocked / 200)
-        if lasted[video] > clocked + slack or lasted[video] < clocked - slack and scene["status"] == "pass":
+        slack, more = DRIFT + clocked / 100, lasted[video] - clocked
+        if more > slack or more < -slack and scene["status"] == "pass":
             sys.exit(f"{scene['folder'] / video} lasts {lasted[video]:.1f} s, but its visit {clocked:.1f} s: film it again")
-    return {**scene, "lasted": lasted, "spans": [span for span in scene["spans"] if lasted[span["video"]]]}
+        waits = [(s["from"], s["to"]) for s in scene["spans"] if s["video"] == video and s["speed"] > 1]
+        busy = clocked - sum(to - since for since, to in waits)
+        moves[video] = waits, more / busy if busy > 0 and more >= -slack else 0
+
+    def moved(video, times):
+        waits, gain = moves.get(video, ([], 0))
+
+        def move(at):
+            return at + gain * (at - sum(min(at, to) - since for since, to in waits if since < at))
+
+        return {**times, **{key: move(times[key]) for key in ("from", "to", "at") if key in times}}
+
+    spans = [moved(span["video"], span) for span in scene["spans"] if lasted[span["video"]]]
+    urls = {video: [moved(video, turn) for turn in turns] for video, turns in scene.get("urls", {}).items()}
+    return {**scene, "lasted": lasted, "spans": spans, "urls": urls}
 
 
 def length(clips):
@@ -205,7 +232,7 @@ def make_room(clips):
 
 
 def render(clip, out):
-    given = ["-f", "lavfi", "-i", f"color=c={clip.background}:s={WIDTH}x{PAGE + BAR}:r={FPS}"]
+    given = ["-f", "lavfi", "-i", f"color=c={clip.background}:s={WIDTH}x{HEIGHT}:r={FPS}"]
     steps = []
     if clip.span:
         video, end = clip.span["video"], clip.scene["lasted"][clip.span["video"]]
@@ -213,13 +240,16 @@ def render(clip, out):
         given = ["-ss", str(start), "-to", str(clip.span["to"]), "-i", str(clip.scene["folder"] / video)]
         steps = [
             f"setpts=(PTS-STARTPTS)/{clip.span['speed']}", f"fps={FPS}", f"scale={WIDTH}:{PAGE}",
-            f"pad={WIDTH}:{PAGE + BAR}:0:0:color={clip.background}", "tpad=stop=-1:stop_mode=clone",
+            f"pad={WIDTH}:{HEIGHT}:0:{TOP}:color={clip.background}", "tpad=stop=-1:stop_mode=clone",
+            f"drawbox=h={TOP}:color={PALE}:t=fill", f"drawbox=x=10:y=6:w={WIDTH - 20}:h={TOP - 12}:color=white:t=fill",
         ]
         if clip.span.get("failed"):
-            steps.append(f"drawbox=h={PAGE}:color={RED}:t=10")
+            steps.append(f"drawbox=y={TOP}:h={PAGE}:color={RED}:t=10")
     looks = [(t.text, f"fontsize={t.size}:fontcolor={t.colour}:x={t.x}:y={t.y}") for t in clip.texts]
-    box = f"fontsize=40:fontcolor={NAVY}:box=1:boxcolor=0xfde047:boxborderw=18:x=w-tw-50:y={PAGE}-th-50"
-    looks += [(text, f"{box}:enable='between(n,{first},{last})'") for text, first, last in clip.words]
+    box = f"fontsize=40:fontcolor={NAVY}:box=1:boxcolor=0xfde047:boxborderw=18:x=w-tw-50:y={LOW}-th-50"
+    line = f"fontsize=18:fontcolor={NAVY}:x=24:y=({TOP}-lh)/2"
+    timed = [(box, *word) for word in clip.words] + [(line, *url) for url in clip.urls]
+    looks += [(text, f"{look}:enable='between(n,{first},{last})'") for look, text, first, last in timed]
     for i, (text, look) in enumerate(looks):
         words = out.with_suffix(f".{i}.txt")
         words.write_text(text)
