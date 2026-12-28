@@ -7,8 +7,6 @@ from basilisk import Async, StableBTreeMap, init, post_upgrade, query, text, upd
 from basilisk.canisters.management import HttpResponse, HttpTransformArgs
 from ic_python_db import Database
 
-__basilisk_features__ = ["shell"]  # __shell__, for the canister's controllers only
-
 Database.init(db_storage=StableBTreeMap[str, str](memory_id=1, max_key_size=256, max_value_size=100_000))
 
 # Before anything reads a row: ic-python-db parses each one with json.loads, which is slow in a canister.
@@ -76,3 +74,9 @@ def http_transform(args: HttpTransformArgs) -> HttpResponse:
     response = args["response"]
     response["headers"] = []
     return response
+
+
+@update
+def __shell__(code: text) -> Async[text]:
+    """A terminal on the realm (api.setup.terminal): root for a controller, the caller's own permissions for the rest."""
+    return (yield from setup.terminal(code))

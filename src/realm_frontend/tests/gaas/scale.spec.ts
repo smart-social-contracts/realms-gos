@@ -2,8 +2,9 @@
 // brings the stack up and prepares the portal (scripts/e2e_gaas_scale.py writes GAAS_JSON, with a voucher);
 // on a stack that is up, `npx playwright test -c playwright.gaas.config.ts scale.spec.ts` runs this file alone.
 // A visitor signs in on the portal and launches a realm (Alpha: credits, no payment); the founder walks the
-// setup wizard, choosing a voting window of zero (open until certain); registration is open and auto-scaling
-// on. Members join through the Terms until the capital is 90% full and the realm proposes its next quarter. A
+// setup wizard, choosing a voting window of zero (open until certain) and one officer, the founder, for the root;
+// auto-scaling is on. The realm takes members by invitation: the founder makes a code, and members join with it
+// through the Terms until the capital is 90% full and the realm proposes its next quarter. A
 // member files a proposal through the voting form, the members vote both through, Casals builds the quarter,
 // the capital adopts it, and the next member to join lands in it.
 //
@@ -12,8 +13,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Browser, type FrameLocator, type Page } from '@playwright/test';
 import { Actor, HttpAgent } from '@icp-sdk/core/agent';
 import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
+import { done } from '../standalone/fixtures/ops';
 import { exposeSigner, needsRootKey, openInPortal, readOp, type StandaloneRealm } from '../standalone/fixtures/realm';
 import { LAUNCH_TIMEOUT, launchThroughWizard } from '../standalone/fixtures/wizard';
+import { launchFromPortal } from './portal';
 
 interface Gaas {
 	network_url: string;
@@ -124,41 +127,6 @@ async function job(id: string): Promise<Job> {
 	return out.Ok;
 }
 
-/**
- * The portal's launch wizard for a realm called ``realmName``: platform, basics (the name), subnet, review & deploy.
- * Alpha has no payment step: the review shows the realm's price in credits and nothing to pay. (A registry in
- * can_test_mode, as on every local stack, launches without taking the credits, so the balance is not checked
- * here.) Returns the job id.
- */
-async function launchFromPortal(page: Page, realmName: string): Promise<string> {
-	await page.goto(`${G.portal_url}/deploy-gos`, { waitUntil: 'networkidle' });
-	const next = page.getByRole('button', { name: 'Continue' });
-	const name = page.locator('#name');
-	// The first click can land before the wizard has hydrated: click until the next step shows.
-	await expect(async () => {
-		await next.click();
-		await expect(name).toBeVisible({ timeout: 2_000 });
-	}).toPass({ timeout: 60_000 });
-	await name.fill(realmName);
-	await snap(page, 'portal-basics');
-	await next.click();
-	await next.click();
-	const launch = page.getByRole('button', { name: 'Launch realm' });
-	// The credits load after the page: refresh them until the launch button shows.
-	const refresh = page.getByRole('button', { name: 'Refresh' });
-	await expect(async () => {
-		if (await refresh.isVisible()) await refresh.click();
-		await expect(launch).toBeVisible({ timeout: 3_000 });
-	}).toPass({ timeout: 60_000 });
-	await snap(page, 'portal-review');
-	await expect(page.locator('.deploy-cost')).toHaveText(/Cost: \d+ credits/);
-	await expect(page.getByText(/pay with card|stripe/i), 'Alpha has no payment step').toHaveCount(0);
-	await launch.click();
-	await page.waitForURL(/\/my-dashboard\/deployments\?job=/, { timeout: 120_000 });
-	await snap(page, 'portal-deployment');
-	return new URL(page.url()).searchParams.get('job')!;
-}
-
 let realm: StandaloneRealm;
 
 const readIdl = ({ IDL }: { IDL: typeof import('@icp-sdk/core/candid').IDL }) =>
@@ -249,15 +217,26 @@ async function acceptTerms(page: Page, frame: FrameLocator, seat: number) {
 	await proceed.click();
 }
 
-/** Member ``seat`` joins through the realm's join page, Terms included; returns the quarter it joined. */
+/** The invite code the members join with: the realm takes members by invitation (Syntropia from 1.3.0). The founder,
+ * the administrator, makes one for all of them after the launch; a quarter redeems a code of the capital's too. */
+let inviteCode = '';
+
+/** Member ``seat`` joins with the invite code through the realm's join page, Terms included; returns the quarter it
+ * joined. */
 async function join(browser: Browser, seat: number): Promise<string> {
-	return asMember(browser, seat, '/join', async (page, frame) => {
+	return asMember(browser, seat, `/join?code=${encodeURIComponent(inviteCode)}`, async (page, frame) => {
 		await pickTestIdentity(page, frame, seat);
 		// A realm of more than one quarter asks which is yours (#900); a newcomer says they are new.
 		if (quarterIds.length > 1) {
 			await frame.getByRole('button', { name: "I don't know it, or I'm new here" }).click({ timeout: 120_000 });
 		}
 		await acceptTerms(page, frame, seat);
+		// The code comes with the link; a page the identity picker loaded again without it gets it typed in.
+		const code = frame.locator('#invite-code');
+		if ((await code.isVisible()) && (await code.isEditable()) && !(await code.inputValue())) {
+			await code.fill(inviteCode);
+			await code.press('Enter');
+		}
 		const quarter = frame.getByText(/JOINING QUARTER/i).locator('xpath=..');
 		const joinButton = frame.getByRole('button', { name: 'Join Realm' });
 		await expect(joinButton).toBeEnabled({ timeout: 120_000 });
@@ -339,7 +318,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 
 	if (!REUSE) await test.step('the founder launches the realm from the portal', async () => {
 		expect((await redeemVoucher(founder, G.voucher_code)).success, 'the voucher pays for one realm').toBe(true);
-		const id = await launchFromPortal(page, G.realm_name);
+		const id = await launchFromPortal(page, G.portal_url, G.realm_name, snap);
 		let done: Job | undefined;
 		await expect
 			.poll(
@@ -381,6 +360,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 				welcome: WELCOME,
 				manifesto: MANIFESTO,
 				votingWindowDays: 0,
+				rootChoice: 'officer',
 				snap
 			});
 		} finally {
@@ -404,6 +384,12 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 		const scale = await readOp(realm, 'scale_status');
 		expect(scale.enabled, 'auto-scaling is on').toBe(true);
 		expect(scale.scale_at, 'a test network scales at 9 of 10').toBe(9);
+	});
+
+	await test.step('the founder makes the invite code the members join with', async () => {
+		const made = await done<{ invite: { code: string } }>(realm, 'invite_create', { max_uses: 50 }, founder);
+		inviteCode = made.invite.code;
+		expect(inviteCode, 'an invite code').not.toBe('');
 	});
 
 	await test.step('members join until the capital is 90% full; the realm proposes a quarter', async () => {
@@ -457,9 +443,10 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 					if (scale.pending?.error) console.log(`adoption: ${scale.pending.error}`);
 					const sub = (await directory()).find((q) => !q.capital);
 					quarter = sub?.id ?? '';
-					return sub?.status ?? 'waiting';
+					// It counts as active from its first sync: the capital gives it the extensions and launches it after that.
+					return `${sub?.status ?? 'waiting'}${scale.pending ? ', being set up' : ''}`;
 				},
-				{ message: 'the new quarter is registered and active', timeout: 20 * 60 * 1000, intervals: [5_000] }
+				{ message: 'the new quarter is active and set up', timeout: 20 * 60 * 1000, intervals: [5_000] }
 			)
 			.toBe('active');
 		const info = (await readOp({ ...realm, realm_backend: quarter }, 'realm_info')) as any;
@@ -491,7 +478,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 // its frontend serves. A realm of its own, with a voucher of its own, so this test runs alone too.
 test('#58: a realm is live only after its frontend has finished uploading', async ({ page }) => {
 	expect((await redeemVoucher(testIdentity(0), G.live_voucher_code)).success, 'the voucher pays for one realm').toBe(true);
-	const id = await launchFromPortal(page, `${G.realm_name}-live`);
+	const id = await launchFromPortal(page, G.portal_url, `${G.realm_name}-live`, snap);
 	const visitRealm = page.getByRole('link', { name: /Visit Realm/ });
 	const deadline = Date.now() + 20 * 60 * 1000;
 	for (;;) {
@@ -518,4 +505,3 @@ async function ledgerSymbol(): Promise<string> {
 	});
 	return ledger.icrc1_symbol();
 }
-

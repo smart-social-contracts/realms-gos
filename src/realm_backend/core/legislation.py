@@ -529,7 +529,7 @@ def _in_own_message(effects):
     it: here it undoes only that message, and comes back as a rejected call, which is the chapter's failure, while the
     operation that ran the hook, and a scheduled codex switch it belongs to, stand (§9.3). A call and not a timer: a
     trap in a timer would erase the record of its own failure. Where nothing can wait for another canister
-    (``awaitable``: an operation that another one runs through ``core.op.call``, as ``shell.execute``,
+    (``awaitable``: an operation that another one runs through ``core.op.call``, as ``shell``'s ``expr``,
     ``extension.call`` and the controller's ``__shell__`` do) they run where they are, as before (§9.3). Returns the
     errors. A generator."""
     if not effects:

@@ -121,24 +121,63 @@ It needs sibling checkouts of Casals, file-registry and gos-as-a-service, both C
 (or `CASALS_DIR`, `FILE_REGISTRY_DIR`, `GAAS_DIR`), and the tools of [`scripts/local_up.sh`](../../scripts/local_up.sh).
 It builds in those checkouts (`.basilisk`, `node_modules`, `dist`, regenerated `.did` files in gos-as-a-service), so
 use clean ones. Every test records screenshots and video into `src/realm_frontend/test-results/gaas`, and the HTML report is in `playwright-report/gaas`. A step the
-spec had to repeat (a reloaded join page) is a `workaround` annotation in the report. The workflow [`realms-gaas-e2e.yml`](../../.github/workflows/realms-gaas-e2e.yml) runs the same script nightly and on
-demand, and uploads both folders.
+spec had to repeat (a reloaded join page) is a `workaround` annotation in the report. The job `gaas` of [`nightly.yml`](../../.github/workflows/nightly.yml) runs the same script every night and in a
+release, and uploads both folders.
+
+### The release video
+
+One spec plays a release rehearsal and films the platform's own pages: portal, new realm, second member, vote,
+marketplace, AI assistant, upgraded realm and a treasury payment. The same spec runs on a local stack and on staging;
+only the JSON file differs. A scene that lacks an input is "not run", with the reason.
+
+```bash
+cd src/realm_frontend
+JOURNEY_JSON=one.json npx playwright test -c playwright.release.config.ts journey.spec.ts
+JOURNEY_JSON=two.json npx playwright test -c playwright.release.config.ts journey.spec.ts
+../../scripts/release_video.py OUT1 OUT2 --result result.json --staging-pass staging_pass.py --video release.mp4
+```
+
+Fields of the JSON file ([`target.ts`](../../src/realm_frontend/tests/release/target.ts)). A key is the path of a file
+(PEM, hex seed or seed phrase), or `{"session": ..., "delegation": ...}`: a throwaway key's file and the chain
+`icp identity delegation sign` printed for it, so an account's own key stays where it is.
+
+- `out`: a new folder for this sitting. `scenes`: the ones to film, by the words before the colon; all when left out.
+- `network_url`, `portal_url`, `marketplace_url`, `token_ledger`; `browser_args`: extra arguments for Chromium.
+- `versions` (always): pages (`url`) that have to name a `version`, filmed first in every sitting. `realm_version`: what
+  every realm filmed must run.
+- `invitation_code` (unused), `realm_name` (new) and `codex` (Agora when left out) make the realm. `founder_key` and
+  `member_key` are its people, made for the sitting when left out. With both, `realm_url` films more scenes in a realm
+  made earlier.
+- `payer_key` pays the new treasury (give both people's keys too); on a ledger in test mode, `mint: true` does.
+- `assistant: true` asks the AI assistant a question in the portal, on the realm's page, in its treasury, on a proposal
+  and with a law's Explain button. Any answer passes. Staging only: a local platform has no assistant.
+- `upgraded`: `url` in the portal, a member's `key`, and what has to be there still: `members`, a `proposal` with its
+  `yes` and `no` votes, and the `balance` as the vault writes it (whoever holds `key` needs `treasury.view` for that).
+
+An `out` folder keeps `journey.json` (each scene's result) and the uncut `recordings`. The script prints the video's
+length and sha256, and refuses more than 10 minutes. A scene filmed twice shows its latest take, and the end card says
+how the earlier ones ended. A visit shows from its first caption on, which says how much came before. Before a caption
+or a click, the film waits until the page has loaded (10 seconds at most) and one second more; a ring marks each
+click, a page longer than the screen is scrolled to its end the first time it shows, and the browser's address is on
+top. The title names the versions a scene checked; a video filmed on a local platform says so. Invitation codes and
+email addresses are masked in every recording, but not in the address, where a realm's own invitation shows. Each new
+realm needs an unused invitation code and a new name.
 
 ## In CI
 
 [The GitHub workflows](ci.md) lists every workflow, when it runs and what to do when it is red.
 
-[`ci-pr.yml`](../../.github/workflows/ci-pr.yml) runs on every pull request to `main` or a `feat/**` branch, on every
-push to `main` and by hand. Its `backend` job is the unit gate: it needs no secrets and no replica, and is the one place
-these suites run: `tests/ggg` (once through each operation's `ggg_` method, with coverage floors), `tests/backend`,
-`tests/scripts`, the layered codex library (`cli/tests/test_legislation*.py`), the extension sandbox ratchet and the
-generated GGG methods and zone data, then a coverage floor for all of `src/realm_backend`. `tests/backend/marketplace`
-runs in the realm's environment, not on the marketplace's own pins (`src/marketplace_backend/requirements.txt`). Its
-`unit` job runs the CLI tests and every realm frontend test file, each with a coverage floor, and the svelte-check
-ratchet (`npm run check:ratchet` in `src/realm_frontend`, against `svelte-check-baseline.json`); `lint`, the packed
-wasms on PocketIC (`realm-wasm`) and e2e (`realms-e2e.yml`) complete it, the last two on pull requests only.
-`realms-e2e.yml` can also be run by hand. `scripts/loc_budget.py` is not in CI yet. Run the unit gate before a pull
-request:
+[`pr.yml`](../../.github/workflows/pr.yml) runs on every pull request to `main` or a `feat/**` branch, on `main` after
+every merge and every night, and in a release. Its `backend` job is the unit gate: it needs no secrets and no replica, and is the one place
+these suites run: `tests/ggg` (once through each operation's `ggg_` method, with coverage floors),
+`tests/backend`, `tests/scripts`, the layered codex library (`cli/tests/test_legislation*.py`), the extension sandbox ratchet and the generated GGG methods and zone data, then a coverage floor for all of
+`src/realm_backend`. `tests/backend/marketplace` runs in the realm's environment, not on the marketplace's own pins
+(`src/marketplace_backend/requirements.txt`). Its `unit` job runs the CLI tests and every realm frontend test file, each
+with a coverage floor, and the svelte-check ratchet (`npm run check:ratchet` in `src/realm_frontend`, against
+`svelte-check-baseline.json`); `lint`, the packed wasms on PocketIC (`realm-wasm`) and six browser tests
+(`browser`, which is [`scripts/e2e_basic.sh`](../../scripts/e2e_basic.sh)) complete it. The rest of the browser tests
+run every night ([`nightly.yml`](../../.github/workflows/nightly.yml)). `scripts/loc_budget.py` is not in CI
+yet. Run the unit gate before a pull request:
 
 ```bash
 pip install -r requirements.txt -e cli/ ic-py==1.0.1 pytest

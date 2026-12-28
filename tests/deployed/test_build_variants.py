@@ -5,7 +5,7 @@ place the built code is known to behave as shipped. See realms-gos#395.
 """
 
 import pytest
-from pack_realm_backend import pack, snapshot_version
+from pack_realm_backend import snapshot_version
 from pic import Canister
 
 # Every switch a test or demo realm sets through ``test_flags``.
@@ -57,9 +57,9 @@ def test_the_test_wasm_accepts_test_flags_only_off_production_or_when_allowed_at
         assert "test flags" in out["error"]
 
 
-def test_a_release_build_reports_its_version(people):
+def test_a_release_build_reports_its_version(wasm_of, people):
     """The release workflow stamps the tag through the packer; a placeholder left in would ship as the version."""
-    realm = Canister(pack(version="v9.9.9"), installer=people["installer"])
+    realm = Canister(wasm_of("production", version="v9.9.9"), installer=people["installer"])
     assert realm.call("status", query=True)["version"] == "v9.9.9"
 
 

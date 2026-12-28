@@ -241,8 +241,6 @@ test('a member files a case against another member', async ({ page }) => {
 		await expect(created).toBeVisible({ timeout: 120_000 });
 		dispute = /case (\S+) created!/.exec(await created.innerText())![1];
 		await snap(page, 'filed');
-
-		await expect(app.getByText(title).first()).toBeVisible();
 	} finally {
 		await close();
 	}
@@ -253,6 +251,32 @@ test('a member files a case against another member', async ({ page }) => {
 		status: 'filed',
 		case: ''
 	});
+});
+
+test('the member finds the case in their list, with no button to accept it', async ({ page }) => {
+	const { app, close } = await justiceOf(page, claimant);
+	try {
+		await openDispute(app, title);
+		await expect(app.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);
+	} finally {
+		await close();
+	}
+});
+
+// The defendant above is a court clerk, who lists every case: a member who is not finds a case against them too.
+test('a member finds the case against them in their list', async ({ page }) => {
+	const against = `The hedge ${RUN}`;
+	const filed = await done('dispute_file', { respondent: principal(claimant), title: against }, defendant);
+	const { disputes } = await readOp(realm, 'dispute_list_mine', {}, claimant);
+	expect((disputes as Dispute[]).map((d) => d.id)).toEqual(expect.arrayContaining([dispute, filed.dispute]));
+	const { app, close } = await justiceOf(page, claimant);
+	try {
+		await expect(app.getByText(against).first()).toBeVisible();
+		await expect(app.getByText(title).first()).toBeVisible();
+		await snap(page, 'the member lists the case against them');
+	} finally {
+		await close();
+	}
 });
 
 test('a non-member cannot file a case', async () => {
@@ -282,25 +306,13 @@ test.fixme('a non-member who tries to file on the page is told why', async ({ pa
 	}
 });
 
-test('the parties and a judge cannot accept the case into a court', async ({ page }) => {
+test('the parties and a judge cannot accept the case into a court', async () => {
 	await leavesUnchanged(['Dispute', 'Case'], async () => {
 		const accept = { dispute, court: communityCourt };
 		await refused('dispute_accept', accept, claimant, /you are a party/);
 		await refused('dispute_accept', accept, defendant, /you are a party/);
 		await refused('dispute_accept', accept, judge, /needs dispute\.accept/);
 	});
-
-	const { app, close } = await justiceOf(page, claimant);
-	try {
-		await openDispute(app, title);
-		await expect(
-			app.getByRole('button', { name: 'Accept', exact: true }),
-			'the claimant is not offered to accept their own dispute'
-		).toHaveCount(0);
-		await snap(page, 'the claimant has no accept button');
-	} finally {
-		await close();
-	}
 	expect((await row<Dispute>('Dispute', dispute)).status).toBe('filed');
 });
 

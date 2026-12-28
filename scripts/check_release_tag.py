@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse a release tag that is not the version on main.
+"""Refuse a release tag that is not the version on main, or a final one with high-priority issues open.
 
     python3 scripts/check_release_tag.py v0.8.2
 
@@ -7,11 +7,19 @@ release.yml runs this before it builds anything. It passes only when every versi
 file at the tagged commit says the tag's version, and that commit is on origin/main:
 a version PR merged on green, then tagged. Run `git fetch origin` first when you run
 it by hand, or it compares with the origin/main you last fetched.
+
+A final release (a tag without -rc<N>) also needs every issue labelled "priority: high"
+in its milestone, named after the version (0.9.0), closed. A version without a milestone passes.
+With --issues it checks only that: release.yml asks again once the tests have passed.
 """
 
+import json
 import re
 import subprocess
 import sys
+from urllib.parse import quote
+
+HIGH = "priority: high"
 
 # Each file that holds the version, and the pattern that finds it there.
 VERSION_FILES = {
@@ -46,6 +54,36 @@ def is_on_main(commit: str) -> bool:
     return result.returncode == 0
 
 
+def github(path: str, jq: str = ".[]") -> list[dict]:
+    result = subprocess.run(
+        ["gh", "api", "--paginate", f"repos/{{owner}}/{{repo}}/{path}", "--jq", jq],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        sys.exit(f"cannot read {path} from GitHub: {result.stderr.strip()}")
+    return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def open_issues(tag: str) -> list[str]:
+    if re.search(r"-rc[0-9]+$", tag):
+        return []
+    version = re.sub(r"^v?(\d+\.\d+\.\d+|.*).*", r"\1", tag)
+    milestones = github("milestones?state=all&per_page=100")
+    named = [m["number"] for m in milestones if m["title"].removeprefix("v") == version]
+    if not named:
+        print(f"::warning::there is no milestone {version}: no issue holds {tag}")
+        return []
+    label = quote(HIGH)
+    github(f"labels/{label}", ".")  # without the label no issue would be found, and any release would pass
+    return [
+        f"{HIGH} issue #{issue['number']} is open in milestone {version}: {issue['title']}"
+        for number in named
+        for issue in github(f"issues?milestone={number}&state=open&labels={label}&per_page=100")
+        if "pull_request" not in issue
+    ]
+
+
 def problems(tag: str) -> list[str]:
     commit = tagged_commit(tag)
     if commit is None:
@@ -60,16 +98,19 @@ def problems(tag: str) -> list[str]:
             f"{tag} is at {commit[:12]}, which is not on origin/main: "
             "tag the merge commit of the version PR"
         )
-    return found
+    return found or open_issues(tag)
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
+    only_issues = sys.argv[1:2] == ["--issues"]
+    if len(sys.argv) != 2 + only_issues:
         sys.exit(__doc__)
-    tag = sys.argv[1]
-    found = problems(tag)
+    tag = sys.argv[-1]
+    found = open_issues(tag) if only_issues else problems(tag)
     if found:
         sys.exit("\n".join(f"{tag} cannot be released: {p}" for p in found))
+    if only_issues:
+        return
     files = ", ".join(VERSION_FILES)
     print(f"{tag} is the version in {files}, at a commit on origin/main")
 

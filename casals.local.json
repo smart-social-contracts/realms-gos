@@ -285,6 +285,10 @@
               "public": true,
               "kind": "backend",
               "mode": "managed",
+              "cycles": {
+                "create_tc": 20,
+                "min_balance_tc": 10
+              },
               "wasm": "file-registry@0.2.0-rc1",
               "controllers": [
                 "$self",
