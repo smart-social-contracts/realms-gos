@@ -1,5 +1,12 @@
 // The release rehearsal as a person sees it: the platform's own pages, filmed scene by scene for the release video.
-import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
+import {
+	expect,
+	test,
+	type FrameLocator,
+	type Locator,
+	type Page,
+	type Response
+} from '@playwright/test';
 import type { SignIdentity } from '@icp-sdk/core/agent';
 import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { backendOf, findInMarketplace, launchFromPortal, realmIn, signIn } from '../gaas/portal';
@@ -18,6 +25,7 @@ const NEW_REALM = 'New realm: set up and launch';
 const JOIN = 'Second member: joins by invitation';
 const VOTING = 'Voting: propose, vote, carry out';
 const MARKETPLACE = 'Marketplace: find, install, use';
+const ASSISTANT = 'Assistant: a question from each place';
 const UPGRADED = 'Upgraded realm: members and votes';
 const UPGRADED_BALANCE = 'Upgraded realm: balance';
 const MONEY = 'Money: a treasury payment';
@@ -87,6 +95,30 @@ const holdings = (vault: ExtensionPage, symbol: string) =>
 
 const unitsIn = async (row: Locator) => BigInt(amountIn(await row.getAttribute('title')));
 
+/** What the assistant's service streams, with no error status, when it cannot answer or breaks off. */
+const BROKEN = /"text": ?"Error( contacting the LLM)?: /;
+const NO_ANSWER = /try again tomorrow|No response from the assistant/;
+
+/** Waits for the assistant to answer what `ask` sends it: any answer will do, an error or silence will not. */
+async function answered(page: Page, where: string, ask: () => Promise<void>) {
+	const panel = page.locator('.assistant-panel');
+	const asked = (it: Response) => it.url().endsWith('/api/ask') && it.request().method() === 'POST';
+	const answers = page.waitForResponse(asked, SLOW).catch(() => {
+		throw new Error(`the assistant did not get a question ${where}`);
+	});
+	await Promise.all([answers, ask()]);
+	const answer = await answers;
+	expect(answer.status(), `the assistant did not accept a question ${where}`).toBe(200);
+	expect(await answer.finished(), `the assistant did not finish its answer ${where}`).toBeNull();
+	const message = `the assistant did not answer ${where}`;
+	expect(await answer.text(), message).not.toMatch(BROKEN);
+	await expect(panel.getByPlaceholder('Type your message…'), message).toBeEnabled(SLOW);
+	await expect(panel.locator('.assistant-error'), message).toHaveCount(0);
+	const said = panel.locator('.assistant-msg').last().locator('.markdown-content');
+	await expect(said, message).toHaveText(/\w/);
+	await expect(said, message).not.toHaveText(NO_ANSWER);
+}
+
 test('the release journey', async ({ browser }) => {
 	const film = new Film(browser, T, [
 		VERSIONS,
@@ -95,6 +127,7 @@ test('the release journey', async ({ browser }) => {
 		JOIN,
 		VOTING,
 		MARKETPLACE,
+		ASSISTANT,
 		UPGRADED,
 		UPGRADED_BALANCE,
 		MONEY
@@ -354,6 +387,44 @@ test('the release journey', async ({ browser }) => {
 				await onScreen(hello.getByText('Hello, staging!'), 'the extension did not answer');
 				await say('It answers');
 			});
+		}
+	);
+
+	const assistantNeeds = ['assistant', 'portal_url'];
+	await film.scene(
+		ASSISTANT,
+		{ needs: assistantNeeds, after: [VOTING], instead: REALM_MADE },
+		async () => {
+			await findRealm();
+			await film.visit(async (page, say) => {
+				const panel = page.locator('.assistant-panel');
+				const press = (name: string) => panel.getByRole('button', { name, exact: true }).click();
+				const ask = async (where: string) => {
+					await page.locator('.assistant-fab').click();
+					await panel.getByPlaceholder('Type your message…').fill(`Can you help me ${where}?`);
+					await answered(page, where, () => press('Send'));
+					await say(`The assistant answers ${where}`);
+					await press('Close');
+				};
+				await signIn(page, PORTAL_URL, member);
+				await page.goto(`${PORTAL_URL}/my-dashboard`);
+				await ask('in the portal');
+				await openExtension(page, realm.realm_url, 'public_dashboard');
+				await ask("on the realm's page");
+				await openExtension(page, realm.realm_url, 'vault');
+				await ask('in the treasury');
+				const voting = await openExtension(page, realm.realm_url, 'voting');
+				await voting.getByRole('button', { name: 'View' }).first().click();
+				const opened = voting.getByText('Back to proposals');
+				await expect(opened, 'the proposal did not open').toBeVisible(SLOW);
+				await ask('on a proposal');
+				const codex = await openExtension(page, realm.realm_url, 'codex_viewer');
+				const explain = codex.getByRole('button', { name: 'Explain codex' });
+				await expect(explain, 'the realm did not show its law').toBeVisible(SLOW);
+				await expect(codex.getByText(/^Loading code/)).toHaveCount(0, SLOW);
+				await answered(page, 'about a law', () => explain.click());
+				await say('The assistant explains a law');
+			}, 15);
 		}
 	);
 
