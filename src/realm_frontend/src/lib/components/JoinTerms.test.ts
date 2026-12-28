@@ -53,6 +53,7 @@ describe('the terms step of the join page', () => {
 			'https://portal.example.org/terms',
 			'https://portal.example.org/privacy'
 		]);
+		expect(document.body.textContent).toContain('The platform Agora runs on has its own:');
 		for (const portal_url of [`${window.location.origin}/`, 'javascript:alert(1)']) {
 			cleanup();
 			globals.__CANISTER_IDS = { portal_url };

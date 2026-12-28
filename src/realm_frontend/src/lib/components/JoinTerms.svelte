@@ -40,7 +40,7 @@
 
 	{#if platform}
 		<p class="text-sm text-gray-500 mb-4">
-			{$_('join.terms_platform')}
+			{$_('join.terms_platform', { values: { name } })}
 			<a class="underline" href={`${platform}/terms`} target="_blank" rel="noopener noreferrer">{$_('join.terms_platform_terms')}</a>
 			·
 			<a class="underline" href={`${platform}/privacy`} target="_blank" rel="noopener noreferrer">{$_('join.terms_platform_privacy')}</a>
