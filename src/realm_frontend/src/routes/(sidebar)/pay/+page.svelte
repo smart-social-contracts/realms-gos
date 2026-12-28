@@ -13,28 +13,40 @@
 	import { realmName } from '$lib/stores/realmInfo';
 	import { pageTitle } from '$lib/utils/page-title';
 
-	let loading = $state(true);
+	let settled = $state(false);
+	let loaded = $state(false);
 	let error = $state('');
 	let invoice = $state<Record<string, any> | undefined>();
 	const payment = $derived(invoice && testMoneyPayment(invoice as Parameters<typeof testMoneyPayment>[0]));
 
-	onMount(async () => {
-		try {
-			await settleAuthSession();
-			const id = $page.url.searchParams.get('invoice');
-			let from: unknown;
-			do {
-				if (!$isAuthenticated) return;
-				const reply = await must(quarter.read('my_invoices', { count: 100, ...(from ? { from } : {}) }));
-				invoice = reply.invoices.find((row: { id: string }) => row.id === id);
-				from = reply.next;
-			} while (!invoice && from);
-		} catch (e) {
+	const attempt = (work: () => Promise<void>) =>
+		work().catch((e) => {
 			error = e instanceof Error ? e.message : String(e);
-		} finally {
-			loading = false;
-		}
+		});
+
+	onMount(() =>
+		void attempt(async () => {
+			await settleAuthSession();
+			settled = true;
+		})
+	);
+
+	// Also when the visitor signs in while the page is open, as in the portal.
+	$effect(() => {
+		if (settled && $isAuthenticated) void attempt(find);
 	});
+
+	async function find() {
+		const id = $page.url.searchParams.get('invoice');
+		await settleAuthSession();
+		let from: unknown;
+		do {
+			const reply = await must(quarter.read('my_invoices', { count: 100, ...(from ? { from } : {}) }));
+			invoice = reply.invoices.find((row: { id: string }) => row.id === id);
+			from = reply.next;
+		} while (!invoice && from);
+		loaded = true;
+	}
 </script>
 
 <svelte:head>
@@ -43,13 +55,13 @@
 
 <div class="mt-4 max-w-xl space-y-4 px-4 md:px-6">
 	<Heading tag="h1" class="text-2xl">{$_('pay.title')}</Heading>
-	{#if loading}
-		<Spinner />
-	{:else if error}
+	{#if error}
 		<p class="text-red-600" role="alert">{error}</p>
-	{:else if !$isAuthenticated}
+	{:else if settled && !$isAuthenticated}
 		<P>{$_('pay.signed_out')}</P>
 		<Button href={signInStepHref(`/pay${$page.url.search}`)}>{$_('common.sign_in')}</Button>
+	{:else if !loaded}
+		<Spinner />
 	{:else if invoice && ['paid', 'cancelled'].includes(invoice.status)}
 		<P>{$_('pay.closed')}</P>
 	{:else if invoice && payment}

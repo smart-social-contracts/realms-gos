@@ -44,6 +44,7 @@
 		getPreviousWizardStep,
 		getWelcomeAdvanceStep,
 		isCodexPrimaryActionDisabled,
+		isTokenContinueDisabled,
 		isSetupCatalogCodex,
 		reconcileCodexVersion,
 		resolveInitialWizardStep,
@@ -199,14 +200,11 @@
 	const launchCompleted = $derived(launchState?.status === 'completed');
 	const launchIdle = $derived(!launchState || launchState.status === 'idle');
 	const tokenContinueDisabled = $derived(
-		busy ||
-			!tokenChoice ||
-			!isTokenChoiceSelectable(
-				tokenOptions.find((token) => token.id === tokenChoice),
-				$testModeDisableMonetaryTokens
-			) ||
-			(tokenChoice === CUSTOM_TOKEN_ID &&
-				(!tokenSymbol.trim() || !tokenCanisterId.trim() || !tokenIndexerId.trim()))
+		isTokenContinueDisabled(busy, tokenChoice, tokenOptions, $testModeDisableMonetaryTokens, [
+			tokenSymbol,
+			tokenCanisterId,
+			tokenIndexerId
+		])
 	);
 	const summaryCodexPackage = $derived(
 		setupState?.draft?.codex?.package || setupState?.codex?.package || selectedCodexId || ''

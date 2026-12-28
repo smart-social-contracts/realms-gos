@@ -76,6 +76,9 @@ it('asks a signed-out visitor to sign in, and to come back here', async () => {
 	const link = (await screen.findByRole('button', { name: 'Sign in' })) as HTMLAnchorElement;
 	expect(link.getAttribute('href')).toBe('/join?next=%2Fpay%3Finvoice%3DINV-1');
 	expect(realm.read).not.toHaveBeenCalled();
+
+	isAuthenticated.set(true); // signed in meanwhile, in the portal
+	expect(await screen.findByRole('button', { name: 'Open the test money page' })).toBeTruthy();
 });
 
 it.each(['paid', 'cancelled'])('offers no link for an invoice that is %s', async (status) => {
