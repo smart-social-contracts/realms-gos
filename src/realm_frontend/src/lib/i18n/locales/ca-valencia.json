@@ -355,6 +355,8 @@
     "how": "La pàgina dels diners de prova s'obri en una pestanya nova amb este pagament ja omplit. Inicia sessió allí, crea {symbol} si no en tens i envia'ls. Després torna i actualitza la factura.",
     "open": "Obrir la pàgina dels diners de prova",
     "none": "Esta factura no és en diners de prova, o no és teua.",
+    "signed_out": "Inicia sessió per a vore i pagar la teua factura.",
+    "closed": "Esta factura ja està pagada o es va cancel·lar: no hi ha res a pagar.",
     "back": "Tornar al meu panell"
   },
   "quarter_search": {

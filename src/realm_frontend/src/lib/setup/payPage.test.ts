@@ -3,7 +3,8 @@ import { cleanup, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 const realm = vi.hoisted(() => ({ read: vi.fn(), run: vi.fn() }));
-vi.mock('$lib/canisters', () => ({ backendReady: Promise.resolve() }));
+const auth = vi.hoisted(() => ({ settleAuthSession: vi.fn() }));
+vi.mock('$lib/auth', () => auth);
 vi.mock('$lib/realm', () => ({
 	quarter: realm,
 	must: async (reply: Promise<any>) => {
@@ -14,6 +15,7 @@ vi.mock('$lib/realm', () => ({
 }));
 
 import { page } from '$app/stores';
+import { isAuthenticated } from '$lib/stores/auth';
 import { bootI18n } from '$lib/i18n/boot';
 import Page from '../../routes/(sidebar)/pay/+page.svelte';
 
@@ -28,6 +30,9 @@ beforeAll(async () => {
 	await bootI18n();
 });
 beforeEach(() => {
+	realm.read.mockReset();
+	isAuthenticated.set(false);
+	auth.settleAuthSession.mockImplementation(async () => isAuthenticated.set(true));
 	const invoices = [{ ...test, page: 'https://test.money/' }, { ...test, id: 'INV-2', symbol: 'ckBTC', page: '' }];
 	realm.read.mockResolvedValue({ ok: true, invoices });
 });
@@ -51,4 +56,41 @@ it('says why the realm refused to list the invoices', async () => {
 	realm.read.mockResolvedValue({ ok: false, error: 'you are not a member' });
 	open('INV-1');
 	expect((await screen.findByRole('alert')).textContent).toBe('you are not a member');
+});
+
+it('waits until it is known who is visiting before it reads', async () => {
+	let settled = () => {};
+	auth.settleAuthSession.mockReturnValue(new Promise<void>((resolve) => (settled = resolve)));
+	open('INV-1');
+	await new Promise((resolve) => setTimeout(resolve));
+	expect(realm.read).not.toHaveBeenCalled();
+	isAuthenticated.set(true);
+	settled();
+	expect(await screen.findByRole('button', { name: 'Open the test money page' })).toBeTruthy();
+});
+
+it('asks a signed-out visitor to sign in, and to come back here', async () => {
+	auth.settleAuthSession.mockResolvedValue(undefined);
+	open('INV-1');
+	const link = (await screen.findByRole('button', { name: 'Sign in' })) as HTMLAnchorElement;
+	expect(link.getAttribute('href')).toBe('/join?next=%2Fpay%3Finvoice%3DINV-1');
+	expect(realm.read).not.toHaveBeenCalled();
+});
+
+it.each(['paid', 'cancelled'])('offers no link for an invoice that is %s', async (status) => {
+	realm.read.mockResolvedValue({ ok: true, invoices: [{ ...test, page: 'https://test.money/', status }] });
+	open('INV-1');
+	expect(await screen.findByText(/there is nothing to pay/)).toBeTruthy();
+	expect(screen.queryByRole('button', { name: 'Open the test money page' })).toBeNull();
+});
+
+it('looks for the invoice in every page of the list', async () => {
+	realm.read.mockResolvedValueOnce({ ok: true, invoices: [{ ...test, id: 'INV-0' }], next: 101 });
+	realm.read.mockResolvedValueOnce({ ok: true, invoices: [{ ...test, page: 'https://test.money/' }], next: null });
+	open('INV-1');
+	expect(await screen.findByRole('button', { name: 'Open the test money page' })).toBeTruthy();
+	expect(realm.read.mock.calls).toEqual([
+		['my_invoices', { count: 100 }],
+		['my_invoices', { count: 100, from: 101 }]
+	]);
 });

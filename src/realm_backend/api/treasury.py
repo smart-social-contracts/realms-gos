@@ -1215,7 +1215,8 @@ def owed(inv):
     reads in tokens on the ledger the realm checks, not in base units."""
     token = Token["id", inv.symbol] if inv.symbol else None
     ledger = token.ledger if token else ""
-    page = next((t["page"] for t in shared_tokens().values() if t.get("page") and t.get("ledger") == ledger), "")
+    page = next((t["page"] for t in shared_tokens().values()
+                 if t.get("page") and t.get("monetary") is False and t.get("ledger") == ledger), "")
     return {**show(inv), "decimals": token.decimals if token else None, "ledger": ledger, "page": page}
 
 

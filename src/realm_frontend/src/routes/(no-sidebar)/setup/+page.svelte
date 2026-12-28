@@ -201,6 +201,10 @@
 	const tokenContinueDisabled = $derived(
 		busy ||
 			!tokenChoice ||
+			!isTokenChoiceSelectable(
+				tokenOptions.find((token) => token.id === tokenChoice),
+				$testModeDisableMonetaryTokens
+			) ||
 			(tokenChoice === CUSTOM_TOKEN_ID &&
 				(!tokenSymbol.trim() || !tokenCanisterId.trim() || !tokenIndexerId.trim()))
 	);

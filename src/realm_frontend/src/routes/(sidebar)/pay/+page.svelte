@@ -3,9 +3,13 @@
 	import { page } from '$app/stores';
 	import { Button, Heading, P, Spinner } from 'flowbite-svelte';
 	import { _ } from 'svelte-i18n';
-	import { backendReady } from '$lib/canisters';
+	// @ts-ignore auth.js has no type declarations
+	import { settleAuthSession } from '$lib/auth';
+	import { signInStepHref } from '$lib/homeQuarter';
 	import { must, quarter } from '$lib/realm';
 	import { testMoneyPayment } from '$lib/setup/sharedTokens';
+	// @ts-ignore stores/auth.js has no type declarations
+	import { isAuthenticated } from '$lib/stores/auth';
 	import { realmName } from '$lib/stores/realmInfo';
 	import { pageTitle } from '$lib/utils/page-title';
 
@@ -16,10 +20,15 @@
 
 	onMount(async () => {
 		try {
-			await backendReady;
-			const { invoices } = await must(quarter.read('my_invoices', { count: 100 }));
+			await settleAuthSession();
 			const id = $page.url.searchParams.get('invoice');
-			invoice = invoices.find((row: { id: string }) => row.id === id);
+			let from: unknown;
+			do {
+				if (!$isAuthenticated) return;
+				const reply = await must(quarter.read('my_invoices', { count: 100, ...(from ? { from } : {}) }));
+				invoice = reply.invoices.find((row: { id: string }) => row.id === id);
+				from = reply.next;
+			} while (!invoice && from);
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		} finally {
@@ -38,6 +47,11 @@
 		<Spinner />
 	{:else if error}
 		<p class="text-red-600" role="alert">{error}</p>
+	{:else if !$isAuthenticated}
+		<P>{$_('pay.signed_out')}</P>
+		<Button href={signInStepHref(`/pay${$page.url.search}`)}>{$_('common.sign_in')}</Button>
+	{:else if invoice && ['paid', 'cancelled'].includes(invoice.status)}
+		<P>{$_('pay.closed')}</P>
 	{:else if invoice && payment}
 		<P weight="semibold">{$_('pay.what', { values: { amount: payment.amount, reason: invoice.reason?.replace('TaxDeclaration:', '') || invoice.id } })}</P>
 		<P>{$_('pay.how', { values: { symbol: invoice.symbol } })}</P>

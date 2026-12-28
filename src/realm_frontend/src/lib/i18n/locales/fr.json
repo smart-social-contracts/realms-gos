@@ -355,6 +355,8 @@
     "how": "La page de l'argent fictif s'ouvre dans un nouvel onglet avec ce paiement déjà rempli. Connectez-vous, créez des {symbol} si vous n'en avez pas, puis envoyez-les. Revenez ensuite actualiser la facture.",
     "open": "Ouvrir la page de l'argent fictif",
     "none": "Cette facture n'est pas en argent fictif, ou n'est pas la vôtre.",
+    "signed_out": "Connectez-vous pour voir et payer votre facture.",
+    "closed": "Cette facture est déjà payée ou a été annulée : il n'y a rien à payer.",
     "back": "Retour à mon tableau de bord"
   },
   "quarter_search": {

@@ -890,7 +890,7 @@ def realm_configure_branding(c, args):
 def realm_configure_tokens(c, args):
     """Set any of ``accounting_currency``, ``accounting_currency_decimals``, ``accounting_currency_rounding`` (the
     decimals legislation counts it in, at most its decimals; unset, 2), ``token_canister_id``, ``nft_canister_id`` and
-    ``shared_tokens_json``. A quarter refuses the accounting currency and its decimals: its
+    ``shared_tokens_json``. A quarter refuses the accounting currency, its decimals and ``shared_tokens_json``: its
     capital keeps them in sync. A currency with a ledger is registered as a token, as in the setup's tokens step."""
     fee = yield from ledger_fee(args)
     reply = configure(FIELDS["tokens"], args)

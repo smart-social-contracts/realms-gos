@@ -75,7 +75,7 @@ describe('sharedTokens', () => {
 	it('has no payment page for real money, nor for an address that is no web page', () => {
 		const pay_to = { owner: 'rrrrr-rr', subaccount: '00ff' };
 		const invoice = { amount: '5', symbol: 'TEST', decimals: 8, page: 'https://test.money/', pay_to };
-		for (const change of [{ page: '' }, { page: 'javascript:alert(1)' }, { decimals: null }, { pay_to: undefined }])
+		for (const change of [{ page: '' }, { page: 'javascript:alert(1)' }, { page: 'http://${canister:x}:8000' }, { decimals: null }, { pay_to: undefined }])
 			expect(testMoneyPayment({ ...invoice, ...change })).toBeNull();
 	});
 
@@ -84,6 +84,7 @@ describe('sharedTokens', () => {
 		expect(matchSharedToken(OPTIONS, { symbol: 'CKEURC' })?.id).toBe('ckEURC');
 		expect(matchSharedToken(OPTIONS, { token_canister_id: 'eeeee-ee' })?.id).toBe('ckEURC');
 		expect(matchSharedToken(OPTIONS, { symbol: 'MINE', token_canister_id: 'zzzzz-zz' })).toBeUndefined();
+		expect(matchSharedToken(OPTIONS, { symbol: 'ckBTC', token_canister_id: 'zzzzz-zz' })).toBeUndefined();
 	});
 
 	it('fills ledger, decimals and indexer for a catalog choice', () => {

@@ -355,6 +355,8 @@
     "how": "La pagina del denaro di prova si apre in una nuova scheda con il pagamento già compilato. Accedi, crea {symbol} se non ne hai e invialo. Poi torna qui e aggiorna la fattura.",
     "open": "Apri la pagina del denaro di prova",
     "none": "Questa fattura non è in denaro di prova, o non è tua.",
+    "signed_out": "Accedi per vedere e pagare la tua fattura.",
+    "closed": "Questa fattura è già pagata o è stata annullata: non c'è nulla da pagare.",
     "back": "Torna al mio pannello"
   },
   "quarter_search": {

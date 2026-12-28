@@ -1748,7 +1748,8 @@ def fetch_shared_token_catalog(backend_id: str, network: str, identity: str) -> 
     catalog = realm.get("shared_tokens_json")
     if not isinstance(catalog, dict):
         return {}
-    return {symbol: token for symbol, token in catalog.items() if token.get("ledger") and token.get("available", True)}
+    return {symbol: token for symbol, token in catalog.items()
+            if isinstance(token, dict) and token.get("ledger") and token.get("available", True)}
 
 
 def _setup_state_has_token(backend_id: str, network: str, identity: str) -> bool:

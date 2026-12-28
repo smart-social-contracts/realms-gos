@@ -355,6 +355,8 @@
     "how": "The test money page opens in a new tab with this payment filled in. Sign in there, mint some {symbol} if you have none, and send it. Then come back and refresh the invoice.",
     "open": "Open the test money page",
     "none": "This invoice is not in test money, or it is not yours.",
+    "signed_out": "Sign in to see and pay your invoice.",
+    "closed": "This invoice is already paid or was cancelled: there is nothing to pay.",
     "back": "Back to my dashboard"
   },
   "quarter_search": {

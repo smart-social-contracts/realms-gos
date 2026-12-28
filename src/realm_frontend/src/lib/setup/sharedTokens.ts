@@ -68,7 +68,7 @@ export function testMoneyPayment(invoice: {
 	pay_to?: { owner: string; subaccount: string };
 }): { amount: string; link: string } | null {
 	const { decimals, page, pay_to } = invoice;
-	if (decimals == null || !pay_to || !/^https?:\/\//.test(page || '')) return null;
+	if (decimals == null || !pay_to || !/^https?:\/\//.test(page || '') || !URL.canParse(page as string)) return null;
 	const digits = String(invoice.amount).padStart(decimals + 1, '0');
 	const fraction = digits.slice(digits.length - decimals).replace(/0+$/, '');
 	const amount = digits.slice(0, digits.length - decimals) + (fraction && `.${fraction}`);
@@ -90,10 +90,7 @@ export function matchSharedToken(
 	input: { symbol?: string; token_canister_id?: string }
 ): SharedTokenOption | undefined {
 	const canister = (input.token_canister_id || '').trim();
-	if (canister) {
-		const byLedger = options.find((token) => token.ledger === canister);
-		if (byLedger) return byLedger;
-	}
+	if (canister) return options.find((token) => token.ledger === canister);
 	const symbol = (input.symbol || '').trim().toUpperCase();
 	if (!symbol) return undefined;
 	return options.find(

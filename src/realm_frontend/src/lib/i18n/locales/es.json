@@ -355,6 +355,8 @@
     "how": "La página del dinero de prueba se abre en otra pestaña con este pago ya rellenado. Inicia sesión allí, crea {symbol} si no tienes y envíalo. Después vuelve y actualiza la factura.",
     "open": "Abrir la página del dinero de prueba",
     "none": "Esta factura no es en dinero de prueba, o no es tuya.",
+    "signed_out": "Inicia sesión para ver y pagar tu factura.",
+    "closed": "Esta factura ya está pagada o se canceló: no hay nada que pagar.",
     "back": "Volver a mi panel"
   },
   "quarter_search": {
