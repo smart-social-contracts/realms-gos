@@ -650,6 +650,8 @@ def test_the_founder_holds_the_only_seat_of_the_root_decides_alone_and_can_hand_
     ok("position_edit", "frank", position=setup.ROOT_SEAT, headcount=2)
     ok("appoint", "frank", position=setup.ROOT_SEAT, user="alice")
     assert "requires_vote" not in ok("realm_configure", "alice", welcome_message="Yes")
+    ok("department_set_policy", "frank", department="Finance", m=2, n=3)  # a vote, once somebody sits there to cast it
+    assert "requires_vote" not in ok("position_create", "frank", department="Finance", position="finance.clerk")
     ok("department_set_policy", "frank", department="Administration", m=1, n=1, threshold_of="cast")
     assert ok("realm_configure", "frank", welcome_message="Bye")["requires_vote"]  # from here on the members vote
 
@@ -662,8 +664,10 @@ def test_where_the_root_votes_the_founder_has_the_seat_and_the_members_decide(po
     assert (at_the_root(), profiles("frank")) == ([(setup.ROOT_SEAT, "frank")], ["member"])
     asked = ok("realm_configure", "frank", welcome_message="Hello")
     assert asked["requires_vote"] and ok("proposal_get", "frank", proposal=asked["proposal"])["eligible"] > 1
-    # A department that decides 1 of 1 is not the founder's to decide for: the root above it votes.
-    assert ok("position_create", "frank", department="Finance", position="finance.clerk")["requires_vote"]
+    # A department that decides 1 of 1 is not the founder's to decide for. Nobody sits in Finance to vote: the members do.
+    asked = ok("position_create", "frank", department="Finance", position="finance.clerk")
+    kept = ok("proposal_get", "frank", proposal=asked["proposal"])
+    assert (kept["proposal"]["department"], kept["eligible"] > 1) == ("Administration", True)
     assert "invite" in ok("invite_create", "frank", max_uses=1)  # what no vote governs is theirs to do
 
 
@@ -684,10 +688,24 @@ def test_the_founder_the_host_named_in_place_of_the_first_launches_and_decides()
 
 def test_a_founder_seated_in_the_root_during_setup_keeps_that_seat():
     ready_to_launch()
-    ok("position_create", "ctl", department="Administration", position=setup.ROOT_SEAT, profile="admin")
-    ok("appoint", "ctl", position=setup.ROOT_SEAT, user="frank")
+    ok("position_create", "ctl", department="Administration", position="administration.chair", profile="admin")
+    ok("appoint", "ctl", position="administration.chair", user="frank")
     ok("setup_launch", "frank")
-    assert at_the_root() == [(setup.ROOT_SEAT, "frank")]
+    assert at_the_root() == [("administration.chair", "frank")]
+
+
+@pytest.mark.parametrize("made", [
+    {"department": "Administration", "profile": "admin"},  # its one seat is alice's
+    {"department": "Administration", "profile": "member"},
+    {"department": "Finance", "profile": "admin"},
+])
+def test_a_position_made_in_setup_with_the_id_of_the_founders_does_not_take_their_seat(made):
+    ready_to_launch()
+    ok("position_create", "ctl", position=setup.ROOT_SEAT, **made)
+    ok("appoint", "ctl", position=setup.ROOT_SEAT, user="alice")
+    ok("setup_launch", "frank")
+    assert (setup.ROOT_SEAT + ".founder", "frank") in at_the_root()
+    assert "requires_vote" not in ok("realm_configure", "frank", welcome_message="Hello")
 
 
 def launch_with(*effects):

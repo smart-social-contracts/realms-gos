@@ -697,9 +697,11 @@ def seat_founder(founder):
     of an ``admin`` one the host gave them in setup."""
     from api import orgs  # it imports this module through api.members
 
-    seat = Position["id", ROOT_SEAT] or Position(id=ROOT_SEAT, department=root(), title="Root", profile=UserProfile["admin"])
-    if not any(a.user == founder.id for a in orgs.seated(seat)):
-        orgs.fill(seat, founder.id)
+    top, admin, name = root(), UserProfile["admin"], ROOT_SEAT
+    if not any(a.user == founder.id for p in top.positions if p.profile and p.profile.id == admin.id for a in orgs.seated(p)):
+        while Position["id", name]:  # somebody made it in setup, for whatever they wanted
+            name += ".founder"
+        orgs.fill(Position(id=name, department=top, title="Root", profile=admin), founder.id)
     founder.profiles = [p for p in founder.profiles if p.id not in ("founder", "admin")]
 
 

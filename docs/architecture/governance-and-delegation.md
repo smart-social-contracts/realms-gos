@@ -54,7 +54,9 @@ When someone calls a governed operation:
   ends (`core.op.decides`).
 - Otherwise the call **does not run**. It files a proposal instead and replies
   `{"ok": true, "proposal": "P-12", "requires_vote": true}`. If the proposal passes, the exact call
-  is replayed.
+  is replayed. While nobody sits in the governing department, so that nobody could vote there, the first department
+  above it where somebody does decides, alone or by its vote, up to the root, where every member votes
+  (`core.op.with_voters`).
 
 **A realm starts with its founder, who decides alone.** While the realm is in setup the root department decides
 directly, whatever its policy says (GGG has the founder configure a realm in setup without votes); every other
@@ -66,11 +68,13 @@ in setup ends at the launch. Nobody is asked to choose any of this.
 
 **A codex, or the realm, changes that.** Where a codex puts what the whole realm decides to a vote, when it is installed
 or in its `on_stage_change` at the launch, the founder has the seat and the members decide: what the root or a department
-under it decides, the founder proposes, and what no vote governs, such as an invite, they do. That hook can also give the
-seat to somebody else, with `department_expel` and `appoint`; a layered codex's `on_setup_launch` does so once the launch
-is over. The founder can put the root to a vote in setup or after the launch (`department_set_policy`), and once the realm
-has launched seat others beside them (`position_edit` for the `headcount`, `appoint`). A realm launched before this
-release keeps its rule and its administrators.
+under it decides, the founder proposes. The seat still gives every permission, so what no vote governs they do alone, as
+an administrator of any realm does: invites (one that gives the `admin` profile included), invoices, tasks, edits and
+exports of members' records, `shell`. That hook can also give the seat to somebody else, with `department_expel` and
+`appoint`; a layered codex's `on_setup_launch` does so once the launch is over. The founder can put the root to a vote in
+setup or after the launch (`department_set_policy`), and once the realm has launched seat others beside them
+(`position_edit` for the `headcount`, `appoint`). A realm launched before this release keeps its rule and its
+administrators.
 
 The realm records who chose each department's policy, as it does for the voting rules: a codex, or governance
 (`department_set_policy` by the founder, a vote, or a capital for its new quarter); a policy other than the default (1 of

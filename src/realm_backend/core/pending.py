@@ -296,13 +296,13 @@ def consequence(department, name, user, permission):
     """What approving the call of ``name`` does: a call no department governs, or one ``department`` decides as
     ``user``'s, who approves it, runs at once (op.decides). One that carries an action only starts the vote that
     decides whether the action runs."""
-    from core.op import decides
+    from core.op import decides, with_voters
 
     if name in CARRIES:
         return f"{OPENS[name]} when you approve; the action runs only if the vote passes"
     if department is None or decides(department, user, permission):
         return "Runs at once when you approve"
-    return f"Files a proposal under {department.id}; the realm votes"
+    return f"Files a proposal under {with_voters(department).id}; the realm votes"
 
 
 def title_of(name):
