@@ -178,6 +178,7 @@ test('the release journey', async ({ browser }) => {
 			const signInFirst = page.getByRole('heading', { name: 'Sign In Required' });
 			await expect(signInFirst, 'the portal did not ask to sign in').toBeVisible(SLOW);
 			await say('Launching a realm asks to sign in');
+			await say('The founder signs in');
 			await signIn(page, PORTAL_URL, founder);
 			await page.goto(`${PORTAL_URL}/my-dashboard`);
 			const account = page.locator('.principal-text');
@@ -218,7 +219,14 @@ test('the release journey', async ({ browser }) => {
 						launching: 'The realm launches',
 						launched: 'The realm has launched'
 					};
-					const snap = (_: Page, label: string) => say(captions[label]);
+					const snap = async (page: Page, label: string) => {
+						const running = page
+							.frameLocator('iframe.realm-frame')
+							.locator('.setup-wizard__launch-step--running');
+						if (label === 'launching')
+							await onScreen(running, 'the realm did not show how its launch goes');
+						await say(captions[label]);
+					};
 					await signIn(page, PORTAL_URL, founder);
 					await launchFromPortal(page, PORTAL_URL, realm.name, snap);
 					const visit = page.getByRole('link', { name: /Visit Realm/ });
