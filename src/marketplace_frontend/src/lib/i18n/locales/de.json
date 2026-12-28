@@ -329,7 +329,7 @@
     "could_not_audit": "Audit konnte nicht angefordert werden: {error}",
     "could_not_delist": "Konnte nicht entfernt werden: {error}",
     "delist_confirm": "{kind} '{id}' entfernen?",
-    "request_license": "Um eine Lizenz anzufragen, schreib eine E-Mail an"
+    "request_license": "Um eine Lizenz zu beantragen, schreib eine E-Mail an"
   },
   "admin": {
     "title": "Admin",

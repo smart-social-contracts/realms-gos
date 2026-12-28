@@ -76,6 +76,9 @@ describe("marketplace about copy", () => {
     assert.equal(url.pathname, "contact@realmsgos.org");
     assert.equal(url.searchParams.get("subject"), "Developer license request");
     assert.equal(url.searchParams.get("body"), "Principal: 2vxsx-fae");
+    const page = readFileSync(join(here, "../routes/(account)/developer/+page.svelte"), "utf-8");
+    assert.match(page, /developer\.request_license'\)\}\s*<a [^>]*licenseRequestMailto\([\s\S]*\{:else\}[\s\S]*developer\.per_month/);
+    assert.equal(page.split("developer.per_month").length, 2);
     for (const file of LOCALES) {
       const { developer } = loadLocale(file);
       assert.ok(developer.request_license, file);
