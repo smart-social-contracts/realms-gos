@@ -301,6 +301,8 @@
     "license_h": "Licence de développeur",
     "active_until": "Active jusqu’au {date}",
     "paid_via": " — payée via {method}",
+    "terms_first": "Pour demander une licence, acceptez d'abord les conditions pour les développeurs.",
+    "terms_failed": "Les conditions pour les développeurs n'ont pas pu être chargées. Vous ne pouvez donc pas encore continuer.",
     "license_grants": "La licence vous donne accès au processus d’audit. Tout le monde peut publier sans elle.",
     "no_license": "Aucune licence active.",
     "benefit_1": "Être audité et approuvé par Smart Social Contracts",

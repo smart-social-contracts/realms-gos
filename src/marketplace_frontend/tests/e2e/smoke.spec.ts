@@ -159,6 +159,12 @@ test.describe('marketplace_frontend smoke', () => {
     await expect(page.getByText(/Sign in required/i)).toBeVisible();
   });
 
+  test('the Developer Terms have a page, which holds no text of its own', async ({ page }) => {
+    await page.goto('/developer-terms');
+    await expect(page.getByRole('heading', { level: 1, name: 'Developer Terms' })).toBeVisible();
+    await expect(page.locator('article').getByText(/not been published here yet|could not be loaded/)).toBeVisible();
+  });
+
   test('extension detail renders Overview/Files tabs (when listing exists)', async ({ page }) => {
     // Browse extensions and follow the first card if any exist; otherwise
     // skip — this makes the test backend-aware without hard-coding ids.

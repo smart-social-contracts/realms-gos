@@ -301,6 +301,8 @@
     "license_h": "Entwicklerlizenz",
     "active_until": "Aktiv bis {date}",
     "paid_via": " — bezahlt via {method}",
+    "terms_first": "Um eine Lizenz anzufragen, akzeptiere zuerst die Entwicklerbedingungen.",
+    "terms_failed": "Die Entwicklerbedingungen konnten nicht geladen werden. Deshalb kannst du noch nicht fortfahren.",
     "license_grants": "Die Lizenz gewährt dir Zugang zum Audit-Ablauf. Jeder kann ohne sie veröffentlichen.",
     "no_license": "Keine aktive Lizenz.",
     "benefit_1": "Von Smart Social Contracts geprüft und genehmigt werden",

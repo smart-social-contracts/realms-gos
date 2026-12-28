@@ -310,6 +310,8 @@
     "license_h": "Developer license",
     "active_until": "Active until {date}",
     "paid_via": " — paid via {method}",
+    "terms_first": "To request a license, accept the Developer Terms first.",
+    "terms_failed": "The Developer Terms could not be loaded, so you cannot go on yet.",
     "license_grants": "License grants you access to the audit flow. Anyone can publish without one.",
     "no_license": "No active license.",
     "benefit_1": "Get audited and approved by Smart Social Contracts",

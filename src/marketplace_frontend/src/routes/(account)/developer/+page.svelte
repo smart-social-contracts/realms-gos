@@ -1,6 +1,7 @@
 <script lang="ts">import { _ } from "svelte-i18n";
 import VerifiedBadge from "$lib/components/VerifiedBadge.svelte";
 import Spinner from "$lib/components/Spinner.svelte";
+import DeveloperTerms from "$lib/components/DeveloperTerms.svelte";
 import { isAuthenticated, principalStore } from "$lib/auth";
 import { ACCOUNT_ALPHA, CONFIG } from "$lib/config";
 import { marketplaceClient } from "$lib/marketplace-client";
@@ -16,6 +17,7 @@ let myAssistants = [];
 let offers = { to_me: [], by_me: [] };
 let offerBusy = "";
 let buyingLicense = false;
+let termsAccepted = false;
 let licenseError = "";
 $: void load($isAuthenticated);
 async function load(_authed) {
@@ -142,7 +144,10 @@ async function delist(kind, id) {
       <p class="price">
         {$_('developer.per_month', { values: { price: formatPriceUsd(pricing.license_price_usd_cents) } })}
       </p>
-      {#if ACCOUNT_ALPHA || !CONFIG.billing_service_url}
+      <DeveloperTerms bind:accepted={termsAccepted} />
+      {#if !termsAccepted}
+        <p class="small muted">{$_('developer.terms_first')}</p>
+      {:else if ACCOUNT_ALPHA || !CONFIG.billing_service_url}
         <p class="small">{$_('developer.license_by_admin')}</p>
         <p class="small"><code class="principal">{$principalStore?.toText() ?? ''}</code></p>
       {:else}

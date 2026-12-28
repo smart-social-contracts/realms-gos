@@ -301,6 +301,8 @@
     "license_h": "开发者许可",
     "active_until": "有效期至 {date}",
     "paid_via": " —— 通过 {method} 支付",
+    "terms_first": "申请许可前，请先接受开发者条款。",
+    "terms_failed": "无法加载开发者条款，因此您暂时无法继续。",
     "license_grants": "许可使你能够使用审计流程。任何人无需许可即可发布。",
     "no_license": "没有有效许可。",
     "benefit_1": "获得 Smart Social Contracts 的审计和批准",

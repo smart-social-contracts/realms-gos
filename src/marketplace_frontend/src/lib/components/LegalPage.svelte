@@ -10,12 +10,12 @@
   let blocks: Block[] | null = null;
   let failed = false;
   let portal = '';
-  $: title = blocks?.[0]?.kind === 'title' ? blocks[0].text : $_(`environment_bar.${doc}`);
+  $: title = blocks?.[0]?.kind === 'title' ? blocks[0].text : doc === 'developer' ? 'Developer Terms' : $_(`environment_bar.${doc}`);
 
   onMount(async () => {
     portal = portalPage(marketplaceEnvironment(window.location.hostname), doc);
     try {
-      blocks = await readLegalText(doc);
+      ({ blocks } = await readLegalText(doc));
     } catch (error) {
       console.warn(`[legal] ${doc} not read from the registry:`, error);
       failed = true;

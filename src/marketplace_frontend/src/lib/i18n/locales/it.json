@@ -301,6 +301,8 @@
     "license_h": "Licenza da sviluppatore",
     "active_until": "Attiva fino al {date}",
     "paid_via": " — pagata tramite {method}",
+    "terms_first": "Per richiedere una licenza, accetta prima i termini per gli sviluppatori.",
+    "terms_failed": "Non è stato possibile caricare i termini per gli sviluppatori, quindi non puoi ancora continuare.",
     "license_grants": "La licenza ti dà accesso al flusso di audit. Chiunque può pubblicare senza di essa.",
     "no_license": "Nessuna licenza attiva.",
     "benefit_1": "Ottieni audit e approvazione da Smart Social Contracts",
