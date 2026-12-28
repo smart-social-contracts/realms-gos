@@ -81,10 +81,16 @@ export function isRealmPortal(origin) {
 	const local = isLocalHost(globalThis.location?.hostname ?? '');
 	const portals = local ? BUILT_FOR : BUILT_FOR.filter((entry) => !isLocalHost(HOST_SOURCE.exec(entry)?.[3] ?? ''));
 	if (isPortalOrigin(origin, portals)) return true;
-	const deployedFor = globalThis.__CANISTER_IDS?.portal_url;
+	const deployedFor = deployedPortal();
+	return deployedFor !== '' && deployedFor === origin;
+}
+
+/** The origin of the portal this realm was deployed for, or ''. `portal_url` is the realm's own page there (`…/r/<slug>`). */
+export function deployedPortal() {
 	try {
-		return Boolean(deployedFor) && new URL(deployedFor).origin === origin;
+		const url = new URL(globalThis.__CANISTER_IDS?.portal_url);
+		return /^https?:$/.test(url.protocol) ? url.origin : '';
 	} catch {
-		return false;
+		return '';
 	}
 }

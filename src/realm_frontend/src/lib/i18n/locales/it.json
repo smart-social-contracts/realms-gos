@@ -432,6 +432,8 @@
     "terms_none": "{name} non ha pubblicato condizioni proprie.",
     "terms_data": "Ciò che fai qui viene salvato su Internet Computer. Altri potrebbero leggerlo e può essere impossibile cancellarlo.",
     "terms_platform": "La piattaforma su cui funziona {name} ha le proprie:",
+    "terms_platform_terms": "Condizioni",
+    "terms_platform_privacy": "Privacy",
     "terms_agree": "Accetto le condizioni di {name}",
     "terms_read": "Ho letto quanto sopra",
     "login_cancelled": "Accesso annullato o fallito. Riprova.",

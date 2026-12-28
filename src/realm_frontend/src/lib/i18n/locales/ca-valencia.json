@@ -432,6 +432,8 @@
     "terms_none": "{name} no ha publicat condicions pròpies.",
     "terms_data": "El que fas ací es guarda en l'Internet Computer. Altres persones podrien llegir-ho i pot ser impossible esborrar-ho.",
     "terms_platform": "La plataforma en què funciona {name} té les seues:",
+    "terms_platform_terms": "Condicions",
+    "terms_platform_privacy": "Privacitat",
     "terms_agree": "Accepte les condicions de {name}",
     "terms_read": "He llegit açò",
     "login_cancelled": "L'inici de sessió s'ha cancel·lat o ha fallat. Torna-ho a provar.",

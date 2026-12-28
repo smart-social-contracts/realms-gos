@@ -1646,7 +1646,7 @@ def on_arrive(c, body):
     user.home_quarter, user.profiles = chain.self_id(), [UserProfile["member"]]
     sha256, accepted_at = body.get("terms") or ("", 0)
     if sha256 and sha256 == members.terms_hash():
-        members.keep_terms(sha256)
+        members.keep_terms(sha256, Realm["1"].terms)
     # a membership of its own: a vote open now does not count it (in_electorate)
     Member(id=who, joined_at=chain.now(), terms_sha256=sha256, terms_accepted_at=accepted_at)
     if guest is not None:

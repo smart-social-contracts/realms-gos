@@ -287,9 +287,17 @@ def terms_hash():
     return sandbox.sha256(realm.terms) if realm and realm.terms else ""
 
 
-def keep_terms(sha256):
-    """Keep the realm's terms as they are now, whose hash is ``sha256``, once: a member accepted them."""
-    AcceptedTerms["id", sha256] or AcceptedTerms(id=sha256, text=Realm["1"].terms)
+def accepted_terms(args):
+    """The realm's terms, which the person says they accepted, "" when they state none. Refused when the realm has others."""
+    stated = args.get("terms_sha256")
+    if stated is not None and stated != terms_hash():
+        raise Conflict("[terms_changed] the realm's terms are not the ones you accepted: read them again")
+    return Realm["1"].terms if stated else ""
+
+
+def keep_terms(sha256, text):
+    """Keep ``text``, whose hash is ``sha256``, once: a member accepted it."""
+    AcceptedTerms["id", sha256] or AcceptedTerms(id=sha256, text=text)
 
 
 def joining(user, args, grant):
@@ -313,15 +321,16 @@ def realm_join(c, args):
     """Join with an invite ``code`` (needed unless registration is open, or a test build's ``user_self_registration``
     flag is on) and an optional ``nickname``,
     ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). ``terms_sha256``, the SHA-256 of the realm's
-    terms the person accepted, is recorded with the date (terms_accepted); the join is refused if the realm's terms are
-    others by now, and it may leave it out. A member can join again with a code to gain its
+    terms the person accepted ("" when it had none), is recorded with the date (terms_accepted); the join is refused if
+    the realm has others by now, and it may leave it out. A member can join again with a code to gain its
     profile and seat. The code of a registration letter also verifies who they are (core.letters). Returns ``user``, ``status`` and ``profiles``.
     Example: ``{"code": "X7K-29Q"}`` → ``{"user": "bob", "status": "active", "profiles": ["member"]}``."""
     from api import quarters  # it imports this module
 
     member, inv, at_capital = admission(c, args)
+    terms = accepted_terms(args)  # once: terms changed while the capital answers would cost the person their code
     if member is not None:  # joining again with a code: the home is here already
-        return (yield from enter(c, args, inv))
+        return (yield from enter(c, args, inv, terms))
     # Before anything is written: a join the capital refuses, or misses, leaves the code unused.
     profile, record = None, ""
     if at_capital:  # the capital gives the home with the code
@@ -332,7 +341,7 @@ def realm_join(c, args):
         member, inv, at_capital = admission(c, args)  # again: another join may have come in while the capital answered
         if member is not None:
             raise Conflict("you are already a member")
-        return (yield from enter(c, args, inv, profile, record))
+        return (yield from enter(c, args, inv, terms, profile, record))
     except Fail:
         yield from quarters.refused_after_claim([c.user])
         raise
@@ -353,20 +362,18 @@ def admission(c, args):
     open_door = realm and (realm.open_registration or build_variant.self_registration(realm))
     if inv is None and not at_capital and not open_door and not chain.is_controller(c.user):
         raise Fail("this realm needs an invite code to join")
-    if args.get("terms_sha256") and args["terms_sha256"] != terms_hash():
-        raise Conflict("[terms_changed] the realm's terms are not the ones you accepted: read them again")
     return member, inv, at_capital
 
 
-def enter(c, args, inv, profile=None, record=""):
-    """realm_join's writes, once ``admission`` has accepted it: the seat and profile of ``inv``, or the ``profile`` and
+def enter(c, args, inv, terms, profile=None, record=""):
+    """realm_join's writes, once ``admission`` has accepted it: the ``terms`` accepted, the seat and profile of ``inv``, or the ``profile`` and
     census ``record`` the capital gave with its code. A generator."""
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
     apply_choices(user, args)
-    if args.get("terms_sha256"):
-        keep_terms(args["terms_sha256"])
+    if terms:
+        keep_terms(args["terms_sha256"], terms)
         put(Member["id", c.user], terms_sha256=args["terms_sha256"], terms_accepted_at=chain.now())
     if inv:
         give(user, find(UserProfile, inv.profile))

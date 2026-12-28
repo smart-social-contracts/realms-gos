@@ -432,6 +432,8 @@
     "terms_none": "{name} hat keine eigenen Bedingungen veröffentlicht.",
     "terms_data": "Was du hier tust, wird auf dem Internet Computer gespeichert. Andere können es möglicherweise lesen, und es lässt sich unter Umständen nicht löschen.",
     "terms_platform": "Die Plattform, auf der {name} läuft, hat eigene:",
+    "terms_platform_terms": "Bedingungen",
+    "terms_platform_privacy": "Datenschutz",
     "terms_agree": "Ich akzeptiere die Bedingungen von {name}",
     "terms_read": "Ich habe das gelesen",
     "login_cancelled": "Anmeldung abgebrochen oder fehlgeschlagen. Bitte versuche es erneut.",

@@ -432,6 +432,8 @@
     "terms_none": "{name} has not published terms of its own.",
     "terms_data": "What you do here is stored on the Internet Computer. Others may be able to read it, and it can be impossible to delete.",
     "terms_platform": "The platform {name} runs on has its own:",
+    "terms_platform_terms": "Terms",
+    "terms_platform_privacy": "Privacy",
     "terms_agree": "I accept the terms of {name}",
     "terms_read": "I have read this",
     "login_cancelled": "Login was cancelled or failed. Please try again.",

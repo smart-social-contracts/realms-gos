@@ -65,10 +65,10 @@ def seatless():
     return next(p for p in world.PEOPLE if not any(a.status == "active" for a in each(Appointment, "user", p)))
 
 
-def meanwhile(site, action):
-    """The capital answers ``site``'s next call of quarter_home only after ``action`` has run on ``site``, as another
+def meanwhile(site, action, op="quarter_home"):
+    """The capital answers ``site``'s next call of ``op`` only after ``action`` has run on ``site``, as another
     call that comes in while the first waits for the capital. Returns what ``action`` gave."""
-    answer, seen = site.ask_capital("quarter_home"), {}
+    answer, seen = site.ask_capital(op), {}
 
     def later(args):
         if not seen:
@@ -76,7 +76,7 @@ def meanwhile(site, action):
             with site.here():
                 seen["out"] = action()
         return answer(args)
-    fake_chain.state["peers"]["capital"].answer("quarter_home", later)
+    fake_chain.state["peers"]["capital"].answer(op, later)
     return seen
 
 
@@ -392,6 +392,18 @@ def test_a_move_carries_the_terms_the_member_accepted(federation, there, text):
     with south.here():
         got = ok("terms_accepted", "zoe", user="zoe")
         assert (got["sha256"], got["accepted_at"], got["text"]) == (accepted, at, text)
+
+
+def test_terms_changed_while_the_capital_redeems_the_code_do_not_cost_the_person_their_code(federation):
+    capital, _, south = federation
+    with capital.here():
+        code = ok("invite_create", "ctl")["invite"]["code"]
+    with south.here():
+        Realm["1"].terms = "Be kind."
+    meanwhile(south, lambda: setattr(Realm["1"], "terms", "Be quiet."), "quarter_invite_redeem")
+    with south.here():
+        ok("realm_join", "zoe", code=code, terms_sha256=hashlib.sha256(b"Be kind.").hexdigest())
+        assert Realm["1"].terms == "Be quiet." and ok("terms_accepted", "zoe", user="zoe")["text"] == "Be kind."
 
 
 def test_someone_from_a_quarter_that_records_no_terms_arrives_without_any(federation):

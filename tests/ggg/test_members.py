@@ -763,6 +763,10 @@ def test_a_join_is_refused_when_the_terms_changed_and_leaves_nothing():
     assert Member["ana"] is None and AcceptedTerms.count() == 0
     put_terms("")
     assert "[terms_changed]" in call("realm_join", "ana", terms_sha256=hash_of(""))["error"]
+    ok("realm_join", "ana", terms_sha256="")  # was shown that there are none
+    assert ok("terms_accepted", "ana", user="ana")["accepted_at"] == 0
+    put_terms(FIRST)
+    assert "[terms_changed]" in call("realm_join", "ben", terms_sha256="")["error"]
 
 
 def test_a_join_that_states_no_terms_is_as_before():

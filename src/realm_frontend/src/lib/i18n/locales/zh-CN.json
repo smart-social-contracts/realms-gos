@@ -432,6 +432,8 @@
     "terms_none": "{name} 尚未发布自己的条款。",
     "terms_data": "您在此处的操作会存储在 Internet Computer 上。其他人可能可以读取，并且可能无法删除。",
     "terms_platform": "{name} 所在的平台有其自己的：",
+    "terms_platform_terms": "条款",
+    "terms_platform_privacy": "隐私",
     "terms_agree": "我接受 {name} 的条款",
     "terms_read": "我已阅读以上内容",
     "login_cancelled": "登录已取消或失败。请重试。",

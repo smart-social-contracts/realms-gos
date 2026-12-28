@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { _ } from 'svelte-i18n';
+	import { deployedPortal } from '$lib/portal-origins.js';
 
 	interface Props {
 		/** The realm's name. */
@@ -12,7 +13,8 @@
 
 	let { name, terms, accepted = $bindable(false), checkboxId = 'join-terms-agree' }: Props = $props();
 
-	const portalUrl = ((globalThis as { __CANISTER_IDS?: { portal_url?: string } }).__CANISTER_IDS?.portal_url || '').replace(/\/+$/, '');
+	// A realm deployed without a portal may name its own page.
+	const platform = deployedPortal() === window.location.origin ? '' : deployedPortal();
 	const title = $derived($_('join.terms_title', { values: { name } }));
 </script>
 
@@ -36,12 +38,12 @@
 
 	<p class="text-sm text-gray-700 mb-4">{$_('join.terms_data')}</p>
 
-	{#if portalUrl}
+	{#if platform}
 		<p class="text-sm text-gray-500 mb-4">
 			{$_('join.terms_platform')}
-			<a class="underline" href={`${portalUrl}/terms`} target="_blank" rel="noopener noreferrer">{$_('environment_bar.terms')}</a>
+			<a class="underline" href={`${platform}/terms`} target="_blank" rel="noopener noreferrer">{$_('join.terms_platform_terms')}</a>
 			·
-			<a class="underline" href={`${portalUrl}/privacy`} target="_blank" rel="noopener noreferrer">{$_('environment_bar.privacy')}</a>
+			<a class="underline" href={`${platform}/privacy`} target="_blank" rel="noopener noreferrer">{$_('join.terms_platform_privacy')}</a>
 		</p>
 	{/if}
 

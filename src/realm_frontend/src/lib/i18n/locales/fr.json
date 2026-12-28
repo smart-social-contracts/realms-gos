@@ -432,6 +432,8 @@
     "terms_none": "{name} n'a pas publié de conditions propres.",
     "terms_data": "Ce que vous faites ici est enregistré sur l'Internet Computer. D'autres peuvent être en mesure de le lire, et il peut être impossible de l'effacer.",
     "terms_platform": "La plateforme sur laquelle fonctionne {name} a les siennes :",
+    "terms_platform_terms": "Conditions",
+    "terms_platform_privacy": "Confidentialité",
     "terms_agree": "J'accepte les conditions de {name}",
     "terms_read": "J'ai lu ceci",
     "login_cancelled": "Connexion annulée ou échouée. Veuillez réessayer.",

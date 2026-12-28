@@ -47,11 +47,17 @@ describe('the terms step of the join page', () => {
 		render(JoinTerms, { name: 'Agora', terms: '' });
 		expect(screen.queryAllByRole('link')).toEqual([]);
 		cleanup();
-		globals.__CANISTER_IDS = { portal_url: 'https://portal.example.org/' };
+		globals.__CANISTER_IDS = { portal_url: 'https://portal.example.org/r/agora' };
 		render(JoinTerms, { name: 'Agora', terms: '' });
 		expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
 			'https://portal.example.org/terms',
 			'https://portal.example.org/privacy'
 		]);
+		for (const portal_url of [`${window.location.origin}/`, 'javascript:alert(1)']) {
+			cleanup();
+			globals.__CANISTER_IDS = { portal_url };
+			render(JoinTerms, { name: 'Agora', terms: '' });
+			expect(screen.queryAllByRole('link'), portal_url).toEqual([]);
+		}
 	});
 });

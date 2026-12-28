@@ -59,8 +59,9 @@
   let agreement = false;
   /** The realm's terms as the quarter to join has them, which is what it checks: '' for none, null until read. */
   let realmTerms = null;
-  /** The terms the visitor agreed to, word for word; the realm refuses the join if it has others by then. */
-  let acceptedTerms = '';
+  /** The terms the visitor agreed to, word for word ('' for none), null when none were shown; the realm refuses the
+   * join if it has others by then. */
+  let acceptedTerms = null;
   let error = '';
   let loading = false;
   // Returning from the portal, the session arrives a moment after this page
@@ -626,7 +627,7 @@
       return;
     }
     error = '';
-    acceptedTerms = showJoinTerms ? realmTerms : '';
+    acceptedTerms = showJoinTerms ? realmTerms : null;
     currentStep = 'profile';
   }
 
@@ -650,7 +651,7 @@
       const response = await onTarget('run', 'realm_join', {
         code: inviteProfile ? '' : inviteCode,
         ...(nickname ? { nickname } : {}),
-        ...(termsHash ? { terms_sha256: termsHash } : {}),
+        ...(termsHash || acceptedTerms === '' ? { terms_sha256: termsHash } : {}),
       });
       if (response.ok) {
         // Point the app at the quarter we just joined and remember it.
@@ -672,8 +673,9 @@
         const joinError = response.error || t('errors.generic');
         error = localizeBackendError(joinError, (key) => t(key));
         if (parseBackendError(joinError).code === 'terms_changed') {
-          await readTerms();
           agreement = false;
+          realmTerms = null;
+          await readTerms();
           currentStep = 'terms';
         }
         // Coordinator-only / full / bootstrapping: re-resolve assignment, no free picker.

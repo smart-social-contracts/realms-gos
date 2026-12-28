@@ -260,7 +260,7 @@ Realms GOS also differs from the model in what it keeps:
 - `Event` does not yet record whether the caller acted as an agent, nor its supervisor (I-ALL-7);
 - `realm_configure` and its variants also take Realms GOS settings (`ai_assistant_enabled`, `terms`,
   `test_mode`, `primary_color`, token and NFT canister ids), `realm_join` takes `terms_sha256`, the SHA-256 of the
-  terms the person accepted, which `terms_accepted` reads with the date and the text, and `quarter_configure` takes `sync_every`, the
+  terms the person accepted (empty when the realm had none), which `terms_accepted` reads with the date and the text, and `quarter_configure` takes `sync_every`, the
   seconds between a quarter's catch-up syncs (an hour to a week), which `ggg.did` would carry as
   `realms_gos_` fields, and setup has `install` and `infrastructure` steps of its own
   (`realm_configure_infrastructure` is a Realms GOS operation, not GGG). They do what GGG's
