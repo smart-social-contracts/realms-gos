@@ -175,7 +175,6 @@
 	let selectedLanguages = $state<string[]>(['en']);
 	let primaryLanguage = $state('en');
 
-
 	const stepIndex = $derived(steps.findIndex((s) => s.id === currentStep));
 	const isWelcomeStep = $derived(currentStep === 'welcome');
 	const previousStep = $derived(getPreviousWizardStep(currentStep));

@@ -51,7 +51,8 @@ describe('what people accept before they join', () => {
 		listedBy({
 			none: NONE,
 			older: new Error("IC0536: Canister abc has no query method 'get_legal_text'"),
-			gone: new Error('IC0301: Canister abc not found')
+			gone: new Error('IC0301: Canister abc not found'),
+			empty: new Error('Attempted to execute a message, but the canister contains no Wasm module')
 		});
 		expect(await readJoinText()).toBeNull();
 	});

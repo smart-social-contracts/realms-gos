@@ -22,8 +22,8 @@ export interface JoinText {
 	blocks: Block[];
 }
 
-/** A registry that is gone, or of a release from before the texts: nobody can have set one there. */
-const HAS_NONE = /IC0301|IC0536|has no query method/;
+/** A registry that is gone, has no code, or is of a release from before the texts: nobody can have set one there. */
+const HAS_NONE = /IC0301|IC0536|IC0537|has no query method|contains no Wasm module/;
 
 /** The text of the first registry that has one, null when none has. Throws when a registry does not answer. */
 export async function readJoinText(timeoutMs = 15_000): Promise<JoinText | null> {

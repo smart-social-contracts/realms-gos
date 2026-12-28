@@ -211,8 +211,6 @@ export const realmManifesto = derived(realmInfo, $realmInfo => $realmInfo.manife
 // Derived store for open registration flag
 export const realmOpenRegistration = derived(realmInfo, $realmInfo => $realmInfo.openRegistration);
 
-export const realmPrimaryLanguage = derived(realmInfo, $realmInfo => $realmInfo.primaryLanguage);
-
 export const aiAssistantEnabled = derived(realmInfo, $realmInfo => $realmInfo.aiAssistantEnabled);
 
 // Derived stores for test mode flags (source of truth: backend status)

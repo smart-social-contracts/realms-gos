@@ -29,9 +29,16 @@ async function askRegistry(args: string): Promise<string> {
 	return registry.get_legal_text(args);
 }
 
+/** What a registry of a release from before the texts amounts to: nobody can have set one there. */
+const NONE = '{"success": true, "blocks": []}';
+
 /** The current text, [] when none is published. Throws when the registry does not answer. */
 export async function readLegalText(doc: LegalDoc, ask = askRegistry): Promise<Block[]> {
-	const reply = JSON.parse(await ask(JSON.stringify({ doc })));
+	const answer = await ask(JSON.stringify({ doc })).catch((error) => {
+		if (/has no query method/.test(String(error?.message ?? error))) return NONE;
+		throw error;
+	});
+	const reply = JSON.parse(answer);
 	if (!reply.success) throw new Error(reply.error);
 	return reply.blocks;
 }

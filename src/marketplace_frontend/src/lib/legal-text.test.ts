@@ -15,6 +15,8 @@ describe('the Terms of Use and the Privacy Policy', () => {
 		assert.deepEqual(await readLegalText('terms', ask), BLOCKS);
 		assert.deepEqual(asked, ['{"doc":"terms"}']);
 		assert.deepEqual(await readLegalText('privacy', async () => '{"success": true, "version": 0, "blocks": []}'), []);
+		const older = async () => { throw new Error("Canister abc has no query method 'get_legal_text'"); };
+		assert.deepEqual(await readLegalText('privacy', older), []);
 	});
 
 	it('are an error, never a text of this site, when the registry refuses, fails or is not named', async () => {
