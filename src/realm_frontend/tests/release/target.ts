@@ -57,7 +57,11 @@ function address(field: string, given?: string): string | undefined {
 export function loadTarget(path = process.env.JOURNEY_JSON): Target {
 	let target: Target;
 	try {
-		target = { out: 'test-results/release', ...JSON.parse(readFileSync(path ?? '', 'utf8')) };
+		target = {
+			out: 'test-results/release',
+			codex: 'agora',
+			...JSON.parse(readFileSync(path ?? '', 'utf8'))
+		};
 	} catch {
 		throw new Error('JOURNEY_JSON does not name a JSON file that can be read');
 	}
