@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 const realm = vi.hoisted(() => ({ read: vi.fn(), run: vi.fn() }));
 const auth = vi.hoisted(() => ({ settleAuthSession: vi.fn() }));
 vi.mock('$lib/auth', () => auth);
+vi.mock('$lib/canisters', () => ({ backendReady: Promise.resolve() }));
 vi.mock('$lib/realm', () => ({
 	quarter: realm,
 	must: async (reply: Promise<any>) => {
