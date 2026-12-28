@@ -177,22 +177,18 @@ test.describe('marketplace_frontend smoke', () => {
   });
 });
 
-// Signing in at the top of the landing page opens Developer; anywhere else it leaves you where you are. Runs on the dev
-// server that playwright.config.ts starts: its test sign-in, on at load, is not in a release build.
-test.describe('signing in', () => {
+test.describe('signing in, on the dev server for its test sign-in', () => {
   test.use({ baseURL: 'http://localhost:4174', contextOptions: { reducedMotion: 'reduce' } });
-  // The dev server's first page takes a while.
   test.describe.configure({ timeout: 60_000 });
   const slowly = expect.configure({ timeout: 20_000 });
 
   const topbar = (page: Page) => page.locator('.topbar');
   const landing = (page: Page) => page.locator('.hero-chrome');
   const path = (page: Page) => new URL(page.url()).pathname;
-  // Dispatched, because the test-mode banner covers the landing page's buttons.
-  const press = (where: Locator, name: string) => where.getByRole('button', { name }).dispatchEvent('click');
-  const signOut = (page: Page) => press(topbar(page), 'Sign out');
+  const pressUnderTestBanner = (where: Locator, name: string) => where.getByRole('button', { name }).dispatchEvent('click');
+  const signOut = (page: Page) => pressUnderTestBanner(topbar(page), 'Sign out');
   const signInAtTheBar = async (page: Page) => {
-    await press(topbar(page), 'Sign in');
+    await pressUnderTestBanner(topbar(page), 'Sign in');
     await slowly(topbar(page).getByRole('button', { name: 'Sign out' })).toBeVisible();
     await page.waitForTimeout(500);
   };
@@ -220,7 +216,7 @@ test.describe('signing in', () => {
     await signOut(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await slowly(landing(page)).not.toHaveClass(/hidden/);
-    await press(landing(page), 'Sign in');
+    await pressUnderTestBanner(landing(page), 'Sign in');
     await slowly(page.getByRole('heading', { name: 'Developer', exact: true })).toBeVisible();
     expect(path(page)).toBe('/developer');
 
@@ -229,11 +225,28 @@ test.describe('signing in', () => {
     expect(path(page)).toBe('/');
   });
 
+  test('a sign-in that ends after leaving the landing page does not move you', async ({ page }) => {
+    let finishSignIn = () => {};
+    const held = new Promise<void>((resolve) => (finishSignIn = resolve));
+    await page.route('**/@icp-sdk_core_identity.js*', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto('/?testmode=1&ii_bypass=1');
+    await pressUnderTestBanner(landing(page), 'Sign in');
+    await landing(page).getByRole('link', { name: 'What is this?' }).dispatchEvent('click');
+    await page.waitForURL('**/about');
+    await slowly(topbar(page).locator('.who')).toHaveCount(0);
+    finishSignIn();
+    await slowly(topbar(page).locator('.who')).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(path(page)).toBe('/about');
+  });
+
   test('a cancelled sign-in stays on the landing page', async ({ page, context }) => {
-    // Internet Identity's side of the handshake: only an answered window is noticed as closed within seconds.
-    const body = `<script>onmessage = ({ data, source }) => data.method === 'icrc29_status' &&
+    const answersHandshake = `<script>onmessage = ({ data, source }) => data.method === 'icrc29_status' &&
       source.postMessage({ jsonrpc: '2.0', id: data.id, result: 'ready' }, '*')</script>`;
-    await context.route('https://id.ai/**', (route) => route.fulfill({ contentType: 'text/html', body }));
+    await context.route('https://id.ai/**', (route) => route.fulfill({ contentType: 'text/html', body: answersHandshake }));
     await page.goto('/');
     const opened = page.waitForEvent('popup');
     const cancelled = page.waitForEvent('console', (m) => m.text().startsWith('II login failed'));

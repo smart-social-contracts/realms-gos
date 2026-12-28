@@ -26,10 +26,9 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
   ],
-  // For the sign-in tests: a release build has no test sign-in.
   webServer: {
     command: 'npx vite --port 4174 --strictPort',
     url: 'http://localhost:4174',
-    env: { VITE_ACCOUNT_ALPHA: 'true' },
+    env: { VITE_ACCOUNT_ALPHA: 'true', VITE_INTERNET_IDENTITY_URL: 'https://id.ai' },
   },
 });
