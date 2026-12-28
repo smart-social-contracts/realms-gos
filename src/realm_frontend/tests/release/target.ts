@@ -31,6 +31,7 @@ export interface Target {
 	payer_key?: Key;
 	amount?: number;
 	mint?: boolean;
+	assistant?: boolean;
 	upgraded?: {
 		url?: string;
 		key?: Key;

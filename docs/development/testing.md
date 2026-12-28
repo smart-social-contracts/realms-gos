@@ -127,8 +127,8 @@ release, and uploads both folders.
 ### The release video
 
 One spec plays a release rehearsal and films the platform's own pages: portal, new realm, second member, vote,
-marketplace, upgraded realm and a treasury payment. The same spec runs on a local stack and on staging; only the JSON
-file differs. A scene that lacks an input is "not run", with the reason.
+marketplace, AI assistant, upgraded realm and a treasury payment. The same spec runs on a local stack and on staging;
+only the JSON file differs. A scene that lacks an input is "not run", with the reason.
 
 ```bash
 cd src/realm_frontend
@@ -149,6 +149,8 @@ Fields of the JSON file ([`target.ts`](../../src/realm_frontend/tests/release/ta
   `member_key` are its people, made for the sitting when left out. With both, `realm_url` films more scenes in a realm
   made earlier.
 - `payer_key` pays the new treasury (give both people's keys too); on a ledger in test mode, `mint: true` does.
+- `assistant: true` asks the AI assistant a question in the portal, on the realm's page, in its treasury, on a proposal
+  and with a law's Explain button. Any answer passes. Staging only: a local platform has no assistant.
 - `upgraded`: `url` in the portal, a member's `key`, and what has to be there still: `members`, a `proposal` with its
   `yes` and `no` votes, and the `balance` as the vault writes it (whoever holds `key` needs `treasury.view` for that).
 
