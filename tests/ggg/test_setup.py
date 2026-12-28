@@ -663,13 +663,11 @@ def test_a_founder_whose_setup_rights_the_host_took_is_no_administrator_after_th
     assert profiles("frank") == ["member"]
 
 
-def test_whoever_the_host_gave_the_founders_profile_instead_launches_and_decides():
+def test_the_founder_the_host_named_in_place_of_the_first_launches_and_decides():
     ready_to_launch()
     ok("role_assign", "ctl", user="alice", profile="founder")
-    ok("role_assign", "ctl", user="bob", profile="founder")
-    ok("role_revoke", "ctl", user="frank", profile="founder")
     ok("setup_launch", "alice")
-    assert [profiles(who) for who in ("alice", "bob", "frank")] == [["admin", "member"], ["member"], ["member"]]
+    assert [profiles(who) for who in ("alice", "frank")] == [["admin", "member"], ["member"]]
 
 
 def launch_with(*effects):
@@ -714,7 +712,7 @@ def test_a_controller_that_founds_the_realm_is_refused_a_role_assign_on_itself_i
 @pytest.mark.parametrize("status, stored, given", [
     ("setup", setup.EARLIER_FOUNDER, setup.PROFILES["founder"]),  # the earlier release's founder profile, in setup
     ("setup", ["realm.configure"], ["realm.configure"]),  # one the realm changed stays
-    ("alpha", setup.EARLIER_FOUNDER, setup.EARLIER_FOUNDER),  # a launched realm's founder profile is held by nobody
+    ("alpha", setup.EARLIER_FOUNDER, setup.EARLIER_FOUNDER),  # a launched realm's stays as it was
 ])
 def test_a_realm_in_setup_gets_the_founder_profile_that_decides_the_root_policy(status, stored, given):
     from ggg import UserProfile

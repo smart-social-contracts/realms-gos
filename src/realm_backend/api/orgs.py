@@ -124,6 +124,8 @@ def profile_of(c, args):
     if not args.get("profile"):
         return None
     p = find(UserProfile, args["profile"])
+    if p.id == "founder":
+        raise Fail("a realm has one founder, whom its host names: no seat does")
     members.within(c, p.allowed_to or [])
     return p
 
