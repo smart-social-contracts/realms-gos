@@ -830,15 +830,13 @@
 		tokenIndexerId = String(token.indexer_canister_id || '');
 	}
 
-	function brandingTextError(): string {
-		if (welcomeMessageOverLimit) return `Welcome message must be ${WELCOME_MESSAGE_MAX} characters or fewer`;
-		if (manifestoOverLimit) return `Manifesto must be ${MANIFESTO_MAX} characters or fewer`;
-		return `Terms must be ${TERMS_MAX} characters or fewer`;
-	}
-
 	async function handleBrandingSave() {
 		if (brandingTextInvalid) {
-			error = brandingTextError();
+			error = welcomeMessageOverLimit
+				? `Welcome message must be ${WELCOME_MESSAGE_MAX} characters or fewer`
+				: manifestoOverLimit
+					? `Manifesto must be ${MANIFESTO_MAX} characters or fewer`
+					: `Terms must be ${TERMS_MAX} characters or fewer`;
 			return;
 		}
 
@@ -957,8 +955,8 @@
 	}
 
 	async function handleLaunch() {
-		if (brandingTextInvalid) {
-			error = brandingTextError();
+		if (termsOverLimit) {
+			error = $_('setup.wizard.terms_over_limit', { values: { max: TERMS_MAX } });
 			return;
 		}
 		busy = true;

@@ -174,7 +174,7 @@ test('a second member joins through the Terms step', { tag: '@basic' }, async ({
 		await expect(frame.getByText('The terms changed in the meantime.')).toBeVisible({ timeout: 120_000 });
 		await expect(terms).toHaveText(changed, { useInnerText: true });
 		await expect(agree, 'the new terms are not accepted yet').not.toBeChecked();
-		expect((await readOp(realm, 'terms_accepted', { user: member.getPrincipal().toText() }, founder)).sha256).toBe('');
+		expect((await readOp(realm, 'me', {}, member)).user, 'nobody joined on the old terms').toBeFalsy();
 		await snap(page, 'terms-changed');
 		await agree.check();
 		await next.click();
