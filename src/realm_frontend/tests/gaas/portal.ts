@@ -101,7 +101,7 @@ export async function launchFromPortal(
 	// The credits load after the page: refresh them until the launch button shows.
 	const refresh = page.getByRole('button', { name: 'Refresh' });
 	await expect(async () => {
-		if (await refresh.isVisible()) await refresh.click();
+		if (await refresh.isVisible()) await refresh.click({ timeout: 5_000 }).catch(() => {});
 		await expect(launch).toBeVisible({ timeout: 3_000 });
 	}).toPass({ timeout: 60_000 });
 	await snap(page, 'portal-review');
