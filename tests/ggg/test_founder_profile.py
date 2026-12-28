@@ -1,5 +1,6 @@
 """Earlier releases gave a realm's founder a profile of their own, ``founder``, until the launch. The founder is an
-administrator from the install on now (test_setup.py), and nobody gets the profile any more (setup.end_founder_profile)."""
+administrator from the install on now (test_setup.py), and no role, invite or upgrade gives the profile any more
+(setup.end_founder_profile)."""
 
 import pytest
 

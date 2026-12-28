@@ -131,6 +131,13 @@ def test_an_import_whose_operations_are_proposed_is_not_called_complete(tmp_path
     assert "proposed, number P-7" in out and "Import Data Proposed" in out and "Complete" not in out
 
 
+def test_an_import_leaves_out_the_founder_profile_of_an_earlier_release():
+    rows = [{"id": "founder", "allowed_to": ["realm.configure"]}, {"id": "clerk", "allowed_to": ["request.file"]}]
+    calls = list(import_data._operations({"UserProfile": rows, "Department": [{"id": "founder"}]}, 10))
+    assert [args.get("profile") or args["department"] for _, args in calls] == ["clerk", "founder"]
+
+
+
 # ---- the codex template
 
 
