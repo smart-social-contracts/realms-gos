@@ -19,7 +19,7 @@ a row, and checks the methods that decide for themselves.
 | `icrc10_supported_standards` | allowed | allowed | allowed | allowed | The standards the realm supports: a constant. |
 | `hook_effects` | trap | trap | trap | allowed | Applies a hook's effects in a message of their own: only the realm calls it, from its hooks. |
 | `http_transform` | allowed | allowed | allowed | allowed | A query the replica runs on each node's reply to an HTTPS outcall. It returns the reply it is given, without the headers, and reads nothing stored. |
-| `__shell__` | as its operation | as its operation | allowed | as its operation | A terminal (`basilisk-toolkit shell`). A controller's Python runs in the canister itself, past every permission. Anyone else's runs through `shell`, in the sandbox, with their own permissions (tests/deployed/test_shell_callers.py, on the real wasm). |
+| `__shell__` | as its operation | as its operation | allowed | as its operation | A terminal (`basilisk-toolkit shell`). A controller's Python runs in the canister itself, past every permission. Anyone else's goes through `shell`, which refuses them in the alpha release (tests/deployed/test_shell_callers.py, on the real wasm). |
 | `__get_candid_interface_tmp_hack` | allowed | allowed | allowed | allowed | Added by basilisk. The canister's Candid interface. |
 | `init` | — | — | — | — | Run by the IC once, when a controller installs the canister. Its argument names the installer. |
 | `post_upgrade` | — | — | — | — | Run by the IC at each upgrade a controller makes. |

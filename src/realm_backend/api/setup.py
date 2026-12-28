@@ -23,6 +23,7 @@ from api.proposals import root
 
 VERSION = "VERSION_PLACEHOLDER"
 RELEASE_WASM = "realm_backend.wasm.gz"  # as `realms files publish-release` stores it
+SHELL_FOR_CONTROLLERS_ONLY = True  # in the alpha release; False opens it to whoever holds shell.execute
 
 PROFILES = {
     "admin": ["all"],
@@ -1108,10 +1109,14 @@ def db_convert_indexes(c, args):
 @op("shell.execute", private=("output",))
 def shell(c, args):
     """Run Python in the sandbox as you, with your permissions: called by your delegate, as the delegate for you, so
-    under the grant. ``code`` is one or more lines, where ``ggg.<operation>(name=value)`` calls an operation; the reply's
-    ``output`` is what they print, and the plain values they leave are there for your next call. ``expr`` is one
-    expression instead, where ``ops.<name>(args)`` calls an operation, and the reply's ``result`` its value.
+    under the grant. In the alpha release only a controller of the canister can call it. ``code`` is one or more lines,
+    where ``ggg.<operation>(name=value)`` calls an operation; the reply's ``output`` is what they print, and the plain
+    values they leave are there for your next call. ``expr`` is one expression instead, where ``ops.<name>(args)`` calls
+    an operation, and the reply's ``result`` its value.
     Example: ``{"code": "for p in ggg.proposal_list(status='voting')['proposals']: print(p['title'])"}``."""
+    if SHELL_FOR_CONTROLLERS_ONLY and not chain.is_controller(c.by):
+        raise Forbidden("only the controllers of this realm's canister can use the shell in the alpha release")
+
     def as_caller(_, kw):
         try:
             return call(kw["name"], kw["args"], user=c.user, origin="shell", by=c.by, root=c.root)
@@ -1194,7 +1199,7 @@ def keep(who, kept):
 
 def terminal(code):
     """The canister's ``__shell__``, which ``basilisk-toolkit shell`` calls: a controller's Python runs in the canister
-    itself, past every permission; anyone else's runs through ``shell``, so with ``shell.execute`` and as themselves."""
+    itself, past every permission; anyone else's runs through ``shell``, which the alpha release refuses."""
     if chain.is_controller(chain.caller()):
         return as_root(chain.caller(), code)
     reply = json.loads((yield from dispatch("shell", {"code": code}, ingress=True)))
