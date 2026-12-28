@@ -48,7 +48,6 @@
   
   // Step management: 'auth' | 'quarter' | 'already_joined' | 'terms' | 'profile' | 'success'
   let currentStep = 'auth';
-  let displayName = '';
   /** Every quarter was asked (`?quarters=all`): the ones that know the member, to choose from. */
   let everyQuarterAsked = false;
   /** @type {import('$lib/utils/federatedMembership').MembershipHit[]} */
@@ -626,10 +625,8 @@
       // invite code is redeemed there, or by the capital when the quarter does not hold it. The profile
       // is resolved server-side (invite code profile or codex default).
       // A known profile means a client-side test code, which is not a realm invite.
-      const nickname = displayName.trim();
       const response = await onTarget('run', 'realm_join', {
         code: inviteProfile ? '' : inviteCode,
-        ...(nickname ? { nickname } : {}),
       });
       if (response.ok) {
         // Point the app at the quarter we just joined and remember it.
@@ -1269,22 +1266,6 @@
             {/if}
           </div>
 
-          <div class="mb-6">
-            <label for="display-name" class="block text-sm font-medium text-gray-700 mb-2">
-              {$_('join.display_name_label')}
-            </label>
-            <input
-              id="display-name"
-              type="text"
-              bind:value={displayName}
-              maxlength="40"
-              autocomplete="nickname"
-              placeholder={$_('join.display_name_placeholder')}
-              class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-primary-600 focus:border-primary-600"
-            />
-            <p class="mt-2 text-xs text-gray-500">{$_('join.display_name_hint')}</p>
-          </div>
-          
           <div class="flex gap-3">
             {#if prevStepId}
               <button
