@@ -31,16 +31,20 @@
 
 	// Also when the visitor signs in while the page is open, as in the portal.
 	$effect(() => {
-		if (settled && $isAuthenticated) find().catch(report);
+		if (!settled || !$isAuthenticated) return;
+		let current = true;
+		find(() => current).catch((e) => current && report(e));
+		return () => (current = false);
 	});
 
-	async function find() {
+	async function find(isCurrent: () => boolean) {
 		const id = $page.url.searchParams.get('invoice');
 		[error, loaded, invoice] = ['', false, undefined];
 		await settleAuthSession();
 		let from: unknown;
 		do {
 			const reply = await must(quarter.read('my_invoices', { count: 100, ...(from ? { from } : {}) }));
+			if (!isCurrent()) return;
 			invoice = reply.invoices.find((row: { id: string }) => row.id === id);
 			from = reply.next;
 		} while (!invoice && from);

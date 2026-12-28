@@ -114,3 +114,23 @@ it('forgets an error, and the invoice of whoever was here before, at the next si
 	await vi.waitUntil(() => realm.read.mock.calls.length === 2);
 	expect(screen.queryByRole('button', { name: 'Open the test money page' })).toBeNull();
 });
+
+it.each([
+	['invoice', { ok: true, invoices: [{ ...test, page: 'https://test.money/' }] }],
+	['error', { ok: false, error: 'you are not a member' }]
+])('ignores the %s that arrives late for somebody who has signed out', async (_what, late) => {
+	const answers: ((reply: unknown) => void)[] = [];
+	realm.read.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+	open('INV-1');
+	await vi.waitUntil(() => answers.length === 1);
+	isAuthenticated.set(false);
+	await screen.findByRole('button', { name: 'Sign in' });
+	isAuthenticated.set(true);
+	await vi.waitUntil(() => answers.length === 2);
+	answers[1]({ ok: true, invoices: [] });
+	expect(await screen.findByText(/not in test money, or it is not yours/)).toBeTruthy();
+	answers[0](late);
+	await new Promise((resolve) => setTimeout(resolve));
+	expect(screen.getByText(/not in test money, or it is not yours/)).toBeTruthy();
+	expect(screen.queryByRole('alert')).toBeNull();
+});
