@@ -26,7 +26,7 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
   ],
-  // For login.spec.ts, which needs the test sign-in.
+  // For the sign-in tests: a release build has no test sign-in.
   webServer: {
     command: 'npx vite --port 4174 --strictPort',
     url: 'http://localhost:4174',
