@@ -9,7 +9,7 @@ import { applyResolvedLocale } from '$lib/i18n';
 import { publicRealmLanguages } from '$lib/i18n/realmLocales';
 import { userLocale } from '$lib/stores/userLocale';
 import { singleFlight } from '$lib/utils/singleFlight';
-import { resolveDemoNoticeBodies, resolveDemoNoticeEnabled, resolveDisableMonetaryTokens } from '$lib/config/hostTestFlags';
+import { resolveDisableMonetaryTokens } from '$lib/config/hostTestFlags';
 
 const STATUS_QUERY_TIMEOUT_MS = 12_000;
 // Boot mounts call fetch() from the backend init, layout, navbar and setup
@@ -84,8 +84,6 @@ interface RealmInfo {
 	testModeSkipTerms: boolean;
 	testModeSkipPassportZkproof: boolean;
 	testModeDisableMonetaryTokens: boolean;
-	testModeDemoNotice: boolean;
-	demoNoticeBody: Record<string, string>;
 	network: string;
 	loading: boolean;
 	error: string | null;
@@ -114,8 +112,6 @@ const createRealmInfoStore = () => {
 		testModeSkipTerms: false,
 		testModeSkipPassportZkproof: false,
 		testModeDisableMonetaryTokens: false,
-		testModeDemoNotice: false,
-		demoNoticeBody: {},
 		network: '',
 		loading: true,
 		error: null
@@ -168,8 +164,6 @@ const createRealmInfoStore = () => {
 					testModeSkipTerms: !!flags.test_mode_skip_terms,
 					testModeSkipPassportZkproof: !!flags.test_mode_skip_passport_zkproof,
 					testModeDisableMonetaryTokens: resolveDisableMonetaryTokens(flags.test_mode_disable_monetary_tokens, network),
-					testModeDemoNotice: resolveDemoNoticeEnabled(flags.test_mode_demo_notice, network),
-					demoNoticeBody: resolveDemoNoticeBodies(flags.demo_notice_body),
 					loading: false
 				}));
 				if (browser) {
@@ -235,6 +229,4 @@ export const testModeDemoData = derived(realmInfo, $r => $r.testModeDemoData);
 export const testModeSkipTerms = derived(realmInfo, $r => $r.testModeSkipTerms);
 export const testModeSkipPassportZkproof = derived(realmInfo, $r => $r.testModeSkipPassportZkproof);
 export const testModeDisableMonetaryTokens = derived(realmInfo, $r => $r.testModeDisableMonetaryTokens);
-export const testModeDemoNotice = derived(realmInfo, $r => $r.testModeDemoNotice);
-export const demoNoticeBody = derived(realmInfo, $r => $r.demoNoticeBody);
 export const realmNetwork = derived(realmInfo, $r => $r.network);

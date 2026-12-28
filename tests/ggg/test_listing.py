@@ -417,8 +417,9 @@ def test_only_the_host_tells_the_realm_its_registry_and_it_must_be_a_canister_id
     world.person("ada", "admin")  # holds all, and is no host
     refused = denied("host_registry", "ada", registry=REGISTRY)
     assert "only the realm's host does this" in refused and "setup" not in refused  # the host does it at any time
+    assert ok("realm_info", fake_chain.ANONYMOUS)["registries"] == []
     ok("host_registry", "ctl", registry=REGISTRY)
-    assert Registry[REGISTRY] is not None
+    assert ok("realm_info", fake_chain.ANONYMOUS)["registries"] == [REGISTRY]
 
 
 def test_the_installer_tells_a_realm_in_setup_its_registry():

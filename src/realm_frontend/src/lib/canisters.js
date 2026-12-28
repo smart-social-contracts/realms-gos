@@ -326,6 +326,19 @@ export async function createQuarterActor(quarterCanisterId, explicitIdentity = n
 	return createActor(quarterCanisterId, { agent }, identity);
 }
 
+/** What another canister's public query `method` answers to `text`: a realm registry's, for one. */
+export async function askCanister(id, method, text) {
+	if (buildingOrTesting) return dummyActor()[method](text);
+	await initializeImports();
+	const agent = new HttpAgent({ verifyQuerySignatures: false });
+	if (isLocalDevelopment()) await agent.fetchRootKey().catch(() => {});
+	const actor = Actor.createActor(
+		({ IDL }) => IDL.Service({ [method]: IDL.Func([IDL.Text], [IDL.Text], ['query']) }),
+		{ agent, canisterId: id }
+	);
+	return actor[method](text);
+}
+
 // --- Quarter-aware backend store ---
 // Holds the currently-active actor: main realm backend OR a quarter actor.
 // Import activeQuarterId from quarters store and subscribe to swap actors.

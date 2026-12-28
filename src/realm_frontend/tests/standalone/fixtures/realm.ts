@@ -24,6 +24,8 @@ export interface StandaloneRealm {
 	/** The icp identity that deployed the realm (a standalone realm's file names it). */
 	identity?: string;
 	codex?: string;
+	/** What the realm's registry says people accept before they join (scripts/e2e_standalone_realm.py). */
+	join_text?: { text: string; blocks: { text: string }[] };
 	extensions?: Record<string, string>;
 }
 

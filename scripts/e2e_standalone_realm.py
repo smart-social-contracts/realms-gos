@@ -5,7 +5,7 @@
 The script plays the installer: it creates the canisters, writes the frontend's
 ``canister_ids.js``, lets the backend publish into the frontend, then runs the installer's setup
 steps: ``install`` (network ``local``, the founder), ``realm`` (the name) and ``infrastructure`` (the
-product's file registry and marketplace). The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
+product's file registry and marketplace), and names the realm registry that lists the realm. The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
 file so the browser test can sign as the founder. Marketplace approval stays on. Still in setup, it chooses that one
 officer decides for the root department, and makes the invite code the specs' people join with (``invite_code``).
 
@@ -62,6 +62,12 @@ LEDGER_INIT = (
     '(record { name = "E2E token"; symbol = "E2E"; decimals = 8 : nat8; total_supply = 0 : nat; '
     "fee = 10_000 : nat; test = opt true })"
 )
+# What people accept before they join, as a realm registry gives it (gos-as-a-service, core/legal_texts.py).
+JOIN_TEXT = {"success": True, "doc": "join", "version": 1, "text": "# Before you join the test\n…", "versions": [1], "blocks": [
+    {"kind": "title", "text": "Before you join the test"},
+    {"kind": "text", "runs": [{"text": "This is a test. "}, {"text": "Be kind.", "bold": True}, {"text": " <b>No</b> markup."}]},
+    {"kind": "box", "runs": [{"text": "I accept the "}, {"text": "test terms", "href": "https://example.org/terms"}]},
+    {"kind": "button", "text": "Go on"}]}
 ED25519_DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
 ICP_YAML = """\
 # Written by scripts/e2e_standalone_realm.py: a standalone realm on the product's local replica.
@@ -88,12 +94,46 @@ canisters:
       configuration:
         path: artifacts/ledger.wasm
     init_args: '{ledger_init}'
+  - name: realm_registry
+    recipe:
+      type: "@dfinity/prebuilt@v2.0.0"
+      configuration:
+        path: artifacts/realm_registry.wasm
   - name: realm_frontend
     recipe:
       type: "@dfinity/asset-canister@v2.2.0"
       configuration:
         dir: frontend
 """
+
+
+def leb(number: int) -> bytes:
+    """Signed LEB128, which is also unsigned LEB128 for the lengths below."""
+    out = []
+    while number > 63:
+        out.append(number & 127 | 128)
+        number >>= 7
+    return bytes([*out, number])
+
+
+def registry_wasm(answer: str) -> bytes:
+    """A canister whose only method, the query ``get_legal_text``, always replies ``answer``."""
+    def sized(data):
+        return leb(len(data)) + data
+
+    text = answer.encode()
+    reply = b"DIDL\0\1\x71" + sized(text)
+    imports = [("msg_reply_data_append", 0), ("msg_reply", 1)]
+    sections = {
+        1: b"\2" + b"\x60\2\x7f\x7f\0" + b"\x60\0\0",
+        2: b"\2" + b"".join(sized(b"ic0") + sized(name.encode()) + b"\0" + bytes([kind]) for name, kind in imports),
+        3: b"\1\1",
+        5: b"\1\0\1",
+        7: b"\1" + sized(b"canister_query get_legal_text") + b"\0\2",
+        10: b"\1" + sized(b"\0\x41\0\x41" + leb(len(reply)) + b"\x10\0\x10\1\x0b"),
+        11: b"\1\0\x41\0\x0b" + sized(reply),
+    }
+    return b"\0asm\1\0\0\0" + b"".join(bytes([number]) + sized(data) for number, data in sections.items())
 
 
 def principal_text(blob: bytes) -> str:
@@ -180,6 +220,8 @@ def main() -> None:
     parser.add_argument("--out", default="/tmp/e2e/realm.json")
     parser.add_argument("--codex", default="syntropia", help="install this codex's dependencies ('' for none)")
     parser.add_argument("--wait", type=int, default=0, help="seconds to wait for a package still being published")
+    parser.add_argument("--realm-registry", default="", help="the realm registry that lists the realm (by default a small one of "
+                        "its own, which only answers what people accept before they join)")
     parser.add_argument("--no-extensions", action="store_true", help="leave the realm without extensions")
     opts = parser.parse_args()
 
@@ -209,11 +251,12 @@ def main() -> None:
     (project / "artifacts").mkdir(parents=True)
     shutil.copy2(wasm, project / "artifacts" / "realm_backend.wasm")
     shutil.copy2(ledger_wasm, project / "artifacts" / "ledger.wasm")
+    (project / "artifacts" / "realm_registry.wasm").write_bytes(registry_wasm(json.dumps(JOIN_TEXT, ensure_ascii=False)))
     shutil.copytree(dist, project / "frontend")
     (project / "icp.yaml").write_text(ICP_YAML.format(url=url, ledger_init=LEDGER_INIT))
 
     ids = {}
-    for name in ("realm_backend", "test_ledger", "realm_frontend"):
+    for name in ("realm_backend", "test_ledger", "realm_registry", "realm_frontend"):
         out = icp(project, "canister", "create", name, "-e", "local", "--identity", opts.identity, "-q")
         ids[name] = out.strip().splitlines()[-1].strip()
     print(f"created {ids}")
@@ -229,7 +272,7 @@ def main() -> None:
     (project / "frontend" / "canister_ids.js").write_text(
         f"globalThis.__CANISTER_IDS = {json.dumps(canister_ids)};\n")
 
-    print("icp deploy realm_backend test_ledger realm_frontend")
+    print("icp deploy realm_backend test_ledger realm_registry realm_frontend")
     icp(project, "deploy", "-e", "local", "--identity", opts.identity, "--yes")
 
     # The backend writes installed extension frontends into the asset canister.
@@ -262,6 +305,7 @@ def main() -> None:
     # The journeys are about land, budgets and courts, not about who decides: in setup one officer is chosen to decide
     # for the root department, as a founder may choose, and that choice stands over the policy the codex declares
     # when the wizard installs it (api.orgs.bring_policies). root-vote.spec.ts puts the root to a vote and back.
+    setup_op("host_registry", {"registry": opts.realm_registry or ids["realm_registry"]})
     root = setup_op("setup_state", {})["root_policy"]["department"]
     setup_op("department_set_policy", {"department": root, "m": 1, "n": 1})
     print(f"department_set_policy {root} 1 of 1")
@@ -310,6 +354,7 @@ def main() -> None:
         "founder": founder,
         "founder_seed": seed,
         "invite_code": invite_code,
+        "join_text": JOIN_TEXT,
         "name": opts.name,
         "identity": opts.identity,
         "codex": opts.codex,

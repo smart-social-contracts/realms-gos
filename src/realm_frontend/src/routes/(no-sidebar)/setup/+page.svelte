@@ -68,15 +68,11 @@
 	import { fileToCompressedDataUrl, svgToRasterDataUrl, urlToCompressedDataUrl } from '$lib/utils/imageDataUrl';
 	import { setupStateStore } from '$lib/stores/setupState';
 	import {
-		demoNoticeBody,
 		realmManifesto,
 		realmName,
-		realmPrimaryLanguage,
 		realmWelcomeMessage,
-		testModeDemoNotice,
 		testModeDisableMonetaryTokens
 	} from '$lib/stores/realmInfo';
-	import DemoNotice from '$lib/components/DemoNotice.svelte';
 	import TokenChoiceList from '$lib/components/TokenChoiceList.svelte';
 	import { isTokenChoiceSelectable } from '$lib/config/hostTestFlags';
 	import PublicDashboardPreview from '$lib/setup/PublicDashboardPreview.svelte';
@@ -87,7 +83,6 @@
 
 	const WELCOME_MESSAGE_MAX = 1024;
 	const MANIFESTO_MAX = 256;
-	const TERMS_MAX = 20_000;
 	const IDENTITY_DRAFT_DEBOUNCE_MS = 500;
 
 	const steps: { id: WizardStep; labelKey: string; skippable: boolean }[] = [
@@ -130,7 +125,6 @@
 	let backgroundDataUrl = $state('');
 	let welcomeMessage = $state('');
 	let manifesto = $state('');
-	let terms = $state('');
 	/** Days new realm-wide proposals stay open (7 unless the founder changes it; 0: open until decided). */
 	let votingWindowDays = $state(7);
 	// The voting rules the chosen codex declares (undefined: not read yet; null: its manifest could not be read). The
@@ -161,7 +155,6 @@
 	);
 	let welcomeMessageTouched = $state(false);
 	let manifestoTouched = $state(false);
-	let termsTouched = $state(false);
 	let leftSetup = $state(false);
 	let urlSynced = $state(false);
 	let codexDescriptions = $state<Record<string, string>>({});
@@ -181,10 +174,7 @@
 	let brandingApplyInFlight: Promise<void> | null = null;
 	let selectedLanguages = $state<string[]>(['en']);
 	let primaryLanguage = $state('en');
-	let noticeChecked = $state(false);
-	let noticeConfirmed = $state(false);
 
-	const NOTICE_STORAGE_KEY = 'realms.demo-notice.setup-accepted';
 
 	const stepIndex = $derived(steps.findIndex((s) => s.id === currentStep));
 	const isWelcomeStep = $derived(currentStep === 'welcome');
@@ -195,8 +185,7 @@
 	);
 	const welcomeMessageOverLimit = $derived(welcomeMessage.length > WELCOME_MESSAGE_MAX);
 	const manifestoOverLimit = $derived(manifesto.length > MANIFESTO_MAX);
-	const termsOverLimit = $derived(terms.length > TERMS_MAX);
-	const brandingTextInvalid = $derived(welcomeMessageOverLimit || manifestoOverLimit || termsOverLimit);
+	const brandingTextInvalid = $derived(welcomeMessageOverLimit || manifestoOverLimit);
 	const launchRunning = $derived(launchState?.status === 'running');
 	const launchFailed = $derived(launchState?.status === 'failed');
 	const launchCompleted = $derived(launchState?.status === 'completed');
@@ -233,7 +222,6 @@
 	const languagesDraftValid = $derived(
 		!('error' in normalizeLanguages(selectedLanguages, primaryLanguage))
 	);
-	const showNoticeGate = $derived($testModeDemoNotice && !noticeConfirmed);
 	const summaryLanguages = $derived(
 		(setupState?.draft?.languages?.languages as string[] | undefined) ||
 			setupState?.languages ||
@@ -252,8 +240,7 @@
 				logoDataUrl ||
 				backgroundDataUrl ||
 				welcomeMessage.trim() ||
-				manifesto.trim() ||
-				terms.trim()
+				manifesto.trim()
 		)
 	);
 
@@ -428,9 +415,6 @@
 		if (!manifestoTouched) {
 			manifesto = resolveManifestoFromState(state);
 		}
-		if (!termsTouched) {
-			terms = state.draft?.identity?.terms ?? state.identity?.terms ?? '';
-		}
 		const draftGovernance = state?.draft?.governance;
 		const draftWindow = draftGovernance?.voting_window;
 		if (typeof draftWindow === 'number') {
@@ -537,8 +521,7 @@
 				{
 					identity: {
 						welcome_message: welcomeMessage.trim(),
-						manifesto: manifesto.trim(),
-						terms: terms.trim()
+						manifesto: manifesto.trim()
 					}
 				},
 				{ refresh: false }
@@ -834,9 +817,7 @@
 		if (brandingTextInvalid) {
 			error = welcomeMessageOverLimit
 				? `Welcome message must be ${WELCOME_MESSAGE_MAX} characters or fewer`
-				: manifestoOverLimit
-					? `Manifesto must be ${MANIFESTO_MAX} characters or fewer`
-					: `Terms must be ${TERMS_MAX} characters or fewer`;
+				: `Manifesto must be ${MANIFESTO_MAX} characters or fewer`;
 			return;
 		}
 
@@ -848,8 +829,7 @@
 				branding: currentBrandingDraft(),
 				identity: {
 					welcome_message: welcomeMessage.trim(),
-					manifesto: manifesto.trim(),
-					terms: terms.trim()
+					manifesto: manifesto.trim()
 				}
 			});
 			if (!ok) return;
@@ -909,8 +889,7 @@
 				branding: currentBrandingDraft(),
 				identity: {
 					welcome_message: welcomeMessage.trim(),
-					manifesto: manifesto.trim(),
-					terms: terms.trim()
+					manifesto: manifesto.trim()
 				}
 			});
 			if (!ok) return;
@@ -955,10 +934,6 @@
 	}
 
 	async function handleLaunch() {
-		if (termsOverLimit) {
-			error = $_('setup.wizard.terms_over_limit', { values: { max: TERMS_MAX } });
-			return;
-		}
 		busy = true;
 		error = '';
 		try {
@@ -1127,25 +1102,8 @@
 		return launchState?.steps.find((step) => step.name === name)?.error ?? null;
 	}
 
-	function confirmNotice() {
-		if (!noticeChecked) return;
-		noticeConfirmed = true;
-		if (browser) {
-			try {
-				sessionStorage.setItem(NOTICE_STORAGE_KEY, '1');
-			} catch {
-				// ignore quota / private mode
-			}
-		}
-	}
-
 	onMount(() => {
 		if (!browser) return;
-		try {
-			noticeConfirmed = sessionStorage.getItem(NOTICE_STORAGE_KEY) === '1';
-		} catch {
-			noticeConfirmed = false;
-		}
 		void loadWizard();
 		const timer = setInterval(async () => {
 			if (leftSetup) return;
@@ -1177,26 +1135,7 @@
 	<title>{$_('setup.wizard.document_title', { values: { name: $realmName || $_('setup.wizard.unnamed_realm') } })}</title>
 </svelte:head>
 
-<div class="setup-wizard" class:setup-wizard--welcome={isWelcomeStep && !showNoticeGate}>
-	{#if showNoticeGate}
-		<div class="setup-wizard__shell">
-			<DemoNotice
-				bodies={$demoNoticeBody}
-				primaryLanguage={$realmPrimaryLanguage || primaryLanguage}
-				bind:accepted={noticeChecked}
-			/>
-			<div class="mt-4">
-				<Button
-					color="none"
-					class={primaryButtonClass}
-					disabled={!noticeChecked}
-					onclick={confirmNotice}
-				>
-					{$_('setup.wizard.continue')}
-				</Button>
-			</div>
-		</div>
-	{:else}
+<div class="setup-wizard" class:setup-wizard--welcome={isWelcomeStep}>
 	{#if isWelcomeStep}
 		<div class="setup-wizard__ambient" aria-hidden="true">
 			<span class="setup-wizard__ambient-glow"></span>
@@ -1591,35 +1530,12 @@
 								{manifesto.length} / {MANIFESTO_MAX}
 							</p>
 						</div>
-						<div class="setup-wizard__field">
-							<Label for="terms">{$_('setup.wizard.terms')}</Label>
-							<textarea
-								id="terms"
-								class="setup-wizard__textarea"
-								bind:value={terms}
-								oninput={() => {
-									termsTouched = true;
-									scheduleIdentityDraftSave();
-								}}
-								onblur={scheduleIdentityDraftSave}
-								placeholder={$_('setup.wizard.terms_placeholder')}
-								rows="6"
-							></textarea>
-							<p
-								class="setup-wizard__char-count"
-								class:setup-wizard__char-count--over={termsOverLimit}
-							>
-								{terms.length} / {TERMS_MAX}
-							</p>
-						</div>
 						{#if brandingTextInvalid}
 							<p class="setup-wizard__field-error" role="alert">
 								{#if welcomeMessageOverLimit}
 									{$_('setup.wizard.welcome_over_limit', { values: { max: WELCOME_MESSAGE_MAX } })}
-								{:else if manifestoOverLimit}
-									{$_('setup.wizard.manifesto_over_limit', { values: { max: MANIFESTO_MAX } })}
 								{:else}
-									{$_('setup.wizard.terms_over_limit', { values: { max: TERMS_MAX } })}
+									{$_('setup.wizard.manifesto_over_limit', { values: { max: MANIFESTO_MAX } })}
 								{/if}
 							</p>
 						{/if}
@@ -1949,7 +1865,6 @@
 			{/key}
 		{/if}
 	</div>
-	{/if}
 </div>
 
 <style>

@@ -1,21 +1,4 @@
 {
- "AcceptedTerms": {
-  "alias": "id",
-  "fields": {
-   "id": {
-    "has_default": false,
-    "kind": "property",
-    "type": "String"
-   },
-   "text": {
-    "default": "",
-    "kind": "property",
-    "type": "String"
-   }
-  },
-  "relationships": {},
-  "version": 1
- },
  "AllocationRule": {
   "alias": "id",
   "fields": {

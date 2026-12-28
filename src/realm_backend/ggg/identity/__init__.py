@@ -1,6 +1,6 @@
 """Members, verified humans, external organizations and delegations."""
 
-from .member import AcceptedTerms, Member
+from .member import Member
 from .attribute import Attribute
 from .census_record import CensusRecord
 from .human import Human

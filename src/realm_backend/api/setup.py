@@ -301,11 +301,12 @@ def realm_info(c, args):
     its decimals, whether registration is open and whether it is a capital, whether it is ``unlisted`` (off its
     registries' directory and globe), its network, time zone and languages, and its test mode and test flags, and its
     ``sync_sources``: the realms it takes legislation from, each with the status
-    of its link, and its ``memberships``, the realms it is a member of. ``official_timezone`` is the zone of the realm's
+    of its link, its ``memberships``, the realms it is a member of, and its ``registries``, the canister ids of the
+    realm registries that list it. ``official_timezone`` is the zone of the realm's
     official time: its own, or on a quarter its capital's as of the last sync (``timezone`` is the quarter's own). Also
     what anyone reads of it beyond its profile (``public_facts``): its voting rules, member count, release, calendar,
     treasury and federation and trust settings."""
-    from api import links, member_realms, quarters
+    from api import links, listing, member_realms, quarters
 
     realm = Realm["1"]
     return {"realm": {**view(realm, "name", "manifesto", "terms", "welcome_message", "status", "logo_url",
@@ -314,7 +315,8 @@ def realm_info(c, args):
                              "languages", "journal_signing", "test_mode", "test_flags", "unlisted"),
                       "official_timezone": quarters.official_timezone(), **public_facts(realm)} if realm else {},
             "sync_sources": [links.source_view(s) for s in links.sources()],
-            "memberships": [member_realms.membership_view(m) for m in links.links_of(links.Membership)]}
+            "memberships": [member_realms.membership_view(m) for m in links.links_of(links.Membership)],
+            "registries": listing.registries()}
 
 
 @op(None, read=True, public=True)

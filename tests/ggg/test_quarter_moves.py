@@ -2,8 +2,6 @@
 of its own. The capital keeps the realm's directory of homes; a move is sent by the quarter left and taken by the one
 entered."""
 
-import hashlib
-
 import pytest
 
 import fake_chain
@@ -65,10 +63,10 @@ def seatless():
     return next(p for p in world.PEOPLE if not any(a.status == "active" for a in each(Appointment, "user", p)))
 
 
-def meanwhile(site, action, op="quarter_home"):
-    """The capital answers ``site``'s next call of ``op`` only after ``action`` has run on ``site``, as another
+def meanwhile(site, action):
+    """The capital answers ``site``'s next call of quarter_home only after ``action`` has run on ``site``, as another
     call that comes in while the first waits for the capital. Returns what ``action`` gave."""
-    answer, seen = site.ask_capital(op), {}
+    answer, seen = site.ask_capital("quarter_home"), {}
 
     def later(args):
         if not seen:
@@ -76,7 +74,7 @@ def meanwhile(site, action, op="quarter_home"):
             with site.here():
                 seen["out"] = action()
         return answer(args)
-    fake_chain.state["peers"]["capital"].answer(op, later)
+    fake_chain.state["peers"]["capital"].answer("quarter_home", later)
     return seen
 
 
@@ -373,45 +371,6 @@ def test_a_newcomer_arrives_as_an_active_member_with_the_member_profile(federati
     with south.here():
         assert Member["zoe"].status == "active" and profiles("zoe") == ["member"] and GuestUser["zoe"] is None
         assert User["zoe"].home_quarter == "south"
-
-
-@pytest.mark.parametrize("there, text", [("Be kind.", "Be kind."), ("Be quiet.", "")])
-def test_a_move_carries_the_terms_the_member_accepted(federation, there, text):
-    _, north, south = federation
-    opened(north)
-    accepted = hashlib.sha256(b"Be kind.").hexdigest()
-    with north.here():
-        Realm["1"].terms = "Be kind."
-        ok("realm_join", "zoe", terms_sha256=accepted)
-        at = Member["zoe"].joined_at
-    with south.here():
-        Realm["1"].terms = there
-    later(60)
-    with north.here():
-        ok("self_change_quarter", "zoe", quarter="south")
-    with south.here():
-        got = ok("terms_accepted", "zoe", user="zoe")
-        assert (got["sha256"], got["accepted_at"], got["text"]) == (accepted, at, text)
-
-
-def test_terms_changed_while_the_capital_redeems_the_code_do_not_cost_the_person_their_code(federation):
-    capital, _, south = federation
-    with capital.here():
-        code = ok("invite_create", "ctl")["invite"]["code"]
-    with south.here():
-        Realm["1"].terms = "Be kind."
-    meanwhile(south, lambda: setattr(Realm["1"], "terms", "Be quiet."), "quarter_invite_redeem")
-    with south.here():
-        ok("realm_join", "zoe", code=code, terms_sha256=hashlib.sha256(b"Be kind.").hexdigest())
-        assert Realm["1"].terms == "Be quiet." and ok("terms_accepted", "zoe", user="zoe")["text"] == "Be kind."
-
-
-def test_someone_from_a_quarter_that_records_no_terms_arrives_without_any(federation):
-    capital, north, south = federation
-    letting_zoe_go(capital, north)
-    with south.here():
-        ok("federation_message", "north", topic="user.arrive", body=arrival("zoe", "north", "south"))
-        assert (Member["zoe"].terms_sha256, Member["zoe"].terms_accepted_at) == ("", 0)
 
 
 def test_an_active_member_of_the_quarter_entered_stays_as_they_are(federation):
@@ -917,3 +876,26 @@ def test_a_quarter_reports_its_codex_as_a_short_text(federation, value):
         refused = call("quarter_report", "north", population=3, codex_id=value)
         assert refused["kind"] == "invalid_argument" and "codex_id is a text" in refused["error"]
         assert ok("quarter_report", "north", population=3, codex_id="sha256:" + "a" * 64)["ok"]
+
+
+def test_a_move_carries_what_the_member_accepted_on_joining(federation):
+    _, north, south = federation
+    opened(north)
+    accepted = "ab" * 32
+    with north.here():
+        ok("realm_join", "zoe", terms_sha256=accepted)
+        at = Member["zoe"].joined_at
+    later(60)
+    with north.here():
+        ok("self_change_quarter", "zoe", quarter="south")
+    with south.here():
+        got = ok("terms_accepted", "zoe", user="zoe")
+        assert (got["sha256"], got["accepted_at"]) == (accepted, at)
+
+
+def test_someone_from_a_quarter_that_does_not_say_what_they_accepted_arrives_without(federation):
+    capital, north, south = federation
+    letting_zoe_go(capital, north)
+    with south.here():
+        ok("federation_message", "north", topic="user.arrive", body=arrival("zoe", "north", "south"))
+        assert (Member["zoe"].terms_sha256, Member["zoe"].terms_accepted_at) == ("", 0)

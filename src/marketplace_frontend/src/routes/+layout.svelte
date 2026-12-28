@@ -10,7 +10,7 @@ import { invalidateActor, marketplace } from "$lib/canisters";
 import { shortPrincipal } from "$lib/format";
 import { TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } from "$lib/config";
 import { CONTACT_EMAIL, CONTACT_MAILTO } from "$lib/contact";
-import { environmentBar, legalLinks, marketplaceEnvironment, type Bar } from "$lib/environment-bar";
+import { environmentBar, marketplaceEnvironment, type Bar } from "$lib/environment-bar";
 import EnvironmentBar from "$lib/components/EnvironmentBar.svelte";
 
 let casalsUrl = "";
@@ -23,7 +23,6 @@ let i18nReady = false;
 let showLanguageMenu = false;
 let heroScrolled = false;
 let bar: Bar | null = null;
-let legal: { privacy: string; terms: string } | null = null;
 function submitSearch() {
   const q = searchTerm.trim();
   if (!q) return;
@@ -34,9 +33,7 @@ function onWindowScroll() {
 }
 onMount(async () => {
   if (!browser) return;
-  const environment = marketplaceEnvironment(window.location.hostname);
-  bar = environmentBar(environment);
-  legal = legalLinks(environment);
+  bar = environmentBar(marketplaceEnvironment(window.location.hostname));
   await initI18n();
   i18nReady = true;
   await bootstrapAuth();
@@ -260,13 +257,11 @@ $: routeIsActive = (path) => {
         <i class="ti ti-mail" aria-hidden="true"></i>
       </a>
     </div>
-    {#if legal}
-      <div class="legal">
-        <a href={legal.privacy} target="_blank" rel="noreferrer">{$_('environment_bar.privacy')}</a>
-        <span aria-hidden="true">·</span>
-        <a href={legal.terms} target="_blank" rel="noreferrer">{$_('environment_bar.terms')}</a>
-      </div>
-    {/if}
+    <div class="legal">
+      <a href="/privacy">{$_('environment_bar.privacy')}</a>
+      <span aria-hidden="true">·</span>
+      <a href="/terms">{$_('environment_bar.terms')}</a>
+    </div>
     <div class="build-line">{$_('footer.open_source')}</div>
     <div class="build-meta">{$_('footer.build', { values: { version: __BUILD_VERSION__, commit: __BUILD_COMMIT__ } })}</div>
     <a class="icp" href="https://internetcomputer.org" target="_blank" rel="noreferrer">

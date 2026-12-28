@@ -200,12 +200,13 @@ async function pickTestIdentity(page: Page, frame: FrameLocator, seat: number) {
 	await frame.getByRole('button', { name: /^Continue as/ }).click();
 }
 
-/** The Terms step of the join page: Continue stays disabled until the member ticks the agreement. */
+/** The Terms step of the join page, when the registry has a text for it: its button waits for the member's tick. */
 async function acceptTerms(page: Page, frame: FrameLocator, seat: number) {
 	const agree = frame.locator('#join-terms-agree');
-	const proceed = frame.getByRole('button', { name: 'Continue' });
-	await expect(agree).toBeVisible({ timeout: 120_000 });
-	await expect(proceed, 'Continue waits for the agreement').toBeDisabled();
+	const proceed = frame.locator('#join-terms-next');
+	await expect(agree.or(frame.getByRole('button', { name: 'Join Realm' })).first()).toBeVisible({ timeout: 120_000 });
+	if (!(await agree.isVisible())) return;
+	await expect(proceed, 'the button waits for the agreement').toBeDisabled();
 	if (seat === 1) await snap(page, 'terms');
 	// The page can remount once sign-in settles, which clears the tick: tick again until it holds.
 	let ticks = 0;

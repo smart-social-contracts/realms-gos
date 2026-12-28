@@ -201,7 +201,7 @@ class TestCursorDatabaseExplorer:
         with patch.object(explorer, "refresh_data") as mock_refresh:
             explorer.handle_selection()
 
-            assert explorer.state.entity_type == min(explorer._ggg_classes, key=lambda cls: cls.__name__)
+            assert explorer.state.entity_type == explorer._ggg_classes[0]
             assert explorer.state.view_mode == "record_list"
             assert explorer.state.cursor_position == 0
             mock_refresh.assert_called_once()

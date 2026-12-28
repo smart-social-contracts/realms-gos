@@ -2,6 +2,7 @@
 //   scripts/e2e_ui.sh
 // The founder signs in through the portal bridge, walks every wizard step, launches the realm and
 // lands on its public dashboard. The realm's own state is then checked through its read operations.
+import { createHash } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Actor, HttpAgent } from '@icp-sdk/core/agent';
 import {
@@ -12,7 +13,6 @@ import {
 	openInPortal,
 	readOp,
 	reloadIfInterrupted,
-	runOp,
 	type StandaloneRealm
 } from './fixtures/realm';
 import { realmShows } from './fixtures/extension';
@@ -22,7 +22,6 @@ import { LAUNCH_TIMEOUT, launchThroughWizard, toolbarButton } from './fixtures/w
 const CODEX = process.env.E2E_CODEX || 'syntropia';
 const WELCOME = 'Welcome to the e2e realm, built by the wizard.';
 const MANIFESTO = 'Every step of setup is tested.';
-const TERMS = '1. Be kind to the other testers.\n\n2. <b>Report</b> what breaks, també en valencià.';
 
 let realm: StandaloneRealm;
 
@@ -63,7 +62,6 @@ test('the founder sets up and launches a realm through the wizard', { tag: '@bas
 			symbol,
 			welcome: WELCOME,
 			manifesto: MANIFESTO,
-			terms: TERMS,
 			votingWindowDays: 0,
 			snap
 		});
@@ -76,7 +74,6 @@ test('the founder sets up and launches a realm through the wizard', { tag: '@bas
 			expect(info.name).toBe(realm.name);
 			expect(info.welcome_message).toBe(WELCOME);
 			expect(info.manifesto).toBe(MANIFESTO);
-			expect(info.terms).toBe(TERMS);
 			expect(info.accounting_currency).toBe(symbol);
 		});
 
@@ -136,7 +133,7 @@ test('after launch /setup sends the founder to the public dashboard', async ({ p
 
 test('a second member joins through the Terms step', { tag: '@basic' }, async ({ page }) => {
 	const member = memberIdentity();
-	const founder = founderIdentity(realm);
+	const joinText = realm.join_text!;
 	await exposeSigner(page, member);
 	// The realm takes members by invitation: the second member follows a join link with the code setup made.
 	const { frame, close } = await openInPortal(
@@ -146,11 +143,14 @@ test('a second member joins through the Terms step', { tag: '@basic' }, async ({
 	);
 	try {
 		const agree = frame.locator('#join-terms-agree');
-		const next = frame.getByRole('button', { name: 'Continue' });
-		const terms = frame.getByTestId('join-realm-terms');
+		const next = frame.locator('#join-terms-next');
+		const shown = frame.getByTestId('join-text');
 		await expect(agree).toBeVisible({ timeout: 120_000 });
-		await expect(terms, 'the terms the founder wrote, as plain text').toHaveText(TERMS, { useInnerText: true });
-		await expect(next, 'Continue waits for the terms to be accepted').toBeDisabled();
+		await expect(shown.getByRole('heading'), "the registry's text, not one of the realm's code").toHaveText(joinText.blocks[0].text);
+		await expect(shown).toContainText('This is a test. Be kind. <b>No</b> markup.');
+		await expect(shown.getByRole('link')).toHaveAttribute('href', 'https://example.org/terms');
+		await expect(next).toHaveText('Go on');
+		await expect(next, 'the button waits for the box to be ticked').toBeDisabled();
 		await snap(page, 'terms');
 		await agree.check();
 		await expect(next).toBeEnabled();
@@ -159,25 +159,6 @@ test('a second member joins through the Terms step', { tag: '@basic' }, async ({
 		// A button still disabled would make the click wait out the whole test.
 		const join = frame.getByRole('button', { name: 'Join Realm' });
 		await expect(join).toBeEnabled({ timeout: 60_000 });
-		const changed = `${TERMS}\n\n3. Added while someone was joining.`;
-		// Launched, the realm decides its terms by a vote: the founder is its only member so far.
-		const action = { op: 'realm_configure', args: { terms: changed } };
-		const { proposal } = await runOp(realm, 'proposal_create', { title: 'New terms', action }, founder);
-		await runOp(realm, 'proposal_vote', { proposal, choice: 'yes' }, founder);
-		await expect
-			.poll(async () => ((await readOp(realm, 'realm_info')).realm as { terms: string }).terms, {
-				message: 'the vote changed the terms',
-				timeout: 60_000
-			})
-			.toBe(changed);
-		await join.click();
-		await expect(frame.getByText('The terms changed in the meantime.')).toBeVisible({ timeout: 120_000 });
-		await expect(terms).toHaveText(changed, { useInnerText: true });
-		await expect(agree, 'the new terms are not accepted yet').not.toBeChecked();
-		expect((await readOp(realm, 'me', {}, member)).user, 'nobody joined on the old terms').toBeFalsy();
-		await snap(page, 'terms-changed');
-		await agree.check();
-		await next.click();
 		await join.click();
 		await expect(frame.getByText(/You've successfully joined the realm/)).toBeVisible({
 			timeout: 120_000
@@ -192,7 +173,9 @@ test('a second member joins through the Terms step', { tag: '@basic' }, async ({
 			.toBeTruthy();
 		const user = member.getPrincipal().toText();
 		const accepted = await readOp(realm, 'terms_accepted', { user }, member);
-		expect(accepted.text, 'the realm keeps what the member accepted').toBe(changed);
+		expect(accepted.sha256, 'the realm keeps which text the member accepted').toBe(
+			createHash('sha256').update(joinText.text).digest('hex')
+		);
 		expect(Number(accepted.accepted_at)).toBeGreaterThan(0);
 		await snap(page, 'joined');
 	} finally {

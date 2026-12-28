@@ -21,14 +21,6 @@ class Member(Row):
     # with the address (MemberEmail), which the member may delete (api.email.email_set).
     email_codes = Integer(default=0)
     email_codes_day = Integer(default=0)
-    # The realm's terms the member accepted when they joined: the SHA-256 of the text (AcceptedTerms) and the second.
+    # What the member accepted when they joined, as their join page showed it: the SHA-256 of the text and the second.
     terms_sha256 = String(default="")
     terms_accepted_at = Integer(default=0)
-
-
-class AcceptedTerms(Row):
-    """A text of the realm's terms that a member accepted, kept once: Realm.terms holds only the current one."""
-
-    __alias__ = "id"
-    id = String()  # the SHA-256 of the text, in hex
-    text = String(default="")

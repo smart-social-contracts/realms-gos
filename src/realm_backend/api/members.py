@@ -3,6 +3,7 @@ import hashlib
 from core import auth
 from core import build_variant
 from core import chain
+from core.change_list import HEX
 from core import it_team
 from core.invites import handle, invite_named
 from api import delegation
@@ -11,10 +12,9 @@ from core import language
 from core import letters
 from core import picture
 from core import randomness
-from core import sandbox
 from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, put, sized, view
-from ggg import (AcceptedTerms, Appointment, Attribute, CensusRecord, Department, Human, Identity, Invite, Member,
-                 Position, Proposal, Realm, User, UserPicture, UserProfile)
+from ggg import (Appointment, Attribute, CensusRecord, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
+                 UserPicture, UserProfile)
 from api import codex
 from core import verifiers
 from core.op import op, ops
@@ -281,23 +281,12 @@ def seat_line(label, position):
     return {"label": label, "value": f"{quoted(position.title or position.id)} of {quoted(orgs.body(position).id)}"}
 
 
-def terms_hash():
-    """The SHA-256 of the realm's terms, in hex, "" for a realm that has written none."""
-    realm = Realm["1"]
-    return sandbox.sha256(realm.terms) if realm and realm.terms else ""
-
-
-def accepted_terms(args):
-    """The realm's terms, which the person says they accepted, "" when they state none. Refused when the realm has others."""
-    stated = args.get("terms_sha256")
-    if stated is not None and stated != terms_hash():
-        raise Conflict("[terms_changed] the realm's terms are not the ones you accepted: read them again")
-    return Realm["1"].terms if stated else ""
-
-
-def keep_terms(sha256, text):
-    """Keep ``text``, whose hash is ``sha256``, once: a member accepted it."""
-    AcceptedTerms["id", sha256] or AcceptedTerms(id=sha256, text=text)
+def accepted(args):
+    """The SHA-256 of the text the person says they accepted before joining, "" when they say none."""
+    sha256 = args.get("terms_sha256") or ""
+    if sha256 and not (isinstance(sha256, str) and len(sha256) == 64 and set(sha256) <= set(HEX)):
+        raise Fail("terms_sha256 is a SHA-256: 64 digits in hex, lower case")
+    return sha256
 
 
 def joining(user, args, grant):
@@ -320,17 +309,16 @@ def joining(user, args, grant):
 def realm_join(c, args):
     """Join with an invite ``code`` (needed unless registration is open, or a test build's ``user_self_registration``
     flag is on) and an optional ``nickname``,
-    ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). ``terms_sha256``, the SHA-256 of the realm's
-    terms the person accepted ("" when it had none), is recorded with the date (terms_accepted); the join is refused if
-    the realm has others by now, and it may leave it out. A member can join again with a code to gain its
+    ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). ``terms_sha256``, the SHA-256 of the text the
+    person accepted on the join page, is kept with the date (terms_accepted). A member can join again with a code to gain its
     profile and seat. The code of a registration letter also verifies who they are (core.letters). Returns ``user``, ``status`` and ``profiles``.
     Example: ``{"code": "X7K-29Q"}`` → ``{"user": "bob", "status": "active", "profiles": ["member"]}``."""
     from api import quarters  # it imports this module
 
+    accepted(args)  # refused before the capital redeems the code
     member, inv, at_capital = admission(c, args)
-    terms = accepted_terms(args)  # once: terms changed while the capital answers would cost the person their code
     if member is not None:  # joining again with a code: the home is here already
-        return (yield from enter(c, args, inv, terms))
+        return (yield from enter(c, args, inv))
     # Before anything is written: a join the capital refuses, or misses, leaves the code unused.
     profile, record = None, ""
     if at_capital:  # the capital gives the home with the code
@@ -341,7 +329,7 @@ def realm_join(c, args):
         member, inv, at_capital = admission(c, args)  # again: another join may have come in while the capital answered
         if member is not None:
             raise Conflict("you are already a member")
-        return (yield from enter(c, args, inv, terms, profile, record))
+        return (yield from enter(c, args, inv, profile, record))
     except Fail:
         yield from quarters.refused_after_claim([c.user])
         raise
@@ -365,16 +353,15 @@ def admission(c, args):
     return member, inv, at_capital
 
 
-def enter(c, args, inv, terms, profile=None, record=""):
-    """realm_join's writes, once ``admission`` has accepted it: the ``terms`` accepted, the seat and profile of ``inv``, or the ``profile`` and
+def enter(c, args, inv, profile=None, record=""):
+    """realm_join's writes, once ``admission`` has accepted it: the seat and profile of ``inv``, or the ``profile`` and
     census ``record`` the capital gave with its code. A generator."""
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
     apply_choices(user, args)
-    if terms:
-        keep_terms(args["terms_sha256"], terms)
-        put(Member["id", c.user], terms_sha256=args["terms_sha256"], terms_accepted_at=chain.now())
+    if accepted(args):
+        put(Member["id", c.user], terms_sha256=accepted(args), terms_accepted_at=chain.now())
     if inv:
         give(user, find(UserProfile, inv.profile))
         record = redeem(inv, c.user, chain.self_id())
@@ -404,7 +391,7 @@ def user_list(c, args):
 
 
 def own_or_view(args):
-    """A member reads their own picture and accepted terms with no permission of their own, as ``ggg_user_get`` answers
+    """A member reads their own picture and accepted text with no permission of their own, as ``ggg_user_get`` answers
     about oneself; anyone else's needs ``user.view``, as their card does."""
     return "self.data_view" if args.get("user") == chain.caller() else "user.view"
 
@@ -420,14 +407,10 @@ def user_picture(c, args):
 
 @op("user.view", read=True, perm_for=own_or_view)
 def terms_accepted(c, args):
-    """The realm's terms that ``user`` (a principal) accepted when they joined: ``sha256``, ``accepted_at`` and the
-    ``text`` itself, "" and 0 for a member who joined without stating any. A text accepted in another quarter, before a
-    move here, is kept there if it is no longer the realm's."""
+    """What ``user`` (a principal) accepted when they joined: the ``sha256`` of the text and ``accepted_at``, "" and 0 for
+    a member who joined without saying. The realm registry the text came from keeps every version (get_legal_text)."""
     m = Member["id", args["user"]]
-    sha256 = m.terms_sha256 if m else ""
-    kept = AcceptedTerms["id", sha256] if sha256 else None
-    return {"user": args["user"], "sha256": sha256, "accepted_at": m.terms_accepted_at if m else 0,
-            "text": kept.text if kept else ""}
+    return {"user": args["user"], "sha256": m.terms_sha256 if m else "", "accepted_at": m.terms_accepted_at if m else 0}
 
 
 @op("self.data_view", read=True)

@@ -1,64 +1,58 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bootI18n } from '$lib/i18n/boot';
+import type { JoinText } from '$lib/joinText';
+
+vi.mock('$lib/canisters', () => ({}));
+
 import JoinTerms from './JoinTerms.svelte';
 
-const globals = globalThis as { __CANISTER_IDS?: { portal_url?: string } };
+const TEXT: JoinText = {
+	text: '# Before you join\n…',
+	blocks: [
+		{ kind: 'title', text: 'Before you join' },
+		{ kind: 'heading', text: 'What stays' },
+		{ kind: 'text', runs: [{ text: 'Be kind.', bold: true }, { text: ' <b>Pay</b> your dues.' }] },
+		{ kind: 'box', runs: [{ text: 'I accept the ' }, { text: 'Terms of Use', href: 'https://example.org/terms' }] },
+		{ kind: 'button', text: 'Go on' }
+	]
+};
 
 beforeEach(() => bootI18n());
-afterEach(() => {
-	cleanup();
-	delete globals.__CANISTER_IDS;
-});
+afterEach(() => cleanup());
 
 const box = () => screen.queryByRole('checkbox') as HTMLInputElement | null;
 
-describe('the terms step of the join page', () => {
-	it("shows the realm's own terms as written, never as markup, and asks to accept them", async () => {
-		render(JoinTerms, { name: 'Agora', terms: 'Be kind.\n\n<b>Pay</b> your dues.' });
-		expect(screen.getByRole('heading').textContent).toBe('Terms of Agora');
-		const text = screen.getByTestId('join-realm-terms');
-		expect(text.textContent).toBe('Be kind.\n\n<b>Pay</b> your dues.');
-		expect(text.querySelector('b')).toBeNull();
-		expect(document.body.textContent).toContain('it can be impossible to delete');
-		expect(screen.getByLabelText('I accept the terms of Agora')).toBe(box());
-		expect(box()?.id).toBe('join-terms-agree');
+describe('what the join page asks people to accept', () => {
+	it('draws the text as written, never as markup, with its links in a new tab', async () => {
+		render(JoinTerms, { text: TEXT, retry: () => {} });
+		expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Before you join', 'What stays']);
+		const drawn = screen.getByTestId('join-text');
+		expect(drawn.textContent).toContain('Be kind. <b>Pay</b> your dues.');
+		expect(drawn.querySelector('b')).toBeNull();
+		expect(drawn.textContent).not.toContain('Go on');
+		const link = screen.getByRole('link', { name: 'Terms of Use' });
+		expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['https://example.org/terms', '_blank']);
+		expect(screen.getByLabelText('I accept the Terms of Use')).toBe(box());
 		await fireEvent.click(box()!);
 		expect(box()?.checked).toBe(true);
 	});
 
-	it('says so when the realm has written none, and asks nobody to accept any', () => {
-		render(JoinTerms, { name: 'Agora', terms: '' });
-		expect(screen.queryByTestId('join-realm-terms')).toBeNull();
-		expect(document.body.textContent).toContain('Agora has not published terms of its own.');
-		expect(screen.getByLabelText('I have read this')).toBe(box());
-	});
-
-	it('offers nothing to accept until the terms are read', async () => {
-		const { rerender } = render(JoinTerms, { name: 'Agora', terms: null });
-		expect(screen.getByRole('status').textContent).toContain('Loading the terms');
+	it('offers nothing to accept until the text is read', async () => {
+		const { rerender } = render(JoinTerms, { text: undefined, retry: () => {} });
+		expect(screen.getByRole('status').textContent).toContain('Loading');
 		expect(box()).toBeNull();
-		await rerender({ terms: 'Be kind.' });
+		await rerender({ text: TEXT });
 		expect(box()).not.toBeNull();
 	});
 
-	it("links the platform's own terms and privacy policy when the realm was deployed by a portal", () => {
-		render(JoinTerms, { name: 'Agora', terms: '' });
-		expect(screen.queryAllByRole('link')).toEqual([]);
-		cleanup();
-		globals.__CANISTER_IDS = { portal_url: 'https://portal.example.org/r/agora' };
-		render(JoinTerms, { name: 'Agora', terms: '' });
-		expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
-			'https://portal.example.org/terms',
-			'https://portal.example.org/privacy'
-		]);
-		expect(document.body.textContent).toContain('The platform Agora runs on has its own:');
-		for (const portal_url of [`${window.location.origin}/`, 'javascript:alert(1)']) {
-			cleanup();
-			globals.__CANISTER_IDS = { portal_url };
-			render(JoinTerms, { name: 'Agora', terms: '' });
-			expect(screen.queryAllByRole('link'), portal_url).toEqual([]);
-		}
+	it('says so when the text could not be read, and lets people try again', async () => {
+		const retry = vi.fn();
+		render(JoinTerms, { text: undefined, failed: true, retry });
+		expect(screen.getByRole('alert').textContent).toContain('could not be loaded');
+		expect(box()).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+		expect(retry).toHaveBeenCalledOnce();
 	});
 });
