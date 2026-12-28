@@ -1200,7 +1200,8 @@ def invoice_fee_rebook(c, args):
 def my_invoices(c, args):
     """One page of your ``invoices`` (``from``, ``count``), each with its status, ``pay_to``, the ledger account to
     pay it into, and the ``decimals`` and ``ledger`` of its token, which its ``amount`` is counted in base units of
-    (None and "" for a symbol the realm holds no token for); ``next`` continues it. A page ends before the invoice
+    (None and "" for a symbol the realm holds no token for), and the ``page`` that mints and sends its token, for test
+    money its host offers (``shared_tokens_json``); ``next`` continues it. A page ends before the invoice
     that would take it past about a million characters (core.db.sized), and then holds fewer than ``count``. For the
     capital of a member realm, the invoices of that realm."""
     kind = "MemberRealm" if MemberRealm["id", c.user] else "User"
@@ -1213,7 +1214,15 @@ def owed(inv):
     """The invoice ``inv`` as its payer reads it: with the decimals and the ledger of its token, so that what to send
     reads in tokens on the ledger the realm checks, not in base units."""
     token = Token["id", inv.symbol] if inv.symbol else None
-    return {**show(inv), "decimals": token.decimals if token else None, "ledger": token.ledger if token else ""}
+    ledger = token.ledger if token else ""
+    page = next((t["page"] for t in shared_tokens().values() if t.get("page") and t.get("ledger") == ledger), "")
+    return {**show(inv), "decimals": token.decimals if token else None, "ledger": ledger, "page": page}
+
+
+def shared_tokens():
+    """The tokens the realm's host adds to the catalog or changes in it, by symbol."""
+    shared = Realm["1"].shared_tokens_json
+    return {symbol: t for symbol, t in shared.items() if isinstance(t, dict)} if isinstance(shared, dict) else {}
 
 
 # --- treasury -------------------------------------------------------------------------------------

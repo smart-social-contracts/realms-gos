@@ -81,6 +81,9 @@ export async function launchThroughWizard(
 	await test.step(`token: custom ledger ${realm.token_ledger} (${symbol})`, async () => {
 		const custom = frame.locator('input[name="token"][value="custom"]');
 		await expect(custom).toBeVisible({ timeout: 30_000 });
+		await expect(frame.getByRole('radio', { name: /^Test money \(E2E\)/ })).toBeChecked();
+		await expect(frame.getByRole('radio', { name: /^ckBTC/ })).toBeDisabled();
+		await snap(page, 'token-test-money');
 		await custom.check();
 		await frame.locator('#token-canister').fill(realm.token_ledger);
 		await frame.locator('#token-indexer').fill(realm.token_ledger);

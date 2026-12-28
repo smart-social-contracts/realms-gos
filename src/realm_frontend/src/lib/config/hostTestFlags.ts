@@ -70,17 +70,15 @@ export function shouldShowJoinTerms(
 	return !demoNotice && !skipTerms;
 }
 
-/** A custom ledger is the founder's own choice, so only the catalog's monetary tokens are ever disabled. */
-export function isTokenChoiceSelectable(monetary: boolean, monetaryDisabled: boolean): boolean {
-	return !(monetary && monetaryDisabled);
-}
-
-export function monetaryUnavailableLabel(locale: string): string {
-	const id = (locale || '').trim().toLowerCase();
-	if (id === 'es' || id.startsWith('es-')) {
-		return 'No disponible en esta demo';
-	}
-	return 'Not available in this demo';
+/**
+ * Whether the founder can choose a catalog token: not one its host marks unavailable, nor real money where the realm
+ * disables it. A custom ledger is the founder's own choice and always stays open.
+ */
+export function isTokenChoiceSelectable(
+	token: { monetary: boolean; available: boolean } | undefined,
+	monetaryDisabled: boolean
+): boolean {
+	return !token || (token.available && !(token.monetary && monetaryDisabled));
 }
 
 /** Locale → body: the stored bodies, with English seeded from Legal. Translations are never invented. */

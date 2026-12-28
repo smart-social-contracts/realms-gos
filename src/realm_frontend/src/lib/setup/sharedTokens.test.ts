@@ -5,6 +5,8 @@ import {
 	completeCatalogTokenDraft,
 	configureTokenPayload,
 	matchSharedToken,
+	testMoneyPayment,
+	testToken,
 	tokenDraftFromChoice
 } from './sharedTokens';
 
@@ -49,6 +51,32 @@ describe('sharedTokens', () => {
 			monetary: true
 		});
 		expect(catalogTokenOptions([{ symbol: 'FOO', ledger: 'fffff-ff', monetary: false }])[0].monetary).toBe(false);
+	});
+
+	it('starts a realm with the test money its host offers, if any', () => {
+		const play = { symbol: 'TEST', ledger: 'ttttt-tt', monetary: false };
+		expect(testToken(OPTIONS)).toBeUndefined();
+		expect(testToken(catalogTokenOptions([...CATALOG, play]))?.id).toBe('TEST');
+		expect(testToken(catalogTokenOptions([{ ...play, available: false }]))).toBeUndefined();
+	});
+
+	it('fills the exact amount and the account of an invoice into the test money page', () => {
+		const pay_to = { owner: 'rrrrr-rr', subaccount: '00ff' };
+		const invoice = { amount: '5000000042', symbol: 'TEST', decimals: 8, page: 'https://test.money/', pay_to };
+		expect(testMoneyPayment(invoice)).toEqual({
+			amount: '50.00000042 TEST',
+			link: 'https://test.money/?to=rrrrr-rr&subaccount=00ff&amount=50.00000042'
+		});
+		expect(testMoneyPayment({ ...invoice, amount: '7' })?.amount).toBe('0.00000007 TEST');
+		expect(testMoneyPayment({ ...invoice, amount: '5000000000' })?.amount).toBe('50 TEST');
+		expect(testMoneyPayment({ ...invoice, amount: '500', decimals: 0 })?.amount).toBe('500 TEST');
+	});
+
+	it('has no payment page for real money, nor for an address that is no web page', () => {
+		const pay_to = { owner: 'rrrrr-rr', subaccount: '00ff' };
+		const invoice = { amount: '5', symbol: 'TEST', decimals: 8, page: 'https://test.money/', pay_to };
+		for (const change of [{ page: '' }, { page: 'javascript:alert(1)' }, { decimals: null }, { pay_to: undefined }])
+			expect(testMoneyPayment({ ...invoice, ...change })).toBeNull();
 	});
 
 	it('matches a saved symbol or ledger to a catalog token', () => {

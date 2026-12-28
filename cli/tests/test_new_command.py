@@ -21,6 +21,7 @@ from realms.cli.commands.new import (
     catalog_token_draft,
     catalog_token_symbol,
     default_catalog_symbol,
+    fetch_shared_token_catalog,
     _format_installer_job_failure,
     _list_runtime_extension_ids,
     _local_manifest_dependencies,
@@ -1268,6 +1269,16 @@ def test_cli_and_wizard_carry_no_token_ledger_table():
         assert "SHARED_TOKEN_CATALOG" not in text
         assert "CATALOG_TOKENS" not in text
         assert not re.search(r"['\"][a-z0-9]{5}(-[a-z0-9]{5}){3}-cai['\"]", text)
+
+
+def test_the_catalog_leaves_out_what_the_realms_host_does_not_offer():
+    offered = {"TEST": {"ledger": "test-ledger", "monetary": False}}
+    state = {"realm": {"shared_tokens_json": {
+        **offered, "ckBTC": {"available": False}, "OLD": {"ledger": "old-ledger", "available": False}}}}
+    with patch("realms.cli.commands.new.get_setup_state", return_value=state):
+        assert fetch_shared_token_catalog("backend", "local", "me") == offered
+    with patch("realms.cli.commands.new.get_setup_state", return_value={"realm": {"shared_tokens_json": "text"}}):
+        assert fetch_shared_token_catalog("backend", "local", "me") == {}
 
 
 def test_local_manifest_dependencies_lists_syntropia_extensions():

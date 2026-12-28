@@ -1386,6 +1386,15 @@ def test_my_invoices_name_the_decimals_and_the_ledger_of_each_invoices_token():
         ("EURX", "5000000", 6, "eurx-ledger"), ("REALM", "10", realm.decimals, realm.ledger)]
 
 
+def test_an_invoice_in_test_money_names_the_page_that_mints_and_sends_it():
+    setup_finance()
+    ok("token_register", "bob", symbol="TEST", ledger="test-ledger", decimals=8, fee=10)
+    ok("invoice_create", "bob", payer="alice", amount=7, items=one_item(7), symbol="TEST")
+    ok("invoice_create", "bob", payer="alice", amount=10, items=one_item(10))
+    Realm["1"].shared_tokens_json = {"TEST": {"ledger": "test-ledger", "page": "https://test.money"}, "ckBTC": {}}
+    assert [i["page"] for i in ok("my_invoices", "alice")["invoices"]] == ["https://test.money", ""]
+
+
 def test_an_invoice_in_a_symbol_the_realm_holds_no_token_for_names_no_decimals():
     setup_finance()
     ok("token_register", "bob", symbol="EURX", ledger="eurx-ledger", decimals=6, fee=10)

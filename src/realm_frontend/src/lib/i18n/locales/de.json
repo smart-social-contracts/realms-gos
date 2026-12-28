@@ -181,6 +181,14 @@
       "official_repository": "Offizielles Repository",
       "token_title": "Token",
       "token_help": "Verwende einen bereits im Netzwerk vorhandenen Token oder verweise auf dein eigenes ICRC-1-Ledger.",
+      "token_test_title": "Testgeld",
+      "token_test_help": "Ohne echten Wert. Zum Ausprobieren.",
+      "token_real_title": "Echtes Geld",
+      "token_real_unavailable": "Echtes Geld: in der Alpha-Version nicht verfügbar",
+      "token_own_title": "Eigener Token",
+      "token_custom": "Benutzerdefinierter Token",
+      "token_custom_help": "Dein eigenes ICRC-1-Ledger und sein Index-Canister. Das Symbol wird aus dem Ledger gelesen.",
+      "token_own_warning": "Verwende in der Alpha-Version kein echtes Geld: Die Software kann noch Fehler haben.",
       "token_symbol": "Token-Symbol",
       "ledger_canister": "Ledger-Canister-ID",
       "index_canister": "Index-Canister-ID",
@@ -340,6 +348,14 @@
     "empty_all_body": "Mitteilungen des Reichs erscheinen hier.",
     "mark_read": "Als gelesen markieren",
     "mark_unread": "Als ungelesen markieren"
+  },
+  "pay": {
+    "title": "Mit Testgeld bezahlen",
+    "what": "{amount} für: {reason}",
+    "how": "Die Testgeld-Seite öffnet sich in einem neuen Tab, die Zahlung ist schon ausgefüllt. Melde dich dort an, erzeuge {symbol}, falls du keine hast, und sende sie. Komm dann zurück und aktualisiere die Rechnung.",
+    "open": "Testgeld-Seite öffnen",
+    "none": "Diese Rechnung ist nicht in Testgeld oder gehört dir nicht.",
+    "back": "Zurück zu meinem Dashboard"
   },
   "quarter_search": {
     "title": "Dein Viertel wird gesucht",

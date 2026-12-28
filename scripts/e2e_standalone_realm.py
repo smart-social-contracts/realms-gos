@@ -251,6 +251,9 @@ def main() -> None:
     step(step="realm", name=opts.name, test_flags={"test_mode_skip_passport_zkproof": True})
     step(step="infrastructure", frontend_canister_id=ids["realm_frontend"], file_registry_canister_id=registry,
          marketplace_canister_id=marketplace)
+    # As a host that offers its test money and no Bitcoin.
+    step(step="tokens", shared_tokens_json={"ckBTC": {"available": False}, "E2E": {
+        "ledger": ids["test_ledger"], "decimals": 8, "name": "Test money", "monetary": False}})
     # Approval stays on: each install names the digest of what the registry holds, which the setup authority approves.
 
     def setup_op(name, args):

@@ -181,6 +181,14 @@
       "official_repository": "官方仓库",
       "token_title": "代币",
       "token_help": "使用网络上已有的共享代币，或指向您自己的 ICRC-1 账本。",
+      "token_test_title": "测试货币",
+      "token_test_help": "没有真实价值，仅供试用。",
+      "token_real_title": "真实货币",
+      "token_real_unavailable": "真实货币：Alpha 版本中不可用",
+      "token_own_title": "您自己的代币",
+      "token_custom": "自定义代币",
+      "token_custom_help": "您自己的 ICRC-1 账本及其索引 canister。符号从账本读取。",
+      "token_own_warning": "Alpha 期间请勿使用真实货币：软件可能仍有缺陷。",
       "token_symbol": "代币符号",
       "ledger_canister": "账本容器 ID",
       "index_canister": "索引容器 ID",
@@ -340,6 +348,14 @@
     "empty_all_body": "领域的通知将显示在这里。",
     "mark_read": "标为已读",
     "mark_unread": "标为未读"
+  },
+  "pay": {
+    "title": "用测试货币支付",
+    "what": "{amount}，用于：{reason}",
+    "how": "测试货币页面将在新标签页中打开，并已填好此付款。请在该页面登录，如果没有 {symbol} 就先铸造一些，然后发送。之后返回并刷新账单。",
+    "open": "打开测试货币页面",
+    "none": "此账单不是测试货币账单，或不属于您。",
+    "back": "返回我的控制台"
   },
   "quarter_search": {
     "title": "正在查找您的辖区",

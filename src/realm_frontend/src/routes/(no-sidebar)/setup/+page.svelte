@@ -62,6 +62,7 @@
 		configureTokenPayload,
 		matchSharedToken,
 		completeCatalogTokenDraft,
+		testToken,
 		tokenDraftFromChoice
 	} from '$lib/setup/sharedTokens';
 	import { lookupLedgerSymbol } from '$lib/setup/ledgerSymbol';
@@ -392,6 +393,9 @@
 				}
 			}
 			syncTokenChoice();
+		} else if (!tokenChoice) {
+			const test = testToken(tokenOptions);
+			if (test) selectTokenChoice(test.id);
 		}
 
 		const branding = state.draft?.branding ?? state.branding;
@@ -805,8 +809,8 @@
 	}
 
 	function selectTokenChoice(id: string) {
-		const monetary = tokenOptions.find((t) => t.id === id)?.monetary ?? false;
-		if (!isTokenChoiceSelectable(monetary, $testModeDisableMonetaryTokens)) return;
+		const option = tokenOptions.find((t) => t.id === id);
+		if (!isTokenChoiceSelectable(option, $testModeDisableMonetaryTokens)) return;
 		tokenChoice = id;
 		if (id === CUSTOM_TOKEN_ID) {
 			tokenSymbol = '';
@@ -1486,7 +1490,6 @@
 						options={tokenOptions}
 						selectedId={tokenChoice}
 						monetaryDisabled={$testModeDisableMonetaryTokens}
-						locale={primaryLanguage}
 						onSelect={selectTokenChoice}
 					/>
 					{#if tokenChoice === CUSTOM_TOKEN_ID}

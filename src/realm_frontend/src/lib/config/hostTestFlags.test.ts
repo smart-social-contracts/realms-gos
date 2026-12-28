@@ -3,7 +3,6 @@ import {
 	DEFAULT_DEMO_NOTICE_EN,
 	filledNoticeTranslationCount,
 	isTokenChoiceSelectable,
-	monetaryUnavailableLabel,
 	NOTICE_LOCALE_SLOTS,
 	noticeTranslationSlots,
 	resolveDemoNoticeBodies,
@@ -45,15 +44,14 @@ describe('hostTestFlags', () => {
 	});
 
 	it('grays out monetary catalog tokens only when they are disabled', () => {
-		expect(isTokenChoiceSelectable(true, true)).toBe(false);
-		expect(isTokenChoiceSelectable(true, false)).toBe(true);
-		expect(isTokenChoiceSelectable(false, true)).toBe(true);
+		expect(isTokenChoiceSelectable({ monetary: true, available: true }, true)).toBe(false);
+		expect(isTokenChoiceSelectable({ monetary: true, available: true }, false)).toBe(true);
+		expect(isTokenChoiceSelectable({ monetary: false, available: true }, true)).toBe(true);
+		expect(isTokenChoiceSelectable({ monetary: false, available: false }, false)).toBe(false);
 	});
 
-	it('uses the specified unavailable labels', () => {
-		expect(monetaryUnavailableLabel('en')).toBe('Not available in this demo');
-		expect(monetaryUnavailableLabel('es')).toBe('No disponible en esta demo');
-		expect(monetaryUnavailableLabel('ca-valencia')).toBe('Not available in this demo');
+	it('leaves a custom ledger to the founder', () => {
+		expect(isTokenChoiceSelectable(undefined, true)).toBe(true);
 	});
 
 	it('shows primary locale + English when a translation slot is filled', () => {

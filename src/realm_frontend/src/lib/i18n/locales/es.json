@@ -181,6 +181,14 @@
       "official_repository": "Repositorio oficial",
       "token_title": "Token",
       "token_help": "Usa un token compartido ya en la red, o apunta a tu propio libro mayor ICRC-1.",
+      "token_test_title": "Dinero de prueba",
+      "token_test_help": "Sin valor real. Para probar.",
+      "token_real_title": "Dinero real",
+      "token_real_unavailable": "Dinero real: no disponible en la versión alfa",
+      "token_own_title": "Tu propio token",
+      "token_custom": "Token personalizado",
+      "token_custom_help": "Tu propio libro mayor ICRC-1 y su canister de índice. El símbolo se lee del libro mayor.",
+      "token_own_warning": "No uses dinero real durante la versión alfa: el software aún puede tener fallos.",
       "token_symbol": "Símbolo del token",
       "ledger_canister": "ID del canister del libro mayor",
       "index_canister": "ID del canister de índice",
@@ -340,6 +348,14 @@
     "empty_all_body": "Los avisos del reino aparecerán aquí.",
     "mark_read": "Marcar como leído",
     "mark_unread": "Marcar como no leído"
+  },
+  "pay": {
+    "title": "Pagar con dinero de prueba",
+    "what": "{amount} por: {reason}",
+    "how": "La página del dinero de prueba se abre en otra pestaña con este pago ya rellenado. Inicia sesión allí, crea {symbol} si no tienes y envíalo. Después vuelve y actualiza la factura.",
+    "open": "Abrir la página del dinero de prueba",
+    "none": "Esta factura no es en dinero de prueba, o no es tuya.",
+    "back": "Volver a mi panel"
   },
   "quarter_search": {
     "title": "Buscando tu cuartel",
