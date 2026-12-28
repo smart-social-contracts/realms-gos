@@ -12,10 +12,10 @@ import {
 	openInPortal,
 	readOp,
 	reloadIfInterrupted,
+	runOp,
 	type StandaloneRealm
 } from './fixtures/realm';
 import { realmShows } from './fixtures/extension';
-import { done } from './fixtures/ops';
 import { snap } from './fixtures/snap';
 import { LAUNCH_TIMEOUT, launchThroughWizard, toolbarButton } from './fixtures/wizard';
 
@@ -160,7 +160,16 @@ test('a second member joins through the Terms step', { tag: '@basic' }, async ({
 		const join = frame.getByRole('button', { name: 'Join Realm' });
 		await expect(join).toBeEnabled({ timeout: 60_000 });
 		const changed = `${TERMS}\n\n3. Added while someone was joining.`;
-		await done(realm, 'realm_configure', { terms: changed }, founder);
+		// Launched, the realm decides its terms by a vote: the founder is its only member so far.
+		const action = { op: 'realm_configure', args: { terms: changed } };
+		const { proposal } = await runOp(realm, 'proposal_create', { title: 'New terms', action }, founder);
+		await runOp(realm, 'proposal_vote', { proposal, choice: 'yes' }, founder);
+		await expect
+			.poll(async () => ((await readOp(realm, 'realm_info')).realm as { terms: string }).terms, {
+				message: 'the vote changed the terms',
+				timeout: 60_000
+			})
+			.toBe(changed);
 		await join.click();
 		await expect(frame.getByText('The terms changed in the meantime.')).toBeVisible({ timeout: 120_000 });
 		await expect(terms).toHaveText(changed, { useInnerText: true });
