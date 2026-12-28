@@ -391,13 +391,18 @@ def test_in_the_alpha_release_only_a_controller_uses_the_shell(consoles, monkeyp
     monkeypatch.undo()
     world.person("bob", "admin")
     ok("delegation_grant", "bob", delegate="claude-conn", groups=["admin", "propose"], expires_in=86400)
-    refusal = "only the controllers of this realm's canister can use the shell in the alpha release"
+    refusal = "only a person who controls this realm's canister can use the shell in the alpha release"
     assert denied("shell", "alice", **args) == denied("shell", "bob", **args) == refusal
     assert denied("shell", "claude-conn", on_behalf_of="bob", **args) == refusal
     ok("task_create", "bob", name="park", steps=[{"op": "shell", "args": args}])
     assert ok("task_run", "bob", task="park")["status"] == "failed"
     assert typed("bob", "ggg.proposal_create(title='Park')") == f"Forbidden: {refusal}"
     assert Proposal.count() == 0 and not setup.consoles
+    fake_chain.state["controllers"].add("cap")
+    fake_chain.state["peers"]["cap"] = None  # a capital: a canister that controls its quarters
+    ok("delegation_grant", "ctl", delegate="claude-conn", groups=["admin", "propose"], expires_in=86400)
+    assert denied("shell", "cap", **args) == denied("shell", "claude-conn", on_behalf_of="ctl", **args) == refusal
+    assert Proposal.count() == 0
     ok("shell", "ctl", **args)
     assert Proposal.count() == 1 and typed("ctl", "print(1 + 1)") == "2\n"
 

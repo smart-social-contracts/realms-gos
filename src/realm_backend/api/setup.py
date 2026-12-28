@@ -1109,13 +1109,13 @@ def db_convert_indexes(c, args):
 @op("shell.execute", private=("output",))
 def shell(c, args):
     """Run Python in the sandbox as you, with your permissions: called by your delegate, as the delegate for you, so
-    under the grant. In the alpha release only a controller of the canister can call it. ``code`` is one or more lines,
-    where ``ggg.<operation>(name=value)`` calls an operation; the reply's ``output`` is what they print, and the plain
-    values they leave are there for your next call. ``expr`` is one expression instead, where ``ops.<name>(args)`` calls
-    an operation, and the reply's ``result`` its value.
+    under the grant. In the alpha release only a person who controls the canister can call it. ``code`` is one or more
+    lines, where ``ggg.<operation>(name=value)`` calls an operation; the reply's ``output`` is what they print, and the
+    plain values they leave are there for your next call. ``expr`` is one expression instead, where ``ops.<name>(args)``
+    calls an operation, and the reply's ``result`` its value.
     Example: ``{"code": "for p in ggg.proposal_list(status='voting')['proposals']: print(p['title'])"}``."""
-    if SHELL_FOR_CONTROLLERS_ONLY and not chain.is_controller(c.by):
-        raise Forbidden("only the controllers of this realm's canister can use the shell in the alpha release")
+    if SHELL_FOR_CONTROLLERS_ONLY and (chain.is_canister(c.by) or not chain.is_controller(c.by)):
+        raise Forbidden("only a person who controls this realm's canister can use the shell in the alpha release")
 
     def as_caller(_, kw):
         try:

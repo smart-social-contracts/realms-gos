@@ -48,7 +48,7 @@ def shell_as(realm, sender, code):
 
 
 def test_the_alpha_release_answers_only_a_controller(realm):
-    refusal = "Forbidden: only the controllers of this realm's canister can use the shell in the alpha release"
+    refusal = "Forbidden: only a person who controls this realm's canister can use the shell in the alpha release"
     assert realm.alpha == {"alice": refusal, "bob": refusal, "founder": refusal, "controller": "2"}
 
 

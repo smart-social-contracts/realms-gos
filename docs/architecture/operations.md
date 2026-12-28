@@ -214,7 +214,7 @@ and Cedar and returns its reply as a dict. Sandboxed code uses `rpc(name, **args
 ## The console
 
 In the alpha release only a controller of the canister can use the shell: `SHELL_FOR_CONTROLLERS_ONLY` in
-`api/setup.py` refuses everyone else, `shell.execute` or not. With it off, whoever holds `shell.execute` can open a Python
+`api/setup.py` refuses everyone else, `shell.execute` or not, and the `shell` operation answers no canister either. With it off, whoever holds `shell.execute` can open a Python
 console on the realm, as themselves:
 
 ```bash
