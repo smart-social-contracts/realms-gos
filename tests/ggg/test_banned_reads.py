@@ -18,7 +18,7 @@ DAY = 86400
 OWN = {"action_get", "action_list", "attribute_list", "crypto_access", "crypto_envelope", "crypto_scopes",
        "delegable_operations", "delegation_activity", "delegation_groups", "delegation_list", "dispute_get",
        "dispute_list_mine", "email_status", "me", "my_invoices", "notification_list", "read_for", "request_get",
-       "user_picture"}
+       "terms_accepted", "user_picture"}
 READS = sorted(name for name, spec in op.ops().items() if spec["read"])
 
 
@@ -45,7 +45,7 @@ def test_a_banned_member_holds_only_the_reads_of_their_own_records():
 def test_every_read_is_public_or_of_ones_own_records_or_refused(name):
     banned()
     spec = op.ops()[name]
-    args = {"user": "bob"} if name == "user_picture" else {}
+    args = {"user": "bob"} if name in ("terms_accepted", "user_picture") else {}
     out = call(name, "bob", **args)
     if spec["public"] or name in OWN:
         assert not out.get("denied"), out

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createHash } from 'node:crypto';
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -176,4 +177,13 @@ describe('the way to the sign-in step and back', () => {
 			expect(home.pageToReturnTo(`?next=${encodeURIComponent(next)}`), next).toBe('');
 		expect(home.pageToReturnTo('?next=/joiners')).toBe('/joiners');
 	});
+});
+
+it('hashes a text as the realm does, and gives none without Web Crypto', async () => {
+	await reload();
+	const text = 'Respecta els veïns.\n条款 🙂';
+	expect(await home.sha256Hex(text)).toBe(createHash('sha256').update(text, 'utf8').digest('hex'));
+	vi.stubGlobal('crypto', {});
+	expect(await home.sha256Hex(text)).toBe('');
+	vi.unstubAllGlobals();
 });

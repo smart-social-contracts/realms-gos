@@ -11,8 +11,8 @@ from core import picture
 import fake_chain
 import world
 from core.db import Conflict, Forbidden, each
-from ggg import (Appointment, Attribute, Delegation, Department, Event, Human, Identity, Invite, Member, Organization,
-                 Permission, Position, Proposal, Realm, User, UserProfile, Zone)
+from ggg import (AcceptedTerms, Appointment, Attribute, Delegation, Department, Event, Human, Identity, Invite, Member,
+                 Organization, Permission, Position, Proposal, Realm, User, UserProfile, Zone)
 from kit import call, denied, fire_timers, later, ok
 from test_user_pictures import data_url
 
@@ -717,3 +717,69 @@ def test_I_ALL_5_and_I_PRV_1_the_reason_of_a_status_is_kept_from_the_audit_log_a
                              if r["id"] == "alice")
     assert alice("ctl")["status_reason"] == "unpaid tax of 2026"
     assert alice("carla")["status"] == "suspended" and alice("carla")["status_reason"] == ""
+
+
+# ---- The realm's terms a person accepted on joining, by the SHA-256 of the text; stating none is allowed
+
+
+FIRST, SECOND = "Be kind.\n\nRespecta els veïns.", "Be kind, and quiet at night."
+
+
+def hash_of(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def realm_with_terms():
+    world.build()
+    put_terms(FIRST)
+    Realm["1"].open_registration = True
+
+
+def put_terms(terms):
+    Realm["1"].terms = terms
+
+
+def test_the_terms_a_member_accepted_stay_readable_after_the_realm_changes_them():
+    realm_with_terms()
+    ok("realm_join", "ana", terms_sha256=hash_of(FIRST))
+    joined_at = Member["ana"].joined_at
+    later(86400)
+    put_terms(SECOND)
+    ok("realm_join", "ben", terms_sha256=hash_of(SECOND))
+
+    first = {"ok": True, "user": "ana", "sha256": hash_of(FIRST), "accepted_at": joined_at, "text": FIRST}
+    assert ok("terms_accepted", "ana", user="ana") == ok("terms_accepted", "dana", user="ana") == first
+    assert ok("terms_accepted", "ben", user="ben")["text"] == SECOND
+    ok("realm_join", "cid", terms_sha256=hash_of(SECOND))
+    assert AcceptedTerms.count() == 2  # each text once
+    denied("terms_accepted", "ben", user="ana")
+
+
+def test_a_join_is_refused_when_the_terms_changed_and_leaves_nothing():
+    realm_with_terms()
+    put_terms(SECOND)
+    out = call("realm_join", "ana", terms_sha256=hash_of(FIRST))
+    assert out["error"].startswith("[terms_changed]") and out["kind"] == "conflict"
+    assert Member["ana"] is None and AcceptedTerms.count() == 0
+    put_terms("")
+    assert "[terms_changed]" in call("realm_join", "ana", terms_sha256=hash_of(""))["error"]
+
+
+def test_a_join_that_states_no_terms_is_as_before():
+    realm_with_terms()
+    ok("realm_join", "ana")
+    none = {"ok": True, "user": "ana", "sha256": "", "accepted_at": 0, "text": ""}
+    assert ok("terms_accepted", "ana", user="ana") == none
+    assert ok("terms_accepted", "dana", user="nobody") == {**none, "user": "nobody"}
+
+
+def test_joining_again_with_a_code_records_the_terms_accepted_then():
+    realm_with_terms()
+    ok("realm_join", "ana", terms_sha256=hash_of(FIRST))
+    put_terms(SECOND)
+    code = ok("invite_create", "dana", profile="member", department="Civil Registry")["invite"]["code"]
+    ok("realm_join", "ana", code=code)
+    assert Member["ana"].terms_sha256 == hash_of(FIRST)  # stated none this time
+    code = ok("invite_create", "dana", profile="member", department="Civil Registry")["invite"]["code"]
+    ok("realm_join", "ana", code=code, terms_sha256=hash_of(SECOND))
+    assert Member["ana"].terms_sha256 == hash_of(SECOND)

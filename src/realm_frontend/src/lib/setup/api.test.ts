@@ -571,7 +571,7 @@ describe('setup draft and launch', () => {
 		await saveSetupDraft({
 			codex: { package: 'syntropia', version: '1.0.0' },
 			token: 'AAA',
-			identity: { manifesto: 'We share' }
+			identity: { manifesto: 'We share', terms: 'Be kind.' }
 		});
 
 		expect((await startSetupLaunch()).launch?.status).toBe('running');
@@ -593,7 +593,7 @@ describe('setup draft and launch', () => {
 				}
 			],
 			['setup_step', expect.objectContaining({ step: 'branding' })],
-			['setup_step', expect.objectContaining({ step: 'realm', manifesto: 'We share' })],
+			['setup_step', expect.objectContaining({ step: 'realm', manifesto: 'We share', terms: 'Be kind.' })],
 			['setup_launch', {}]
 		]);
 	});

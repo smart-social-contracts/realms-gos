@@ -87,6 +87,7 @@
 
 	const WELCOME_MESSAGE_MAX = 1024;
 	const MANIFESTO_MAX = 256;
+	const TERMS_MAX = 20_000;
 	const IDENTITY_DRAFT_DEBOUNCE_MS = 500;
 
 	const steps: { id: WizardStep; labelKey: string; skippable: boolean }[] = [
@@ -129,6 +130,7 @@
 	let backgroundDataUrl = $state('');
 	let welcomeMessage = $state('');
 	let manifesto = $state('');
+	let terms = $state('');
 	/** Days new realm-wide proposals stay open (7 unless the founder changes it; 0: open until decided). */
 	let votingWindowDays = $state(7);
 	// The voting rules the chosen codex declares (undefined: not read yet; null: its manifest could not be read). The
@@ -159,6 +161,7 @@
 	);
 	let welcomeMessageTouched = $state(false);
 	let manifestoTouched = $state(false);
+	let termsTouched = $state(false);
 	let leftSetup = $state(false);
 	let urlSynced = $state(false);
 	let codexDescriptions = $state<Record<string, string>>({});
@@ -192,7 +195,8 @@
 	);
 	const welcomeMessageOverLimit = $derived(welcomeMessage.length > WELCOME_MESSAGE_MAX);
 	const manifestoOverLimit = $derived(manifesto.length > MANIFESTO_MAX);
-	const brandingTextInvalid = $derived(welcomeMessageOverLimit || manifestoOverLimit);
+	const termsOverLimit = $derived(terms.length > TERMS_MAX);
+	const brandingTextInvalid = $derived(welcomeMessageOverLimit || manifestoOverLimit || termsOverLimit);
 	const launchRunning = $derived(launchState?.status === 'running');
 	const launchFailed = $derived(launchState?.status === 'failed');
 	const launchCompleted = $derived(launchState?.status === 'completed');
@@ -248,7 +252,8 @@
 				logoDataUrl ||
 				backgroundDataUrl ||
 				welcomeMessage.trim() ||
-				manifesto.trim()
+				manifesto.trim() ||
+				terms.trim()
 		)
 	);
 
@@ -423,6 +428,9 @@
 		if (!manifestoTouched) {
 			manifesto = resolveManifestoFromState(state);
 		}
+		if (!termsTouched) {
+			terms = state.draft?.identity?.terms ?? state.identity?.terms ?? '';
+		}
 		const draftGovernance = state?.draft?.governance;
 		const draftWindow = draftGovernance?.voting_window;
 		if (typeof draftWindow === 'number') {
@@ -529,7 +537,8 @@
 				{
 					identity: {
 						welcome_message: welcomeMessage.trim(),
-						manifesto: manifesto.trim()
+						manifesto: manifesto.trim(),
+						terms: terms.trim()
 					}
 				},
 				{ refresh: false }
@@ -825,7 +834,9 @@
 		if (brandingTextInvalid) {
 			error = welcomeMessageOverLimit
 				? `Welcome message must be ${WELCOME_MESSAGE_MAX} characters or fewer`
-				: `Manifesto must be ${MANIFESTO_MAX} characters or fewer`;
+				: manifestoOverLimit
+					? `Manifesto must be ${MANIFESTO_MAX} characters or fewer`
+					: `Terms must be ${TERMS_MAX} characters or fewer`;
 			return;
 		}
 
@@ -837,7 +848,8 @@
 				branding: currentBrandingDraft(),
 				identity: {
 					welcome_message: welcomeMessage.trim(),
-					manifesto: manifesto.trim()
+					manifesto: manifesto.trim(),
+					terms: terms.trim()
 				}
 			});
 			if (!ok) return;
@@ -897,7 +909,8 @@
 				branding: currentBrandingDraft(),
 				identity: {
 					welcome_message: welcomeMessage.trim(),
-					manifesto: manifesto.trim()
+					manifesto: manifesto.trim(),
+					terms: terms.trim()
 				}
 			});
 			if (!ok) return;
@@ -1574,12 +1587,35 @@
 								{manifesto.length} / {MANIFESTO_MAX}
 							</p>
 						</div>
+						<div class="setup-wizard__field">
+							<Label for="terms">{$_('setup.wizard.terms')}</Label>
+							<textarea
+								id="terms"
+								class="setup-wizard__textarea"
+								bind:value={terms}
+								oninput={() => {
+									termsTouched = true;
+									scheduleIdentityDraftSave();
+								}}
+								onblur={scheduleIdentityDraftSave}
+								placeholder={$_('setup.wizard.terms_placeholder')}
+								rows="6"
+							></textarea>
+							<p
+								class="setup-wizard__char-count"
+								class:setup-wizard__char-count--over={termsOverLimit}
+							>
+								{terms.length} / {TERMS_MAX}
+							</p>
+						</div>
 						{#if brandingTextInvalid}
 							<p class="setup-wizard__field-error" role="alert">
 								{#if welcomeMessageOverLimit}
 									{$_('setup.wizard.welcome_over_limit', { values: { max: WELCOME_MESSAGE_MAX } })}
-								{:else}
+								{:else if manifestoOverLimit}
 									{$_('setup.wizard.manifesto_over_limit', { values: { max: MANIFESTO_MAX } })}
+								{:else}
+									{$_('setup.wizard.terms_over_limit', { values: { max: TERMS_MAX } })}
 								{/if}
 							</p>
 						{/if}

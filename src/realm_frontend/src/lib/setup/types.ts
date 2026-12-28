@@ -12,6 +12,8 @@ export interface SetupCodexSelection {
 
 export interface SetupIdentity {
 	manifesto?: string;
+	/** The realm's own terms, which people accept when they join; '' for none. */
+	terms?: string;
 	welcome_message?: string;
 	languages?: string[];
 	primary_language?: string;

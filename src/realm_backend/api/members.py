@@ -11,9 +11,10 @@ from core import language
 from core import letters
 from core import picture
 from core import randomness
-from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, sized, view
-from ggg import (Appointment, Attribute, CensusRecord, Department, Human, Identity, Invite, Member, Position, Proposal, Realm, User,
-                 UserPicture, UserProfile)
+from core import sandbox
+from core.db import Conflict, Fail, Forbidden, each, find, next_id, page, page_by, put, sized, view
+from ggg import (AcceptedTerms, Appointment, Attribute, CensusRecord, Department, Human, Identity, Invite, Member,
+                 Position, Proposal, Realm, User, UserPicture, UserProfile)
 from api import codex
 from core import verifiers
 from core.op import op, ops
@@ -280,6 +281,17 @@ def seat_line(label, position):
     return {"label": label, "value": f"{quoted(position.title or position.id)} of {quoted(orgs.body(position).id)}"}
 
 
+def terms_hash():
+    """The SHA-256 of the realm's terms, in hex, "" for a realm that has written none."""
+    realm = Realm["1"]
+    return sandbox.sha256(realm.terms) if realm and realm.terms else ""
+
+
+def keep_terms(sha256):
+    """Keep the realm's terms as they are now, whose hash is ``sha256``, once: a member accepted them."""
+    AcceptedTerms["id", sha256] or AcceptedTerms(id=sha256, text=Realm["1"].terms)
+
+
 def joining(user, args, grant):
     """What the invite code carries, which joining takes, and that joining is the member's consent to the realm's terms."""
     code = args.get("code") or ""
@@ -300,7 +312,9 @@ def joining(user, args, grant):
 def realm_join(c, args):
     """Join with an invite ``code`` (needed unless registration is open, or a test build's ``user_self_registration``
     flag is on) and an optional ``nickname``,
-    ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). A member can join again with a code to gain its
+    ``language`` (a BCP 47 tag) and ``home_zone`` (a zone of the realm). ``terms_sha256``, the SHA-256 of the realm's
+    terms the person accepted, is recorded with the date (terms_accepted); the join is refused if the realm's terms are
+    others by now, and it may leave it out. A member can join again with a code to gain its
     profile and seat. The code of a registration letter also verifies who they are (core.letters). Returns ``user``, ``status`` and ``profiles``.
     Example: ``{"code": "X7K-29Q"}`` → ``{"user": "bob", "status": "active", "profiles": ["member"]}``."""
     from api import quarters  # it imports this module
@@ -339,6 +353,8 @@ def admission(c, args):
     open_door = realm and (realm.open_registration or build_variant.self_registration(realm))
     if inv is None and not at_capital and not open_door and not chain.is_controller(c.user):
         raise Fail("this realm needs an invite code to join")
+    if args.get("terms_sha256") and args["terms_sha256"] != terms_hash():
+        raise Conflict("[terms_changed] the realm's terms are not the ones you accepted: read them again")
     return member, inv, at_capital
 
 
@@ -349,6 +365,9 @@ def enter(c, args, inv, profile=None, record=""):
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
     apply_choices(user, args)
+    if args.get("terms_sha256"):
+        keep_terms(args["terms_sha256"])
+        put(Member["id", c.user], terms_sha256=args["terms_sha256"], terms_accepted_at=chain.now())
     if inv:
         give(user, find(UserProfile, inv.profile))
         record = redeem(inv, c.user, chain.self_id())
@@ -377,19 +396,31 @@ def user_list(c, args):
     return {"users": shown, "next": nxt}
 
 
-def picture_permission(args):
-    """A member reads their own picture with no permission of their own, as ``ggg_user_get`` answers about oneself;
-    anyone else's needs ``user.view``, as their card does."""
+def own_or_view(args):
+    """A member reads their own picture and accepted terms with no permission of their own, as ``ggg_user_get`` answers
+    about oneself; anyone else's needs ``user.view``, as their card does."""
     return "self.data_view" if args.get("user") == chain.caller() else "user.view"
 
 
-@op("user.view", read=True, perm_for=picture_permission)
+@op("user.view", read=True, perm_for=own_or_view)
 def user_picture(c, args):
     """The picture of ``user`` (a principal) as ``value``, a data URL, "" when the realm keeps none. A card names a
     picture by its reference in ``avatar`` (``picture:`` and 8 hex digits of its fingerprint), so that a list of users
     carries no picture: a page reads each one here, and the reference changes with the picture."""
     kept = UserPicture["id", args["user"]]
     return {"user": args["user"], "value": kept.data if kept else ""}
+
+
+@op("user.view", read=True, perm_for=own_or_view)
+def terms_accepted(c, args):
+    """The realm's terms that ``user`` (a principal) accepted when they joined: ``sha256``, ``accepted_at`` and the
+    ``text`` itself, "" and 0 for a member who joined without stating any. A text accepted in another quarter, before a
+    move here, is kept there if it is no longer the realm's."""
+    m = Member["id", args["user"]]
+    sha256 = m.terms_sha256 if m else ""
+    kept = AcceptedTerms["id", sha256] if sha256 else None
+    return {"user": args["user"], "sha256": sha256, "accepted_at": m.terms_accepted_at if m else 0,
+            "text": kept.text if kept else ""}
 
 
 @op("self.data_view", read=True)

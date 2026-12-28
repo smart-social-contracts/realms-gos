@@ -22,7 +22,7 @@
   import { REALM_DEFAULT_MARK, resolveRealmMarkSrc } from '$lib/branding/realmMark';
   import { formatQuarterLabel } from '$lib/utils/quarterLabels';
   import { searchQuarters, activateMembership } from '$lib/utils/federatedMembership';
-  import { homeQuarter, pageToReturnTo, rememberQuarter, saveOnDevice } from '$lib/homeQuarter';
+  import { homeQuarter, pageToReturnTo, rememberQuarter, saveOnDevice, sha256Hex } from '$lib/homeQuarter';
   import { joinTarget, noteDirectory } from '$lib/realmQuarters';
   import { waitingForPortal } from '$lib/stores/quarterSearch';
   import QuarterSearch from '$lib/components/QuarterSearch.svelte';
@@ -40,7 +40,7 @@
   } from '$lib/test-identities.js';
   import { parseTestIdentitySearch, applyTestIdentitySearch } from '$lib/test-identity-query.ts';
   import { _ } from 'svelte-i18n';
-  import { isAssignableJoinError, localizeBackendError } from '$lib/utils/backendError';
+  import { isAssignableJoinError, localizeBackendError, parseBackendError } from '$lib/utils/backendError';
 
   function t(key, values) {
     return get(_)(key, values);
@@ -57,6 +57,10 @@
   let quartersUnanswered = 0;
   let selectedActivationId = '';
   let agreement = false;
+  /** The realm's terms as the quarter to join has them, which is what it checks: '' for none, null until read. */
+  let realmTerms = null;
+  /** The terms the visitor agreed to, word for word; the realm refuses the join if it has others by then. */
+  let acceptedTerms = '';
   let error = '';
   let loading = false;
   // Returning from the portal, the session arrives a moment after this page
@@ -501,13 +505,27 @@
     targetQuarterId = qid;
     if (!qid || qid === capitalId) {
       targetActor = backend; // capital (single-realm or coordinator fallback)
-      return;
+    } else {
+      try {
+        targetActor = await createQuarterActor(qid, explicitIdentity);
+      } catch (e) {
+        console.error('Failed to build quarter actor, falling back to capital:', e);
+        targetActor = backend;
+      }
     }
+    void readTerms();
+  }
+
+  async function readTerms() {
+    const asked = targetActor;
     try {
-      targetActor = await createQuarterActor(qid, explicitIdentity);
+      const { realm } = await must(onTarget('read', 'realm_info'));
+      if (asked !== targetActor) return;
+      const terms = realm.terms || '';
+      if (realmTerms !== null && realmTerms !== terms) agreement = false;
+      realmTerms = terms;
     } catch (e) {
-      console.error('Failed to build quarter actor, falling back to capital:', e);
-      targetActor = backend;
+      console.warn("Could not read the realm's terms", e);
     }
   }
 
@@ -608,6 +626,7 @@
       return;
     }
     error = '';
+    acceptedTerms = showJoinTerms ? realmTerms : '';
     currentStep = 'profile';
   }
 
@@ -627,9 +646,11 @@
       // is resolved server-side (invite code profile or codex default).
       // A known profile means a client-side test code, which is not a realm invite.
       const nickname = displayName.trim();
+      const termsHash = acceptedTerms && (await sha256Hex(acceptedTerms));
       const response = await onTarget('run', 'realm_join', {
         code: inviteProfile ? '' : inviteCode,
         ...(nickname ? { nickname } : {}),
+        ...(termsHash ? { terms_sha256: termsHash } : {}),
       });
       if (response.ok) {
         // Point the app at the quarter we just joined and remember it.
@@ -650,6 +671,11 @@
       } else {
         const joinError = response.error || t('errors.generic');
         error = localizeBackendError(joinError, (key) => t(key));
+        if (parseBackendError(joinError).code === 'terms_changed') {
+          await readTerms();
+          agreement = false;
+          currentStep = 'terms';
+        }
         // Coordinator-only / full / bootstrapping: re-resolve assignment, no free picker.
         if (isAssignableJoinError(joinError)) {
           if (targetQuarterId && !skippedJoinQuarters.includes(targetQuarterId)) {
@@ -1100,7 +1126,7 @@
               bind:accepted={agreement}
             />
           {:else}
-            <JoinTerms bind:accepted={agreement} />
+            <JoinTerms name={realmName} terms={realmTerms} bind:accepted={agreement} />
           {/if}
           
           <div class="flex gap-3">

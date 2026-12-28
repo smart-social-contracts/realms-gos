@@ -26,6 +26,7 @@ INBOX_GROUPS = {"Department": "office", "Organization": "orgs"}
 OWN = {
     "realm_numbers": ("none", None, None, None),
     "user_picture": ("direct", "office", None, None),  # a member's picture, which their card names: as user_get is
+    "terms_accepted": ("direct", "office", None, None),
     "host_registry": ("none", None, None, None),
     "budget_view": ("direct", "see", None, None),
     "contract_list": ("direct", "see", None, None),

@@ -8,8 +8,8 @@ from ggg.governance import (Calendar, ChapterSource, Codex, CodexMemory, Contrac
                             HomeQuarter, InstallJob, JournalEntry, LayeredCodex, License, Mandate, Membership,
                             MembershipVote, MemberRealm, Procedure, Proposal, ProposalEdge, Quarter, Realm, Registry,
                             Release, Request, SignedDocument, SourceRecord, SyncChange, SyncSource, Vote)
-from ggg.identity import (Attribute, CensusRecord, Delegation, DelegationRequest, Human, Identity, Member,
-                          Organization, PendingAction, VerifierRequest)
+from ggg.identity import (AcceptedTerms, Attribute, CensusRecord, Delegation, DelegationRequest, Human, Identity,
+                          Member, Organization, PendingAction, VerifierRequest)
 from ggg.justice import Appeal, Case, Court, Dispute, Judge, Penalty, Verdict
 from ggg.land import Land, Zone
 from ggg.system import (Appointment, Authority, Department, Dispatch, Document, EmailOut, EmailState, Event, Extension,

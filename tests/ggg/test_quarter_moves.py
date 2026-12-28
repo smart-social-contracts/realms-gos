@@ -2,6 +2,8 @@
 of its own. The capital keeps the realm's directory of homes; a move is sent by the quarter left and taken by the one
 entered."""
 
+import hashlib
+
 import pytest
 
 import fake_chain
@@ -371,6 +373,33 @@ def test_a_newcomer_arrives_as_an_active_member_with_the_member_profile(federati
     with south.here():
         assert Member["zoe"].status == "active" and profiles("zoe") == ["member"] and GuestUser["zoe"] is None
         assert User["zoe"].home_quarter == "south"
+
+
+@pytest.mark.parametrize("there, text", [("Be kind.", "Be kind."), ("Be quiet.", "")])
+def test_a_move_carries_the_terms_the_member_accepted(federation, there, text):
+    _, north, south = federation
+    opened(north)
+    accepted = hashlib.sha256(b"Be kind.").hexdigest()
+    with north.here():
+        Realm["1"].terms = "Be kind."
+        ok("realm_join", "zoe", terms_sha256=accepted)
+        at = Member["zoe"].joined_at
+    with south.here():
+        Realm["1"].terms = there
+    later(60)
+    with north.here():
+        ok("self_change_quarter", "zoe", quarter="south")
+    with south.here():
+        got = ok("terms_accepted", "zoe", user="zoe")
+        assert (got["sha256"], got["accepted_at"], got["text"]) == (accepted, at, text)
+
+
+def test_someone_from_a_quarter_that_records_no_terms_arrives_without_any(federation):
+    capital, north, south = federation
+    letting_zoe_go(capital, north)
+    with south.here():
+        ok("federation_message", "north", topic="user.arrive", body=arrival("zoe", "north", "south"))
+        assert (Member["zoe"].terms_sha256, Member["zoe"].terms_accepted_at) == ("", 0)
 
 
 def test_an_active_member_of_the_quarter_entered_stays_as_they_are(federation):

@@ -176,7 +176,7 @@ export async function fetchSetupState(): Promise<SetupState> {
 					colors: { primary: realm.primary_color || undefined }
 				}
 			: null,
-		identity: { manifesto: realm.manifesto, welcome_message: realm.welcome_message },
+		identity: { manifesto: realm.manifesto, terms: realm.terms, welcome_message: realm.welcome_message },
 		realm_name: realm.name,
 		realm_manifesto: realm.manifesto,
 		realm_welcome_message: realm.welcome_message,
@@ -525,6 +525,7 @@ async function runLaunch({ draft, assets }: StoredDraft): Promise<void> {
 			setupRun('setup_step', {
 				step: 'realm',
 				manifesto: draft.identity?.manifesto,
+				terms: draft.identity?.terms,
 				welcome_message: draft.identity?.welcome_message,
 				languages: launchLanguages(draft.languages)
 			}),

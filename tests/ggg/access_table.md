@@ -352,6 +352,7 @@ call and checks every cell.
 | quarter_identity_request | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered quarter canister |
 | quarter_identity_answer | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered quarter canister |
 | user_picture | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `user.view` |
+| terms_accepted | refused | refused | refused | refused | allowed | allowed | allowed | refused | refused | allowed | `user.view` |
 | realm_image | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | token_catalog | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | scale_status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |

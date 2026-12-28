@@ -1,4 +1,21 @@
 {
+ "AcceptedTerms": {
+  "alias": "id",
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "text": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "AllocationRule": {
   "alias": "id",
   "fields": {
@@ -3395,6 +3412,16 @@
     "type": "String"
    },
    "status_reason": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   },
+   "terms_accepted_at": {
+    "default": 0,
+    "kind": "property",
+    "type": "Integer"
+   },
+   "terms_sha256": {
     "default": "",
     "kind": "property",
     "type": "String"

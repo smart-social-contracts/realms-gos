@@ -10,6 +10,8 @@ export interface WizardChoices {
 	symbol: string;
 	welcome: string;
 	manifesto: string;
+	/** The realm's own terms, for people who join. Left empty when unset. */
+	terms?: string;
 	/** Days new realm-wide proposals stay open; 0 keeps them open until certain. Left as is when unset. */
 	votingWindowDays?: number;
 	/** Who decides for the root department after the launch, for a realm whose setup has not decided it: one officer
@@ -98,6 +100,7 @@ export async function launchThroughWizard(
 		await expect(welcome).toBeVisible({ timeout: 30_000 });
 		await welcome.fill(WELCOME);
 		await frame.locator('#manifesto').fill(MANIFESTO);
+		if (choices.terms) await frame.locator('#terms').fill(choices.terms);
 		await snap(page, 'branding');
 		await toolbarButton(frame, 'Continue').click();
 	});
