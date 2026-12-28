@@ -235,11 +235,10 @@ def dispatch(fn, arg, origin="user", signer=None, declared=(), query=False, prop
         needed = auth.permission_needed(spec, args)
         if governing is not None and (grant or not decides(governing, user, needed) or (
                 spec["by_seat"] and not decides_alone(user, governing, needed))):
-            from api import proposals
-
-            governing = with_voters(governing)
             if spec["unfiled"]:  # GGG's reply for this operation has no Proposed to answer the filing with
                 raise Forbidden(spec["unfiled"](args, governing))
+            from api import proposals
+
             refuse_untyped((name, args))  # the proposal's action
             pargs = filing(name, args, governing)
             auth.refuse_forbidden(user, "proposal_create", OPS["proposal_create"],
@@ -337,14 +336,12 @@ def decides(department, user, permission):
     of a department one of those granted the authority to use ``permission`` (I-ORG-1). A permission held through no
     seat, a profile, a direct grant or as a controller, counts too in this release, as ``admin`` does until it ends.
     A holder through any other seat files the call as a proposal of ``department``, as under a vote, and so does
-    everyone where the department votes. While nobody acts in the seats of a department that votes, the one above it that
-    has somebody (``with_voters``) decides, alone or by its vote, as for an appointment (orgs.appointing). The root of a
-    realm in setup decides as ``direct`` says, for whoever holds the permission."""
+    everyone where the department votes. The root of a realm in setup decides as ``direct`` says, for whoever holds the
+    permission."""
     from ggg import Realm
 
     if not direct(department):
-        voters = with_voters(department)
-        return voters is not department and Realm["1"].status != "setup" and decides(voters, user, permission)
+        return False
     if department.is_root and Realm["1"] and Realm["1"].status == "setup":
         return True
     return holds_through({d.id for d in above(department) if direct(d)}, user, permission)
@@ -383,17 +380,6 @@ def above(department):
         seen.add(d.id)
         d = None if d.is_root else (d.parent or root())
     return chain_
-
-
-def with_voters(department):
-    """The department whose vote decides a call that ``department`` governs: itself, or while nobody acts in a seat of it,
-    and so nobody could vote, the one above it that has somebody, up to the root. That one could carry the call by a
-    proposal of its own already (proposals.check_scope)."""
-    from api.proposals import acting_holders, root
-
-    while not department.is_root and not acting_holders(department):
-        department = department.parent or root()
-    return department
 
 
 def decides_alone(user, department, perm):

@@ -10,7 +10,6 @@ import pytest
 import fake_chain
 import world
 from api import orgs, setup
-from core import auth
 from core.op import direct
 from core.ratio import PERCENT
 from ggg import Department, Member, Proposal, Realm, Token, Transfer, User, UserProfile
@@ -36,13 +35,11 @@ DAY = 86_400
 
 
 def founded(codex):
-    """A realm in setup with ``codex`` installed by its founder, whom the host makes an administrator too: the tests seat people
-    in setup as them."""
+    """A realm in setup with ``codex`` installed by its founder."""
     setup.start()
     Realm["1"].require_marketplace_approval = False  # the package is sent inline, as in test_codex
     Token["REALM"] or Token(id="REALM", ledger=LEDGER, indexer="realm-indexer", decimals=8, fee=10)
     ok("setup_step", "ctl", step="install", network="ic", founder=FOUNDER)
-    User[FOUNDER].profiles = list(User[FOUNDER].profiles) + [UserProfile["admin"]]
     ok("setup_step", FOUNDER, step="realm", name=codex.title())
     return ok("codex_install", FOUNDER, **package(codex))
 
@@ -119,9 +116,8 @@ def test_the_codex_decides_the_root_policy_and_the_quorum_so_its_realm_launches(
     assert orgs.shown_policy(Department["Administration"].policy) == "a majority of the votes cast, quorum 20 %"
     members(PAYEE)
     assert ok("setup_launch", FOUNDER)["status"] == "alpha"
-    assert not direct(Department["Administration"]) and "all" in auth.permissions(FOUNDER)  # from their seat of the root
-    assert [p.id for p in User[FOUNDER].profiles] == ["member"]
-    assert ok("realm_configure", FOUNDER, welcome_message="Hello")["requires_vote"]  # where the members decide
+    assert not direct(Department["Administration"])
+    filed(ok("realm_configure", FOUNDER, welcome_message="Hello"), "Administration")  # an administrator, whom a vote decides over
 
 
 @pytest.mark.parametrize("codex", SEEDED)
@@ -327,7 +323,6 @@ def launched_on_the_earlier_version(codex, root_decided):
     Realm["1"].require_marketplace_approval = False
     Token["REALM"] or Token(id="REALM", ledger=LEDGER, indexer="realm-indexer", decimals=8, fee=10)
     ok("setup_step", "ctl", step="install", network="ic", founder=FOUNDER)
-    User[FOUNDER].profiles = list(User[FOUNDER].profiles) + [UserProfile["admin"]]
     ok("setup_step", FOUNDER, step="realm", name=codex.title())
     ok("codex_install", FOUNDER, **without_policies(codex))
     ok("department_set_policy", FOUNDER, department="Administration", m=1, n=1)

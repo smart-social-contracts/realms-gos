@@ -44,7 +44,7 @@ extension and reads it on every call.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `profiles` | `["member"]` | Profiles that get the extension at install: whoever has one, or holds a department seat with it. Admins change it later with `extension_set_access` (which can add departments). |
+| `profiles` | `["member"]` | Profiles that get the extension at install. Admins change it later with `extension_set_access` (which can add departments). |
 | `show_in_sidebar` | | Show it in the realm's menu. |
 | `sidebar_label` | | Menu label per locale: `{"en": "Voting", "es": "Votación"}`. |
 | `categories` | | Menu group, e.g. `governance`, `finance`, `other`. |

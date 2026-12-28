@@ -523,11 +523,10 @@ def installing_extension(user, args, grant):
 
 
 def holds(principal):
-    """The profiles, their own and those of their department seats, and the departments through which ``principal`` gets
-    extensions."""
-    user, seats = User["id", principal], [a.position for a in acting_seats(principal) if a.position.department]
-    return ({p.id for p in user.profiles} if user else set()) | {p.profile.id for p in seats if p.profile}, \
-        {p.department.id for p in seats}
+    """The profiles and departments through which ``principal`` gets extensions."""
+    user = User["id", principal]
+    return ({p.id for p in user.profiles} if user else set(),
+            {a.position.department.id for a in acting_seats(principal) if a.position.department})
 
 
 def available(ext, held):

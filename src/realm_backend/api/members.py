@@ -123,13 +123,8 @@ def has(user, profile):
     return profile.id in {p.id for p in user.profiles}
 
 
-NO_FOUNDER_INVITE = "a realm has one founder, whom its host names: no invite does"
-
-
 def give(user, profile):
-    """Give ``user`` the ``profile``: by role_assign, an invite or user_add alike. Not the founder's (setup.name_founder)."""
-    if profile.id == "founder":
-        raise Forbidden(NO_FOUNDER_INVITE)
+    """Give ``user`` the ``profile``: by role_assign, an invite or user_add alike."""
     if not has(user, profile):
         user.profiles = list(user.profiles) + [profile]
 
@@ -260,13 +255,13 @@ def quarter_invite_redeem(c, args):
 
 
 def redeemable(code, principal):
-    """The invite of ``code`` that ``principal`` may use now, before anything of it is written: one to the founder
-    profile, which an earlier release made, is not valid, for admission, a quarter's check and the summary."""
+    """The invite of ``code`` that ``principal`` may use now, before anything of it is written, for admission, a
+    quarter's check and the summary."""
     inv = Invite["id", digest(code)]
     if not inv or inv.revoked or inv.uses >= inv.max_uses or (inv.expires_at and chain.now() >= inv.expires_at):
         raise Fail("this invite code is not valid")
-    if inv.profile == "founder":
-        raise Fail(f"this invite code is not valid: {NO_FOUNDER_INVITE}")
+    if UserProfile["id", inv.profile] is None:  # the founder's, in an invite of an earlier release
+        raise Fail(f"this invite code is not valid: the realm has no profile {inv.profile} any more")
     if principal in inv.redeemed_by:
         raise Conflict("you already used this invite")
     letters.check(inv, principal)
@@ -348,8 +343,8 @@ def admission(c, args):
 def enter(c, args, inv, profile=None, record=""):
     """realm_join's writes, once ``admission`` has accepted it: the seat and profile of ``inv``, or the ``profile`` and
     census ``record`` the capital gave with its code. A generator."""
-    if profile == "founder":  # a capital of an earlier release may still give it
-        raise Forbidden(NO_FOUNDER_INVITE)
+    if profile:
+        find(UserProfile, profile)  # a capital of an earlier release may give one that has ended: before anything is written
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
@@ -871,8 +866,6 @@ def invite_create(c, args):
     department = args.get("department") or (pos.department.id if pos and pos.department else "")
     if pos and (pos.department is None or pos.department.id != department):
         raise Fail(f"{pos.id} is not a seat of {department or 'a department'}")
-    if profile.id == "founder":
-        raise Fail(NO_FOUNDER_INVITE)
     if profile.id != "member":  # what joining gives anyone (enroll) takes no permission to hand out
         within(c, profile.allowed_to or [])
     if pos and c.origin != "replay":  # an accepted vote is the department's decision, as for an appointment
@@ -983,19 +976,13 @@ def profile_edit(c, args):
 
 @op("role.assign", governed=in_charge("role.assign"), parties=subject)
 def role_assign(c, args):
-    """Give ``user`` the ``profile``, which may hold only permissions you hold. The ``founder`` profile makes them the
-    realm's founder in place of the one before: its host's alone to give, in setup.
+    """Give ``user`` the ``profile``, which may hold only permissions you hold.
     An optional ``department`` decides as in user_add."""
-    from api import setup  # it imports this module
-
     user, profile = find(User, args["user"]), find(UserProfile, args["profile"])
     if has(user, profile):
         raise Conflict(f"{user.id} already has {profile.id}")
     within(c, profile.allowed_to or [])
-    if profile.id == "founder":
-        setup.name_founder(c, user)
-    else:
-        give(user, profile)
+    give(user, profile)
 
 
 @op("role.revoke", governed=in_charge("role.revoke"), parties=subject)

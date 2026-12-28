@@ -31,14 +31,12 @@ const TRY_TIMEOUT_MS = 20_000;
 /**
  * ``read('me')`` in the shape of the old get_my_user_status reply (``data.userGet``), which
  * membership callers read. Fails when the caller is not a user here. ``departments`` is always
- * empty: ``me`` does not list seats. A member who holds every permission, as the founder does from their seat in the
- * root department, has the administrator's screens.
+ * empty: ``me`` does not list seats.
  */
 export function userStatusFromMe(reply: Reply): any {
 	if (!reply.ok) return { success: false, data: { error: reply.error } };
 	const user = reply.user;
 	if (!user.profiles) return { success: false, data: { error: 'not a user of this realm' } };
-	const holdsAll = user.profiles.length > 0 && reply.permissions?.includes('all');
 	return {
 		success: true,
 		data: {
@@ -46,7 +44,7 @@ export function userStatusFromMe(reply: Reply): any {
 				principal: user.id,
 				nickname: user.nickname ?? '',
 				avatar: user.avatar ?? '',
-				profiles: holdsAll ? [...new Set([...user.profiles, 'admin'])] : user.profiles,
+				profiles: user.profiles,
 				departments: [],
 				assigned_quarter: user.home_quarter ?? '',
 				private_data: reply.private_data ?? ''

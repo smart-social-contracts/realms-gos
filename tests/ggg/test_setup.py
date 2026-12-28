@@ -616,7 +616,7 @@ def test_a_realm_configured_with_the_bare_names_has_them_renamed_when_it_starts(
 
 
 
-# ---- the founder goes on deciding after the launch, until a codex or the realm says otherwise
+# ---- the founder is an administrator from the install on, until a codex or the realm says otherwise
 
 
 def ready_to_launch():
@@ -631,81 +631,38 @@ def profiles(who):
     return sorted(p.id for p in User["id", who].profiles)
 
 
-def at_the_root():
-    """Who holds a seat of the root department, and in which position."""
-    return [(p.id, a.user) for p in Department["Administration"].positions for a in p.appointments if a.status == "active"]
-
-
 @pytest.mark.parametrize("chosen", [False, True])  # nobody chose the root's policy, or the founder set 1 of 1
-def test_the_founder_holds_the_only_seat_of_the_root_decides_alone_and_can_hand_that_on(chosen):
+def test_a_new_realm_starts_with_its_founder_who_decides_alone_and_can_hand_that_on(chosen):
     ready_to_launch()
     if chosen:
         ok("department_set_policy", "frank", department="Administration", m=1, n=1)
-    assert at_the_root() == []
+    assert profiles("frank") == ["admin", "member"]
     assert ok("setup_launch", "frank") == {"ok": True, "realm": "1", "status": "alpha"}
-    assert (at_the_root(), profiles("frank")) == ([(setup.ROOT_SEAT, "frank")], ["member"])
+    assert profiles("frank") == ["admin", "member"]
     assert "requires_vote" not in ok("realm_configure", "frank", welcome_message="Hello")
     assert Realm["1"].welcome_message == "Hello"
     denied("realm_configure", "alice", welcome_message="No")  # nobody else does
-    ok("position_edit", "frank", position=setup.ROOT_SEAT, headcount=2)
-    ok("appoint", "frank", position=setup.ROOT_SEAT, user="alice")
-    assert "requires_vote" not in ok("realm_configure", "alice", welcome_message="Yes")
-    ok("department_set_policy", "frank", department="Finance", m=2, n=3)  # a vote, once somebody sits there to cast it
-    assert "requires_vote" not in ok("position_create", "frank", department="Finance", position="finance.clerk")
+    ok("role_assign", "frank", user="alice", profile="admin")
     ok("department_set_policy", "frank", department="Administration", m=1, n=1, threshold_of="cast")
     assert ok("realm_configure", "frank", welcome_message="Bye")["requires_vote"]  # from here on the members vote
 
 
 @pytest.mark.parametrize("policy", [{"m": 2, "n": 3}, {"m": 1, "n": 1, "threshold_of": "cast"}])
-def test_where_the_root_votes_the_founder_has_the_seat_and_the_members_decide(policy):
+def test_where_the_root_votes_the_founder_stays_administrator_and_the_members_decide(policy):
     ready_to_launch()
     ok("department_set_policy", "frank", department="Administration", **policy)  # at once: in setup the root is direct
     assert ok("setup_launch", "frank")["status"] == "alpha"
-    assert (at_the_root(), profiles("frank")) == ([(setup.ROOT_SEAT, "frank")], ["member"])
-    asked = ok("realm_configure", "frank", welcome_message="Hello")
-    assert asked["requires_vote"] and ok("proposal_get", "frank", proposal=asked["proposal"])["eligible"] > 1
-    # A department that decides 1 of 1 is not the founder's to decide for. Nobody sits in Finance to vote: the members do.
-    asked = ok("position_create", "frank", department="Finance", position="finance.clerk")
-    kept = ok("proposal_get", "frank", proposal=asked["proposal"])
-    assert (kept["proposal"]["department"], kept["eligible"] > 1) == ("Administration", True)
-    assert "invite" in ok("invite_create", "frank", max_uses=1)  # what no vote governs is theirs to do
+    assert profiles("frank") == ["admin", "member"]
+    assert ok("realm_configure", "frank", welcome_message="Hello")["requires_vote"]
+    denied("realm_configure", "alice", welcome_message="Hello")
 
 
-def test_a_founder_whose_setup_rights_the_host_took_gets_no_seat_at_the_launch():
+def test_the_host_may_make_somebody_else_the_administrator_before_the_launch():
     ready_to_launch()
-    ok("role_revoke", "ctl", user="frank", profile="founder")
-    ok("setup_launch", "ctl")
-    assert (at_the_root(), profiles("frank")) == ([], ["member"])
-
-
-def test_the_founder_the_host_named_in_place_of_the_first_launches_and_decides():
-    ready_to_launch()
-    ok("role_assign", "ctl", user="alice", profile="founder")
+    ok("role_assign", "ctl", user="alice", profile="admin")
+    ok("role_revoke", "ctl", user="frank", profile="admin")
     ok("setup_launch", "alice")
-    assert at_the_root() == [(setup.ROOT_SEAT, "alice")]
-    assert [profiles(who) for who in ("alice", "frank")] == [["member"], ["member"]]
-
-
-def test_a_founder_seated_in_the_root_during_setup_keeps_that_seat():
-    ready_to_launch()
-    ok("position_create", "ctl", department="Administration", position="administration.chair", profile="admin")
-    ok("appoint", "ctl", position="administration.chair", user="frank")
-    ok("setup_launch", "frank")
-    assert at_the_root() == [("administration.chair", "frank")]
-
-
-@pytest.mark.parametrize("made", [
-    {"department": "Administration", "profile": "admin"},  # its one seat is alice's
-    {"department": "Administration", "profile": "member"},
-    {"department": "Finance", "profile": "admin"},
-])
-def test_a_position_made_in_setup_with_the_id_of_the_founders_does_not_take_their_seat(made):
-    ready_to_launch()
-    ok("position_create", "ctl", position=setup.ROOT_SEAT, **made)
-    ok("appoint", "ctl", position=setup.ROOT_SEAT, user="alice")
-    ok("setup_launch", "frank")
-    assert (setup.ROOT_SEAT + ".founder", "frank") in at_the_root()
-    assert "requires_vote" not in ok("realm_configure", "frank", welcome_message="Hello")
+    assert [profiles(who) for who in ("alice", "frank")] == [["admin", "member"], ["member"]]
 
 
 def launch_with(*effects):
@@ -719,47 +676,28 @@ def launch_with(*effects):
     ok("setup_launch", "frank")
 
 
-def test_a_codex_may_give_the_founders_seat_to_somebody_else_as_the_realm_launches():
+def test_a_codex_may_give_the_founders_place_to_somebody_else_as_the_realm_launches():
     ready_to_launch()
-    launch_with(("department_expel", {"department": "Administration", "user": "frank"}),
-                ("appoint", {"position": setup.ROOT_SEAT, "user": "alice"}))
-    assert at_the_root() == [(setup.ROOT_SEAT, "alice")]
+    launch_with(("role_assign", {"user": "alice", "profile": "admin"}),
+                ("role_revoke", {"user": "frank", "profile": "admin"}))
+    assert (profiles("alice"), profiles("frank")) == (["admin", "member"], ["member"])
 
 
-@pytest.mark.parametrize("host_named", [False, True])  # an earlier portal made the founder an administrator in setup
-def test_the_seat_is_all_the_founder_has_also_where_the_codex_puts_the_root_to_a_vote_at_the_launch(host_named):
+def test_a_codex_that_puts_the_root_to_a_vote_at_the_launch_leaves_the_founder_an_administrator():
     ready_to_launch()
-    if host_named:
-        ok("role_assign", "ctl", user="frank", profile="admin")
     launch_with(("department_set_policy", {"department": "Administration", "m": 2, "n": 2}))
-    assert Department["Administration"].policy["m"] == 2
-    assert (at_the_root(), profiles("frank")) == ([(setup.ROOT_SEAT, "frank")], ["member"])
+    assert Department["Administration"].policy["m"] == 2 and profiles("frank") == ["admin", "member"]
 
 
-def test_a_controller_that_founds_the_realm_takes_the_seat_too():
+def test_a_controller_that_founds_the_realm_is_refused_a_role_assign_on_itself_in_setup():
     """`realms local start` names the local identity, which controls the canisters, the founder unless --founder names
-    another."""
+    another: the install makes it an administrator, and it assigns itself nothing."""
     world.build()
     ok("setup_step", "ctl", step="install", network="local", founder="ctl")
-    ok("setup_step", "ctl", step="realm", name="Mine")
-    ok("governance_update", "ctl", voting_quorum=world.QUORUM)
-    ok("setup_launch", "ctl")
-    assert at_the_root() == [(setup.ROOT_SEAT, "ctl")]
-
-
-@pytest.mark.parametrize("status, stored, given", [
-    ("setup", setup.EARLIER_FOUNDER, setup.PROFILES["founder"]),  # the earlier release's founder profile, in setup
-    ("setup", ["realm.configure"], ["realm.configure"]),  # one the realm changed stays
-    ("alpha", setup.EARLIER_FOUNDER, setup.EARLIER_FOUNDER),  # a launched realm's stays as it was
-])
-def test_a_realm_in_setup_gets_the_founder_profile_that_decides_the_root_policy(status, stored, given):
-    from ggg import UserProfile
-
-    world.build()
-    Realm["1"].status = status
-    UserProfile["founder"].allowed_to = list(stored)
-    setup.start()
-    assert list(UserProfile["founder"].allowed_to) == list(given)
+    refused = call("role_assign", "ctl", user="ctl", profile="admin")
+    assert refused["ok"] is False and refused["error"] == "role_assign: you are a party to this matter"
+    assert Realm["1"].status == "setup"
+    ok("role_assign", "ctl", user="alice", profile="admin")
 
 
 @pytest.mark.parametrize("step, values, needs", [

@@ -157,18 +157,13 @@ which hold `all`, never hold it ([`core/email_senders.py`](../../src/realm_backe
 
 Profiles are created at setup ([`api/setup.py`](../../src/realm_backend/api/setup.py), `PROFILES`):
 
-- `admin` holds `all`.
+- `admin` holds `all`. The realm's founder is its first administrator, from the install on
+  ([how a realm starts](governance-and-delegation.md#governed-operations)).
 - `member` holds the everyday permissions: `self.join`, `self.update_public_profile`, `self.update_private_data`,
   `self.change_quarter`, `self.invoice_refresh`, `self.data_view`, `self.data_manage`, `self.delegate`,
   `realm.data_view`, `proposal.create`, `proposal.vote`, `federal_vote.propose`, `dispute.create`, `dispute.view`,
   `identity.submit`, `attribute.submit`, `license.apply`, `request.file`, `tax.declare`, `bid.submit` and
   `extension.call`.
-- `founder` holds the setup permissions: `realm.configure` and its parts `realm.configure.branding`, `.tokens`,
-  `.infrastructure` and `.trust_policy`, `realm.register`, `codex.install`, `extension.install`, `governance.update`,
-  `it_team.set` and `org.set_policy`. A realm has one founder. In setup its host alone can name another in their place,
-  with `role_assign`; no invite does. It is removed when the realm launches, with an `admin` the host
-  gave the founder in setup: from then on their permissions come from a seat of the root department
-  ([how a realm starts](governance-and-delegation.md#governed-operations)).
 
 ## Special cases
 

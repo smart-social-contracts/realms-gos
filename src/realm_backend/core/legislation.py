@@ -36,7 +36,7 @@ from core import sandbox
 from core import surrogates
 from core.db import PAGE, Fail, Forbidden, first, named, next_id, view
 from core.federal_legs import leg_of
-from core.op import FORWARDING, GENERATOR, Call, awaitable, beyond_department, filing, ops, with_voters
+from core.op import FORWARDING, GENERATOR, Call, awaitable, beyond_department, filing, ops
 import core.legislation_sandbox  # bundled with the realm for its text (core.sandbox.module_source); the realm runs only its pure ``readable``
 import ggg_facts  # GGG's fact schema: the sandbox imports it from text, and the realm builds the Cedar schema from it
 
@@ -620,7 +620,7 @@ def _effect(name, args, act=False, why=""):
             return (yield from sandbox.apply(name, args, (name,), legacy=True))
         department = spec["governed"](args) if spec["governed"] else None
         if department is not None:
-            name, args = "proposal_create", filing(name, args, with_voters(department))
+            name, args = "proposal_create", filing(name, args, department)
         elif why:
             return {"ok": False, "error": why}
         return (yield from sandbox.apply(name, args, (name,)))

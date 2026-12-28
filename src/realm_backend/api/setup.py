@@ -12,13 +12,13 @@ from core import sandbox
 from api import tasks
 from core.db import CONVERT_IDS, PAGE_MAX, Conflict, Fail, Forbidden, Unavailable, convert_legacy_indexes, page, view
 from api.extensions import trust
-from ggg import Calendar, Department, Event, Fund, Member, Position, Realm, Registry, Treasury, User, UserProfile
+from ggg import Calendar, Department, Event, Fund, Member, Realm, Registry, Treasury, User, UserProfile
 from ic_python_db import Database, Entity
 from api import codex, installs, proposals
 from core.op import WouldWait, audit, call, dispatch, on_behalf, op, ops, watched
 from core.ratio import ONE
 from core.pending import quoted, without_secrets
-from api.members import has, in_charge
+from api.members import give, in_charge
 from api.proposals import root
 
 VERSION = "VERSION_PLACEHOLDER"
@@ -33,16 +33,7 @@ PROFILES = {
         "identity.submit", "attribute.submit", "license.apply", "request.file", "tax.declare", "bid.submit",
         "extension.call",
     ],
-    # Held by the realm's one founder (name_founder), only while the realm is in setup (I-ADM-2): from the launch the
-    # founder has a seat of the root department instead (seat_founder).
-    "founder": [
-        "realm.configure", "realm.configure.branding", "realm.configure.tokens", "realm.configure.infrastructure",
-        "realm.configure.trust_policy", "realm.register", "codex.install", "extension.install", "governance.update",
-        "it_team.set", "org.set_policy",
-    ],
 }
-# The founder profile an earlier release made, which a realm still in setup is given anew (``start``).
-EARLIER_FOUNDER = PROFILES["founder"][:-1]
 INSTALL = ("network", "can_test_mode", "founder")
 FIELDS = {
     "realm": ("name", "manifesto", "terms", "welcome_message", "open_registration", "ai_assistant_enabled",
@@ -212,11 +203,7 @@ def start(installer=""):
     for name, allowed in PROFILES.items():
         if UserProfile["id", name] is None:
             UserProfile(id=name, allowed_to=allowed)
-    founder = UserProfile["founder"]
-    if Realm["1"].status == "setup" and list(founder.allowed_to or []) == EARLIER_FOUNDER:
-        founder.allowed_to = PROFILES["founder"]  # as it is made now
-    if Realm["1"].status == "setup":
-        one_founder()
+    end_founder_profile()
     # The parsed zone is gone after an upgrade, and a query could not keep one it parsed: read it here. A zone the
     # release lacks traps the upgrade on purpose: tz names only grow, and the realm must not turn UTC without a word.
     if Realm["1"].timezone != "UTC":  # a UTC realm needs no zone file, nor the reader
@@ -445,7 +432,7 @@ def configure(fields, values):
 
 
 def install(values):
-    """The installer's facts, set once: network, can_test_mode and the founder."""
+    """The installer's facts, set once: network, can_test_mode and the founder, who is the first administrator."""
     realm, unknown = Realm["1"], sorted(set(values) - set(INSTALL))
     if unknown:
         raise Fail(f"cannot set {', '.join(unknown)} at install")
@@ -453,43 +440,28 @@ def install(values):
     founder = values.get("founder")
     if founder:
         user = User["id", founder] or User(id=founder)
-        held = [*user.profiles, UserProfile["member"], UserProfile["founder"]]
+        held = [*user.profiles, UserProfile["member"], UserProfile["admin"]]
         user.profiles = list({p.id: p for p in held}.values())
         Member["id", founder] or Member(id=founder, joined_at=chain.now())
     return founder or ""
 
 
-def one_founder():
-    """Settle who the founder is of a realm in setup that comes from an earlier release, which let several people hold the
-    founder profile: the recorded founder or, where the host gave it to one other person instead, that person. Where it
-    gave it to several others nobody is, until it names one (``name_founder``)."""
-    d, holders = draft(), list(UserProfile["founder"].users)
-    held, founder = [u.id for u in holders], d.get("founder", "")
-    if not held or held == [founder]:
+def end_founder_profile():
+    """Earlier releases gave the founder a profile of their own until the launch. In a realm still in setup the founder
+    who holds it becomes an administrator, as ``install`` makes one now, and it ends for anybody else and for the seats
+    that carry it. A launched realm keeps it only while somebody or a seat has it."""
+    rights = UserProfile["id", "founder"]
+    if rights is None:
         return
-    if founder not in held:
-        founder = held[0] if len(held) == 1 else ""
-        remember("setup", {**d, "founder": founder})
-    for user in holders:
-        if user.id != founder:
+    if Realm["1"].status == "setup":
+        for user in list(rights.users):
             user.profiles = [p for p in user.profiles if p.id != "founder"]
-
-
-def name_founder(c, user):
-    """Make ``user`` the realm's one founder in place of the one it has, who keeps their other profiles: role_assign of
-    the founder profile, for the realm's host alone (``is_host``), in a call of its own, during setup."""
-    d, rights = draft(), UserProfile["founder"]
-    if Realm["1"].status != "setup":
-        raise Forbidden("the founder profile is held only while the realm is in setup: nobody is given it after the launch")
-    if not is_host(c.by) or not {c.origin, c.root} <= {"user", "shell"}:
-        raise Forbidden("a realm has one founder, and only its host names another")
-    if "install" not in d["done"]:
-        raise Conflict("the realm's install names its first founder")
-    before = User["id", d["founder"]] if d.get("founder") else None
-    if before is not None:
-        before.profiles = [p for p in before.profiles if p.id != rights.id]
-    user.profiles = [*user.profiles, rights]
-    remember("setup", {**d, "founder": user.id})
+            if user.id == draft().get("founder"):
+                give(user, UserProfile["admin"])
+        for seat in list(rights.positions):
+            seat.profile = None
+    if not list(rights.users) and not list(rights.positions):
+        rights.delete()
 
 
 @op("realm.configure")
@@ -666,13 +638,11 @@ def host_infrastructure(c, args):
 
 @op("realm.configure", returns="realm")
 def setup_launch(c, args):
-    """Open the realm (status ``alpha``; a quarter takes its capital's stage). Configuration is governed from now on, and
-    the setup rights end: the founder takes a seat of the root department (``seat_founder``), its only one unless a codex
-    or somebody in setup made others. Where the root decides by one officer, as in every realm until its codex or somebody
-    in setup says otherwise, they go on deciding alone; where it votes, the members decide. The codex's
-    ``on_stage_change`` runs next, and may end that seat or give it to somebody else. Returns ``realm`` and its
-    ``status``."""
-    realm, d = Realm["1"], draft()
+    """Open the realm (status ``alpha``; a quarter takes its capital's stage). Configuration is governed from now on: by
+    the administrators, its founder the first, where the root decides by one officer, as in every realm until its codex or
+    somebody in setup says otherwise, and by all members where it votes. The codex's ``on_stage_change`` runs then, and
+    may name other administrators. Returns ``realm`` and its ``status``."""
+    realm = Realm["1"]
     if realm.status != "setup":
         raise Conflict("the realm has already launched")
     if not realm.name:
@@ -680,29 +650,9 @@ def setup_launch(c, args):
     stage = launch_stage()
     if not proposals.quorum_decided():
         raise Conflict(proposals.UNDECIDED_QUORUM)
-    founder, rights = User["id", d["founder"]] if d.get("founder") else None, UserProfile["founder"]
-    if founder is not None and has(founder, rights):
-        seat_founder(founder)
-    rights.allowed_to = []  # from the launch it gives nobody anything, a seat an earlier release made with it included
-    remember("setup", {**d, "launched_at": chain.now()})
+    remember("setup", {**draft(), "launched_at": chain.now()})
     yield from enter(stage)
     return {"realm": realm.id, "status": stage}
-
-
-ROOT_SEAT = "administration.root"
-
-
-def seat_founder(founder):
-    """Give ``founder`` the seat of the root department that holds every permission, in place of the founder profile and
-    of an ``admin`` one the host gave them in setup."""
-    from api import orgs  # it imports this module through api.members
-
-    top, admin, name = root(), UserProfile["admin"], ROOT_SEAT
-    if not any(a.user == founder.id for p in top.positions if p.profile and p.profile.id == admin.id for a in orgs.seated(p)):
-        while Position["id", name]:  # somebody made it in setup, for whatever they wanted
-            name += ".founder"
-        orgs.fill(Position(id=name, department=top, title="Root", profile=admin), founder.id)
-    founder.profiles = [p for p in founder.profiles if p.id not in ("founder", "admin")]
 
 
 def enter(stage, hook_now=True):

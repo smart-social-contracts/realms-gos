@@ -6,7 +6,7 @@ department, as under a vote. A profile, a direct grant and the controller still 
 `admin` does until it ends (core.op.decides)."""
 
 import world
-from core import legislation, op, pending
+from core import pending
 from ggg import Department, Position, Proposal, Realm, User, UserProfile
 from kit import denied, ok
 
@@ -56,7 +56,7 @@ def test_a_seat_of_the_department_above_decides_for_the_one_below_while_it_decid
     world.seat("infrastructure.staff", "carla", depts["Infrastructure"], PERM)
     assert "proposal" not in post("carla", "Roads", "roads.surveyor")
     world.policy(depts["Infrastructure"], 2, 3)
-    assert filed_in(post("carla", "Roads", "roads.inspector"), "Infrastructure")  # nobody sits in Roads to vote
+    assert filed_in(post("carla", "Roads", "roads.inspector"), "Roads")
 
 
 def test_a_seat_of_a_department_granted_the_authority_decides():
@@ -80,36 +80,6 @@ def test_a_department_that_votes_files_every_holders_call():
     world.seat("infrastructure.staff", "carla", depts["Infrastructure"], PERM)
     world.policy(depts["Infrastructure"], 2, 3)
     assert filed_in(post("carla", "Infrastructure", "infrastructure.surveyor"), "Infrastructure")
-
-
-def test_a_call_for_a_department_where_nobody_sits_is_filed_for_the_first_above_it_that_can_vote():
-    depts = launched()
-    world.seat("health.staff", "alice", depts["Health"], PERM)
-    ok("department_create", "ctl", department="Works")
-    ok("department_create", "ctl", department="Bridges", parent="Works")
-    assert filed_in(post("alice", "Bridges", "bridges.surveyor"), "Administration")  # nobody sits in either
-    assert pending.consequence(Department["Bridges"], "position_create", "alice", PERM).startswith(
-        "Files a proposal under Administration;")
-    world.seat("works.staff", "carla", Department["Works"])
-    assert filed_in(post("alice", "Bridges", "bridges.surveyor"), "Works")
-    world.seat("bridges.staff", "bob", Department["Bridges"])
-    assert filed_in(post("alice", "Bridges", "bridges.surveyor"), "Bridges")
-
-
-def test_a_department_that_votes_is_decided_from_above_while_nobody_sits_in_it():
-    depts = launched()
-    world.policy(depts["Health"], 2, 3)
-    world.seat("administration.staff", "mallory", Department["Administration"], PERM)
-    assert pending.consequence(depts["Health"], "position_create", "mallory", PERM) == "Runs at once when you approve"
-    assert "proposal" not in post("mallory", "Health", "health.surveyor")  # the root decides alone
-    world.seat("health.staff", "alice", depts["Health"])
-    assert filed_in(post("mallory", "Health", "health.inspector"), "Health")
-
-
-def test_what_a_chapter_proposes_for_a_department_where_nobody_sits_is_for_the_members_to_vote():
-    launched()
-    out = op.run(legislation._effect("position_create", {"department": "Health", "position": "health.surveyor"}))
-    assert Proposal[out["proposal"]].department.id == "Administration"
 
 
 def test_the_root_in_setup_decides_for_whoever_holds_the_permission():

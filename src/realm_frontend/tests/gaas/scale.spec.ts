@@ -218,7 +218,7 @@ async function acceptTerms(page: Page, frame: FrameLocator, seat: number) {
 }
 
 /** The invite code the members join with: the realm takes members by invitation (Syntropia from 1.3.0). The founder,
- * from their seat of the root department, makes one for all of them after the launch; a quarter redeems a code of the capital's too. */
+ * the administrator, makes one for all of them after the launch; a quarter redeems a code of the capital's too. */
 let inviteCode = '';
 
 /** Member ``seat`` joins with the invite code through the realm's join page, Terms included; returns the quarter it
@@ -344,7 +344,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 			name: G.realm_name
 		};
 		expect((await readOp(realm, 'status')).status).toBe('setup');
-		expect(await profilesOf(founder), 'the creator is the founder from the start').toContain('founder');
+		expect(await profilesOf(founder), 'the creator is the administrator from the start').toContain('admin');
 		writeFileSync(`${process.env.GAAS_JSON || '/tmp/e2e/gaas.json'}.realm.json`, JSON.stringify(realm, null, 1));
 	});
 
@@ -364,11 +364,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 			await close();
 		}
 		expect((await readOp(realm, 'status')).status).not.toBe('setup');
-		expect(await profilesOf(founder), 'the launch ends the setup rights').toEqual(['member']);
-		const root = await readAs(founder, realm.realm_backend, 'department_get', { department: 'Administration' });
-		expect(root.positions.map((p: { id: string }) => p.id), 'the root has one position').toEqual(['administration.root']);
-		const { permissions } = await readAs(founder, realm.realm_backend, 'me', {});
-		expect(permissions, 'the founder has its seat').toContain('all');
+		expect(await profilesOf(founder), 'the creator is still the administrator once the realm has launched').toContain('admin');
 	});
 
 	await test.step('auto-scaling is on: a test network scales at 9 of 10', async () => {

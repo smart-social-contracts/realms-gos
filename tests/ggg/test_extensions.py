@@ -232,20 +232,6 @@ def test_access_sidebar_and_uninstall(registry):
     assert Extension["voting"] is None
 
 
-def test_an_extension_open_to_a_profile_is_open_to_who_holds_a_seat_with_it(registry):
-    ok("extension_install", "ctl", extension="voting", version="2.1.0")
-    ok("extension_set_access", "ctl", extension="voting", profiles=["admin"])
-    ok("position_create", "ctl", department="Administration", position="administration.root", profile="admin")
-    seat = ok("appoint", "ctl", position="administration.root", user="alice")["appointment"]
-
-    def shown(who):
-        return [e["available"] for e in ok("extension_list", who)["extensions"]]
-    assert (shown("alice"), shown("bob")) == ([True], [False])
-    assert ok("extension_call", "alice", extension="voting", function="sneak", args={"title": "x"})
-    ok("appointment_end", "ctl", appointment=seat)
-    assert shown("alice") == [False]
-
-
 def scaffold_extension(tmp_path):
     """An extension as `realms new extension` writes it: this checkout's CLI, run as a developer runs it, in a process of
     its own (in this one, ``realms`` is the realm backend's package). No npm: the frontend build is not the realm's."""

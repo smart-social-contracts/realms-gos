@@ -134,7 +134,7 @@ seats. For one that exists, such as `Administration`, the root department every 
 policy the codex declares when it installs it, where nobody chose that department's policy, and in setup also where an
 earlier codex did; a policy the founder or a vote chose stays, also when the seed runs again after an upgrade, and the
 install's reply lists it under `policies`. A codex that declares none for `Administration` leaves the realm to its
-founder, who has the only seat there and goes on deciding alone after the launch
+founder, who goes on deciding alone after the launch
 ([how a realm starts](../architecture/governance-and-delegation.md#governed-operations)).
 
 A codex installed while the realm is in setup sets the realm's voting rules from its `governance` block, as

@@ -46,7 +46,7 @@ def fill(position, user, kind="substantive", agent=False, supervisor=""):
     if any(a.user == user for a in held):
         raise Conflict(f"{user} already holds {position.id}")
     if len(held) >= position.headcount:
-        raise Conflict(f"{position.id} has no free seat ({position.headcount} filled): position_edit raises its headcount")
+        raise Conflict(f"{position.id} has no free seat ({position.headcount} filled)")
     supervised(body(position), agent, supervisor)
     a = Appointment(id=next_id(Appointment, "A"), position=position, user=user, kind=kind, agent=bool(agent),
                     supervisor=supervisor if agent else "", started_at=chain.now())
@@ -124,8 +124,6 @@ def profile_of(c, args):
     if not args.get("profile"):
         return None
     p = find(UserProfile, args["profile"])
-    if p.id == "founder":
-        raise Fail("a realm has one founder, whom its host names: no seat does")
     members.within(c, p.allowed_to or [])
     return p
 

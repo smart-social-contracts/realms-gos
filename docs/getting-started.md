@@ -37,9 +37,9 @@ person. Create the identity the first time, and sign in with the same number lat
 
 The realm's founder is the local identity, which controls the local canisters. To name another, such as a test login of
 the test variant (`?ti=0`): `realms local start --codex agora --founder <principal>`. A realm starts with its founder,
-who decides alone, before the launch and after it, from the only seat of the root department, until a codex or the realm
-says otherwise; the first-party codices put what the whole realm decides to a vote of its members. After the launch,
-`realms local invite` asks the realm, which decides by its own rules; it says so when that takes a vote.
+who decides alone, before the launch and after it, until a codex or the realm says otherwise; the first-party codices
+put what the whole realm decides to a vote of its members. After the launch, `realms local invite`
+asks the realm, which decides by its own rules; it says so when that takes a vote.
 
 The rest of this page does it step by step, as you do when you write your own packages.
 

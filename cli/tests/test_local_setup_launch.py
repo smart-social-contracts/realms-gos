@@ -1,4 +1,4 @@
-"""`realms local setup` launches the realm, which seats its founder in the root department (tests/ggg/test_setup.py)."""
+"""`realms local setup` launches the realm, whose install made its founder an administrator (tests/ggg/test_setup.py)."""
 
 import json
 from contextlib import ExitStack
@@ -51,7 +51,7 @@ def run(realm):
 
 
 @pytest.mark.parametrize("founder", ["founder-principal", "ctl-principal"])
-def test_the_realm_launches_and_gives_its_founder_their_seat_itself(founder):
+def test_the_founder_is_given_no_role_before_the_launch(founder):
     assert run(Realm(founder=founder)) == [("setup_launch", None)]
 
 
