@@ -17,7 +17,8 @@ TAX = 2500
 @pytest.fixture(scope="module")
 def realm(wasm_of, people):
     """A launched realm where Alice and Bob hold the console, Alice may also create departments, and an invoice of
-    ``TAX`` waits for Bob, which the ledger says is paid. The shell is opened once it has refused both and an admin."""
+    ``TAX`` waits for Bob, which the ledger says is paid. The shell is opened once it has refused both and the founder,
+    an admin."""
     realm = Canister(wasm_of("production"), installer=people["installer"])
     ctl, founder = people["ctl"], people["founder"]
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
@@ -33,7 +34,6 @@ def realm(wasm_of, people):
         for profile in profiles:
             ok(realm, "role_assign", ctl, user=people[who], profile=profile)
     ok(realm, "invoice_create", ctl, payer=people["bob"], amount=TAX, items=[{"concept": "City tax", "amount": TAX}])
-    ok(realm, "role_assign", ctl, user=founder, profile="admin")
     realm.alpha = {who: shell_as(realm, people[who], "1 + 1") for who in ("alice", "bob", "founder")}
     realm.alpha["controller"] = shell_as(realm, CONTROLLER, "print(1 + 1)")
     realm.shell("from api import setup\nsetup.ALPHA_RELEASE = False")

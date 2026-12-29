@@ -206,7 +206,7 @@ def place(row, column):
     extra = {}
     if column == "founder in setup":
         Realm["1"].status = "setup"
-        User["frank"].profiles = [UserProfile["member"], UserProfile["founder"]]
+        User["frank"].profiles = [UserProfile["member"], UserProfile["admin"]]
     if column == "delegate, other group":
         group = next(g for g in DELEGATE_GROUPS if not in_group(operation_of(row), g))
         # A grant that outlasts the clock a row's scene moves: a tender is closed at its closing time, a month on.

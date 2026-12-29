@@ -1,4 +1,4 @@
-import type { SetupGovernance, SetupRootPolicy, SetupRootPolicyValue, SetupState, SetupVotingRule } from './types';
+import type { SetupGovernance, SetupState, SetupVotingRule } from './types';
 import { configureTokenPayload, type CatalogTokenDraftInput } from './sharedTokens';
 
 export type WizardStep = 'welcome' | 'codex' | 'token' | 'branding' | 'languages' | 'review';
@@ -47,8 +47,6 @@ export const DEFAULT_QUORUM_PERCENT = 20;
 export interface DeclaredVoting {
 	quorumPercent: number | null;
 	windowDays: number | null;
-	/** The share of the votes cast the yes votes must exceed, as a percentage (``approval_threshold`` 0.5 → 50). */
-	thresholdPercent?: number | null;
 }
 
 /**
@@ -61,14 +59,9 @@ export function declaredVoting(manifest: Record<string, unknown>): DeclaredVotin
 	const declared = governance && typeof governance === 'object' ? (governance as Record<string, unknown>) : {};
 	const quorum = declared.quorum_percent;
 	const window = declared.voting_window_days;
-	const threshold = declared.approval_threshold;
 	return {
 		quorumPercent: typeof quorum === 'number' && Number.isFinite(quorum) && quorum >= 0 && quorum <= 100 ? quorum : null,
-		windowDays: typeof window === 'number' && Number.isFinite(window) && window >= 0 ? window : null,
-		thresholdPercent:
-			typeof threshold === 'number' && Number.isFinite(threshold) && threshold > 0 && threshold < 1
-				? Math.round(threshold * 1000) / 10
-				: null
+		windowDays: typeof window === 'number' && Number.isFinite(window) && window >= 0 ? window : null
 	};
 }
 
@@ -84,11 +77,9 @@ export function founderRules(rules: Record<string, SetupVotingRule> | null | und
 	};
 	const quorum = chosen('voting_quorum');
 	const window = chosen('voting_window');
-	const threshold = chosen('voting_threshold');
 	return {
 		quorumPercent: quorum === null ? null : quorum / 1_000_000,
-		windowDays: window === null ? null : window / 86400,
-		thresholdPercent: threshold === null ? null : Math.round(threshold / 100_000) / 10
+		windowDays: window === null ? null : window / 86400
 	};
 }
 
@@ -462,91 +453,4 @@ export function codexDefaultsApply(o: {
 /** Whether one of the realm's ``images`` is not a codex default this page applied: then the founder chose it. */
 export function holdsOwnImages(images: unknown[], appliedDefaults: ReadonlySet<string>): boolean {
 	return images.some((image) => typeof image === 'string' && image !== '' && !appliedDefaults.has(image));
-}
-
-
-/** Who decides for the realm after the launch, as the founder picks it: one officer, or a vote of all members. */
-export type RootChoice = 'officer' | 'vote';
-
-/** The root policy each choice sets: 1 of 1, or 1 of 1 counted over the votes cast, which is always a vote. */
-export const ROOT_POLICIES: Record<RootChoice, SetupRootPolicyValue> = {
-	officer: { m: 1, n: 1 },
-	vote: { m: 1, n: 1, threshold_of: 'cast' }
-};
-
-/** Whether ``policy`` puts the root's calls to a vote: the realm's direct() read the other way round. */
-export function rootPolicyIsVote(policy: Partial<SetupRootPolicyValue> | null | undefined): boolean {
-	const p = policy ?? {};
-	const direct =
-		Number(p.m ?? 1) <= 1 &&
-		Number(p.n ?? 1) <= 1 &&
-		!p.quorum &&
-		!(Array.isArray(p.veto) && p.veto.length) &&
-		p.threshold_of !== 'cast';
-	return !direct;
-}
-
-/** Which of the two choices ``policy`` is, or null for another (one set through the API, such as 2 of 3). */
-export function rootChoiceOf(policy: Partial<SetupRootPolicyValue> | null | undefined): RootChoice | null {
-	const p = policy ?? {};
-	const plain =
-		Number(p.m ?? 1) === 1 && Number(p.n ?? 1) === 1 && !p.quorum && !(Array.isArray(p.veto) && p.veto.length);
-	if (!plain) return null;
-	return p.threshold_of === 'cast' ? 'vote' : 'officer';
-}
-
-/**
- * The root policy the launch sends (department_set_policy), or null: never over a codex's decision; the founder's
- * pick where it is not the policy the realm already has; nothing where they picked nothing (a policy set before, even
- * one that is neither choice, is left alone).
- */
-export function rootPolicyToSend(
-	root: SetupRootPolicy | null | undefined,
-	choice: RootChoice | null
-): SetupRootPolicyValue | null {
-	if (!root || root.chosen_by === 'codex' || choice === null) return null;
-	if (root.decided && rootChoiceOf(root.policy) === choice) return null;
-	return ROOT_POLICIES[choice];
-}
-
-/**
- * Whether the root would decide by one officer after the launch, by the founder's pick (never over a codex's decision)
- * or by the policy it has, and nobody could act as that officer: the realm then launches only with an empty root.
- */
-export function rootNobodyActs(root: SetupRootPolicy | null | undefined, choice: RootChoice | null): boolean {
-	if (!root || root.officer === undefined) return false; // a realm that does not say who the officer would be
-	const policy = choice !== null && root.chosen_by !== 'codex' ? ROOT_POLICIES[choice] : root.policy;
-	if (!root.decided && (choice === null || root.chosen_by === 'codex')) return false; // the choice still waits
-	return !rootPolicyIsVote(policy) && !root.officer;
-}
-
-/**
- * Whether the launch waits on the root policy: nobody has decided it and the founder has not picked, or it decides by
- * one officer nobody could be and the founder has not asked for an empty root.
- */
-export function rootPolicyBlocksLaunch(
-	root: SetupRootPolicy | null | undefined,
-	choice: RootChoice | null,
-	emptyRoot = false
-): boolean {
-	if (!root) return false;
-	if (!root.decided && choice === null) return true;
-	return rootNobodyActs(root, choice) && !emptyRoot;
-}
-
-/**
- * The share of the votes cast a root vote must exceed, as a percentage: the realm's own rule decides the root's votes
- * (proposals.default_rule), whatever the policy names. The founder's threshold where they set one; else the one the
- * codex declares, which its install brings; else the realm's as it stands (``realm_rule``). Null while the codex's
- * cannot be known (its manifest unread).
- */
-export function rootVoteThreshold(
-	root: SetupRootPolicy | null | undefined,
-	founder: DeclaredVoting,
-	codex: DeclaredVoting | null | undefined
-): number | null {
-	const realm = root?.realm_rule ? Math.round(root.realm_rule.threshold / 100_000) / 10 : 50;
-	if (founder.thresholdPercent != null) return founder.thresholdPercent;
-	if (codex === null) return null;
-	return codex?.thresholdPercent ?? realm;
 }

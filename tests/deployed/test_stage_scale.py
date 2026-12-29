@@ -175,7 +175,8 @@ def finalize(realm, pid):
 def test_the_vote_to_enter_beta_concludes_and_bills_each_member_once(net, codex, members):
     realm = launched(net, codex, f"{codex}-{members}")
     people = enroll(realm, 0, members)
-    billed = {f"User:{p}" for p in [net.people["founder"], *people]}  # every member: none is an admin
+    billed = {f"User:{p}" for p in people}  # every member but the founder, who is an administrator
+    asked = {*billed, f"User:{net.people['founder']}"}
     filed = file_beta(realm)
     assert filed["ok"], filed
     pid = filed["proposal"]
@@ -198,7 +199,7 @@ def test_the_vote_to_enter_beta_concludes_and_bills_each_member_once(net, codex,
     counted = tallies(realm)
     assert counted["invoices"] == {m: 1 for m in billed}
     assert counted["billing"] == {m: 1 for m in billed}
-    assert counted["identity"] == ({m: 1 for m in billed} if codex == "syntropia" else {})
+    assert counted["identity"] == ({m: 1 for m in asked} if codex == "syntropia" else {})
     health = realm.ok("codex_status", "founder", query=True)
     assert health["healthy"], health["problem"]
 

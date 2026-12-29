@@ -180,23 +180,28 @@ test('a codex install is voted and executed', async ({ page }) => {
 	expect((status.codex as { id: string }).id).toBe(`syntropia@${newer}`);
 });
 
-// After launch the founder is a member like the others: administering the realm, as releasing it, is
-// something a vote gives. A role assignment is a proposal of its own kind, and the next ones need it.
+// The founder is the realm's first administrator, and here the members decide who is one: a vote takes the role away and
+// another gives it back. A role assignment is a proposal of its own kind, and the next ones need the role.
 test('a role assignment is voted and executed', { tag: '@basic' }, async ({ page }) => {
 	const founder = founderIdentity(realm);
-	const filed = await runOp(
-		realm,
-		'proposal_create',
-		{
-			title: `Make the founder an administrator ${RUN}`,
-			action: { op: 'role_assign', args: { user: realm.founder, profile: 'admin' } }
-		},
-		founder
-	);
-	await bothVoteYes(page, filed.proposal as string);
-	expect(await decided(filed.proposal as string)).toBe('executed');
-	const me = await readOp(realm, 'me', {}, founder);
-	expect((me.user as { profiles: string[] }).profiles).toContain('admin');
+	for (const [op, after] of [
+		['role_revoke', ['member']],
+		['role_assign', ['admin', 'member']]
+	] as const) {
+		const filed = await runOp(
+			realm,
+			'proposal_create',
+			{
+				title: `The founder's administrator role: ${op} ${RUN}`,
+				action: { op, args: { user: realm.founder, profile: 'admin' } }
+			},
+			founder
+		);
+		await bothVoteYes(page, filed.proposal as string);
+		expect(await decided(filed.proposal as string)).toBe('executed');
+		const me = await readOp(realm, 'me', {}, founder);
+		expect((me.user as { profiles: string[] }).profiles.sort()).toEqual(after);
+	}
 });
 
 // From the launch on, the codex puts what the root department decides to a vote of the whole realm. The specs that

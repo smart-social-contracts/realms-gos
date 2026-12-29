@@ -141,9 +141,9 @@ def test_b_the_admins_designate_the_team_and_can_change_it(realm, people):
     assert realm.call("it_team_set", {"department": "Nowhere"}, sender=ctl)["kind"] == "not_found"
     ok(realm, "it_team_set", ctl, department="Support")
     assert status(realm, alice)["it_team"] == "Support"
+    assert "codex.revert_fast" in realm.call("codex_revert_fast", {}, sender=alice)["error"]  # not a seat of it
     ok(realm, "it_team_set", ctl, department="IT")
     assert status(realm, alice)["it_team"] == "IT"
-    assert "codex.revert_fast" in realm.call("codex_revert_fast", {}, sender=people["founder"])["error"]  # not a seat of it
 
 
 def test_c_a_member_vote_reverts_two_codexes_back_under_the_rule_recorded_with_the_one_restored(realm, people):

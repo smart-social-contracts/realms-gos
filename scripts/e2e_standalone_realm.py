@@ -6,8 +6,8 @@ The script plays the installer: it creates the canisters, writes the frontend's
 ``canister_ids.js``, lets the backend publish into the frontend, then runs the installer's setup
 steps: ``install`` (network ``local``, the founder), ``realm`` (the name) and ``infrastructure`` (the
 product's file registry and marketplace), and sets the join screen. The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
-file so the browser test can sign as the founder. Marketplace approval stays on. Still in setup, it chooses that one
-officer decides for the root department, and makes the invite code the specs' people join with (``invite_code``).
+file so the browser test can sign as the founder. Marketplace approval stays on. Still in setup, it makes the
+invite code the specs' people join with (``invite_code``).
 
 Then it installs the extensions, as an operator does with `realms extension install`: the core ones
 and the ``--codex``'s dependencies, each at the version and digest the list of the realm's release gives
@@ -263,13 +263,7 @@ def main() -> None:
             sys.exit(f"{name}: {reply.get('error') or reply}")
         return reply
 
-    # The journeys are about land, budgets and courts, not about who decides: in setup one officer is chosen to decide
-    # for the root department, as a founder may choose, and that choice stands over the policy the codex declares
-    # when the wizard installs it (api.orgs.bring_policies). root-vote.spec.ts puts the root to a vote and back.
     setup_op("host_join_screen", {"text": JOIN_SCREEN})
-    root = setup_op("setup_state", {})["root_policy"]["department"]
-    setup_op("department_set_policy", {"department": root, "m": 1, "n": 1})
-    print(f"department_set_policy {root} 1 of 1")
     # The realm takes members by invitation (syntropia): one code, made in setup, for the people the specs make.
     invite_code = setup_op("invite_create", {"max_uses": 50})["invite"]["code"]
 

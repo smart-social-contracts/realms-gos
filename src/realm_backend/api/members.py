@@ -123,10 +123,13 @@ def has(user, profile):
     return profile.id in {p.id for p in user.profiles}
 
 
+ENDED = "the founder profile of earlier releases has ended: a realm's founder is an administrator"
+
+
 def give(user, profile):
-    """Give ``user`` the ``profile``: by role_assign, an invite or user_add alike. The founder profile only in setup."""
-    if profile.id == "founder" and Realm["1"] is not None and Realm["1"].status != "setup":
-        raise Forbidden("the founder profile is held only while the realm is in setup: nobody is given it after the launch")
+    """Give ``user`` the ``profile``: by role_assign, an invite or user_add alike."""
+    if profile.id == "founder":  # a realm of an earlier release still has it
+        raise Forbidden(ENDED)
     if not has(user, profile):
         user.profiles = list(user.profiles) + [profile]
 
@@ -257,13 +260,13 @@ def quarter_invite_redeem(c, args):
 
 
 def redeemable(code, principal):
-    """The invite of ``code`` that ``principal`` may use now, before anything of it is written: one that gives the
-    founder profile is not valid after the launch (members.give), for admission, a quarter's check and the summary."""
+    """The invite of ``code`` that ``principal`` may use now, before anything of it is written, for admission, a
+    quarter's check and the summary."""
     inv = Invite["id", digest(code)]
     if not inv or inv.revoked or inv.uses >= inv.max_uses or (inv.expires_at and chain.now() >= inv.expires_at):
         raise Fail("this invite code is not valid")
-    if inv.profile == "founder" and Realm["1"] is not None and Realm["1"].status != "setup":
-        raise Fail("this invite code is not valid: the founder profile it gives is held only while the realm is in setup")
+    if inv.profile == "founder":
+        raise Fail(f"this invite code is not valid: {ENDED}")
     if principal in inv.redeemed_by:
         raise Conflict("you already used this invite")
     letters.check(inv, principal)
@@ -345,6 +348,8 @@ def admission(c, args):
 def enter(c, args, inv, profile=None, record=""):
     """realm_join's writes, once ``admission`` has accepted it: the seat and profile of ``inv``, or the ``profile`` and
     census ``record`` the capital gave with its code. A generator."""
+    if profile == "founder":  # from a capital of an earlier release: refused before anything is written
+        raise Forbidden(ENDED)
     if inv and inv.position:
         orgs.fill(find(Position, inv.position), c.user)
     user = enroll(c.user, args.get("nickname", ""))
@@ -951,6 +956,8 @@ def profile_create(c, args):
     hold. Returns ``profile``. An optional ``department`` decides as in user_add."""
     if UserProfile["id", args["profile"]]:
         raise Conflict(f"profile {args['profile']} exists")
+    if args["profile"] == "founder":
+        raise Conflict(ENDED)
     within(c, args.get("allowed_to", []))
     it_team.refuse_grant(args.get("allowed_to"))
     UserProfile(id=args["profile"], description=args.get("description", ""), allowed_to=args.get("allowed_to", []))

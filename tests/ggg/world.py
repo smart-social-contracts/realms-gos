@@ -82,18 +82,11 @@ def build():
 QUORUM = 20 * PERCENT  # the realm-wide quorum the shipped codices declare
 
 
-def launch(founder="frank", empty_root=True):
-    """Give the realm a realm-wide quorum, as a codex installed in setup does, take the root department's policy as
-    it stands as decided, and launch it as ``founder``: a realm with no quorum or whose root policy nobody decided
-    does not launch (api.setup.setup_launch). Returns setup_launch's reply.
-    In this world nobody holds a seat in the root or every permission, so a root that decides by one officer is one
-    nobody but the controller ``ctl`` acts for, and launches only when the call says so (``empty_root``)."""
-    from api import orgs
-
+def launch(founder="frank"):
+    """Give the realm a realm-wide quorum, as a codex installed in setup does, and launch it as ``founder``: a realm with
+    no quorum does not launch (api.setup.setup_launch). Returns setup_launch's reply."""
     ok("governance_update", founder, voting_quorum=QUORUM)
-    if not orgs.policy_decided(Department["Administration"]):
-        orgs.choose(Department["Administration"], "governance")  # what department_set_policy records of its call
-    return ok("setup_launch", founder, **({"empty_root": True} if empty_root else {}))
+    return ok("setup_launch", founder)
 
 
 def policy(department, m, n, quorum=0, veto=()):

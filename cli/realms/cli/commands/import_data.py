@@ -70,6 +70,8 @@ def _operations(by_type, batch_size):
         else:
             name, args = creator
             for r in rows:
+                if kind == "UserProfile" and r["id"] == "founder":
+                    continue  # a realm exported before 0.9.0 has it: the founder is an administrator now
                 yield name, args(r)
 
 
