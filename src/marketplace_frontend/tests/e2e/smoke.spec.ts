@@ -58,6 +58,7 @@ test.describe('marketplace_frontend smoke', () => {
     }
     await expect(page.locator('.about-hero').getByRole('link', { name: 'Try the demo' })).toHaveAttribute('href', 'https://demo.gos.earth');
     await expect(page.getByRole('link', { name: 'See the code on GitHub' })).toBeVisible();
+    await expect(page.locator('.about li')).toHaveCount(8);
     await expect(page.getByText(/passport/i)).toHaveCount(0);
     await expect(page.locator('.about-hero').getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
     await expect(page.getByRole('link', { name: 'Request an invitation' })).toHaveAttribute('href', 'https://va87xmcmgum.infomaniak.site');

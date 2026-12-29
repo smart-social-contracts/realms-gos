@@ -462,7 +462,7 @@
     "example": {
       "title": "举个例子",
       "text": "一个业主协会需要更换屋顶。一名成员提出提案，其他成员投票，投票通过后款项即付出。提案、投票和付款都留有记录，每个成员都可以查验。",
-      "caption": "Realms GOS 中的这次投票：使用虚拟货币的测试 realm。",
+      "caption": "Realms GOS 中的这次投票：使用测试货币的测试 realm。",
       "alt": "realm 的投票页面：更换屋顶的提案及其票数"
     },
     "principles": {
@@ -470,7 +470,7 @@
       "intro": "四项原则，以及软件如何做到每一项。",
       "transparency": {
         "title": "透明",
-        "description": "决定、付款和规则都记录在链上。哪些内容所有人可见、哪些仅成员可见，由每个 realm 自行决定。"
+        "description": "决定、付款和规则都记录在链上。任何人都可以查看 realm 的提案及其结果；成员还可以看到每个人投了什么票。"
       },
       "efficiency": {
         "title": "高效",
@@ -482,7 +482,7 @@
       },
       "resilience": {
         "title": "韧性",
-        "description": "realm 运行在互联网计算机上，这是由独立数据中心组成的网络，而不是某一家公司的服务器。一台机器发生故障，realm 仍会继续运行。"
+        "description": "realm 运行在 Internet Computer 上，这是由独立数据中心组成的网络，而不是某一家公司的服务器。一台机器发生故障，realm 仍会继续运行。"
       }
     },
     "openSource": {
@@ -513,7 +513,7 @@
         "items": [
           "真实货币：alpha 期间不支持",
           "让您自己的 AI 助手代您行事：需申请",
-          "加入或创建 realm：需邀请"
+          "创建 realm，以及加入大多数 realm：需邀请"
         ]
       }
     },
@@ -526,7 +526,7 @@
       },
       "demo": {
         "title": "Realms GOS 演示",
-        "description": "带您浏览运行中的 realm。"
+        "description": "带您浏览一座模拟城市。"
       }
     },
     "audience": {

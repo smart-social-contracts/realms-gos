@@ -48,7 +48,9 @@ $: items = (key: string) => ($json(`about.status.${key}.items`) ?? []) as string
         <p><a href={$_("about.mission.learnMoreUrl")} target="_blank" rel="noreferrer">{$_("about.mission.learnMore")}</a></p>
       </div>
       <figure>
-        <img src="/images/about-vote.png" alt={$_("about.example.alt")} width="1500" height="874" />
+        <a href="/images/about-vote.png" target="_blank" rel="noreferrer">
+          <img src="/images/about-vote.png" alt={$_("about.example.alt")} width="1500" height="874" />
+        </a>
         <figcaption>{$_("about.example.caption")}</figcaption>
       </figure>
     </section>

@@ -461,7 +461,7 @@
     },
     "example": {
       "title": "Zum Beispiel",
-      "text": "Eine Hausgemeinschaft braucht ein neues Dach. Ein Mitglied schlägt es vor, die anderen stimmen ab, und wenn die Abstimmung angenommen wird, geht die Zahlung hinaus. Vorschlag, Abstimmung und Zahlung bleiben festgehalten, damit jedes Mitglied sie prüfen kann.",
+      "text": "Eine Eigentümergemeinschaft braucht ein neues Dach. Ein Mitglied schlägt es vor, die anderen stimmen ab, und wird der Vorschlag angenommen, wird die Zahlung ausgeführt. Vorschlag, Abstimmung und Zahlung bleiben festgehalten, damit jedes Mitglied sie prüfen kann.",
       "caption": "Diese Abstimmung in Realms GOS: ein Test-Realm mit Spielgeld.",
       "alt": "Die Abstimmungsseite eines Realms: der Vorschlag für das neue Dach mit den Stimmen"
     },
@@ -470,7 +470,7 @@
       "intro": "Vier Prinzipien, und wie die Software jedes davon einhält.",
       "transparency": {
         "title": "Transparenz",
-        "description": "Entscheidungen, Zahlungen und Regeln werden on-chain festgehalten. Jedes Realm bestimmt, was alle sehen können und was nur seine Mitglieder."
+        "description": "Entscheidungen, Zahlungen und Regeln werden on-chain festgehalten. Alle können die Vorschläge eines Realms und ihre Ergebnisse lesen; seine Mitglieder sehen auch, wer wie abgestimmt hat."
       },
       "efficiency": {
         "title": "Effizienz",
@@ -478,7 +478,7 @@
       },
       "diversity": {
         "title": "Vielfalt",
-        "description": "Realms schreibt keine Regierungsform vor. Die Regeln eines Realms sind Code, Kodex genannt: Beginnen Sie mit einem fertigen, etwa einem Parlament oder einer direkten Demokratie, und passen Sie ihn an."
+        "description": "Realms schreibt keine Regierungsform vor. Die Regeln eines Realms sind Code, Codex genannt: Beginnen Sie mit einem fertigen, etwa einem Parlament oder einer direkten Demokratie, und passen Sie ihn an."
       },
       "resilience": {
         "title": "Resilienz",
@@ -492,7 +492,7 @@
     },
     "marketplace": {
       "title": "Der Marktplatz",
-      "description": "Diese Website ist auch ein Marktplatz. Erweiterungen geben einem Realm Funktionen, etwa Abstimmungen oder ein Grundbuch; Kodizes geben ihm seine Regeln.",
+      "description": "Diese Website ist auch ein Marktplatz. Erweiterungen geben einem Realm Funktionen, etwa Abstimmungen oder ein Grundbuch; Codices geben ihm seine Regeln.",
       "link": "Erweiterungen ansehen"
     },
     "status": {
@@ -504,7 +504,7 @@
           "Vorschläge und Abstimmungen",
           "Eine Kasse, die zahlt, was eine Abstimmung genehmigt",
           "Grundbuch, Steuern und Gerichtsverfahren",
-          "Fertige Kodizes für den Anfang",
+          "Fertige Codices für den Anfang",
           "Verbundene Realms, etwa eine Stadt, ihre Region und ihr Land"
         ]
       },
@@ -513,7 +513,7 @@
         "items": [
           "Echtes Geld: nicht während der Alpha-Phase",
           "Den eigenen KI-Assistenten für sich handeln lassen: auf Anfrage",
-          "Einem Realm beitreten oder eines gründen: mit Einladung"
+          "Ein Realm gründen und den meisten beitreten: mit Einladung"
         ]
       }
     },
@@ -526,14 +526,14 @@
       },
       "demo": {
         "title": "Demo von Realms GOS",
-        "description": "Ein Rundgang durch laufende Realms."
+        "description": "Ein Rundgang durch eine simulierte Stadt."
       }
     },
     "audience": {
       "title": "Für wen es ist",
       "communities": {
         "title": "Gemeinschaften",
-        "description": "Hausgemeinschaften, Genossenschaften, Vereine und NGOs, die Abstimmungen, Geld und Register an einem Ort haben wollen, einsehbar für ihre Mitglieder."
+        "description": "Eigentümergemeinschaften, Genossenschaften, Vereine und NGOs, die Abstimmungen, Geld und Register an einem Ort haben wollen, einsehbar für ihre Mitglieder."
       },
       "institutions": {
         "title": "Öffentliche Einrichtungen",

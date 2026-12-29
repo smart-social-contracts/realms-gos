@@ -461,8 +461,8 @@
     },
     "example": {
       "title": "Per esempio",
-      "text": "Un condominio ha bisogno di un tetto nuovo. Un membro lo propone, gli altri votano e, se il voto passa, parte il pagamento. La proposta, il voto e il pagamento restano registrati e ogni membro può verificarli.",
-      "caption": "Quel voto in Realms GOS: un realm di prova con denaro fittizio.",
+      "text": "Un condominio ha bisogno di un tetto nuovo. Un membro lo propone, gli altri votano e, se la proposta passa, parte il pagamento. La proposta, il voto e il pagamento restano registrati e ogni membro può verificarli.",
+      "caption": "Quella votazione in Realms GOS: un realm di prova con denaro fittizio.",
       "alt": "La pagina di voto di un realm: la proposta di rifare il tetto, con i voti"
     },
     "principles": {
@@ -470,7 +470,7 @@
       "intro": "Quattro principi, e come il software rispetta ciascuno.",
       "transparency": {
         "title": "Trasparenza",
-        "description": "Decisioni, pagamenti e regole sono registrati on-chain. Ogni realm decide che cosa possono vedere tutti e che cosa solo i suoi membri."
+        "description": "Decisioni, pagamenti e regole sono registrati on-chain. Chiunque può leggere le proposte di un realm e i loro risultati; i suoi membri vedono anche chi ha votato che cosa."
       },
       "efficiency": {
         "title": "Efficienza",
@@ -478,7 +478,7 @@
       },
       "diversity": {
         "title": "Diversità",
-        "description": "Realms non impone alcuna forma di governo. Le regole di un realm sono software, chiamato codex: parti da uno già pronto, come un parlamento o una democrazia diretta, e adattalo."
+        "description": "Realms non impone alcuna forma di governo. Le regole di un realm sono un programma, chiamato codice: parti da uno già pronto, come un parlamento o una democrazia diretta, e adattalo."
       },
       "resilience": {
         "title": "Resilienza",
@@ -492,7 +492,7 @@
     },
     "marketplace": {
       "title": "Il marketplace",
-      "description": "Questo sito è anche un marketplace. Le estensioni aggiungono funzioni a un realm, come il voto o un registro fondiario; i codex gli danno le regole.",
+      "description": "Questo sito è anche un marketplace. Le estensioni aggiungono funzioni a un realm, come il voto o un registro fondiario; i codici gli danno le regole.",
       "link": "Sfoglia le estensioni"
     },
     "status": {
@@ -503,9 +503,9 @@
         "items": [
           "Proposte e votazioni",
           "Una tesoreria che paga ciò che un voto approva",
-          "Registro fondiario, tasse e cause",
-          "Codex già pronti da cui partire",
-          "Realm collegati, come una città, la sua regione e il suo paese"
+          "Registro fondiario, tasse e cause giudiziarie",
+          "Codici già pronti da cui partire",
+          "Realm collegati, come una città, la sua regione e il suo Paese"
         ]
       },
       "later": {
@@ -513,7 +513,7 @@
         "items": [
           "Denaro reale: non durante l'alpha",
           "Far agire per te il tuo assistente IA: su richiesta",
-          "Entrare in un realm o crearne uno: su invito"
+          "Creare un realm, ed entrare nella maggior parte di essi: su invito"
         ]
       }
     },
@@ -526,7 +526,7 @@
       },
       "demo": {
         "title": "Demo di Realms GOS",
-        "description": "Una visita a realm funzionanti."
+        "description": "Una visita a una città simulata."
       }
     },
     "audience": {

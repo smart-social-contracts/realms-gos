@@ -479,7 +479,7 @@
       "intro": "Four principles, and how the software keeps to each one.",
       "transparency": {
         "title": "Transparency",
-        "description": "Decisions, payments and rules are recorded on-chain. Each realm decides what everyone can see and what only its members can."
+        "description": "Decisions, payments and rules are recorded on-chain. Anyone can read a realm's proposals and their results; its members also see who voted how."
       },
       "efficiency": {
         "title": "Efficiency",
@@ -522,7 +522,7 @@
         "items": [
           "Real money: not during the alpha",
           "Letting your own AI assistant act for you: on request",
-          "Joining a realm or starting one: by invitation"
+          "Starting a realm, and joining most of them: by invitation"
         ]
       }
     },
@@ -535,7 +535,7 @@
       },
       "demo": {
         "title": "Realms GOS demo",
-        "description": "A walk through working realms."
+        "description": "A walk through a simulated city."
       }
     },
     "audience": {

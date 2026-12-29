@@ -470,7 +470,7 @@
       "intro": "Quatre principes, et la façon dont le logiciel respecte chacun d'eux.",
       "transparency": {
         "title": "Transparence",
-        "description": "Les décisions, les paiements et les règles sont enregistrés on-chain. Chaque realm décide de ce que tout le monde peut voir et de ce qui est réservé à ses membres."
+        "description": "Les décisions, les paiements et les règles sont enregistrés on-chain. Tout le monde peut lire les propositions d'un realm et leurs résultats ; ses membres voient aussi qui a voté quoi."
       },
       "efficiency": {
         "title": "Efficacité",
@@ -491,8 +491,8 @@
       "link": "Voir le code sur GitHub"
     },
     "marketplace": {
-      "title": "La marketplace",
-      "description": "Ce site est aussi une marketplace. Les extensions ajoutent des fonctions à un realm, comme le vote ou un registre foncier ; les codex lui donnent ses règles.",
+      "title": "Le marketplace",
+      "description": "Ce site est aussi un marketplace. Les extensions ajoutent des fonctions à un realm, comme le vote ou un registre foncier ; les codex lui donnent ses règles.",
       "link": "Parcourir les extensions"
     },
     "status": {
@@ -513,7 +513,7 @@
         "items": [
           "Argent réel : pas pendant l'alpha",
           "Laisser votre propre assistant IA agir pour vous : sur demande",
-          "Rejoindre un realm ou en créer un : sur invitation"
+          "Créer un realm, et rejoindre la plupart d'entre eux : sur invitation"
         ]
       }
     },
@@ -526,7 +526,7 @@
       },
       "demo": {
         "title": "Démo de Realms GOS",
-        "description": "Une visite de realms en fonctionnement."
+        "description": "Une visite d'une ville simulée."
       }
     },
     "audience": {

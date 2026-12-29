@@ -13,6 +13,7 @@ function loadLocale(name: string) {
 
 /** Every text's path, a list counted by its length: a language that misses one falls back to English. */
 function keysOf(node: any, path = ""): string[] {
+  assert.ok(node, `${path} is empty`);
   if (typeof node !== "object") return [path];
   return Object.keys(node).flatMap((key) => keysOf(node[key], `${path}.${key}`)).sort();
 }
