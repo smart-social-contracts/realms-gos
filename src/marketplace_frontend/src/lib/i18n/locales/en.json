@@ -34,6 +34,7 @@
     "developer": "Developer",
     "admin": "Admin",
     "sign_in": "Sign in",
+    "signing_in": "Signing in…",
     "sign_out": "Sign out",
     "about": "About"
   },
