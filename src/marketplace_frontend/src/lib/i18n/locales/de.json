@@ -75,8 +75,6 @@
     "what_is_this": "Was ist das?"
   },
   "discover": {
-    "title": "Verbessere das Erlebnis der Mitglieder deines Realms.",
-    "subtitle": "Entdecke die Erweiterungen, Codices und KI-Assistenten, die Realms antreiben.",
     "load_error": "Einträge konnten nicht geladen werden: {error}",
     "empty_title": "Hier ist noch nichts",
     "publish_ext": "Veröffentliche als Erste:r eine Erweiterung.",
@@ -448,131 +446,162 @@
       "subtitle1": "• Starten Sie eine vollständige öffentliche Verwaltung in Minuten",
       "subtitle2": "• Prüfbar. Manipulationssicher. Kosteneffizient",
       "subtitle3": "• Entwickelt, um Korruption und Ineffizienzen zu beseitigen",
-      "tryDemo": "Demo Ausprobieren",
-      "requestInvite": "Einladungscode Anfordern",
-      "alphaBadge": "Alpha — Frühzugang"
+      "tryDemo": "Demo ausprobieren",
+      "heading": "Was ist ein Governance-Betriebssystem?",
+      "watchIntro": "Einführung ansehen (9 Min., Englisch)",
+      "demoNote": "Die Demo können Sie ohne Konto ansehen. Zum Mitmachen brauchen Sie eine Einladung.",
+      "what": "Stellen Sie sich unsere Welt als Computer vor. Ihr Betriebssystem sind die öffentlichen Institutionen: Regierungen, Parlamente, Gerichte und die Regeln, die sie hervorbringen. Ein Governance-Betriebssystem, kurz GOS, ist Software, die die kritischen Abläufe einer Stadt oder eines Landes transparent und überprüfbar ausführt, auf einem dezentralen Netz von Computern.",
+      "why": "Das ist wichtig, weil dieses Betriebssystem heute gehackt wird. Die Spieltheorie nennt es Defektion: die Regeln zum eigenen Vorteil brechen. Mit KI kann Defektion weltweite Folgen haben, die sich nicht rückgängig machen lassen. Ohne vertrauenswürdige Institutionen gibt es keine sichere KI, und solange sich Defektion lohnt, gibt es keine vertrauenswürdigen Institutionen. Ein GOS macht Defektion teuer, damit sich Kooperation lohnt und auf die ganze Welt ausgedehnt werden kann.",
+      "realms": "Realms GOS ist ein Governance-Betriebssystem, das Sie heute ausprobieren können. Es ist kostenlos und Open Source."
+    },
+    "world": {
+      "title": "Unsere Welt ist ein Computer. Sie wurde gehackt.",
+      "design": "Die natürlichen Ressourcen sind die Hardware. Die öffentlichen Institutionen sind das Betriebssystem. Dienste und Unternehmen sind die Anwendungen, die darauf laufen, und wir alle sind die Nutzer. So sieht der Entwurf auf dem Papier aus, und seine Form ist überall ungefähr dieselbe.",
+      "capture": "Doch manchmal wird das System vereinnahmt: Die Macht dient am Ende wenigen Nutzern statt der Mehrheit. In der Sprache der Computer: Es wurde gehackt. Die Gewaltenteilung versucht, die Vereinnahmung rückgängig zu machen, doch zu oft bleibt die Macht in fremden Händen. Der Schaden breitet sich durch alle Schichten aus, bis die Nutzer dem System nicht mehr vertrauen.",
+      "sides": "Nichts davon ist eine Frage von links oder rechts. Viele politische Kämpfe von heute sind ein Symptom eines mangelhaften Betriebssystems.",
+      "alt": "Die Welt als Computer, in vier Schichten. Die Institutionen färben sich rot, und das Rot greift auf das Land, die Dienste und die Menschen über.",
+      "layers": [
+        {
+          "name": "Nutzer",
+          "note": "Menschen wie du und ich"
+        },
+        {
+          "name": "Anwendungen",
+          "note": "öffentliche Dienste und Unternehmen"
+        },
+        {
+          "name": "Betriebssystem",
+          "note": "Institutionen: Regierungen, Gesetzgebung, Vorschriften"
+        },
+        {
+          "name": "Hardware",
+          "note": "Land, Energie, Wasser, Rohstoffe"
+        }
+      ],
+      "callouts": [
+        {
+          "name": "Vereinnahmung",
+          "note": "wenn die Macht am Ende wenigen dient"
+        },
+        {
+          "name": "Bürokratie",
+          "note": "Papierkram, zu viele Ebenen, nichts geht voran"
+        }
+      ]
+    },
+    "hack": {
+      "title": "Wie das System gehackt wird",
+      "intro": "Governance ist ein Strom von Handlungen, und jede Handlung hat dieselben fünf Teile: A tut B gegenüber C, beobachtet von D, mit Folgen für E. Zum Beispiel bezahlt eine Behörde eine Firma für eine Leistung.",
+      "action": "Die Handlung",
+      "paper": "Auf dem Papier",
+      "hacked": "Gehackt",
+      "defection": "A, C und D können alle betrügen. Das ist Defektion, und im heutigen Altsystem ist sie meistens billig. Mehr Beobachter machen das Betrügen schwerer, doch auch Beobachter lassen sich vereinnahmen. Am Ende lohnt sich Defektion oft mehr als Kooperation.",
+      "alt": "E, die Öffentlichkeit, zahlt Steuern an A. A bezahlt C, beobachtet von D. Dann färben sich A und C rot, und Geld fließt von C zurück zu A, während D die Augen schließt.",
+      "rows": [
+        {
+          "letter": "A",
+          "role": "wer handelt",
+          "paper": "Die Behörde, die die Leistung braucht.",
+          "hacked": "Ruft den Notstand aus und setzt die Ausschreibung aus."
+        },
+        {
+          "letter": "B",
+          "role": "die Handlung",
+          "paper": "Die Zahlung für die Leistung.",
+          "hacked": "Der Preis bleibt fünf Jahre unter Verschluss."
+        },
+        {
+          "letter": "C",
+          "role": "wer bezahlt wird",
+          "paper": "Die Firma, die die Leistung erbringt.",
+          "hacked": "Drei Wochen alt und im Voraus bezahlt. Ein Teil des Geldes fließt zurück an A."
+        },
+        {
+          "letter": "D",
+          "role": "wer hinschaut",
+          "paper": "Eine Prüferin, ein Gericht oder ein Journalist.",
+          "hacked": "Ebenfalls vereinnahmt, oder schaut weg."
+        },
+        {
+          "letter": "E",
+          "role": "die Öffentlichkeit",
+          "paper": "Alle, die es betrifft und deren Geld es ist.",
+          "hacked": "Bezahlt dafür und erfährt es vielleicht nie."
+        }
+      ],
+      "cost": "Kosten der Defektion",
+      "low": "Niedrig"
+    },
+    "ai": {
+      "title": "Im Zeitalter der KI ist das wichtiger denn je",
+      "text": "KI bündelt wirtschaftliche und technologische Macht. Das öffnet die Tür zu Formen der Defektion, die es noch nie gab: mit weltweiten Folgen, die sich nicht rückgängig machen lassen.",
+      "commitment": "Wenn Intelligenz im Überfluss vorhanden ist, wird glaubwürdige Verpflichtung knapp: die Fähigkeit, Versprechen zu geben und zu halten, im Großen und ohne Zwang. Je tiefer wir in die Singularität eintreten, desto dringender wird sie."
+    },
+    "gos": {
+      "title": "Wir können Betrug nicht verhindern. Wir können ihn teuer machen.",
+      "text": "Ein GOS führt jede Handlung über ein dezentrales Netz von Computern aus. Viele unabhängige Betreiber unterhalten sie, und sie kontrollieren einander jederzeit: Betrügt einer, überstimmen ihn die anderen. Und wenn die Handlung für alle einsehbar ist, wird die Öffentlichkeit selbst zum Beobachter: D und E sind dann dasselbe.",
+      "effect": "Das System zu hacken erfordert jetzt weit teurere und raffiniertere Mittel und lohnt sich in der Praxis nicht. Langfristig wird Kooperation, nicht Defektion, zum profitabelsten Verhalten.",
+      "limit": "Ein GOS kann zeigen, wer entschieden hat, wer bezahlt wurde und was festgehalten wurde. Ob die Brücke wirklich gebaut wurde, kann es nicht sehen: Dafür braucht die Welt weiterhin ehrliche Zeugen.",
+      "alt": "Computer mischen sich unter die Öffentlichkeit, und die Handlung B läuft jetzt über sie. A, C und E färben sich grün, und D, wer hinschaut, geht in der Öffentlichkeit auf: D + E. Wird ein Computer rot, korrigieren ihn die anderen.",
+      "high": "Sehr hoch"
+    },
+    "scale": {
+      "title": "Kooperation im Maßstab der ganzen Welt",
+      "text": "Software bereitzustellen kostet fast nichts. Mit einem GOS gilt das auch für den Aufbau von Institutionen, denen die Menschen vertrauen können, und das gab es in der Geschichte noch nie. Wir nennen das Kooperation im Großen.",
+      "effect": "Weltweit wird Defektion dieses Ausmaßes, etwa Kriege und andere von Menschen verursachte Katastrophen, viel schwerer zu organisieren, und Kooperation wird zur profitabelsten Strategie.",
+      "alt": "Dieselben vier Schichten. Die Institutionen werden zu einem Governance-Betriebssystem, und das Rot verschwindet vom Land, von den Diensten und von den Menschen.",
+      "callouts": [
+        {
+          "name": "Ermöglicht Autonomie & Kooperation im Großen",
+          "note": "Belohnt die Ausrichtung der Nutzer (Menschen wie Maschinen)"
+        },
+        {
+          "name": "Auf einem Standard aufgebaut",
+          "note": "Ermöglicht ein offenes Ökosystem von Governance-Apps"
+        },
+        {
+          "name": "Governance-Betriebssystem",
+          "note": "Aufgebaut auf dezentraler Cloud-Technologie"
+        }
+      ]
     },
     "mission": {
-      "title": "Was ist Realms?",
-      "description": "<strong>Realms</strong> ist eine dezentrale Softwareplattform für die öffentliche Verwaltung — ein Governance Operating System (GOS), das wesentliche öffentliche Dienste wie Justiz, Sozialwesen, Eigentumsregister und mehr bereitstellt. Von kleinen Städten bis hin zu ganzen Nationen befähigt es Gemeinschaften, ihre eigenen Governance-Systeme zu gestalten, zu betreiben und weiterzuentwickeln — frei von Korruption und Ineffizienzen traditioneller Bürokratie. Damit öffnet Realms ein Fenster zu einem neuen zivilisatorischen Paradigma namens <strong>Smart Social Contracts</strong>.",
-      "learnMore": "Mehr über Smart Social Contracts erfahren",
-      "learnMoreUrl": "https://dshd5-wqaaa-aaaau-ac7wa-cai.icp0.io/"
+      "learnMoreUrl": "https://smartsocialcontracts.org",
+      "learnMore": "Die Idee dahinter lesen: Smart Social Contracts"
     },
-    "principles": {
-      "title": "Kernprinzipien",
-      "intro": "Realms basiert auf den folgenden 4 Kernprinzipien, um die aktuellen Probleme unserer Gesellschaften zu lösen.",
-      "transparency": {
-        "title": "Transparenz",
-        "description": "Transparenz schafft Vertrauen zwischen Regierung und Öffentlichkeit, da Nutzer sehen können, wie Prozesse ausgeführt werden und wo Ressourcen wie Steuergelder zugewiesen werden. Transparenz hilft auch, Korruption zu verhindern und stärkt die Legitimität von Institutionen."
-      },
-      "efficiency": {
-        "title": "Effizienz",
-        "description": "Effizienz bedeutet, Dienstleistungen effektiv zu erbringen und gleichzeitig Kosten zu minimieren und Verschwendung zu reduzieren. Dies fördert ein starkes Gefühl von Fairness und stärkt das öffentliche Vertrauen in das Governance-System. Infolgedessen sind Nutzer eher bereit, Steuerverpflichtungen zu unterstützen und einzuhalten."
-      },
-      "diversity": {
-        "title": "Vielfalt",
-        "description": "Vielfalt in der Governance stellt sicher, dass eine breite Palette von Perspektiven vertreten ist. Dies führt zu inklusiveren und gerechteren Richtlinien, die unterschiedlichen gesellschaftlichen Bedürfnissen gerecht werden und sozialen Zusammenhalt fördern sowie Marginalisierung reduzieren."
-      },
-      "resilience": {
-        "title": "Resilienz",
-        "description": "Resilienz ermöglicht es Governance-Systemen, auf Krisen zu reagieren, sich an Veränderungen anzupassen und sich von Rückschlägen zu erholen. Ein resilientes Governance-System gewährleistet Stabilität und Kontinuität, selbst in Stresszeiten, und schützt das langfristige gesellschaftliche Wohlergehen."
-      }
+    "realms": {
+      "title": "Realms GOS: ein GOS, das Sie heute ausprobieren können",
+      "text": "Realms GOS führt die Kernabläufe einer modernen öffentlichen Verwaltung aus: Steuern und Haushalte, Vorschläge und Abstimmungen, öffentliche Beschaffung, Gerichte und das Grundbuch. Es soll den Übergang der Welt von der bisherigen Governance zu Governance-Betriebssystemen beschleunigen, von unten nach oben: zuerst Städte, dann Länder und schließlich die ganze Welt.",
+      "globe": "gos.earth: Jedes Licht auf dem Globus steht für eine Stadt, eine Region oder ein Land.",
+      "codex": "Der Codex: Gesetzgebung, als Code geschrieben.",
+      "budget": "Der Haushalt: Die Mitglieder eines Realms können jeden Posten verfolgen, vom Plan bis zur Ausgabe.",
+      "simulated": "Bilder aus der Demo: Ihre Städte sind simuliert, und ihr Geld ist Spielgeld.",
+      "legislation": "Gesetzgebung als Code",
+      "network": "Ein dezentrales Netz",
+      "standard": "Ein offener Standard",
+      "standardText": "Realms GOS folgt GGG, dem Standard Generalized Global Governance. So kann jeder Anwendungen dafür bauen oder ganz andere GOS, die mit ihm zusammenarbeiten.",
+      "standardLink": "Den Standard lesen",
+      "legislationText": "Realms schreibt keine Regierungsform vor. Die Regeln eines Realms sind Code, Codex genannt: Beginnen Sie mit einem fertigen, etwa einem Parlament oder einer direkten Demokratie, und passen Sie ihn an.",
+      "networkText": "Ein Realm läuft auf dem Internet Computer, einem Netz unabhängiger Rechenzentren, nicht auf den Servern einer einzelnen Firma. Fällt eine Maschine aus, läuft das Realm weiter."
     },
-    "features": {
-      "title": "So funktioniert es",
-      "subtitle": "Ein einfacher Überblick über die Technologie hinter Realms",
-      "internetComputer": {
-        "title": "Aufgebaut auf dem Internet Computer",
-        "description": "Der Internet Computer ist ein dezentraler Weltcomputer, der vollständig on-chain läuft — keine traditionellen Server, kein einzelner Ausfallpunkt. Das bedeutet, dass Ihr Governance-System immer online ist, keiner einzelnen Entität gehört und immun gegen Zensur oder Abschaltung ist."
-      },
-      "extensionSystem": {
-        "title": "Erweiterungs-Marktplatz",
-        "description": "Passen Sie Ihr Realm mit sofort einsatzbereiten Modulen an: Abstimmungssysteme, Finanzverwaltung, Grundbücher, Justizsysteme, Identitätsprüfung und mehr. Gemeinschaften können Erweiterungen teilen und übernehmen, die für sie funktionieren."
-      },
-      "secure": {
-        "title": "Sicher & Transparent",
-        "description": "Jede Entscheidung, jede Transaktion, jede Regel wird on-chain aufgezeichnet und ist öffentlich überprüfbar. Bürger können nachprüfen, wie Steuern ausgegeben werden, Vorschläge von der Einreichung bis zur Umsetzung verfolgen und sicherstellen, dass die Regeln für alle gleich angewandt werden."
-      },
-      "developerFriendly": {
-        "title": "Komponierbare Governance",
-        "description": "Jeder kann seine eigenen Governance-Regeln — sogenannte Codices — entwerfen, indem bestehende Komponenten wie Bausteine kombiniert werden. Kein Programmieren erforderlich, um loszulegen; wählen Sie einfach die Module aus, die den Bedürfnissen Ihrer Gemeinschaft entsprechen."
-      },
-      "multiRealm": {
-        "title": "Mundus: Vernetzte Realms",
-        "description": "Realms existieren nicht isoliert. Über Mundus können mehrere Governance-Systeme interoperieren — Bürger, Ressourcen oder Vereinbarungen teilen. Denken Sie daran als ein Netzwerk digitaler Nationen, die nahtlos zusammenarbeiten können."
-      },
-      "instantSetup": {
-        "title": "Klonen & Bereitstellen in Sekunden",
-        "description": "Gefällt Ihnen ein Governance-Modell? Klonen Sie es sofort und passen Sie es an Ihre Gemeinschaft an. Kein Aufbau von Grund auf nötig — bewährte Systeme können in Sekunden repliziert und angepasst werden."
-      },
-      "aiGovernors": {
-        "title": "KI-Gouverneure & Berater",
-        "description": "Nutzen Sie KI-gestützte Gouverneure und Berater, die Vorschläge analysieren, Empfehlungen geben und sogar routinemäßige Governance-Aufgaben autonom ausführen können — dabei bleiben sie transparent und gegenüber den Bürgern rechenschaftspflichtig."
-      }
+    "openSource": {
+      "title": "Open Source",
+      "description": "Der Code ist öffentlich, unter der MIT-Lizenz. Lesen Sie ihn, ändern Sie ihn oder betreiben Sie ein Realm auf Ihrem eigenen Rechner.",
+      "link": "Code auf GitHub ansehen"
     },
-    "forPeople": {
-      "title": "Für Menschen",
-      "subtitle": "Übernehmen Sie die Kontrolle über Ihre bürgerliche Identität und nehmen Sie an transparenter Governance teil",
-      "identity": {
-        "title": "Verifizieren Sie Ihre Identität privat",
-        "description": "Mit Zero-Knowledge-Proof-Technologie können Sie Ihre Staatsbürgerschaft und Ihr Alter nachweisen, ohne Ihre Passdaten preiszugeben. Ihre persönlichen Daten verlassen nie Ihr Gerät — nur kryptographische Beweise werden geteilt.",
-        "features": [
-          "Datenschutzfreundlich: Passdaten bleiben auf Ihrem Handy",
-          "Alter und Staatsbürgerschaft nachweisen ohne persönliche Details preiszugeben",
-          "Eine Person = eine Identität (Sybil-resistent)",
-          "Funktioniert mit jedem NFC-fähigen Pass"
-        ]
-      },
-      "participate": {
-        "title": "Beteiligen Sie sich an Ihrer Gemeinschaft",
-        "description": "Nach der Verifizierung können Sie Realms beitreten, die Ihnen wichtig sind. Stimmen Sie über Vorschläge ab, verfolgen Sie, wie öffentliche Gelder ausgegeben werden, und halten Sie Ihre Vertreter zur Rechenschaft — alles mit voller Transparenz."
-      },
-      "create": {
-        "title": "Erstellen Sie Ihr eigenes Realm",
-        "description": "Ob Nachbarschaftsverein, Genossenschaft oder Gemeinschaftsprojekt — jeder kann ein Realm erstellen und Mitglieder zur Teilnahme an kollektiven Entscheidungen einladen."
-      }
+    "marketplace": {
+      "title": "Der Marktplatz",
+      "description": "Diese Website ist auch ein Marktplatz. Erweiterungen geben einem Realm Funktionen, etwa Abstimmungen oder ein Grundbuch; Codices geben ihm seine Regeln.",
+      "link": "Erweiterungen ansehen"
     },
-    "forInstitutions": {
-      "title": "Für Institutionen",
-      "subtitle": "Modernisieren Sie Ihre Governance-Infrastruktur mit Transparenz und Effizienz",
-      "governments": {
-        "title": "Für Regierungen",
-        "description": "Migrieren Sie Ihre öffentliche Verwaltung zu Realms GOS und bieten Sie Bürgern ein neues Maß an Transparenz und Beteiligung. Von kommunalen Diensten bis hin zu nationalen Registern kann Realms Governance in jeder Größenordnung handhaben.",
-        "benefits": [
-          "Korruption durch volle Transparenz eliminieren",
-          "Verwaltungskosten durch Automatisierung reduzieren",
-          "Bürgervertrauen und -engagement erhöhen",
-          "Mit anderen Regierungen über Mundus interoperieren"
-        ]
+    "videos": {
+      "intro": {
+        "title": "Was ist ein Governance-Betriebssystem?",
+        "description": "Die Idee: unsere Welt als Computer."
       },
-      "organizations": {
-        "title": "Für Organisationen",
-        "description": "NGOs, Genossenschaften und Vereine können Realms für transparente Finanzverwaltung, demokratische Abstimmungen und verantwortungsvolle Führung nutzen."
-      },
-      "migration": {
-        "title": "Nahtlose Migration",
-        "description": "Unser Team arbeitet mit Ihnen zusammen, um einen Migrationspfad zu entwerfen, der Ihren Bedürfnissen entspricht. Starten Sie mit einem Pilotprogramm, binden Sie Bürger schrittweise ein und skalieren Sie, wenn Sie bereit sind."
-      },
-      "cta": "Kontaktieren Sie uns",
-      "benefits_heading": "Wichtigste Vorteile"
-    },
-    "getStarted": {
-      "title": "Jetzt Starten",
-      "subtitle": "Erleben Sie Realms aus erster Hand oder verbinden Sie sich mit unserem Team",
       "demo": {
-        "title": "Demo Ausprobieren",
-        "description": "Erkunden Sie ein voll funktionsfähiges Governance-System. Erstellen Sie Vorschläge, stimmen Sie ab, verwalten Sie die Finanzen und sehen Sie, wie transparente Governance in der Praxis funktioniert.",
-        "button": "Demo Starten"
-      },
-      "contact": {
-        "title": "Sprechen Wir",
-        "description": "Haben Sie Fragen? Möchten Sie besprechen, wie Realms für Ihre Gemeinschaft funktionieren könnte? Wir freuen uns von Ihnen zu hören.",
-        "button": "Kontakt Aufnehmen"
-      },
-      "developers": {
-        "title": "Für Entwickler",
-        "description": "Bereit zum Bauen? Schauen Sie sich die Dokumentation, CLI-Tools an und beginnen Sie mit der Erstellung Ihrer eigenen Governance-Erweiterungen.",
-        "button": "Dokumentation Lesen"
+        "title": "Demo von Realms GOS",
+        "description": "Ein Rundgang durch eine simulierte Stadt."
       }
     },
     "explainer": {
