@@ -12,6 +12,7 @@ import { ALPHA_RELEASE, TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } f
 import { CONTACT_EMAIL, CONTACT_MAILTO } from "$lib/contact";
 import { environmentBar, marketplaceEnvironment, type Bar } from "$lib/environment-bar";
 import EnvironmentBar from "$lib/components/EnvironmentBar.svelte";
+import Spinner from "$lib/components/Spinner.svelte";
 
 const accountHref = ALPHA_RELEASE ? "/developer" : "/my-purchases";
 const accountLabel = ALPHA_RELEASE ? "nav.developer" : "nav.my_purchases";
@@ -19,6 +20,8 @@ let casalsUrl = "";
 $: isHome = $page.url.pathname === "/";
 $: isFlush = isHome || $page.url.pathname === "/about";
 let booted = false;
+let signingIn = false;
+$: signInLabel = signingIn ? "nav.signing_in" : "nav.sign_in";
 let isController = false;
 let searchTerm = "";
 let i18nReady = false;
@@ -59,10 +62,17 @@ async function refreshController() {
   }
 }
 async function handleLogin() {
-  const { principal } = await login();
-  invalidateActor();
-  refreshController();
-  return principal;
+  // A second sign-in cancels the first, which still takes seconds once the Internet Identity window has closed.
+  if (signingIn) return null;
+  signingIn = true;
+  try {
+    const { principal } = await login();
+    invalidateActor();
+    refreshController();
+    return principal;
+  } finally {
+    signingIn = false;
+  }
 }
 async function handleLandingLogin() {
   if ((await handleLogin()) && isHome) await goto("/developer");
@@ -97,11 +107,15 @@ $: routeIsActive = (path) => {
         <span class="hero-chrome-label">{shortPrincipal($principalStore.toText())}</span>
       </a>
     {:else}
-      <button class="hero-chrome-btn hero-chrome-icon" on:click={handleLandingLogin} aria-label={$_('nav.sign_in')} title={$_('nav.sign_in')}>
-        <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="8" r="4" />
-          <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
-        </svg>
+      <button class="hero-chrome-btn hero-chrome-icon" on:click={handleLandingLogin} aria-busy={signingIn} aria-label={$_(signInLabel)} title={$_(signInLabel)}>
+        {#if signingIn}
+          <span style="display: flex" aria-hidden="true"><Spinner size={18} /></span>
+        {:else}
+          <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
+          </svg>
+        {/if}
       </button>
     {/if}
     <div class="lang" on:click|stopPropagation>
@@ -213,11 +227,15 @@ $: routeIsActive = (path) => {
           <i class="ti ti-logout" aria-hidden="true"></i>
         </button>
       {:else}
-        <button class="icon-btn" on:click={handleLogin} aria-label={$_('nav.sign_in')} title={$_('nav.sign_in')}>
-          <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="8" r="4" />
-            <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
-          </svg>
+        <button class="icon-btn" on:click={handleLogin} aria-busy={signingIn} aria-label={$_(signInLabel)} title={$_(signInLabel)}>
+          {#if signingIn}
+            <span style="display: flex" aria-hidden="true"><Spinner size={18} /></span>
+          {:else}
+            <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
+            </svg>
+          {/if}
         </button>
       {/if}
     </nav>

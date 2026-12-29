@@ -25,6 +25,7 @@
     "developer": "Entwickler",
     "admin": "Verwaltung",
     "sign_in": "Anmelden",
+    "signing_in": "Anmeldung läuft…",
     "sign_out": "Abmelden",
     "about": "Über"
   },

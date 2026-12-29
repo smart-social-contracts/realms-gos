@@ -250,19 +250,26 @@ test.describe('signing in, on the dev server for its test sign-in', () => {
     expect(path(page)).toBe('/about');
   });
 
-  test('a cancelled sign-in stays on the landing page', async ({ page, context }) => {
-    const answersHandshake = `<script>onmessage = ({ data, source }) => data.method === 'icrc29_status' &&
-      source.postMessage({ jsonrpc: '2.0', id: data.id, result: 'ready' }, '*')</script>`;
+  test('while signing in a second click does nothing, and a cancelled sign-in stays on the landing page', async ({ page, context }) => {
+    const answersHandshake = `<script>asked = 0; onmessage = ({ data, source }) => data.method === 'icrc29_status' ?
+      source.postMessage({ jsonrpc: '2.0', id: data.id, result: 'ready' }, '*') : asked++</script>`;
     await context.route('https://id.ai/**', (route) => route.fulfill({ contentType: 'text/html', body: answersHandshake }));
     await page.goto('/');
     const opened = page.waitForEvent('popup');
     const cancelled = page.waitForEvent('console', (m) => m.text().startsWith('II login failed'));
     await landing(page).getByRole('button', { name: 'Sign in' }).click();
     const popup = await opened;
+    for (const where of [landing(page), topbar(page)]) {
+      const icon = where.getByRole('button', { name: 'Signing in…', includeHidden: true });
+      await expect(icon).toHaveAttribute('aria-busy', 'true');
+      await icon.dispatchEvent('click');
+    }
     await popup.waitForTimeout(1500);
+    expect(await popup.evaluate('asked')).toBe(1);
     await popup.close();
     await cancelled;
     await page.waitForTimeout(500);
     expect(path(page)).toBe('/');
+    await expect(landing(page).getByRole('button', { name: 'Sign in' })).toBeVisible();
   });
 });
