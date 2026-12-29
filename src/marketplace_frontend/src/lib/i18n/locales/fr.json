@@ -454,7 +454,7 @@
       "watchIntro": "Voir l'introduction (9 min, en anglais)",
       "demoNote": "Vous pouvez parcourir la démo sans compte. Pour participer, il faut une invitation.",
       "what": "Imaginez notre monde comme un ordinateur. Son système d'exploitation, ce sont les institutions publiques : gouvernements, parlements, tribunaux, et les règles qu'ils produisent. Un système d'exploitation de la gouvernance, ou GOS, est un logiciel qui exécute les processus critiques d'une ville ou d'un pays de façon transparente et vérifiable, sur un réseau décentralisé d'ordinateurs.",
-      "why": "C'est important, car aujourd'hui ce système d'exploitation se fait pirater. La théorie des jeux appelle cela la défection : enfreindre les règles à son propre profit. Avec l'IA, la défection peut avoir un impact mondial et irréversible. Un GOS rend la défection coûteuse, pour que la coopération soit payante et puisse s'étendre au monde entier.",
+      "why": "C'est important, car aujourd'hui ce système d'exploitation se fait pirater. La théorie des jeux appelle cela la défection : enfreindre les règles à son propre profit. Avec l'IA, la défection peut avoir un impact mondial et irréversible. Il n'y a pas d'IA sûre sans institutions dignes de confiance, et il n'y a pas d'institutions dignes de confiance si la défection est payante. Un GOS rend la défection coûteuse, pour que la coopération soit payante et puisse s'étendre au monde entier.",
       "realms": "Realms GOS est un système d'exploitation de la gouvernance que vous pouvez essayer dès aujourd'hui. Il est gratuit et open source.",
       "terms": "Conditions"
     },
@@ -539,7 +539,6 @@
     "ai": {
       "title": "À l'ère de l'IA, c'est plus important que jamais",
       "text": "L'IA concentre le pouvoir économique et technologique. Elle ouvre ainsi la porte à des formes de défection sans précédent, de celles qui ont un impact mondial et sont irréversibles.",
-      "quote": "Il n'y a pas d'IA sûre sans institutions dignes de confiance, et il n'y a pas d'institutions dignes de confiance si la défection est payante.",
       "commitment": "Quand l'intelligence devient abondante, la ressource rare est l'engagement crédible : la capacité de faire des promesses et de les tenir, à grande échelle et sans contrainte. Plus nous avançons dans la singularité, plus c'est urgent."
     },
     "gos": {
@@ -623,7 +622,6 @@
       }
     },
     "videos": {
-      "title": "Voir Realms en action",
       "note": "Les vidéos sont en anglais et s'ouvrent sur YouTube.",
       "intro": {
         "title": "Qu'est-ce qu'un système d'exploitation de gouvernance ?",

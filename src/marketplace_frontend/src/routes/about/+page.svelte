@@ -44,6 +44,19 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
         <a class="button plain" href={VIDEOS[0].url} target="_blank" rel="noreferrer">{$_("about.hero.watchIntro")}</a>
       </p>
       <p class="note">{$_("about.hero.demoNote")}</p>
+      <div class="videos" id="videos">
+        {#each VIDEOS as video}
+          <a class="video" href={video.url} target="_blank" rel="noreferrer">
+            <span class="shot">
+              <img src="/images/video-{video.key}.jpg" alt="" width="800" height="450" />
+              <span class="length">{video.length}</span>
+            </span>
+            <strong>{$_(`about.videos.${video.key}.title`)}</strong>
+            <span>{$_(`about.videos.${video.key}.description`)}</span>
+          </a>
+        {/each}
+      </div>
+      <p class="note">{$_("about.videos.note")}</p>
       <p class="note">{$_("about.hero.alphaBadge")} · <a href="/terms">{$_("about.hero.terms")}</a></p>
     </div>
   </header>
@@ -92,7 +105,6 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
     <section class="block" aria-labelledby="ai-title">
       <h2 id="ai-title">{$_("about.ai.title")}</h2>
       <p>{$_("about.ai.text")}</p>
-      <blockquote>{$_("about.ai.quote")}</blockquote>
       <p>{$_("about.ai.commitment")}</p>
       <p><a href={$_("about.mission.learnMoreUrl")} target="_blank" rel="noreferrer">{$_("about.mission.learnMore")}</a></p>
     </section>
@@ -180,23 +192,6 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
               {/each}
             </ul>
           </div>
-        {/each}
-      </div>
-    </section>
-
-    <section class="block" id="videos" aria-labelledby="videos-title">
-      <h2 id="videos-title">{$_("about.videos.title")}</h2>
-      <p class="lede">{$_("about.videos.note")}</p>
-      <div class="columns">
-        {#each VIDEOS as video}
-          <a class="video" href={video.url} target="_blank" rel="noreferrer">
-            <span class="shot">
-              <img src="/images/video-{video.key}.jpg" alt="" width="800" height="450" loading="lazy" />
-              <span class="length">{video.length}</span>
-            </span>
-            <strong>{$_(`about.videos.${video.key}.title`)}</strong>
-            <span>{$_(`about.videos.${video.key}.description`)}</span>
-          </a>
         {/each}
       </div>
     </section>
@@ -293,7 +288,6 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
   th, td { padding: 0.65rem 1rem 0.65rem 0; border-bottom: 1px solid var(--border); color: var(--tone, var(--text-muted)); font-weight: 400; text-align: left; vertical-align: top; }
   thead th { font-weight: 650; }
   th b { display: block; color: var(--text); font-size: 1.2rem; }
-  blockquote { max-width: 42rem; margin: 1.5rem 0; font-size: clamp(1.25rem, 3vw, 1.6rem); font-weight: 650; line-height: 1.35; letter-spacing: -0.01em; text-wrap: balance; }
   .block figure { margin: 0; }
   .block figure.wide { margin: 1.75rem 0 1.75rem 50%; }
   .points { margin: 1.75rem 0; }
@@ -308,8 +302,9 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
   .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1.75rem 2.25rem; }
   ul { margin: 0; padding-left: 1.1rem; color: var(--text-muted); }
   li { margin: 0.3rem 0; }
-  .video { display: flex; flex-direction: column; gap: 0.3rem; color: var(--text-muted); text-decoration: none; }
-  .video strong { color: var(--text); font-size: 1.02rem; }
+  .videos { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; max-width: 40rem; margin: 1.25rem 0; }
+  .video { display: flex; flex-direction: column; gap: 0.2rem; color: var(--text-muted); font-size: 0.9rem; line-height: 1.4; text-decoration: none; }
+  .video strong { color: var(--text); font-size: 1rem; }
   .video:hover strong { text-decoration: underline; text-underline-offset: 0.16em; }
   .shot { position: relative; margin-bottom: 0.45rem; }
   .length {
@@ -328,6 +323,7 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
     .about-hero { padding: 3rem 0 2.25rem; }
     .about-hero-wash { background: #ffffffd9; }
     .columns { grid-template-columns: 1fr; }
+    .videos { gap: 0.9rem; }
     .world :global(img) { width: 190%; max-width: none; margin-left: -45%; }
     .labels { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem 1.25rem; margin-top: 1rem; }
     .labels li { position: static; width: auto; transform: none; padding: 0; box-shadow: none; }

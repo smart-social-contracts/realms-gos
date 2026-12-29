@@ -463,7 +463,7 @@
       "watchIntro": "Ver la introducción (9 min, en inglés)",
       "demoNote": "Puedes recorrer la demo sin cuenta. Para participar necesitas una invitación.",
       "what": "Piensa en nuestro mundo como un ordenador. Su sistema operativo son las instituciones públicas: gobiernos, parlamentos, tribunales y las reglas que producen. Un Sistema Operativo de Gobernanza, o GOS, es software que ejecuta los procesos críticos de una ciudad o de un país de forma transparente y verificable, en una red descentralizada de ordenadores.",
-      "why": "Importa porque hoy ese sistema operativo se hackea. En teoría de juegos se llama deserción: romper las reglas en beneficio propio. Con la IA, la deserción puede tener un impacto global que no se puede deshacer. Un GOS encarece la deserción, para que la cooperación compense y pueda escalar al mundo entero.",
+      "why": "Importa porque hoy ese sistema operativo se hackea. En teoría de juegos se llama deserción: romper las reglas en beneficio propio. Con la IA, la deserción puede tener un impacto global que no se puede deshacer. No puede haber una IA segura sin instituciones fiables, y no puede haber instituciones fiables si la deserción compensa. Un GOS encarece la deserción, para que la cooperación compense y pueda escalar al mundo entero.",
       "realms": "Realms GOS es un Sistema Operativo de Gobernanza que puedes probar hoy. Es gratuito y de código abierto.",
       "terms": "Condiciones"
     },
@@ -548,7 +548,6 @@
     "ai": {
       "title": "En la era de la IA, esto importa más que nunca",
       "text": "La IA concentra el poder económico y tecnológico. Eso abre la puerta a formas de deserción sin precedentes, de las que tienen un impacto global y no se pueden deshacer.",
-      "quote": "No puede haber una IA segura sin instituciones fiables, y no puede haber instituciones fiables si la deserción compensa.",
       "commitment": "Cuando la inteligencia abunda, lo escaso es el compromiso creíble: la capacidad de hacer promesas y cumplirlas, a gran escala y sin coacción. Cuanto más nos adentramos en la singularidad, más urgente es."
     },
     "gos": {
@@ -632,7 +631,6 @@
       }
     },
     "videos": {
-      "title": "Míralo en acción",
       "note": "Los vídeos están en inglés y se abren en YouTube.",
       "intro": {
         "title": "¿Qué es un sistema operativo de gobernanza?",

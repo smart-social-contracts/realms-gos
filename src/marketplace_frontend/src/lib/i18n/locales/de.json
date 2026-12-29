@@ -454,7 +454,7 @@
       "watchIntro": "Einführung ansehen (9 Min., Englisch)",
       "demoNote": "Die Demo können Sie ohne Konto ansehen. Zum Mitmachen brauchen Sie eine Einladung.",
       "what": "Stellen Sie sich unsere Welt als Computer vor. Ihr Betriebssystem sind die öffentlichen Institutionen: Regierungen, Parlamente, Gerichte und die Regeln, die sie hervorbringen. Ein Governance-Betriebssystem, kurz GOS, ist Software, die die kritischen Abläufe einer Stadt oder eines Landes transparent und überprüfbar ausführt, auf einem dezentralen Netz von Computern.",
-      "why": "Das ist wichtig, weil dieses Betriebssystem heute gehackt wird. Die Spieltheorie nennt es Defektion: die Regeln zum eigenen Vorteil brechen. Mit KI kann Defektion weltweite Folgen haben, die sich nicht rückgängig machen lassen. Ein GOS macht Defektion teuer, damit sich Kooperation lohnt und auf die ganze Welt ausgedehnt werden kann.",
+      "why": "Das ist wichtig, weil dieses Betriebssystem heute gehackt wird. Die Spieltheorie nennt es Defektion: die Regeln zum eigenen Vorteil brechen. Mit KI kann Defektion weltweite Folgen haben, die sich nicht rückgängig machen lassen. Ohne vertrauenswürdige Institutionen gibt es keine sichere KI, und solange sich Defektion lohnt, gibt es keine vertrauenswürdigen Institutionen. Ein GOS macht Defektion teuer, damit sich Kooperation lohnt und auf die ganze Welt ausgedehnt werden kann.",
       "realms": "Realms GOS ist ein Governance-Betriebssystem, das Sie heute ausprobieren können. Es ist kostenlos und Open Source.",
       "terms": "Nutzungsbedingungen"
     },
@@ -539,7 +539,6 @@
     "ai": {
       "title": "Im Zeitalter der KI ist das wichtiger denn je",
       "text": "KI bündelt wirtschaftliche und technologische Macht. Das öffnet die Tür zu Formen der Defektion, die es noch nie gab: mit weltweiten Folgen, die sich nicht rückgängig machen lassen.",
-      "quote": "Ohne vertrauenswürdige Institutionen gibt es keine sichere KI, und solange sich Defektion lohnt, gibt es keine vertrauenswürdigen Institutionen.",
       "commitment": "Wenn Intelligenz im Überfluss vorhanden ist, wird glaubwürdige Verpflichtung knapp: die Fähigkeit, Versprechen zu geben und zu halten, im Großen und ohne Zwang. Je tiefer wir in die Singularität eintreten, desto dringender wird sie."
     },
     "gos": {
@@ -623,7 +622,6 @@
       }
     },
     "videos": {
-      "title": "In Aktion sehen",
       "note": "Die Videos sind auf Englisch und öffnen sich auf YouTube.",
       "intro": {
         "title": "Was ist ein Governance-Betriebssystem?",

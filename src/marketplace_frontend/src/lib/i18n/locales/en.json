@@ -463,7 +463,7 @@
       "watchIntro": "Watch the 9-minute intro",
       "demoNote": "You can look around the demo without an account. To take part, you need an invitation.",
       "what": "Think of our world as a computer. Its operating system is our public institutions: governments, parliaments, courts, and the rules they produce. A Governance Operating System, or GOS, is software that runs the critical processes of a city or a country transparently and verifiably, on a decentralized network of computers.",
-      "why": "It matters because today that operating system gets hacked. Game theory calls it defection: breaking the rules for your own benefit. With AI, defection can have a global impact that cannot be undone. A GOS makes defection expensive, so that cooperation pays and can scale to the whole world.",
+      "why": "It matters because today that operating system gets hacked. Game theory calls it defection: breaking the rules for your own benefit. With AI, defection can have a global impact that cannot be undone. We can't have safe AI without trustworthy institutions, and we can't have trustworthy institutions if defection pays off. A GOS makes defection expensive, so that cooperation pays and can scale to the whole world.",
       "realms": "Realms GOS is a Governance Operating System you can try today. It is free and open source.",
       "terms": "Terms"
     },
@@ -548,7 +548,6 @@
     "ai": {
       "title": "In the era of AI, this matters more than ever",
       "text": "AI concentrates economic and technological power. That opens the door to unprecedented ways of defection, the kind that has global impact and cannot be undone.",
-      "quote": "We can't have safe AI without trustworthy institutions, and we can't have trustworthy institutions if defection pays off.",
       "commitment": "When intelligence becomes abundant, the scarce resource is credible commitment: the ability to make promises and keep them, at scale and without coercion. The deeper we go into the singularity, the more urgent it gets."
     },
     "gos": {
@@ -632,7 +631,6 @@
       }
     },
     "videos": {
-      "title": "See it in action",
       "note": "The videos are in English and open on YouTube.",
       "intro": {
         "title": "What is a Governance Operating System?",

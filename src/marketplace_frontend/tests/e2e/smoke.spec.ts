@@ -57,6 +57,7 @@ test.describe('marketplace_frontend smoke', () => {
       await expect(page.getByRole('heading', { name })).toBeVisible();
     }
     await expect(page.locator('.about-hero').getByRole('link', { name: 'Try the demo' })).toHaveAttribute('href', 'https://demo.gos.earth');
+    await expect(page.locator('.about-hero')).toContainText("We can't have safe AI without trustworthy institutions");
     await expect(page.getByRole('link', { name: 'See the code on GitHub' })).toBeVisible();
     await expect(page.locator('.about li')).toHaveCount(8 + 6 + 8);
     await expect(page.locator('.about tbody tr')).toHaveText([/^A who acts/, /^B the action/, /^C who gets paid/, /^D who watches/, /^E the public/]);
@@ -76,7 +77,7 @@ test.describe('marketplace_frontend smoke', () => {
     await expect(page.getByRole('link', { name: 'Request an invitation' })).toHaveAttribute('href', 'https://va87xmcmgum.infomaniak.site');
     await expect(page.getByText(/test environment/i)).toHaveCount(0);
     await expect(page.getByText(/realms gos main/i)).toHaveCount(0);
-    const videos = page.locator('#videos').getByRole('link');
+    const videos = page.locator('.about-hero #videos').getByRole('link');
     await expect(videos).toHaveCount(2);
     await expect(videos.first()).toHaveAttribute('href', 'https://youtu.be/BvizDBM0YgM');
     await expect(videos.last()).toHaveAttribute('href', 'https://youtu.be/UyoItP863SY');

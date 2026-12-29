@@ -454,7 +454,7 @@
       "watchIntro": "Guarda l'introduzione (9 min, in inglese)",
       "demoNote": "Puoi esplorare la demo senza un account. Per partecipare serve un invito.",
       "what": "Immagina il nostro mondo come un computer. Il suo sistema operativo sono le istituzioni pubbliche: governi, parlamenti, tribunali e le regole che producono. Un Sistema Operativo di Governance, o GOS, è un software che esegue i processi critici di una città o di un paese in modo trasparente e verificabile, su una rete decentralizzata di computer.",
-      "why": "È importante perché oggi quel sistema operativo viene hackerato. Nella teoria dei giochi si chiama defezione: violare le regole a proprio vantaggio. Con l'IA, la defezione può avere un impatto globale che non si può annullare. Un GOS rende costosa la defezione, così la cooperazione conviene e può estendersi al mondo intero.",
+      "why": "È importante perché oggi quel sistema operativo viene hackerato. Nella teoria dei giochi si chiama defezione: violare le regole a proprio vantaggio. Con l'IA, la defezione può avere un impatto globale che non si può annullare. Non può esserci un'IA sicura senza istituzioni affidabili, e non possono esserci istituzioni affidabili se la defezione conviene. Un GOS rende costosa la defezione, così la cooperazione conviene e può estendersi al mondo intero.",
       "realms": "Realms GOS è un Sistema Operativo di Governance che puoi provare oggi. È gratuito e open source.",
       "terms": "Termini"
     },
@@ -539,7 +539,6 @@
     "ai": {
       "title": "Nell'era dell'IA conta più che mai",
       "text": "L'IA concentra il potere economico e tecnologico. Questo apre la porta a forme di defezione senza precedenti, quelle che hanno un impatto globale e non si possono annullare.",
-      "quote": "Non può esserci un'IA sicura senza istituzioni affidabili, e non possono esserci istituzioni affidabili se la defezione conviene.",
       "commitment": "Quando l'intelligenza diventa abbondante, la risorsa scarsa è l'impegno credibile: la capacità di fare promesse e mantenerle, su larga scala e senza coercizione. Più ci addentriamo nella singolarità, più diventa urgente."
     },
     "gos": {
@@ -623,7 +622,6 @@
       }
     },
     "videos": {
-      "title": "Guardalo in azione",
       "note": "I video sono in inglese e si aprono su YouTube.",
       "intro": {
         "title": "Che cos'è un sistema operativo di governance?",
