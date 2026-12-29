@@ -64,7 +64,7 @@ test.describe('marketplace_frontend smoke', () => {
     // 4f603e71; the demo link now sits under Get Started.
     await expect(page.getByRole('link', { name: /Try the Demo/i })).toBeVisible();
     await expect(page.locator('.about-hero .cta.secondary, .about-hero .mark')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Request Invitation Code' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Request Invitation Code' })).toHaveAttribute('href', 'https://va87xmcmgum.infomaniak.site');
     await expect(page.getByText(/test environment/i)).toHaveCount(0);
     await expect(page.getByText(/realms gos main/i)).toHaveCount(0);
     await expect(page.locator('iframe')).toHaveCount(0);
