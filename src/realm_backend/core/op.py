@@ -13,7 +13,7 @@ from core.db import Fail, Forbidden, bounded, each, writes
 
 OPS = {}
 MODULES = ("actions", "assets", "codex", "crypto", "delegation", "email", "entitlements", "extensions", "external",
-           "federation", "filings", "installs", "journal", "justice", "links", "listing", "member_realms", "members", "notifications",
+           "federation", "filings", "installs", "join_screen", "journal", "justice", "links", "listing", "member_realms", "members", "notifications",
            "orgs", "procurement", "propagation", "proposals", "quarters", "requests", "setup", "signing", "sweeps",
            "sync_checks", "tasks", "taxes", "treasury", "update_rules")
 SECRET = {"code", "private_data", "payload", "ciphertext"}

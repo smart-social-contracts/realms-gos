@@ -5,7 +5,7 @@
 The script plays the installer: it creates the canisters, writes the frontend's
 ``canister_ids.js``, lets the backend publish into the frontend, then runs the installer's setup
 steps: ``install`` (network ``local``, the founder), ``realm`` (the name) and ``infrastructure`` (the
-product's file registry and marketplace). The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
+product's file registry and marketplace), and sets the join screen. The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
 file so the browser test can sign as the founder. Marketplace approval stays on. Still in setup, it makes the
 invite code the specs' people join with (``invite_code``).
 
@@ -62,6 +62,10 @@ LEDGER_INIT = (
     '(record { name = "E2E token"; symbol = "E2E"; decimals = 8 : nat8; total_supply = 0 : nat; '
     "fee = 10_000 : nat; test = opt true })"
 )
+JOIN_SCREEN = """# Before you join the test
+This is a test. **Be kind.** <b>No</b> markup.
+☐ I accept the [test terms](https://example.org/terms)
+Button: Go on"""
 ED25519_DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
 ICP_YAML = """\
 # Written by scripts/e2e_standalone_realm.py: a standalone realm on the product's local replica.
@@ -259,6 +263,7 @@ def main() -> None:
             sys.exit(f"{name}: {reply.get('error') or reply}")
         return reply
 
+    setup_op("host_join_screen", {"text": JOIN_SCREEN})
     # The realm takes members by invitation (syntropia): one code, made in setup, for the people the specs make.
     invite_code = setup_op("invite_create", {"max_uses": 50})["invite"]["code"]
 

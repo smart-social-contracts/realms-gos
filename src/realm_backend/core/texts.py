@@ -1,5 +1,5 @@
 """How long a text a call may file: a name, title, subject, kind, ref, issuer, hash or label of at most SHORT code
-points, a body or a description of at most LONG, a nickname of at most NICKNAME (what the join page takes), by operation
+points, a body or a description of at most LONG, a nickname of at most NICKNAME (the Account page's limit), by operation
 and argument (``LIMITS``). ``check`` refuses a longer one before the operation runs or is filed as a proposal, as
 core.ranges does for numbers, so a refused call stores nothing; rows stored before stay as they are.
 

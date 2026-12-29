@@ -4,7 +4,7 @@ import CapitolBackdrop from "$lib/components/CapitolBackdrop.svelte";
 import { CONTACT_MAILTO } from "$lib/contact";
 
 const DEMO_URL = "https://demo.gos.earth";
-const INVITE_URL = "https://tally.so/r/GxQ8QL";
+const INVITE_URL = "https://va87xmcmgum.infomaniak.site";
 const DOCS_URL = "https://github.com/smart-social-contracts/realms-gos/tree/main/docs";
 
 const FEATURES = [

@@ -15,7 +15,7 @@ The journey of a realm on realmsgos.org, in a browser, on your own machine and o
 
 `scripts/e2e_standalone_realm.py` also deploys that test ledger (ic-python-token, downloaded the first time). In
 setup it makes the invite code the specs' people join with, `invite_code` in its output: the realm takes members by
-invitation.
+invitation. It also sets a join screen of the tests' own.
 
 The wizard has no extension step: its launch installs the realm's core extensions (`core-extensions.json`) and the
 codex's dependencies. `scripts/e2e_standalone_realm.py` installs the same list first, frontends included. Before that it

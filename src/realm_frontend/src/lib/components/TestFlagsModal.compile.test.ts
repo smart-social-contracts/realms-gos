@@ -15,12 +15,6 @@ describe('TestFlagsModal layout', () => {
 		expect(source).toContain('classFooter="shrink-0"');
 	});
 
-	it('keeps notice editors behind a disclosure', () => {
-		expect(source).toContain('aria-expanded={noticeOpen}');
-		expect(source).toContain('aria-expanded={translationsOpen}');
-		expect(source).toContain('noticeTranslationSlots');
-	});
-
 	it('uses compact flag rows with the hint on the row', () => {
 		expect(source).toContain('title={flag.hint}');
 		expect(source).toContain('flex items-center justify-between');
@@ -38,6 +32,5 @@ describe('TestFlagsModal layout', () => {
 		// A toggle the dialog shows must be one it saves: self-registration was offered and then dropped on save.
 		expect(source).toMatch(/TEST_ONLY_KEYS = \[[^\]]*'user_self_registration'/);
 		expect(source).not.toMatch(/test_flags:\s*\{\s*\.\.\.values/);
-		expect(source).not.toContain('demo_notice_body: noticeBodies');
 	});
 });

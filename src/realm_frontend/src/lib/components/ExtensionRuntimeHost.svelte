@@ -128,7 +128,7 @@
 		return () => unsubs.forEach((u) => u());
 	}
 
-	// The realm does not report its file registry or marketplace: the registry is this build's.
+	// The realm does not report its file registry, or its marketplace here: the registry is this build's.
 	const infraConfig: { fileRegistryCanisterId?: string; marketplaceCanisterId?: string } = {
 		fileRegistryCanisterId: getFileRegistryCanisterIds()[0] ?? ''
 	};

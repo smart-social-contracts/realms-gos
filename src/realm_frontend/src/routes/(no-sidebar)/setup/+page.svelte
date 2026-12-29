@@ -61,15 +61,11 @@
 	import { fileToCompressedDataUrl, svgToRasterDataUrl, urlToCompressedDataUrl } from '$lib/utils/imageDataUrl';
 	import { setupStateStore } from '$lib/stores/setupState';
 	import {
-		demoNoticeBody,
 		realmManifesto,
 		realmName,
-		realmPrimaryLanguage,
 		realmWelcomeMessage,
-		testModeDemoNotice,
 		testModeDisableMonetaryTokens
 	} from '$lib/stores/realmInfo';
-	import DemoNotice from '$lib/components/DemoNotice.svelte';
 	import TokenChoiceList from '$lib/components/TokenChoiceList.svelte';
 	import { isTokenChoiceSelectable } from '$lib/config/hostTestFlags';
 	import PublicDashboardPreview from '$lib/setup/PublicDashboardPreview.svelte';
@@ -154,10 +150,6 @@
 	let brandingApplyInFlight: Promise<void> | null = null;
 	let selectedLanguages = $state<string[]>(['en']);
 	let primaryLanguage = $state('en');
-	let noticeChecked = $state(false);
-	let noticeConfirmed = $state(false);
-
-	const NOTICE_STORAGE_KEY = 'realms.demo-notice.setup-accepted';
 
 	const stepIndex = $derived(steps.findIndex((s) => s.id === currentStep));
 	const isWelcomeStep = $derived(currentStep === 'welcome');
@@ -205,7 +197,6 @@
 	const languagesDraftValid = $derived(
 		!('error' in normalizeLanguages(selectedLanguages, primaryLanguage))
 	);
-	const showNoticeGate = $derived($testModeDemoNotice && !noticeConfirmed);
 	const summaryLanguages = $derived(
 		(setupState?.draft?.languages?.languages as string[] | undefined) ||
 			setupState?.languages ||
@@ -1073,25 +1064,8 @@
 		return launchState?.steps.find((step) => step.name === name)?.error ?? null;
 	}
 
-	function confirmNotice() {
-		if (!noticeChecked) return;
-		noticeConfirmed = true;
-		if (browser) {
-			try {
-				sessionStorage.setItem(NOTICE_STORAGE_KEY, '1');
-			} catch {
-				// ignore quota / private mode
-			}
-		}
-	}
-
 	onMount(() => {
 		if (!browser) return;
-		try {
-			noticeConfirmed = sessionStorage.getItem(NOTICE_STORAGE_KEY) === '1';
-		} catch {
-			noticeConfirmed = false;
-		}
 		void loadWizard();
 		const timer = setInterval(async () => {
 			if (leftSetup) return;
@@ -1123,26 +1097,7 @@
 	<title>{$_('setup.wizard.document_title', { values: { name: $realmName || $_('setup.wizard.unnamed_realm') } })}</title>
 </svelte:head>
 
-<div class="setup-wizard" class:setup-wizard--welcome={isWelcomeStep && !showNoticeGate}>
-	{#if showNoticeGate}
-		<div class="setup-wizard__shell">
-			<DemoNotice
-				bodies={$demoNoticeBody}
-				primaryLanguage={$realmPrimaryLanguage || primaryLanguage}
-				bind:accepted={noticeChecked}
-			/>
-			<div class="mt-4">
-				<Button
-					color="none"
-					class={primaryButtonClass}
-					disabled={!noticeChecked}
-					onclick={confirmNotice}
-				>
-					{$_('setup.wizard.continue')}
-				</Button>
-			</div>
-		</div>
-	{:else}
+<div class="setup-wizard" class:setup-wizard--welcome={isWelcomeStep}>
 	{#if isWelcomeStep}
 		<div class="setup-wizard__ambient" aria-hidden="true">
 			<span class="setup-wizard__ambient-glow"></span>
@@ -1842,7 +1797,6 @@
 			{/key}
 		{/if}
 	</div>
-	{/if}
 </div>
 
 <style>

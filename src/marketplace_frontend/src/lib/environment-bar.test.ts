@@ -2,12 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
-	PRIVACY_URL,
 	REPORT_URL,
-	TERMS_URL,
 	environmentBar,
 	hideForSession,
-	legalLinks,
 	marketplaceEnvironment,
 	readHiddenForSession,
 } from './environment-bar.ts';
@@ -72,24 +69,8 @@ describe('the bar of an environment', () => {
 	});
 });
 
-describe('demo notice links', () => {
-	it('point at the demo portal and the public contact', () => {
-		assert.equal(PRIVACY_URL, 'https://demo.gos.earth/privacy');
-		assert.equal(TERMS_URL, 'https://demo.gos.earth/terms');
-		assert.equal(REPORT_URL, 'mailto:contact@realmsgos.org');
-	});
-});
-
-describe('footer legal links', () => {
-	it("point at production's portal on production", () => {
-		assert.deepEqual(legalLinks('production'), { privacy: 'https://gos.earth/privacy', terms: 'https://gos.earth/terms' });
-	});
-
-	it("point at the demo's portal everywhere else", () => {
-		for (const environment of ['staging', 'demo', 'local', '']) {
-			assert.deepEqual(legalLinks(environment), { privacy: PRIVACY_URL, terms: TERMS_URL }, environment);
-		}
-	});
+it("the demo bar's report link is the public contact", () => {
+	assert.equal(REPORT_URL, 'mailto:contact@realmsgos.org');
 });
 
 describe('demo notice hidden for the visit', () => {

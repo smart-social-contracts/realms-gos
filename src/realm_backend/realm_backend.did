@@ -1013,6 +1013,7 @@ service : (text) -> {
   "ggg_document_delete" : (DocumentDeleteArgs) -> (DocumentDeletedReply);
   "read" : (text, text) -> (text) query;
   "run" : (text, text) -> (text);
+  "set_join_screen" : (text) -> (text);
   "hook_effects" : (text) -> (text);
   "frontend_pin" : (text) -> (text);
   "http_transform" : (HttpTransformArgs) -> (HttpResponse) query;

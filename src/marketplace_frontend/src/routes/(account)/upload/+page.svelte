@@ -3,6 +3,7 @@ import { _ } from "svelte-i18n";
 import { page } from "$app/stores";
 import { goto } from "$app/navigation";
 import Spinner from "$lib/components/Spinner.svelte";
+import DeveloperTerms from "$lib/components/DeveloperTerms.svelte";
 import { isAuthenticated, principalStore } from "$lib/auth";
 import { uploadAndPublish } from "$lib/file-registry-client";
 import { marketplaceClient, type ItemKind } from "$lib/marketplace-client";
@@ -41,6 +42,7 @@ let uploadError = "";
 let listingHref = "";
 let manifestScreenshots = "";
 let packageProblem: PackageProblem | null = null;
+let termsAccepted = false;
 $: if (kind === "ext" && id.includes("/")) id = id.replace(/\//g, "_");
 // Svelte assigns spread keys with a DOM setter as properties, so "" would become false.
 const dirInputAttrs = { webkitdirectory: true, directory: true };
@@ -390,9 +392,10 @@ function reset() {
           <p class="muted">{$_('upload.files_summary', { values: { count: pickedFiles.length, mb: (totalBytes() / 1024 / 1024).toFixed(2) } })}</p>
         {/if}
 
+        <DeveloperTerms bind:accepted={termsAccepted} />
         <div class="actions">
           <button class="btn ghost" on:click={() => (step = 1)}>{$_('upload.back')}</button>
-          <button class="btn primary" disabled={pickedFiles.length === 0 || uploading || packageProblem !== null} on:click={startUpload}>
+          <button class="btn primary" disabled={pickedFiles.length === 0 || uploading || packageProblem !== null || !termsAccepted} on:click={startUpload}>
             {$_('upload.upload_publish')}
           </button>
         </div>
