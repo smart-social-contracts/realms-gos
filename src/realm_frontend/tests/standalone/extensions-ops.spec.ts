@@ -18,6 +18,7 @@ import {
 	type StandaloneRealm
 } from './fixtures/realm';
 import { balanceOf } from './fixtures/ledger';
+import { expectDone } from './fixtures/ops';
 import { snap } from './fixtures/snap';
 
 let realm: StandaloneRealm;
@@ -109,16 +110,20 @@ const ROWS: Row[] = [
 		action: 'open my membership page as the second member',
 		expected:
 			'my membership steps: the invoices, and no passport check in a realm without the extension',
+		// The page offers the invoices step to who owes something, and Agora bills nobody before beta.
+		setup: async () => {
+			const bill = {
+				payer: `User:${memberIdentity().getPrincipal().toText()}`,
+				amount: 500,
+				items: [{ concept: 'library card', amount: 500 }],
+				reason: 'library card'
+			};
+			const billed = await runOp(realm, 'invoice_create', bill, founderIdentity(realm));
+			expectDone('invoice_create', billed);
+		},
 		run: async ({ app }) => {
 			await expect(app.getByText('Membership', { exact: true }).first()).toBeVisible();
-			// The invoices step carries whichever label fits what the member owes: "Pay invoice" once
-			// they have an unpaid one, "View invoices" when they have none (member_dashboard's
-			// citizenshipNextActions). Under the agora codex, which bills nothing before beta, they have none;
-			// under one that bills a deposit on join they have one. The row is about the step being offered, so
-			// it accepts either.
-			await expect(
-				app.getByRole('button', { name: /^(Pay invoice|View invoices)$/ })
-			).toBeVisible();
+			await expect(app.getByRole('button', { name: 'Pay invoice', exact: true })).toBeVisible();
 			// The card is drawn once the invoices step is there. The realm has no passport_verification yet (its
 			// row below adds it), so the page offers no passport check: it used to be step 1 for every citizen,
 			// a dead end whenever the outside verifier was down.

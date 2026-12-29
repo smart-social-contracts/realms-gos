@@ -85,6 +85,7 @@ Each realm:
 | `quarters` | how many quarters it has, besides the capital |
 | `currency` | the symbol it keeps its accounts in, on a test ledger of its own (default: the one its codex bills in, else GST) |
 | `population` | geister's people, by persona: `compliant`, `watchful`, `exploiter`, `apathetic` |
+| `office` | a position the founder takes before the launch, such as `registry.registrar`: geister invites its people as the founder, and Syntropia leaves its founder no right to invite |
 
 ## Layers: the network held still
 

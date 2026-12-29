@@ -153,6 +153,41 @@ def test_after_the_launch_an_install_is_a_proposal_naming_the_digest_that_the_fo
     assert ("proposal_vote", {"proposal": "P-9", "choice": "yes"}) in calls
 
 
+def launched_by_its_founder(tmp_path, monkeypatch, **fields):
+    """What the founder of a realm with ``fields`` in the mundus file calls to launch it."""
+    m = mundus(tmp_path, [{"name": "cyrene", **fields}])
+    m.spec["test_sign_in"] = False
+    mundus_realms.save(m, {**mundus_realms.load(m, "cyrene"), "founder": "frank"})
+    call, calls = founder({"invite_create": lambda args: {"ok": True, "invite": {"code": args["code"]}},
+                           "status": {"ok": True, "status": "alpha"}})
+    monkeypatch.setattr(mundus_realms, "as_founder", lambda m, record: call)
+    monkeypatch.setattr(mundus_realms, "token_ledger", lambda m, name: "ledger")
+    monkeypatch.setattr(mundus_realms, "install_extensions", lambda *args: [])
+    assert mundus_realms.launch(m, "cyrene")
+    assert mundus_realms.load(m, "cyrene")["browser_invites"] == {"member": "cyrene-member", "admin": "cyrene-admin"}
+    return [(op, args) for op, args in calls if op in ("invite_create", "appoint", "setup_launch")]
+
+
+def test_the_founder_invites_before_the_launch_after_which_a_codex_may_not_let_them(tmp_path, monkeypatch):
+    calls = launched_by_its_founder(tmp_path, monkeypatch)
+    assert [op for op, _ in calls] == ["invite_create", "invite_create", "setup_launch"]
+
+
+def test_the_founder_takes_the_office_of_the_mundus_file_before_the_launch(tmp_path, monkeypatch):
+    calls = launched_by_its_founder(tmp_path, monkeypatch, office="registry.registrar")
+    assert calls[-2:] == [("appoint", {"position": "registry.registrar", "user": "frank"}), ("setup_launch", {})]
+
+
+def test_what_the_codex_lets_the_founder_do_no_longer_is_proposed():
+    refused = {"ok": False, "error": "realm_configure needs realm.configure", "kind": "forbidden"}
+    call, calls = founder({"realm_configure": refused, "proposal_create": {"ok": True, "proposal": "P-3"}})
+    assert mundus_realms.ask(call, "realm_configure", {"test_mode": True}) == {
+        "ok": True, "proposal": "P-3", "requires_vote": True}
+    assert calls[-1][1]["action"] == {"op": "realm_configure", "args": {"test_mode": True}}
+    call, _ = founder({"realm_configure": {"ok": True}})
+    assert mundus_realms.ask(call, "realm_configure", {}) == {"ok": True}
+
+
 def test_a_version_the_checkout_holds_but_the_registry_does_not_is_reported_not_installed(tmp_path, monkeypatch):
     m, _ = checkout(tmp_path, version="2.0.0")
     monkeypatch.setattr(mundus_realms, "published", lambda m: {"voting": ["1.2.0"]})

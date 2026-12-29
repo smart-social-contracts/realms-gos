@@ -1,7 +1,7 @@
 {
   "type": "realm",
   "name": "Agora",
-  "manifesto": "A parliamentary democracy for a public administration that moves its work to Realms GOS. Parliament makes the rules, the Government runs the services with the Economy department under it, and the courts settle disputes. What concerns the whole realm goes to a vote of all its members. Every transaction is recorded in real-time double-entry accounting.",
+  "manifesto": "A parliamentary democracy for a public administration that moves its work to Realms GOS. Parliament proposes the laws, the Government runs the services with the Economy department under it, and the courts settle disputes. What concerns the whole realm goes to a vote of all its members. Every transaction is recorded in real-time double-entry accounting.",
   "welcome_message": "Welcome to Agora! Join our transparent, participatory community where every citizen has a voice and governance serves the people.",
   "codex": {
     "package": {

@@ -26,9 +26,9 @@ realms local start --codex agora
 
 This starts a realm, publishes the codex and the extensions it needs, launches the realm with it, and prints the
 address and an invitation code that makes you an administrator: it joins one person, within 24 hours, and is made
-while the realm is still in setup. Use the id of any
-[first-party codex](https://github.com/smart-social-contracts/realms-codices) (`agora`, `dominion`, `syntropia`), in the
-version the release has, or the folder of a codex of yours. `realms local invite` makes another code, and
+while the realm is still in setup. Under `dominion` and `syntropia`, which have no administrators, it makes you a member.
+Use the id of any [first-party codex](https://github.com/smart-social-contracts/realms-codices) (`agora`, `dominion`,
+`syntropia`), in the version the release has, or the folder of a codex of yours. `realms local invite` makes another code, and
 `realms local stop` stops the realm and discards its data. The first start takes longer: it builds the
 extensions' pages.
 
@@ -38,8 +38,8 @@ person. Create the identity the first time, and sign in with the same number lat
 The realm's founder is the local identity, which controls the local canisters. To name another, such as a test login of
 the test variant (`?ti=0`): `realms local start --codex agora --founder <principal>`. A realm starts with its founder,
 who decides alone, before the launch and after it, until a codex or the realm says otherwise; the first-party codices
-put what the whole realm decides to a vote of its members. After the launch, `realms local invite`
-asks the realm, which decides by its own rules; it says so when that takes a vote.
+put what the whole realm decides to a vote: of its members in `agora` and `syntropia`, of its Government in `dominion`.
+After the launch, `realms local invite` asks the realm, which decides by its own rules; it says so when that takes a vote.
 
 The rest of this page does it step by step, as you do when you write your own packages.
 

@@ -1,4 +1,5 @@
 // The setup wizard, walked as a founder does, for any realm a spec opened in a portal host frame.
+import { readFileSync } from 'node:fs';
 import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 import { LAUNCH_PHASES } from '../../../src/lib/setup/wizardLogic';
 import { readOp, type StandaloneRealm } from './realm';
@@ -56,6 +57,11 @@ export async function launchThroughWizard(
 		await expect(version).toBeVisible();
 		const versions = await version.locator('option').allTextContents();
 		expect(versions.length).toBeGreaterThan(0);
+		const manifest = `../../codices/codices/${CODEX}/manifest.json`; // the tests run from src/realm_frontend
+		await expect(
+			frame.locator('.setup-wizard__codex-description'),
+			'the description of the version it installs'
+		).toHaveText(JSON.parse(readFileSync(manifest, 'utf8')).description);
 		await snap(page, 'codex');
 		await toolbarButton(frame, 'Continue').click();
 	});

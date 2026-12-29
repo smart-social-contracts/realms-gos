@@ -349,13 +349,16 @@ def test_a_codex_s_own_code_makes_a_retired_name_again():
     assert out["ok"] and out["took_over"] is True and Department["Parks"] is not None
 
 
-def test_a_codex_installed_again_makes_the_department_it_seeds_again_after_it_was_deleted():
-    from test_codex import manifest
+def test_a_codex_installed_again_makes_the_department_it_seeds_again_after_it_was_deleted_and_pays_salaries():
+    from test_codex import hook, manifest
     from test_codex_voting_rules import set_up
 
     source = ("from ggg_sdk import hook, realm\n\n\n@hook\ndef init(args):\n"
-              "    realm.seed_department({'name': 'Parks', 'description': 'Parks and gardens'})\n")
-    seeds = {"hooks": ["init"], "capabilities": ["department_create"]}
+              "    realm.seed()\n\n\n@hook\ndef pay(args):\n    realm.run_payroll('beta')\n")
+    works = {"name": "Works", "fund": "WORKS", "positions": [{"title": "gardener", "salary": 0.00002}]}
+    seeds = {"hooks": ["init", "pay"], "seed": {"departments": [{"name": "Parks", "description": "Parks and gardens"}, works]},
+             "capabilities": ["department_create", "department_list", "fund_create", "profile_create", "position_create",
+                              "payroll_run"]}
     set_up()
     ok("codex_install", "frank", manifest=manifest(**seeds), source=source)
     ok("department_delete", "ctl", department="Parks")
@@ -364,6 +367,8 @@ def test_a_codex_installed_again_makes_the_department_it_seeds_again_after_it_wa
     assert "only the root" in call("department_create", "carla", department="Parks", parent="Infrastructure")["error"]
     ok("codex_install", "frank", manifest=manifest("1.1.0", **seeds), source=source)
     assert Department["Parks"].description == "Parks and gardens"
+    assert Position["works.gardener"].salary == 2_000 and Department["Works"].fund.id == "WORKS"
+    assert [(e["op"], e["ok"]) for e in hook("pay")["effects"]] == [("payroll_run", True)]  # Works alone has a fund and salaries
 
 
 @pytest.mark.parametrize("left", ["authority", "document"])

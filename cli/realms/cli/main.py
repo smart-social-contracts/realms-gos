@@ -430,8 +430,8 @@ def new(
         None,
         "--co-admin",
         help=(
-            "II principal to register as a second admin after launch "
-            "(admin profile + root org). Required when --identity is a plain "
+            "II principal to register as a second admin before the launch "
+            "(admin profile + root org); Dominion and Syntropia leave no admin after it. Required when --identity is a plain "
             "deploy key (deployer, my_dev_identity_1)."
         ),
     ),
@@ -484,7 +484,7 @@ def new(
 
     When --identity is a plain key, pass --co-admin <your-II-principal> (copy it
     from the browser after logging into *.gos.earth). You log in as that II
-    user with real admin rights; deployer remains the founder User.
+    user, an admin where the codex keeps admins; deployer remains the founder User.
 
     Example:
       gaas new environments/demo.json --identity deployer --network ic --yes

@@ -51,7 +51,7 @@ def codex_of(name, version=None):
 
 def seed(realm, people):
     """A launched realm of three members, an invoice to Alice, the department Works with its fund ROADS and four paid
-    seats (Alice holds two, one of each salary), dominion 1.1.0 restored after 99.0.0 replaced it, and a task that tells
+    seats (Alice holds two, one of each salary), dominion restored after its version 99.0.0 replaced it, and a task that tells
     Alice of each new week every hour. Returns the checksum of the active codex."""
     founder, ctl, alice, bob, mallory = (people[n] for n in ("founder", "ctl", "alice", "bob", "mallory"))
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
@@ -179,7 +179,8 @@ def test_a_payroll_of_the_running_period_pays_nobody_twice(upgraded, people):
 def test_the_task_runs_on_and_the_restored_codex_stays(upgraded, people):
     realm, before = upgraded
     status = ok(realm, "codex_status", people["ctl"], query=True)
-    assert (status["codex"]["checksum"], status["codex"]["version"]) == (before["codex"], "1.1.0")
+    version = codex_of("dominion")["manifest"]["version"]
+    assert (status["codex"]["checksum"], status["codex"]["version"]) == (before["codex"], version)
     runs = int(realm.shell(EXECUTIONS))
     assert runs >= before["executions"]
     realm.wait(HOUR + 60)
