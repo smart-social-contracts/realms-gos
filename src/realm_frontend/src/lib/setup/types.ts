@@ -122,7 +122,6 @@ export interface SetupActionResult {
 	resolved_version?: string;
 	status?: string;
 	setup_codex?: { package?: string; version?: string } | null;
-	token?: { token_canister_id?: string; symbol?: string } | null;
 }
 
 export interface SetupDraftSaveBranding {
