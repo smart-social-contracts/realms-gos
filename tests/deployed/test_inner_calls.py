@@ -20,7 +20,7 @@ def realm(wasm_of, people):
     launch(realm, people)
     ok(realm, "profile_create", people["ctl"], profile="console", allowed_to=CONSOLE)
     ok(realm, "role_assign", people["ctl"], user=people["alice"], profile="console")
-    realm.open_shell()
+    realm.shell("from api import setup\nsetup.ALPHA_RELEASE = False")
     return realm
 
 

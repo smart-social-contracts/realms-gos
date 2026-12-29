@@ -36,7 +36,7 @@ def realm(wasm_of, people):
     ok(realm, "role_assign", ctl, user=founder, profile="admin")
     realm.alpha = {who: shell_as(realm, people[who], "1 + 1") for who in ("alice", "bob", "founder")}
     realm.alpha["controller"] = shell_as(realm, CONTROLLER, "print(1 + 1)")
-    realm.open_shell()
+    realm.shell("from api import setup\nsetup.ALPHA_RELEASE = False")
     return realm
 
 

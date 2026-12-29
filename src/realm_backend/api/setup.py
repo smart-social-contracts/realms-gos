@@ -7,6 +7,7 @@ import traceback
 import basilisk
 from core import auth, build_variant, candid, chain, journal, language, legislation, localtime, zones
 import constants
+from constants import ALPHA_RELEASE
 import ggg
 from core import sandbox
 from api import tasks
@@ -1113,7 +1114,7 @@ def shell(c, args):
     plain values they leave are there for your next call. ``expr`` is one expression instead, where ``ops.<name>(args)``
     calls an operation, and the reply's ``result`` its value.
     Example: ``{"code": "for p in ggg.proposal_list(status='voting')['proposals']: print(p['title'])"}``."""
-    if constants.ALPHA_RELEASE and (chain.is_canister(c.by) or not chain.is_controller(c.by)):
+    if ALPHA_RELEASE and (chain.is_canister(c.by) or not chain.is_controller(c.by)):
         raise Forbidden("only a person who controls this realm's canister can use the shell in the alpha release")
 
     def as_caller(_, kw):

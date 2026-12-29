@@ -410,7 +410,7 @@ def test_in_the_alpha_release_only_a_controller_uses_the_shell(consoles, monkeyp
 @pytest.fixture
 def consoles(monkeypatch):
     """The world, with the shell open to whoever holds ``shell.execute``: alice and bob, and no console used yet."""
-    monkeypatch.setattr(setup.constants, "ALPHA_RELEASE", False)
+    monkeypatch.setattr(setup, "ALPHA_RELEASE", False)
     setup.consoles.clear()
     setup.roots.clear()
     world.build()
