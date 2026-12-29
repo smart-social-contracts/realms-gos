@@ -75,6 +75,11 @@ service : (opt MarketplaceInitArg) -> {
   "set_billing_service_principal" : (text) -> (GenericResult);
   "get_license_pricing_q" : () -> (LicensePricingRecord) query;
   "set_license_pricing" : (nat64, nat64) -> (GenericResult);
+  "set_terms" : (text) -> (text);
+  "set_privacy" : (text) -> (text);
+  "set_developer_terms" : (text) -> (text);
+  "set_join_screen" : (text) -> (text);
+  "get_legal_text" : (text) -> (text) query;
   "create_extension" : (ExtensionInput) -> (GenericResult);
   "update_extension" : (ExtensionInput) -> (GenericResult);
   "delist_extension" : (text) -> (GenericResult);

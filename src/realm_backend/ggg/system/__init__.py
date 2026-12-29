@@ -16,3 +16,4 @@ from .event import Event
 from .key_envelope import KeyEnvelope
 from .document import Document
 from .realm_secret import RealmSecret
+from .legal_text import LegalText

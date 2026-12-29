@@ -1,6 +1,7 @@
 <script lang="ts">import { _ } from "svelte-i18n";
 import VerifiedBadge from "$lib/components/VerifiedBadge.svelte";
 import Spinner from "$lib/components/Spinner.svelte";
+import DeveloperTerms from "$lib/components/DeveloperTerms.svelte";
 import { isAuthenticated, principalStore } from "$lib/auth";
 import { ALPHA_RELEASE, CONFIG } from "$lib/config";
 import { CONTACT_EMAIL, licenseRequestMailto } from "$lib/contact";
@@ -17,6 +18,7 @@ let myAssistants = [];
 let offers = { to_me: [], by_me: [] };
 let offerBusy = "";
 let buyingLicense = false;
+let termsAccepted = false;
 let licenseError = "";
 $: void load($isAuthenticated);
 async function load(_authed) {
@@ -140,24 +142,29 @@ async function delist(kind, id) {
         <li>{$_('developer.benefit_2')}</li>
         <li>{$_('developer.benefit_3')}</li>
       </ul>
-      {#if ALPHA_RELEASE || !CONFIG.billing_service_url}
-        <p>
-          {$_('developer.request_license')}
-          <a class="link" href={licenseRequestMailto($principalStore?.toText() ?? '')}>{CONTACT_EMAIL}</a>
-        </p>
-      {:else}
-        <p class="price">
-          {$_('developer.per_month', { values: { price: formatPriceUsd(pricing.license_price_usd_cents) } })}
-        </p>
-        <button class="btn primary" disabled={buyingLicense} on:click={buyLicense}>
-          {buyingLicense ? $_('developer.redirecting') : $_('developer.pay_card')}
-        </button>
-        {#if licenseError}
-          <p class="license-error">{licenseError}</p>
+      <DeveloperTerms bind:accepted={termsAccepted}>
+        <p class="small muted">{$_('developer.terms_first')}</p>
+      </DeveloperTerms>
+      {#if termsAccepted}
+        {#if ALPHA_RELEASE || !CONFIG.billing_service_url}
+          <p>
+            {$_('developer.request_license')}
+            <a class="link" href={licenseRequestMailto($principalStore?.toText() ?? '')}>{CONTACT_EMAIL}</a>
+          </p>
+        {:else}
+          <p class="price">
+            {$_('developer.per_month', { values: { price: formatPriceUsd(pricing.license_price_usd_cents) } })}
+          </p>
+          <button class="btn primary" disabled={buyingLicense} on:click={buyLicense}>
+            {buyingLicense ? $_('developer.redirecting') : $_('developer.pay_card')}
+          </button>
+          {#if licenseError}
+            <p class="license-error">{licenseError}</p>
+          {/if}
+          <p class="small muted">
+            {$_('developer.billing_note', { values: { url: CONFIG.billing_service_url } })}
+          </p>
         {/if}
-        <p class="small muted">
-          {$_('developer.billing_note', { values: { url: CONFIG.billing_service_url } })}
-        </p>
       {/if}
     {/if}
   </section>

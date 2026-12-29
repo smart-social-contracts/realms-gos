@@ -310,6 +310,8 @@
     "license_h": "Licencia de desarrollador",
     "active_until": "Activa hasta {date}",
     "paid_via": " — pagada mediante {method}",
+    "terms_first": "Para solicitar una licencia, acepta primero las condiciones para desarrolladores.",
+    "terms_failed": "No se han podido cargar las condiciones para desarrolladores, así que todavía no puedes continuar.",
     "license_grants": "Con tu licencia puedes crear publicaciones y solicitar su auditoría.",
     "no_license": "Sin licencia activa.",
     "benefit_1": "Somete a auditoría tus extensiones, códices y asistentes",

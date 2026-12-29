@@ -13,6 +13,6 @@ from ggg.identity import (Attribute, CensusRecord, Delegation, DelegationRequest
 from ggg.justice import Appeal, Case, Court, Dispute, Judge, Penalty, Verdict
 from ggg.land import Land, Zone
 from ggg.system import (Appointment, Authority, Department, Dispatch, Document, EmailOut, EmailState, Event, Extension,
-                        External, Invite, KeyEnvelope, MemberEmail, Notification, Permission, Position, RealmSecret,
+                        External, Invite, KeyEnvelope, LegalText, MemberEmail, Notification, Permission, Position, RealmSecret,
                         RetiredDepartment, User, UserPicture, UserProfile)
 from ic_basilisk_toolkit.entities import Call, Task, TaskExecution, TaskSchedule, TaskStep  # noqa: F401

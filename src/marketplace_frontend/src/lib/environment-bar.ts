@@ -1,11 +1,5 @@
 import { CONTACT_MAILTO } from './contact.ts';
 
-// The legal pages live on the portal; the marketplace has none of its own. Both texts cover gos.earth and
-// realmsgos.org, so each marketplace links its own environment's portal.
-export const PRIVACY_URL = 'https://demo.gos.earth/privacy';
-export const TERMS_URL = 'https://demo.gos.earth/terms';
-export const PRODUCTION_PRIVACY_URL = 'https://gos.earth/privacy';
-export const PRODUCTION_TERMS_URL = 'https://gos.earth/terms';
 export const REPORT_URL = CONTACT_MAILTO;
 
 /** Where `/canister_ids.js` does not say (a deploy older than the marker), the site's address does. */
@@ -42,13 +36,6 @@ export type Bar = 'demo' | 'staging' | 'unknown';
 export function environmentBar(environment: string): Bar | null {
 	if (environment === 'demo' || environment === 'staging') return environment;
 	return ['production', 'local', 'test'].includes(environment) ? null : 'unknown';
-}
-
-/** The footer's legal links, in every environment: production's own pages there, the demo's everywhere else. */
-export function legalLinks(environment: string): { privacy: string; terms: string } {
-	return environment === 'production'
-		? { privacy: PRODUCTION_PRIVACY_URL, terms: PRODUCTION_TERMS_URL }
-		: { privacy: PRIVACY_URL, terms: TERMS_URL };
 }
 
 // Hidden is kept only until the tab is closed (sessionStorage): the bar is back on the next visit, so it never

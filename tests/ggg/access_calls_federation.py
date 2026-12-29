@@ -368,6 +368,8 @@ CALLS = {
     "realm_image": (None, {"image": "logo_url"}, None),
     "realm_numbers": (None, {}, None),
     "host_registry": (None, {"registry": "realm-registry"}, None),
+    "host_join_screen": (None, {"text": "# Before you join\nBe kind.\n☐ I am kind."}, None),
+    "join_screen": (None, {}, None),
     "quarter_add": (on_casals, {"name": "South"}, "Administration"),
     "quarter_extension_call": (lambda: on_capital(extension_call=ok_reply(result={"running": True})),
                                {"quarter": QUARTER, "extension": "demo_simulator", "function": "toggle",
