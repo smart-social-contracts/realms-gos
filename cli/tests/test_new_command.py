@@ -1274,9 +1274,13 @@ def test_cli_and_wizard_carry_no_token_ledger_table():
 def test_the_catalog_leaves_out_what_the_realms_host_does_not_offer():
     offered = {"TEST": {"ledger": "test-ledger", "monetary": False}}
     state = {"realm": {"shared_tokens_json": {
-        **offered, "ckBTC": {"available": False}, "BAD": "text", "OLD": {"ledger": "old-ledger", "available": False}}}}
+        **offered, "ckBTC": {"ledger": "btc-ledger"}, "BAD": "text", "OLD": {"ledger": "old", "available": False}}}}
+    listed = {"tokens": [{"symbol": "ckBTC", "available": False}, {"symbol": "TEST"}]}
     with patch("realms.cli.commands.new.get_setup_state", return_value=state):
-        assert fetch_shared_token_catalog("backend", "local", "me") == offered
+        with patch("realms.cli.commands.new.call_op", return_value=listed):
+            assert fetch_shared_token_catalog("backend", "local", "me") == offered
+        with patch("realms.cli.commands.new.call_op", return_value={"ok": False}):  # a realm older than the catalog
+            assert list(fetch_shared_token_catalog("backend", "local", "me")) == ["TEST", "ckBTC"]
     with patch("realms.cli.commands.new.get_setup_state", return_value={"realm": {"shared_tokens_json": "text"}}):
         assert fetch_shared_token_catalog("backend", "local", "me") == {}
 

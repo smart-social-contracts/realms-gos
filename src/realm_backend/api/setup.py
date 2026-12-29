@@ -333,10 +333,11 @@ def token_catalog(c, args):
     """The tokens a realm may adopt as its treasury token: ``symbol``, ``name``, ``description``, ``ledger``,
     ``indexer``, ``decimals`` and whether it is ``monetary`` (real money). Any other ICRC-1 ledger is added by hand.
     The realm's ``shared_tokens_json`` adds tokens and changes these by symbol: its host may add test money, with the
-    ``page`` that mints it, or offer one no longer (``available`` false)."""
+    ``page`` that mints it, or say whether one is ``available``. In the alpha release real money is not, unless the
+    host says so."""
     from api import treasury
 
-    tokens = {t["symbol"]: t for t in constants.TOKENS}
+    tokens = {t["symbol"]: {**t, "available": not (ALPHA_RELEASE and t["monetary"])} for t in constants.TOKENS}
     for symbol, entry in treasury.shared_tokens().items():
         tokens[symbol] = {**tokens.get(symbol, {}), **entry, "symbol": symbol}
     return {"tokens": [dict(t) for t in tokens.values() if t.get("ledger")]}

@@ -72,7 +72,7 @@ export function shouldShowJoinTerms(
 }
 
 /**
- * Whether the founder can choose a catalog token: not one its host marks unavailable, nor real money where the realm
+ * Whether the founder can choose a catalog token: not one the realm does not offer, nor real money where the realm
  * disables it. A custom ledger is the founder's own choice and always stays open.
  */
 export function isTokenChoiceSelectable(

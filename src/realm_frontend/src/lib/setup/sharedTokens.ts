@@ -25,7 +25,7 @@ export interface SharedTokenOption {
 	indexer?: string;
 	/** Real money: unavailable where the realm disables monetary tokens. */
 	monetary: boolean;
-	/** False where the realm's host offers it no longer. */
+	/** False where the realm does not offer it: real money in the alpha release, unless its host says so. */
 	available: boolean;
 }
 

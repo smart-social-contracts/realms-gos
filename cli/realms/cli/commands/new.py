@@ -1742,14 +1742,16 @@ def _fetch_setup_state(backend_id: str, network: str, identity: str) -> Dict[str
 
 
 def fetch_shared_token_catalog(backend_id: str, network: str, identity: str) -> SharedTokenCatalog:
-    """The realm's shared-ledger catalog (setup_state().realm.shared_tokens_json), without what its host offers no
-    longer."""
+    """The realm's shared-ledger catalog (setup_state().realm.shared_tokens_json), without what the realm does not
+    offer (``token_catalog``)."""
     realm = _fetch_setup_state(backend_id, network, identity).get("realm") or {}
     catalog = realm.get("shared_tokens_json")
-    if not isinstance(catalog, dict):
+    if not isinstance(catalog, dict) or not catalog:
         return {}
+    listed = call_op(backend_id, "token_catalog", network=network, identity=identity, read=True).get("tokens") or []
+    off = {token["symbol"] for token in listed if token.get("available") is False}
     return {symbol: token for symbol, token in catalog.items()
-            if isinstance(token, dict) and token.get("ledger") and token.get("available", True)}
+            if isinstance(token, dict) and token.get("ledger") and token.get("available", True) and symbol not in off}
 
 
 def _setup_state_has_token(backend_id: str, network: str, identity: str) -> bool:
