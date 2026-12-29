@@ -305,9 +305,9 @@
     "terms_failed": "Les conditions pour les développeurs n'ont pas pu être chargées. Vous ne pouvez donc pas encore continuer.",
     "license_grants": "La licence vous donne accès au processus d’audit. Tout le monde peut publier sans elle.",
     "no_license": "Aucune licence active.",
-    "benefit_1": "Être audité et approuvé par Smart Social Contracts",
-    "benefit_2": "Afficher un badge « Vérifié » sur vos annonces",
-    "benefit_3": "Apparaître dans les filtres et classements « vérifiés uniquement »",
+    "benefit_1": "Faites auditer vos extensions, codex et assistants",
+    "benefit_2": "Affichez un badge « Vérifié » sur chaque annonce qui réussit l’audit",
+    "benefit_3": "Apparaissez dans les recherches et classements « vérifiés uniquement »",
     "per_month": "{price} / mois",
     "pay_card": "Payer par carte bancaire →",
     "redirecting": "Redirection…",
@@ -331,7 +331,7 @@
     "could_not_audit": "Impossible de demander l’audit : {error}",
     "could_not_delist": "Impossible de retirer : {error}",
     "delist_confirm": "Retirer {kind} « {id} » ?",
-    "license_by_admin": "Sur cet environnement, un administrateur attribue les licences de développeur. Envoyez-lui votre principal :"
+    "request_license": "Pour demander une licence, envoyez un e-mail à"
   },
   "admin": {
     "title": "Admin",

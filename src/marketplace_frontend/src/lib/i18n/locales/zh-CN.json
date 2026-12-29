@@ -305,9 +305,9 @@
     "terms_failed": "无法加载开发者条款，因此您暂时无法继续。",
     "license_grants": "许可使你能够使用审计流程。任何人无需许可即可发布。",
     "no_license": "没有有效许可。",
-    "benefit_1": "获得 Smart Social Contracts 的审计和批准",
-    "benefit_2": "在你的条目上显示“已验证”徽章",
-    "benefit_3": "出现在“仅已验证”筛选和排名中",
+    "benefit_1": "让你的扩展、法典和助手接受审计",
+    "benefit_2": "在每个通过审计的条目上显示“已验证”徽章",
+    "benefit_3": "出现在“仅已验证”的搜索结果和排名中",
     "per_month": "{price} / 月",
     "pay_card": "用信用卡支付 →",
     "redirecting": "正在跳转…",
@@ -331,7 +331,7 @@
     "could_not_audit": "无法申请审计：{error}",
     "could_not_delist": "无法下架：{error}",
     "delist_confirm": "下架 {kind}“{id}”？",
-    "license_by_admin": "在此环境中，开发者许可由管理员授予。请把你的 principal 发给管理员："
+    "request_license": "如需申请许可，请发送邮件至"
   },
   "admin": {
     "title": "管理",

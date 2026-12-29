@@ -305,9 +305,9 @@
     "terms_failed": "Die Entwicklerbedingungen konnten nicht geladen werden. Deshalb kannst du noch nicht fortfahren.",
     "license_grants": "Die Lizenz gewährt dir Zugang zum Audit-Ablauf. Jeder kann ohne sie veröffentlichen.",
     "no_license": "Keine aktive Lizenz.",
-    "benefit_1": "Von Smart Social Contracts geprüft und genehmigt werden",
-    "benefit_2": "Ein \"Verifiziert\"-Abzeichen auf deinen Einträgen anzeigen",
-    "benefit_3": "In den Nur-verifiziert-Filtern und Rankings erscheinen",
+    "benefit_1": "Lass deine Erweiterungen, Codices und Assistenten prüfen",
+    "benefit_2": "Zeige ein \"Verifiziert\"-Abzeichen auf jedem Eintrag, der die Prüfung besteht",
+    "benefit_3": "Erscheine in Suchergebnissen und Rankings, die nur Verifiziertes zeigen",
     "per_month": "{price} / Monat",
     "pay_card": "Mit Kreditkarte zahlen →",
     "redirecting": "Weiterleitung…",
@@ -331,7 +331,7 @@
     "could_not_audit": "Audit konnte nicht angefordert werden: {error}",
     "could_not_delist": "Konnte nicht entfernt werden: {error}",
     "delist_confirm": "{kind} '{id}' entfernen?",
-    "license_by_admin": "In dieser Umgebung vergibt ein Admin die Entwicklerlizenzen. Schick ihm deinen Principal:"
+    "request_license": "Um eine Lizenz zu beantragen, schreib eine E-Mail an"
   },
   "admin": {
     "title": "Admin",

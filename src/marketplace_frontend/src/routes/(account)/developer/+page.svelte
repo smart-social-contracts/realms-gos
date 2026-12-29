@@ -4,6 +4,7 @@ import Spinner from "$lib/components/Spinner.svelte";
 import DeveloperTerms from "$lib/components/DeveloperTerms.svelte";
 import { isAuthenticated, principalStore } from "$lib/auth";
 import { ACCOUNT_ALPHA, CONFIG } from "$lib/config";
+import { CONTACT_EMAIL, licenseRequestMailto } from "$lib/contact";
 import { marketplaceClient } from "$lib/marketplace-client";
 import { formatTimeAgo, formatCount, formatPriceUsd } from "$lib/format";
 import { httpsUrl } from "$lib/safe-url";
@@ -141,25 +142,29 @@ async function delist(kind, id) {
         <li>{$_('developer.benefit_2')}</li>
         <li>{$_('developer.benefit_3')}</li>
       </ul>
-      <p class="price">
-        {$_('developer.per_month', { values: { price: formatPriceUsd(pricing.license_price_usd_cents) } })}
-      </p>
       <DeveloperTerms bind:accepted={termsAccepted}>
         <p class="small muted">{$_('developer.terms_first')}</p>
       </DeveloperTerms>
-      {#if termsAccepted && (ACCOUNT_ALPHA || !CONFIG.billing_service_url)}
-        <p class="small">{$_('developer.license_by_admin')}</p>
-        <p class="small"><code class="principal">{$principalStore?.toText() ?? ''}</code></p>
-      {:else if termsAccepted}
-        <button class="btn primary" disabled={buyingLicense} on:click={buyLicense}>
-          {buyingLicense ? $_('developer.redirecting') : $_('developer.pay_card')}
-        </button>
-        {#if licenseError}
-          <p class="license-error">{licenseError}</p>
+      {#if termsAccepted}
+        {#if ACCOUNT_ALPHA || !CONFIG.billing_service_url}
+          <p>
+            {$_('developer.request_license')}
+            <a class="link" href={licenseRequestMailto($principalStore?.toText() ?? '')}>{CONTACT_EMAIL}</a>
+          </p>
+        {:else}
+          <p class="price">
+            {$_('developer.per_month', { values: { price: formatPriceUsd(pricing.license_price_usd_cents) } })}
+          </p>
+          <button class="btn primary" disabled={buyingLicense} on:click={buyLicense}>
+            {buyingLicense ? $_('developer.redirecting') : $_('developer.pay_card')}
+          </button>
+          {#if licenseError}
+            <p class="license-error">{licenseError}</p>
+          {/if}
+          <p class="small muted">
+            {$_('developer.billing_note', { values: { url: CONFIG.billing_service_url } })}
+          </p>
         {/if}
-        <p class="small muted">
-          {$_('developer.billing_note', { values: { url: CONFIG.billing_service_url } })}
-        </p>
       {/if}
     {/if}
   </section>
@@ -285,7 +290,6 @@ async function delist(kind, id) {
   .card h2 { margin: 0 0 0.85rem; font-size: 1.1rem; }
   .ok { color: var(--success); font-weight: 500; }
   .price { font-size: 1.5rem; font-weight: 700; margin: 0.85rem 0; color: var(--text); }
-  .principal { word-break: break-all; }
   .license-error {
     margin: 0.75rem 0 0;
     padding: 0.65rem 0.85rem;

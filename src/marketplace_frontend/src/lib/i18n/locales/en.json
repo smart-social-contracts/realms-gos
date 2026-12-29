@@ -314,9 +314,9 @@
     "terms_failed": "The Developer Terms could not be loaded, so you cannot go on yet.",
     "license_grants": "License grants you access to the audit flow. Anyone can publish without one.",
     "no_license": "No active license.",
-    "benefit_1": "Get audited and approved by Smart Social Contracts",
-    "benefit_2": "Show a \"Verified\" badge on your listings",
-    "benefit_3": "Surface in the verified-only filters and rankings",
+    "benefit_1": "Have your extensions, codices and assistants audited",
+    "benefit_2": "Show a \"Verified\" badge on every listing that passes",
+    "benefit_3": "Appear in verified-only search results and rankings",
     "per_month": "{price} / month",
     "pay_card": "Pay with credit card →",
     "redirecting": "Redirecting…",
@@ -340,7 +340,7 @@
     "could_not_audit": "Could not request audit: {error}",
     "could_not_delist": "Could not delist: {error}",
     "delist_confirm": "Delist {kind} '{id}'?",
-    "license_by_admin": "On this environment an admin grants developer licenses. Send them your principal:"
+    "request_license": "To request a license, send an email to"
   },
   "admin": {
     "title": "Admin",

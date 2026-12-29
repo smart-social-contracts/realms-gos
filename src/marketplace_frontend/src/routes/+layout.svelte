@@ -8,11 +8,13 @@ import "../index.scss";
 import { bootstrapAuth, isAuthenticated, login, logout, principalStore } from "$lib/auth";
 import { invalidateActor, marketplace } from "$lib/canisters";
 import { shortPrincipal } from "$lib/format";
-import { TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } from "$lib/config";
+import { ACCOUNT_ALPHA, TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } from "$lib/config";
 import { CONTACT_EMAIL, CONTACT_MAILTO } from "$lib/contact";
 import { environmentBar, marketplaceEnvironment, type Bar } from "$lib/environment-bar";
 import EnvironmentBar from "$lib/components/EnvironmentBar.svelte";
 
+const accountHref = ACCOUNT_ALPHA ? "/developer" : "/my-purchases";
+const accountLabel = ACCOUNT_ALPHA ? "nav.developer" : "nav.my_purchases";
 let casalsUrl = "";
 $: isHome = $page.url.pathname === "/";
 $: isFlush = isHome || $page.url.pathname === "/about";
@@ -57,9 +59,13 @@ async function refreshController() {
   }
 }
 async function handleLogin() {
-  await login();
+  const { principal } = await login();
   invalidateActor();
   refreshController();
+  return principal;
+}
+async function handleLandingLogin() {
+  if ((await handleLogin()) && isHome) await goto("/developer");
 }
 async function handleLogout() {
   await logout();
@@ -87,11 +93,11 @@ $: routeIsActive = (path) => {
       <span class="hero-chrome-label">{$_('landing.what_is_this')}</span>
     </a>
     {#if $isAuthenticated && $principalStore}
-      <a class="hero-chrome-btn" href="/my-purchases" aria-label={$_('nav.my_purchases')} title={$principalStore.toText()}>
+      <a class="hero-chrome-btn" href={accountHref} aria-label={$_(accountLabel)} title={$principalStore.toText()}>
         <span class="hero-chrome-label">{shortPrincipal($principalStore.toText())}</span>
       </a>
     {:else}
-      <button class="hero-chrome-btn hero-chrome-icon" on:click={handleLogin} aria-label={$_('nav.sign_in')} title={$_('nav.sign_in')}>
+      <button class="hero-chrome-btn hero-chrome-icon" on:click={handleLandingLogin} aria-label={$_('nav.sign_in')} title={$_('nav.sign_in')}>
         <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="8" r="4" />
           <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
@@ -199,7 +205,7 @@ $: routeIsActive = (path) => {
       {#if !booted}
         <span class="muted">…</span>
       {:else if $isAuthenticated && $principalStore}
-        <a class="who" href="/my-purchases" title={$principalStore.toText()}>
+        <a class="who" href={accountHref} title={$principalStore.toText()}>
           <i class="ti ti-user" aria-hidden="true"></i>
           <span class="who-id">{shortPrincipal($principalStore.toText())}</span>
         </a>

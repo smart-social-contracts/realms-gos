@@ -60,7 +60,7 @@ describe('the Terms of Use, the Privacy Policy and the Developer Terms', () => {
 
 	it('are asked for before a license is requested and before a package is published', () => {
 		const page = (name: string) => readFileSync(new URL(`../routes/(account)/${name}/+page.svelte`, import.meta.url), 'utf8');
-		assert.match(page('developer'), /<DeveloperTerms bind:accepted=\{termsAccepted\}>[\s\S]*\{#if termsAccepted && [\s\S]*\{:else if termsAccepted\}/);
+		assert.match(page('developer'), /<DeveloperTerms bind:accepted=\{termsAccepted\}>[\s\S]*<\/DeveloperTerms>\s*\{#if termsAccepted\}\s*\{#if ACCOUNT_ALPHA[\s\S]*licenseRequestMailto\(/);
 		assert.match(page('upload'), /<DeveloperTerms bind:accepted=\{termsAccepted\} \/>[\s\S]*\|\| !termsAccepted\} on:click=\{startUpload\}/);
 	});
 
