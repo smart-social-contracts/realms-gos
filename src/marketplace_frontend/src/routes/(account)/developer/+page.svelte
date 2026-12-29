@@ -2,7 +2,8 @@
 import VerifiedBadge from "$lib/components/VerifiedBadge.svelte";
 import Spinner from "$lib/components/Spinner.svelte";
 import { isAuthenticated, principalStore } from "$lib/auth";
-import { ACCOUNT_ALPHA, CONFIG } from "$lib/config";
+import { ALPHA_RELEASE, CONFIG } from "$lib/config";
+import { CONTACT_EMAIL, licenseRequestMailto } from "$lib/contact";
 import { marketplaceClient } from "$lib/marketplace-client";
 import { formatTimeAgo, formatCount, formatPriceUsd } from "$lib/format";
 import { httpsUrl } from "$lib/safe-url";
@@ -55,7 +56,7 @@ async function onOffer(o, accept) {
   }
 }
 async function buyLicense() {
-  if (ACCOUNT_ALPHA || !CONFIG.billing_service_url || buyingLicense || !$principalStore) return;
+  if (ALPHA_RELEASE || !CONFIG.billing_service_url || buyingLicense || !$principalStore) return;
   buyingLicense = true;
   licenseError = "";
   try {
@@ -139,13 +140,15 @@ async function delist(kind, id) {
         <li>{$_('developer.benefit_2')}</li>
         <li>{$_('developer.benefit_3')}</li>
       </ul>
-      <p class="price">
-        {$_('developer.per_month', { values: { price: formatPriceUsd(pricing.license_price_usd_cents) } })}
-      </p>
-      {#if ACCOUNT_ALPHA || !CONFIG.billing_service_url}
-        <p class="small">{$_('developer.license_by_admin')}</p>
-        <p class="small"><code class="principal">{$principalStore?.toText() ?? ''}</code></p>
+      {#if ALPHA_RELEASE || !CONFIG.billing_service_url}
+        <p>
+          {$_('developer.request_license')}
+          <a class="link" href={licenseRequestMailto($principalStore?.toText() ?? '')}>{CONTACT_EMAIL}</a>
+        </p>
       {:else}
+        <p class="price">
+          {$_('developer.per_month', { values: { price: formatPriceUsd(pricing.license_price_usd_cents) } })}
+        </p>
         <button class="btn primary" disabled={buyingLicense} on:click={buyLicense}>
           {buyingLicense ? $_('developer.redirecting') : $_('developer.pay_card')}
         </button>
@@ -280,7 +283,6 @@ async function delist(kind, id) {
   .card h2 { margin: 0 0 0.85rem; font-size: 1.1rem; }
   .ok { color: var(--success); font-weight: 500; }
   .price { font-size: 1.5rem; font-weight: 700; margin: 0.85rem 0; color: var(--text); }
-  .principal { word-break: break-all; }
   .license-error {
     margin: 0.75rem 0 0;
     padding: 0.65rem 0.85rem;

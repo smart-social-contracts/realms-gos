@@ -78,5 +78,5 @@ def http_transform(args: HttpTransformArgs) -> HttpResponse:
 
 @update
 def __shell__(code: text) -> Async[text]:
-    """A terminal on the realm (api.setup.terminal): root for a controller, the caller's own permissions for the rest."""
+    """A terminal on the realm (api.setup.terminal): root for a controller; ``shell`` answers the rest."""
     return (yield from setup.terminal(code))

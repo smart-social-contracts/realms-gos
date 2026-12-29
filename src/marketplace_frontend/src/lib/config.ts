@@ -1,4 +1,4 @@
-import { accountPagesAlpha } from './accountAlpha.ts';
+import { isAlphaRelease } from './alphaRelease.ts';
 
 // Build-time + runtime configuration for the marketplace frontend.
 //
@@ -99,9 +99,9 @@ export const CONFIG = {
   realms_version: pick('VITE_REALMS_VERSION'),
 };
 
-/** Account pages stay visible but inert. On for staging/demo/test unless overridden. */
-export const ACCOUNT_ALPHA: boolean = accountPagesAlpha({
-  accountAlpha: pick('VITE_ACCOUNT_ALPHA'),
+/** My Purchases stays visible but inert. On for staging/demo/test unless overridden. */
+export const ALPHA_RELEASE: boolean = isAlphaRelease({
+  alphaRelease: pick('VITE_ALPHA_RELEASE'),
   envName: pick('VITE_ENV_NAME'),
 });
 

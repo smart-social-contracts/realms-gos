@@ -197,7 +197,7 @@
     "edit_new_version": "Editar / nueva versión",
     "delist": "Retirar",
     "curator_notes": "Notas del curador:",
-    "audit_requested": "Auditoría solicitada. Smart Social Contracts la revisará.",
+    "audit_requested": "Auditoría solicitada. Tu publicación está pendiente de revisión.",
     "delisted": "Retirado.",
     "delist_confirm": "¿Retirar '{id}'? Se eliminará de las listas y rankings.",
     "purchase_failed": "Error en la compra: {error}",
@@ -310,11 +310,11 @@
     "license_h": "Licencia de desarrollador",
     "active_until": "Activa hasta {date}",
     "paid_via": " — pagada mediante {method}",
-    "license_grants": "La licencia te da acceso al flujo de auditoría. Cualquiera puede publicar sin ella.",
+    "license_grants": "Con tu licencia puedes crear publicaciones y solicitar su auditoría.",
     "no_license": "Sin licencia activa.",
-    "benefit_1": "Recibe auditoría y aprobación de Smart Social Contracts",
-    "benefit_2": "Muestra una insignia \"Verificado\" en tus publicaciones",
-    "benefit_3": "Aparece en los filtros y rankings de solo verificados",
+    "benefit_1": "Somete a auditoría tus extensiones, códices y asistentes",
+    "benefit_2": "Muestra una insignia \"Verificado\" en cada publicación que supere la auditoría",
+    "benefit_3": "Aparece en las búsquedas y los rankings de solo verificados",
     "per_month": "{price} / mes",
     "pay_card": "Pagar con tarjeta de crédito →",
     "redirecting": "Redirigiendo…",
@@ -338,7 +338,7 @@
     "could_not_audit": "No se pudo solicitar la auditoría: {error}",
     "could_not_delist": "No se pudo retirar: {error}",
     "delist_confirm": "¿Retirar {kind} '{id}'?",
-    "license_by_admin": "En este entorno, un administrador concede las licencias de desarrollador. Envíale tu principal:"
+    "request_license": "Para solicitar una licencia, envía un correo a"
   },
   "admin": {
     "title": "Administración",
