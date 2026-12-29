@@ -46,7 +46,6 @@ test.describe('marketplace_frontend smoke', () => {
     await expect(page.getByRole('link', { name: /^About$/ })).toHaveCount(0);
     await expect(page.locator('section.trust')).toHaveCount(0);
     await expect(page.getByText(/100%\s*on-chain/i)).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: /Enhance the experience/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /Extensions/i })).toBeVisible();
   });
 
@@ -89,7 +88,6 @@ test.describe('marketplace_frontend smoke', () => {
     await catalog.scrollIntoViewIfNeeded();
     await expect(page.getByRole('link', { name: /Realms Marketplace/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /^About$/ })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: /Enhance the experience/i })).toBeVisible();
 
     await expect(page.getByRole('tab', { name: /Extensions/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /Codices/i })).toBeVisible();

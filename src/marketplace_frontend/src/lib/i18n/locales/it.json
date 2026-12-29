@@ -74,8 +74,6 @@
     "what_is_this": "Che cos'è?"
   },
   "discover": {
-    "title": "Migliora l'esperienza dei membri del tuo realm.",
-    "subtitle": "Trova le estensioni, i codici e gli assistenti IA che alimentano i Realms.",
     "load_error": "Impossibile caricare gli annunci: {error}",
     "empty_title": "Ancora nulla qui",
     "publish_ext": "Sii il primo a pubblicare un’estensione.",

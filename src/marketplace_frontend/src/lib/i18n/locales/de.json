@@ -74,8 +74,6 @@
     "what_is_this": "Was ist das?"
   },
   "discover": {
-    "title": "Verbessere das Erlebnis der Mitglieder deines Realms.",
-    "subtitle": "Entdecke die Erweiterungen, Codices und KI-Assistenten, die Realms antreiben.",
     "load_error": "Einträge konnten nicht geladen werden: {error}",
     "empty_title": "Hier ist noch nichts",
     "publish_ext": "Veröffentliche als Erste:r eine Erweiterung.",

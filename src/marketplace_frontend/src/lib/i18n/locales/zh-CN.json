@@ -74,8 +74,6 @@
     "what_is_this": "这是什么？"
   },
   "discover": {
-    "title": "提升您的 realm 成员的体验。",
-    "subtitle": "探索为 Realms 提供支持的扩展、法典和 AI 助手。",
     "load_error": "无法加载条目：{error}",
     "empty_title": "这里还没有内容",
     "publish_ext": "成为第一个发布扩展的人。",

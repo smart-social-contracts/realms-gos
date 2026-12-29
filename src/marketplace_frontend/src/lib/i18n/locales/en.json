@@ -83,8 +83,6 @@
     "what_is_this": "What is this?"
   },
   "discover": {
-    "title": "Enhance the experience of your realm's members.",
-    "subtitle": "Find the extensions, codices, and AI assistants powering Realms.",
     "load_error": "Couldn’t load listings: {error}",
     "empty_title": "Nothing here yet",
     "publish_ext": "Be the first to publish an extension.",

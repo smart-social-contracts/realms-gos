@@ -83,8 +83,6 @@
     "what_is_this": "¿Qué es esto?"
   },
   "discover": {
-    "title": "Mejora la experiencia de los miembros de tu realm.",
-    "subtitle": "Encuentra las extensiones, códices y asistentes de IA que impulsan los Realms.",
     "load_error": "No se pudieron cargar las publicaciones: {error}",
     "empty_title": "Aún no hay nada aquí",
     "publish_ext": "Sé el primero en publicar una extensión.",
