@@ -14,7 +14,8 @@
 #   2. writes a copy of the GaaS sheet whose rows are those builds (scripts/e2e_gaas_sheet.py; casals.json
 #      installs releases everywhere, and the pinned ones do not work with each other or with the slim realm),
 #   3. scripts/local_up.sh --gaas: the product and GaaS orchestras on the local replica,
-#   4. scripts/e2e_gaas_scale.py: the portal's test mode and a voucher, written to GAAS_JSON,
+#   4. scripts/e2e_gaas_scale.py: the version published with its list of packages (the portal offers no other), the
+#      portal's test mode and a voucher, written to GAAS_JSON,
 #   5. src/realm_frontend/tests/gaas/scale.spec.ts through playwright.gaas.config.ts,
 #   6. scripts/e2e_gaas_alpha.py: the registry in Alpha mode and its invitation codes, written to ALPHA_JSON,
 #   7. src/realm_frontend/tests/gaas/alpha.spec.ts, reported beside the first (test-results/gaas-alpha,
@@ -43,30 +44,31 @@ say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
 mkdir -p "$E2E_DIR"
 export GAAS_JSON="$E2E_DIR/gaas.json"
+LOCK="$E2E_DIR/packages.lock.json"
 
 if [ "${SKIP_STACK:-0}" != 1 ]; then
-  say "Build: the product, the extension bundles, the page again with their list (it opens no other), the Casals conductor"
+  say "Build: the product, the extension bundles, the realm again as their list's version (its page opens no other)"
   "$REALMS_DIR/scripts/up.sh" -e local --build-only
   (cd "$REALMS_DIR"
    realms files build
-   realms files lock --version "$(cat version.txt)" --out "$E2E_DIR/packages.lock.json"
+   python3 scripts/pack_realm_backend.py --variant test --version "v$(cat version.txt)"
+   realms files lock --version "$(cat version.txt)" --out "$LOCK"
    cd src/realm_frontend
-   REALMS_BUILD_VARIANT=test REALMS_PACKAGES_LOCK="$E2E_DIR/packages.lock.json" npm run build)
-  make -C "$CASALS_DIR" build-backend
+   REALMS_BUILD_VARIANT=test REALMS_PACKAGES_LOCK="$LOCK" npm run build)
 
-  say "Build: the installer, the registry and the portal of gos-as-a-service (registry and portal: test builds)"
+  say "Build: the Casals conductor, the installer, the registry and the portal of gos-as-a-service (registry and portal: test builds)"
   # The portal's test mode needs the test builds of the registry and the portal (gos-as-a-service AGENTS.md,
-  # "Build variants"); a checkout from before the two builds has no packer, one build of each, and ignores
-  # GAAS_BUILD_VARIANT.
+  # "Build variants"). Built on the library versions both repos' release.yml name: up.sh has put the realm's in.
   (cd "$GAAS_DIR"
+   python3 -m venv --clear "$E2E_DIR/gaas-venv"
+   export PATH="$E2E_DIR/gaas-venv/bin:$PATH"
+   python3 -m pip install -q -r requirements-dev.txt
+   BASILISK_TEMPLATE_WASM="$(python3 scripts/basilisk_template.py)"
+   export BASILISK_TEMPLATE_WASM
+   make -C "$CASALS_DIR" build-backend
    CANISTER_CANDID_PATH="$PWD/src/realm_installer/realm_installer.did" \
      python3 -m basilisk realm_installer src/realm_installer/main.py
-   if [ -f scripts/pack_registry_backend.py ]; then
-     python3 scripts/pack_registry_backend.py --variant test
-   else
-     CANISTER_CANDID_PATH="$PWD/src/realm_registry_backend/realm_registry_backend.did" \
-       python3 -m basilisk realm_registry_backend src/realm_registry_backend/main.py
-   fi
+   python3 scripts/pack_registry_backend.py --variant test
    npm ci --ignore-scripts --no-audit --no-fund
    GAAS_BUILD_VARIANT=test npm run build --workspace=realm_registry_frontend)
 
@@ -85,8 +87,8 @@ if [ "${SKIP_STACK:-0}" != 1 ]; then
   CASALS_LOCAL_ROOTS="$REALMS_DIR:$CASALS_DIR:$GAAS_DIR" "$REALMS_DIR/scripts/local_up.sh" --gaas --no-realm --skip-build
 fi
 
-say "The portal: test mode and a voucher"
-python3 "$REALMS_DIR/scripts/e2e_gaas_scale.py" --out "$GAAS_JSON"
+say "The portal: the version, test mode and a voucher"
+python3 "$REALMS_DIR/scripts/e2e_gaas_scale.py" --packages-lock "$LOCK" --out "$GAAS_JSON"
 
 cd "$REALMS_DIR/src/realm_frontend"
 status=0

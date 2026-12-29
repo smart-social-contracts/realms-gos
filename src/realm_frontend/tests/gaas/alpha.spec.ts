@@ -34,8 +34,7 @@ interface Alpha {
 const A: Alpha = JSON.parse(readFileSync(process.env.ALPHA_JSON || '/tmp/e2e/alpha.json', 'utf8'));
 const INVITATION_CREDITS = 50;
 const REQUEST_LINK = 'Request an invitation';
-// Tally too, until GAAS_VERSION in nightly.yml names a portal that links the Infomaniak form.
-const INVITATION_FORM = /^https:\/\/(va87xmcmgum\.infomaniak\.site|tally\.so\/)/;
+const INVITATION_FORM = /^https:\/\/va87xmcmgum\.infomaniak\.site/;
 
 let shots = 0;
 async function snap(page: Page, label: string) {
