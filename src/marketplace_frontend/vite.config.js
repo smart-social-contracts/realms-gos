@@ -38,6 +38,7 @@ export default defineConfig(({ command }) => ({
     __MARKETPLACE_TEST_BUILD__: JSON.stringify(marketplaceTestBuild(command)),
   },
   optimizeDeps: {
+    include: ['@icp-sdk/core/candid'],
     esbuildOptions: { define: { global: 'globalThis' } },
   },
   server: {

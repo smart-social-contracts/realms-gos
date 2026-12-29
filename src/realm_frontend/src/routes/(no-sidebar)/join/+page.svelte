@@ -14,10 +14,9 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/stores';
   import { resolve } from '$app/paths';
-  import { realmInfo, realmName as realmNameStore, realmWelcomeMessage, realmManifesto, realmOpenRegistration, realmPrimaryLanguage, testMode, testModeIIBypass, testModeUserSelfRegistration, testModeSkipTerms, testModeDemoNotice, demoNoticeBody } from '$lib/stores/realmInfo';
-  import DemoNotice from '$lib/components/DemoNotice.svelte';
+  import { realmInfo, realmName as realmNameStore, realmWelcomeMessage, realmManifesto, realmOpenRegistration, testMode, testModeIIBypass, testModeUserSelfRegistration, testModeSkipTerms } from '$lib/stores/realmInfo';
   import JoinTerms from '$lib/components/JoinTerms.svelte';
-  import { shouldShowJoinNotice, shouldShowJoinTerms } from '$lib/config/hostTestFlags';
+  import { readJoinText, wordsOf } from '$lib/joinText';
   import { cn } from '$lib/theme/utilities';
   import { REALM_DEFAULT_MARK, resolveRealmMarkSrc } from '$lib/branding/realmMark';
   import { formatQuarterLabel } from '$lib/utils/quarterLabels';
@@ -48,7 +47,6 @@
   
   // Step management: 'auth' | 'quarter' | 'already_joined' | 'terms' | 'profile' | 'success'
   let currentStep = 'auth';
-  let displayName = '';
   /** Every quarter was asked (`?quarters=all`): the ones that know the member, to choose from. */
   let everyQuarterAsked = false;
   /** @type {import('$lib/utils/federatedMembership').MembershipHit[]} */
@@ -57,6 +55,9 @@
   let quartersUnanswered = 0;
   let selectedActivationId = '';
   let agreement = false;
+  /** What people accept before they join: undefined until it is read, null when there is nothing to accept. */
+  let joinText;
+  let joinTextFailed = false;
   let error = '';
   let loading = false;
   // Returning from the portal, the session arrives a moment after this page
@@ -159,19 +160,16 @@
     window.open(internetIdentityUrl, '_blank', 'noopener,noreferrer');
   }
 
-  $: showJoinNotice = shouldShowJoinNotice($testModeDemoNotice, $testModeSkipTerms);
-  $: showJoinTerms = shouldShowJoinTerms($testModeDemoNotice, $testModeSkipTerms);
-  $: showAgreementStep = showJoinNotice || showJoinTerms;
+  $: showAgreementStep = joinText !== null && !$testModeSkipTerms;
+  $: if (currentStep === 'terms' && !showAgreementStep) currentStep = 'profile';
 
   // ── Linear step model for the progress indicator (issue #156) ──────────────
-  // Order: Sign In (and which quarter is yours) → Terms (Notice on a demo realm) → Profile → Welcome.
+  // Order: Sign In (and which quarter is yours) → Terms (when there is something to accept) → Profile → Welcome.
   // System assigns the quarter; there is no free pick_quarter step on the
   // open-registration path.
   $: steps = [
     { id: 'auth', labelKey: 'join.step_sign_in' },
-    ...(showAgreementStep
-      ? [{ id: 'terms', labelKey: showJoinNotice ? 'join.step_notice' : 'join.step_terms' }]
-      : []),
+    ...(showAgreementStep ? [{ id: 'terms', labelKey: 'join.step_terms' }] : []),
     { id: 'profile', labelKey: 'join.step_invitation' },
     { id: 'success', labelKey: 'join.step_welcome' },
   ];
@@ -209,8 +207,6 @@
   }
 
   function firstJoinStep() {
-    // The demo notice replaces the T&C on demo realms. II bypass skips neither;
-    // only the skip_terms flag does.
     return showAgreementStep ? 'terms' : 'profile';
   }
 
@@ -351,6 +347,7 @@
         persistSelectedTestIdentity(fromQuery.identityIndex);
       }
 
+      void loadJoinText();
       await resolveJoinTarget(quarterParam);
       if (disposed) return;
 
@@ -602,9 +599,19 @@
     inviteValid = true;
   }
 
+  async function loadJoinText() {
+    joinTextFailed = false;
+    try {
+      joinText = await readJoinText();
+    } catch (e) {
+      console.warn('Could not read what to accept before joining', e);
+      joinTextFailed = true;
+    }
+  }
+
   function handleTermsAccept() {
     if (!agreement) {
-      error = t(showJoinNotice ? 'join.confirm_notice' : 'join.confirm_terms');
+      error = t('join.confirm_terms');
       return;
     }
     error = '';
@@ -626,10 +633,8 @@
       // invite code is redeemed there, or by the capital when the quarter does not hold it. The profile
       // is resolved server-side (invite code profile or codex default).
       // A known profile means a client-side test code, which is not a realm invite.
-      const nickname = displayName.trim();
       const response = await onTarget('run', 'realm_join', {
         code: inviteProfile ? '' : inviteCode,
-        ...(nickname ? { nickname } : {}),
       });
       if (response.ok) {
         // Point the app at the quarter we just joined and remember it.
@@ -1093,15 +1098,7 @@
             </div>
           {/if}
           
-          {#if showJoinNotice}
-            <DemoNotice
-              bodies={$demoNoticeBody}
-              primaryLanguage={$realmPrimaryLanguage}
-              bind:accepted={agreement}
-            />
-          {:else}
-            <JoinTerms bind:accepted={agreement} />
-          {/if}
+          <JoinTerms text={joinText} failed={joinTextFailed} retry={loadJoinText} bind:accepted={agreement} />
           
           <div class="flex gap-3">
             {#if prevStepId}
@@ -1113,11 +1110,12 @@
               </button>
             {/if}
             <button
+              id="join-terms-next"
               on:click={handleTermsAccept}
               disabled={!agreement}
               class="flex-1 py-4 px-6 bg-primary-600 hover:bg-primary-700 text-white font-medium rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {$_('setup.wizard.continue')}
+              {wordsOf(joinText, 'button') || $_('setup.wizard.continue')}
             </button>
           </div>
         </div>
@@ -1269,22 +1267,6 @@
             {/if}
           </div>
 
-          <div class="mb-6">
-            <label for="display-name" class="block text-sm font-medium text-gray-700 mb-2">
-              {$_('join.display_name_label')}
-            </label>
-            <input
-              id="display-name"
-              type="text"
-              bind:value={displayName}
-              maxlength="40"
-              autocomplete="nickname"
-              placeholder={$_('join.display_name_placeholder')}
-              class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-primary-600 focus:border-primary-600"
-            />
-            <p class="mt-2 text-xs text-gray-500">{$_('join.display_name_hint')}</p>
-          </div>
-          
           <div class="flex gap-3">
             {#if prevStepId}
               <button

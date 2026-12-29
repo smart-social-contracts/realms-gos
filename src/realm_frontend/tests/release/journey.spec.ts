@@ -15,7 +15,7 @@ import { balanceOf, mint, symbolOf, transfer } from '../standalone/fixtures/ledg
 import { expectDone } from '../standalone/fixtures/ops';
 import { readOp, runOp, type StandaloneRealm } from '../standalone/fixtures/realm';
 import { submitProposal, voteYes, type ProposalForm } from '../standalone/fixtures/voting';
-import { LAUNCH_TIMEOUT, launchThroughWizard, passDemoNotice } from '../standalone/fixtures/wizard';
+import { LAUNCH_TIMEOUT, launchThroughWizard } from '../standalone/fixtures/wizard';
 import { Film, onScreen, type Say } from './recording';
 import { exactly, loadKey, loadTarget, tokenOn, type Key } from './target';
 
@@ -284,7 +284,6 @@ test('the release journey', async ({ browser }) => {
 						welcome: `Welcome to ${realm.name}`,
 						manifesto: 'A realm made to rehearse a release.',
 						votingWindowDays: 0,
-						rootChoice: 'vote',
 						snap
 					});
 					const dashboard = await openExtension(page, realm.realm_url, 'public_dashboard');
@@ -312,13 +311,13 @@ test('the release journey', async ({ browser }) => {
 			const more = counted(amountIn(await early.innerText()) + 1);
 			const frame = await openRealm(page, realm.realm_url, `/join?code=${code}`);
 			const agree = frame.locator('#join-terms-agree');
-			await passDemoNotice(frame, agree.or(frame.getByRole('button', { name: 'Join Realm' })));
+			await expect(agree.or(frame.getByRole('button', { name: 'Join Realm' })).first()).toBeVisible(SLOW);
 			await say('A second person opens an invitation link to the realm');
 			const join = frame.getByRole('button', { name: 'Join Realm' });
 			await expect(async () => {
 				if (await agree.isVisible()) {
 					await agree.check();
-					await frame.getByRole('button', { name: 'Continue' }).click({ timeout: 5_000 });
+					await frame.locator('#join-terms-next').click({ timeout: 5_000 });
 				}
 				await expect(join, 'the invitation did not let the second member join').toBeEnabled({
 					timeout: 10_000
@@ -459,6 +458,7 @@ test('the release journey', async ({ browser }) => {
 			await onScreen(members(dashboard), 'the upgraded realm did not show its number of members');
 			await say(`It still has its ${counted(old.members!)} members`);
 			const voting = await openExtension(page, old.url!, 'voting');
+			await voting.getByLabel('Sort proposals').selectOption('oldest', SLOW);
 			const title = page.getByRole('heading', { name: old.proposal, exact: true });
 			const card = voting.locator('[data-proposal-id]', { has: title });
 			await onScreen(card, 'the upgraded realm did not keep its proposal');

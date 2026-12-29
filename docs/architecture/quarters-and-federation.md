@@ -207,7 +207,7 @@ back to a release that has no log changes what it serves without a note, so that
 it did when the quarter last synced. Each quarter of a capital that starts again takes everything once, and the changes
 after. So does every quarter in its first sync after it starts: the cursor is presented only by a heap that has already
 synced, so an upgrade is followed by a full sync. A quarter keeps the cursor only when it has taken the whole answer; a
-sync that failed, or could not read an image, is asked for again from the old one.
+sync that failed, or could not read an image or the join screen, is asked for again from the old one.
 
 The quarter's report is cheap too. It carries the population and codex, and the **census** of the zones its members live
 in only when a member moved into or out of one since the capital last took it (and in its first sync). The capital writes
@@ -237,7 +237,8 @@ A realm has one face, so its quarters share some settings and keep others
 | Group | Settings | Rule |
 |---|---|---|
 | **Identity** | the realm's name (each quarter keeps its own quarter label), logo, background image and colours (branding), manifesto, the realm's terms text, lifecycle stage | **Kept in sync from the capital** |
-| **Shared foundations** | accounting currency, the languages offered | **Kept in sync from the capital** |
+| **Join screen** | what people accept before they join, which the realm's host sets on the capital (`host_join_screen`) | **Copied from the capital:** a push carries the text's SHA-256, and a quarter that holds another text reads it once. Each quarter keeps its own copy, with its own history of changes. A realm or quarter without one shows its marketplace's |
+| **Shared foundations** | accounting currency, the languages offered, the tokens its host adds or withdraws | **Kept in sync from the capital** |
 | **Local, with a default** | time zone, welcome message | **Copied once when a quarter joins,** then the quarter's own |
 | **Not pushed as settings** | voting rules (window, threshold, quorum) | They belong in the codex |
 | **Not pushed** | registration: `quarter_join_mode` is the capital's already, through `quarter_configure`, and `open_registration` is each quarter's own; capacity, the capital's through `quarter_configure`; notification settings, departments, members, treasury | Local, or the capital's already |
@@ -247,7 +248,7 @@ realm-wide vote changes them on the capital, with the usual operations (`realm_c
 `realm_configure_branding`, `realm_configure_tokens`, `realm_configure_trust_policy`), and the capital pushes
 them to every quarter. The fields are `Realm.name`, `manifesto`, `terms`, `logo_url`, `background_image_url`,
 `primary_color`, `accounting_currency`, `accounting_currency_decimals`, `languages`, `status`,
-`identity_verifiers`, `network` and `can_test_mode` (`SYNCED` in [`api/quarters.py`](../../src/realm_backend/api/quarters.py)). The manifesto and the terms text are at
+`identity_verifiers`, `shared_tokens_json`, `network` and `can_test_mode` (`SYNCED` in [`api/quarters.py`](../../src/realm_backend/api/quarters.py)). The manifesto and the terms text are at
 most 20,000 characters each: they travel whole with every push, whose record holds 65,536.
 `network` and `can_test_mode` are the capital's install facts, which no vote changes: a quarter runs on its
 capital's network and as its capital was installed. A quarter that Casals builds is installed with neither, and
@@ -347,7 +348,7 @@ has the new quarter join, gives it the capital's `open_registration`, registers 
   offered to can join. Registration stays local: a realm that joins on its own keeps its own, and
   nothing follows after the build.
 - Before the launch, the capital furnishes the quarter with its voting rules and its root department's policy (m, n,
-  quorum and `threshold_of`, without the veto holders, who hold no seat there), which a launch needs.
+  quorum and `threshold_of`, without the veto holders, who hold no seat there). A launch needs a quorum.
 - The launch (`setup_launch`) comes right after the first sync, which brings the realm's name the launch
   needs, and the quarter takes the capital's stage at once.
 - The quarter stays pending, and `adopt()` looks again every `ADOPT_EVERY` seconds, until the first

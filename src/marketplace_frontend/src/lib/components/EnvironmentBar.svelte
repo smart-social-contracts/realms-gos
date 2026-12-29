@@ -3,9 +3,7 @@
   // the environment, a message and, on the demo, the links it requires. Hide lasts until the tab is closed.
   import { _ } from 'svelte-i18n';
   import {
-    PRIVACY_URL,
     REPORT_URL,
-    TERMS_URL,
     hideForSession,
     readHiddenForSession,
     type Bar
@@ -44,8 +42,8 @@
       {#if bar !== 'unknown'}<strong>{$_('environment_bar.caution')}</strong>{/if}
       {$_(`environment_bar.${bar}.message`)}&ensp;
       {#if bar === 'demo'}
-        <a href={PRIVACY_URL} target="_blank" rel="noreferrer">{$_('environment_bar.privacy')}</a>
-        <a href={TERMS_URL} target="_blank" rel="noreferrer">{$_('environment_bar.terms')}</a>
+        <a href="/privacy">{$_('environment_bar.privacy')}</a>
+        <a href="/terms">{$_('environment_bar.terms')}</a>
         <a href={REPORT_URL}>{$_('environment_bar.report')}</a>
       {/if}
     </p>

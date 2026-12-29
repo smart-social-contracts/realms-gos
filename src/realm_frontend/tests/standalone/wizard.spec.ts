@@ -62,6 +62,7 @@ test('the founder sets up and launches a realm through the wizard', { tag: '@bas
 			welcome: WELCOME,
 			manifesto: MANIFESTO,
 			votingWindowDays: 0,
+			testMoney: 'Test money (E2E)',
 			snap
 		});
 
@@ -141,9 +142,14 @@ test('a second member joins through the Terms step', { tag: '@basic' }, async ({
 	);
 	try {
 		const agree = frame.locator('#join-terms-agree');
-		const next = frame.getByRole('button', { name: 'Continue' });
+		const next = frame.locator('#join-terms-next');
+		const shown = frame.getByTestId('join-text');
 		await expect(agree).toBeVisible({ timeout: 120_000 });
-		await expect(next, 'Continue waits for the terms to be accepted').toBeDisabled();
+		await expect(shown.getByRole('heading'), 'the text the host set, not one of the code').toHaveText('Before you join the test');
+		await expect(shown).toContainText('This is a test. Be kind. <b>No</b> markup.');
+		await expect(shown.getByRole('link')).toHaveAttribute('href', 'https://example.org/terms');
+		await expect(next).toHaveText('Go on');
+		await expect(next, 'the button waits for the box to be ticked').toBeDisabled();
 		await snap(page, 'terms');
 		await agree.check();
 		await expect(next).toBeEnabled();

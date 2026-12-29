@@ -2,8 +2,8 @@
 // and proposals.spec.ts made the founder an administrator of:
 //   scripts/e2e_ui.sh --project=root-vote
 //
-// The other specs run with one officer deciding for the root: scripts/e2e_standalone_realm.py chooses it in setup,
-// and proposals.spec.ts has the members vote it back after the launch, where the codex puts the root to a vote.
+// The other specs run with one officer deciding for the root: the codex puts the root to a vote at the launch, and
+// proposals.spec.ts has the members vote that one officer decides.
 // This one puts the root to a vote of all members: a root call made on a page is proposed and the page says so, one
 // yes of the two members leaves it open, the second carries it out, and a call the members vote against changes
 // nothing. It ends by voting the root back to one officer, for the specs after it. The wizard set the voting window
@@ -26,8 +26,7 @@ let realm: StandaloneRealm;
 // Titles are told apart by run.
 const RUN = Date.now().toString(36);
 const ROOT = 'Administration';
-// The setup wizard's two choices for the root: one officer decides, or a vote of all members (a policy that counts
-// the votes cast is always a vote, at 1 of 1 too).
+// One officer decides, or a vote of all members (a policy that counts the votes cast is always a vote, at 1 of 1 too).
 const ONE_OFFICER = { m: 1, n: 1 };
 const ALL_MEMBERS = { m: 1, n: 1, threshold_of: 'cast' };
 // The voters: the two members this spec holds the keys of, which is every member at this point of the run.
@@ -85,7 +84,7 @@ let proposed = '';
 let wanted = '';
 
 test('one officer puts the root to a vote of all members', async () => {
-	expect(await rootPolicy(), 'one officer decides, as setup chose').not.toHaveProperty(
+	expect(await rootPolicy(), 'one officer decides, as the members voted').not.toHaveProperty(
 		'threshold_of'
 	);
 	await done(realm, 'department_set_policy', { department: ROOT, ...ALL_MEMBERS }, founder());

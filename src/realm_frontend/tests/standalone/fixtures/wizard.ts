@@ -1,5 +1,5 @@
 // The setup wizard, walked as a founder does, for any realm a spec opened in a portal host frame.
-import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
+import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 import { LAUNCH_PHASES } from '../../../src/lib/setup/wizardLogic';
 import { readOp, type StandaloneRealm } from './realm';
 
@@ -12,26 +12,9 @@ export interface WizardChoices {
 	manifesto: string;
 	/** Days new realm-wide proposals stay open; 0 keeps them open until certain. Left as is when unset. */
 	votingWindowDays?: number;
-	/** Who decides for the root department after the launch, for a realm whose setup has not decided it: one officer
-	 * (then the founder, an administrator, is that officer) or a vote of all members. Left as is when unset. */
-	rootChoice?: 'officer' | 'vote';
+	/** The test money this realm's host offers, by its label: it is chosen already, and ckBTC is off. */
+	testMoney?: string;
 	snap: (page: Page, label: string) => Promise<void>;
-}
-
-/** Accept the demo notice when the realm shows one before `next` (staging and demo networks do). */
-export async function passDemoNotice(frame: FrameLocator, next: Locator) {
-	const notice = frame.locator('.demo-notice');
-	await expect(notice.or(next).first()).toBeVisible({ timeout: 120_000 });
-	if (await notice.isVisible()) {
-		expect.soft(await notice.locator('.demo-notice__body[lang="en"]').innerText()).not.toBe('');
-		// The page can remount once sign-in settles, which clears the tick: tick again until it holds.
-		const proceed = frame.getByRole('button', { name: 'Continue' });
-		await expect(async () => {
-			await notice.locator('input[type="checkbox"]').check();
-			await expect(proceed).toBeEnabled({ timeout: 2_000 });
-		}).toPass({ timeout: 60_000 });
-		await proceed.click();
-	}
 }
 
 export function toolbarButton(frame: FrameLocator, name: string | RegExp) {
@@ -52,9 +35,8 @@ export async function launchThroughWizard(
 		// never launched), so what has to show is the spinner or, already, the welcome.
 		const begin = frame.locator('.setup-wizard__hero-cta');
 		await expect(
-			frame.locator('.setup-wizard__loading[role="status"], .demo-notice').or(begin).first()
+			frame.locator('.setup-wizard__loading[role="status"]').or(begin).first()
 		).toBeVisible({ timeout: 60_000 });
-		await passDemoNotice(frame, begin);
 		await expect(begin).toBeVisible({ timeout: 120_000 });
 		await expect(frame.locator('.setup-wizard__hero-title')).toHaveText(realm.name);
 		await snap(page, 'welcome');
@@ -81,6 +63,11 @@ export async function launchThroughWizard(
 	await test.step(`token: custom ledger ${realm.token_ledger} (${symbol})`, async () => {
 		const custom = frame.locator('input[name="token"][value="custom"]');
 		await expect(custom).toBeVisible({ timeout: 30_000 });
+		if (choices.testMoney) {
+			await expect(frame.getByRole('radio', { name: choices.testMoney })).toBeChecked();
+			await expect(frame.getByRole('radio', { name: /^ckBTC/ })).toBeDisabled();
+			await snap(page, 'token-test-money');
+		}
 		await custom.check();
 		await frame.locator('#token-canister').fill(realm.token_ledger);
 		await frame.locator('#token-indexer').fill(realm.token_ledger);
@@ -122,18 +109,6 @@ export async function launchThroughWizard(
 		if (choices.votingWindowDays != null) {
 			await frame.locator('#voting-window-days').fill(String(choices.votingWindowDays));
 		}
-		if (choices.rootChoice) {
-			const row = frame.getByTestId('review-root-policy');
-			await row.locator(`input[name="root-policy"][value="${choices.rootChoice}"]`).check();
-			if (choices.rootChoice === 'officer') {
-				await expect(row.getByTestId('review-root-policy-officer')).toHaveText('The officer: you.');
-			}
-		}
-		// A root that one officer decides for, where nobody could be that officer once the founder's profile ends at the
-		// launch, launches only if the founder asks for an empty root: then a vote of all members fills it or changes how
-		// it decides, which proposals.spec.ts does.
-		const emptyRoot = frame.getByTestId('review-root-policy-empty-root');
-		if (await emptyRoot.isVisible()) await emptyRoot.check();
 		await snap(page, 'review');
 		const launch = toolbarButton(frame, 'Launch realm');
 		await expect(launch, 'nothing holds the launch back').toBeEnabled({ timeout: 30_000 });

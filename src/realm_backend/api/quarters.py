@@ -86,7 +86,7 @@ _scale = {"check": True}
 # test settings and test proofs from it (build_variant.test_flags_allowed).
 SYNCED = ("name", "manifesto", "terms", "logo_url", "background_image_url", "primary_color", "accounting_currency",
           "accounting_currency_decimals", "languages", "status", "identity_verifiers", "network", "can_test_mode",
-          "email_senders", "email_epoch", "email_topics")
+          "email_senders", "email_epoch", "email_topics", "shared_tokens_json")
 SYNCED_IMAGES = ("logo_url", "background_image_url")
 SETTINGS_TOPIC = "realm.settings"
 # The operations that set a synced field, as the action of a federal vote: only the capital replays such an action.
@@ -595,16 +595,6 @@ def furnished_root_policy():
     return {k: v for k, v in (proposals.root().policy or {}).items() if k != "veto"}
 
 
-def quarter_launch_args():
-    """What the capital launches a new quarter with. A root that decides by one officer, which the quarter takes from
-    the capital, has no officer in a quarter nobody has joined yet: it launches with ``empty_root``, as setup_launch
-    asks, and only a vote of the quarter's members can then fill its root or change how it decides. A root that votes
-    launches without it."""
-    from core.op import by_one
-
-    return {"empty_root": True} if by_one(furnished_root_policy()) else {}
-
-
 def adoption_step(step, cid, name):
     """One step of ``adopt`` for the quarter ``cid``, registered here as ``name``: it fails unless the quarter says it
     is done. A generator."""
@@ -619,7 +609,7 @@ def adoption_step(step, cid, name):
     operation, args = {"join": ("quarter_join_federation", {"capital": chain.self_id()}),
                        "configure": ("setup_step", registration),
                        "sync": ("quarter_sync", {}),
-                       "launch": ("setup_launch", quarter_launch_args())}[step]
+                       "launch": ("setup_launch", {})}[step]
     reply = json.loads((yield from chain.call_op(cid, operation, args)) or "{}")
     if not reply.get("ok") and not (step == "join" and "already belongs" in str(reply.get("error"))):
         raise Fail(f"{cid} did not {step}: {reply.get('error')}")
@@ -634,8 +624,8 @@ UNRECORDED = ("extension {extension} has no recorded digest on the capital: rein
 def furnish(cid):
     """Give the quarter ``cid`` what its capital has and no other step of ``adopt`` gives it: the file registry and
     marketplace it installs code from, the capital's trust policy, the capital's voting rules and its root department's
-    policy to start from (a quarter does not launch without a quorum and a decided root policy, and changes them later
-    by its own vote; the root's veto holders are left out, as they hold no seat in the quarter), and every extension
+    policy to start from (a quarter does not launch without a quorum, and changes both later by its own vote; the root's
+    veto holders are left out, as they hold no seat in the quarter), and every extension
     the capital has installed, at the capital's version and named by the package digest the capital's row keeps, so
     that the quarter, approval on, installs exactly the code the capital runs; a row installed before the capital kept
     digests fails the step until it is reinstalled with its checksum (``UNRECORDED``). One the capital installed from an
@@ -1431,7 +1421,8 @@ def sync():
         taken = yield from apply_settings(reply["settings"])
     if "zones" in request:
         assets.census["taken"] = generation  # a member who moved while the call was out is another generation
-    if "rev" in reply and not taken.get("images_error"):  # an image not read is asked for again: from the old cursor
+    unread = taken.get("images_error") or taken.get("join_screen_error")
+    if "rev" in reply and not unread:  # what was not read is asked for again: from the old cursor
         remember(rev=reply["rev"])
     _synced.update(since_start=True, at=chain.now())
     remember(reported=request["population"])
@@ -1494,10 +1485,13 @@ def quarter_report(c, args):
 
 
 def synced_values():
-    """Every synced field of this realm, each image as its digest (``images``): what the capital sends its quarters."""
+    """Every synced field of this realm, each image as its digest (``images``) and the join screen as its checksum: what
+    the capital sends its quarters."""
+    from api import join_screen  # it imports this module
+
     r = realm()
     texts = {k: getattr(r, k) for k in SYNCED if k not in SYNCED_IMAGES}
-    return {**texts, "images": {k: image_digest(k) for k in SYNCED_IMAGES}}
+    return {**texts, "images": {k: image_digest(k) for k in SYNCED_IMAGES}, "join_screen": join_screen.checksum()}
 
 
 def image_digest(image):
@@ -1564,9 +1558,9 @@ def apply_settings(values):
     """On a quarter, the capital's synced settings (a push, or its answer to ``quarter_sync``): written directly. A
     quarter still in ``setup`` keeps its stage and remembers the capital's for its own ``setup_launch``; a launched one
     takes the capital's and runs its codex's ``on_stage_change`` when it changes, but never goes back to ``setup``: its
-    launch stands. A stage that is none of STAGES is not taken. The images come last, so that one
-    that cannot be read now holds up none of the rest. Returns what it ``configured``, ``images`` among them once they
-    are the capital's, else the ``images_error``. A generator."""
+    launch stands. A stage that is none of STAGES is not taken. The images and the join screen come last, so that one
+    that cannot be read now holds up none of the rest. Returns what it ``configured``, ``images`` and ``join_screen`` among
+    them once they are the capital's, else the ``images_error`` and the ``join_screen_error``. A generator."""
     r = realm()
     configured = [k for k in SYNCED if k in values and k != "status"]
     put(r, **{k: values[k] for k in configured})
@@ -1585,6 +1579,12 @@ def apply_settings(values):
         error = yield from take_images(values["images"])
         configured += [] if error else ["images"]
         failed = {"images_error": error} if error else {}
+    if "join_screen" in values:  # a capital on the previous release sends none
+        from api import join_screen  # it imports this module
+
+        error = yield from join_screen.take(values["join_screen"])
+        configured += [] if error else ["join_screen"]
+        failed.update({"join_screen_error": error} if error else {})
     return {"configured": sorted(configured), **failed}
 
 

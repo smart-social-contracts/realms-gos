@@ -133,8 +133,9 @@ the codex (`codex_setting_set`, for the `parameters` the codex lets a department
 seats. For one that exists, such as `Administration`, the root department every realm starts with, the realm sets the
 policy the codex declares when it installs it, where nobody chose that department's policy, and in setup also where an
 earlier codex did; a policy the founder or a vote chose stays, also when the seed runs again after an upgrade, and the
-install's reply lists it under `policies`. A realm launches only once somebody has decided its root department's
-policy, so a codex that declares one for `Administration` decides it for the founder.
+install's reply lists it under `policies`. A codex that declares none for `Administration` leaves the realm to its
+founder, who goes on deciding alone after the launch
+([how a realm starts](../architecture/governance-and-delegation.md#governed-operations)).
 
 A codex installed while the realm is in setup sets the realm's voting rules from its `governance` block, as
 `governance_update` would: `voting_window_days` (days), `approval_threshold` (a share: 0.5 is a half; below 1, which

@@ -385,8 +385,8 @@ def new(
     token_symbol: Optional[str] = typer.Option(
         None,
         "--token-symbol",
-        help="Treasury token symbol: REALMS, ckBTC, ckUSDC, ckEURC, or any "
-        "symbol together with --token-canister (default: REALMS)",
+        help="Treasury token symbol: one the realm offers, such as TEST, or any "
+        "symbol together with --token-canister (default: the realm's own or test money)",
     ),
     token_canister: Optional[str] = typer.Option(
         None, "--token-canister", help="Existing token canister id"
@@ -477,11 +477,6 @@ def new(
     setup (codex / token / branding), co-admin, config and data, and launches:
     from the launch what the codex puts to a vote is only proposed.
     --from-stage resumes after a named stage (same idea as gaas new --from-phase).
-
-    A spec's "root_policy" says how the root department decides, as the wizard
-    asks: "officer" (one officer) or "vote" (a vote of all members), over what
-    the codex declares. With none, where the codex decides nothing either, one
-    officer decides, and the summary says how to change it.
 
     --deploy-mode=standalone deploys two canisters from the Realms GitHub
     release (or --version latest). No credits, no installer, not listed on

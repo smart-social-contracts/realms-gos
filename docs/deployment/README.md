@@ -337,6 +337,53 @@ at a time, as the release before did: right, but slow, and a page can be short o
 upgrade in the middle starts the pass again. A realm of 10,000 proposals spends about 50 billion instructions on it per
 upgrade, over 50 messages.
 
+### The legal texts
+
+No legal text is in the code. A controller of `marketplace-backend` sets the three that realmsgos.org shows, and the standard
+join screen of the realms, at any time and without a release:
+
+| Method | Text | Shown |
+|---|---|---|
+| `set_terms` | Terms of Use | `/terms` |
+| `set_privacy` | Privacy Policy | `/privacy` |
+| `set_developer_terms` | Developer Terms, with the line `☐ ` to tick | `/developer-terms`; the box, before asking for a license and before publishing |
+| `set_join_screen` | the standard join screen, with the line `☐ ` to tick and optionally `Button: …` | before joining a realm that has none of its own |
+
+Copy the text from Google Docs with Edit > Copy as Markdown and paste it, with no JSON or quotes, on `/commanders` of this
+orchestra's Casals (`casals.realmsgos.org` in production). The format, the way through the committee and how to undo a change
+are those of the platform's texts: "The legal texts" in
+[gos-as-a-service](https://github.com/smart-social-contracts/gos-as-a-service/blob/main/docs/OPERATIONS.md).
+
+The backend keeps only the text in use, and of every change the date and the text's SHA-256 (`changes`). The old wording stays
+in Google Docs, under File > Version history.
+
+gos.earth shows the Terms of Use and the Privacy Policy too, from its own copy in the platform's `realm-registry-backend`. So
+set a change of either one twice, then check from outside, as anyone can, that both copies are the same:
+
+```sh
+checksum() {
+  icp canister call "$1" get_legal_text "(\"{\\\"doc\\\": \\\"$2\\\"}\")" -n ic --query |
+    sed -n 's/.*\\"sha256\\": *\\"\([0-9a-f]\{64\}\).*/\1/p'
+}
+for doc in terms privacy; do
+  a=$(checksum <marketplace-backend> $doc) b=$(checksum <realm-registry-backend> $doc)
+  [ -n "$a" ] && [ "$a" = "$b" ] && echo "$doc: the same" || echo "$doc: NOT the same, or not set"
+done
+```
+
+Until a text is set, its page says that it has not been published, and nobody is asked to accept anything. So upgrade the
+backend and set the texts before the page of the same release goes live.
+
+**The join screen** is what people accept before they join a realm. A realm without one of its own, as every new realm is,
+shows the standard one of its marketplace, so one call changes it for all of them. Such a realm can also name another
+marketplace, or none (`realm_configure_infrastructure`), and then shows that one's text, or nothing.
+
+To give a realm its own, whatever its marketplace, a controller of its backend, such as the platform's Casals, calls
+`set_join_screen` on the realm's capital, with at most 20,000 bytes. Each quarter then takes its own copy. It can be
+replaced, not removed: a realm that had one and joins a capital that has none keeps it, until one is set on the capital.
+Anyone reads it, and the checksum and date of every change, with `read("join_screen", "{}")`; the standard one with the
+marketplace's `get_legal_text("{\"doc\": \"join\"}")`.
+
 ### The token ledger
 
 The realm's treasury reads only the standard ICRC-1 transfer result, `variant { Ok : nat; Err : TransferError }`.

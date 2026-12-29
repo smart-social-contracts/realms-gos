@@ -20,7 +20,6 @@
 		startSetupLaunch
 	} from '$lib/setup/api';
 	import { defaultCodexBranding, fetchCodexDescription, repositoryUrl } from '$lib/setup/codexDocs';
-	import RootPolicyRow from '$lib/setup/RootPolicyRow.svelte';
 	import { httpsOnly } from '$lib/outside-links';
 	import type { AvailableCodex, SetupLaunchState, SetupState } from '$lib/setup/types';
 	import {
@@ -30,12 +29,6 @@
 		founderLaunchError,
 		founderRules,
 		launchGovernance,
-		rootChoiceOf,
-		rootNobodyActs,
-		rootPolicyBlocksLaunch,
-		rootPolicyToSend,
-		rootVoteThreshold,
-		type RootChoice,
 		type DeclaredVoting,
 		canNavigateToWizardStep,
 		codexDefaultsApply,
@@ -62,23 +55,20 @@
 		configureTokenPayload,
 		matchSharedToken,
 		completeCatalogTokenDraft,
+		testToken,
 		tokenDraftFromChoice
 	} from '$lib/setup/sharedTokens';
 	import { lookupLedgerSymbol } from '$lib/setup/ledgerSymbol';
 	import { fileToCompressedDataUrl, svgToRasterDataUrl, urlToCompressedDataUrl } from '$lib/utils/imageDataUrl';
 	import { setupStateStore } from '$lib/stores/setupState';
 	import {
-		demoNoticeBody,
 		realmManifesto,
 		realmName,
-		realmPrimaryLanguage,
 		realmWelcomeMessage,
-		testModeDemoNotice,
 		testModeDisableMonetaryTokens
 	} from '$lib/stores/realmInfo';
-	import DemoNotice from '$lib/components/DemoNotice.svelte';
 	import TokenChoiceList from '$lib/components/TokenChoiceList.svelte';
-	import { isTokenChoiceSelectable } from '$lib/config/hostTestFlags';
+	import { isTokenChoiceSelectable, isTokenContinueDisabled } from '$lib/config/hostTestFlags';
 	import PublicDashboardPreview from '$lib/setup/PublicDashboardPreview.svelte';
 	import BrandingDropzone from '$lib/setup/BrandingDropzone.svelte';
 	import { get } from 'svelte/store';
@@ -139,24 +129,7 @@
 	let windowTouched = $state(false);
 	// The quorum the founder already set in the realm, in an earlier launch attempt; it stands over the codex's.
 	let founderQuorum = $state<number | null>(null);
-	// The root department's policy (setup_state) and the founder's pick: nothing is picked for them.
-	let rootPolicy = $state<SetupState['root_policy'] | null>(null);
-	let rootChoice = $state<RootChoice | null>(null);
-	let rootChoiceTouched = false;
-	// A root of one officer nobody could fill or re-decide launches only when the founder ticks "empty root"
-	let emptyRoot = $state(false);
-	const rootNobody = $derived(rootNobodyActs(rootPolicy, rootChoice));
-	const rootBlocked = $derived(rootPolicyBlocksLaunch(rootPolicy, rootChoice, emptyRoot));
 	let quorumPercent = $state<number | null>(DEFAULT_QUORUM_PERCENT);
-	// The quorum root votes will use: the realm-wide one (proposals.default_rule decides the root by realm_rule), as
-	// the review above has it; null while the codex's is unknown.
-	const rootVoteQuorum = $derived(
-		founderQuorum !== null || (codexRules && codexRules.quorumPercent === null)
-			? Number(quorumPercent)
-			: codexRules
-				? codexRules.quorumPercent
-				: null
-	);
 	let welcomeMessageTouched = $state(false);
 	let manifestoTouched = $state(false);
 	let leftSetup = $state(false);
@@ -178,10 +151,6 @@
 	let brandingApplyInFlight: Promise<void> | null = null;
 	let selectedLanguages = $state<string[]>(['en']);
 	let primaryLanguage = $state('en');
-	let noticeChecked = $state(false);
-	let noticeConfirmed = $state(false);
-
-	const NOTICE_STORAGE_KEY = 'realms.demo-notice.setup-accepted';
 
 	const stepIndex = $derived(steps.findIndex((s) => s.id === currentStep));
 	const isWelcomeStep = $derived(currentStep === 'welcome');
@@ -198,10 +167,11 @@
 	const launchCompleted = $derived(launchState?.status === 'completed');
 	const launchIdle = $derived(!launchState || launchState.status === 'idle');
 	const tokenContinueDisabled = $derived(
-		busy ||
-			!tokenChoice ||
-			(tokenChoice === CUSTOM_TOKEN_ID &&
-				(!tokenSymbol.trim() || !tokenCanisterId.trim() || !tokenIndexerId.trim()))
+		isTokenContinueDisabled(busy, tokenChoice, tokenOptions, $testModeDisableMonetaryTokens, [
+			tokenSymbol,
+			tokenCanisterId,
+			tokenIndexerId
+		])
 	);
 	const summaryCodexPackage = $derived(
 		setupState?.draft?.codex?.package || setupState?.codex?.package || selectedCodexId || ''
@@ -229,7 +199,6 @@
 	const languagesDraftValid = $derived(
 		!('error' in normalizeLanguages(selectedLanguages, primaryLanguage))
 	);
-	const showNoticeGate = $derived($testModeDemoNotice && !noticeConfirmed);
 	const summaryLanguages = $derived(
 		(setupState?.draft?.languages?.languages as string[] | undefined) ||
 			setupState?.languages ||
@@ -392,6 +361,9 @@
 				}
 			}
 			syncTokenChoice();
+		} else if (!tokenChoice) {
+			const test = testToken(tokenOptions);
+			if (test) selectTokenChoice(test.id);
 		}
 
 		const branding = state.draft?.branding ?? state.branding;
@@ -431,12 +403,6 @@
 		}
 		const draftQuorum = state?.draft?.governance?.voting_quorum;
 		if (typeof draftQuorum === 'number') quorumPercent = draftQuorum / 1_000_000;
-		rootPolicy = state?.root_policy ?? null;
-		if (!rootChoiceTouched) {
-			// A policy the founder decided earlier is their pick again; one set otherwise (the API) is left alone.
-			rootChoice =
-				rootPolicy?.decided && rootPolicy.chosen_by === 'governance' ? rootChoiceOf(rootPolicy.policy) : null;
-		}
 		// What the founder already set in the realm stands over what the codex declares: the review shows it.
 		const founder = founderRules(state?.voting_rules);
 		founderQuorum = founder.quorumPercent;
@@ -805,8 +771,8 @@
 	}
 
 	function selectTokenChoice(id: string) {
-		const monetary = tokenOptions.find((t) => t.id === id)?.monetary ?? false;
-		if (!isTokenChoiceSelectable(monetary, $testModeDisableMonetaryTokens)) return;
+		const option = tokenOptions.find((t) => t.id === id);
+		if (!isTokenChoiceSelectable(option, $testModeDisableMonetaryTokens)) return;
 		tokenChoice = id;
 		if (id === CUSTOM_TOKEN_ID) {
 			tokenSymbol = '';
@@ -991,14 +957,7 @@
 				error = launch.error;
 				return;
 			}
-			await persistDraft(
-				{
-					governance: launch.governance,
-					root_policy: rootPolicyToSend(rootPolicy, rootChoice),
-					empty_root: emptyRoot && rootNobody
-				},
-				{ refresh: false }
-			);
+			await persistDraft({ governance: launch.governance }, { refresh: false });
 			const result = await startSetupLaunch();
 			if (!result.success) {
 				error = result.error || 'Could not start launch';
@@ -1110,25 +1069,8 @@
 		return launchState?.steps.find((step) => step.name === name)?.error ?? null;
 	}
 
-	function confirmNotice() {
-		if (!noticeChecked) return;
-		noticeConfirmed = true;
-		if (browser) {
-			try {
-				sessionStorage.setItem(NOTICE_STORAGE_KEY, '1');
-			} catch {
-				// ignore quota / private mode
-			}
-		}
-	}
-
 	onMount(() => {
 		if (!browser) return;
-		try {
-			noticeConfirmed = sessionStorage.getItem(NOTICE_STORAGE_KEY) === '1';
-		} catch {
-			noticeConfirmed = false;
-		}
 		void loadWizard();
 		const timer = setInterval(async () => {
 			if (leftSetup) return;
@@ -1160,26 +1102,7 @@
 	<title>{$_('setup.wizard.document_title', { values: { name: $realmName || $_('setup.wizard.unnamed_realm') } })}</title>
 </svelte:head>
 
-<div class="setup-wizard" class:setup-wizard--welcome={isWelcomeStep && !showNoticeGate}>
-	{#if showNoticeGate}
-		<div class="setup-wizard__shell">
-			<DemoNotice
-				bodies={$demoNoticeBody}
-				primaryLanguage={$realmPrimaryLanguage || primaryLanguage}
-				bind:accepted={noticeChecked}
-			/>
-			<div class="mt-4">
-				<Button
-					color="none"
-					class={primaryButtonClass}
-					disabled={!noticeChecked}
-					onclick={confirmNotice}
-				>
-					{$_('setup.wizard.continue')}
-				</Button>
-			</div>
-		</div>
-	{:else}
+<div class="setup-wizard" class:setup-wizard--welcome={isWelcomeStep}>
 	{#if isWelcomeStep}
 		<div class="setup-wizard__ambient" aria-hidden="true">
 			<span class="setup-wizard__ambient-glow"></span>
@@ -1338,25 +1261,11 @@
 								type="button"
 								class="{toolbarNativeClass} {primaryButtonClass}"
 								style={primaryColor ? `background:${primaryColor};border-color:${primaryColor}` : ''}
-								disabled={busy || !summaryCodexPackage || !!rootBlocked}
-								title={rootBlocked
-									? rootNobody
-										? $_('setup.wizard.launch_blocked_empty_root', {
-												values: { department: rootPolicy?.department ?? '' }
-											})
-										: $_('setup.wizard.review_root_policy_choose')
-									: undefined}
+								disabled={busy || !summaryCodexPackage}
 								onclick={handleLaunch}
 							>
 								{busy ? $_('setup.wizard.launch_starting') : $_('setup.wizard.launch_start')}
 							</button>
-							{#if rootBlocked && rootNobody}
-								<p class="setup-wizard__launch-blocked" role="note" data-testid="launch-blocked-empty-root">
-									{$_('setup.wizard.launch_blocked_empty_root', {
-										values: { department: rootPolicy?.department ?? '' }
-									})}
-								</p>
-							{/if}
 						{/if}
 					{/if}
 				</div>
@@ -1486,7 +1395,6 @@
 						options={tokenOptions}
 						selectedId={tokenChoice}
 						monetaryDisabled={$testModeDisableMonetaryTokens}
-						locale={primaryLanguage}
 						onSelect={selectTokenChoice}
 					/>
 					{#if tokenChoice === CUSTOM_TOKEN_ID}
@@ -1835,22 +1743,6 @@
 									</em>
 								{/if}
 							</li>
-							{#if rootPolicy}
-								<RootPolicyRow
-									root={rootPolicy}
-									bind:choice={rootChoice}
-									thresholdPercent={rootVoteThreshold(
-										rootPolicy,
-										founderRules(setupState?.voting_rules),
-										codexRules
-									)}
-									quorumPercent={rootVoteQuorum}
-									disabled={!!launchState && !launchIdle}
-									founder={setupState?.creator ?? ''}
-									bind:emptyRoot
-									onpick={() => (rootChoiceTouched = true)}
-								/>
-							{/if}
 							<li>
 								<span>{$_('setup.wizard.review_color')}</span>
 								<strong class="setup-wizard__review-color">
@@ -1909,7 +1801,6 @@
 			{/key}
 		{/if}
 	</div>
-	{/if}
 </div>
 
 <style>

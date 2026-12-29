@@ -150,15 +150,13 @@ which hold `all`, never hold it ([`core/email_senders.py`](../../src/realm_backe
 
 Profiles are created at setup ([`api/setup.py`](../../src/realm_backend/api/setup.py), `PROFILES`):
 
-- `admin` holds `all`.
+- `admin` holds `all`. The realm's founder is its first administrator, from the install on
+  ([how a realm starts](governance-and-delegation.md#governed-operations)).
 - `member` holds the everyday permissions: `self.join`, `self.update_public_profile`, `self.update_private_data`,
   `self.change_quarter`, `self.invoice_refresh`, `self.data_view`, `self.data_manage`, `self.delegate`,
   `realm.data_view`, `proposal.create`, `proposal.vote`, `federal_vote.propose`, `dispute.create`, `dispute.view`,
   `identity.submit`, `attribute.submit`, `license.apply`, `request.file`, `tax.declare`, `bid.submit` and
   `extension.call`.
-- `founder` holds the setup permissions: `realm.configure` and its parts `realm.configure.branding`, `.tokens`,
-  `.infrastructure` and `.trust_policy`, `realm.register`, `codex.install`, `extension.install`, `governance.update`,
-  `it_team.set` and `org.set_policy`. It is removed when the realm launches.
 
 ## Special cases
 
@@ -201,7 +199,7 @@ cell.
 | a judge of the appeal's court | `appeal_decide` |
 | a seat of the issuing organization that signs the credential's schema | `credential_issue`, `credential_revoke` |
 | in the electorate: an active member, or on a department's own proposal one of its seats | `proposal_vote` |
-| the realm's host | `host_install`, `host_infrastructure`, `host_registry` |
+| the realm's host | `host_install`, `host_infrastructure`, `host_registry`, `host_join_screen`, and `setup_step` for its `install` step |
 | a registered quarter canister | `quarter_report`, `quarter_sweep_report`, `quarter_identity_request`, `quarter_identity_answer`, `quarter_invite_redeem` |
 | a follower this realm accepted, or the capital at the other side of an accepted link | `follower_report`, `link_notify` |
 | an Email sender | `email_queue`, `email_done`, `email_sender_key` |

@@ -8,22 +8,26 @@ import "../index.scss";
 import { bootstrapAuth, isAuthenticated, login, logout, principalStore } from "$lib/auth";
 import { invalidateActor, marketplace } from "$lib/canisters";
 import { shortPrincipal } from "$lib/format";
-import { TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } from "$lib/config";
+import { ALPHA_RELEASE, TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } from "$lib/config";
 import { CONTACT_EMAIL, CONTACT_MAILTO } from "$lib/contact";
-import { environmentBar, legalLinks, marketplaceEnvironment, type Bar } from "$lib/environment-bar";
+import { environmentBar, marketplaceEnvironment, type Bar } from "$lib/environment-bar";
 import EnvironmentBar from "$lib/components/EnvironmentBar.svelte";
+import Spinner from "$lib/components/Spinner.svelte";
 
+const accountHref = ALPHA_RELEASE ? "/developer" : "/my-purchases";
+const accountLabel = ALPHA_RELEASE ? "nav.developer" : "nav.my_purchases";
 let casalsUrl = "";
 $: isHome = $page.url.pathname === "/";
 $: isFlush = isHome || $page.url.pathname === "/about";
 let booted = false;
+let signingIn = false;
+$: signInLabel = signingIn ? "nav.signing_in" : "nav.sign_in";
 let isController = false;
 let searchTerm = "";
 let i18nReady = false;
 let showLanguageMenu = false;
 let heroScrolled = false;
 let bar: Bar | null = null;
-let legal: { privacy: string; terms: string } | null = null;
 function submitSearch() {
   const q = searchTerm.trim();
   if (!q) return;
@@ -34,9 +38,7 @@ function onWindowScroll() {
 }
 onMount(async () => {
   if (!browser) return;
-  const environment = marketplaceEnvironment(window.location.hostname);
-  bar = environmentBar(environment);
-  legal = legalLinks(environment);
+  bar = environmentBar(marketplaceEnvironment(window.location.hostname));
   await initI18n();
   i18nReady = true;
   await bootstrapAuth();
@@ -60,9 +62,20 @@ async function refreshController() {
   }
 }
 async function handleLogin() {
-  await login();
-  invalidateActor();
-  refreshController();
+  // A second sign-in cancels the first, which still takes seconds once the Internet Identity window has closed.
+  if (signingIn) return null;
+  signingIn = true;
+  try {
+    const { principal } = await login();
+    invalidateActor();
+    refreshController();
+    return principal;
+  } finally {
+    signingIn = false;
+  }
+}
+async function handleLandingLogin() {
+  if ((await handleLogin()) && isHome) await goto("/developer");
 }
 async function handleLogout() {
   await logout();
@@ -90,15 +103,19 @@ $: routeIsActive = (path) => {
       <span class="hero-chrome-label">{$_('landing.what_is_this')}</span>
     </a>
     {#if $isAuthenticated && $principalStore}
-      <a class="hero-chrome-btn" href="/my-purchases" aria-label={$_('nav.my_purchases')} title={$principalStore.toText()}>
+      <a class="hero-chrome-btn" href={accountHref} aria-label={$_(accountLabel)} title={$principalStore.toText()}>
         <span class="hero-chrome-label">{shortPrincipal($principalStore.toText())}</span>
       </a>
     {:else}
-      <button class="hero-chrome-btn hero-chrome-icon" on:click={handleLogin} aria-label={$_('nav.sign_in')} title={$_('nav.sign_in')}>
-        <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="8" r="4" />
-          <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
-        </svg>
+      <button class="hero-chrome-btn hero-chrome-icon" on:click={handleLandingLogin} aria-busy={signingIn} aria-label={$_(signInLabel)} title={$_(signInLabel)}>
+        {#if signingIn}
+          <span style="display: flex" aria-hidden="true"><Spinner size={18} /></span>
+        {:else}
+          <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
+          </svg>
+        {/if}
       </button>
     {/if}
     <div class="lang" on:click|stopPropagation>
@@ -202,7 +219,7 @@ $: routeIsActive = (path) => {
       {#if !booted}
         <span class="muted">…</span>
       {:else if $isAuthenticated && $principalStore}
-        <a class="who" href="/my-purchases" title={$principalStore.toText()}>
+        <a class="who" href={accountHref} title={$principalStore.toText()}>
           <i class="ti ti-user" aria-hidden="true"></i>
           <span class="who-id">{shortPrincipal($principalStore.toText())}</span>
         </a>
@@ -210,11 +227,15 @@ $: routeIsActive = (path) => {
           <i class="ti ti-logout" aria-hidden="true"></i>
         </button>
       {:else}
-        <button class="icon-btn" on:click={handleLogin} aria-label={$_('nav.sign_in')} title={$_('nav.sign_in')}>
-          <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="8" r="4" />
-            <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
-          </svg>
+        <button class="icon-btn" on:click={handleLogin} aria-busy={signingIn} aria-label={$_(signInLabel)} title={$_(signInLabel)}>
+          {#if signingIn}
+            <span style="display: flex" aria-hidden="true"><Spinner size={18} /></span>
+          {:else}
+            <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2" />
+            </svg>
+          {/if}
         </button>
       {/if}
     </nav>
@@ -260,13 +281,11 @@ $: routeIsActive = (path) => {
         <i class="ti ti-mail" aria-hidden="true"></i>
       </a>
     </div>
-    {#if legal}
-      <div class="legal">
-        <a href={legal.privacy} target="_blank" rel="noreferrer">{$_('environment_bar.privacy')}</a>
-        <span aria-hidden="true">·</span>
-        <a href={legal.terms} target="_blank" rel="noreferrer">{$_('environment_bar.terms')}</a>
-      </div>
-    {/if}
+    <div class="legal">
+      <a href="/privacy">{$_('environment_bar.privacy')}</a>
+      <span aria-hidden="true">·</span>
+      <a href="/terms">{$_('environment_bar.terms')}</a>
+    </div>
     <div class="build-line">{$_('footer.open_source')}</div>
     <div class="build-meta">{$_('footer.build', { values: { version: __BUILD_VERSION__, commit: __BUILD_COMMIT__ } })}</div>
     <a class="icp" href="https://internetcomputer.org" target="_blank" rel="noreferrer">

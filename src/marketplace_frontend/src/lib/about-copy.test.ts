@@ -3,11 +3,19 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
+import { licenseRequestMailto } from "./contact.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 function loadLocale(name: string) {
   return JSON.parse(readFileSync(join(here, "i18n/locales", name), "utf-8"));
+}
+
+/** Every text's path, a list counted by its length: a language that misses one falls back to English. */
+function keysOf(node: any, path = ""): string[] {
+  assert.ok(node, `${path} is empty`);
+  if (typeof node !== "object") return [path];
+  return Object.keys(node).flatMap((key) => keysOf(node[key], `${path}.${key}`)).sort();
 }
 
 const LOCALES = ["en.json", "es.json", "de.json", "fr.json", "it.json", "zh-CN.json"];
@@ -32,14 +40,8 @@ describe("marketplace about copy", () => {
       assert.ok(loc.footer.build.includes("{version}"));
       assert.equal(loc.about.product_name, "Realms GOS");
       assert.ok(loc.about.hero.title);
-      assert.ok(loc.about.mission.title);
-      assert.ok(loc.about.principles.transparency.title);
-      assert.ok(loc.about.features.internetComputer.title);
-      assert.ok(loc.about.forPeople.identity.title);
-      assert.ok(Array.isArray(loc.about.forPeople.identity.features));
-      assert.ok(loc.about.forInstitutions.governments.title);
-      assert.ok(Array.isArray(loc.about.forInstitutions.governments.benefits));
-      assert.ok(loc.about.getStarted.demo.button);
+      assert.deepEqual(keysOf(loc.about), keysOf(loadLocale("en.json").about));
+      assert.equal(loc.about.mission.learnMoreUrl, "https://smartsocialcontracts.org");
       assert.ok(loc.about.explainer.greeting.includes("Ashoka"));
       assert.ok(loc.about.explainer.suggestions.gos);
       assert.ok(loc.about.explainer.suggestions.ssc);
@@ -68,5 +70,27 @@ describe("marketplace about copy", () => {
     assert.notEqual(loadLocale("en.json").landing.cta_launch, "Launch a realm");
     assert.equal(loadLocale("en.json").landing.cta_what, "What is it?");
     assert.equal(loadLocale("en.json").landing.cta_browse, "Browse marketplace");
+  });
+
+  it("asks for a developer license by email, without naming the team", () => {
+    const url = new URL(licenseRequestMailto("2vxsx-fae"));
+    assert.equal(url.pathname, "contact@realmsgos.org");
+    assert.equal(url.searchParams.get("subject"), "Developer license request");
+    assert.equal(url.searchParams.get("body"), "Principal: 2vxsx-fae");
+    const page = readFileSync(join(here, "../routes/(account)/developer/+page.svelte"), "utf-8");
+    assert.match(page, /developer\.request_license'\)\}\s*<a [^>]*licenseRequestMailto\([\s\S]*\{:else\}[\s\S]*developer\.per_month/);
+    assert.equal(page.split("developer.per_month").length, 2);
+    assert.match(loadLocale("en.json").developer.license_grants, /^With your license you can publish/);
+    for (const file of LOCALES) {
+      const { developer, detail } = loadLocale(file);
+      assert.ok(detail.audit_requested, file);
+      assert.doesNotMatch(detail.audit_requested, /Smart Social Contracts/, file);
+      assert.ok(developer.request_license, file);
+      assert.equal(developer.license_by_admin, undefined, file);
+      for (const key of ["benefit_1", "benefit_2", "benefit_3", "license_grants"]) {
+        assert.ok(developer[key], `${file} ${key}`);
+        assert.doesNotMatch(developer[key], /Smart Social Contracts/, `${file} ${key}`);
+      }
+    }
   });
 });

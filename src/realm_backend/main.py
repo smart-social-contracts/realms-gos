@@ -51,6 +51,12 @@ def run(name: text, args: text) -> Async[text]:
 
 
 @update
+def set_join_screen(value: text) -> Async[text]:
+    """``host_join_screen`` for Casals, which calls a method with one text: the join screen, as plain text and not as JSON."""
+    return (yield from dispatch("host_join_screen", {"text": value}, outward=endpoint_reply(), ingress=True))
+
+
+@update
 def hook_effects(effects: text) -> Async[text]:
     """One hook subject matter's effects, in a message of their own so that a trap in one ends only that message. Only
     the realm itself calls it (core.legislation)."""
@@ -78,5 +84,5 @@ def http_transform(args: HttpTransformArgs) -> HttpResponse:
 
 @update
 def __shell__(code: text) -> Async[text]:
-    """A terminal on the realm (api.setup.terminal): root for a controller, the caller's own permissions for the rest."""
+    """A terminal on the realm (api.setup.terminal): root for a controller; ``shell`` answers the rest."""
     return (yield from setup.terminal(code))

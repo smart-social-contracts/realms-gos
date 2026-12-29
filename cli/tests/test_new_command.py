@@ -21,6 +21,7 @@ from realms.cli.commands.new import (
     catalog_token_draft,
     catalog_token_symbol,
     default_catalog_symbol,
+    fetch_shared_token_catalog,
     _format_installer_job_failure,
     _list_runtime_extension_ids,
     _local_manifest_dependencies,
@@ -466,63 +467,12 @@ class TestSetupSteps:
         assert self._steps(calls, "branding") == [{"step": "branding", "primary_color": "#123456"}]
         assert "not supported by this realm version" in capsys.readouterr().out
 
-    @staticmethod
-    def _launch(state: dict, root_policy: str = "") -> list:
-        """The calls of the launch stage; ``state`` is what the realm answers to setup_state."""
-        return TestSetupSteps._launched(state, root_policy)[0]
-
-    @staticmethod
-    def _launched(state: dict, root_policy: str = ""):
-        """The calls of the launch stage and what it says in the closing summary."""
+    def test_the_launch_asks_nothing_and_decides_nothing_for_the_founder(self):
         calls: list = []
-        with patch(
-            "realms.cli.commands.new.call_op",
-            side_effect=lambda backend, name, args=None, **k: (
-                calls.append((name, args)) or (state if name == "setup_state" else {"ok": True})
-            ),
-        ):
-            note = launch_realm("be-1", "test", "deployer", root_policy)
-        return calls, note
-
-    def test_the_root_policy_the_cli_chose_is_said_again_with_the_command_that_changes_it(self):
-        undecided = {"ok": True, "root_policy": {"department": "Administration", "decided": False}}
-        _, note = self._launched(undecided)
-        assert "One officer decides for Administration" in note
-        assert "realms realm call be-1 department_set_policy" in note and '"threshold_of": "cast"' in note
-        assert '"root_policy": "vote"' in note
-
-    def test_the_spec_s_root_policy_is_the_founder_s_choice_over_the_codex_s(self):
-        by_codex = {"ok": True, "root_policy": {"department": "Administration", "decided": True, "chosen_by": "codex"}}
-        calls, note = self._launched(by_codex, "vote")
-        assert ("department_set_policy", {"department": "Administration", "m": 1, "n": 1,
-                                          "threshold_of": "cast"}) in calls
-        assert note == ""
-        calls, note = self._launched(by_codex, "officer")
-        assert ("department_set_policy", {"department": "Administration", "m": 1, "n": 1}) in calls and note == ""
-
-    def test_a_root_policy_the_wizard_does_not_offer_is_refused(self):
-        merged = _merged(root_policy="two of three")
-        assert merged["root_policy"] == "two of three"
-        with pytest.raises(StageError) as exc:
-            validate_merged_spec(merged, network="staging", identity="alice")
-        assert "root_policy is officer" in exc.value.message
-
-    def test_the_root_policy_no_codex_decided_is_decided_one_of_one_before_the_launch(self):
-        undecided = {"ok": True, "root_policy": {"department": "Administration", "decided": False}}
-        names = [name for name, _ in self._launch(undecided)]
-        assert names[-2:] == ["department_set_policy", "setup_launch"]
-        decided = {"ok": True, "root_policy": {"department": "Administration", "decided": True}}
-        assert [name for name, _ in self._launch(decided)] == ["setup_state", "setup_launch"]
-
-    def test_a_root_of_one_officer_nobody_could_be_launches_with_an_empty_root_and_only_then(self):
-        nobody = {"department": "Administration", "decided": False, "by_one": True, "officer": ""}
-        calls = self._launch({"ok": True, "root_policy": nobody})
-        assert calls[-1] == ("setup_launch", {"empty_root": True})
-        co_admin = {**nobody, "officer": "co-admin-principal"}  # --co-admin was made administrator first
-        assert self._launch({"ok": True, "root_policy": co_admin})[-1] == ("setup_launch", None)
-        assert self._launch({"ok": True, "root_policy": nobody}, "vote")[-1] == ("setup_launch", None)
-        earlier = {"department": "Administration", "decided": False}  # a release that does not report the officer
-        assert self._launch({"ok": True, "root_policy": earlier})[-1] == ("setup_launch", None)
+        with patch("realms.cli.commands.new.call_op",
+                   side_effect=lambda backend, name, args=None, **k: calls.append((name, args)) or {"ok": True}):
+            launch_realm("be-1", "test", "deployer")
+        assert calls == [("setup_launch", None)]
 
     def test_the_setup_stage_leaves_the_launch_to_its_own_stage(self):
         names = [
@@ -1129,7 +1079,7 @@ class TestFromStage:
         assert "REALMS" in DEFAULT_TOKEN_SYMBOLS and "RLM" in DEFAULT_TOKEN_SYMBOLS
         assert default_catalog_symbol(_CATALOG) == "REALMS"
         assert default_catalog_symbol({"RLM": {"ledger": "rrrrr-rr"}, "ckBTC": {"ledger": "b"}}) == "RLM"
-        assert default_catalog_symbol({"ckBTC": {"ledger": "bbbbb-bb"}}) == "ckBTC"
+        assert default_catalog_symbol({"ckETH": {"ledger": "bbbbb-bb"}}) is None  # real money unless it says otherwise
         assert default_catalog_symbol({}) is None
         assert catalog_token_draft("REALMS", _CATALOG) == {
             "symbol": "REALMS",
@@ -1268,6 +1218,27 @@ def test_cli_and_wizard_carry_no_token_ledger_table():
         assert "SHARED_TOKEN_CATALOG" not in text
         assert "CATALOG_TOKENS" not in text
         assert not re.search(r"['\"][a-z0-9]{5}(-[a-z0-9]{5}){3}-cai['\"]", text)
+
+
+def test_the_catalog_is_what_the_realm_offers_with_what_its_host_says_of_each_token():
+    def catalog(listed, shared):
+        with patch("realms.cli.commands.new.get_setup_state", return_value={"realm": {"shared_tokens_json": shared}}):
+            with patch("realms.cli.commands.new.call_op", return_value={"tokens": listed} if listed else {"ok": False}):
+                return fetch_shared_token_catalog("backend", "local", "me")
+
+    btc = {"symbol": "ckBTC", "ledger": "btc-ledger", "decimals": 8, "monetary": True}
+    usdc = {"symbol": "ckUSDC", "ledger": "usdc-ledger", "decimals": 6, "monetary": True}
+    alpha = [{**btc, "available": False}, {**usdc, "available": False}]
+    test = {"ledger": "test-ledger", "monetary": False}
+    offered = catalog(alpha, {"TEST": test, "BAD": "text", "OLD": {"ledger": "old", "available": False}})
+    assert offered == {"TEST": test} and default_catalog_symbol(offered) == "TEST"
+    assert catalog(alpha, {"ckUSDC": {"available": True}}) == {"ckUSDC": {**usdc, "available": True}}
+    assert catalog(alpha, "text") == {}
+
+    after = catalog([btc, usdc], {"TEST": test, "ckBTC": {"available": False}})
+    assert list(after) == ["ckUSDC", "TEST"] and default_catalog_symbol(after) == "TEST"
+    assert default_catalog_symbol(catalog([btc, usdc], {})) is None  # real money is never chosen unasked
+    assert catalog(None, {"RLM": {"ledger": "rlm-ledger"}}) == {"RLM": {"ledger": "rlm-ledger"}}
 
 
 def test_local_manifest_dependencies_lists_syntropia_extensions():

@@ -5,9 +5,9 @@
 The script plays the installer: it creates the canisters, writes the frontend's
 ``canister_ids.js``, lets the backend publish into the frontend, then runs the installer's setup
 steps: ``install`` (network ``local``, the founder), ``realm`` (the name) and ``infrastructure`` (the
-product's file registry and marketplace). The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
-file so the browser test can sign as the founder. Marketplace approval stays on. Still in setup, it chooses that one
-officer decides for the root department, and makes the invite code the specs' people join with (``invite_code``).
+product's file registry and marketplace), and sets the join screen. The founder is a fresh Ed25519 key: its 32-byte seed goes into the output
+file so the browser test can sign as the founder. Marketplace approval stays on. Still in setup, it makes the
+invite code the specs' people join with (``invite_code``).
 
 Then it installs the extensions, as an operator does with `realms extension install`: the core ones
 and the ``--codex``'s dependencies, each at the version and digest the list of the realm's release gives
@@ -62,6 +62,10 @@ LEDGER_INIT = (
     '(record { name = "E2E token"; symbol = "E2E"; decimals = 8 : nat8; total_supply = 0 : nat; '
     "fee = 10_000 : nat; test = opt true })"
 )
+JOIN_SCREEN = """# Before you join the test
+This is a test. **Be kind.** <b>No</b> markup.
+☐ I accept the [test terms](https://example.org/terms)
+Button: Go on"""
 ED25519_DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
 ICP_YAML = """\
 # Written by scripts/e2e_standalone_realm.py: a standalone realm on the product's local replica.
@@ -251,6 +255,9 @@ def main() -> None:
     step(step="realm", name=opts.name, test_flags={"test_mode_skip_passport_zkproof": True})
     step(step="infrastructure", frontend_canister_id=ids["realm_frontend"], file_registry_canister_id=registry,
          marketplace_canister_id=marketplace)
+    # As a host that offers its test money and no Bitcoin.
+    step(step="tokens", shared_tokens_json={"ckBTC": {"available": False}, "E2E": {
+        "ledger": ids["test_ledger"], "decimals": 8, "name": "Test money", "monetary": False}})
     # Approval stays on: each install names the digest of what the registry holds, which the setup authority approves.
 
     def setup_op(name, args):
@@ -259,12 +266,7 @@ def main() -> None:
             sys.exit(f"{name}: {reply.get('error') or reply}")
         return reply
 
-    # The journeys are about land, budgets and courts, not about who decides: in setup one officer is chosen to decide
-    # for the root department, as a founder may choose, and that choice stands over the policy the codex declares
-    # when the wizard installs it (api.orgs.bring_policies). root-vote.spec.ts puts the root to a vote and back.
-    root = setup_op("setup_state", {})["root_policy"]["department"]
-    setup_op("department_set_policy", {"department": root, "m": 1, "n": 1})
-    print(f"department_set_policy {root} 1 of 1")
+    setup_op("host_join_screen", {"text": JOIN_SCREEN})
     # The realm takes members by invitation (syntropia): one code, made in setup, for the people the specs make.
     invite_code = setup_op("invite_create", {"max_uses": 50})["invite"]["code"]
 

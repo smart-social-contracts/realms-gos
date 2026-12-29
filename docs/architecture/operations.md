@@ -213,7 +213,9 @@ and the permission check and returns its reply as a dict. Sandboxed code uses `r
 
 ## The console
 
-Whoever holds `shell.execute` can open a Python console on the realm, as themselves:
+In the alpha release (`ALPHA_RELEASE` in `constants.py`) only a controller of the canister can use the shell. The realm
+refuses everyone else, `shell.execute` or not, and the `shell` operation answers no canister either. In a later release,
+whoever holds `shell.execute` can open a Python console on the realm, as themselves:
 
 ```bash
 basilisk-toolkit shell --canister realm_backend --network local --identity ana
