@@ -109,7 +109,7 @@ $: routeIsActive = (path) => {
     {:else}
       <button class="hero-chrome-btn hero-chrome-icon" on:click={handleLandingLogin} aria-busy={signingIn} aria-label={$_(signInLabel)} title={$_(signInLabel)}>
         {#if signingIn}
-          <Spinner size={18} />
+          <span style="display: flex" aria-hidden="true"><Spinner size={18} /></span>
         {:else}
           <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="8" r="4" />
@@ -229,7 +229,7 @@ $: routeIsActive = (path) => {
       {:else}
         <button class="icon-btn" on:click={handleLogin} aria-busy={signingIn} aria-label={$_(signInLabel)} title={$_(signInLabel)}>
           {#if signingIn}
-            <Spinner size={18} />
+            <span style="display: flex" aria-hidden="true"><Spinner size={18} /></span>
           {:else}
             <svg class="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="8" r="4" />

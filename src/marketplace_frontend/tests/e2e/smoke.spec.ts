@@ -251,8 +251,8 @@ test.describe('signing in, on the dev server for its test sign-in', () => {
   });
 
   test('while signing in a second click does nothing, and a cancelled sign-in stays on the landing page', async ({ page, context }) => {
-    const answersHandshake = `<script>onmessage = ({ data, source }) => data.method === 'icrc29_status' &&
-      source.postMessage({ jsonrpc: '2.0', id: data.id, result: 'ready' }, '*')</script>`;
+    const answersHandshake = `<script>asked = 0; onmessage = ({ data, source }) => data.method === 'icrc29_status' ?
+      source.postMessage({ jsonrpc: '2.0', id: data.id, result: 'ready' }, '*') : asked++</script>`;
     await context.route('https://id.ai/**', (route) => route.fulfill({ contentType: 'text/html', body: answersHandshake }));
     await page.goto('/');
     const opened = page.waitForEvent('popup');
@@ -265,7 +265,7 @@ test.describe('signing in, on the dev server for its test sign-in', () => {
       await icon.dispatchEvent('click');
     }
     await popup.waitForTimeout(1500);
-    expect(context.pages()).toHaveLength(2);
+    expect(await popup.evaluate('asked')).toBe(1);
     await popup.close();
     await cancelled;
     await page.waitForTimeout(500);
