@@ -312,9 +312,9 @@
     "paid_via": " — pagada mediante {method}",
     "license_grants": "La licencia te da acceso al flujo de auditoría. Cualquiera puede publicar sin ella.",
     "no_license": "Sin licencia activa.",
-    "benefit_1": "Recibe auditoría y aprobación de Smart Social Contracts",
-    "benefit_2": "Muestra una insignia \"Verificado\" en tus publicaciones",
-    "benefit_3": "Aparece en los filtros y rankings de solo verificados",
+    "benefit_1": "Somete a auditoría tus extensiones, códices y asistentes",
+    "benefit_2": "Muestra una insignia \"Verificado\" en cada publicación que supere la auditoría",
+    "benefit_3": "Aparece en las búsquedas y los rankings de solo verificados",
     "per_month": "{price} / mes",
     "pay_card": "Pagar con tarjeta de crédito →",
     "redirecting": "Redirigiendo…",
@@ -338,7 +338,7 @@
     "could_not_audit": "No se pudo solicitar la auditoría: {error}",
     "could_not_delist": "No se pudo retirar: {error}",
     "delist_confirm": "¿Retirar {kind} '{id}'?",
-    "license_by_admin": "En este entorno, un administrador concede las licencias de desarrollador. Envíale tu principal:"
+    "request_license": "Para solicitar una licencia, envía un correo a"
   },
   "admin": {
     "title": "Administración",
