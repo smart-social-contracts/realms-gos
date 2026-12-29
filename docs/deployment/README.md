@@ -353,22 +353,31 @@ orchestra's Casals (`casals.realmsgos.org` in production). The format, the way t
 are those of the platform's texts: "The legal texts" in
 [gos-as-a-service](https://github.com/smart-social-contracts/gos-as-a-service/blob/main/docs/OPERATIONS.md).
 
+The backend keeps only the text in use, and of every change the date and the text's SHA-256 (`changes`). The old wording stays
+in Google Docs, under File > Version history.
+
 gos.earth shows the Terms of Use and the Privacy Policy too, from its own copy in the platform's `realm-registry-backend`. So
-set a change of either one twice, then check from outside, with no identity, that both copies are the same:
+set a change of either one twice, then check from outside, as anyone can, that both copies are the same:
 
 ```sh
-copy() {
+checksum() {
   icp canister call "$1" get_legal_text "(\"{\\\"doc\\\": \\\"$2\\\"}\")" -n ic --query |
-    sed -n 's/, *\\"blocks\\":.*//; s/.*\\"text\\": *//p'
+    sed -n 's/.*\\"sha256\\": \\"\([0-9a-f]\{64\}\).*/\1/p'
 }
 for doc in terms privacy; do
-  a=$(copy <marketplace-backend> $doc) b=$(copy <realm-registry-backend> $doc)
-  [ ${#a} -gt 9 ] && [ "$a" = "$b" ] && echo "$doc: the same" || echo "$doc: NOT the same, or not set"
+  a=$(checksum <marketplace-backend> $doc) b=$(checksum <realm-registry-backend> $doc)
+  [ -n "$a" ] && [ "$a" = "$b" ] && echo "$doc: the same" || echo "$doc: NOT the same, or not set"
 done
 ```
 
 Until a text is set, its page says that it has not been published, and nobody is asked to accept anything. So upgrade the
 backend and set the texts before the page of the same release goes live.
+
+**The join screen**, what people accept before they join a realm, is not here: every realm keeps its own. A controller of the
+realm's backend, such as the platform's Casals, sets it with `set_join_screen` on the realm's capital, at any time, with one
+line `☐ ` to tick, optionally a line `Button: …`, and at most 20,000 bytes. Each quarter then takes its own copy. A realm
+without one asks people to accept nothing. Anyone reads it, and the checksum and date of every change, with
+`read("join_screen", "{}")`.
 
 ### The token ledger
 

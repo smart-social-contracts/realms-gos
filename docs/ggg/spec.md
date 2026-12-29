@@ -259,8 +259,7 @@ Realms GOS also differs from the model in what it keeps:
 
 - `Event` does not yet record whether the caller acted as an agent, nor its supervisor (I-ALL-7);
 - `realm_configure` and its variants also take Realms GOS settings (`ai_assistant_enabled`, `terms`,
-  `test_mode`, `primary_color`, token and NFT canister ids), `realm_info` lists the `registries` that
-  list the realm (the join page's text comes from there), and `quarter_configure` takes `sync_every`, the
+  `test_mode`, `primary_color`, token and NFT canister ids), and `quarter_configure` takes `sync_every`, the
   seconds between a quarter's catch-up syncs (an hour to a week), which `ggg.did` would carry as
   `realms_gos_` fields, and setup has `install` and `infrastructure` steps of its own
   (`realm_configure_infrastructure` is a Realms GOS operation, not GGG). They do what GGG's
@@ -500,6 +499,8 @@ of an entity gives whole, as the department and its seats with the number of the
 | `scale_status` | — (public) | read | Quarter populations against this GOS's auto-scale capacity |
 | `realm_numbers` | — (public) | read | The realm's own count of its members (every quarter's), proposals and votes: what the public dashboard shows |
 | `host_registry` | `realm.host` (the host only: after the launch, a controller) | | The host names a realm registry that lists the realm, at any time (after the launch, a controller does): the realm keeps its listing there up to date and publishes it at once (the installer says it of a new realm, `host_install`'s `registry` does too) |
+| `host_join_screen` | `realm.host` (the host only: after the launch, a controller) | | The host sets what people accept before they join, on the capital; Casals does it with the canister's method `set_join_screen`, which takes one text |
+| `join_screen` | — (public) | read | What people accept before they join, to draw, and when it changed, each change with the text's SHA-256. The join page reads it, and a quarter its capital's |
 | `quarter_add` (on the capital: Casals grows the realm's stand by <stand>-quarter-<n>, then the capital makes that canister a quarter and registers it; filed by the realm itself once a quarter is wanted) | `quarter.register` | governed, delegable | The members vote for a fourth quarter → Casals builds `agora-quarter-4` |
 | `quarter_extension_call` (on the capital: run an extension's function on one of its quarters as the capital, a controller of each quarter it grows, which nobody else administers) | `quarter.configure` | governed, confirm | The setup script starts demo_simulator's schedule on Quarter 4, which fills it |
 | `quarter_invite_redeem` (on the capital, called by one of its quarters: a newcomer the join page sent to that quarter brought a code the quarter does not hold; a code that gives a seat is refused, its holder joins the capital; the code of a registration letter also returns the fingerprint of the census record it verifies) | `quarter.sync` (a registered quarter) | | Quarter 1 has the capital redeem `ARDENIA-MEMBER` for its newcomer: the use is counted once, on the capital, and the quarter gives the profile the code names |

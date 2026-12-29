@@ -3140,6 +3140,23 @@
   },
   "version": 1
  },
+ "LegalText": {
+  "alias": "id",
+  "fields": {
+   "id": {
+    "has_default": false,
+    "kind": "property",
+    "type": "String"
+   },
+   "value": {
+    "default": "",
+    "kind": "property",
+    "type": "String"
+   }
+  },
+  "relationships": {},
+  "version": 1
+ },
  "License": {
   "alias": "id",
   "fields": {

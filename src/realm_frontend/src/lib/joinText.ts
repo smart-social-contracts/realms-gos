@@ -1,9 +1,6 @@
-// What people read and accept before they join. The realm registry that lists the realm holds the text (its
-// get_legal_text), so that the platform can change it without a release: none is in the code.
-// @ts-expect-error canisters.js has no type declarations
-import { askCanister, createQuarterActor } from '$lib/canisters';
-import { must, on, read } from '$lib/realm';
-import { quarterFederation } from '$lib/stores/quarters';
+// What people read and accept before they join: the realm's own join screen, which its host can change without a release
+// (api/join_screen.py). None is in the code.
+import { must, read } from '$lib/realm';
 
 export interface Run {
 	text: string;
@@ -19,37 +16,18 @@ export interface JoinText {
 	blocks: Block[];
 }
 
-/** A registry that is gone, has no code, or is of a release from before the texts: nobody can have set one there. */
-const HAS_NONE = /IC0301|IC0536|IC0537|has no query method|contains no Wasm module/;
-
-/** The text of the first registry that has one, null when none has. Throws when a registry does not answer. */
+/** The text, null when the realm has none. Throws when the realm does not answer, or not in time. */
 export async function readJoinText(timeoutMs = 15_000): Promise<JoinText | null> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const late = new Promise<never>((_, reject) => {
 		timer = setTimeout(() => reject(new Error('no answer in time')), timeoutMs);
 	});
 	try {
-		return await Promise.race([fromRegistries(), late]);
+		const { blocks } = await Promise.race([must(read('join_screen')), late]);
+		return blocks.length ? { blocks } : null;
 	} finally {
 		clearTimeout(timer);
 	}
-}
-
-async function fromRegistries(): Promise<JoinText | null> {
-	// A quarter is listed through its capital.
-	const { isQuarter, parentRealmCanisterId } = quarterFederation(await must(read('quarter_directory')) as never);
-	const listed = isQuarter ? on(await createQuarterActor(parentRealmCanisterId)) : { read };
-	const { registries = [] } = await must(listed.read('realm_info'));
-	for (const registry of registries) {
-		try {
-			const reply = JSON.parse(await askCanister(registry, 'get_legal_text', '{"doc": "join"}'));
-			if (!reply.success) throw new Error(reply.error);
-			if (reply.version) return { blocks: reply.blocks };
-		} catch (e) {
-			if (!HAS_NONE.test(String((e as Error)?.message ?? e))) throw e;
-		}
-	}
-	return null;
 }
 
 /** The words of the text's block of this kind, '' when it has none. */

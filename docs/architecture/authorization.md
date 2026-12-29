@@ -207,7 +207,7 @@ table, [`tests/ggg/access_table.md`](../../tests/ggg/access_table.md), which the
 | a judge of the appeal's court | `appeal_decide` |
 | a seat of the issuing organization that signs the credential's schema | `credential_issue`, `credential_revoke` |
 | in the electorate: an active member, or on a department's own proposal one of its seats | `proposal_vote` |
-| the realm's host | `host_install`, `host_infrastructure`, `host_registry` |
+| the realm's host | `host_install`, `host_infrastructure`, `host_registry`, `host_join_screen` |
 | a registered quarter canister | `quarter_report`, `quarter_sweep_report`, `quarter_identity_request`, `quarter_identity_answer`, `quarter_invite_redeem` |
 | a follower this realm accepted, or the capital at the other side of an accepted link | `follower_report`, `link_notify` |
 | an Email sender | `email_queue`, `email_done`, `email_sender_key` |

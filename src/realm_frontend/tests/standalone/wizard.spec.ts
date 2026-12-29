@@ -132,7 +132,6 @@ test('after launch /setup sends the founder to the public dashboard', async ({ p
 
 test('a second member joins through the Terms step', { tag: '@basic' }, async ({ page }) => {
 	const member = memberIdentity();
-	const joinText = realm.join_text!;
 	await exposeSigner(page, member);
 	// The realm takes members by invitation: the second member follows a join link with the code setup made.
 	const { frame, close } = await openInPortal(
@@ -145,7 +144,7 @@ test('a second member joins through the Terms step', { tag: '@basic' }, async ({
 		const next = frame.locator('#join-terms-next');
 		const shown = frame.getByTestId('join-text');
 		await expect(agree).toBeVisible({ timeout: 120_000 });
-		await expect(shown.getByRole('heading'), "the registry's text, not one of the realm's code").toHaveText(joinText.blocks[0].text);
+		await expect(shown.getByRole('heading'), 'the text the host set, not one of the code').toHaveText('Before you join the test');
 		await expect(shown).toContainText('This is a test. Be kind. <b>No</b> markup.');
 		await expect(shown.getByRole('link')).toHaveAttribute('href', 'https://example.org/terms');
 		await expect(next).toHaveText('Go on');

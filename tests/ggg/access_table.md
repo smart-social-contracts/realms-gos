@@ -357,6 +357,8 @@ call and checks every cell.
 | scale_status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | realm_numbers | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | host_registry | refused | refused | refused | refused | refused | refused | refused | refused | refused | allowed | `realm.host`; only the realm's host |
+| host_join_screen | refused | refused | refused | refused | refused | refused | refused | refused | refused | allowed | `realm.host`; only the realm's host |
+| join_screen | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | quarter_add | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.register`; governed: codex or founder decides (a vote where the policy asks one) |
 | quarter_extension_call | refused | refused | refused | refused | allowed | vote | allowed | refused | refused | allowed (open) | `quarter.configure`; governed: codex or founder decides (a vote where the policy asks one) |
 | quarter_invite_redeem | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered quarter canister |
