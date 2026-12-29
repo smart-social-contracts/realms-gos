@@ -26,4 +26,9 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
   ],
+  webServer: {
+    command: 'npx vite --port 4174 --strictPort',
+    url: 'http://localhost:4174',
+    env: { VITE_ACCOUNT_ALPHA: 'true', VITE_INTERNET_IDENTITY_URL: 'https://id.ai' },
+  },
 });
