@@ -1688,12 +1688,12 @@ def catalog_token_symbol(symbol: str, catalog: SharedTokenCatalog) -> Optional[s
 
 
 def default_catalog_symbol(catalog: SharedTokenCatalog) -> Optional[str]:
-    """The mundus token if the catalog has it, else its first entry that is not real money, else None."""
+    """The mundus token if the catalog has it, else its first entry marked as not real money, else None."""
     for preferred in DEFAULT_TOKEN_SYMBOLS:
         known = catalog_token_symbol(preferred, catalog)
         if known:
             return known
-    return next((symbol for symbol, token in (catalog or {}).items() if not token.get("monetary")), None)
+    return next((symbol for symbol, token in (catalog or {}).items() if token.get("monetary") is False), None)
 
 
 def catalog_token_draft(symbol: str, catalog: SharedTokenCatalog) -> Optional[Dict[str, Any]]:

@@ -1130,7 +1130,7 @@ class TestFromStage:
         assert "REALMS" in DEFAULT_TOKEN_SYMBOLS and "RLM" in DEFAULT_TOKEN_SYMBOLS
         assert default_catalog_symbol(_CATALOG) == "REALMS"
         assert default_catalog_symbol({"RLM": {"ledger": "rrrrr-rr"}, "ckBTC": {"ledger": "b"}}) == "RLM"
-        assert default_catalog_symbol({"ckBTC": {"ledger": "bbbbb-bb"}}) == "ckBTC"
+        assert default_catalog_symbol({"ckETH": {"ledger": "bbbbb-bb"}}) is None  # real money unless it says otherwise
         assert default_catalog_symbol({}) is None
         assert catalog_token_draft("REALMS", _CATALOG) == {
             "symbol": "REALMS",
