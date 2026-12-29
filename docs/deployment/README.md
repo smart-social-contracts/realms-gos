@@ -362,7 +362,7 @@ set a change of either one twice, then check from outside, as anyone can, that b
 ```sh
 checksum() {
   icp canister call "$1" get_legal_text "(\"{\\\"doc\\\": \\\"$2\\\"}\")" -n ic --query |
-    sed -n 's/.*\\"sha256\\": \\"\([0-9a-f]\{64\}\).*/\1/p'
+    sed -n 's/.*\\"sha256\\": *\\"\([0-9a-f]\{64\}\).*/\1/p'
 }
 for doc in terms privacy; do
   a=$(checksum <marketplace-backend> $doc) b=$(checksum <realm-registry-backend> $doc)
