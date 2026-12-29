@@ -459,40 +459,143 @@
       "tryDemo": "Try the demo",
       "requestInvite": "Request an invitation",
       "alphaBadge": "Alpha, early access",
-      "heading": "Realms: the Governance Operating System",
-      "lede": "Open-source software for communities to vote, manage money and keep records, under rules their members can check.",
+      "heading": "What is a Governance Operating System?",
       "watchIntro": "Watch the 9-minute intro",
-      "demoNote": "You can look around the demo without an account. To take part, you need an invitation."
+      "demoNote": "You can look around the demo without an account. To take part, you need an invitation.",
+      "what": "Think of our world as a computer. Its operating system is our public institutions: governments, parliaments, courts, and the rules they produce. A Governance Operating System, or GOS, is software that runs the critical processes of a city or a country transparently and verifiably, on a decentralized network of computers.",
+      "why": "It matters because today that operating system gets hacked. Game theory calls it defection: breaking the rules for your own benefit. With AI, defection can have a global impact that cannot be undone. A GOS makes defection expensive, so that cooperation pays and can scale to the whole world.",
+      "realms": "Realms GOS is a Governance Operating System you can try today. It is free and open source."
+    },
+    "world": {
+      "title": "Our world is a computer. It has been hacked.",
+      "design": "Natural resources are the hardware. Public institutions are the operating system. Services and companies are the applications that run on top, and all of us are the users. That is the design on paper, and its shape is roughly the same everywhere.",
+      "capture": "But sometimes the system gets captured: power ends up serving a few users instead of the majority. In computer terms, it has been hacked. Checks and balances try to undo the capture, but too often power stays captured. The damage spreads through every layer, until the users stop trusting the system.",
+      "sides": "None of this is about left or right. Many of today's political fights are a symptom of a deficient operating system.",
+      "alt": "The world as a computer, in four layers. The institutions turn red, and the red spreads to the land, the services and the people.",
+      "layers": [
+        {
+          "name": "Users",
+          "note": "people like you and me"
+        },
+        {
+          "name": "Applications",
+          "note": "public services and companies"
+        },
+        {
+          "name": "Operating system",
+          "note": "institutions: governments, legislation, regulations"
+        },
+        {
+          "name": "Hardware",
+          "note": "land, energy, water, materials"
+        }
+      ],
+      "callouts": [
+        {
+          "name": "Capture",
+          "note": "when power ends up serving a few"
+        },
+        {
+          "name": "Bureaucracy",
+          "note": "red tape, too many layers, nothing gets done"
+        }
+      ]
+    },
+    "hack": {
+      "title": "How the system gets hacked",
+      "intro": "Governance is a stream of actions, and every action has the same five parts: A does B to C, watched by D, affecting E. Take a public office that pays a company for a service.",
+      "action": "The action",
+      "paper": "On paper",
+      "hacked": "Hacked",
+      "defection": "A, C and D can all cheat. That is defection, and in today's legacy system it is cheap most of the time. More watchers make cheating harder, but watchers can be captured too. In the end, defection often pays better than cooperation.",
+      "alt": "E, the public, pays taxes to A. A pays C, watched by D. Then A and C turn red and money flows back from C to A, while D closes their eyes.",
+      "rows": [
+        {
+          "letter": "A",
+          "role": "who acts",
+          "paper": "The public office that needs the service.",
+          "hacked": "Declares an emergency and suspends the tender."
+        },
+        {
+          "letter": "B",
+          "role": "the action",
+          "paper": "The payment for the service.",
+          "hacked": "The price is sealed for five years."
+        },
+        {
+          "letter": "C",
+          "role": "who gets paid",
+          "paper": "The company that provides the service.",
+          "hacked": "Three weeks old, and paid in advance. Part of the money finds its way back to A."
+        },
+        {
+          "letter": "D",
+          "role": "who watches",
+          "paper": "An auditor, a court or a journalist.",
+          "hacked": "Captured too, or looking away."
+        },
+        {
+          "letter": "E",
+          "role": "the public",
+          "paper": "Everyone it affects, and whose money it is.",
+          "hacked": "Pays for it, and may never find out."
+        }
+      ],
+      "cost": "Defection cost",
+      "low": "Low"
+    },
+    "ai": {
+      "title": "In the era of AI, this matters more than ever",
+      "text": "AI concentrates economic and technological power. That opens the door to unprecedented ways of defection, the kind that has global impact and cannot be undone.",
+      "quote": "We can't have safe AI without trustworthy institutions, and we can't have trustworthy institutions if defection pays off.",
+      "commitment": "When intelligence becomes abundant, the scarce resource is credible commitment: the ability to make promises and keep them, at scale and without coercion. The deeper we go into the singularity, the more urgent it gets."
+    },
+    "gos": {
+      "title": "We can't stop people from cheating. We can make it expensive.",
+      "text": "A GOS runs every action through a decentralized network of computers. Many independent operators run them, and they check each other at all times: if one cheats, the others overrule it. And because the action is transparent, the public itself becomes the observer. D and E are now the same.",
+      "effect": "Hacking the system now takes far more expensive and sophisticated means and, in practice, is not worth it. Cooperation, not defection, becomes the most profitable behavior.",
+      "limit": "A GOS can show who decided, who was paid and what was recorded. It can't see whether the bridge was really built: for that, the world still needs honest witnesses.",
+      "alt": "Computers join the public, and the action B now runs through them. A, C, D and E turn green. When one computer turns red, the others set it right.",
+      "high": "Very high"
+    },
+    "scale": {
+      "title": "Cooperation that scales to the whole world",
+      "text": "Deploying software costs close to zero. With a GOS, so does building institutions that people can trust, which has never happened before in history. We call this cooperation scalability.",
+      "effect": "At a global level, defection at that scale, such as wars and other man-made catastrophes, becomes much harder to orchestrate, and cooperation becomes the most profitable strategy.",
+      "alt": "The same four layers. The institutions become a Governance Operating System, and the red leaves the land, the services and the people.",
+      "callouts": [
+        {
+          "name": "Enables user autonomy & cooperation scalability",
+          "note": "Incentivizes user alignment (both humans and machines)"
+        },
+        {
+          "name": "Built upon a standard",
+          "note": "Enables an open ecosystem of governance apps"
+        },
+        {
+          "name": "Governance Operating System",
+          "note": "Built on top of decentralized cloud tech"
+        }
+      ]
     },
     "mission": {
       "learnMoreUrl": "https://smartsocialcontracts.org",
       "learnMore": "Read the idea behind it: Smart Social Contracts"
     },
-    "example": {
-      "title": "For example",
-      "text": "A residents' association needs a new roof. A member proposes it, the others vote, and the payment goes out if the vote passes. The proposal, the vote and the payment stay on record for every member to check.",
-      "caption": "That vote in Realms GOS: a test realm with play money.",
-      "alt": "The voting page of a realm: the proposal to replace the roof, with its votes"
-    },
-    "principles": {
-      "title": "How it works",
-      "intro": "Four principles, and how the software keeps to each one.",
-      "transparency": {
-        "title": "Transparency",
-        "description": "Decisions, payments and rules are recorded on-chain. Anyone can read a realm's proposals and their results; its members also see who voted how."
-      },
-      "efficiency": {
-        "title": "Efficiency",
-        "description": "Routine steps run as software: once a vote approves a payment, the realm makes it."
-      },
-      "diversity": {
-        "title": "Diversity",
-        "description": "Realms prescribes no form of government. A realm's rules are code, called a codex: start from a ready-made one, such as a parliament or a direct democracy, and adapt it."
-      },
-      "resilience": {
-        "title": "Resilience",
-        "description": "A realm runs on the Internet Computer, a network of independent data centers, not on one company's servers. If one machine fails, the realm keeps running."
-      }
+    "realms": {
+      "title": "Realms GOS: a GOS you can try today",
+      "text": "Realms GOS runs the core processes of a modern public administration: taxes and budgets, proposals and elections, public procurement, courts and the land registry. It is built to speed up the world's move from legacy governance to Governance Operating Systems, from the bottom up: first cities, then countries, and eventually the whole world.",
+      "globe": "gos.earth: each light on the globe is a realm, a city, a region or a country that runs on a GOS.",
+      "codex": "The codex: legislation written as code.",
+      "budget": "The budget: every line can be followed, from planned to spent.",
+      "simulated": "Screens of the demo: its cities are simulated, and its money is play money.",
+      "legislation": "Legislation as code",
+      "network": "A decentralized network",
+      "standard": "An open standard",
+      "standardText": "Realms GOS follows GGG, the Generalized Global Governance standard, so that anyone can build applications for it, or entirely different GOSs that work together with it.",
+      "standardLink": "Read the standard",
+      "legislationText": "Realms prescribes no form of government. A realm's rules are code, called a codex: start from a ready-made one, such as a parliament or a direct democracy, and adapt it.",
+      "networkText": "A realm runs on the Internet Computer, a network of independent data centers, not on one company's servers. If one machine fails, the realm keeps running."
     },
     "openSource": {
       "title": "Open source",
@@ -538,18 +641,6 @@
         "description": "A walk through a simulated city."
       }
     },
-    "audience": {
-      "title": "Who it's for",
-      "communities": {
-        "title": "Communities",
-        "description": "Residents' associations, cooperatives, clubs and NGOs that want their votes, money and records in one place, in view of their members."
-      },
-      "institutions": {
-        "title": "Public institutions",
-        "description": "Towns and public bodies that want to try one registry or one service first.",
-        "contact": "Interested in a pilot? Write to us."
-      }
-    },
     "getStarted": {
       "title": "Get started",
       "contact": {
@@ -557,7 +648,8 @@
       },
       "developers": {
         "button": "Read the docs"
-      }
+      },
+      "pilot": "Interested in a pilot? Write to us."
     },
     "explainer": {
       "greeting": "I'm Ashoka. Tell me who you are and what you need — I'll explain Realms GOS from there.",

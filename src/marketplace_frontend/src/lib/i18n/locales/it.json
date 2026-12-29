@@ -450,40 +450,143 @@
       "tryDemo": "Prova la demo",
       "requestInvite": "Richiedi un invito",
       "alphaBadge": "Alpha, accesso anticipato",
-      "heading": "Realms: il sistema operativo di governance",
-      "lede": "Software open source con cui le comunità votano, gestiscono il denaro e tengono i registri, secondo regole che i membri possono verificare.",
+      "heading": "Che cos'è un Sistema Operativo di Governance?",
       "watchIntro": "Guarda l'introduzione (9 min, in inglese)",
-      "demoNote": "Puoi esplorare la demo senza un account. Per partecipare serve un invito."
+      "demoNote": "Puoi esplorare la demo senza un account. Per partecipare serve un invito.",
+      "what": "Immagina il nostro mondo come un computer. Il suo sistema operativo sono le istituzioni pubbliche: governi, parlamenti, tribunali e le regole che producono. Un Sistema Operativo di Governance, o GOS, è un software che esegue i processi critici di una città o di un paese in modo trasparente e verificabile, su una rete decentralizzata di computer.",
+      "why": "È importante perché oggi quel sistema operativo viene hackerato. La teoria dei giochi la chiama defezione: violare le regole a proprio vantaggio. Con l'IA, la defezione può avere un impatto globale che non si può annullare. Un GOS rende costosa la defezione, così la cooperazione conviene e può estendersi al mondo intero.",
+      "realms": "Realms GOS è un Sistema Operativo di Governance che puoi provare oggi. È gratuito e open source."
+    },
+    "world": {
+      "title": "Il nostro mondo è un computer. È stato hackerato.",
+      "design": "Le risorse naturali sono l'hardware. Le istituzioni pubbliche sono il sistema operativo. I servizi e le aziende sono le applicazioni che ci girano sopra, e tutti noi siamo gli utenti. Questo è il progetto sulla carta, e la sua forma è più o meno la stessa ovunque.",
+      "capture": "Ma a volte il sistema viene catturato: il potere finisce per servire pochi utenti invece della maggioranza. In termini informatici, è stato hackerato. Pesi e contrappesi cercano di annullare la cattura, ma troppo spesso il potere resta in mano altrui. Il danno si estende a tutti i livelli, finché gli utenti smettono di fidarsi del sistema.",
+      "sides": "Niente di tutto questo riguarda la destra o la sinistra. Molti degli scontri politici di oggi sono il sintomo di un sistema operativo carente.",
+      "alt": "Il mondo come un computer, in quattro livelli. Le istituzioni diventano rosse, e il rosso si estende alla terra, ai servizi e alle persone.",
+      "layers": [
+        {
+          "name": "Utenti",
+          "note": "persone come te e me"
+        },
+        {
+          "name": "Applicazioni",
+          "note": "servizi pubblici e aziende"
+        },
+        {
+          "name": "Sistema operativo",
+          "note": "istituzioni: governi, legislazione, regolamenti"
+        },
+        {
+          "name": "Hardware",
+          "note": "terra, energia, acqua, materiali"
+        }
+      ],
+      "callouts": [
+        {
+          "name": "Cattura",
+          "note": "quando il potere finisce per servire pochi"
+        },
+        {
+          "name": "Burocrazia",
+          "note": "scartoffie, troppi livelli, niente si muove"
+        }
+      ]
+    },
+    "hack": {
+      "title": "Come viene hackerato il sistema",
+      "intro": "La governance è un flusso di atti, e ogni atto ha le stesse cinque parti: A fa B a C, sotto lo sguardo di D, e ciò tocca E. Per esempio, un ufficio pubblico paga un'azienda per un servizio.",
+      "action": "L'atto",
+      "paper": "Sulla carta",
+      "hacked": "Hackerato",
+      "defection": "A, C e D possono tutti barare. Questa è la defezione, e nel sistema legacy di oggi il più delle volte costa poco. Più osservatori la rendono più difficile, ma anche loro possono essere catturati. Alla fine la defezione conviene spesso più della cooperazione.",
+      "alt": "E, il pubblico, paga le tasse ad A. A paga C, sotto lo sguardo di D. Poi A e C diventano rossi e il denaro torna da C ad A, mentre D chiude gli occhi.",
+      "rows": [
+        {
+          "letter": "A",
+          "role": "chi agisce",
+          "paper": "L'ufficio pubblico che ha bisogno del servizio.",
+          "hacked": "Dichiara l'emergenza e sospende la gara."
+        },
+        {
+          "letter": "B",
+          "role": "l'atto",
+          "paper": "Il pagamento del servizio.",
+          "hacked": "Il prezzo resta sigillato per cinque anni."
+        },
+        {
+          "letter": "C",
+          "role": "chi viene pagato",
+          "paper": "L'azienda che fornisce il servizio.",
+          "hacked": "Tre settimane di vita, e pagata in anticipo. Parte del denaro torna ad A."
+        },
+        {
+          "letter": "D",
+          "role": "chi vigila",
+          "paper": "Un revisore, un tribunale o un giornalista.",
+          "hacked": "Catturato anche lui, o guarda altrove."
+        },
+        {
+          "letter": "E",
+          "role": "il pubblico",
+          "paper": "Tutti quelli che ne sono toccati, e di chi sono i soldi.",
+          "hacked": "Paga, e forse non lo saprà mai."
+        }
+      ],
+      "cost": "Costo della defezione",
+      "low": "Basso"
+    },
+    "ai": {
+      "title": "Nell'era dell'IA conta più che mai",
+      "text": "L'IA concentra il potere economico e tecnologico. Questo apre la porta a forme di defezione senza precedenti, quelle che hanno un impatto globale e non si possono annullare.",
+      "quote": "Non può esserci un'IA sicura senza istituzioni affidabili, e non possono esserci istituzioni affidabili se la defezione conviene.",
+      "commitment": "Quando l'intelligenza diventa abbondante, la risorsa scarsa è l'impegno credibile: la capacità di fare promesse e mantenerle, su larga scala e senza coercizione. Più ci addentriamo nella singolarità, più diventa urgente."
+    },
+    "gos": {
+      "title": "Non possiamo impedire di barare. Possiamo renderlo costoso.",
+      "text": "Un GOS esegue ogni atto attraverso una rete decentralizzata di computer. Li gestiscono molti operatori indipendenti, e si controllano a vicenda in ogni momento: se uno bara, gli altri lo correggono. E poiché l'atto è trasparente, il pubblico stesso diventa l'osservatore. D ed E ora sono la stessa cosa.",
+      "effect": "Hackerare il sistema richiede ora mezzi molto più costosi e sofisticati e, in pratica, non conviene. La cooperazione, non la defezione, diventa il comportamento più redditizio.",
+      "limit": "Un GOS può mostrare chi ha deciso, chi è stato pagato e che cosa è stato registrato. Non può vedere se il ponte è stato davvero costruito: per questo il mondo ha ancora bisogno di testimoni onesti.",
+      "alt": "Dei computer si uniscono al pubblico, e l'atto B ora passa attraverso di loro. A, C, D ed E diventano verdi. Quando un computer diventa rosso, gli altri lo correggono.",
+      "high": "Molto alto"
+    },
+    "scale": {
+      "title": "Cooperazione su scala mondiale",
+      "text": "Distribuire un software costa quasi zero. Con un GOS, anche costruire istituzioni di cui le persone possano fidarsi, cosa mai accaduta nella storia. La chiamiamo cooperazione su larga scala.",
+      "effect": "A livello globale, la defezione su quella scala, come le guerre e altre catastrofi causate dall'uomo, diventa molto più difficile da orchestrare, e la cooperazione diventa la strategia più redditizia.",
+      "alt": "Gli stessi quattro livelli. Le istituzioni diventano un Sistema Operativo di Governance, e il rosso lascia la terra, i servizi e le persone.",
+      "callouts": [
+        {
+          "name": "Abilita autonomia e cooperazione su larga scala",
+          "note": "Incentiva l'allineamento degli utenti (umani e macchine)"
+        },
+        {
+          "name": "Costruito su uno standard",
+          "note": "Fa emergere un ecosistema aperto di app di governance"
+        },
+        {
+          "name": "Sistema Operativo di Governance",
+          "note": "Costruito su tecnologia cloud decentralizzata"
+        }
+      ]
     },
     "mission": {
       "learnMoreUrl": "https://smartsocialcontracts.org",
       "learnMore": "Leggi l'idea di fondo: Smart Social Contracts"
     },
-    "example": {
-      "title": "Per esempio",
-      "text": "Un condominio ha bisogno di un tetto nuovo. Un membro lo propone, gli altri votano e, se la proposta passa, parte il pagamento. La proposta, il voto e il pagamento restano registrati e ogni membro può verificarli.",
-      "caption": "Quella votazione in Realms GOS: un realm di prova con denaro fittizio.",
-      "alt": "La pagina di voto di un realm: la proposta di rifare il tetto, con i voti"
-    },
-    "principles": {
-      "title": "Come funziona",
-      "intro": "Quattro principi, e come il software rispetta ciascuno.",
-      "transparency": {
-        "title": "Trasparenza",
-        "description": "Decisioni, pagamenti e regole sono registrati on-chain. Chiunque può leggere le proposte di un realm e i loro risultati; i suoi membri vedono anche chi ha votato che cosa."
-      },
-      "efficiency": {
-        "title": "Efficienza",
-        "description": "I passaggi di routine li svolge il software: quando un voto approva un pagamento, il realm lo esegue."
-      },
-      "diversity": {
-        "title": "Diversità",
-        "description": "Realms non impone alcuna forma di governo. Le regole di un realm sono un programma, chiamato codice: parti da uno già pronto, come un parlamento o una democrazia diretta, e adattalo."
-      },
-      "resilience": {
-        "title": "Resilienza",
-        "description": "Un realm gira sull'Internet Computer, una rete di data center indipendenti, non sui server di una sola azienda. Se una macchina si guasta, il realm continua a funzionare."
-      }
+    "realms": {
+      "title": "Realms GOS: un GOS che puoi provare oggi",
+      "text": "Realms GOS esegue i processi centrali di una pubblica amministrazione moderna: tasse e bilanci, proposte ed elezioni, appalti pubblici, tribunali e registro fondiario. È fatto per accelerare il passaggio del mondo dalla governance legacy ai Sistemi Operativi di Governance, dal basso verso l'alto: prima le città, poi i paesi e, col tempo, il mondo intero.",
+      "globe": "gos.earth: ogni luce sul globo è un realm, una città, una regione o un paese che funziona con un GOS.",
+      "codex": "Il codice: la legislazione scritta come programma.",
+      "budget": "Il bilancio: ogni voce si può seguire, dal previsto allo speso.",
+      "simulated": "Schermate della demo: le sue città sono simulate e il suo denaro è finto.",
+      "legislation": "Legislazione come programma",
+      "network": "Una rete decentralizzata",
+      "standard": "Uno standard aperto",
+      "standardText": "Realms GOS segue GGG, lo standard Generalized Global Governance, così chiunque può creare applicazioni per esso, o GOS del tutto diversi che funzionano insieme a esso.",
+      "standardLink": "Leggi lo standard",
+      "legislationText": "Realms non impone alcuna forma di governo. Le regole di un realm sono un programma, chiamato codice: parti da uno già pronto, come un parlamento o una democrazia diretta, e adattalo.",
+      "networkText": "Un realm gira sull'Internet Computer, una rete di data center indipendenti, non sui server di una sola azienda. Se una macchina si guasta, il realm continua a funzionare."
     },
     "openSource": {
       "title": "Open source",
@@ -529,18 +632,6 @@
         "description": "Una visita a una città simulata."
       }
     },
-    "audience": {
-      "title": "Per chi è",
-      "communities": {
-        "title": "Comunità",
-        "description": "Condomini, cooperative, club e ONG che vogliono voti, denaro e registri in un unico posto, sotto gli occhi dei membri."
-      },
-      "institutions": {
-        "title": "Istituzioni pubbliche",
-        "description": "Comuni ed enti pubblici che vogliono provare prima un registro o un servizio.",
-        "contact": "Ti interessa un progetto pilota? Scrivici."
-      }
-    },
     "getStarted": {
       "title": "Inizia",
       "contact": {
@@ -548,7 +639,8 @@
       },
       "developers": {
         "button": "Leggi la documentazione"
-      }
+      },
+      "pilot": "Ti interessa un progetto pilota? Scrivici."
     },
     "explainer": {
       "greeting": "Sono Ashoka. Dimmi chi sei e di cosa hai bisogno — ti spiego Realms GOS da lì.",

@@ -53,12 +53,19 @@ test.describe('marketplace_frontend smoke', () => {
   test('about route recycles Realms GOS landing sections', async ({ page }) => {
     await page.goto('/about');
 
-    for (const name of ['Realms: the Governance Operating System', 'For example', 'How it works', "What works, and what doesn't yet", "Who it's for", 'Get started']) {
+    for (const name of ['What is a Governance Operating System?', 'Our world is a computer. It has been hacked.', 'How the system gets hacked', 'In the era of AI', 'We can make it expensive', 'Cooperation that scales', 'Realms GOS: a GOS you can try today', "What works, and what doesn't yet", 'Get started']) {
       await expect(page.getByRole('heading', { name })).toBeVisible();
     }
     await expect(page.locator('.about-hero').getByRole('link', { name: 'Try the demo' })).toHaveAttribute('href', 'https://demo.gos.earth');
     await expect(page.getByRole('link', { name: 'See the code on GitHub' })).toBeVisible();
-    await expect(page.locator('.about li')).toHaveCount(8);
+    await expect(page.locator('.about li')).toHaveCount(8 + 6 + 7);
+    await expect(page.locator('.about tbody tr')).toHaveText([/^A who acts/, /^B the action/, /^C who gets paid/, /^D who watches/, /^E the public/]);
+    for (const [i, name] of ['world-hacked', 'action-hacked', 'action-gos', 'world-gos'].entries()) {
+      const drawing = page.locator('.about .picture img').nth(i);
+      await drawing.scrollIntoViewIfNeeded();
+      await expect(drawing).toHaveAttribute('src', `/images/${name}.svg`);
+      await expect.poll(() => drawing.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    }
     await expect(page.getByText(/passport/i)).toHaveCount(0);
     await expect(page.locator('.about-hero').getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
     await expect(page.getByRole('link', { name: 'Request an invitation' })).toHaveAttribute('href', 'https://va87xmcmgum.infomaniak.site');
