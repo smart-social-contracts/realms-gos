@@ -349,18 +349,26 @@ def test_a_codex_s_own_code_makes_a_retired_name_again():
     assert out["ok"] and out["took_over"] is True and Department["Parks"] is not None
 
 
-def test_a_codex_installed_again_makes_the_department_it_seeds_again_after_it_was_deleted():
-    from test_codex import package
+def test_a_codex_installed_again_makes_the_department_it_seeds_again_after_it_was_deleted_and_pays_salaries():
+    from test_codex import hook, manifest
     from test_codex_voting_rules import set_up
 
-    seed = {"departments": [{"name": "Parks", "description": "Parks and gardens"}]}
-    set_up("syntropia", seed=seed)  # Syntropia makes the departments its manifest seeds; Agora 2.0.0 makes its own in code
+    source = ("from ggg_sdk import hook, realm\n\n\n@hook\ndef init(args):\n"
+              "    realm.seed()\n\n\n@hook\ndef pay(args):\n    realm.run_payroll('beta')\n")
+    works = {"name": "Works", "fund": "WORKS", "positions": [{"title": "gardener", "salary": 0.00002}]}
+    seeds = {"hooks": ["init", "pay"], "seed": {"departments": [{"name": "Parks", "description": "Parks and gardens"}, works]},
+             "capabilities": ["department_create", "department_list", "fund_create", "profile_create", "position_create",
+                              "payroll_run"]}
+    set_up()
+    ok("codex_install", "frank", manifest=manifest(**seeds), source=source)
     ok("department_delete", "ctl", department="Parks")
     world.seat("infrastructure.organiser", "carla", Department["Infrastructure"], "org.create")
     world.policy(Department["Infrastructure"], 1, 1)
     assert "only the root" in call("department_create", "carla", department="Parks", parent="Infrastructure")["error"]
-    ok("codex_install", "frank", **package("syntropia", seed=seed, version="1.3.2"))
+    ok("codex_install", "frank", manifest=manifest("1.1.0", **seeds), source=source)
     assert Department["Parks"].description == "Parks and gardens"
+    assert Position["works.gardener"].salary == 2_000 and Department["Works"].fund.id == "WORKS"
+    assert [(e["op"], e["ok"]) for e in hook("pay")["effects"]] == [("payroll_run", True)]  # Works alone has a fund and salaries
 
 
 @pytest.mark.parametrize("left", ["authority", "document"])

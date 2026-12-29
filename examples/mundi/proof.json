@@ -6,13 +6,13 @@
   "test_sign_in": false,
   "day_seconds": 60,
   "realms": [
-    {"name": "ardenia", "codex": "dominion", "seed": 11, "demo": "examples/demo/realm1",
+    {"name": "ardenia", "codex": "dominion", "currency": "DOM", "seed": 11, "demo": "examples/demo/realm1",
      "population": {"compliant": 7, "watchful": 3, "exploiter": 3, "apathetic": 1}},
     {"name": "borealis", "codex": "agora", "seed": 22, "demo": "examples/demo/realm2",
      "population": {"compliant": 6, "watchful": 3, "exploiter": 2, "apathetic": 1}},
-    {"name": "cyrene", "codex": "syntropia", "seed": 33, "demo": "examples/demo/realm3",
+    {"name": "cyrene", "codex": "syntropia", "office": "registry.registrar", "seed": 33, "demo": "examples/demo/realm3",
      "population": {"compliant": 6, "watchful": 3, "exploiter": 2, "apathetic": 1}},
-    {"name": "delos", "codex": "dominion", "seed": 44, "demo": "examples/demo/realm1",
+    {"name": "delos", "codex": "dominion", "currency": "DOM", "seed": 44, "demo": "examples/demo/realm1",
      "population": {"compliant": 4, "watchful": 2}}
   ]
 }

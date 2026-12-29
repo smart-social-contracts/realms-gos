@@ -34,7 +34,7 @@ let realm: StandaloneRealm;
 
 test.beforeAll(async () => {
 	realm = loadRealm();
-	// The codex's departments decide by two of their seats, and nobody holds one here: the journey budgets two
+	// The codex's departments decide by more than one of their seats, and nobody holds one here: the journey budgets two
 	// departments of its own, which decide as one officer does, as every department a realm makes starts.
 	const departments = (await rows<{ id: string }>('Department')).map((d) => d.id);
 	const funds = (await rows<{ id: string }>('Fund')).map((f) => f.id);
@@ -432,7 +432,7 @@ test('a payment the budget line cannot meet is refused first, naming the line an
 });
 
 test('a vote gives the member the finance role, with which they amend the budget; a vote takes it away', async () => {
-	const profile = 'economy.finance_officer';
+	const profile = 'economy.tax_officer';
 	const amend = { budget, planned: 400_000 };
 	await leavesUnchanged(['Budget'], async () => {
 		await refused('budget_amend', amend, member, /needs org\.manage_budget/);

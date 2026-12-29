@@ -220,22 +220,22 @@ export const builtinCodices: CodexListing[] = [
   codex(
     'agora', 'agora',
     'Agora',
-    'A migration codex for an existing public administration moving its IT to Realms GOS. The population already exists, so citizens join by registration code or bulk import; once live, the realm runs direct democracy, justice, procurement, welfare and real-time double-entry accounting.',
-    '1.0.0', '🏛️', 'governance',
+    'A parliamentary democracy for an existing public administration moving its IT to Realms GOS: a Parliament, a Government with Economy under it, and Justice. The population already exists, so citizens join by registration code or bulk import.',
+    '2.0.2', '🏛️', 'governance',
     'agora',
   ),
   codex(
     'dominion', 'dominion',
     'Dominion',
-    'A direct democracy with progressive taxation. Citizens propose and vote on decisions collectively while a tax system funds realm operations.',
-    '0.1.0', '👑', 'governance',
+    'A dictatorship: one body, the Government, decides everything by a vote among its own members, and fills its own seats. Citizens pay, apply and bring disputes, but do not propose or vote.',
+    '2.0.0', '👑', 'governance',
     'dominion',
   ),
   codex(
     'syntropia', 'syntropia',
     'Syntropia',
-    'A full-featured representative democracy with three branches of government — parliament, executive, and judiciary — plus universal welfare, progressive taxation, and territorial governance.',
-    '1.0.0', '🌿', 'governance',
+    'A direct democracy for a new city built from scratch: any citizen proposes, all citizens decide, and nobody governs above them. Newcomers are invited by a registrar and vote once their deposit is paid.',
+    '2.0.0', '🌿', 'governance',
     'syntropia',
   ),
 ];

@@ -16,8 +16,7 @@
 #      token, branding, languages, launch), a second member joins, proposals of each kind are
 #      voted and executed, and each extension's main operation is run.
 #
-#   scripts/e2e_ui.sh                       # syntropia
-#   E2E_CODEX=agora scripts/e2e_ui.sh       # another codex
+#   scripts/e2e_ui.sh                       # agora, whose founder goes on as an administrator, as the tests need
 #   scripts/e2e_ui.sh --headed              # extra args go to `playwright test`
 #
 # Environment: CASALS_HOME (as for up.sh -e local), E2E_CODEX, E2E_DIR (work dir,
@@ -34,8 +33,8 @@ python3 "$REALMS_DIR/scripts/e2e_standalone_realm.py" \
   --casals-home "$CASALS_HOME" \
   --identity "${REALM_IDENTITY:-local-dev}" \
   --project "$E2E_DIR/standalone-realm" \
-  --codex "${E2E_CODEX:-syntropia}" \
+  --codex "${E2E_CODEX:-agora}" \
   --out "$REALM_JSON"
 
 cd "$REALMS_DIR/src/realm_frontend"
-E2E_CODEX="${E2E_CODEX:-syntropia}" REALM_JSON="$REALM_JSON" npx playwright test -c playwright.standalone.config.ts "$@"
+E2E_CODEX="${E2E_CODEX:-agora}" REALM_JSON="$REALM_JSON" npx playwright test -c playwright.standalone.config.ts "$@"

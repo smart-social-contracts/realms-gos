@@ -564,7 +564,7 @@ def realm_deploy_realm_command(
             "display_name": realm_name,
             "manifesto": f"Realm created from CLI: {realm_name}",
             "welcome_message": f"Welcome to {realm_name}!",
-            "codex": {"package": "syntropia", "version": "latest"},
+            "codex": {"package": "agora", "version": "latest"},
             "extensions": ["all"],
         },
         "network": network,

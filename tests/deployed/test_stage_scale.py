@@ -1,17 +1,17 @@
-"""A realm of a few hundred members enters beta under our codices, Agora and Syntropia, on the real wasm.
+"""A realm of a few hundred members enters beta under our codices on the real wasm.
 
-Both answer ``on_stage_change`` to beta by scheduling their billing (``bill_beta``), which gives a page of 100 members a
-run, an hour apart, a membership invoice and a notice each for every member who is not an admin (Syntropia also asks
-each of them for their identity), and a payroll run for each salaried department. A legacy codex's hook and all of its
+They answer ``on_stage_change`` to beta by scheduling their billing (``bill_beta``), which gives a page of 100 members a
+run, an hour apart, a membership invoice and a notice each for every member who is not an admin (only Agora leaves one),
+and a payroll run for each salaried department. A legacy codex's hook and all of its
 effects run in the message that calls it, and ``realm_stage_set`` is decided by a vote of the whole realm: the message
-that closes the vote, here its deadline's, runs the hook, and each run of the billing has a message of its own.
+that closes the vote, here its deadline's, runs the hook, and each run of the billing has a message of its own. Of
+Dominion, whose citizens do not vote, only the stage change is measured here: realms-codices takes it to beta.
 
 Each realm launches with its codex and enrolls its members in the heap, as ``user_import`` enrolls them (which would
 take a vote after the launch). Then a fifth of the members vote yes to enter beta, the quorum the codices declare, and
 the week they declare for a vote passes. What a realm of each size gets: the vote concludes, the realm is in beta,
-every member has, over the pages, exactly one membership invoice and one notice of it, Syntropia's members one request
-for their identity each, and a second try bills nobody again: closing the proposal again is refused, and another vote
-to enter beta concludes failed.
+every member has, over the pages, exactly one membership invoice and one notice of it, and a second try bills nobody
+again: closing the proposal again is refused, and another vote to enter beta concludes failed.
 
 ``test_one_message_carries_the_stage_change`` measures what the stage change itself spends in the heap, at three
 sizes, and undoes it by trapping: the costs table has each count and how many members one update message (40 B
@@ -27,7 +27,7 @@ from network import Network
 
 CODICES = pathlib.Path(__file__).resolve().parents[2] / "codices" / "codices"
 LIMIT = 40_000_000_000  # the instructions of one update message
-WEEK = 7 * 86400  # the voting window both codices declare
+WEEK = 7 * 86400  # the voting window Agora and Syntropia declare
 HOUR = 3600
 # A long message runs in slices of 2 B instructions, a round each (deterministic time slicing): one that reaches the
 # limit takes 20 rounds.
@@ -100,7 +100,7 @@ def spent_on_the_stage_change(realm):
     raise AssertionError("the trial did not trap")
 
 
-@pytest.mark.parametrize("codex", ["agora", "syntropia"])
+@pytest.mark.parametrize("codex", ["agora", "dominion", "syntropia"])
 def test_one_message_carries_the_stage_change(net, costs, codex):
     realm = launched(net, codex, f"{codex}-measured")
     spent, have = {}, 0
@@ -131,13 +131,12 @@ def tally(cls, keep, key):
         start = int(rows[-1]._id) + 1
 print(json.dumps({
     "invoices": tally(Invoice, lambda i: i.reason == "membership", lambda i: i.payer),
-    "billing": tally(Notification, lambda n: n.topic == "billing", lambda n: n.recipient),
-    "identity": tally(Notification, lambda n: n.topic == "identity", lambda n: n.recipient)}))
+    "billing": tally(Notification, lambda n: n.topic == "billing", lambda n: n.recipient)}))
 '''
 
 
 def tallies(realm):
-    """Per member (``User:<id>``): their membership invoices, billing notices and identity requests."""
+    """Per member (``User:<id>``): their membership invoices and billing notices."""
     out = realm.shell(TALLY)
     assert "Traceback" not in out, out
     return json.loads(out.strip().splitlines()[-1])
@@ -175,8 +174,9 @@ def finalize(realm, pid):
 def test_the_vote_to_enter_beta_concludes_and_bills_each_member_once(net, codex, members):
     realm = launched(net, codex, f"{codex}-{members}")
     people = enroll(realm, 0, members)
-    billed = {f"User:{p}" for p in people}  # every member but the founder, who is an administrator
-    asked = {*billed, f"User:{net.people['founder']}"}
+    billed = {f"User:{p}" for p in people}
+    if codex == "syntropia":  # where the founder is a citizen like any other, and no administrator
+        billed.add(f"User:{net.people['founder']}")
     filed = file_beta(realm)
     assert filed["ok"], filed
     pid = filed["proposal"]
@@ -199,7 +199,6 @@ def test_the_vote_to_enter_beta_concludes_and_bills_each_member_once(net, codex,
     counted = tallies(realm)
     assert counted["invoices"] == {m: 1 for m in billed}
     assert counted["billing"] == {m: 1 for m in billed}
-    assert counted["identity"] == ({m: 1 for m in asked} if codex == "syntropia" else {})
     health = realm.ok("codex_status", "founder", query=True)
     assert health["healthy"], health["problem"]
 

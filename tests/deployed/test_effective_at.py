@@ -31,16 +31,16 @@ def codex_of(name):
 
 @pytest.fixture(scope="module")
 def realm(wasm_of, people):
-    """A launched realm of Alice and Bob under the Dominion codex, with `FUNDS` DOM in its root fund."""
+    """A launched realm of Alice and Bob under the Agora codex, with `FUNDS` DEMO in its root fund."""
     realm = Canister(wasm_of("production"), installer=people["installer"])
     ctl, founder, alice, bob = (people[k] for k in ("ctl", "founder", "alice", "bob"))
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=False)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_step", founder, step="tokens", accounting_currency="DOM", accounting_currency_decimals=8)
+    ok(realm, "setup_step", founder, step="tokens", accounting_currency="DEMO", accounting_currency_decimals=8)
     ledger = mock_ledger.install(realm.pic, FUNDS)
-    ok(realm, "token_register", ctl, symbol="DOM", ledger=ledger, decimals=8)
-    ok(realm, "codex_install", founder, **codex_of("dominion"))
+    ok(realm, "token_register", ctl, symbol="DEMO", ledger=ledger, decimals=8)
+    ok(realm, "codex_install", founder, **codex_of("agora"))
     # A proposal closes as soon as its outcome is certain, instead of after the voting window. Set in setup: from the
     # launch the whole realm votes on it.
     ok(realm, "governance_update", ctl, voting_window=0)
@@ -73,7 +73,7 @@ def proposal(realm, who, proposal_id):
 
 
 def by_citizens(realm, people, op, **args):
-    """``op`` with ``args`` as the Dominion codex decides every governed call after the launch: as a vote of all the
+    """``op`` with ``args`` as the Agora codex decides every governed call after the launch: as a vote of all the
     citizens. The controller files it and the founder, Alice and Bob vote yes until it has run."""
     filed = ok(realm, op, people["ctl"], **args)
     assert filed.get("requires_vote"), filed
@@ -85,7 +85,7 @@ def by_citizens(realm, people, op, **args):
 
 
 def root_balance(realm, who):
-    return int(ok(realm, "treasury_view", who, query=True)["funds"]["ROOT"].get("DOM", "0"))  # Money: digits
+    return int(ok(realm, "treasury_view", who, query=True)["funds"]["ROOT"].get("DEMO", "0"))  # Money: digits
 
 
 def active_codex(realm, who):
@@ -97,9 +97,7 @@ def test_a_transfer_and_a_codex_install_take_effect_at_their_time_across_an_upgr
     before = active_codex(realm, ctl)
     effective_at = realm.now() + HOUR
     transfer = file_and_pass(realm, people, "Pay Bob", pay(realm, bob, 400), effective_at)
-    # Another codex under which the controller still decides alone for the root department, as later tests need: Agora
-    # and others put that to a vote once the realm has launched.
-    second = codex_of("dominion")
+    second = codex_of("agora")
     second["manifest"] = {**second["manifest"], "id": "second", "name": "second"}
     install = file_and_pass(realm, people, "Adopt a second codex", {"op": "codex_install", "args": second},
                             effective_at)
@@ -217,7 +215,7 @@ GOVERNED = Types.Variant({"Done": Types.Opt(Types.Text), "Proposed": Types.Text}
 
 def test_ggg_proposal_stop_replies_done_without_an_id_then_proposed_under_a_voting_policy(realm, people):
     """Last in the file: it gives the root department a seat and a voting policy, and nothing after it expects the old
-    ones. Under the Dominion codex no one decides alone for the root: the citizens' vote gives the founder its one seat,
+    ones. Under the Agora codex no one decides alone for the root: the citizens' vote gives the founder its one seat,
     which decides alone, first."""
     founder, alice = people["founder"], people["alice"]
     by_citizens(realm, people, "position_create", department="Administration", position="administration.chair",

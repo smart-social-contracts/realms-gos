@@ -18,7 +18,7 @@
 		saveSetupToken,
 		startSetupLaunch
 	} from '$lib/setup/api';
-	import { defaultCodexBranding, fetchCodexDescription, repositoryUrl } from '$lib/setup/codexDocs';
+	import { defaultCodexBranding, repositoryUrl } from '$lib/setup/codexDocs';
 	import { httpsOnly } from '$lib/outside-links';
 	import type { AvailableCodex, SetupLaunchState, SetupState } from '$lib/setup/types';
 	import {
@@ -132,7 +132,6 @@
 	let manifestoTouched = $state(false);
 	let leftSetup = $state(false);
 	let urlSynced = $state(false);
-	let codexDescriptions = $state<Record<string, string>>({});
 	let draftAssetsLoading = $state(false);
 	let identityDraftTimer: ReturnType<typeof setTimeout> | null = null;
 	let launchPollTimer: ReturnType<typeof setInterval> | null = null;
@@ -186,11 +185,7 @@
 	);
 	const summaryTokenSymbol = $derived(resolveReviewTokenSymbol(setupState));
 	const selectedCodex = $derived(codices.find((codex) => codex.id === selectedCodexId) ?? null);
-	const selectedCodexDescription = $derived(
-		selectedCodex
-			? (codexDescriptions[selectedCodex.id] ?? selectedCodex.description ?? '')
-			: ''
-	);
+	const selectedCodexDescription = $derived(selectedCodex?.description ?? '');
 	const selectedCodexBranding = $derived(
 		selectedCodexId ? defaultCodexBranding(selectedCodexId) : null
 	);
@@ -427,16 +422,6 @@
 		}
 	}
 
-	async function loadCodexDescriptions(available: AvailableCodex[]) {
-		const entries = await Promise.all(
-			available.map(async (codex) => {
-				const description = await fetchCodexDescription(codex.id, codex.description ?? '');
-				return [codex.id, description] as const;
-			})
-		);
-		codexDescriptions = Object.fromEntries(entries);
-	}
-
 	async function ensureDraftAssetsLoaded() {
 		const branding = setupState?.draft?.branding;
 		if (!branding || draftAssetsLoading) return;
@@ -549,7 +534,6 @@
 			}
 			codices = available.filter((codex) => isSetupCatalogCodex(codex.id));
 			applySetupState(state);
-			void loadCodexDescriptions(available);
 			if (!selectedCodexId && codices.length > 0) {
 				selectedCodexId = codices[0].id;
 				selectedVersion = latestVersion(codices[0]);

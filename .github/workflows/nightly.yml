@@ -144,12 +144,12 @@ jobs:
       # languages, launch) and checks the launched realm in the UI and on chain.
       # The realm gets the core extensions and the codex's dependencies, frontends
       # included, so build every extension bundle and publish them with the codex.
-      - name: Publish the extensions and the codex under test (syntropia)
+      - name: Publish the extensions and the codex under test (agora)
         working-directory: realms
         run: |
           export TERM=xterm
           realms files build
-          scripts/up.sh -e local --publish-only --yes --codices syntropia
+          scripts/up.sh -e local --publish-only --yes --codices agora
 
       - name: Install Playwright chromium
         working-directory: realms/src/realm_frontend
@@ -159,7 +159,7 @@ jobs:
         working-directory: realms
         env:
           E2E_DIR: ${{ runner.temp }}/realms-e2e
-          E2E_CODEX: syntropia
+          E2E_CODEX: agora
         run: |
           export TERM=xterm
           scripts/e2e_ui.sh

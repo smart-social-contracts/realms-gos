@@ -2,7 +2,8 @@
 
 Each realm is born the way a person makes one: ``request_deployment`` on the realm registry, which the portal's wizard
 sends, signed by the founder. The founder's key is geister's key for (seed, "founder"), made with this machine's geister
-secret file, so the swarm's administration is the realm's administrator. Then the founder does what the wizard does at
+secret file, so the swarm's administration is the realm's administrator, where the codex keeps one after the launch, or
+sits in the ``office`` the mundus file gives its founder. Then the founder does what the wizard does at
 launch (extensions, branding, setup steps, launch) and opens the realm to a browser with two invite codes.
 
 What each realm became is kept in ``<state>/realms/<name>.json``.
@@ -247,6 +248,14 @@ def checkout_package(m, package: str):
     return None
 
 
+def ask(call, op: str, args: dict) -> dict:
+    """``op`` as the founder or, where the realm's codex left them no permission for it, the proposal they file for it."""
+    reply = call(op, args)
+    if reply.get("kind") != "forbidden":
+        return reply
+    return {**call("proposal_create", {"title": op, "action": {"op": op, "args": args}}), "requires_vote": True}
+
+
 def install_one(call, args: dict, launched: bool) -> dict:
     """``extension_install`` with ``args`` as the founder: in setup at once, the checksum it names approved by the
     founder; after the launch, as a realm-wide proposal that names it, which the founder votes for (``ok`` once it ran;
@@ -425,7 +434,7 @@ def launch(m, name: str) -> bool:
     symbol = currency(m, name)
     if "tokens" in todo:
         do("setup_step", step="tokens", accounting_currency=symbol, accounting_currency_decimals=8)
-    # A codex bills in its own token (dominion: DOM): unregistered, its hooks fail ("unknown Token 'DOM'").
+    # The codex bills in it: unregistered, its hooks fail ("unknown Token 'DOM'").
     do("token_register", symbol=symbol, ledger=token_ledger(m, name), decimals=8, fee=10_000)
     record["extensions"] = install_extensions(m, call, record["codex"], e.get("extensions", []))
     texts = looks(m, name)
@@ -435,11 +444,13 @@ def launch(m, name: str) -> bool:
     do("governance_update", voting_window=m.spec.get("voting_window", 180))
     if m.spec.get("test_sign_in", True):
         do("realm_configure", test_mode=True, test_flags=TEST_FLAGS)
-    out = do("setup_launch")
     invites = {}
-    for profile, uses in (("member", 50), ("admin", 5)):
+    for profile, uses in (("member", 50), ("admin", 5)):  # in setup: from the launch on, a codex may not let the founder invite
         made = do("invite_create", profile=profile, code=f"{name}-{profile}", max_uses=uses)
         invites[profile] = (made.get("invite") or {}).get("code", "")
+    if e.get("office"):
+        do("appoint", position=e["office"], user=record["founder"])
+    out = do("setup_launch")
     status = call("status", read=True)
     record.update(launch_steps=steps, launched=bool(out.get("ok")), status=status.get("status"),
                   browser_invites=invites)
@@ -479,7 +490,7 @@ def sign_in(m, test: bool) -> None:
 
     for record in records(m):
         call = as_founder(m, record)
-        out = call("realm_configure", {"test_mode": test, "test_flags": {k: test for k in TEST_FLAGS}})
+        out = ask(call, "realm_configure", {"test_mode": test, "test_flags": {k: test for k in TEST_FLAGS}})
         print(f"  {record['name']}: {outcome(out, call, vote=True)[1] if out.get('ok') else out.get('error')}")
     dr = platform(m)
     b = dr.bindings(dr.conductor_backend())
@@ -529,7 +540,7 @@ def urls(m) -> str:
         lines += [f"{r['display_name']} ({r['name']}: {layer or r['codex'] or 'no codex'}, {r.get('status', 'not launched')})",
                   f"  open     {r['frontend_url']}/",
                   f"  join     {r['frontend_url']}{join}",
-                  f"  invites  member {codes.get('member', '-')}   admin {codes.get('admin', '-')}",
+                  f"  invites  member {codes.get('member', '-')}   admin {codes.get('admin', '-')} (a member, if the codex has no admins)",
                   f"  backend  {r['backend']}   founder {r['founder']}"]
         for q in r.get("quarters", []):
             lines.append(f"  quarter  {q['name']}  http://{q['frontend']}.localhost:{port(m)}/   backend {q['backend']}"

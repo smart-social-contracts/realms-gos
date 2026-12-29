@@ -18,7 +18,7 @@ export interface StandaloneRealm {
 	token_ledger: string;
 	founder: string;
 	founder_seed: string;
-	/** An invite code for the people the specs make: the realm takes members by invitation (syntropia). */
+	/** An invite code for the people the specs make: the realm takes members by invitation (agora). */
 	invite_code: string;
 	name: string;
 	/** The icp identity that deployed the realm (a standalone realm's file names it). */

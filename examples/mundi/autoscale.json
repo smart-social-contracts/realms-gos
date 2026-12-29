@@ -6,7 +6,7 @@
   "test_sign_in": false,
   "day_seconds": 60,
   "realms": [
-    {"name": "ardenia", "codex": "dominion", "seed": 11, "demo": "examples/demo/realm1",
+    {"name": "ardenia", "codex": "agora", "seed": 11, "demo": "examples/demo/realm2",
      "population": {"compliant": 10, "watchful": 3, "apathetic": 2}}
   ]
 }

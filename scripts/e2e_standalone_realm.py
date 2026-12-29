@@ -182,7 +182,7 @@ def main() -> None:
     parser.add_argument("--name", default="E2E Realm")
     parser.add_argument("--project", default="/tmp/e2e/standalone-realm", help="icp project directory (recreated)")
     parser.add_argument("--out", default="/tmp/e2e/realm.json")
-    parser.add_argument("--codex", default="syntropia", help="install this codex's dependencies ('' for none)")
+    parser.add_argument("--codex", default="agora", help="install this codex's dependencies ('' for none)")
     parser.add_argument("--wait", type=int, default=0, help="seconds to wait for a package still being published")
     parser.add_argument("--no-extensions", action="store_true", help="leave the realm without extensions")
     opts = parser.parse_args()
@@ -267,7 +267,7 @@ def main() -> None:
         return reply
 
     setup_op("host_join_screen", {"text": JOIN_SCREEN})
-    # The realm takes members by invitation (syntropia): one code, made in setup, for the people the specs make.
+    # The realm takes members by invitation (agora): one code, made in setup, for the people the specs make.
     invite_code = setup_op("invite_create", {"max_uses": 50})["invite"]["code"]
 
     installed = {}

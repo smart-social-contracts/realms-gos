@@ -1,8 +1,8 @@
 {
   "type": "realm",
   "name": "Dominion",
-  "manifesto": "A projection of where the world is likely heading: centralized, technocratic governance where algorithms, surveillance, and simulated consent replace genuine democratic agency.",
-  "welcome_message": "Welcome to Dominion. Efficient governance through algorithmic oversight. Your compliance ensures collective prosperity.",
+  "manifesto": "A dictatorship: one body, the Government, decides everything by a vote among its own members. Citizens do not vote.",
+  "welcome_message": "Welcome to Dominion. The Government decides; you can follow what it does, pay what you owe and take a dispute to court.",
   "codex": {
     "package": {
       "name": "dominion",

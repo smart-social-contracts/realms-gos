@@ -1,8 +1,8 @@
 {
   "type": "realm",
   "name": "Syntropia",
-  "manifesto": "A possible evolutionary future enabled by smart social contracts and Realms GOS, where governance becomes protocol-based, adaptive, and freely chosen through a competitive ecosystem of AI-powered governors.",
-  "welcome_message": "Welcome to Syntropia. Experience adaptive, protocol-based governance where AI-powered systems compete to serve your evolving needs.",
+  "manifesto": "A direct democracy for a new city built from scratch. Any citizen proposes, all citizens decide, and nobody governs above them. Registrars and judges, whom the city elects and removes, work on single cases.",
+  "welcome_message": "Welcome to Syntropia. Propose what the city needs, and decide on it together with everyone else.",
   "codex": {
     "package": {
       "name": "syntropia",

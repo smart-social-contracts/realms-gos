@@ -1992,12 +1992,20 @@ def _existing_geister_indexes() -> List[int]:
 
 
 def members_invite(backend_id: str, network: str, identity: str, uses: int) -> str:
-    """The code of an invite for ``uses`` members, made by the deploy identity, who may invite there (the founder's
-    admin profile, or a controller): a realm whose registration is closed takes members by invitation only."""
+    """The code of an invite for ``uses`` members, made by the deploy identity, who may invite there (the founder before
+    the launch, or a controller): a realm whose registration is closed takes members by invitation only."""
     console.print(f"  invite_create for {uses} members")
     reply = _realm_op(backend_id, "invite_create", {"max_uses": uses, "expires_in": 3600}, network, identity,
                       stage="members")
     return reply["invite"]["code"]
+
+
+def ensure_members_invite(merged: Dict[str, Any], backend_id: str, network: str, identity: str) -> None:
+    """The invite the ``members`` stage needs, where there is none yet. Asked before the launch too: from it, a codex may
+    not let the founder invite."""
+    count = int(merged.get("members") or 0)
+    if count > 0 and not merged.get("invite_codes") and not merged.get("open_registration"):
+        merged["invite_codes"] = [members_invite(backend_id, network, identity, count)]
 
 
 def join_geister_members(
@@ -2033,9 +2041,8 @@ def join_geister_members(
             f"(`geister mode local`). {GEISTER_INSTALL_HINT}",
         )
 
+    ensure_members_invite(merged, backend_id, network, identity)
     invite_codes = merged.get("invite_codes") or []
-    if not invite_codes and not merged.get("open_registration"):
-        invite_codes = [members_invite(backend_id, network, identity, count)]
     created: List[Dict[str, str]] = []
     for i in range(count):
         agent_name = geister_agent_name(start + i)
@@ -2652,6 +2659,8 @@ def new_command(
                 if setup_already_complete(backend_id, network, identity):
                     console.print("  realm already launched — skipping")
                 else:
+                    if "members" in run_ids:
+                        ensure_members_invite(merged, backend_id, network, identity)
                     launch_realm(backend_id, network, identity)
             member_rows: List[Dict[str, str]] = []
             if "members" in run_ids:
@@ -2817,6 +2826,8 @@ def new_command(
             if setup_already_complete(backend_id, network, identity):
                 console.print("  realm already launched — skipping")
             else:
+                if "members" in run_ids:
+                    ensure_members_invite(merged, backend_id, network, identity)
                 launch_realm(backend_id, network, identity)
 
         member_rows = []

@@ -168,16 +168,16 @@ test('an extension upgrade is voted and executed', async ({ page }) => {
 test('a codex install is voted and executed', async ({ page }) => {
 	const active = await readOp(realm, 'codex_status', { count: 1 }, founderIdentity(realm));
 	const [, running] = (active.codex as { id: string }).id.split('@');
-	const newer = publishNextVersion(realm, 'codices/codices/syntropia', running);
+	const newer = publishNextVersion(realm, 'codices/codices/agora', running);
 	await installByVote(
 		page,
-		`Install syntropia ${newer} ${RUN}`,
+		`Install agora ${newer} ${RUN}`,
 		'codex_install',
-		'syntropia',
+		'agora',
 		newer
 	);
 	const status = await readOp(realm, 'codex_status', { count: 1 }, founderIdentity(realm));
-	expect((status.codex as { id: string }).id).toBe(`syntropia@${newer}`);
+	expect((status.codex as { id: string }).id).toBe(`agora@${newer}`);
 });
 
 // The founder is the realm's first administrator, and here the members decide who is one: a vote takes the role away and
