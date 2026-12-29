@@ -26,12 +26,12 @@ def test_story(realm, people):
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
     ok(realm, "setup_step", founder, step="realm", name="Agora", open_registration=False)
     ok(realm, "setup_step", founder, step="trust_policy", require_marketplace_approval=False)
-    ok(realm, "setup_step", founder, step="tokens", accounting_currency="DOM", accounting_currency_decimals=8)
-    ok(realm, "token_register", ctl, symbol="DOM", ledger="ryjl3-tyaaa-aaaaa-aaaba-cai", decimals=8)
-    dominion = CODICES / "dominion"
-    out = ok(realm, "codex_install", founder, manifest=json.loads((dominion / "manifest.json").read_text()),
-             source=(dominion / "backend" / "hooks.py").read_text())
-    assert out["codex"].startswith("dominion@")
+    ok(realm, "setup_step", founder, step="tokens", accounting_currency="DEMO", accounting_currency_decimals=8)
+    ok(realm, "token_register", ctl, symbol="DEMO", ledger="ryjl3-tyaaa-aaaaa-aaaba-cai", decimals=8)
+    agora = CODICES / "agora"
+    out = ok(realm, "codex_install", founder, manifest=json.loads((agora / "manifest.json").read_text()),
+             source=(agora / "backend" / "hooks.py").read_text())
+    assert out["codex"].startswith("agora@")
     # A proposal closes as soon as its outcome is certain. Set in setup: from the launch the whole realm votes on it.
     ok(realm, "governance_update", ctl, voting_window=0)
     realm.launch(founder)
@@ -43,8 +43,8 @@ def test_story(realm, people):
     assert "invite" in refused(realm, "realm_join", bob)
     ok(realm, "realm_join", alice, code=code)
     ok(realm, "realm_join", bob, code=code)
-    invoices = ok(realm, "my_invoices", alice, query=True)["invoices"]
-    assert invoices and invoices[0]["reason"] == "registration" and invoices[0]["symbol"] == "DOM", invoices
+    notices = ok(realm, "notification_list", alice, query=True)["notifications"]
+    assert [n["title"] for n in notices] == ["Welcome to Agora"], notices  # by the codex, which bills nobody yet
     status = ok(realm, "codex_status", ctl, query=True)
     assert status["healthy"], status["problem"]
 

@@ -14,7 +14,7 @@ from core import layered_codex as store
 import fake_chain
 from core import op
 import world
-from ggg import Codex, Department, Event, Invoice, LayeredCodex, Proposal, Realm, Token
+from ggg import Codex, Department, Event, Invoice, LayeredCodex, Proposal, Realm
 from kit import call, denied, fire_timers, ok, rows, touch
 from registry_digest import approved_for
 from test_spec import spec_ops
@@ -290,8 +290,7 @@ def test_a_community_adopting_agora_staffs_its_economy_department():
 @pytest.mark.parametrize("name", ["agora", "dominion", "syntropia"])
 def test_rewritten_codex_hooks_run_against_the_world(name):
     build()
-    Token(id="DOM", ledger="dom-ledger", decimals=8)
-    Realm["1"].status = "beta"
+    Realm["1"].status, Realm["1"].accounting_currency = "beta", "REALM"  # Syntropia asks a deposit in a realm with money
     pkg = package(name)
     hooks, declared, specified = pkg["manifest"]["hooks"], pkg["manifest"]["capabilities"], spec_ops()[0]
     assert set(declared) <= set(specified)
@@ -313,7 +312,7 @@ def test_rewritten_codex_hooks_run_against_the_world(name):
         for e in out["effects"]:
             assert e["op"] in declared and "not declared" not in e.get("error", ""), e
     registered = runs[1]["effects"]
-    assert [e["op"] for e in registered] == ["invoice_create", "notification_send"]
+    assert (registered[0]["op"], registered[-1]["op"]) == ("invoice_create", "notification_send")
     assert registered[0]["ok"] and Invoice[registered[0]["invoice"]].payer == "User:bob", registered[0]
 
 

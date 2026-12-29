@@ -21,13 +21,13 @@ def mundus(tmp_path, realms, codices=None):
 
 
 def test_the_mundus_file_names_the_currency(tmp_path):
-    m = mundus(tmp_path, [{"name": "valencia", "codex": "dominion", "currency": "DEMO"}], {"dominion": "DOM"})
+    m = mundus(tmp_path, [{"name": "valencia", "codex": "guild", "currency": "DEMO"}], {"guild": "GLD"})
     assert mundus_realms.currency(m, "valencia") == "DEMO"
 
 
 def test_else_the_codex_bills_in_its_own(tmp_path):
-    m = mundus(tmp_path, [{"name": "capital", "codex": "dominion"}], {"dominion": "DOM"})
-    assert mundus_realms.currency(m, "capital") == "DOM"
+    m = mundus(tmp_path, [{"name": "capital", "codex": "guild"}], {"guild": "GLD"})
+    assert mundus_realms.currency(m, "capital") == "GLD"
 
 
 def test_else_gst(tmp_path):

@@ -33,13 +33,13 @@ def rule():
     return r["threshold"], r["quorum"], Calendar["1"].voting_window
 
 
-@pytest.mark.parametrize("codex", ["agora", "dominion", "syntropia"])
-def test_a_codex_installed_in_setup_brings_the_voting_rules_it_declares(codex):
+@pytest.mark.parametrize("codex, quorum, days", [("agora", 20, 7), ("dominion", 0, 1), ("syntropia", 20, 7)])
+def test_a_codex_installed_in_setup_brings_the_voting_rules_it_declares(codex, quorum, days):
     set_up(codex)
-    assert rule() == (50 * PERCENT, 20 * PERCENT, 7 * DAY)
+    assert rule() == (50 * PERCENT, quorum * PERCENT, days * DAY) and proposals.quorum_decided()
     installed = package(codex)["manifest"]
     recorded = Codex[f"{installed['id']}@{installed['version']}"].voting_rule
-    assert (recorded["quorum"], recorded["window"]) == (20 * PERCENT, 7 * DAY)  # what a vote to revert to it follows
+    assert (recorded["quorum"], recorded["window"]) == (quorum * PERCENT, days * DAY)  # what a vote to revert to it follows
 
 
 def test_the_founder_may_change_them_before_the_launch_and_the_launch_keeps_them():

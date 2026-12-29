@@ -31,7 +31,7 @@ interface Gaas {
 }
 
 const G: Gaas = JSON.parse(readFileSync(process.env.GAAS_JSON || '/tmp/e2e/gaas.json', 'utf8'));
-const CODEX = process.env.E2E_CODEX || 'syntropia';
+const CODEX = process.env.E2E_CODEX || 'agora';
 // While working on the later steps: the realm a run launched (it writes GAAS_JSON.realm.json), reused as is.
 const REUSE = process.env.SCALE_REALM_JSON;
 const WELCOME = 'Welcome to a realm that grows.';
@@ -218,7 +218,7 @@ async function acceptTerms(page: Page, frame: FrameLocator, seat: number) {
 	await proceed.click();
 }
 
-/** The invite code the members join with: the realm takes members by invitation (Syntropia from 1.3.0). The founder,
+/** The invite code the members join with: the realm takes members by invitation (Agora). The founder,
  * the administrator, makes one for all of them after the launch; a quarter redeems a code of the capital's too. */
 let inviteCode = '';
 

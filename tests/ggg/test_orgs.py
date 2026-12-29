@@ -350,16 +350,19 @@ def test_a_codex_s_own_code_makes_a_retired_name_again():
 
 
 def test_a_codex_installed_again_makes_the_department_it_seeds_again_after_it_was_deleted():
-    from test_codex import package
+    from test_codex import manifest
     from test_codex_voting_rules import set_up
 
-    seed = {"departments": [{"name": "Parks", "description": "Parks and gardens"}]}
-    set_up("syntropia", seed=seed)  # Syntropia makes the departments its manifest seeds; Agora 2.0.0 makes its own in code
+    source = ("from ggg_sdk import hook, realm\n\n\n@hook\ndef init(args):\n"
+              "    realm.seed_department({'name': 'Parks', 'description': 'Parks and gardens'})\n")
+    seeds = {"hooks": ["init"], "capabilities": ["department_create"]}
+    set_up()
+    ok("codex_install", "frank", manifest=manifest(**seeds), source=source)
     ok("department_delete", "ctl", department="Parks")
     world.seat("infrastructure.organiser", "carla", Department["Infrastructure"], "org.create")
     world.policy(Department["Infrastructure"], 1, 1)
     assert "only the root" in call("department_create", "carla", department="Parks", parent="Infrastructure")["error"]
-    ok("codex_install", "frank", **package("syntropia", seed=seed, version="1.3.2"))
+    ok("codex_install", "frank", manifest=manifest("1.1.0", **seeds), source=source)
     assert Department["Parks"].description == "Parks and gardens"
 
 

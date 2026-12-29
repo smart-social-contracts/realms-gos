@@ -4,7 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-export TERM="${TERM:-xterm}" E2E_CODEX="${E2E_CODEX:-syntropia}" E2E_DIR="${E2E_DIR:-/tmp/realms-e2e-basic}"
+export TERM="${TERM:-xterm}" E2E_CODEX="${E2E_CODEX:-agora}" E2E_DIR="${E2E_DIR:-/tmp/realms-e2e-basic}"
 PORT="${E2E_PORT:-8000}"
 URL="http://127.0.0.1:$PORT"
 ID="${REALM_IDENTITY:-local-dev}"

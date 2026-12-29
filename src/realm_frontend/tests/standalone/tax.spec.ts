@@ -45,8 +45,8 @@ const officer = person(51);
 const outsider = person(52);
 
 const SYMBOL = 'E2E';
-// A seat of the Economy department, which only the syntropia codex seeds.
-const SEAT = 'economy.finance_officer';
+// A seat of the Economy department, which only the agora codex makes.
+const SEAT = 'economy.tax_officer';
 const LEDGER_FEE = 10_000n;
 // What each tax of the policy asks, in the token's smallest unit.
 const RESIDENCE = 1_000_000;

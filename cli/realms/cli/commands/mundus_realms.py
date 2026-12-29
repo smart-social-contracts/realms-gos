@@ -425,7 +425,7 @@ def launch(m, name: str) -> bool:
     symbol = currency(m, name)
     if "tokens" in todo:
         do("setup_step", step="tokens", accounting_currency=symbol, accounting_currency_decimals=8)
-    # A codex bills in its own token (dominion: DOM): unregistered, its hooks fail ("unknown Token 'DOM'").
+    # The codex bills in it: unregistered, its hooks fail ("unknown Token 'DOM'").
     do("token_register", symbol=symbol, ledger=token_ledger(m, name), decimals=8, fee=10_000)
     record["extensions"] = install_extensions(m, call, record["codex"], e.get("extensions", []))
     texts = looks(m, name)
@@ -435,11 +435,11 @@ def launch(m, name: str) -> bool:
     do("governance_update", voting_window=m.spec.get("voting_window", 180))
     if m.spec.get("test_sign_in", True):
         do("realm_configure", test_mode=True, test_flags=TEST_FLAGS)
-    out = do("setup_launch")
     invites = {}
-    for profile, uses in (("member", 50), ("admin", 5)):
+    for profile, uses in (("member", 50), ("admin", 5)):  # in setup: from the launch on, a codex may not let the founder invite
         made = do("invite_create", profile=profile, code=f"{name}-{profile}", max_uses=uses)
         invites[profile] = (made.get("invite") or {}).get("code", "")
+    out = do("setup_launch")
     status = call("status", read=True)
     record.update(launch_steps=steps, launched=bool(out.get("ok")), status=status.get("status"),
                   browser_invites=invites)

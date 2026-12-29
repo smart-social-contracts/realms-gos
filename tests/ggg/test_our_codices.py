@@ -1,8 +1,10 @@
 """Our codices (realms-codices: agora, dominion, syntropia) on the realm: who decides once a realm has launched.
 
-What each codex promises: an officer alone files a proposal and changes nothing; the vote that follows carries it out.
-The root department decides by a vote of the whole realm, every department by more than one of its seats, and a small
-realm still decides: with one founder, with three members, and with seats still empty. Everyday work stays one person's.
+What each codex promises: one person alone files a proposal and changes nothing; the vote that follows carries it out.
+In Agora, a parliamentary democracy, and Syntropia, a direct democracy, every member votes on what the root department
+decides; in Dominion, a dictatorship, only those who sit in the Government. A department decides by more than one of its
+seats or, where its people work on single cases, not at all. A small realm still decides: with one founder, with three
+members, and with seats still empty. Everyday work stays one person's.
 """
 
 import pytest
@@ -10,21 +12,24 @@ import pytest
 import fake_chain
 import world
 from api import orgs, setup
+from core import auth
 from core.op import direct
 from core.ratio import PERCENT
 from ggg import Department, Member, Proposal, Realm, Token, Transfer, User, UserProfile
-from kit import denied, fire_timers, later, ok, rows
+from kit import call, denied, fire_timers, later, ok, rows
 from test_codex import package
 
 CODICES = ("agora", "dominion", "syntropia")
-SEEDED = ("agora", "syntropia")  # the two that seed departments and seats
-REGISTRAR = {"agora": "government.minister", "syntropia": "citizenship-identity.registrar"}  # edits a member alone
-# A department with a fund of its own whose officers pay from it, that fund, and an officer's seat there.
+REGISTRAR = {"agora": "government.minister", "dominion": "government.minister",
+             "syntropia": "registry.registrar"}  # edits a member alone
+# A department with a fund of its own whose officers pay from it, that fund, and an officer's seat there. Syntropia has
+# none: the whole city decides on its money.
 PAYING = {"agora": ("Economy", "DEPT-ECONOMY", "economy.tax_officer"),
-          "syntropia": ("Social Security", "DEPT-SOC", "social-security.benefits_officer")}
-ELSEWHERE = {"agora": "government.minister", "syntropia": "economy.treasurer"}  # who also pays, from another department
-LEGISLATOR = {"agora": "parliament.representative", "syntropia": "congress.congress_member"}
-VOTES_TOGETHER = ("agora", "syntropia")  # from the launch on, a root that one person decides for goes to a vote
+          "dominion": ("Government", "DEPT-GOVERNMENT", "government.minister")}
+CASEWORK = {"agora": set(), "dominion": {"Justice"}, "syntropia": {"Registry", "Justice"}}  # departments that decide nothing
+LEGISLATOR = {"agora": "parliament.representative", "dominion": "government.minister"}  # Syntropia: every citizen
+QUORUM = {"agora": ", quorum 20 %", "dominion": "", "syntropia": ", quorum 20 %"}
+WINDOW = {"agora": 7, "dominion": 1, "syntropia": 7}  # days a realm-wide vote stays open
 LEDGER = "realm-ledger"
 FOUNDER = "frank"
 PAYEE = "zoe"
@@ -90,16 +95,36 @@ def filed(reply, department):
     return proposal.id
 
 
+def asked(caller, op, **args):
+    """The proposal by which ``caller`` asks the whole realm for ``op``: the call files it or, where they do not hold its
+    permission, they write it."""
+    out = call(op, caller, **args)
+    if out.get("kind") == "forbidden":
+        out = {**ok("proposal_create", caller, title=op, action={"op": op, "args": args}), "requires_vote": True}
+    return filed(out, "Administration")
+
+
 def everyone_votes(proposal, choice="yes"):
-    """Every active member votes; the last vote ends a realm-wide vote."""
-    for m in rows(Member):
-        if m.status == "active" and Proposal[proposal].status == "voting":
-            ok("proposal_vote", m.id, proposal=proposal, choice=choice)
+    """Everyone who may vote does. The last vote ends a realm-wide vote; where some members have no vote, as Dominion's
+    citizens, the realm waits for them until the window ends."""
+    active = [m.id for m in rows(Member) if m.status == "active"]
+    voters = [m for m in active if auth.permissions(m) & {"proposal.vote", "all"}]
+    for m in voters:
+        if Proposal[proposal].status == "voting":
+            ok("proposal_vote", m, proposal=proposal, choice=choice)
+    if voters != active:
+        assert Proposal[proposal].status == "voting"
+        later(WINDOW["dominion"] * DAY + 1)
+        fire_timers()
     return Proposal[proposal]
 
 
-def pay(caller, fund, amount=1_000):
-    return ok("transfer_create", caller, fund=fund, to=PAYEE, amount=amount)
+def payment(fund, amount=1_000):
+    return {"fund": fund, "to": PAYEE, "amount": amount}
+
+
+def pay(caller, fund):
+    return ok("transfer_create", caller, **payment(fund))
 
 
 def paid():
@@ -113,20 +138,33 @@ def paid():
 def test_the_codex_decides_the_root_policy_and_the_quorum_so_its_realm_launches(codex):
     out = founded(codex)
     assert orgs.policy_chosen_by(Department["Administration"]) == "codex" and out["policies"] == []
-    assert orgs.shown_policy(Department["Administration"].policy) == "a majority of the votes cast, quorum 20 %"
+    assert orgs.shown_policy(Department["Administration"].policy) == "a majority of the votes cast" + QUORUM[codex]
     members(PAYEE)
     assert ok("setup_launch", FOUNDER)["status"] == "alpha"
     assert not direct(Department["Administration"])
-    filed(ok("realm_configure", FOUNDER, welcome_message="Hello"), "Administration")  # an administrator, whom a vote decides over
+    asked(FOUNDER, "realm_configure", welcome_message="Hello")  # whom a vote decides over, an administrator too
 
 
-@pytest.mark.parametrize("codex", SEEDED)
-def test_every_department_decides_by_more_than_one_of_its_seats(codex):
+@pytest.mark.parametrize("codex, profiles, office, all_vote", [
+    ("agora", ["admin", "member"], set(), True), ("dominion", ["member"], {"Government"}, False),
+    ("syntropia", ["member"], set(), True)])
+def test_the_founder_goes_on_as_administrator_as_head_of_government_or_as_a_citizen(codex, profiles, office, all_vote):
+    launched(codex)
+    assert sorted(p.id for p in User[FOUNDER].profiles) == profiles
+    assert {d.id for d in rows(Department) if FOUNDER in orgs.holders(d)} == office
+    assert ("proposal.vote" in auth.permissions(PAYEE)) == all_vote
+
+
+@pytest.mark.parametrize("codex", CODICES)
+def test_a_department_decides_by_more_than_one_of_its_seats_or_not_at_all(codex):
     founded(codex)
     for d in Department.load_some(1, Department.max_id()):
         if not d.is_root:
             seats = sum(p.headcount for p in d.positions)
-            assert 2 <= d.policy["m"] <= d.policy["n"] == seats, (d.id, d.policy, seats)
+            if d.id in CASEWORK[codex]:
+                assert d.policy["m"] > seats, (d.id, d.policy, seats)
+            else:
+                assert 2 <= d.policy["m"] <= d.policy["n"] == seats, (d.id, d.policy, seats)
             assert orgs.policy_chosen_by(d) == "codex"
 
 
@@ -135,43 +173,45 @@ def test_the_root_keeps_voting_with_no_quorum(codex):
     """The root's policy is not one person's even when a vote takes its quorum, and the realm's, away."""
     launched(codex, "alice", "bob")
     no_quorum = {"m": 2, "n": 2, "threshold_of": "cast", "quorum": 0}
-    p = filed(ok("department_set_policy", FOUNDER, department="Administration", **no_quorum), "Administration")
+    p = asked(FOUNDER, "department_set_policy", department="Administration", **no_quorum)
     assert everyone_votes(p).status == "executed"
-    p = filed(ok("governance_update", FOUNDER, voting_quorum=0), "Administration")
+    p = asked(FOUNDER, "governance_update", voting_quorum=0)
     assert everyone_votes(p).status == "executed"
     assert Department["Administration"].policy["quorum"] == 0 and not direct(Department["Administration"])
-    filed(pay(FOUNDER, "ROOT"), "Administration")
+    asked(FOUNDER, "transfer_create", **payment("ROOT"))
 
 
-# ---- an officer alone files a proposal, and the vote carries it out
+# ---- one person alone files a proposal, and the vote carries it out
 
 
-@pytest.mark.parametrize("codex", SEEDED)
+@pytest.mark.parametrize("codex", CODICES)
 def test_a_payment_from_the_general_fund_is_the_realms_vote(codex):
     founded(codex)
-    seat("bob", PAYING[codex][2])
+    seat("bob", PAYING[codex][2]) if codex in PAYING else members("bob")
     members(PAYEE, "alice")
     fund_root()
     ok("setup_launch", FOUNDER)
-    p = filed(pay("bob", "ROOT"), "Administration")
+    p = asked("bob", "transfer_create", **payment("ROOT"))
     assert paid() == []
     assert everyone_votes(p).status == "executed" and len(paid()) == 1
 
 
-@pytest.mark.parametrize("codex", SEEDED)
+@pytest.mark.parametrize("codex", PAYING)
 def test_a_payment_from_a_department_fund_takes_a_majority_of_its_officers(codex):
     department, fund, officer = PAYING[codex]
     founded(codex)
-    officers = ["bob", "dana", "carla"][:Department[department].policy["m"]]  # Agora's 3 of 5, Syntropia's 2 of 6
+    officers = ["bob", "dana", "carla"][:Department[department].policy["m"]]  # 3 of 5
     for name in officers:
         seat(name, officer)
-    seat("erin", ELSEWHERE[codex])
     members(PAYEE)
+    if codex == "agora":
+        seat("erin", "government.minister")
     fund_department(fund)
     ok("setup_launch", FOUNDER)
     p = filed(pay(officers[0], fund), department)
     assert Proposal[p].status == "voting"
-    filed(pay("erin", fund), department)  # an officer elsewhere files there too
+    if codex == "agora":
+        filed(pay("erin", fund), department)  # an officer elsewhere files there too
     for name in officers[:-1]:
         ok("proposal_vote", name, proposal=p, choice="yes")
         assert Proposal[p].status == "voting"
@@ -179,47 +219,64 @@ def test_a_payment_from_a_department_fund_takes_a_majority_of_its_officers(codex
     assert Proposal[p].status == "executed"
 
 
-@pytest.mark.parametrize("codex", SEEDED)
+def test_syntropia_decides_on_a_departments_money_and_seats_all_together():
+    founded("syntropia")
+    seat("bob", "registry.registrar")
+    members(PAYEE, "alice", "carla")
+    fund_department("DEPT-REGISTRY")
+    ok("setup_launch", FOUNDER)
+    for op, args in (("transfer_create", payment("DEPT-REGISTRY")),
+                     ("appoint", {"position": "registry.registrar", "user": "carla"})):
+        assert "needs" in denied(op, "bob", **args)
+        assert everyone_votes(asked("alice", op, **args)).status == "executed"
+    assert len(paid()) == 1 and set(orgs.holders(Department["Registry"])) == {"bob", "carla"}
+
+
+@pytest.mark.parametrize("codex", CODICES)
 def test_changing_the_voting_rules_or_the_root_policy_is_the_realms_vote(codex):
     founded(codex)
-    seat("alice", LEGISLATOR[codex])
+    seat("alice", LEGISLATOR[codex]) if codex in LEGISLATOR else members("alice")
     members(PAYEE, "bob")
     ok("setup_launch", FOUNDER)
-    p = filed(ok("governance_update", "alice", voting_threshold=60 * PERCENT), "Administration")
+    p = asked("alice", "governance_update", voting_threshold=60 * PERCENT)
     assert Realm["1"].manifest_data["governance"]["voting_threshold"] == 50 * PERCENT
-    filed(ok("department_set_policy", "alice", department="Administration", m=1, n=1), "Administration")
+    asked("alice", "department_set_policy", department="Administration", m=1, n=1)
     assert everyone_votes(p).status == "executed"
     assert Realm["1"].manifest_data["governance"]["voting_threshold"] == 60 * PERCENT
 
 
-@pytest.mark.parametrize("codex", SEEDED)
-def test_an_appointment_is_the_departments_vote_or_while_it_is_understaffed_the_realms(codex):
+@pytest.mark.parametrize("codex, department, seats", [
+    ("agora", "Economy", ["economy.treasurer", "economy.tax_officer"]),
+    ("dominion", "Government", ["government.head_of_government", "government.minister"])])
+def test_an_appointment_is_the_departments_vote_or_while_it_is_understaffed_the_realms(codex, department, seats):
     founded(codex)
     seat("alice", LEGISLATOR[codex])
     members(PAYEE, "bob", "carla", "dana", "erin")
     ok("setup_launch", FOUNDER)
-    officer = "economy.tax_officer" if codex == "agora" else "economy.finance_officer"
-    # until Economy has as many holders as its majority asks (Agora's 3 of 5, Syntropia's 2 of 4), the realm decides
-    joining = [("economy.treasurer", "alice")] + [(officer, n) for n in ("bob", "carla")][:Department["Economy"].policy["m"] - 1]
+    # until the department has as many holders as its majority asks (3 of 5), the realm decides
+    joining = [(seats[0], "bob"), (seats[1], "carla"), (seats[1], "dana")]
+    if codex == "dominion":  # where Alice sits already
+        joining = joining[:2]
     for position, name in joining:
         p = filed(ok("appoint", "alice", position=position, user=name), "Administration")
-        assert name not in orgs.holders(Department["Economy"])
-        assert everyone_votes(p).status == "executed" and name in orgs.holders(Department["Economy"])
-    holders = [name for _, name in joining]
-    p = filed(ok("appoint", "alice", position=officer, user="erin"), "Economy")  # then Economy decides who joins it
-    for name in holders[:-1]:
+        assert name not in orgs.holders(Department[department])
+        assert everyone_votes(p).status == "executed" and name in orgs.holders(Department[department])
+    voters = orgs.holders(Department[department])
+    assert len(voters) == Department[department].policy["m"]
+    p = filed(ok("appoint", "alice", position=seats[1], user="erin"), department)  # then the department decides who joins it
+    for name in voters:
+        assert "erin" not in orgs.holders(Department[department])
         ok("proposal_vote", name, proposal=p, choice="yes")
-        assert "erin" not in orgs.holders(Department["Economy"])
-    ok("proposal_vote", holders[-1], proposal=p, choice="yes")
-    assert "erin" in orgs.holders(Department["Economy"])
+    assert "erin" in orgs.holders(Department[department])
 
 
 @pytest.mark.parametrize("codex", CODICES)
 def test_profiles_and_roles_are_the_realms_vote(codex):
     launched(codex, "alice")
-    filed(ok("profile_edit", FOUNDER, profile="member", allowed_to=["realm.data_view"]), "Administration")
-    filed(ok("role_assign", FOUNDER, user="alice", profile="admin"), "Administration")
-    assert UserProfile["member"].allowed_to != ["realm.data_view"]
+    before = list(UserProfile["member"].allowed_to)
+    asked(FOUNDER, "profile_edit", profile="member", allowed_to=["realm.data_view"])
+    asked(FOUNDER, "role_assign", user="alice", profile="admin")
+    assert UserProfile["member"].allowed_to == before
     assert "admin" not in [p.id for p in User["alice"].profiles]
 
 
@@ -241,13 +298,14 @@ def test_agora_government_adds_members_by_a_majority_of_its_seats_and_invites_no
     assert "invite.manage" in denied("invite_create", ministers[0], max_uses=500)
 
 
-def test_syntropia_identity_officers_add_no_members():
+def test_syntropia_registrars_invite_and_add_no_members():
     founded("syntropia")
-    seat("carla", "citizenship-identity.kyc_officer")
+    seat("carla", "registry.registrar")
     members(PAYEE)
     ok("setup_launch", FOUNDER)
-    assert "user.add" in denied("user_import", "carla", users=[{"user": "x"}], department="Citizenship & Identity")
-    assert "invite.manage" in denied("invite_create", "carla", max_uses=500)
+    assert "user.add" in denied("user_import", "carla", users=[{"user": "x"}], department="Registry")
+    assert "invite.manage" in denied("invite_create", FOUNDER, max_uses=500)
+    assert ok("invite_create", "carla", max_uses=500)["invite"]["code"]
 
 
 # ---- day one
@@ -258,7 +316,7 @@ def test_one_founder_decides_alone_by_the_realms_vote(codex):
     founded(codex)
     fund_root(payer=FOUNDER)
     ok("setup_launch", FOUNDER)
-    p = filed(pay(FOUNDER, "ROOT"), "Administration")
+    p = asked(FOUNDER, "transfer_create", **payment("ROOT"))
     ok("proposal_vote", FOUNDER, proposal=p, choice="yes")
     assert Proposal[p].status == "executed" and len(paid()) == 1
 
@@ -266,17 +324,17 @@ def test_one_founder_decides_alone_by_the_realms_vote(codex):
 @pytest.mark.parametrize("codex", CODICES)
 def test_with_three_members_a_proposal_waits_for_the_others_or_its_deadline(codex):
     launched(codex, "alice")  # with the founder and the payer, three members
-    p = filed(pay(FOUNDER, "ROOT"), "Administration")
+    p = asked(FOUNDER, "transfer_create", **payment("ROOT"))
     ok("proposal_vote", FOUNDER, proposal=p, choice="yes")
-    assert Proposal[p].status == "voting"  # the others have a week to vote
-    later(7 * DAY + 1)
+    assert Proposal[p].status == "voting"  # the others have the whole window to vote
+    later(WINDOW[codex] * DAY + 1)
     fire_timers()
-    assert Proposal[p].status == "executed"  # one vote of three meets the 20 % quorum
-    q = filed(pay(FOUNDER, "ROOT"), "Administration")
-    assert everyone_votes(q).status == "executed"  # once all have voted it ends at once
+    assert Proposal[p].status == "executed"  # one vote of three meets the 20 % quorum of Agora and Syntropia
+    q = asked(FOUNDER, "transfer_create", **payment("ROOT"))
+    assert everyone_votes(q).status == "executed"
 
 
-@pytest.mark.parametrize("codex", SEEDED)
+@pytest.mark.parametrize("codex", PAYING)
 def test_a_department_with_too_few_officers_is_decided_by_the_realm(codex):
     department, fund, officer = PAYING[codex]
     founded(codex)
@@ -285,13 +343,13 @@ def test_a_department_with_too_few_officers_is_decided_by_the_realm(codex):
     fund_department(fund)
     ok("setup_launch", FOUNDER)
     stuck = filed(pay("bob", fund), department)  # one officer of the majority it needs
-    action = {"op": "transfer_create", "args": {"fund": fund, "to": PAYEE, "amount": 1_000}}
+    action = {"op": "transfer_create", "args": payment(fund)}
     p = ok("proposal_create", "bob", title=f"Pay from {department}", action=action)["proposal"]
     assert Proposal[p].department.id == "Administration"
-    assert everyone_votes(p).status == "executed" and Proposal[stuck].status == "voting"
+    assert everyone_votes(p).status == "executed" and Proposal[stuck].status != "executed" and len(paid()) == 1
 
 
-@pytest.mark.parametrize("codex", SEEDED)
+@pytest.mark.parametrize("codex", CODICES)
 def test_everyday_work_stays_one_officers(codex):
     founded(codex)
     seat("carla", REGISTRAR[codex])
@@ -304,16 +362,10 @@ def test_everyday_work_stays_one_officers(codex):
 # ---- a realm that launched on an earlier version and votes the upgrade
 
 
-def without_policies(codex):
-    """``codex`` as its earlier version declared it: no policy for any department."""
-    pkg = package(codex)
-    manifest = pkg["manifest"]
-    departments = []
-    for d in (manifest.get("seed") or {}).get("departments", []):
-        d = {k: v for k, v in d.items() if k != "policy"}
-        departments.append(d)
-    seed = {**manifest.get("seed", {}), "departments": departments}
-    return {**pkg, "manifest": {**manifest, "version": "1.0.0", "seed": seed}}
+def earlier(codex):
+    """An earlier version of ``codex``: it decides no policy and keeps no memory."""
+    source = "from ggg_sdk import hook\n\n\n@hook\ndef init(args):\n    return {}\n"
+    return {"manifest": {**package(codex)["manifest"], "version": "1.0.0", "hooks": ["init"], "seed": {}}, "source": source}
 
 
 def launched_on_the_earlier_version(codex, root_decided):
@@ -324,7 +376,7 @@ def launched_on_the_earlier_version(codex, root_decided):
     Token["REALM"] or Token(id="REALM", ledger=LEDGER, indexer="realm-indexer", decimals=8, fee=10)
     ok("setup_step", "ctl", step="install", network="ic", founder=FOUNDER)
     ok("setup_step", FOUNDER, step="realm", name=codex.title())
-    ok("codex_install", FOUNDER, **without_policies(codex))
+    ok("codex_install", FOUNDER, **earlier(codex))
     ok("department_set_policy", FOUNDER, department="Administration", m=1, n=1)
     members("alice", "bob")
     ok("setup_launch", FOUNDER)
@@ -344,8 +396,8 @@ def upgrade(codex):
 
 @pytest.mark.parametrize("codex", CODICES)
 def test_an_upgrade_brings_the_policies_nobody_chose_and_keeps_the_ones_somebody_did(codex):
-    """The seed's policies never replace a chosen one. Agora and Syntropia then ask, as their own effect once the realm
-    has launched, that a root one person decides for (1 of 1) goes to a vote of all members (vote_together)."""
+    """The seed's policies never replace a chosen one. Each codex then asks, as its own effect once the realm has
+    launched, that a root one person decides for (1 of 1) goes to a vote of all members (vote_together)."""
     launched_on_the_earlier_version(codex, root_decided=True)
     result = upgrade(codex)
     root = Department["Administration"]
@@ -353,16 +405,17 @@ def test_an_upgrade_brings_the_policies_nobody_chose_and_keeps_the_ones_somebody
     for d in Department.load_some(1, Department.max_id()):
         if not d.is_root:
             assert d.policy["m"] >= 2 and orgs.policy_chosen_by(d) == "codex", (d.id, d.policy)
-    if codex in VOTES_TOGETHER:
-        assert (root.policy["m"], root.policy["n"]) == (2, 2) and not direct(root)
-        assert orgs.policy_chosen_by(root) == "codex"
-        return
-    assert (root.policy["m"], root.policy["n"]) == (1, 1) and direct(root)  # the founder's 1 of 1 stands
-    # what the realm then votes: the root's policy, by a realm-wide proposal while the root is still direct
-    policy = next(d["policy"] for d in package(codex)["manifest"]["seed"]["departments"] if d["name"] == "Administration")
-    action = {"op": "department_set_policy", "args": {"department": "Administration", **policy}}
-    p = ok("proposal_create", "alice", title="The root decides by the realm's vote", action=action)["proposal"]
-    assert everyone_votes(p).status == "executed" and not direct(root)
+    assert (root.policy["m"], root.policy["n"]) == (2, 2) and not direct(root)
+    assert orgs.policy_chosen_by(root) == "codex"
+
+
+@pytest.mark.parametrize("codex", CODICES)
+def test_an_upgrade_takes_neither_the_members_vote_nor_the_administrator(codex):
+    """Whoever voted for the new version, Dominion's too, did not vote to lose the vote."""
+    launched_on_the_earlier_version(codex, root_decided=True)
+    upgrade(codex)
+    assert "proposal.vote" in auth.permissions("bob") and "admin" in [p.id for p in User[FOUNDER].profiles]
+    assert everyone_votes(asked("bob", "realm_configure", welcome_message="Still ours")).status == "executed"
 
 
 @pytest.mark.parametrize("codex", CODICES)
@@ -372,7 +425,7 @@ def test_an_upgrade_of_a_realm_whose_root_nobody_decided_brings_the_root_policy(
     assert not direct(Department["Administration"]) and orgs.policy_chosen_by(Department["Administration"]) == "codex"
 
 
-@pytest.mark.parametrize("codex", VOTES_TOGETHER)
+@pytest.mark.parametrize("codex", CODICES)
 def test_an_upgrade_leaves_a_stricter_root_rule_that_the_realm_voted(codex):
     launched_on_the_earlier_version(codex, root_decided=True)
     stricter = {"department": "Administration", "m": 2, "n": 2, "threshold_of": "cast", "quorum": 50 * PERCENT}

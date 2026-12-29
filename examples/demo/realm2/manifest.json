@@ -1,7 +1,7 @@
 {
   "type": "realm",
   "name": "Agora",
-  "manifesto": "A direct democracy funded by monthly membership dues. Citizens verify their identity via ZK passport and pay monthly bills to stay active. Active members submit and vote on proposals to change the codex code, fund services, or redistribute wealth as social welfare. Every transaction is recorded in real-time double-entry accounting.",
+  "manifesto": "A parliamentary democracy for a public administration that moves its work to Realms GOS. Parliament makes the rules, the Government runs the services with the Economy department under it, and the courts settle disputes. What concerns the whole realm goes to a vote of all its members. Every transaction is recorded in real-time double-entry accounting.",
   "welcome_message": "Welcome to Agora! Join our transparent, participatory community where every citizen has a voice and governance serves the people.",
   "codex": {
     "package": {

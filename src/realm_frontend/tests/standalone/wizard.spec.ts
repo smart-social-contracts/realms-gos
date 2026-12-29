@@ -18,7 +18,7 @@ import { realmShows } from './fixtures/extension';
 import { snap } from './fixtures/snap';
 import { LAUNCH_TIMEOUT, launchThroughWizard, toolbarButton } from './fixtures/wizard';
 
-const CODEX = process.env.E2E_CODEX || 'syntropia';
+const CODEX = process.env.E2E_CODEX || 'agora';
 const WELCOME = 'Welcome to the e2e realm, built by the wizard.';
 const MANIFESTO = 'Every step of setup is tested.';
 
@@ -87,7 +87,7 @@ test('the founder sets up and launches a realm through the wizard', { tag: '@bas
 				expect.arrayContaining(['import_export', 'mundus_explorer'])
 			);
 			expect(installed).toEqual(expect.arrayContaining(expected));
-			// No codex sends its citizens to an outside verifier (syntropia 1.1.0 dropped it): a realm that wants
+			// No codex sends its citizens to an outside verifier: a realm that wants
 			// ZK passport proofs adds passport_verification itself, as extensions-ops.spec.ts does.
 			expect(installed, 'a codex installs no passport verifier').not.toContain(
 				'passport_verification'
