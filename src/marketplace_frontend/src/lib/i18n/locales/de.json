@@ -447,131 +447,107 @@
       "subtitle1": "• Starten Sie eine vollständige öffentliche Verwaltung in Minuten",
       "subtitle2": "• Prüfbar. Manipulationssicher. Kosteneffizient",
       "subtitle3": "• Entwickelt, um Korruption und Ineffizienzen zu beseitigen",
-      "tryDemo": "Demo Ausprobieren",
-      "requestInvite": "Einladungscode Anfordern",
-      "alphaBadge": "Alpha — Frühzugang"
+      "tryDemo": "Demo ausprobieren",
+      "requestInvite": "Einladung anfordern",
+      "alphaBadge": "Alpha, früher Zugang",
+      "heading": "Realms: das Governance-Betriebssystem",
+      "lede": "Open-Source-Software, mit der Gemeinschaften abstimmen, Geld verwalten und Register führen, nach Regeln, die ihre Mitglieder prüfen können.",
+      "watchIntro": "Einführung ansehen (9 Min., Englisch)",
+      "demoNote": "Die Demo können Sie ohne Konto ansehen. Zum Mitmachen brauchen Sie eine Einladung."
     },
     "mission": {
-      "title": "Was ist Realms?",
-      "description": "<strong>Realms</strong> ist eine dezentrale Softwareplattform für die öffentliche Verwaltung — ein Governance Operating System (GOS), das wesentliche öffentliche Dienste wie Justiz, Sozialwesen, Eigentumsregister und mehr bereitstellt. Von kleinen Städten bis hin zu ganzen Nationen befähigt es Gemeinschaften, ihre eigenen Governance-Systeme zu gestalten, zu betreiben und weiterzuentwickeln — frei von Korruption und Ineffizienzen traditioneller Bürokratie. Damit öffnet Realms ein Fenster zu einem neuen zivilisatorischen Paradigma namens <strong>Smart Social Contracts</strong>.",
-      "learnMore": "Mehr über Smart Social Contracts erfahren",
-      "learnMoreUrl": "https://dshd5-wqaaa-aaaau-ac7wa-cai.icp0.io/"
+      "learnMoreUrl": "https://smartsocialcontracts.org",
+      "learnMore": "Die Idee dahinter lesen: Smart Social Contracts"
+    },
+    "example": {
+      "title": "Zum Beispiel",
+      "text": "Eine Hausgemeinschaft braucht ein neues Dach. Ein Mitglied schlägt es vor, die anderen stimmen ab, und wenn die Abstimmung angenommen wird, geht die Zahlung hinaus. Vorschlag, Abstimmung und Zahlung bleiben festgehalten, damit jedes Mitglied sie prüfen kann.",
+      "caption": "Diese Abstimmung in Realms GOS: ein Test-Realm mit Spielgeld.",
+      "alt": "Die Abstimmungsseite eines Realms: der Vorschlag für das neue Dach mit den Stimmen"
     },
     "principles": {
-      "title": "Kernprinzipien",
-      "intro": "Realms basiert auf den folgenden 4 Kernprinzipien, um die aktuellen Probleme unserer Gesellschaften zu lösen.",
+      "title": "So funktioniert es",
+      "intro": "Vier Prinzipien, und wie die Software jedes davon einhält.",
       "transparency": {
         "title": "Transparenz",
-        "description": "Transparenz schafft Vertrauen zwischen Regierung und Öffentlichkeit, da Nutzer sehen können, wie Prozesse ausgeführt werden und wo Ressourcen wie Steuergelder zugewiesen werden. Transparenz hilft auch, Korruption zu verhindern und stärkt die Legitimität von Institutionen."
+        "description": "Entscheidungen, Zahlungen und Regeln werden on-chain festgehalten. Jedes Realm bestimmt, was alle sehen können und was nur seine Mitglieder."
       },
       "efficiency": {
         "title": "Effizienz",
-        "description": "Effizienz bedeutet, Dienstleistungen effektiv zu erbringen und gleichzeitig Kosten zu minimieren und Verschwendung zu reduzieren. Dies fördert ein starkes Gefühl von Fairness und stärkt das öffentliche Vertrauen in das Governance-System. Infolgedessen sind Nutzer eher bereit, Steuerverpflichtungen zu unterstützen und einzuhalten."
+        "description": "Routineschritte übernimmt die Software: Hat eine Abstimmung eine Zahlung genehmigt, führt das Realm sie aus."
       },
       "diversity": {
         "title": "Vielfalt",
-        "description": "Vielfalt in der Governance stellt sicher, dass eine breite Palette von Perspektiven vertreten ist. Dies führt zu inklusiveren und gerechteren Richtlinien, die unterschiedlichen gesellschaftlichen Bedürfnissen gerecht werden und sozialen Zusammenhalt fördern sowie Marginalisierung reduzieren."
+        "description": "Realms schreibt keine Regierungsform vor. Die Regeln eines Realms sind Code, Kodex genannt: Beginnen Sie mit einem fertigen, etwa einem Parlament oder einer direkten Demokratie, und passen Sie ihn an."
       },
       "resilience": {
         "title": "Resilienz",
-        "description": "Resilienz ermöglicht es Governance-Systemen, auf Krisen zu reagieren, sich an Veränderungen anzupassen und sich von Rückschlägen zu erholen. Ein resilientes Governance-System gewährleistet Stabilität und Kontinuität, selbst in Stresszeiten, und schützt das langfristige gesellschaftliche Wohlergehen."
+        "description": "Ein Realm läuft auf dem Internet Computer, einem Netz unabhängiger Rechenzentren, nicht auf den Servern einer einzelnen Firma. Fällt eine Maschine aus, läuft das Realm weiter."
       }
     },
-    "features": {
-      "title": "So funktioniert es",
-      "subtitle": "Ein einfacher Überblick über die Technologie hinter Realms",
-      "internetComputer": {
-        "title": "Aufgebaut auf dem Internet Computer",
-        "description": "Der Internet Computer ist ein dezentraler Weltcomputer, der vollständig on-chain läuft — keine traditionellen Server, kein einzelner Ausfallpunkt. Das bedeutet, dass Ihr Governance-System immer online ist, keiner einzelnen Entität gehört und immun gegen Zensur oder Abschaltung ist."
-      },
-      "extensionSystem": {
-        "title": "Erweiterungs-Marktplatz",
-        "description": "Passen Sie Ihr Realm mit sofort einsatzbereiten Modulen an: Abstimmungssysteme, Finanzverwaltung, Grundbücher, Justizsysteme, Identitätsprüfung und mehr. Gemeinschaften können Erweiterungen teilen und übernehmen, die für sie funktionieren."
-      },
-      "secure": {
-        "title": "Sicher & Transparent",
-        "description": "Jede Entscheidung, jede Transaktion, jede Regel wird on-chain aufgezeichnet und ist öffentlich überprüfbar. Bürger können nachprüfen, wie Steuern ausgegeben werden, Vorschläge von der Einreichung bis zur Umsetzung verfolgen und sicherstellen, dass die Regeln für alle gleich angewandt werden."
-      },
-      "developerFriendly": {
-        "title": "Komponierbare Governance",
-        "description": "Jeder kann seine eigenen Governance-Regeln — sogenannte Codices — entwerfen, indem bestehende Komponenten wie Bausteine kombiniert werden. Kein Programmieren erforderlich, um loszulegen; wählen Sie einfach die Module aus, die den Bedürfnissen Ihrer Gemeinschaft entsprechen."
-      },
-      "multiRealm": {
-        "title": "Mundus: Vernetzte Realms",
-        "description": "Realms existieren nicht isoliert. Über Mundus können mehrere Governance-Systeme interoperieren — Bürger, Ressourcen oder Vereinbarungen teilen. Denken Sie daran als ein Netzwerk digitaler Nationen, die nahtlos zusammenarbeiten können."
-      },
-      "instantSetup": {
-        "title": "Klonen & Bereitstellen in Sekunden",
-        "description": "Gefällt Ihnen ein Governance-Modell? Klonen Sie es sofort und passen Sie es an Ihre Gemeinschaft an. Kein Aufbau von Grund auf nötig — bewährte Systeme können in Sekunden repliziert und angepasst werden."
-      },
-      "aiGovernors": {
-        "title": "KI-Gouverneure & Berater",
-        "description": "Nutzen Sie KI-gestützte Gouverneure und Berater, die Vorschläge analysieren, Empfehlungen geben und sogar routinemäßige Governance-Aufgaben autonom ausführen können — dabei bleiben sie transparent und gegenüber den Bürgern rechenschaftspflichtig."
-      }
+    "openSource": {
+      "title": "Open Source",
+      "description": "Der Code ist öffentlich, unter der MIT-Lizenz. Lesen Sie ihn, ändern Sie ihn oder betreiben Sie ein Realm auf Ihrem eigenen Rechner.",
+      "link": "Code auf GitHub ansehen"
     },
-    "forPeople": {
-      "title": "Für Menschen",
-      "subtitle": "Übernehmen Sie die Kontrolle über Ihre bürgerliche Identität und nehmen Sie an transparenter Governance teil",
-      "identity": {
-        "title": "Verifizieren Sie Ihre Identität privat",
-        "description": "Mit Zero-Knowledge-Proof-Technologie können Sie Ihre Staatsbürgerschaft und Ihr Alter nachweisen, ohne Ihre Passdaten preiszugeben. Ihre persönlichen Daten verlassen nie Ihr Gerät — nur kryptographische Beweise werden geteilt.",
-        "features": [
-          "Datenschutzfreundlich: Passdaten bleiben auf Ihrem Handy",
-          "Alter und Staatsbürgerschaft nachweisen ohne persönliche Details preiszugeben",
-          "Eine Person = eine Identität (Sybil-resistent)",
-          "Funktioniert mit jedem NFC-fähigen Pass"
+    "marketplace": {
+      "title": "Der Marktplatz",
+      "description": "Diese Website ist auch ein Marktplatz. Erweiterungen geben einem Realm Funktionen, etwa Abstimmungen oder ein Grundbuch; Kodizes geben ihm seine Regeln.",
+      "link": "Erweiterungen ansehen"
+    },
+    "status": {
+      "title": "Was funktioniert und was noch nicht",
+      "intro": "Realms ist in der Alpha-Phase: Rechnen Sie mit Fehlern und verwenden Sie nur Testgeld.",
+      "now": {
+        "title": "Funktioniert heute",
+        "items": [
+          "Vorschläge und Abstimmungen",
+          "Eine Kasse, die zahlt, was eine Abstimmung genehmigt",
+          "Grundbuch, Steuern und Gerichtsverfahren",
+          "Fertige Kodizes für den Anfang",
+          "Verbundene Realms, etwa eine Stadt, ihre Region und ihr Land"
         ]
       },
-      "participate": {
-        "title": "Beteiligen Sie sich an Ihrer Gemeinschaft",
-        "description": "Nach der Verifizierung können Sie Realms beitreten, die Ihnen wichtig sind. Stimmen Sie über Vorschläge ab, verfolgen Sie, wie öffentliche Gelder ausgegeben werden, und halten Sie Ihre Vertreter zur Rechenschaft — alles mit voller Transparenz."
-      },
-      "create": {
-        "title": "Erstellen Sie Ihr eigenes Realm",
-        "description": "Ob Nachbarschaftsverein, Genossenschaft oder Gemeinschaftsprojekt — jeder kann ein Realm erstellen und Mitglieder zur Teilnahme an kollektiven Entscheidungen einladen."
+      "later": {
+        "title": "Noch nicht oder auf Anfrage",
+        "items": [
+          "Echtes Geld: nicht während der Alpha-Phase",
+          "Den eigenen KI-Assistenten für sich handeln lassen: auf Anfrage",
+          "Einem Realm beitreten oder eines gründen: mit Einladung"
+        ]
       }
     },
-    "forInstitutions": {
-      "title": "Für Institutionen",
-      "subtitle": "Modernisieren Sie Ihre Governance-Infrastruktur mit Transparenz und Effizienz",
-      "governments": {
-        "title": "Für Regierungen",
-        "description": "Migrieren Sie Ihre öffentliche Verwaltung zu Realms GOS und bieten Sie Bürgern ein neues Maß an Transparenz und Beteiligung. Von kommunalen Diensten bis hin zu nationalen Registern kann Realms Governance in jeder Größenordnung handhaben.",
-        "benefits": [
-          "Korruption durch volle Transparenz eliminieren",
-          "Verwaltungskosten durch Automatisierung reduzieren",
-          "Bürgervertrauen und -engagement erhöhen",
-          "Mit anderen Regierungen über Mundus interoperieren"
-        ]
+    "videos": {
+      "title": "In Aktion sehen",
+      "note": "Die Videos sind auf Englisch und öffnen sich auf YouTube.",
+      "intro": {
+        "title": "Was ist ein Governance-Betriebssystem?",
+        "description": "Die Idee: unsere Welt als Computer."
       },
-      "organizations": {
-        "title": "Für Organisationen",
-        "description": "NGOs, Genossenschaften und Vereine können Realms für transparente Finanzverwaltung, demokratische Abstimmungen und verantwortungsvolle Führung nutzen."
+      "demo": {
+        "title": "Demo von Realms GOS",
+        "description": "Ein Rundgang durch laufende Realms."
+      }
+    },
+    "audience": {
+      "title": "Für wen es ist",
+      "communities": {
+        "title": "Gemeinschaften",
+        "description": "Hausgemeinschaften, Genossenschaften, Vereine und NGOs, die Abstimmungen, Geld und Register an einem Ort haben wollen, einsehbar für ihre Mitglieder."
       },
-      "migration": {
-        "title": "Nahtlose Migration",
-        "description": "Unser Team arbeitet mit Ihnen zusammen, um einen Migrationspfad zu entwerfen, der Ihren Bedürfnissen entspricht. Starten Sie mit einem Pilotprogramm, binden Sie Bürger schrittweise ein und skalieren Sie, wenn Sie bereit sind."
-      },
-      "cta": "Kontaktieren Sie uns",
-      "benefits_heading": "Wichtigste Vorteile"
+      "institutions": {
+        "title": "Öffentliche Einrichtungen",
+        "description": "Gemeinden und Behörden, die zuerst ein Register oder einen Dienst erproben wollen.",
+        "contact": "Interesse an einem Pilotprojekt? Schreiben Sie uns."
+      }
     },
     "getStarted": {
-      "title": "Jetzt Starten",
-      "subtitle": "Erleben Sie Realms aus erster Hand oder verbinden Sie sich mit unserem Team",
-      "demo": {
-        "title": "Demo Ausprobieren",
-        "description": "Erkunden Sie ein voll funktionsfähiges Governance-System. Erstellen Sie Vorschläge, stimmen Sie ab, verwalten Sie die Finanzen und sehen Sie, wie transparente Governance in der Praxis funktioniert.",
-        "button": "Demo Starten"
-      },
+      "title": "Loslegen",
       "contact": {
-        "title": "Sprechen Wir",
-        "description": "Haben Sie Fragen? Möchten Sie besprechen, wie Realms für Ihre Gemeinschaft funktionieren könnte? Wir freuen uns von Ihnen zu hören.",
-        "button": "Kontakt Aufnehmen"
+        "button": "Schreiben Sie uns"
       },
       "developers": {
-        "title": "Für Entwickler",
-        "description": "Bereit zum Bauen? Schauen Sie sich die Dokumentation, CLI-Tools an und beginnen Sie mit der Erstellung Ihrer eigenen Governance-Erweiterungen.",
-        "button": "Dokumentation Lesen"
+        "button": "Dokumentation lesen"
       }
     },
     "explainer": {

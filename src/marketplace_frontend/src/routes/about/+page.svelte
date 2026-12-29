@@ -5,31 +5,17 @@ import { CONTACT_MAILTO } from "$lib/contact";
 
 const DEMO_URL = "https://demo.gos.earth";
 const INVITE_URL = "https://va87xmcmgum.infomaniak.site";
-const DOCS_URL = "https://github.com/smart-social-contracts/realms-gos/tree/main/docs";
+const CODE_URL = "https://github.com/smart-social-contracts/realms-gos";
+const DOCS_URL = `${CODE_URL}/tree/main/docs`;
 
-const FEATURES = [
-  { title: "about.features.internetComputer.title", desc: "about.features.internetComputer.description" },
-  { title: "about.features.secure.title", desc: "about.features.secure.description" },
-  { title: "about.features.developerFriendly.title", desc: "about.features.developerFriendly.description" },
-  { title: "about.features.multiRealm.title", desc: "about.features.multiRealm.description" },
-  { title: "about.features.extensionSystem.title", desc: "about.features.extensionSystem.description" },
-  { title: "about.features.instantSetup.title", desc: "about.features.instantSetup.description" },
-  { title: "about.features.aiGovernors.title", desc: "about.features.aiGovernors.description" },
+const VIDEOS = [
+  { url: "https://youtu.be/BvizDBM0YgM", key: "intro", length: "9:28" },
+  { url: "https://youtu.be/UyoItP863SY", key: "demo", length: "17:57" },
 ];
+const PRINCIPLES = ["transparency", "efficiency", "diversity", "resilience"];
+const STATUS = ["now", "later"];
 
-const PRINCIPLES = [
-  { n: "01", title: "about.principles.transparency.title", desc: "about.principles.transparency.description" },
-  { n: "02", title: "about.principles.efficiency.title", desc: "about.principles.efficiency.description" },
-  { n: "03", title: "about.principles.diversity.title", desc: "about.principles.diversity.description" },
-  { n: "04", title: "about.principles.resilience.title", desc: "about.principles.resilience.description" },
-];
-
-$: identityFeatures = (Array.isArray($json("about.forPeople.identity.features"))
-  ? $json("about.forPeople.identity.features")
-  : []) as string[];
-$: govBenefits = (Array.isArray($json("about.forInstitutions.governments.benefits"))
-  ? $json("about.forInstitutions.governments.benefits")
-  : []) as string[];
+$: items = (key: string) => ($json(`about.status.${key}.items`) ?? []) as string[];
 </script>
 
 <svelte:head>
@@ -43,104 +29,112 @@ $: govBenefits = (Array.isArray($json("about.forInstitutions.governments.benefit
       <div class="about-hero-wash"></div>
     </div>
     <div class="about-hero-inner">
-      <h1>{$_("about.hero.title")}</h1>
-      <p class="alpha">{$_("about.hero.alphaBadge")} · <a href="/terms">{$_("environment_bar.terms")}</a></p>
+      <h1>{$_("about.hero.heading")}</h1>
+      <p class="pitch">{$_("about.hero.lede")}</p>
+      <p class="actions">
+        <a class="button" href={DEMO_URL} target="_blank" rel="noreferrer">{$_("about.hero.tryDemo")}</a>
+        <a class="button plain" href={VIDEOS[0].url} target="_blank" rel="noreferrer">{$_("about.hero.watchIntro")}</a>
+      </p>
+      <p class="note">{$_("about.hero.demoNote")}</p>
+      <p class="note">{$_("about.hero.alphaBadge")} · <a href="/terms">{$_("environment_bar.terms")}</a></p>
     </div>
   </header>
 
   <div class="about-body">
-    <div class="overview">
-      <section class="block" aria-labelledby="mission-title">
-        <h2 id="mission-title">{$_("about.mission.title")}</h2>
-        <p class="prose">{@html $_("about.mission.description")}</p>
-        <p class="more">
-          <a href={$_("about.mission.learnMoreUrl")} target="_blank" rel="noreferrer">{$_("about.mission.learnMore")}</a>
-        </p>
-      </section>
+    <section class="block example" aria-labelledby="example-title">
+      <div>
+        <h2 id="example-title">{$_("about.example.title")}</h2>
+        <p>{$_("about.example.text")}</p>
+        <p><a href={$_("about.mission.learnMoreUrl")} target="_blank" rel="noreferrer">{$_("about.mission.learnMore")}</a></p>
+      </div>
+      <figure>
+        <img src="/images/about-vote.png" alt={$_("about.example.alt")} width="1500" height="874" />
+        <figcaption>{$_("about.example.caption")}</figcaption>
+      </figure>
+    </section>
 
-      <section class="block" aria-labelledby="principles-title">
-        <h2 id="principles-title">{$_("about.principles.title")}</h2>
-        <p class="lede">{$_("about.principles.intro")}</p>
-        <div class="principles">
-          {#each PRINCIPLES as p}
-            <div class="principle">
-              <div class="num">{p.n}</div>
-              <h3>{$_(p.title)}</h3>
-              <p>{$_(p.desc)}</p>
-            </div>
-          {/each}
+    <section class="block" aria-labelledby="how-title">
+      <h2 id="how-title">{$_("about.principles.title")}</h2>
+      <p class="lede">{$_("about.principles.intro")}</p>
+      <div class="columns">
+        {#each PRINCIPLES as key}
+          <div>
+            <h3>{$_(`about.principles.${key}.title`)}</h3>
+            <p>{$_(`about.principles.${key}.description`)}</p>
+          </div>
+        {/each}
+        <div>
+          <h3>{$_("about.openSource.title")}</h3>
+          <p>{$_("about.openSource.description")}</p>
+          <p><a href={CODE_URL} target="_blank" rel="noreferrer">{$_("about.openSource.link")}</a></p>
         </div>
-      </section>
-
-      <section class="block" id="features" aria-labelledby="features-title">
-        <h2 id="features-title">{$_("about.features.title")}</h2>
-        <p class="lede">{$_("about.features.subtitle")}</p>
-        <dl class="defs">
-          {#each FEATURES as f}
-            <div>
-              <dt>{$_(f.title)}</dt>
-              <dd>{$_(f.desc)}</dd>
-            </div>
-          {/each}
-        </dl>
-      </section>
-
-      <section class="audience" aria-label="Who Realms is for">
-        <div class="audience-col" id="forpeople" role="region" aria-labelledby="people-title">
-          <h2 id="people-title">{$_("about.forPeople.title")}</h2>
-          <p class="lede">{$_("about.forPeople.subtitle")}</p>
-          <h3>{$_("about.forPeople.identity.title")}</h3>
-          <p>{$_("about.forPeople.identity.description")}</p>
-          <ul class="plain">
-            {#each identityFeatures as item}
-              <li>{item}</li>
-            {/each}
-          </ul>
-          <h3>{$_("about.forPeople.participate.title")}</h3>
-          <p>{$_("about.forPeople.participate.description")}</p>
-          <h3>{$_("about.forPeople.create.title")}</h3>
-          <p>{$_("about.forPeople.create.description")}</p>
+        <div>
+          <h3>{$_("about.marketplace.title")}</h3>
+          <p>{$_("about.marketplace.description")}</p>
+          <p><a href="/extensions">{$_("about.marketplace.link")}</a></p>
         </div>
-        <div class="audience-col" id="forinstitutions" role="region" aria-labelledby="institutions-title">
-          <h2 id="institutions-title">{$_("about.forInstitutions.title")}</h2>
-          <p class="lede">{$_("about.forInstitutions.subtitle")}</p>
-          <h3>{$_("about.forInstitutions.governments.title")}</h3>
-          <p>{$_("about.forInstitutions.governments.description")}</p>
-          <p class="kicker">{$_("about.forInstitutions.benefits_heading")}</p>
-          <ul class="plain">
-            {#each govBenefits as item}
-              <li>{item}</li>
-            {/each}
-          </ul>
-          <h3>{$_("about.forInstitutions.organizations.title")}</h3>
-          <p>{$_("about.forInstitutions.organizations.description")}</p>
-          <h3>{$_("about.forInstitutions.migration.title")}</h3>
-          <p>{$_("about.forInstitutions.migration.description")}</p>
-        </div>
-      </section>
+      </div>
+    </section>
 
-      <section class="block start" id="getstarted" aria-labelledby="started-title">
-        <h2 id="started-title">{$_("about.getStarted.title")}</h2>
-        <p class="lede">{$_("about.getStarted.subtitle")}</p>
-        <div class="start-row">
-          <a href={DEMO_URL} target="_blank" rel="noreferrer">
-            <strong>{$_("about.getStarted.demo.title")}</strong>
-            <span>{$_("about.getStarted.demo.description")}</span>
+    <section class="block" aria-labelledby="status-title">
+      <h2 id="status-title">{$_("about.status.title")}</h2>
+      <p class="lede">{$_("about.status.intro")}</p>
+      <div class="columns">
+        {#each STATUS as key}
+          <div>
+            <h3>{$_(`about.status.${key}.title`)}</h3>
+            <ul>
+              {#each items(key) as item}
+                <li>{item}</li>
+              {/each}
+            </ul>
+          </div>
+        {/each}
+      </div>
+    </section>
+
+    <section class="block" id="videos" aria-labelledby="videos-title">
+      <h2 id="videos-title">{$_("about.videos.title")}</h2>
+      <p class="lede">{$_("about.videos.note")}</p>
+      <div class="columns">
+        {#each VIDEOS as video}
+          <a class="video" href={video.url} target="_blank" rel="noreferrer">
+            <span class="shot">
+              <img src="/images/video-{video.key}.jpg" alt="" width="800" height="450" loading="lazy" />
+              <span class="length">{video.length}</span>
+            </span>
+            <strong>{$_(`about.videos.${video.key}.title`)}</strong>
+            <span>{$_(`about.videos.${video.key}.description`)}</span>
           </a>
-          <a href={CONTACT_MAILTO}>
-            <strong>{$_("about.getStarted.contact.title")}</strong>
-            <span>{$_("about.getStarted.contact.description")}</span>
-          </a>
-          <a href={DOCS_URL} target="_blank" rel="noreferrer">
-            <strong>{$_("about.getStarted.developers.title")}</strong>
-            <span>{$_("about.getStarted.developers.description")}</span>
-          </a>
+        {/each}
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="audience-title">
+      <h2 id="audience-title">{$_("about.audience.title")}</h2>
+      <div class="columns">
+        <div>
+          <h3>{$_("about.audience.communities.title")}</h3>
+          <p>{$_("about.audience.communities.description")}</p>
         </div>
-        <p class="invite">
-          <a href={INVITE_URL} target="_blank" rel="noreferrer">{$_("about.hero.requestInvite")}</a>
-        </p>
-      </section>
-    </div>
+        <div>
+          <h3>{$_("about.audience.institutions.title")}</h3>
+          <p>{$_("about.audience.institutions.description")}</p>
+          <p><a href={CONTACT_MAILTO}>{$_("about.audience.institutions.contact")}</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="getstarted" aria-labelledby="started-title">
+      <h2 id="started-title">{$_("about.getStarted.title")}</h2>
+      <p class="lede">{$_("about.hero.demoNote")}</p>
+      <p class="actions">
+        <a class="button" href={DEMO_URL} target="_blank" rel="noreferrer">{$_("about.hero.tryDemo")}</a>
+        <a class="button plain" href={INVITE_URL} target="_blank" rel="noreferrer">{$_("about.hero.requestInvite")}</a>
+        <a class="button plain" href={CONTACT_MAILTO}>{$_("about.getStarted.contact.button")}</a>
+        <a class="button plain" href={DOCS_URL} target="_blank" rel="noreferrer">{$_("about.getStarted.developers.button")}</a>
+      </p>
+    </section>
   </div>
 </article>
 
@@ -149,184 +143,87 @@ $: govBenefits = (Array.isArray($json("about.forInstitutions.governments.benefit
   .about-hero {
     position: relative;
     overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    padding: 4.5rem 1.5rem 2.5rem;
+    padding: 4.5rem 0 3.25rem;
   }
-  .about-hero-bg {
-    position: absolute;
-    inset: 0;
-    background: #ffffff;
-  }
+  .about-hero-bg { position: absolute; inset: 0; }
   .about-hero-wash {
     position: absolute;
     inset: 0;
-    pointer-events: none;
-    background: linear-gradient(#ffffffee, #fffffff5 52%, #fff);
+    background: linear-gradient(90deg, #fff 30%, #ffffff80 75%);
   }
-  .about-hero-inner {
+  .about-hero-inner,
+  .about-body {
     position: relative;
-    z-index: 1;
-    max-width: 42rem;
-    width: 100%;
+    max-width: 52rem;
     margin: 0 auto;
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
+    padding: 0 1.5rem;
   }
-  .about-hero h1 {
-    margin: 0 0 0.55rem;
+  h1 {
+    margin: 0 0 0.9rem;
+    max-width: 36rem;
     font-size: clamp(1.85rem, 4.2vw, 2.65rem);
-    font-weight: 700;
     line-height: 1.15;
     letter-spacing: -0.02em;
     text-wrap: balance;
   }
-  .alpha {
-    margin: 0;
-    font-size: 0.8rem;
-    font-weight: 500;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--text-faint);
+  .pitch {
+    margin: 0 0 1.5rem;
+    max-width: 34rem;
+    font-size: 1.15rem;
   }
-  .alpha a {
-    color: inherit;
-    text-underline-offset: 0.18em;
-  }
-
-  .about-body {
-    max-width: 52rem;
-    margin: 0 auto;
-    padding: 0.5rem 1.5rem 2rem;
-  }
-  .overview {
-    border-top: 1px solid var(--border);
-    padding: 1.25rem 0 0;
-  }
-  .block h2,
-  .audience-col h2 {
-    margin: 0 0 0.65rem;
-    font-size: 1.35rem;
-    letter-spacing: -0.02em;
-  }
-  .prose, .lede, .audience-col p, .principle p, .defs dd {
-    color: var(--text-muted);
-  }
-  .prose {
-    margin: 0 0 0.85rem;
-    max-width: 42rem;
-  }
-  .prose :global(strong) { color: var(--text); font-weight: 650; }
-  .more {
-    margin: 0 0 1.6rem;
-    font-size: 0.9rem;
-  }
-  .more a {
-    color: var(--text);
-    text-underline-offset: 0.18em;
-  }
-  .block {
-    padding: 2.75rem 0 0;
-    border-top: 1px solid var(--border);
-  }
-  .overview .block:first-of-type { border-top: none; padding-top: 1.5rem; }
-  .lede { margin: 0 0 1.75rem; max-width: 42rem; }
-  .principles {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2rem 2.25rem;
-  }
-  .num {
-    font-size: 1.65rem;
-    font-weight: 700;
-    letter-spacing: -0.04em;
-    line-height: 1;
-    margin-bottom: 0.45rem;
-  }
-  .principle h3, .audience-col h3, .defs dt {
-    margin: 0 0 0.35rem;
-    font-size: 1.02rem;
-  }
-  .principle p { margin: 0; }
-
-  .defs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1.5rem 2.25rem;
-    margin: 0;
-  }
-  .defs dt { font-weight: 650; }
-  .defs dd { margin: 0; font-size: 0.95rem; }
-
-  .audience {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2.5rem 3rem;
-    padding: 2.75rem 0 0;
-    border-top: 1px solid var(--border);
-  }
-  .audience-col h3 { margin-top: 1.35rem; }
-  .audience-col h3:first-of-type { margin-top: 0.15rem; }
-  .audience-col p { margin: 0; }
-  .kicker {
-    margin: 0.9rem 0 0.35rem !important;
-    font-size: 0.72rem;
+  .note { margin: 0 0 0.3rem; color: var(--text-muted); font-size: 0.9rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0 0 1rem; }
+  .button {
+    padding: 0.6rem 1.15rem;
+    border: 1px solid var(--primary);
+    border-radius: 8px;
+    background: var(--primary);
+    color: #ffffff;
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-faint);
-  }
-  .plain {
-    list-style: none;
-    margin: 0.55rem 0 0;
-    padding: 0;
-  }
-  .plain li {
-    position: relative;
-    padding-left: 0.9rem;
-    margin: 0.3rem 0;
-    color: var(--text-muted);
-    font-size: 0.9rem;
-  }
-  .plain li::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 0.55em;
-    width: 0.35rem;
-    height: 1px;
-    background: var(--text-faint);
-  }
-
-  .start-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 1.35rem 1.75rem;
-  }
-  .start-row a {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
     text-decoration: none;
-    color: inherit;
   }
-  .start-row a:hover strong { text-decoration: underline; text-underline-offset: 0.16em; }
-  .start-row strong { font-size: 1.02rem; }
-  .start-row span { color: var(--text-muted); font-size: 0.9rem; }
-  .invite {
-    margin: 1.5rem 0 0;
-    font-size: 0.9rem;
+  .button:hover { background: var(--primary-hover); }
+  .button.plain { background: #ffffff; color: var(--text); border-color: var(--border-strong); }
+  .button.plain:hover { background: var(--surface-2); }
+
+  .block { padding: 2.75rem 0; border-top: 1px solid var(--border); }
+  h2 { margin: 0 0 0.65rem; font-size: 1.35rem; letter-spacing: -0.02em; }
+  h3 { margin: 0 0 0.35rem; font-size: 1.02rem; }
+  .block p { margin: 0 0 0.6rem; color: var(--text-muted); }
+  .block .lede { margin-bottom: 1.75rem; }
+  .block p a:not(.button), .note a { color: var(--text); text-underline-offset: 0.18em; }
+  .example > div { max-width: 42rem; }
+  figure { margin: 1.5rem 0 0; }
+  figure img, .shot img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
   }
-  .invite a {
-    color: var(--text);
-    text-underline-offset: 0.18em;
+  figcaption { margin-top: 0.6rem; color: var(--text-faint); font-size: 0.85rem; }
+  .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1.75rem 2.25rem; }
+  ul { margin: 0; padding-left: 1.1rem; color: var(--text-muted); }
+  li { margin: 0.3rem 0; }
+  .video { display: flex; flex-direction: column; gap: 0.3rem; color: var(--text-muted); text-decoration: none; }
+  .video strong { color: var(--text); font-size: 1.02rem; }
+  .video:hover strong { text-decoration: underline; text-underline-offset: 0.16em; }
+  .shot { position: relative; margin-bottom: 0.45rem; }
+  .length {
+    position: absolute;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
+    background: #000000cc;
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 600;
   }
 
   @media (max-width: 760px) {
-    .about-hero { padding: 4rem 1.25rem 2rem; }
-    .principles, .defs, .audience, .start-row { grid-template-columns: 1fr; }
-    .audience { gap: 2.25rem; }
+    .about-hero { padding: 3rem 0 2.25rem; }
+    .about-hero-wash { background: #ffffffd9; }
+    .columns { grid-template-columns: 1fr; }
   }
 </style>

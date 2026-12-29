@@ -53,21 +53,20 @@ test.describe('marketplace_frontend smoke', () => {
   test('about route recycles Realms GOS landing sections', async ({ page }) => {
     await page.goto('/about');
 
-    await expect(page.getByRole('heading', { name: 'The Governance Operating System' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'What is Realms?' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Core Principles' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'How It Works' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'For People' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'For Institutions' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Get Started' })).toBeVisible();
-    // The hero lost its CTA in 108c8a6d and its last demo link (AboutExplainer) in
-    // 4f603e71; the demo link now sits under Get Started.
-    await expect(page.getByRole('link', { name: /Try the Demo/i })).toBeVisible();
-    await expect(page.locator('.about-hero .cta.secondary, .about-hero .mark')).toHaveCount(0);
+    for (const name of ['Realms: the Governance Operating System', 'For example', 'How it works', "What works, and what doesn't yet", "Who it's for", 'Get started']) {
+      await expect(page.getByRole('heading', { name })).toBeVisible();
+    }
+    await expect(page.locator('.about-hero').getByRole('link', { name: 'Try the demo' })).toHaveAttribute('href', 'https://demo.gos.earth');
+    await expect(page.getByRole('link', { name: 'See the code on GitHub' })).toBeVisible();
+    await expect(page.getByText(/passport/i)).toHaveCount(0);
     await expect(page.locator('.about-hero').getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
-    await expect(page.getByRole('link', { name: 'Request Invitation Code' })).toHaveAttribute('href', 'https://va87xmcmgum.infomaniak.site');
+    await expect(page.getByRole('link', { name: 'Request an invitation' })).toHaveAttribute('href', 'https://va87xmcmgum.infomaniak.site');
     await expect(page.getByText(/test environment/i)).toHaveCount(0);
     await expect(page.getByText(/realms gos main/i)).toHaveCount(0);
+    const videos = page.locator('#videos').getByRole('link');
+    await expect(videos).toHaveCount(2);
+    await expect(videos.first()).toHaveAttribute('href', 'https://youtu.be/BvizDBM0YgM');
+    await expect(videos.last()).toHaveAttribute('href', 'https://youtu.be/UyoItP863SY');
     await expect(page.locator('iframe')).toHaveCount(0);
   });
 

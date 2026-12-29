@@ -11,6 +11,12 @@ function loadLocale(name: string) {
   return JSON.parse(readFileSync(join(here, "i18n/locales", name), "utf-8"));
 }
 
+/** Every text's path, a list counted by its length: a language that misses one falls back to English. */
+function keysOf(node: any, path = ""): string[] {
+  if (typeof node !== "object") return [path];
+  return Object.keys(node).flatMap((key) => keysOf(node[key], `${path}.${key}`)).sort();
+}
+
 const LOCALES = ["en.json", "es.json", "de.json", "fr.json", "it.json", "zh-CN.json"];
 
 describe("marketplace about copy", () => {
@@ -33,14 +39,8 @@ describe("marketplace about copy", () => {
       assert.ok(loc.footer.build.includes("{version}"));
       assert.equal(loc.about.product_name, "Realms GOS");
       assert.ok(loc.about.hero.title);
-      assert.ok(loc.about.mission.title);
-      assert.ok(loc.about.principles.transparency.title);
-      assert.ok(loc.about.features.internetComputer.title);
-      assert.ok(loc.about.forPeople.identity.title);
-      assert.ok(Array.isArray(loc.about.forPeople.identity.features));
-      assert.ok(loc.about.forInstitutions.governments.title);
-      assert.ok(Array.isArray(loc.about.forInstitutions.governments.benefits));
-      assert.ok(loc.about.getStarted.demo.button);
+      assert.deepEqual(keysOf(loc.about), keysOf(loadLocale("en.json").about));
+      assert.equal(loc.about.mission.learnMoreUrl, "https://smartsocialcontracts.org");
       assert.ok(loc.about.explainer.greeting.includes("Ashoka"));
       assert.ok(loc.about.explainer.suggestions.gos);
       assert.ok(loc.about.explainer.suggestions.ssc);
