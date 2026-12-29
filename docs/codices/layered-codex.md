@@ -1576,7 +1576,7 @@ the codex subinterpreter), on the library of §12 ([#488](https://github.com/sma
     **Known limit:** an operation that another operation runs through `core.op.call` cannot wait for another
     canister (`op.run` drives it, as it does a query), so its hooks' effects run in the message that is running, and
     an effect that traps still takes that message with it. Whoever calls: the controller's `__shell__`; the
-    `shell` operation's `expr` (an admin's, through `run` or as a task's step) for the operations it runs, while its
+    `shell` operation's `expr` (a controller's in the alpha release, through `run` or as a task's step) for the operations it runs, while its
     `code` waits for them; and the
     `extension.call` operation for the operations an extension's own backend calls, which any member who may use the
     extension reaches through `run`. The hooks of `shell` and `extension.call` themselves run after the

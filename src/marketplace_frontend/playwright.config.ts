@@ -29,6 +29,6 @@ export default defineConfig({
   webServer: {
     command: 'npx vite --port 4174 --strictPort',
     url: 'http://localhost:4174',
-    env: { VITE_ACCOUNT_ALPHA: 'true', VITE_INTERNET_IDENTITY_URL: 'https://id.ai' },
+    env: { VITE_ALPHA_RELEASE: 'true', VITE_INTERNET_IDENTITY_URL: 'https://id.ai' },
   },
 });

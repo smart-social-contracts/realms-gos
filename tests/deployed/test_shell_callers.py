@@ -1,6 +1,6 @@
 """``__shell__``, the terminal ``basilisk-toolkit shell`` opens, on the real wasm (tests/ggg/canister_methods.md): a
-controller's Python runs in the canister itself; anyone else's runs in the sandbox with their own permissions, and only
-for a holder of ``shell.execute``."""
+controller's Python runs in the canister itself. The alpha release refuses anyone else; once the shell is open, theirs
+runs in the sandbox with their own permissions, and only for a holder of ``shell.execute``."""
 
 import mock_ledger
 import pytest
@@ -17,7 +17,7 @@ TAX = 2500
 @pytest.fixture(scope="module")
 def realm(wasm_of, people):
     """A launched realm where Alice and Bob hold the console, Alice may also create departments, and an invoice of
-    ``TAX`` waits for Bob, which the ledger says is paid."""
+    ``TAX`` waits for Bob, which the ledger says is paid. The shell is opened once it has refused both and an admin."""
     realm = Canister(wasm_of("production"), installer=people["installer"])
     ctl, founder = people["ctl"], people["founder"]
     ok(realm, "setup_step", people["installer"], step="install", network="local", founder=founder)
@@ -33,6 +33,10 @@ def realm(wasm_of, people):
         for profile in profiles:
             ok(realm, "role_assign", ctl, user=people[who], profile=profile)
     ok(realm, "invoice_create", ctl, payer=people["bob"], amount=TAX, items=[{"concept": "City tax", "amount": TAX}])
+    ok(realm, "role_assign", ctl, user=founder, profile="admin")
+    realm.alpha = {who: shell_as(realm, people[who], "1 + 1") for who in ("alice", "bob", "founder")}
+    realm.alpha["controller"] = shell_as(realm, CONTROLLER, "print(1 + 1)")
+    realm.shell("from api import setup\nsetup.ALPHA_RELEASE = False")
     return realm
 
 
@@ -41,6 +45,11 @@ def shell_as(realm, sender, code):
     realm.pic.set_sender(Principal.from_str(sender))
     reply = realm.pic.update_call(realm.id, "__shell__", encode([{"type": Types.Text, "value": code}]))
     return decode(bytes(reply))[0]["value"].rstrip("\n")
+
+
+def test_the_alpha_release_answers_only_a_controller(realm):
+    refusal = "Forbidden: only a person who controls this realm's canister can use the shell in the alpha release"
+    assert realm.alpha == {"alice": refusal, "bob": refusal, "founder": refusal, "controller": "2"}
 
 
 @pytest.mark.parametrize("who, refusal", [("anonymous", "Unauthenticated: sign in first"),
