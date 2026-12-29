@@ -2,24 +2,19 @@
 import { _, json } from "svelte-i18n";
 import AboutFigure from "$lib/components/AboutFigure.svelte";
 import CapitolBackdrop from "$lib/components/CapitolBackdrop.svelte";
-import { CONTACT_MAILTO } from "$lib/contact";
 
 const DEMO_URL = "https://demo.gos.earth";
-const INVITE_URL = "https://va87xmcmgum.infomaniak.site";
 const CODE_URL = "https://github.com/smart-social-contracts/realms-gos";
 const STANDARD_URL = "https://github.com/smart-social-contracts/ggg";
-const DOCS_URL = `${CODE_URL}/tree/main/docs`;
 
 const VIDEOS = [
   { url: "https://youtu.be/BvizDBM0YgM", key: "intro", length: "9:28" },
   { url: "https://youtu.be/UyoItP863SY", key: "demo", length: "17:57" },
 ];
-const STATUS = ["now", "later"];
 
 type Label = { name: string; note: string };
 type Part = { letter: string; role: string; paper: string; hacked: string };
 
-$: items = (key: string) => ($json(`about.status.${key}.items`) ?? []) as string[];
 $: labels = (key: string) => ($json(`about.${key}`) ?? []) as Label[];
 $: parts = ($json("about.hack.rows") ?? []) as Part[];
 </script>
@@ -56,8 +51,6 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
           </a>
         {/each}
       </div>
-      <p class="note">{$_("about.videos.note")}</p>
-      <p class="note">{$_("about.hero.alphaBadge")} · <a href="/terms">{$_("about.hero.terms")}</a></p>
     </div>
   </header>
 
@@ -178,35 +171,6 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
       <h3>{$_("about.marketplace.title")}</h3>
       <p>{$_("about.marketplace.description")} <a href="/extensions">{$_("about.marketplace.link")}</a></p>
     </section>
-
-    <section class="block" aria-labelledby="status-title">
-      <h2 id="status-title">{$_("about.status.title")}</h2>
-      <p class="lede">{$_("about.status.intro")}</p>
-      <div class="columns">
-        {#each STATUS as key}
-          <div>
-            <h3>{$_(`about.status.${key}.title`)}</h3>
-            <ul>
-              {#each items(key) as item}
-                <li>{item}</li>
-              {/each}
-            </ul>
-          </div>
-        {/each}
-      </div>
-    </section>
-
-    <section class="block" id="getstarted" aria-labelledby="started-title">
-      <h2 id="started-title">{$_("about.getStarted.title")}</h2>
-      <p class="lede">{$_("about.hero.demoNote")}</p>
-      <p class="actions">
-        <a class="button" href={DEMO_URL} target="_blank" rel="noreferrer">{$_("about.hero.tryDemo")}</a>
-        <a class="button plain" href={INVITE_URL} target="_blank" rel="noreferrer">{$_("about.hero.requestInvite")}</a>
-        <a class="button plain" href={CONTACT_MAILTO}>{$_("about.getStarted.contact.button")}</a>
-        <a class="button plain" href={DOCS_URL} target="_blank" rel="noreferrer">{$_("about.getStarted.developers.button")}</a>
-      </p>
-      <p><a href={CONTACT_MAILTO}>{$_("about.getStarted.pilot")}</a></p>
-    </section>
   </div>
 </article>
 
@@ -259,15 +223,14 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
   h2 { margin: 0 0 0.9rem; font-size: clamp(1.5rem, 3.2vw, 2rem); line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
   h3 { margin: 0 0 0.35rem; font-size: 1.02rem; }
   .block p { margin: 0 0 0.6rem; color: var(--text-muted); }
-  .block .lede { margin-bottom: 1.75rem; }
-  .block p a:not(.button), .note a { color: var(--text); text-underline-offset: 0.18em; }
+  .block p a { color: var(--text); text-underline-offset: 0.18em; }
   .block > p { max-width: 42rem; }
   .wide { width: min(100vw - 3rem, 64rem); margin: 1.75rem 0 1.75rem 50%; transform: translateX(-50%); }
   .world :global(.picture) { mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
   .action { max-width: 33rem; margin: 0 auto; }
   .red { --tone: #b94a48; }
   .teal { --tone: #2f5f5f; }
-  .labels { margin: 0; padding: 0; list-style: none; font-size: 0.82rem; line-height: 1.35; }
+  .labels { margin: 0; padding: 0; list-style: none; color: var(--text-muted); font-size: 0.82rem; line-height: 1.35; }
   .labels li { position: absolute; width: 24%; margin: 0; transform: translateY(-50%); }
   .labels strong { display: block; color: var(--tone, var(--text)); font-size: 1rem; }
   .labels .layer { left: 74%; }
@@ -300,8 +263,6 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
   }
   figcaption { margin-top: 0.6rem; color: var(--text-faint); font-size: 0.85rem; }
   .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1.75rem 2.25rem; }
-  ul { margin: 0; padding-left: 1.1rem; color: var(--text-muted); }
-  li { margin: 0.3rem 0; }
   .videos { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; max-width: 40rem; margin: 1.25rem 0; }
   .video { display: flex; flex-direction: column; gap: 0.2rem; color: var(--text-muted); font-size: 0.9rem; line-height: 1.4; text-decoration: none; }
   .video strong { color: var(--text); font-size: 1rem; }

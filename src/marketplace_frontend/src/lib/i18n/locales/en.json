@@ -457,15 +457,12 @@
       "subtitle2": "• Auditable. Tamper-proof. Cost-efficient",
       "subtitle3": "• Engineered to eliminate corruption and inefficiencies",
       "tryDemo": "Try the demo",
-      "requestInvite": "Request an invitation",
-      "alphaBadge": "Alpha, early access",
       "heading": "What is a Governance Operating System?",
       "watchIntro": "Watch the 9-minute intro",
       "demoNote": "You can look around the demo without an account. To take part, you need an invitation.",
       "what": "Think of our world as a computer. Its operating system is our public institutions: governments, parliaments, courts, and the rules they produce. A Governance Operating System, or GOS, is software that runs the critical processes of a city or a country transparently and verifiably, on a decentralized network of computers.",
       "why": "It matters because today that operating system gets hacked. Game theory calls it defection: breaking the rules for your own benefit. With AI, defection can have a global impact that cannot be undone. We can't have safe AI without trustworthy institutions, and we can't have trustworthy institutions if defection pays off. A GOS makes defection expensive, so that cooperation pays and can scale to the whole world.",
-      "realms": "Realms GOS is a Governance Operating System you can try today. It is free and open source.",
-      "terms": "Terms"
+      "realms": "Realms GOS is a Governance Operating System you can try today. It is free and open source."
     },
     "world": {
       "title": "Our world is a computer. It has been hacked.",
@@ -607,31 +604,7 @@
       "description": "This site is also a marketplace. Extensions add features to a realm, such as voting or a land registry; codices give it its rules.",
       "link": "Browse extensions"
     },
-    "status": {
-      "title": "What works, and what doesn't yet",
-      "intro": "Realms is in alpha: expect faults, and use test money only.",
-      "now": {
-        "title": "Works today",
-        "items": [
-          "Proposals and votes",
-          "A treasury that pays what a vote approves",
-          "Land registry, taxes and court cases",
-          "Ready-made codices to start from",
-          "Linked realms, such as a city, its region and its country"
-        ]
-      },
-      "later": {
-        "title": "Not yet, or on request",
-        "items": [
-          "Real money: not during the alpha",
-          "Letting your own AI assistant act for you: on request",
-          "Starting a realm, and joining most of them: by invitation",
-          "Limits on a realm's technical administrators: today they pass every permission check"
-        ]
-      }
-    },
     "videos": {
-      "note": "The videos are in English and open on YouTube.",
       "intro": {
         "title": "What is a Governance Operating System?",
         "description": "The idea: our world as a computer."
@@ -640,16 +613,6 @@
         "title": "Realms GOS demo",
         "description": "A walk through a simulated city."
       }
-    },
-    "getStarted": {
-      "title": "Get started",
-      "contact": {
-        "button": "Write to us"
-      },
-      "developers": {
-        "button": "Read the docs"
-      },
-      "pilot": "Interested in a pilot? Write to us."
     },
     "explainer": {
       "greeting": "I'm Ashoka. Tell me who you are and what you need — I'll explain Realms GOS from there.",

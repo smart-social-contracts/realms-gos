@@ -448,15 +448,12 @@
       "subtitle2": "• Prüfbar. Manipulationssicher. Kosteneffizient",
       "subtitle3": "• Entwickelt, um Korruption und Ineffizienzen zu beseitigen",
       "tryDemo": "Demo ausprobieren",
-      "requestInvite": "Einladung anfordern",
-      "alphaBadge": "Alpha, früher Zugang",
       "heading": "Was ist ein Governance-Betriebssystem?",
       "watchIntro": "Einführung ansehen (9 Min., Englisch)",
       "demoNote": "Die Demo können Sie ohne Konto ansehen. Zum Mitmachen brauchen Sie eine Einladung.",
       "what": "Stellen Sie sich unsere Welt als Computer vor. Ihr Betriebssystem sind die öffentlichen Institutionen: Regierungen, Parlamente, Gerichte und die Regeln, die sie hervorbringen. Ein Governance-Betriebssystem, kurz GOS, ist Software, die die kritischen Abläufe einer Stadt oder eines Landes transparent und überprüfbar ausführt, auf einem dezentralen Netz von Computern.",
       "why": "Das ist wichtig, weil dieses Betriebssystem heute gehackt wird. Die Spieltheorie nennt es Defektion: die Regeln zum eigenen Vorteil brechen. Mit KI kann Defektion weltweite Folgen haben, die sich nicht rückgängig machen lassen. Ohne vertrauenswürdige Institutionen gibt es keine sichere KI, und solange sich Defektion lohnt, gibt es keine vertrauenswürdigen Institutionen. Ein GOS macht Defektion teuer, damit sich Kooperation lohnt und auf die ganze Welt ausgedehnt werden kann.",
-      "realms": "Realms GOS ist ein Governance-Betriebssystem, das Sie heute ausprobieren können. Es ist kostenlos und Open Source.",
-      "terms": "Nutzungsbedingungen"
+      "realms": "Realms GOS ist ein Governance-Betriebssystem, das Sie heute ausprobieren können. Es ist kostenlos und Open Source."
     },
     "world": {
       "title": "Unsere Welt ist ein Computer. Sie wurde gehackt.",
@@ -598,31 +595,7 @@
       "description": "Diese Website ist auch ein Marktplatz. Erweiterungen geben einem Realm Funktionen, etwa Abstimmungen oder ein Grundbuch; Codices geben ihm seine Regeln.",
       "link": "Erweiterungen ansehen"
     },
-    "status": {
-      "title": "Was funktioniert und was noch nicht",
-      "intro": "Realms ist in der Alpha-Phase: Rechnen Sie mit Fehlern und verwenden Sie nur Testgeld.",
-      "now": {
-        "title": "Funktioniert heute",
-        "items": [
-          "Vorschläge und Abstimmungen",
-          "Eine Kasse, die zahlt, was eine Abstimmung genehmigt",
-          "Grundbuch, Steuern und Gerichtsverfahren",
-          "Fertige Codices für den Anfang",
-          "Verbundene Realms, etwa eine Stadt, ihre Region und ihr Land"
-        ]
-      },
-      "later": {
-        "title": "Noch nicht oder auf Anfrage",
-        "items": [
-          "Echtes Geld: nicht während der Alpha-Phase",
-          "Den eigenen KI-Assistenten für sich handeln lassen: auf Anfrage",
-          "Ein Realm gründen und den meisten beitreten: mit Einladung",
-          "Grenzen für die technischen Administratoren eines Realms: Heute bestehen sie jede Berechtigungsprüfung"
-        ]
-      }
-    },
     "videos": {
-      "note": "Die Videos sind auf Englisch und öffnen sich auf YouTube.",
       "intro": {
         "title": "Was ist ein Governance-Betriebssystem?",
         "description": "Die Idee: unsere Welt als Computer."
@@ -631,16 +604,6 @@
         "title": "Demo von Realms GOS",
         "description": "Ein Rundgang durch eine simulierte Stadt."
       }
-    },
-    "getStarted": {
-      "title": "Loslegen",
-      "contact": {
-        "button": "Schreiben Sie uns"
-      },
-      "developers": {
-        "button": "Dokumentation lesen"
-      },
-      "pilot": "Interesse an einem Pilotprojekt? Schreiben Sie uns."
     },
     "explainer": {
       "greeting": "Ich bin Ashoka. Sag mir, wer du bist und was du brauchst — ich erkläre Realms GOS von dort aus.",

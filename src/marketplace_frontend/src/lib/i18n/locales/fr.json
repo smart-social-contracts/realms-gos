@@ -448,15 +448,12 @@
       "subtitle2": "• Auditable. Infalsifiable. Efficient",
       "subtitle3": "• Conçu pour éliminer la corruption et les inefficacités",
       "tryDemo": "Essayer la démo",
-      "requestInvite": "Demander une invitation",
-      "alphaBadge": "Alpha, accès anticipé",
       "heading": "Qu'est-ce qu'un système d'exploitation de la gouvernance ?",
       "watchIntro": "Voir l'introduction (9 min, en anglais)",
       "demoNote": "Vous pouvez parcourir la démo sans compte. Pour participer, il faut une invitation.",
       "what": "Imaginez notre monde comme un ordinateur. Son système d'exploitation, ce sont les institutions publiques : gouvernements, parlements, tribunaux, et les règles qu'ils produisent. Un système d'exploitation de la gouvernance, ou GOS, est un logiciel qui exécute les processus critiques d'une ville ou d'un pays de façon transparente et vérifiable, sur un réseau décentralisé d'ordinateurs.",
       "why": "C'est important, car aujourd'hui ce système d'exploitation se fait pirater. La théorie des jeux appelle cela la défection : enfreindre les règles à son propre profit. Avec l'IA, la défection peut avoir un impact mondial et irréversible. Il n'y a pas d'IA sûre sans institutions dignes de confiance, et il n'y a pas d'institutions dignes de confiance si la défection est payante. Un GOS rend la défection coûteuse, pour que la coopération soit payante et puisse s'étendre au monde entier.",
-      "realms": "Realms GOS est un système d'exploitation de la gouvernance que vous pouvez essayer dès aujourd'hui. Il est gratuit et open source.",
-      "terms": "Conditions"
+      "realms": "Realms GOS est un système d'exploitation de la gouvernance que vous pouvez essayer dès aujourd'hui. Il est gratuit et open source."
     },
     "world": {
       "title": "Notre monde est un ordinateur. Il a été piraté.",
@@ -598,31 +595,7 @@
       "description": "Ce site est aussi un marketplace. Les extensions ajoutent des fonctions à un realm, comme le vote ou un registre foncier ; les codex lui donnent ses règles.",
       "link": "Parcourir les extensions"
     },
-    "status": {
-      "title": "Ce qui fonctionne, et ce qui ne fonctionne pas encore",
-      "intro": "Realms est en alpha : attendez-vous à des défauts et n'utilisez que de l'argent de test.",
-      "now": {
-        "title": "Fonctionne aujourd'hui",
-        "items": [
-          "Propositions et votes",
-          "Une trésorerie qui paie ce qu'un vote approuve",
-          "Registre foncier, impôts et affaires judiciaires",
-          "Des codex prêts à l'emploi pour commencer",
-          "Des realms reliés, comme une ville, sa région et son pays"
-        ]
-      },
-      "later": {
-        "title": "Pas encore, ou sur demande",
-        "items": [
-          "Argent réel : pas pendant l'alpha",
-          "Laisser votre propre assistant IA agir pour vous : sur demande",
-          "Créer un realm, et rejoindre la plupart d'entre eux : sur invitation",
-          "Des limites pour les administrateurs techniques d'un realm : aujourd'hui, ils passent tous les contrôles d'autorisation"
-        ]
-      }
-    },
     "videos": {
-      "note": "Les vidéos sont en anglais et s'ouvrent sur YouTube.",
       "intro": {
         "title": "Qu'est-ce qu'un système d'exploitation de gouvernance ?",
         "description": "L'idée : notre monde comme un ordinateur."
@@ -631,16 +604,6 @@
         "title": "Démo de Realms GOS",
         "description": "Une visite d'une ville simulée."
       }
-    },
-    "getStarted": {
-      "title": "Commencer",
-      "contact": {
-        "button": "Écrivez-nous"
-      },
-      "developers": {
-        "button": "Lire la documentation"
-      },
-      "pilot": "Un projet pilote vous intéresse ? Écrivez-nous."
     },
     "explainer": {
       "greeting": "Je suis Ashoka. Dis-moi qui tu es et ce dont tu as besoin — j’explique Realms GOS à partir de là.",
