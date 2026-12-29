@@ -99,7 +99,7 @@ export const CONFIG = {
   realms_version: pick('VITE_REALMS_VERSION'),
 };
 
-/** Account pages stay visible but inert. On for staging/demo/test unless overridden. */
+/** My Purchases stays visible but inert. On for staging/demo/test unless overridden. */
 export const ALPHA_RELEASE: boolean = isAlphaRelease({
   alphaRelease: pick('VITE_ALPHA_RELEASE'),
   envName: pick('VITE_ENV_NAME'),

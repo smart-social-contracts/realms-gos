@@ -1,4 +1,4 @@
-/** Whether this is an alpha release: My Purchases, Upload, and Developer are shown as coming soon. */
+/** Whether this is an alpha release: My Purchases is shown as coming soon, and a developer license is asked for by email. */
 
 export function isAlphaRelease(env: {
 	alphaRelease?: string;

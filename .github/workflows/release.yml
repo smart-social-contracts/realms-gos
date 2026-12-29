@@ -352,8 +352,8 @@ jobs:
           (cd /tmp/casals && python3 -m casals_cli.bundle "$GITHUB_WORKSPACE/src/realm_frontend/dist" \
              -o "$GITHUB_WORKSPACE/realm_frontend.tar.gz" --manifest "$GITHUB_WORKSPACE/realm_frontend.manifest.json")
           echo "✅ Frontend bundle built ($(stat -c%s realm_frontend.tar.gz) bytes)"
-          # Alpha: this one bundle serves every environment, and the account pages
-          # (My Purchases, Upload, Developer) are not open yet. Drop the flag when they are.
+          # Alpha: this one bundle serves every environment, and My Purchases is not
+          # open yet. Drop the flag when it is.
           (cd src/marketplace_frontend && VITE_ALPHA_RELEASE=true npm run build && test -f dist/index.html)
           (cd /tmp/casals && python3 -m casals_cli.bundle "$GITHUB_WORKSPACE/src/marketplace_frontend/dist" \
              -o "$GITHUB_WORKSPACE/marketplace_frontend.tar.gz" --manifest "$GITHUB_WORKSPACE/marketplace_frontend.manifest.json")

@@ -220,8 +220,9 @@ class Canister:
         return decode(bytes(reply))[0]["value"]
 
     def open_shell(self):
-        """Open the shell to whoever holds ``shell.execute``, as a release after the alpha does."""
-        self.shell("import constants\nconstants.ALPHA_RELEASE = False")
+        """Open the shell to whoever holds ``shell.execute``, as a release after the alpha does. Reading the constant
+        first runs its module, which would set it back if it ran later."""
+        self.shell("import constants\nconstants.ALPHA_RELEASE\nconstants.ALPHA_RELEASE = False")
 
     def ggg(self, method, arg_type, arg, ok_type, sender, query=False):
         """A GGG method called with Candid, as a GGG caller does: ``arg`` of ``arg_type``, replied as
