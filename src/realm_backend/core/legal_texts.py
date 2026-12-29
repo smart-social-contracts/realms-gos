@@ -1,8 +1,8 @@
 """What people accept before they join. It is not in the code: the realm's host sets it, and may change it without a release.
 
-Every realm keeps its own copy, and so does each quarter, which takes its capital's (api.quarters). The join page reads it with
-``join_screen`` and draws its ``blocks``. The marketplace's backend and the platform's realm registry keep the texts of
-realmsgos.org and gos.earth with this same code, so one text reads the same everywhere.
+A realm may have its own, which each quarter copies from its capital (api.quarters). The join page reads it with
+``join_screen`` and draws its ``blocks``; for a realm without one it reads the standard one of its marketplace. That one, the
+other texts of realmsgos.org and those of gos.earth are kept with this same code, so one text reads the same everywhere.
 
 A text is what Google Docs gives with "Copy as Markdown": ``# `` and the title on the first line, ``## `` before a
 heading, ``**bold**``, ``[words](https://…)``. A line that starts with ``☐ `` is the box to tick, and ``Button: ``

@@ -48,7 +48,13 @@ describe('what people accept before they join', () => {
 		read.mockResolvedValue({ ok: true, blocks: [], marketplace: 'market' });
 		askCanister.mockResolvedValue('{"success": true, "blocks": []}');
 		expect(await readJoinText()).toBeNull();
-		for (const none of ["Canister abc has no query method 'get_legal_text'", 'IC0301: Canister abc not found']) {
+		for (const none of [
+			"Canister abc has no query method 'get_legal_text'",
+			'IC0301: Canister abc not found',
+			'HTTP request failed: 400 Bad Request, error: canister_not_found',
+			'Principal "not-an-id" does not have a valid checksum',
+			'Invalid character: " "'
+		]) {
 			askCanister.mockRejectedValue(new Error(none));
 			expect(await readJoinText()).toBeNull();
 		}

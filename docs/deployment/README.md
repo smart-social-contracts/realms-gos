@@ -375,11 +375,14 @@ Until a text is set, its page says that it has not been published, and nobody is
 backend and set the texts before the page of the same release goes live.
 
 **The join screen** is what people accept before they join a realm. A realm without one of its own, as every new realm is,
-shows the standard one of its marketplace, so one call changes it for all of them. To give a realm its own, a controller of
-its backend, such as the platform's Casals, calls `set_join_screen` on the realm's capital, with at most 20,000 bytes. Each
-quarter then takes its own copy. Where neither has a text, people accept nothing. A realm's own text can be replaced, not
-removed: a realm that had one and joins a capital that has none keeps it, until one is set on the capital. Anyone reads it,
-and the checksum and date of every change, with `read("join_screen", "{}")`.
+shows the standard one of its marketplace, so one call changes it for all of them. Such a realm can also name another
+marketplace, or none (`realm_configure_infrastructure`), and then shows that one's text, or nothing.
+
+To give a realm its own, whatever its marketplace, a controller of its backend, such as the platform's Casals, calls
+`set_join_screen` on the realm's capital, with at most 20,000 bytes. Each quarter then takes its own copy. It can be
+replaced, not removed: a realm that had one and joins a capital that has none keeps it, until one is set on the capital.
+Anyone reads it, and the checksum and date of every change, with `read("join_screen", "{}")`; the standard one with the
+marketplace's `get_legal_text("{\"doc\": \"join\"}")`.
 
 ### The token ledger
 

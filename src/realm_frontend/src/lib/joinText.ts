@@ -18,8 +18,9 @@ export interface JoinText {
 	blocks: Block[];
 }
 
-/** A marketplace that is gone, has no code, or is of a release from before the texts: nobody can have set one there. */
-const HAS_NONE = /IC0301|IC0536|IC0537|has no query method|contains no Wasm module/;
+/** No marketplace is there, or one without code, or of a release from before the texts: nobody can have set one. */
+const HAS_NONE =
+	/IC0301|IC0536|IC0537|has no query method|contains no Wasm module|canister_not_found|valid checksum|Invalid character/;
 
 /** The text, null when neither the realm nor its marketplace has one. Throws when either does not answer, or not in time. */
 export async function readJoinText(timeoutMs = 15_000): Promise<JoinText | null> {
