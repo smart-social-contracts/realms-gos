@@ -582,25 +582,56 @@ describe('setup draft and launch', () => {
 		]);
 	});
 
-	it('gives the realm its currency in the decimals of the ledger, not those it was told', async () => {
-		useOps({ setup_step: () => ({ ok: true }) });
+	it('adopts the token with one call, in the decimals of the ledger, and keeps it in the draft', async () => {
+		useOps({ setup_step: ({ step, ...realm }) => setupState(realm) });
 		ledgerDecimals.mockImplementationOnce(async () => 6);
-		const { configureSetupToken } = await import('./api');
-		await configureSetupToken({ token_canister_id: 'six-ledger', symbol: 'USDX', decimals: 8 });
+		const { saveSetupToken, fetchSetupState } = await import('./api');
+		const token = { symbol: 'USDX', token_canister_id: 'six-ledger' };
+		const saved = await saveSetupToken(token, { ...token, decimals: 8 });
 		expect(ledgerDecimals).toHaveBeenCalledWith('six-ledger');
-		expect(run).toHaveBeenCalledWith('setup_step', {
-			step: 'tokens',
-			token_canister_id: 'six-ledger',
-			accounting_currency: 'USDX',
-			accounting_currency_decimals: 6
+		expect(run.mock.calls).toEqual([
+			[
+				'setup_step',
+				{
+					step: 'tokens',
+					token_canister_id: 'six-ledger',
+					accounting_currency: 'USDX',
+					accounting_currency_decimals: 6
+				}
+			]
+		]);
+		expect(saved).toEqual({
+			success: true,
+			state: {
+				token: { token_canister_id: 'six-ledger', symbol: 'USDX', decimals: 6 },
+				realm_token_canister_id: 'six-ledger',
+				draft: { step: 'branding', token }
+			}
 		});
+		expect((await fetchSetupState()).draft).toEqual({ step: 'branding', token });
 
 		run.mockClear();
 		ledgerDecimals.mockImplementationOnce(async () => {
 			throw new Error('IC0503');
 		});
-		await configureSetupToken({ token_canister_id: 'quiet-ledger', symbol: 'QQQ', decimals: 2 });
+		await saveSetupToken(token, { token_canister_id: 'quiet-ledger', symbol: 'QQQ', decimals: 2 });
 		expect(run).toHaveBeenCalledWith('setup_step', expect.objectContaining({ accounting_currency_decimals: 2 }));
+	});
+
+	it('keeps no token in the draft that the realm refused, or did not take', async () => {
+		const { saveSetupToken, fetchSetupState } = await import('./api');
+		const token = { symbol: 'BAD', token_canister_id: 'bad-ledger' };
+		useOps({ setup_step: () => ({ ok: false, error: 'the ledger did not answer icrc1_fee' }) });
+		expect(await saveSetupToken(token, token)).toEqual({
+			success: false,
+			error: 'the ledger did not answer icrc1_fee'
+		});
+		useOps({ setup_step: () => setupState() });
+		expect(await saveSetupToken(token, token)).toEqual({
+			success: false,
+			error: 'Could not apply treasury ledger'
+		});
+		expect((await fetchSetupState()).draft).toEqual({});
 	});
 
 	it('gives the realm the languages the founder chose, the primary one first', async () => {
