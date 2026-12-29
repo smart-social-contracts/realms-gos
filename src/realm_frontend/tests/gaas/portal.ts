@@ -113,6 +113,11 @@ export async function launchFromPortal(
 	return new URL(page.url()).searchParams.get('job')!;
 }
 
+/** The deployment page's link into a new realm: "Continue setup", or "Visit Realm" when its deployment had errors. */
+export const setupLink = (page: Page) => page.getByRole('link', { name: /Continue setup/ });
+export const realmLink = (page: Page) =>
+	page.getByRole('link', { name: /Continue setup|Visit Realm/ });
+
 /** The realm that `page` shows in the portal, once the portal's splash no longer covers it. */
 export async function realmIn(page: Page): Promise<FrameLocator> {
 	const timeout = 120_000;

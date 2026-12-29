@@ -9,7 +9,14 @@ import {
 } from '@playwright/test';
 import type { SignIdentity } from '@icp-sdk/core/agent';
 import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
-import { backendOf, findInMarketplace, launchFromPortal, realmIn, signIn } from '../gaas/portal';
+import {
+	backendOf,
+	findInMarketplace,
+	launchFromPortal,
+	realmIn,
+	realmLink,
+	signIn
+} from '../gaas/portal';
 import type { ExtensionPage } from '../standalone/fixtures/extension';
 import { balanceOf, mint, symbolOf, transfer } from '../standalone/fixtures/ledger';
 import { expectDone } from '../standalone/fixtures/ops';
@@ -262,7 +269,7 @@ test('the release journey', async ({ browser }) => {
 					};
 					await signIn(page, PORTAL_URL, founder);
 					await launchFromPortal(page, PORTAL_URL, realm.name, snap);
-					const visit = page.getByRole('link', { name: /Visit Realm/ });
+					const visit = realmLink(page);
 					const failed = page.getByText('Deployment did not complete');
 					const built = visit.or(failed).first();
 					await expect(built, 'the portal did not finish building the realm').toBeVisible({
