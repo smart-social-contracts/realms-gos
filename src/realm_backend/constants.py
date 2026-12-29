@@ -1,4 +1,6 @@
-"""Fixed canister ids the realm relies on."""
+"""What a release fixes: whether it is an alpha, and the canister ids the realm relies on."""
+
+ALPHA_RELEASE = True  # the software's, not the realm's own stage (Realm.status)
 
 # Chain-key tokens on the IC mainnet: the ledgers a realm may adopt as its treasury token, with their index canisters.
 TOKENS = (

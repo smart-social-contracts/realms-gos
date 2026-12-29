@@ -381,21 +381,40 @@ def test_monitor_and_export():
     denied("realm_export", "alice", entity="Member")
 
 
-def test_shell_calls_operations_as_the_caller():
-    world.build()
+def test_shell_calls_operations_as_the_caller(consoles):
     p = ok("proposal_create", "alice", title="Bike lane")["proposal"]
     out = ok("shell", "ctl", expr='ops.proposal_list({"status": "voting"})')["result"]
     assert [x["id"] for x in out["proposals"]] == [p]
-    world.profile("console", "shell.execute")
-    world.person("bob", "console")
     weak = ok("shell", "bob", expr=f'ops.proposal_finalize(proposal="{p}")')["result"]
     assert not weak["ok"] and "proposal.manage" in weak["error"]
-    denied("shell", "alice", expr="1")
+    denied("shell", "dana", expr="1")
+
+
+@pytest.mark.parametrize("args", [{"code": "ggg.proposal_create(title='Park')"}, {"expr": "ops.proposal_create(title='Park')"}])
+def test_in_the_alpha_release_only_a_controller_uses_the_shell(consoles, monkeypatch, args):
+    monkeypatch.undo()
+    world.person("bob", "admin")
+    ok("delegation_grant", "bob", delegate="claude-conn", groups=["admin", "propose"], expires_in=86400)
+    refusal = "only a person who controls this realm's canister can use the shell in the alpha release"
+    assert denied("shell", "alice", **args) == denied("shell", "bob", **args) == refusal
+    assert denied("shell", "claude-conn", on_behalf_of="bob", **args) == refusal
+    ok("task_create", "bob", name="park", steps=[{"op": "shell", "args": args}])
+    assert ok("task_run", "bob", task="park")["status"] == "failed"
+    assert typed("bob", "ggg.proposal_create(title='Park')") == f"Forbidden: {refusal}"
+    assert Proposal.count() == 0 and not setup.consoles
+    fake_chain.state["controllers"].add("cap")
+    fake_chain.state["peers"]["cap"] = None  # a capital: a canister that controls its quarters
+    ok("delegation_grant", "ctl", delegate="claude-conn", groups=["admin", "propose"], expires_in=86400)
+    assert denied("shell", "cap", **args) == denied("shell", "claude-conn", on_behalf_of="ctl", **args) == refusal
+    assert Proposal.count() == 0
+    ok("shell", "ctl", **args)
+    assert Proposal.count() == 1 and typed("ctl", "print(1 + 1)") == "2\n"
 
 
 @pytest.fixture
-def consoles():
-    """The world, with alice and bob holding the console, and no console used yet."""
+def consoles(monkeypatch):
+    """The world, with the shell open to whoever holds ``shell.execute``: alice and bob, and no console used yet."""
+    monkeypatch.setattr(setup, "ALPHA_RELEASE", False)
     setup.consoles.clear()
     setup.roots.clear()
     world.build()

@@ -346,7 +346,7 @@ call and checks every cell.
 | signature_proof | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | journal_sign | allowed | allowed | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | public |
 | journal_capital_issue | refused | refused | allowed | refused | allowed | allowed | allowed | allowed | refused | allowed | `realm.data_view` |
-| shell | refused | refused | refused | refused | allowed | allowed | allowed | allowed | refused | allowed | `shell.execute` |
+| shell | refused | refused | refused | refused | refused | refused | refused | refused | refused | allowed | `shell.execute`; in the alpha release only for a person who controls the canister |
 | status | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | version | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | refused | allowed | public |
 | quarter_identity_request | refused | refused | refused | refused | refused | refused | refused | refused | refused | refused | `quarter.sync`; only a registered quarter canister |
