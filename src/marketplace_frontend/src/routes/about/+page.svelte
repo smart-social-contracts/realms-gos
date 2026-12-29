@@ -323,7 +323,7 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
     .about-hero { padding: 3rem 0 2.25rem; }
     .about-hero-wash { background: #ffffffd9; }
     .columns { grid-template-columns: 1fr; }
-    .videos { gap: 0.9rem; }
+    .videos { grid-template-columns: repeat(auto-fit, minmax(9.25rem, 1fr)); gap: 0.9rem; }
     .world :global(img) { width: 190%; max-width: none; margin-left: -45%; }
     .labels { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem 1.25rem; margin-top: 1rem; }
     .labels li { position: static; width: auto; transform: none; padding: 0; box-shadow: none; }
