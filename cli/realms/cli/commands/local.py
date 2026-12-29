@@ -1058,7 +1058,7 @@ def show_invite(state: Dict[str, Any], code: str, profile: str) -> None:
     console.print("  Join this Realm, then Sign in with Internet Identity.\n"
                   "  The first time: Create, Create with passkey, a name, and any number as the seed index.\n"
                   "  Later: Sign in with passkey, and the same number.")
-    kept = " — it joins one person, within 24 hours" if profile == "admin" else ""
+    kept = ", or a member if the codex has no admins — it joins one person, within 24 hours" if profile == "admin" else ""
     console.print(f"  Invitation code: [bold]{code}[/bold] ({profile}{kept})")
 
 

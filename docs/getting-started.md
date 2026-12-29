@@ -109,7 +109,7 @@ realms local status          # prints the realm URL and canister ids
 ```
 
 Open the URL and sign in with the local Internet Identity. `realms local invite` prints a code to join as an
-administrator with. To make someone who has joined already an admin, copy their principal and run:
+administrator with, where the codex has administrators. To make someone who has joined already an admin, copy their principal and run:
 
 ```bash
 realms local add-admin <principal>

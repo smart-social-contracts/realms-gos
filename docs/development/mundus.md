@@ -82,7 +82,7 @@ Each realm:
 | `layer` | its own legislation layer: a source id of `codices/legislation` (`eu/es/vc/46250-valencia`) |
 | `follows` | the realms it takes legislation from (each must have a `layer`) |
 | `release` | which release of its `releases.json` it adopts and publishes (default: the newest) |
-| `quarters` | how many quarters it has, besides the capital |
+| `quarters` | how many quarters it has, besides the capital; the founder adds them after the launch, which Dominion and Syntropia do not let them do |
 | `currency` | the symbol it keeps its accounts in, on a test ledger of its own (default: the one its codex bills in, else GST) |
 | `population` | geister's people, by persona: `compliant`, `watchful`, `exploiter`, `apathetic` |
 | `office` | a position the founder takes before the launch, such as `registry.registrar`: geister invites its people as the founder, and Syntropia leaves its founder no right to invite |

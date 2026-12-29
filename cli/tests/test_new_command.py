@@ -2,6 +2,7 @@
 
 import json
 import re
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 from unittest.mock import patch
@@ -84,6 +85,15 @@ def _merged(**overrides):
     }
     spec.update(overrides)
     return merge_spec_and_flags(spec, spec_dir=None)
+
+
+@contextmanager
+def invited_before(launch):
+    """The members' invite is made once, and before ``launch``."""
+    launched = []
+    with patch("realms.cli.commands.new.members_invite", side_effect=lambda *_: launched.append(launch.called)):
+        yield
+    assert launched == [False] and launch.called
 
 
 class TestSlugify:
@@ -832,7 +842,7 @@ class TestDeployMode:
     @patch("realms.cli.commands.new.apply_runtime_config")
     @patch("realms.cli.commands.new.register_co_admin_principal")
     @patch("realms.cli.commands.new.run_setup_stage")
-    @patch("realms.cli.commands.new.setup_already_complete", return_value=True)
+    @patch("realms.cli.commands.new.setup_already_complete", return_value=False)
     @patch("realms.cli.commands.new.apply_bootstrap_canister_config")
     @patch("realms.cli.commands.new.ensure_founder_installed")
     @patch(
@@ -862,16 +872,18 @@ class TestDeployMode:
         _launch,
         capsys,
     ):
-        new_command(
-            spec_file=None,
-            identity="alice",
-            network="demo",
-            name="Acme Realm",
-            slug="acme",
-            codex="agora",
-            yes=True,
-            deploy_mode="standalone",
-        )
+        with invited_before(_launch):
+            new_command(
+                spec_file=None,
+                identity="alice",
+                network="demo",
+                name="Acme Realm",
+                slug="acme",
+                codex="agora",
+                yes=True,
+                members=2,
+                deploy_mode="standalone",
+            )
         mock_deploy.assert_called_once()
         mock_enter.assert_called_once()
         out = capsys.readouterr().out
@@ -942,16 +954,18 @@ class TestGaasFlow:
         tmp_path: Path,
         capsys,
     ):
-        new_command(
-            spec_file=None,
-            identity="alice",
-            network="test",
-            name="Acme Realm",
-            slug="acme",
-            codex="agora",
-            yes=True,
-            gaas_config=self._gaas_config(tmp_path),
-        )
+        with invited_before(_launch):
+            new_command(
+                spec_file=None,
+                identity="alice",
+                network="test",
+                name="Acme Realm",
+                slug="acme",
+                codex="agora",
+                yes=True,
+                members=2,
+                gaas_config=self._gaas_config(tmp_path),
+            )
         mock_request.assert_called_once()
         manifest = mock_request.call_args[0][0]
         assert manifest["realm"]["codex"]["package"]["name"] == "agora"

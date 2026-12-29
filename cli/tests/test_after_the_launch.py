@@ -106,6 +106,18 @@ def test_members_of_a_realm_with_closed_registration_join_with_an_invite_the_dep
     assert [args for name, args in calls if name == "realm_join"] == [{"code": "JOIN-2"}] * 2
 
 
+def test_the_members_invite_is_made_before_the_launch_once(monkeypatch):
+    call_op, calls = calls_to({"invite_create": {"ok": True, "invite": {"id": "i", "code": "JOIN-2"}}})
+    monkeypatch.setattr(new, "call_op", call_op)
+    merged = {"members": 2, "open_registration": False}
+    for _ in ("before the launch", "in the members stage"):
+        new.ensure_members_invite(merged, "be-1", "local", "dev")
+    assert merged["invite_codes"] == ["JOIN-2"] and [name for name, _ in calls] == ["invite_create"]
+    for none_needed in ({"members": 0}, {"members": 2, "open_registration": True}, {"members": 2, "invite_codes": ["X"]}):
+        new.ensure_members_invite(none_needed, "be-1", "local", "dev")
+    assert len(calls) == 1
+
+
 # ---- realms local
 
 
