@@ -8,8 +8,6 @@
 	import { Button, Heading, Input, Label, P, Spinner } from 'flowbite-svelte';
 	import {
 		LAUNCH_STATUS_POLL_MS,
-		applySetupDraftToken,
-		configureSetupToken,
 		fetchSetupDraftAsset,
 		fetchSetupLaunchStatus,
 		fetchSetupState,
@@ -17,6 +15,7 @@
 		listAvailableCodices,
 		codexVoting,
 		saveSetupDraft,
+		saveSetupToken,
 		startSetupLaunch
 	} from '$lib/setup/api';
 	import { defaultCodexBranding, fetchCodexDescription, repositoryUrl } from '$lib/setup/codexDocs';
@@ -40,7 +39,6 @@
 		isSetupCatalogCodex,
 		reconcileCodexVersion,
 		resolveInitialWizardStep,
-		applyDraftTokenDidPersist,
 		founderConfigureTokenFromSetupState,
 		resolveReviewTokenSymbol,
 		resolveSelectedCodexVersion,
@@ -749,17 +747,12 @@
 		busy = true;
 		error = '';
 		try {
-			// save_draft is the leftover-safe path that already runs on Valencia.
-			// It now writes realm.token_canister_id. Then call the new Candid
-			// setup_apply_draft_token (leftover cannot intercept that name).
-			const ok = await persistDraft({ step: 'branding', token });
-			if (!ok) return;
-			const persisted = await applyAndConfirmDraftToken(String(payload.token_canister_id));
-			if (!persisted) return;
-			const applied = await configureSetupToken(payload);
-			if (!applied.success) {
-				error = applied.error || 'Could not apply treasury ledger';
+			const saved = await saveSetupToken(token, payload);
+			if (!saved.success) {
+				error = saved.error || 'Could not apply treasury ledger';
+				return;
 			}
+			if (setupState) setupState = { ...setupState, ...saved.state };
 			tokenSymbol = String(token?.symbol || payload.symbol || '');
 			tokenCanisterId = String(payload.token_canister_id);
 			navigateToStep('branding');
@@ -873,38 +866,6 @@
 		} finally {
 			busy = false;
 		}
-	}
-
-	async function applyAndConfirmDraftToken(expectedLedger: string): Promise<boolean> {
-		const expected = expectedLedger.trim();
-		if (!expected) {
-			error = 'Could not apply treasury ledger';
-			return false;
-		}
-		let draftApplied;
-		try {
-			draftApplied = await applySetupDraftToken();
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Could not apply treasury ledger';
-			return false;
-		}
-		if (!draftApplied.success) {
-			error = draftApplied.error || 'Could not apply treasury ledger';
-			return false;
-		}
-		let refreshed: SetupState;
-		try {
-			refreshed = await fetchSetupState();
-		} catch {
-			error = 'Could not apply treasury ledger';
-			return false;
-		}
-		applySetupState(refreshed);
-		if (!applyDraftTokenDidPersist(expected, draftApplied, refreshed)) {
-			error = 'Could not apply treasury ledger';
-			return false;
-		}
-		return true;
 	}
 
 	async function handleLaunch() {

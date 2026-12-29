@@ -77,7 +77,15 @@ export async function launchThroughWizard(
 		const next = toolbarButton(frame, 'Continue');
 		await expect(next).toBeEnabled();
 		await snap(page, 'token');
+		// One update call: each takes seconds on the IC. A retry sends the same body, so it counts once.
+		const calls = new Set<string>();
+		page.on('request', (request) => {
+			if (!request.url().endsWith(`/canister/${realm.realm_backend}/call`)) return;
+			calls.add(request.postDataBuffer()?.toString('base64') ?? `call ${calls.size}`);
+		});
 		await next.click();
+		await expect(frame.locator('#welcome-message')).toBeVisible({ timeout: 60_000 });
+		expect(calls.size, 'update calls the token step makes').toBe(1);
 	});
 
 	await test.step('branding', async () => {

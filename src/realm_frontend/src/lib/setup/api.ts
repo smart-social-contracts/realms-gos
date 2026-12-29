@@ -137,6 +137,19 @@ export async function fetchTokenCatalog(): Promise<SharedTokenOption[]> {
 	return catalogTokenOptions((await must(setupRead('token_catalog'))).tokens);
 }
 
+/** The realm's treasury token in the wizard's state, from the ``realm`` of a setup reply. */
+function realmToken(realm: Record<string, any> = {}): Pick<SetupState, 'token' | 'realm_token_canister_id'> {
+	const ledger = realm.token_canister_id || null;
+	return {
+		token: ledger && {
+			token_canister_id: ledger,
+			symbol: realm.accounting_currency,
+			decimals: realm.accounting_currency_decimals
+		},
+		realm_token_canister_id: ledger
+	};
+}
+
 export async function fetchSetupState(): Promise<SetupState> {
 	const [state, status, catalog] = await Promise.all([
 		setupRun('setup_state'),
@@ -162,13 +175,7 @@ export async function fetchSetupState(): Promise<SetupState> {
 		creator: state.founder,
 		is_caller_authorized: true,
 		codex: codex ? { package: codex.id.split('@')[0], version: codex.version } : null,
-		token: realm.token_canister_id
-			? {
-					token_canister_id: realm.token_canister_id,
-					symbol: realm.accounting_currency,
-					decimals: realm.accounting_currency_decimals
-				}
-			: null,
+		...realmToken(realm),
 		branding: branded
 			? {
 					logo_data_url: realm.logo_url || undefined,
@@ -180,7 +187,6 @@ export async function fetchSetupState(): Promise<SetupState> {
 		realm_name: realm.name,
 		realm_manifesto: realm.manifesto,
 		realm_welcome_message: realm.welcome_message,
-		realm_token_canister_id: realm.token_canister_id || null,
 		token_catalog: catalog.ok ? catalogTokenOptions(catalog.tokens) : [],
 		voting_rules: (status.ok && status.governance?.rules) || undefined,
 		draft: loadDraft().draft,
@@ -387,27 +393,23 @@ async function tokenStep(payload: Record<string, unknown>) {
 }
 
 /**
- * Adopt a treasury ledger: ``token_canister_id``, with ``symbol`` (read from the ledger when absent) and the
- * ledger's own decimals (``decimals`` only when the ledger cannot be asked; the realm then checks them).
+ * Adopt a treasury ledger with one call, then keep it in the draft: ``token_canister_id``, with ``symbol`` (read from
+ * the ledger when absent) and the ledger's own decimals (``decimals`` only when the ledger cannot be asked; the realm
+ * then checks them). ``state`` is what changed, as the realm's reply says.
  */
-export async function configureSetupToken(payload: Record<string, unknown>): Promise<SetupActionResult> {
+export async function saveSetupToken(
+	token: SetupDraft['token'],
+	payload: Record<string, unknown>
+): Promise<{ success: boolean; error?: string; state?: Partial<SetupState> }> {
 	const step = await tokenStep(payload);
-	return actionResult(await setupRun('setup_step', step), {
-		token: { token_canister_id: step.token_canister_id, symbol: step.accounting_currency }
-	});
-}
-
-export async function applySetupDraftToken(): Promise<SetupActionResult> {
-	try {
-		const payload = configureTokenPayload(loadDraft().draft.token, await fetchTokenCatalog());
-		if (!payload) return { success: false, error: 'token_canister_id is required' };
-		return await configureSetupToken(payload);
-	} catch (err) {
-		return {
-			success: false,
-			error: err instanceof Error ? err.message : 'Could not apply treasury ledger'
-		};
+	const reply = await setupRun('setup_step', step);
+	if (!reply.ok) return { success: false, error: reply.error };
+	const applied = realmToken(reply.realm);
+	if (applied.token?.token_canister_id !== step.token_canister_id) {
+		return { success: false, error: 'Could not apply treasury ledger' };
 	}
+	const saved = await saveSetupDraft({ step: 'branding', token });
+	return saved.success ? { success: true, state: { ...applied, draft: saved.draft } } : saved;
 }
 
 // ── Launch: apply the draft, then open the realm ──
