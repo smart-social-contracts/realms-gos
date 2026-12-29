@@ -385,8 +385,8 @@ def new(
     token_symbol: Optional[str] = typer.Option(
         None,
         "--token-symbol",
-        help="Treasury token symbol: REALMS, ckBTC, ckUSDC, ckEURC, or any "
-        "symbol together with --token-canister (default: REALMS)",
+        help="Treasury token symbol: one the realm offers, such as TEST, or any "
+        "symbol together with --token-canister (default: the realm's own or test money)",
     ),
     token_canister: Optional[str] = typer.Option(
         None, "--token-canister", help="Existing token canister id"

@@ -114,8 +114,8 @@ WIZARD_CHROME_EXTENSIONS: Tuple[str, ...] = (
 # whichever symbol the environment gives it.
 DEFAULT_TOKEN_SYMBOLS = ("REALMS", "RLM")
 # The shared-ledger catalog ({symbol: {ledger, indexer, decimals}}) is the
-# realm's: setup_state().realm.shared_tokens_json, handed to it by the installer
-# from the environment's casals.json. The CLI carries no per-network table.
+# realm's: its token_catalog, with the shared_tokens_json the installer handed to
+# it from the environment's casals.json. The CLI carries no per-network table.
 SharedTokenCatalog = Dict[str, Dict[str, Any]]
 
 POLL_INTERVAL_S = 10
@@ -1688,12 +1688,12 @@ def catalog_token_symbol(symbol: str, catalog: SharedTokenCatalog) -> Optional[s
 
 
 def default_catalog_symbol(catalog: SharedTokenCatalog) -> Optional[str]:
-    """The mundus token if the catalog has it, else its first entry, else None."""
+    """The mundus token if the catalog has it, else its first entry that is not real money, else None."""
     for preferred in DEFAULT_TOKEN_SYMBOLS:
         known = catalog_token_symbol(preferred, catalog)
         if known:
             return known
-    return next(iter(catalog), None) if catalog else None
+    return next((symbol for symbol, token in (catalog or {}).items() if not token.get("monetary")), None)
 
 
 def catalog_token_draft(symbol: str, catalog: SharedTokenCatalog) -> Optional[Dict[str, Any]]:
@@ -1742,16 +1742,16 @@ def _fetch_setup_state(backend_id: str, network: str, identity: str) -> Dict[str
 
 
 def fetch_shared_token_catalog(backend_id: str, network: str, identity: str) -> SharedTokenCatalog:
-    """The realm's shared-ledger catalog (setup_state().realm.shared_tokens_json), without what the realm does not
-    offer (``token_catalog``)."""
+    """The tokens the realm offers: its ``token_catalog`` with what its host says of each (``shared_tokens_json``),
+    which releases up to 0.8.3 leave out of it."""
     realm = _fetch_setup_state(backend_id, network, identity).get("realm") or {}
-    catalog = realm.get("shared_tokens_json")
-    if not isinstance(catalog, dict) or not catalog:
-        return {}
     listed = call_op(backend_id, "token_catalog", network=network, identity=identity, read=True).get("tokens") or []
-    off = {token["symbol"] for token in listed if token.get("available") is False}
-    return {symbol: token for symbol, token in catalog.items()
-            if isinstance(token, dict) and token.get("ledger") and token.get("available", True) and symbol not in off}
+    catalog = {token["symbol"]: token for token in listed}
+    shared = realm.get("shared_tokens_json")
+    for symbol, token in shared.items() if isinstance(shared, dict) else ():
+        if isinstance(token, dict):
+            catalog[symbol] = {**catalog.get(symbol, {}), **token}
+    return {symbol: token for symbol, token in catalog.items() if token.get("ledger") and token.get("available", True)}
 
 
 def _setup_state_has_token(backend_id: str, network: str, identity: str) -> bool:
@@ -1821,8 +1821,8 @@ def run_setup_stage(
         if not token_draft:
             _fail(
                 "setup",
-                "setup_launch needs a treasury token and this realm's shared-ledger "
-                "catalog is empty. Pass --token-symbol / --token-canister.",
+                "setup_launch needs a treasury token and this realm offers none but real money, "
+                "if any. Pass --token-symbol / --token-canister.",
             )
         console.print(
             f"  no token in spec: defaulting to {default_symbol} "

@@ -1271,18 +1271,25 @@ def test_cli_and_wizard_carry_no_token_ledger_table():
         assert not re.search(r"['\"][a-z0-9]{5}(-[a-z0-9]{5}){3}-cai['\"]", text)
 
 
-def test_the_catalog_leaves_out_what_the_realms_host_does_not_offer():
-    offered = {"TEST": {"ledger": "test-ledger", "monetary": False}}
-    state = {"realm": {"shared_tokens_json": {
-        **offered, "ckBTC": {"ledger": "btc-ledger"}, "BAD": "text", "OLD": {"ledger": "old", "available": False}}}}
-    listed = {"tokens": [{"symbol": "ckBTC", "available": False}, {"symbol": "TEST"}]}
-    with patch("realms.cli.commands.new.get_setup_state", return_value=state):
-        with patch("realms.cli.commands.new.call_op", return_value=listed):
-            assert fetch_shared_token_catalog("backend", "local", "me") == offered
-        with patch("realms.cli.commands.new.call_op", return_value={"ok": False}):  # a realm older than the catalog
-            assert list(fetch_shared_token_catalog("backend", "local", "me")) == ["TEST", "ckBTC"]
-    with patch("realms.cli.commands.new.get_setup_state", return_value={"realm": {"shared_tokens_json": "text"}}):
-        assert fetch_shared_token_catalog("backend", "local", "me") == {}
+def test_the_catalog_is_what_the_realm_offers_with_what_its_host_says_of_each_token():
+    def catalog(listed, shared):
+        with patch("realms.cli.commands.new.get_setup_state", return_value={"realm": {"shared_tokens_json": shared}}):
+            with patch("realms.cli.commands.new.call_op", return_value={"tokens": listed} if listed else {"ok": False}):
+                return fetch_shared_token_catalog("backend", "local", "me")
+
+    btc = {"symbol": "ckBTC", "ledger": "btc-ledger", "decimals": 8, "monetary": True}
+    usdc = {"symbol": "ckUSDC", "ledger": "usdc-ledger", "decimals": 6, "monetary": True}
+    alpha = [{**btc, "available": False}, {**usdc, "available": False}]
+    test = {"ledger": "test-ledger", "monetary": False}
+    offered = catalog(alpha, {"TEST": test, "BAD": "text", "OLD": {"ledger": "old", "available": False}})
+    assert offered == {"TEST": test} and default_catalog_symbol(offered) == "TEST"
+    assert catalog(alpha, {"ckUSDC": {"available": True}}) == {"ckUSDC": {**usdc, "available": True}}
+    assert catalog(alpha, "text") == {}
+
+    after = catalog([btc, usdc], {"TEST": test, "ckBTC": {"available": False}})
+    assert list(after) == ["ckUSDC", "TEST"] and default_catalog_symbol(after) == "TEST"
+    assert default_catalog_symbol(catalog([btc, usdc], {})) is None  # real money is never chosen unasked
+    assert catalog(None, {"RLM": {"ledger": "rlm-ledger"}}) == {"RLM": {"ledger": "rlm-ledger"}}
 
 
 def test_local_manifest_dependencies_lists_syntropia_extensions():
