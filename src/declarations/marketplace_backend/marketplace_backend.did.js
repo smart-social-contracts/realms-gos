@@ -546,6 +546,7 @@ export const idlFactory = ({ IDL }) => {
       ),
     'set_developer_terms' : IDL.Func([IDL.Text], [IDL.Text], []),
     'set_file_registry_canister_id' : IDL.Func([IDL.Text], [GenericResult], []),
+    'set_join_screen' : IDL.Func([IDL.Text], [IDL.Text], []),
     'set_license_pricing' : IDL.Func(
         [IDL.Nat64, IDL.Nat64],
         [GenericResult],

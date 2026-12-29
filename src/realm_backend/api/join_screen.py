@@ -1,12 +1,13 @@
 """The join screen: what people read and accept before they join, as the realm's host sets it (core.legal_texts).
 
 The realm keeps its own copy, and so does each of its quarters: the settings a capital sends carry the text's checksum
-(api.quarters), and a quarter that holds another text reads the capital's once, with ``join_screen``."""
+(api.quarters), and a quarter that holds another text reads the capital's once, with ``join_screen``. A realm without one names its
+marketplace, which has the standard join screen (marketplace_backend, core.legal_texts); the join page reads it there."""
 from api import quarters, setup
 from core import chain, legal_texts
 from core.db import Fail, put
 from core.op import op
-from ggg import LegalText
+from ggg import LegalText, Realm
 
 
 class Rows:
@@ -43,9 +44,10 @@ def keep(text):
 @op(None, read=True, public=True)
 def join_screen(c, args):
     """What people read and accept before they join: its ``text``, the same as ``blocks`` to draw, and its ``changes``, the
-    oldest first, each with the second it was made (``set_at``) and the ``sha256`` of the text from then on. No changes, with
-    no text, says that there is nothing to accept."""
-    return legal_texts.get_legal_text("join")
+    oldest first, each with the second it was made (``set_at``) and the ``sha256`` of the text from then on. A realm without a
+    text gives its ``marketplace``, whose ``get_legal_text`` has the standard one; without either there is nothing to accept."""
+    own = legal_texts.get_legal_text("join")
+    return own if own["text"] else {**own, "marketplace": Realm["1"].marketplace_canister_id or ""}
 
 
 @op("realm.host", private=("text",))

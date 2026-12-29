@@ -237,7 +237,7 @@ A realm has one face, so its quarters share some settings and keep others
 | Group | Settings | Rule |
 |---|---|---|
 | **Identity** | the realm's name (each quarter keeps its own quarter label), logo, background image and colours (branding), manifesto, the realm's terms text, lifecycle stage | **Kept in sync from the capital** |
-| **Join screen** | what people accept before they join, which the realm's host sets on the capital (`host_join_screen`) | **Copied from the capital:** a push carries the text's SHA-256, and a quarter that holds another text reads it once. Each quarter keeps its own copy, with its own history of changes |
+| **Join screen** | what people accept before they join, which the realm's host sets on the capital (`host_join_screen`) | **Copied from the capital:** a push carries the text's SHA-256, and a quarter that holds another text reads it once. Each quarter keeps its own copy, with its own history of changes. A realm or quarter without one shows its marketplace's |
 | **Shared foundations** | accounting currency, the languages offered | **Kept in sync from the capital** |
 | **Local, with a default** | time zone, welcome message | **Copied once when a quarter joins,** then the quarter's own |
 | **Not pushed as settings** | voting rules (window, threshold, quorum) | They belong in the codex |

@@ -78,6 +78,7 @@ service : (opt MarketplaceInitArg) -> {
   "set_terms" : (text) -> (text);
   "set_privacy" : (text) -> (text);
   "set_developer_terms" : (text) -> (text);
+  "set_join_screen" : (text) -> (text);
   "get_legal_text" : (text) -> (text) query;
   "create_extension" : (ExtensionInput) -> (GenericResult);
   "update_extension" : (ExtensionInput) -> (GenericResult);

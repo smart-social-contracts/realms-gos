@@ -1,13 +1,13 @@
 """The legal texts of realmsgos.org. None is in the code: a controller sets each one, and may change it without a release.
 
 ``terms`` and ``privacy`` are pages, and ``developer`` is what people accept before they ask for a license or publish. The
-site reads them with ``get_legal_text`` and draws its ``blocks``. Each realm keeps its own join screen
-(``realm_backend/core/legal_texts.py``), and the platform's realm registry the texts of gos.earth (gos-as-a-service), with
+site reads them with ``get_legal_text`` and draws its ``blocks``. ``join`` is the standard join screen: what people accept
+before they join a realm of this marketplace that has none of its own (``realm_backend/core/legal_texts.py``). And the platform's realm registry holds the texts of gos.earth (gos-as-a-service), with
 this same code, so one text reads the same everywhere.
 
 A text is what Google Docs gives with "Copy as Markdown": ``# `` and the title on the first line, ``## `` before a
 heading, ``**bold**``, ``[words](https://…)``. A line that starts with ``☐ `` is the box to tick, which only the
-Developer Terms have. Any other line is a paragraph.
+Developer Terms and the join screen have; there a line ``Button: `` may give the button's words. Any other line is a paragraph.
 
 Only the text in use is kept. Of every change stay the second and the SHA-256 of the text, so that anyone who has a text can
 check whether, and from when, it applied.
@@ -15,8 +15,8 @@ check whether, and from when, it applied.
 
 import hashlib
 
-DOCS = ("terms", "privacy", "developer")
-WITH_A_BOX = ("developer",)
+DOCS = ("terms", "privacy", "developer", "join")
+WITH_A_BOX = ("developer", "join")
 MAX_BYTES = 60_000  # of one text, in UTF-8: the map's max_value_size (main.py)
 LINKS = ("https://", "mailto:")
 KINDS = (("# ", "title"), ("## ", "heading"), ("☐ ", "box"), ("- [ ] ", "box"), ("Button: ", "button"))

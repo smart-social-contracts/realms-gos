@@ -1352,9 +1352,15 @@ def set_developer_terms(value: text) -> text:
     return _set_legal_text("developer", value)
 
 
+@update
+def set_join_screen(value: text) -> text:
+    """Controller only. What people accept before they join a realm that has no join screen of its own (core/legal_texts.py)."""
+    return _set_legal_text("join", value)
+
+
 @query
 def get_legal_text(args: text) -> text:
-    """Public. A legal text of this site: ``{"doc": "terms" | "privacy" | "developer"}``.
+    """Public. A legal text: ``{"doc": "terms" | "privacy" | "developer" | "join"}``.
     Returns: {"success": bool, "doc", "text", "blocks", "changes": [{"set_at", "sha256"}]} (core/legal_texts.py)."""
     try:
         return json.dumps({"success": True, **get_legal_text_impl(**json.loads(args))})

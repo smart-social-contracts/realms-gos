@@ -15,7 +15,8 @@ from marketplace_backend.core.legal_texts import DOCS, MAX_BYTES, blocks
 FIRST = "# Terms of Use\n\n## 1. Who we are\nWe are us."
 SECOND = '# Terms of Use\n\n## 1. Who we are\nWe are "us", in València.'
 DEVELOPER = "# Developer Terms\n**This is a test.** Be kind.\n☐ I accept the [Terms](https://example.org/terms)."
-SETTERS = {"terms": main.set_terms, "privacy": main.set_privacy, "developer": main.set_developer_terms}
+JOIN = DEVELOPER.replace("Developer Terms", "Before you join") + "\nButton: Go on"
+SETTERS = {"terms": main.set_terms, "privacy": main.set_privacy, "developer": main.set_developer_terms, "join": main.set_join_screen}
 
 
 @pytest.fixture(autouse=True)
@@ -58,8 +59,10 @@ def test_only_the_text_in_use_is_kept_with_the_date_and_checksum_of_every_change
     assert put("terms", SECOND, 1_798_000_002)["sha256"] == change(SECOND)["sha256"]
     assert put("privacy", "# Privacy Policy\nWe keep little.")["doc"] == "privacy"
     assert put("developer", DEVELOPER)["doc"] == "developer"
+    assert put("join", JOIN)["doc"] == "join"
     assert read() == {"success": True, "doc": "terms", "text": SECOND, "changes": [change(FIRST), change(SECOND, 1_798_000_002)]}
     assert read("privacy")["text"] == "# Privacy Policy\nWe keep little."
+    assert read("join")["text"] == JOIN
     assert read("developer")["text"] == DEVELOPER and len(read("developer")["changes"]) == 1
     keys = ("terms", "terms:0", "terms:1", "terms:2", "terms:3")
     assert [kept.get(key) for key in keys] == [
@@ -71,9 +74,10 @@ def test_only_the_text_in_use_is_kept_with_the_date_and_checksum_of_every_change
     ("terms", "# Terms of Use\n# 1. Who we are\nUs.", "the first line"), ("terms", "# Terms of Use\n## 1. Us", "no text"),
     ("terms", "# T\n" + "é" * (MAX_BYTES // 2), "at most 60,000 bytes"), ("terms", DEVELOPER, "no box to tick"),
     ("terms", FIRST + " [x](javascript:alert(1))", "must start with https://"), ("developer", FIRST, "the box to tick"),
-    ("developer", DEVELOPER + "\n☐ And this.", "the box to tick"), ("developer", FIRST + "\n☐ ****", "the box has no words")])
+    ("developer", DEVELOPER + "\n☐ And this.", "the box to tick"), ("developer", FIRST + "\n☐ ****", "the box has no words"),
+    ("join", FIRST, "the box to tick")])
 def test_a_text_with_a_mistake_is_refused_and_the_old_one_stays(doc, text, why):
-    before = FIRST if doc == "terms" else DEVELOPER
+    before = {"terms": FIRST, "developer": DEVELOPER, "join": JOIN}[doc]
     put(doc, before)
     reply = put(doc, text)
     assert reply["success"] is False and why in reply["error"]
@@ -86,7 +90,7 @@ def test_the_longest_text_is_stored_whole():
     assert read("privacy")["text"] == text
 
 
-@pytest.mark.parametrize("args", ["", "[]", "{}", '{"doc": "join"}', '{"doc": "terms", "version": 1}'])
+@pytest.mark.parametrize("args", ["", "[]", "{}", '{"doc": "signin"}', '{"doc": "terms", "version": 1}'])
 def test_a_text_that_is_not_there_is_an_error(args):
     put("terms", FIRST)
     reply = json.loads(main.get_legal_text(args))

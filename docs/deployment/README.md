@@ -339,14 +339,15 @@ upgrade, over 50 messages.
 
 ### The legal texts
 
-No legal text is in the code. A controller of `marketplace-backend` sets the three that realmsgos.org shows, at any time and
-without a release:
+No legal text is in the code. A controller of `marketplace-backend` sets the three that realmsgos.org shows, and the standard
+join screen of the realms, at any time and without a release:
 
 | Method | Text | Shown |
 |---|---|---|
 | `set_terms` | Terms of Use | `/terms` |
 | `set_privacy` | Privacy Policy | `/privacy` |
 | `set_developer_terms` | Developer Terms, with the line `☐ ` to tick | `/developer-terms`; the box, before asking for a license and before publishing |
+| `set_join_screen` | the standard join screen, with the line `☐ ` to tick and optionally `Button: …` | before joining a realm that has none of its own |
 
 Copy the text from Google Docs with Edit > Copy as Markdown and paste it, with no JSON or quotes, on `/commanders` of this
 orchestra's Casals (`casals.realmsgos.org` in production). The format, the way through the committee and how to undo a change
@@ -373,12 +374,12 @@ done
 Until a text is set, its page says that it has not been published, and nobody is asked to accept anything. So upgrade the
 backend and set the texts before the page of the same release goes live.
 
-**The join screen**, what people accept before they join a realm, is not here: every realm keeps its own. A controller of the
-realm's backend, such as the platform's Casals, sets it with `set_join_screen` on the realm's capital, at any time, with one
-line `☐ ` to tick, optionally a line `Button: …`, and at most 20,000 bytes. Each quarter then takes its own copy. A realm
-without one asks people to accept nothing. A text can be replaced, not removed: a realm that had one and joins a capital that
-has none keeps it, until one is set on the capital. Anyone reads it, and the checksum and date of every change, with
-`read("join_screen", "{}")`.
+**The join screen** is what people accept before they join a realm. A realm without one of its own, as every new realm is,
+shows the standard one of its marketplace, so one call changes it for all of them. To give a realm its own, a controller of
+its backend, such as the platform's Casals, calls `set_join_screen` on the realm's capital, with at most 20,000 bytes. Each
+quarter then takes its own copy. Where neither has a text, people accept nothing. A realm's own text can be replaced, not
+removed: a realm that had one and joins a capital that has none keeps it, until one is set on the capital. Anyone reads it,
+and the checksum and date of every change, with `read("join_screen", "{}")`.
 
 ### The token ledger
 

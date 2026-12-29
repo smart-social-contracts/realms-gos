@@ -173,6 +173,7 @@ CALLS = {
     "set_terms": lambda: main.set_terms("# Terms of Use\nBe kind."),
     "set_privacy": lambda: main.set_privacy("# Privacy Policy\nWe keep little."),
     "set_developer_terms": lambda: main.set_developer_terms("# Developer Terms\nBe kind.\n☐ I am kind."),
+    "set_join_screen": lambda: main.set_join_screen("# Before you join\nBe kind.\n☐ I am kind."),
     "get_legal_text": lambda: main.get_legal_text('{"doc": "terms"}'),
     "create_extension": lambda: main.create_extension({**listing("ext"), "extension_id": "new"}),
     "update_extension": lambda: main.update_extension({**listing("ext"), "version": "1.1.0"}),

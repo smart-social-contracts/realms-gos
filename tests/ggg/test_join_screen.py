@@ -30,9 +30,14 @@ def shown():
     return ok("join_screen", fake_chain.ANONYMOUS)
 
 
-def test_a_realm_has_no_join_screen_until_its_host_sets_one():
+def test_a_realm_without_a_join_screen_names_the_marketplace_that_has_the_standard_one():
     world.build()
-    assert shown() == {"ok": True, "doc": "join", "text": "", "blocks": [], "changes": []}
+    none = {"ok": True, "doc": "join", "text": "", "blocks": [], "changes": []}
+    assert shown() == {**none, "marketplace": ""}
+    Realm["1"].marketplace_canister_id = "market"
+    assert shown() == {**none, "marketplace": "market"}
+    ok("host_join_screen", "ctl", text=FIRST)
+    assert "marketplace" not in shown()
 
 
 def test_the_realm_keeps_the_text_in_use_and_the_second_and_checksum_of_every_change():
