@@ -14,6 +14,7 @@ export const APP_SECTIONS: ReadonlySet<string> = new Set([
 	'join',
 	'messages',
 	'organization',
+	'pay',
 	'proposal',
 	'settings',
 	'setup',

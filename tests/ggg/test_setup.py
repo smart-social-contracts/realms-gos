@@ -31,6 +31,36 @@ def test_story_the_founder_sets_up_and_launches_agora():
     assert "already launched" in call("setup_launch", "ctl")["error"]
 
 
+@pytest.mark.parametrize("alpha", (True, False))
+def test_the_catalog_offers_real_money_only_after_the_alpha_or_where_the_host_says_so(monkeypatch, alpha):
+    monkeypatch.setattr(setup, "ALPHA_RELEASE", alpha)
+    world.build()
+
+    def offered():
+        return {t["symbol"]: t["available"] for t in ok("token_catalog", "alice")["tokens"]}
+
+    assert offered() == {"ckBTC": not alpha, "ckUSDC": not alpha, "ckEURC": not alpha}
+    ok("setup_step", "ctl", step="tokens", shared_tokens_json={
+        "ckBTC": {"available": True}, "ckUSDC": {"available": False}, "ckEURC": {"decimals": 6}})
+    assert offered() == {"ckBTC": True, "ckUSDC": False, "ckEURC": not alpha}
+
+
+def test_the_catalog_offers_the_hosts_test_money_and_marks_what_the_host_does_not_offer(monkeypatch):
+    monkeypatch.setattr(setup, "ALPHA_RELEASE", False)
+    world.build()
+    shipped = ok("token_catalog", "alice")["tokens"]
+    assert [t["symbol"] for t in shipped] == ["ckBTC", "ckUSDC", "ckEURC"]
+    play = {"ledger": "test-ledger", "name": "Test money", "decimals": 8, "monetary": False, "page": "https://test.money"}
+    ok("setup_step", "ctl", step="tokens", shared_tokens_json={
+        "TEST": play, "ckBTC": {"available": False}, "GONE": {"available": False}, "odd": "text"})
+    offered = {t["symbol"]: t for t in ok("token_catalog", fake_chain.ANONYMOUS)["tokens"]}
+    assert list(offered) == ["ckBTC", "ckUSDC", "ckEURC", "TEST"]
+    assert offered["TEST"] == {**play, "symbol": "TEST"}
+    assert offered["ckBTC"] == {**shipped[0], "available": False} and offered["ckUSDC"] == shipped[1]
+    Realm["1"].shared_tokens_json = ["TEST"]
+    assert ok("token_catalog", "alice")["tokens"] == shipped
+
+
 def test_the_tokens_step_registers_the_currency_so_a_codex_can_bill_a_joining_member():
     """The setup wizard names the realm's currency only in its tokens step. Before, the realm then had no token of
     that symbol, so Syntropia's deposit invoice on a member's join failed (``invoice_create``: unknown Token)."""

@@ -180,6 +180,14 @@
       "official_repository": "Repositori oficial",
       "token_title": "Token",
       "token_help": "Usa un token compartit ja a la xarxa, o apunta al teu propi llibre major ICRC-1.",
+      "token_test_title": "Diners de prova",
+      "token_test_help": "Sense valor real. Per a provar.",
+      "token_real_title": "Diners reals",
+      "token_real_unavailable": "Diners reals: no disponibles en la versió alfa",
+      "token_own_title": "El teu token",
+      "token_custom": "Token personalitzat",
+      "token_custom_help": "El teu llibre major ICRC-1 i el seu canister d'índex. El símbol es llig del llibre major.",
+      "token_own_warning": "No uses diners reals durant la versió alfa: el programari encara pot tindre errors.",
       "token_symbol": "Símbol del token",
       "ledger_canister": "ID del canister del llibre major",
       "index_canister": "ID del canister d'índex",
@@ -319,6 +327,16 @@
     "empty_all_body": "Els avisos del regne apareixeran ací.",
     "mark_read": "Marcar com a llegit",
     "mark_unread": "Marcar com a no llegit"
+  },
+  "pay": {
+    "title": "Pagar amb diners de prova",
+    "what": "{amount} per: {reason}",
+    "how": "La pàgina dels diners de prova s'obri en una pestanya nova amb este pagament ja omplit. Inicia sessió allí, crea {symbol} si no en tens i envia'ls. Després torna i actualitza la factura.",
+    "open": "Obrir la pàgina dels diners de prova",
+    "none": "Esta factura no és en diners de prova, o no és teua.",
+    "signed_out": "Inicia sessió per a vore i pagar la teua factura.",
+    "closed": "Esta factura ja està pagada o es va cancel·lar: no hi ha res a pagar.",
+    "back": "Tornar al meu panell"
   },
   "quarter_search": {
     "title": "Buscant el teu quarter",

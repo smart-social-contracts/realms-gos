@@ -55,6 +55,7 @@
 		configureTokenPayload,
 		matchSharedToken,
 		completeCatalogTokenDraft,
+		testToken,
 		tokenDraftFromChoice
 	} from '$lib/setup/sharedTokens';
 	import { lookupLedgerSymbol } from '$lib/setup/ledgerSymbol';
@@ -67,7 +68,7 @@
 		testModeDisableMonetaryTokens
 	} from '$lib/stores/realmInfo';
 	import TokenChoiceList from '$lib/components/TokenChoiceList.svelte';
-	import { isTokenChoiceSelectable } from '$lib/config/hostTestFlags';
+	import { isTokenChoiceSelectable, isTokenContinueDisabled } from '$lib/config/hostTestFlags';
 	import PublicDashboardPreview from '$lib/setup/PublicDashboardPreview.svelte';
 	import BrandingDropzone from '$lib/setup/BrandingDropzone.svelte';
 	import { get } from 'svelte/store';
@@ -166,10 +167,11 @@
 	const launchCompleted = $derived(launchState?.status === 'completed');
 	const launchIdle = $derived(!launchState || launchState.status === 'idle');
 	const tokenContinueDisabled = $derived(
-		busy ||
-			!tokenChoice ||
-			(tokenChoice === CUSTOM_TOKEN_ID &&
-				(!tokenSymbol.trim() || !tokenCanisterId.trim() || !tokenIndexerId.trim()))
+		isTokenContinueDisabled(busy, tokenChoice, tokenOptions, $testModeDisableMonetaryTokens, [
+			tokenSymbol,
+			tokenCanisterId,
+			tokenIndexerId
+		])
 	);
 	const summaryCodexPackage = $derived(
 		setupState?.draft?.codex?.package || setupState?.codex?.package || selectedCodexId || ''
@@ -359,6 +361,9 @@
 				}
 			}
 			syncTokenChoice();
+		} else if (!tokenChoice) {
+			const test = testToken(tokenOptions);
+			if (test) selectTokenChoice(test.id);
 		}
 
 		const branding = state.draft?.branding ?? state.branding;
@@ -766,8 +771,8 @@
 	}
 
 	function selectTokenChoice(id: string) {
-		const monetary = tokenOptions.find((t) => t.id === id)?.monetary ?? false;
-		if (!isTokenChoiceSelectable(monetary, $testModeDisableMonetaryTokens)) return;
+		const option = tokenOptions.find((t) => t.id === id);
+		if (!isTokenChoiceSelectable(option, $testModeDisableMonetaryTokens)) return;
 		tokenChoice = id;
 		if (id === CUSTOM_TOKEN_ID) {
 			tokenSymbol = '';
@@ -1390,7 +1395,6 @@
 						options={tokenOptions}
 						selectedId={tokenChoice}
 						monetaryDisabled={$testModeDisableMonetaryTokens}
-						locale={primaryLanguage}
 						onSelect={selectTokenChoice}
 					/>
 					{#if tokenChoice === CUSTOM_TOKEN_ID}

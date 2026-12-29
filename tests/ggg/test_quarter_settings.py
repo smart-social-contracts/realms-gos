@@ -15,6 +15,7 @@ import world
 
 SETTINGS = {"name": "Agora", "manifesto": "One realm", "terms": "Be kind", "primary_color": "#1E6B52",
             "accounting_currency": "AGR", "accounting_currency_decimals": 2, "languages": ["ca", "en"], "status": "beta",
+            "shared_tokens_json": {"TEST": {"ledger": "test-ledger", "monetary": False}, "ckBTC": {"available": True}},
             "images": {"logo_url": "", "background_image_url": ""}}
 
 
@@ -142,7 +143,8 @@ def test_a_quarter_refuses_a_synced_setting_before_any_vote_and_takes_its_local_
     quarter(monkeypatch, "south")
     for name, args in (("realm_configure", {"name": "Mine", "welcome_message": "Hi"}),
                        ("realm_configure_branding", {"primary_color": "#000000"}),
-                       ("realm_configure_tokens", {"accounting_currency": "EUR"})):
+                       ("realm_configure_tokens", {"accounting_currency": "EUR"}),
+                       ("realm_configure_tokens", {"shared_tokens_json": {}})):
         out = call(name, "ctl", **args)
         assert out["kind"] == "forbidden" and f"from the capital {CAPITAL}" in out["error"], (name, out)
     world.policy(Department["Administration"], 2, 3)
@@ -165,6 +167,8 @@ def test_a_quarter_applies_the_capitals_push_and_no_one_else_s(monkeypatch):
     r = Realm["1"]
     assert (r.name, r.terms, r.accounting_currency, r.accounting_currency_decimals, r.languages, r.status) == (
         "Agora", "Be kind", "AGR", 2, ["ca", "en"], "beta")
+    offered = {t["symbol"]: t.get("available", True) for t in ok("token_catalog", "ctl")["tokens"]}
+    assert offered["TEST"] and offered["ckBTC"]  # what its host offers, as in the capital
     assert push({**SETTINGS, "name": "Fake"}, sender="north")["kind"] == "forbidden"
     refused = call("federation_message", "ctl", topic=quarters.SETTINGS_TOPIC, body=SETTINGS, to="north")
     assert refused["kind"] == "forbidden" and "nobody sends one by hand" in refused["error"]

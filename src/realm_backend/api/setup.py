@@ -319,8 +319,16 @@ def realm_image(c, args):
 @op(None, read=True, public=True)
 def token_catalog(c, args):
     """The tokens a realm may adopt as its treasury token: ``symbol``, ``name``, ``description``, ``ledger``,
-    ``indexer``, ``decimals`` and whether it is ``monetary`` (real money). Any other ICRC-1 ledger is added by hand."""
-    return {"tokens": [dict(t) for t in constants.TOKENS]}
+    ``indexer``, ``decimals`` and whether it is ``monetary`` (real money). Any other ICRC-1 ledger is added by hand.
+    The realm's ``shared_tokens_json`` adds tokens and changes these by symbol: its host may add test money, with the
+    ``page`` that mints it, or say whether one is ``available``. In the alpha release real money is not, unless the
+    host says so."""
+    from api import treasury
+
+    tokens = {t["symbol"]: {**t, "available": not (ALPHA_RELEASE and t["monetary"])} for t in constants.TOKENS}
+    for symbol, entry in treasury.shared_tokens().items():
+        tokens[symbol] = {**tokens.get(symbol, {}), **entry, "symbol": symbol}
+    return {"tokens": [dict(t) for t in tokens.values() if t.get("ledger")]}
 
 
 def launched(args):
@@ -778,7 +786,7 @@ def realm_configure_branding(c, args):
 def realm_configure_tokens(c, args):
     """Set any of ``accounting_currency``, ``accounting_currency_decimals``, ``accounting_currency_rounding`` (the
     decimals legislation counts it in, at most its decimals; unset, 2), ``token_canister_id``, ``nft_canister_id`` and
-    ``shared_tokens_json``. A quarter refuses the accounting currency and its decimals: its
+    ``shared_tokens_json``. A quarter refuses the accounting currency, its decimals and ``shared_tokens_json``: its
     capital keeps them in sync. A currency with a ledger is registered as a token, as in the setup's tokens step."""
     fee = yield from ledger_fee(args)
     reply = configure(FIELDS["tokens"], args)

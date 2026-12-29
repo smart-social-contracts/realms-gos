@@ -180,6 +180,14 @@
       "official_repository": "Official repository",
       "token_title": "Token",
       "token_help": "Choose a token, or add your own ICRC-1 ledger.",
+      "token_test_title": "Test money",
+      "token_test_help": "No real value. For trying things out.",
+      "token_real_title": "Real money",
+      "token_real_unavailable": "Real money: not available in Alpha",
+      "token_own_title": "Your own token",
+      "token_custom": "Custom token",
+      "token_custom_help": "Your own ICRC-1 ledger and its index canister. The symbol is read from the ledger.",
+      "token_own_warning": "Don't use real money during Alpha: the software may still have faults.",
       "token_symbol": "Token symbol",
       "ledger_canister": "Ledger canister ID",
       "index_canister": "Index canister ID",
@@ -319,6 +327,16 @@
     "empty_all_body": "Notices from the realm will appear here.",
     "mark_read": "Mark read",
     "mark_unread": "Mark unread"
+  },
+  "pay": {
+    "title": "Pay with test money",
+    "what": "{amount} for: {reason}",
+    "how": "The test money page opens in a new tab with this payment filled in. Sign in there, mint some {symbol} if you have none, and send it. Then come back and refresh the invoice.",
+    "open": "Open the test money page",
+    "none": "This invoice is not in test money, or it is not yours.",
+    "signed_out": "Sign in to see and pay your invoice.",
+    "closed": "This invoice is already paid or was cancelled: there is nothing to pay.",
+    "back": "Back to my dashboard"
   },
   "quarter_search": {
     "title": "Looking for your quarter",

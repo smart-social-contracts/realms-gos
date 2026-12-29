@@ -1,97 +1,82 @@
 <script lang="ts">
+	import { _ } from 'svelte-i18n';
 	import { CUSTOM_TOKEN_ID, type SharedTokenOption } from '$lib/setup/sharedTokens';
-	import {
-		isTokenChoiceSelectable,
-		monetaryUnavailableLabel
-	} from '$lib/config/hostTestFlags';
+	import { isTokenChoiceSelectable } from '$lib/config/hostTestFlags';
 
 	interface Props {
 		/** The realm's token catalog (`token_catalog`). */
 		options: SharedTokenOption[];
 		selectedId: string;
 		monetaryDisabled?: boolean;
-		locale?: string;
 		name?: string;
 		onSelect: (id: string) => void;
 	}
 
-	let {
-		options,
-		selectedId,
-		monetaryDisabled = false,
-		locale = 'en',
-		name = 'token',
-		onSelect
-	}: Props = $props();
+	let { options, selectedId, monetaryDisabled = false, name = 'token', onSelect }: Props = $props();
 
-	const unavailable = $derived(monetaryUnavailableLabel(locale));
-
-	function selectable(id: string): boolean {
-		const token = options.find((t) => t.id === id);
-		return isTokenChoiceSelectable(token?.monetary ?? false, monetaryDisabled);
-	}
-
-	function choose(id: string) {
-		if (!selectable(id)) return;
-		onSelect(id);
-	}
+	const test = $derived(options.filter((token) => !token.monetary));
+	const real = $derived(options.filter((token) => token.monetary));
+	const open = $derived(options.filter((token) => isTokenChoiceSelectable(token, monetaryDisabled)));
+	const noRealMoney = $derived(real.length > 0 && !real.some((token) => open.includes(token)));
 </script>
 
-<div class="setup-wizard__codex-list">
-	{#each options as token (token.id)}
-		<label
-			class="setup-wizard__codex-card setup-wizard__codex-card--compact"
-			class:setup-wizard__codex-card--selected={selectedId === token.id}
-			class:setup-wizard__codex-card--disabled={!selectable(token.id)}
-		>
-			<input
-				type="radio"
-				{name}
-				value={token.id}
-				checked={selectedId === token.id}
-				disabled={!selectable(token.id)}
-				onchange={() => choose(token.id)}
-			/>
-			<div class="setup-wizard__codex-card-body">
-				<strong>{token.name}</strong>
-				<p class="setup-wizard__codex-description text-sm text-gray-600">
-					{token.description}
-				</p>
-				{#if !selectable(token.id)}
-					<p class="text-xs text-gray-500 mt-1">{unavailable}</p>
-				{/if}
-			</div>
-		</label>
-	{/each}
+{#snippet card(id: string, title: string, description: string, selectable: boolean)}
 	<label
 		class="setup-wizard__codex-card setup-wizard__codex-card--compact"
-		class:setup-wizard__codex-card--selected={selectedId === CUSTOM_TOKEN_ID}
-		class:setup-wizard__codex-card--disabled={!selectable(CUSTOM_TOKEN_ID)}
+		class:setup-wizard__codex-card--selected={selectedId === id}
+		class:setup-wizard__codex-card--disabled={!selectable}
 	>
 		<input
 			type="radio"
 			{name}
-			value={CUSTOM_TOKEN_ID}
-			checked={selectedId === CUSTOM_TOKEN_ID}
-			disabled={!selectable(CUSTOM_TOKEN_ID)}
-			onchange={() => choose(CUSTOM_TOKEN_ID)}
+			value={id}
+			checked={selectedId === id}
+			disabled={!selectable}
+			onchange={() => onSelect(id)}
 		/>
 		<div class="setup-wizard__codex-card-body">
-			<strong>Custom token</strong>
-			<p class="setup-wizard__codex-description text-sm text-gray-600">
-				Your own ICRC-1 ledger and its index canister. The symbol is read from the ledger.
-			</p>
-			{#if !selectable(CUSTOM_TOKEN_ID)}
-				<p class="text-xs text-gray-500 mt-1">{unavailable}</p>
-			{/if}
+			<strong>{title}</strong>
+			<p class="setup-wizard__codex-description text-sm text-gray-600">{description}</p>
 		</div>
 	</label>
+{/snippet}
+
+<div class="setup-wizard__codex-list">
+	{#if test.length}
+		<h3>{$_('setup.wizard.token_test_title')}</h3>
+		{#each test as token (token.id)}
+			{@render card(
+				token.id,
+				`${token.name} (${token.symbol})`,
+				$_('setup.wizard.token_test_help'),
+				open.includes(token)
+			)}
+		{/each}
+	{/if}
+	{#if real.length}
+		<h3>{$_(noRealMoney ? 'setup.wizard.token_real_unavailable' : 'setup.wizard.token_real_title')}</h3>
+		{#each real as token (token.id)}
+			{@render card(token.id, token.name, token.description, open.includes(token))}
+		{/each}
+	{/if}
+	<h3>{$_('setup.wizard.token_own_title')}</h3>
+	{@render card(CUSTOM_TOKEN_ID, $_('setup.wizard.token_custom'), $_('setup.wizard.token_custom_help'), true)}
+	{#if noRealMoney}
+		<p class="text-sm text-amber-700" role="note">{$_('setup.wizard.token_own_warning')}</p>
+	{/if}
 </div>
 
 <style>
 	.setup-wizard__codex-list {
 		display: grid;
 		gap: 0.75rem;
+	}
+
+	h3 {
+		margin: 0.5rem 0 0;
+		font-size: 0.875rem;
+		font-weight: 600;
+		color: #475569;
 	}
 
 	.setup-wizard__codex-card {

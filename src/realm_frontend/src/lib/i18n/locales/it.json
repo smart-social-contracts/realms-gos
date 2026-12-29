@@ -180,6 +180,14 @@
       "official_repository": "Repository ufficiale",
       "token_title": "Token",
       "token_help": "Usa un token condiviso già sulla rete, o punta al tuo ledger ICRC-1.",
+      "token_test_title": "Denaro di prova",
+      "token_test_help": "Senza valore reale. Per provare.",
+      "token_real_title": "Denaro reale",
+      "token_real_unavailable": "Denaro reale: non disponibile nella versione alfa",
+      "token_own_title": "Il tuo token",
+      "token_custom": "Token personalizzato",
+      "token_custom_help": "Il tuo ledger ICRC-1 e il suo canister indice. Il simbolo viene letto dal ledger.",
+      "token_own_warning": "Non usare denaro reale nella versione alfa: il software può avere ancora difetti.",
       "token_symbol": "Simbolo del token",
       "ledger_canister": "ID canister del ledger",
       "index_canister": "ID canister dell'indice",
@@ -319,6 +327,16 @@
     "empty_all_body": "Gli avvisi del regno appariranno qui.",
     "mark_read": "Segna come letto",
     "mark_unread": "Segna come non letto"
+  },
+  "pay": {
+    "title": "Paga con denaro di prova",
+    "what": "{amount} per: {reason}",
+    "how": "La pagina del denaro di prova si apre in una nuova scheda con il pagamento già compilato. Accedi, crea {symbol} se non ne hai e invialo. Poi torna qui e aggiorna la fattura.",
+    "open": "Apri la pagina del denaro di prova",
+    "none": "Questa fattura non è in denaro di prova, o non è tua.",
+    "signed_out": "Accedi per vedere e pagare la tua fattura.",
+    "closed": "Questa fattura è già pagata o è stata annullata: non c'è nulla da pagare.",
+    "back": "Torna al mio pannello"
   },
   "quarter_search": {
     "title": "Ricerca del tuo quartiere",

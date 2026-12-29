@@ -180,6 +180,14 @@
       "official_repository": "Dépôt officiel",
       "token_title": "Jeton",
       "token_help": "Utilisez un jeton partagé déjà sur le réseau, ou pointez vers votre propre registre ICRC-1.",
+      "token_test_title": "Argent fictif",
+      "token_test_help": "Sans valeur réelle. Pour essayer.",
+      "token_real_title": "Argent réel",
+      "token_real_unavailable": "Argent réel : non disponible en version alpha",
+      "token_own_title": "Votre propre jeton",
+      "token_custom": "Jeton personnalisé",
+      "token_custom_help": "Votre propre registre ICRC-1 et son canister d'index. Le symbole est lu dans le registre.",
+      "token_own_warning": "N'utilisez pas d'argent réel pendant la version alpha : le logiciel peut encore avoir des défauts.",
       "token_symbol": "Symbole du jeton",
       "ledger_canister": "ID du canister de registre",
       "index_canister": "ID du canister d'index",
@@ -319,6 +327,16 @@
     "empty_all_body": "Les avis du royaume apparaîtront ici.",
     "mark_read": "Marquer comme lu",
     "mark_unread": "Marquer comme non lu"
+  },
+  "pay": {
+    "title": "Payer en argent fictif",
+    "what": "{amount} pour : {reason}",
+    "how": "La page de l'argent fictif s'ouvre dans un nouvel onglet avec ce paiement déjà rempli. Connectez-vous, créez des {symbol} si vous n'en avez pas, puis envoyez-les. Revenez ensuite actualiser la facture.",
+    "open": "Ouvrir la page de l'argent fictif",
+    "none": "Cette facture n'est pas en argent fictif, ou n'est pas la vôtre.",
+    "signed_out": "Connectez-vous pour voir et payer votre facture.",
+    "closed": "Cette facture est déjà payée ou a été annulée : il n'y a rien à payer.",
+    "back": "Retour à mon tableau de bord"
   },
   "quarter_search": {
     "title": "Recherche de votre quartier",

@@ -86,7 +86,7 @@ _scale = {"check": True}
 # test settings and test proofs from it (build_variant.test_flags_allowed).
 SYNCED = ("name", "manifesto", "terms", "logo_url", "background_image_url", "primary_color", "accounting_currency",
           "accounting_currency_decimals", "languages", "status", "identity_verifiers", "network", "can_test_mode",
-          "email_senders", "email_epoch", "email_topics")
+          "email_senders", "email_epoch", "email_topics", "shared_tokens_json")
 SYNCED_IMAGES = ("logo_url", "background_image_url")
 SETTINGS_TOPIC = "realm.settings"
 # The operations that set a synced field, as the action of a federal vote: only the capital replays such an action.

@@ -12,6 +12,7 @@ export interface CatalogToken {
 	indexer?: string;
 	decimals?: number;
 	monetary?: boolean;
+	available?: boolean;
 }
 
 export interface SharedTokenOption {
@@ -24,6 +25,8 @@ export interface SharedTokenOption {
 	indexer?: string;
 	/** Real money: unavailable where the realm disables monetary tokens. */
 	monetary: boolean;
+	/** False where the realm does not offer it: real money in the alpha release, unless its host says so. */
+	available: boolean;
 }
 
 export const CUSTOM_TOKEN_ID = 'custom';
@@ -43,10 +46,35 @@ export function catalogTokenOptions(tokens: CatalogToken[] | null | undefined): 
 			decimals: token.decimals ?? 8,
 			ledger,
 			indexer: String(token.indexer || '').trim() || undefined,
-			monetary: token.monetary !== false
+			monetary: token.monetary !== false,
+			available: token.available !== false
 		});
 	}
 	return out;
+}
+
+/** The test money a new realm starts with, where its host offers one. */
+export function testToken(options: SharedTokenOption[]): SharedTokenOption | undefined {
+	return options.find((token) => !token.monetary && token.available);
+}
+
+/** What an invoice in test money asks, and the address of the page that mints and sends it with the payment filled in;
+ * null for any other invoice (`my_invoices`). */
+export function testMoneyPayment(invoice: {
+	amount: string | number;
+	symbol: string;
+	decimals?: number | null;
+	page?: string;
+	pay_to?: { owner: string; subaccount: string };
+}): { amount: string; link: string } | null {
+	const { decimals, page, pay_to } = invoice;
+	if (decimals == null || !pay_to || !/^https?:\/\//.test(page || '') || !URL.canParse(page as string)) return null;
+	const digits = String(invoice.amount).padStart(decimals + 1, '0');
+	const fraction = digits.slice(digits.length - decimals).replace(/0+$/, '');
+	const amount = digits.slice(0, digits.length - decimals) + (fraction && `.${fraction}`);
+	const link = new URL(page as string);
+	link.search = new URLSearchParams({ to: pay_to.owner, subaccount: pay_to.subaccount, amount }).toString();
+	return { amount: `${amount} ${invoice.symbol}`, link: link.href };
 }
 
 export function sharedTokenById(
@@ -62,10 +90,7 @@ export function matchSharedToken(
 	input: { symbol?: string; token_canister_id?: string }
 ): SharedTokenOption | undefined {
 	const canister = (input.token_canister_id || '').trim();
-	if (canister) {
-		const byLedger = options.find((token) => token.ledger === canister);
-		if (byLedger) return byLedger;
-	}
+	if (canister) return options.find((token) => token.ledger === canister);
 	const symbol = (input.symbol || '').trim().toUpperCase();
 	if (!symbol) return undefined;
 	return options.find(

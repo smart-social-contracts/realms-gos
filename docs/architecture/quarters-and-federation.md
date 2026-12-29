@@ -238,7 +238,7 @@ A realm has one face, so its quarters share some settings and keep others
 |---|---|---|
 | **Identity** | the realm's name (each quarter keeps its own quarter label), logo, background image and colours (branding), manifesto, the realm's terms text, lifecycle stage | **Kept in sync from the capital** |
 | **Join screen** | what people accept before they join, which the realm's host sets on the capital (`host_join_screen`) | **Copied from the capital:** a push carries the text's SHA-256, and a quarter that holds another text reads it once. Each quarter keeps its own copy, with its own history of changes. A realm or quarter without one shows its marketplace's |
-| **Shared foundations** | accounting currency, the languages offered | **Kept in sync from the capital** |
+| **Shared foundations** | accounting currency, the languages offered, the tokens its host adds or withdraws | **Kept in sync from the capital** |
 | **Local, with a default** | time zone, welcome message | **Copied once when a quarter joins,** then the quarter's own |
 | **Not pushed as settings** | voting rules (window, threshold, quorum) | They belong in the codex |
 | **Not pushed** | registration: `quarter_join_mode` is the capital's already, through `quarter_configure`, and `open_registration` is each quarter's own; capacity, the capital's through `quarter_configure`; notification settings, departments, members, treasury | Local, or the capital's already |
@@ -248,7 +248,7 @@ realm-wide vote changes them on the capital, with the usual operations (`realm_c
 `realm_configure_branding`, `realm_configure_tokens`, `realm_configure_trust_policy`), and the capital pushes
 them to every quarter. The fields are `Realm.name`, `manifesto`, `terms`, `logo_url`, `background_image_url`,
 `primary_color`, `accounting_currency`, `accounting_currency_decimals`, `languages`, `status`,
-`identity_verifiers`, `network` and `can_test_mode` (`SYNCED` in [`api/quarters.py`](../../src/realm_backend/api/quarters.py)). The manifesto and the terms text are at
+`identity_verifiers`, `shared_tokens_json`, `network` and `can_test_mode` (`SYNCED` in [`api/quarters.py`](../../src/realm_backend/api/quarters.py)). The manifesto and the terms text are at
 most 20,000 characters each: they travel whole with every push, whose record holds 65,536.
 `network` and `can_test_mode` are the capital's install facts, which no vote changes: a quarter runs on its
 capital's network and as its capital was installed. A quarter that Casals builds is installed with neither, and

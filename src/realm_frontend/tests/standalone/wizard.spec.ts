@@ -62,6 +62,7 @@ test('the founder sets up and launches a realm through the wizard', { tag: '@bas
 			welcome: WELCOME,
 			manifesto: MANIFESTO,
 			votingWindowDays: 0,
+			testMoney: 'Test money (E2E)',
 			snap
 		});
 

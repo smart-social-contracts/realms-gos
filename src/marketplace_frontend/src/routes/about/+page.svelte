@@ -44,7 +44,7 @@ $: govBenefits = (Array.isArray($json("about.forInstitutions.governments.benefit
     </div>
     <div class="about-hero-inner">
       <h1>{$_("about.hero.title")}</h1>
-      <p class="alpha">{$_("about.hero.alphaBadge")}</p>
+      <p class="alpha">{$_("about.hero.alphaBadge")} · <a href="/terms">{$_("environment_bar.terms")}</a></p>
     </div>
   </header>
 
@@ -190,6 +190,10 @@ $: govBenefits = (Array.isArray($json("about.forInstitutions.governments.benefit
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--text-faint);
+  }
+  .alpha a {
+    color: inherit;
+    text-underline-offset: 0.18em;
   }
 
   .about-body {

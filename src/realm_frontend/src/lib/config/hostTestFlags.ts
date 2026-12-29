@@ -1,3 +1,5 @@
+import { CUSTOM_TOKEN_ID, type SharedTokenOption } from '$lib/setup/sharedTokens';
+
 export function defaultDisableMonetaryTokens(network?: string | null): boolean {
 	const n = (network || '').trim().toLowerCase();
 	return n === 'staging' || n === 'demo' || n === 'test';
@@ -11,15 +13,26 @@ export function resolveDisableMonetaryTokens(
 	return defaultDisableMonetaryTokens(network);
 }
 
-/** A custom ledger is the founder's own choice, so only the catalog's monetary tokens are ever disabled. */
-export function isTokenChoiceSelectable(monetary: boolean, monetaryDisabled: boolean): boolean {
-	return !(monetary && monetaryDisabled);
+/**
+ * Whether the founder can choose a catalog token: not one the realm does not offer, nor real money where the realm
+ * disables it. A custom ledger is the founder's own choice and always stays open.
+ */
+export function isTokenChoiceSelectable(
+	token: { monetary: boolean; available: boolean } | undefined,
+	monetaryDisabled: boolean
+): boolean {
+	return !token || (token.available && !(token.monetary && monetaryDisabled));
 }
 
-export function monetaryUnavailableLabel(locale: string): string {
-	const id = (locale || '').trim().toLowerCase();
-	if (id === 'es' || id.startsWith('es-')) {
-		return 'No disponible en esta demo';
-	}
-	return 'Not available in this demo';
+/** The token step continues with a token the founder may still choose, or a custom one that is filled in. */
+export function isTokenContinueDisabled(
+	busy: boolean,
+	choice: string,
+	options: SharedTokenOption[],
+	monetaryDisabled: boolean,
+	custom: string[]
+): boolean {
+	if (busy || !choice) return true;
+	if (choice === CUSTOM_TOKEN_ID) return custom.some((value) => !value.trim());
+	return !isTokenChoiceSelectable(options.find((token) => token.id === choice), monetaryDisabled);
 }
