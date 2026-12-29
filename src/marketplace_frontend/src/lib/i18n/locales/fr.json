@@ -455,7 +455,8 @@
       "demoNote": "Vous pouvez parcourir la démo sans compte. Pour participer, il faut une invitation.",
       "what": "Imaginez notre monde comme un ordinateur. Son système d'exploitation, ce sont les institutions publiques : gouvernements, parlements, tribunaux, et les règles qu'ils produisent. Un système d'exploitation de la gouvernance, ou GOS, est un logiciel qui exécute les processus critiques d'une ville ou d'un pays de façon transparente et vérifiable, sur un réseau décentralisé d'ordinateurs.",
       "why": "C'est important, car aujourd'hui ce système d'exploitation se fait pirater. La théorie des jeux appelle cela la défection : enfreindre les règles à son propre profit. Avec l'IA, la défection peut avoir un impact mondial et irréversible. Un GOS rend la défection coûteuse, pour que la coopération soit payante et puisse s'étendre au monde entier.",
-      "realms": "Realms GOS est un système d'exploitation de la gouvernance que vous pouvez essayer dès aujourd'hui. Il est gratuit et open source."
+      "realms": "Realms GOS est un système d'exploitation de la gouvernance que vous pouvez essayer dès aujourd'hui. Il est gratuit et open source.",
+      "terms": "Conditions"
     },
     "world": {
       "title": "Notre monde est un ordinateur. Il a été piraté.",
@@ -543,10 +544,10 @@
     },
     "gos": {
       "title": "Nous ne pouvons pas empêcher la triche. Nous pouvons la rendre coûteuse.",
-      "text": "Un GOS fait passer chaque acte par un réseau décentralisé d'ordinateurs. De nombreux opérateurs indépendants les font tourner, et ils se contrôlent mutuellement en permanence : si l'un triche, les autres le corrigent. Et comme l'acte est transparent, le public devient lui-même l'observateur. D et E ne font plus qu'un.",
-      "effect": "Pirater le système exige désormais des moyens bien plus coûteux et sophistiqués et, en pratique, cela n'en vaut pas la peine. La coopération, et non la défection, devient le comportement le plus rentable.",
+      "text": "Un GOS fait passer chaque acte par un réseau décentralisé d'ordinateurs. De nombreux opérateurs indépendants les font tourner, et ils se contrôlent mutuellement en permanence : si l'un triche, les autres le corrigent. Et quand l'acte est visible de tous, le public devient lui-même l'observateur : D et E ne font alors plus qu'un.",
+      "effect": "Pirater le système exige désormais des moyens bien plus coûteux et sophistiqués et, en pratique, cela n'en vaut pas la peine. À long terme, la coopération, et non la défection, devient le comportement le plus rentable.",
       "limit": "Un GOS peut montrer qui a décidé, qui a été payé et ce qui a été enregistré. Il ne peut pas voir si le pont a vraiment été construit : pour cela, le monde a toujours besoin de témoins honnêtes.",
-      "alt": "Des ordinateurs rejoignent le public, et l'acte B passe désormais par eux. A, C, D et E virent au vert. Quand un ordinateur vire au rouge, les autres le corrigent.",
+      "alt": "Des ordinateurs rejoignent le public, et l'acte B passe désormais par eux. A, C et E virent au vert, et D, qui surveille, rejoint le public : D + E. Quand un ordinateur vire au rouge, les autres le corrigent.",
       "high": "Très élevé"
     },
     "scale": {
@@ -575,10 +576,10 @@
     },
     "realms": {
       "title": "Realms GOS : un GOS à essayer dès aujourd'hui",
-      "text": "Realms GOS exécute les processus centraux d'une administration publique moderne : impôts et budgets, propositions et élections, marchés publics, tribunaux et registre foncier. Il est conçu pour accélérer le passage du monde de la gouvernance héritée aux systèmes d'exploitation de la gouvernance, en partant de la base : d'abord les villes, puis les pays, et un jour le monde entier.",
-      "globe": "gos.earth : chaque lumière sur le globe est un realm, une ville, une région ou un pays qui fonctionne avec un GOS.",
+      "text": "Realms GOS exécute les processus centraux d'une administration publique moderne : impôts et budgets, propositions et votes, marchés publics, tribunaux et registre foncier. Il est conçu pour accélérer le passage du monde de la gouvernance héritée aux systèmes d'exploitation de la gouvernance, en partant de la base : d'abord les villes, puis les pays, et un jour le monde entier.",
+      "globe": "gos.earth : chaque lumière sur le globe représente une ville, une région ou un pays.",
       "codex": "Le codex : la législation écrite sous forme de code.",
-      "budget": "Le budget : chaque ligne peut être suivie, du prévu au dépensé.",
+      "budget": "Le budget : les membres d'un realm peuvent suivre chaque ligne, du prévu au dépensé.",
       "simulated": "Écrans de la démo : ses villes sont simulées et son argent est fictif.",
       "legislation": "La législation sous forme de code",
       "network": "Un réseau décentralisé",
@@ -616,7 +617,8 @@
         "items": [
           "Argent réel : pas pendant l'alpha",
           "Laisser votre propre assistant IA agir pour vous : sur demande",
-          "Créer un realm, et rejoindre la plupart d'entre eux : sur invitation"
+          "Créer un realm, et rejoindre la plupart d'entre eux : sur invitation",
+          "Des limites pour les administrateurs techniques d'un realm : aujourd'hui, ils passent tous les contrôles d'autorisation"
         ]
       }
     },

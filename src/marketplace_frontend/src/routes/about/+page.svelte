@@ -44,7 +44,7 @@ $: parts = ($json("about.hack.rows") ?? []) as Part[];
         <a class="button plain" href={VIDEOS[0].url} target="_blank" rel="noreferrer">{$_("about.hero.watchIntro")}</a>
       </p>
       <p class="note">{$_("about.hero.demoNote")}</p>
-      <p class="note">{$_("about.hero.alphaBadge")} · <a href="/terms">{$_("environment_bar.terms")}</a></p>
+      <p class="note">{$_("about.hero.alphaBadge")} · <a href="/terms">{$_("about.hero.terms")}</a></p>
     </div>
   </header>
 

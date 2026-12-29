@@ -464,7 +464,8 @@
       "demoNote": "Puedes recorrer la demo sin cuenta. Para participar necesitas una invitación.",
       "what": "Piensa en nuestro mundo como un ordenador. Su sistema operativo son las instituciones públicas: gobiernos, parlamentos, tribunales y las reglas que producen. Un Sistema Operativo de Gobernanza, o GOS, es software que ejecuta los procesos críticos de una ciudad o de un país de forma transparente y verificable, en una red descentralizada de ordenadores.",
       "why": "Importa porque hoy ese sistema operativo se hackea. En teoría de juegos se llama deserción: romper las reglas en beneficio propio. Con la IA, la deserción puede tener un impacto global que no se puede deshacer. Un GOS encarece la deserción, para que la cooperación compense y pueda escalar al mundo entero.",
-      "realms": "Realms GOS es un Sistema Operativo de Gobernanza que puedes probar hoy. Es gratuito y de código abierto."
+      "realms": "Realms GOS es un Sistema Operativo de Gobernanza que puedes probar hoy. Es gratuito y de código abierto.",
+      "terms": "Condiciones"
     },
     "world": {
       "title": "Nuestro mundo es un ordenador. Lo han hackeado.",
@@ -552,15 +553,15 @@
     },
     "gos": {
       "title": "No podemos impedir que se hagan trampas. Podemos encarecerlas.",
-      "text": "Un GOS ejecuta cada acto a través de una red descentralizada de ordenadores. Los gestionan muchos operadores independientes, y se vigilan entre sí en todo momento: si uno hace trampas, los demás lo corrigen. Y como el acto es transparente, el propio público se convierte en el observador. D y E son ahora lo mismo.",
-      "effect": "Hackear el sistema exige ahora mecanismos mucho más caros y sofisticados y, en la práctica, no compensa. La cooperación, y no la deserción, pasa a ser el comportamiento más rentable.",
+      "text": "Un GOS ejecuta cada acto a través de una red descentralizada de ordenadores. Los gestionan muchos operadores independientes, y se vigilan entre sí en todo momento: si uno hace trampas, los demás lo corrigen. Y cuando el acto está a la vista de todos, el propio público se convierte en el observador: D y E son entonces lo mismo.",
+      "effect": "Hackear el sistema exige ahora mecanismos mucho más caros y sofisticados y, en la práctica, no compensa. A largo plazo, la cooperación, y no la deserción, pasa a ser el comportamiento más rentable.",
       "limit": "Un GOS puede mostrar quién decidió, a quién se pagó y qué quedó registrado. No puede ver si el puente se construyó de verdad: para eso, el mundo sigue necesitando testigos honestos.",
-      "alt": "Unos ordenadores se unen al público, y el acto B pasa ahora por ellos. A, C, D y E se vuelven verdes. Cuando un ordenador se vuelve rojo, los demás lo corrigen.",
+      "alt": "Unos ordenadores se unen al público, y el acto B pasa ahora por ellos. A, C y E se vuelven verdes, y D, quien vigila, se une al público: D + E. Cuando un ordenador se vuelve rojo, los demás lo corrigen.",
       "high": "Muy alto"
     },
     "scale": {
       "title": "Cooperación que escala al mundo entero",
-      "text": "Desplegar software cuesta casi cero. Con un GOS, construir instituciones en las que la gente pueda confiar también, algo que nunca había ocurrido en la historia. A esto lo llamamos cooperación a gran escala.",
+      "text": "Desplegar software cuesta casi cero. Con un GOS, también cuesta casi cero construir instituciones en las que la gente pueda confiar, algo que nunca había ocurrido en la historia. A esto lo llamamos cooperación a gran escala.",
       "effect": "En un plano global, la deserción a esa escala, como las guerras y otras catástrofes provocadas por el ser humano, se vuelve mucho más difícil de orquestar, y la cooperación se convierte en la estrategia más rentable.",
       "alt": "Las mismas cuatro capas. Las instituciones pasan a ser un Sistema Operativo de Gobernanza, y el rojo abandona la tierra, los servicios y las personas.",
       "callouts": [
@@ -584,10 +585,10 @@
     },
     "realms": {
       "title": "Realms GOS: un GOS que puedes probar hoy",
-      "text": "Realms GOS ejecuta los procesos centrales de una administración pública moderna: impuestos y presupuestos, propuestas y elecciones, contratación pública, tribunales y registro de tierras. Está hecho para acelerar el paso del mundo de la gobernanza heredada a los Sistemas Operativos de Gobernanza, de abajo arriba: primero ciudades, luego países y, con el tiempo, el mundo entero.",
-      "globe": "gos.earth: cada luz del globo es un realm, una ciudad, una región o un país que funciona con un GOS.",
+      "text": "Realms GOS ejecuta los procesos centrales de una administración pública moderna: impuestos y presupuestos, propuestas y votaciones, contratación pública, tribunales y registro de tierras. Está hecho para acelerar el paso del mundo de la gobernanza heredada a los Sistemas Operativos de Gobernanza, de abajo arriba: primero ciudades, luego países y, con el tiempo, el mundo entero.",
+      "globe": "gos.earth: cada luz del globo representa una ciudad, una región o un país.",
       "codex": "El códice: legislación escrita como código.",
-      "budget": "El presupuesto: cada partida se puede seguir, de lo previsto a lo gastado.",
+      "budget": "El presupuesto: los miembros de un realm pueden seguir cada partida, de lo previsto a lo gastado.",
       "simulated": "Pantallas de la demo: sus ciudades son simuladas y su dinero es ficticio.",
       "legislation": "Legislación como código",
       "network": "Una red descentralizada",
@@ -625,7 +626,8 @@
         "items": [
           "Dinero real: no durante la fase alpha",
           "Que tu propio asistente de IA actúe por ti: a petición",
-          "Crear un realm, y unirse a la mayoría de ellos: con invitación"
+          "Crear un realm, y unirse a la mayoría de ellos: con invitación",
+          "Límites para los administradores técnicos de un realm: hoy superan todos los controles de permisos"
         ]
       }
     },

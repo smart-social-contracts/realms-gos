@@ -58,13 +58,18 @@ test.describe('marketplace_frontend smoke', () => {
     }
     await expect(page.locator('.about-hero').getByRole('link', { name: 'Try the demo' })).toHaveAttribute('href', 'https://demo.gos.earth');
     await expect(page.getByRole('link', { name: 'See the code on GitHub' })).toBeVisible();
-    await expect(page.locator('.about li')).toHaveCount(8 + 6 + 7);
+    await expect(page.locator('.about li')).toHaveCount(8 + 6 + 8);
     await expect(page.locator('.about tbody tr')).toHaveText([/^A who acts/, /^B the action/, /^C who gets paid/, /^D who watches/, /^E the public/]);
     for (const [i, name] of ['world-hacked', 'action-hacked', 'action-gos', 'world-gos'].entries()) {
       const drawing = page.locator('.about .picture img').nth(i);
       await drawing.scrollIntoViewIfNeeded();
       await expect(drawing).toHaveAttribute('src', `/images/${name}.svg`);
       await expect.poll(() => drawing.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    }
+    for (const name of ['globe', 'codex', 'budget']) {
+      const screen = page.locator(`.about img[src="/images/demo-${name}.webp"]`);
+      await screen.scrollIntoViewIfNeeded();
+      await expect.poll(() => screen.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     }
     await expect(page.getByText(/passport/i)).toHaveCount(0);
     await expect(page.locator('.about-hero').getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');

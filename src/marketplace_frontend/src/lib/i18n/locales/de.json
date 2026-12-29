@@ -455,7 +455,8 @@
       "demoNote": "Die Demo können Sie ohne Konto ansehen. Zum Mitmachen brauchen Sie eine Einladung.",
       "what": "Stellen Sie sich unsere Welt als Computer vor. Ihr Betriebssystem sind die öffentlichen Institutionen: Regierungen, Parlamente, Gerichte und die Regeln, die sie hervorbringen. Ein Governance-Betriebssystem, kurz GOS, ist Software, die die kritischen Abläufe einer Stadt oder eines Landes transparent und überprüfbar ausführt, auf einem dezentralen Netz von Computern.",
       "why": "Das ist wichtig, weil dieses Betriebssystem heute gehackt wird. Die Spieltheorie nennt es Defektion: die Regeln zum eigenen Vorteil brechen. Mit KI kann Defektion weltweite Folgen haben, die sich nicht rückgängig machen lassen. Ein GOS macht Defektion teuer, damit sich Kooperation lohnt und auf die ganze Welt ausgedehnt werden kann.",
-      "realms": "Realms GOS ist ein Governance-Betriebssystem, das Sie heute ausprobieren können. Es ist kostenlos und Open Source."
+      "realms": "Realms GOS ist ein Governance-Betriebssystem, das Sie heute ausprobieren können. Es ist kostenlos und Open Source.",
+      "terms": "Nutzungsbedingungen"
     },
     "world": {
       "title": "Unsere Welt ist ein Computer. Sie wurde gehackt.",
@@ -543,10 +544,10 @@
     },
     "gos": {
       "title": "Wir können Betrug nicht verhindern. Wir können ihn teuer machen.",
-      "text": "Ein GOS führt jede Handlung über ein dezentrales Netz von Computern aus. Viele unabhängige Betreiber unterhalten sie, und sie kontrollieren einander jederzeit: Betrügt einer, überstimmen ihn die anderen. Und weil die Handlung transparent ist, wird die Öffentlichkeit selbst zum Beobachter. D und E sind jetzt dasselbe.",
-      "effect": "Das System zu hacken erfordert jetzt weit teurere und raffiniertere Mittel und lohnt sich in der Praxis nicht. Kooperation, nicht Defektion, wird zum profitabelsten Verhalten.",
+      "text": "Ein GOS führt jede Handlung über ein dezentrales Netz von Computern aus. Viele unabhängige Betreiber unterhalten sie, und sie kontrollieren einander jederzeit: Betrügt einer, überstimmen ihn die anderen. Und wenn die Handlung für alle einsehbar ist, wird die Öffentlichkeit selbst zum Beobachter: D und E sind dann dasselbe.",
+      "effect": "Das System zu hacken erfordert jetzt weit teurere und raffiniertere Mittel und lohnt sich in der Praxis nicht. Langfristig wird Kooperation, nicht Defektion, zum profitabelsten Verhalten.",
       "limit": "Ein GOS kann zeigen, wer entschieden hat, wer bezahlt wurde und was festgehalten wurde. Ob die Brücke wirklich gebaut wurde, kann es nicht sehen: Dafür braucht die Welt weiterhin ehrliche Zeugen.",
-      "alt": "Computer mischen sich unter die Öffentlichkeit, und die Handlung B läuft jetzt über sie. A, C, D und E färben sich grün. Wird ein Computer rot, korrigieren ihn die anderen.",
+      "alt": "Computer mischen sich unter die Öffentlichkeit, und die Handlung B läuft jetzt über sie. A, C und E färben sich grün, und D, wer hinschaut, geht in der Öffentlichkeit auf: D + E. Wird ein Computer rot, korrigieren ihn die anderen.",
       "high": "Sehr hoch"
     },
     "scale": {
@@ -575,10 +576,10 @@
     },
     "realms": {
       "title": "Realms GOS: ein GOS, das Sie heute ausprobieren können",
-      "text": "Realms GOS führt die Kernabläufe einer modernen öffentlichen Verwaltung aus: Steuern und Haushalte, Vorschläge und Wahlen, öffentliche Beschaffung, Gerichte und das Grundbuch. Es soll den Übergang der Welt von der bisherigen Governance zu Governance-Betriebssystemen beschleunigen, von unten nach oben: zuerst Städte, dann Länder und schließlich die ganze Welt.",
-      "globe": "gos.earth: Jedes Licht auf dem Globus ist ein Realm, eine Stadt, eine Region oder ein Land, das auf einem GOS läuft.",
+      "text": "Realms GOS führt die Kernabläufe einer modernen öffentlichen Verwaltung aus: Steuern und Haushalte, Vorschläge und Abstimmungen, öffentliche Beschaffung, Gerichte und das Grundbuch. Es soll den Übergang der Welt von der bisherigen Governance zu Governance-Betriebssystemen beschleunigen, von unten nach oben: zuerst Städte, dann Länder und schließlich die ganze Welt.",
+      "globe": "gos.earth: Jedes Licht auf dem Globus steht für eine Stadt, eine Region oder ein Land.",
       "codex": "Der Codex: Gesetzgebung, als Code geschrieben.",
-      "budget": "Der Haushalt: Jeder Posten lässt sich verfolgen, vom Plan bis zur Ausgabe.",
+      "budget": "Der Haushalt: Die Mitglieder eines Realms können jeden Posten verfolgen, vom Plan bis zur Ausgabe.",
       "simulated": "Bilder aus der Demo: Ihre Städte sind simuliert, und ihr Geld ist Spielgeld.",
       "legislation": "Gesetzgebung als Code",
       "network": "Ein dezentrales Netz",
@@ -616,7 +617,8 @@
         "items": [
           "Echtes Geld: nicht während der Alpha-Phase",
           "Den eigenen KI-Assistenten für sich handeln lassen: auf Anfrage",
-          "Ein Realm gründen und den meisten beitreten: mit Einladung"
+          "Ein Realm gründen und den meisten beitreten: mit Einladung",
+          "Grenzen für die technischen Administratoren eines Realms: Heute bestehen sie jede Berechtigungsprüfung"
         ]
       }
     },

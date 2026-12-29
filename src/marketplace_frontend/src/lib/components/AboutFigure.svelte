@@ -1,5 +1,5 @@
 <script lang="ts">
-/** One of the intro video's drawings. It plays once, from the moment it is seen; the slot holds its labels. */
+/** One of the intro video's drawings. It plays from the moment it is seen; the slot holds its labels. */
 import { onMount } from "svelte";
 
 export let name: string;
@@ -15,7 +15,7 @@ onMount(() => {
     if (!entry.isIntersecting) return;
     seen = true;
     watch.disconnect();
-  }, { threshold: 0.35 });
+  }, { rootMargin: "-25% 0px" });
   watch.observe(figure);
   return () => watch.disconnect();
 });

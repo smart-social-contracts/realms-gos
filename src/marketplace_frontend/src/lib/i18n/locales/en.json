@@ -464,7 +464,8 @@
       "demoNote": "You can look around the demo without an account. To take part, you need an invitation.",
       "what": "Think of our world as a computer. Its operating system is our public institutions: governments, parliaments, courts, and the rules they produce. A Governance Operating System, or GOS, is software that runs the critical processes of a city or a country transparently and verifiably, on a decentralized network of computers.",
       "why": "It matters because today that operating system gets hacked. Game theory calls it defection: breaking the rules for your own benefit. With AI, defection can have a global impact that cannot be undone. A GOS makes defection expensive, so that cooperation pays and can scale to the whole world.",
-      "realms": "Realms GOS is a Governance Operating System you can try today. It is free and open source."
+      "realms": "Realms GOS is a Governance Operating System you can try today. It is free and open source.",
+      "terms": "Terms"
     },
     "world": {
       "title": "Our world is a computer. It has been hacked.",
@@ -552,10 +553,10 @@
     },
     "gos": {
       "title": "We can't stop people from cheating. We can make it expensive.",
-      "text": "A GOS runs every action through a decentralized network of computers. Many independent operators run them, and they check each other at all times: if one cheats, the others overrule it. And because the action is transparent, the public itself becomes the observer. D and E are now the same.",
-      "effect": "Hacking the system now takes far more expensive and sophisticated means and, in practice, is not worth it. Cooperation, not defection, becomes the most profitable behavior.",
+      "text": "A GOS runs every action through a decentralized network of computers. Many independent operators run them, and they check each other at all times: if one cheats, the others overrule it. And when an action is open to all, the public itself becomes the observer: D and E are then the same.",
+      "effect": "Hacking the system now takes far more expensive and sophisticated means and, in practice, is not worth it. In the long term, cooperation, not defection, becomes the most profitable behavior.",
       "limit": "A GOS can show who decided, who was paid and what was recorded. It can't see whether the bridge was really built: for that, the world still needs honest witnesses.",
-      "alt": "Computers join the public, and the action B now runs through them. A, C, D and E turn green. When one computer turns red, the others set it right.",
+      "alt": "Computers join the public, and the action B now runs through them. A, C and E turn green, and the watcher D joins the public: D + E. When one computer turns red, the others set it right.",
       "high": "Very high"
     },
     "scale": {
@@ -584,10 +585,10 @@
     },
     "realms": {
       "title": "Realms GOS: a GOS you can try today",
-      "text": "Realms GOS runs the core processes of a modern public administration: taxes and budgets, proposals and elections, public procurement, courts and the land registry. It is built to speed up the world's move from legacy governance to Governance Operating Systems, from the bottom up: first cities, then countries, and eventually the whole world.",
-      "globe": "gos.earth: each light on the globe is a realm, a city, a region or a country that runs on a GOS.",
+      "text": "Realms GOS runs the core processes of a modern public administration: taxes and budgets, proposals and votes, public procurement, courts and the land registry. It is built to speed up the world's move from legacy governance to Governance Operating Systems, from the bottom up: first cities, then countries, and eventually the whole world.",
+      "globe": "gos.earth: each light on the globe stands for a city, a region or a country.",
       "codex": "The codex: legislation written as code.",
-      "budget": "The budget: every line can be followed, from planned to spent.",
+      "budget": "The budget: a realm's members can follow every line, from planned to spent.",
       "simulated": "Screens of the demo: its cities are simulated, and its money is play money.",
       "legislation": "Legislation as code",
       "network": "A decentralized network",
@@ -625,7 +626,8 @@
         "items": [
           "Real money: not during the alpha",
           "Letting your own AI assistant act for you: on request",
-          "Starting a realm, and joining most of them: by invitation"
+          "Starting a realm, and joining most of them: by invitation",
+          "Limits on a realm's technical administrators: today they pass every permission check"
         ]
       }
     },

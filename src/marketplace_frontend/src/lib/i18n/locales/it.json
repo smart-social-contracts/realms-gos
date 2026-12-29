@@ -454,8 +454,9 @@
       "watchIntro": "Guarda l'introduzione (9 min, in inglese)",
       "demoNote": "Puoi esplorare la demo senza un account. Per partecipare serve un invito.",
       "what": "Immagina il nostro mondo come un computer. Il suo sistema operativo sono le istituzioni pubbliche: governi, parlamenti, tribunali e le regole che producono. Un Sistema Operativo di Governance, o GOS, è un software che esegue i processi critici di una città o di un paese in modo trasparente e verificabile, su una rete decentralizzata di computer.",
-      "why": "È importante perché oggi quel sistema operativo viene hackerato. La teoria dei giochi la chiama defezione: violare le regole a proprio vantaggio. Con l'IA, la defezione può avere un impatto globale che non si può annullare. Un GOS rende costosa la defezione, così la cooperazione conviene e può estendersi al mondo intero.",
-      "realms": "Realms GOS è un Sistema Operativo di Governance che puoi provare oggi. È gratuito e open source."
+      "why": "È importante perché oggi quel sistema operativo viene hackerato. Nella teoria dei giochi si chiama defezione: violare le regole a proprio vantaggio. Con l'IA, la defezione può avere un impatto globale che non si può annullare. Un GOS rende costosa la defezione, così la cooperazione conviene e può estendersi al mondo intero.",
+      "realms": "Realms GOS è un Sistema Operativo di Governance che puoi provare oggi. È gratuito e open source.",
+      "terms": "Termini"
     },
     "world": {
       "title": "Il nostro mondo è un computer. È stato hackerato.",
@@ -528,7 +529,7 @@
         {
           "letter": "E",
           "role": "il pubblico",
-          "paper": "Tutti quelli che ne sono toccati, e di chi sono i soldi.",
+          "paper": "Tutti quelli che ne sono toccati, e a cui appartengono i soldi.",
           "hacked": "Paga, e forse non lo saprà mai."
         }
       ],
@@ -543,10 +544,10 @@
     },
     "gos": {
       "title": "Non possiamo impedire di barare. Possiamo renderlo costoso.",
-      "text": "Un GOS esegue ogni atto attraverso una rete decentralizzata di computer. Li gestiscono molti operatori indipendenti, e si controllano a vicenda in ogni momento: se uno bara, gli altri lo correggono. E poiché l'atto è trasparente, il pubblico stesso diventa l'osservatore. D ed E ora sono la stessa cosa.",
-      "effect": "Hackerare il sistema richiede ora mezzi molto più costosi e sofisticati e, in pratica, non conviene. La cooperazione, non la defezione, diventa il comportamento più redditizio.",
+      "text": "Un GOS esegue ogni atto attraverso una rete decentralizzata di computer. Li gestiscono molti operatori indipendenti, e si controllano a vicenda in ogni momento: se uno bara, gli altri lo correggono. E quando l'atto è visibile a tutti, il pubblico stesso diventa l'osservatore: D ed E sono allora la stessa cosa.",
+      "effect": "Hackerare il sistema richiede ora mezzi molto più costosi e sofisticati e, in pratica, non conviene. A lungo termine, la cooperazione, non la defezione, diventa il comportamento più redditizio.",
       "limit": "Un GOS può mostrare chi ha deciso, chi è stato pagato e che cosa è stato registrato. Non può vedere se il ponte è stato davvero costruito: per questo il mondo ha ancora bisogno di testimoni onesti.",
-      "alt": "Dei computer si uniscono al pubblico, e l'atto B ora passa attraverso di loro. A, C, D ed E diventano verdi. Quando un computer diventa rosso, gli altri lo correggono.",
+      "alt": "Dei computer si uniscono al pubblico, e l'atto B ora passa attraverso di loro. A, C ed E diventano verdi, e D, chi vigila, si unisce al pubblico: D + E. Quando un computer diventa rosso, gli altri lo correggono.",
       "high": "Molto alto"
     },
     "scale": {
@@ -575,17 +576,17 @@
     },
     "realms": {
       "title": "Realms GOS: un GOS che puoi provare oggi",
-      "text": "Realms GOS esegue i processi centrali di una pubblica amministrazione moderna: tasse e bilanci, proposte ed elezioni, appalti pubblici, tribunali e registro fondiario. È fatto per accelerare il passaggio del mondo dalla governance legacy ai Sistemi Operativi di Governance, dal basso verso l'alto: prima le città, poi i paesi e, col tempo, il mondo intero.",
-      "globe": "gos.earth: ogni luce sul globo è un realm, una città, una regione o un paese che funziona con un GOS.",
-      "codex": "Il codice: la legislazione scritta come programma.",
-      "budget": "Il bilancio: ogni voce si può seguire, dal previsto allo speso.",
+      "text": "Realms GOS esegue i processi centrali di una pubblica amministrazione moderna: tasse e bilanci, proposte e votazioni, appalti pubblici, tribunali e registro fondiario. È fatto per accelerare il passaggio del mondo dalla governance legacy ai Sistemi Operativi di Governance, dal basso verso l'alto: prima le città, poi i paesi e, col tempo, il mondo intero.",
+      "globe": "gos.earth: ogni luce sul globo rappresenta una città, una regione o un paese.",
+      "codex": "Il codice: la legislazione scritta come software.",
+      "budget": "Il bilancio: i membri di un realm possono seguire ogni voce, dal previsto allo speso.",
       "simulated": "Schermate della demo: le sue città sono simulate e il suo denaro è finto.",
-      "legislation": "Legislazione come programma",
+      "legislation": "Legislazione come software",
       "network": "Una rete decentralizzata",
       "standard": "Uno standard aperto",
       "standardText": "Realms GOS segue GGG, lo standard Generalized Global Governance, così chiunque può creare applicazioni per esso, o GOS del tutto diversi che funzionano insieme a esso.",
       "standardLink": "Leggi lo standard",
-      "legislationText": "Realms non impone alcuna forma di governo. Le regole di un realm sono un programma, chiamato codice: parti da uno già pronto, come un parlamento o una democrazia diretta, e adattalo.",
+      "legislationText": "Realms non impone alcuna forma di governo. Le regole di un realm sono software e formano il suo codice: parti da uno già pronto, come un parlamento o una democrazia diretta, e adattalo.",
       "networkText": "Un realm gira sull'Internet Computer, una rete di data center indipendenti, non sui server di una sola azienda. Se una macchina si guasta, il realm continua a funzionare."
     },
     "openSource": {
@@ -616,7 +617,8 @@
         "items": [
           "Denaro reale: non durante l'alpha",
           "Far agire per te il tuo assistente IA: su richiesta",
-          "Creare un realm, ed entrare nella maggior parte di essi: su invito"
+          "Creare un realm, ed entrare nella maggior parte di essi: su invito",
+          "Limiti per gli amministratori tecnici di un realm: oggi superano ogni controllo dei permessi"
         ]
       }
     },
