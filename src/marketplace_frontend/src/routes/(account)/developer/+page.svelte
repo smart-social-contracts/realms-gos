@@ -2,7 +2,7 @@
 import VerifiedBadge from "$lib/components/VerifiedBadge.svelte";
 import Spinner from "$lib/components/Spinner.svelte";
 import { isAuthenticated, principalStore } from "$lib/auth";
-import { ACCOUNT_ALPHA, CONFIG } from "$lib/config";
+import { ALPHA_RELEASE, CONFIG } from "$lib/config";
 import { CONTACT_EMAIL, licenseRequestMailto } from "$lib/contact";
 import { marketplaceClient } from "$lib/marketplace-client";
 import { formatTimeAgo, formatCount, formatPriceUsd } from "$lib/format";
@@ -56,7 +56,7 @@ async function onOffer(o, accept) {
   }
 }
 async function buyLicense() {
-  if (ACCOUNT_ALPHA || !CONFIG.billing_service_url || buyingLicense || !$principalStore) return;
+  if (ALPHA_RELEASE || !CONFIG.billing_service_url || buyingLicense || !$principalStore) return;
   buyingLicense = true;
   licenseError = "";
   try {
@@ -140,7 +140,7 @@ async function delist(kind, id) {
         <li>{$_('developer.benefit_2')}</li>
         <li>{$_('developer.benefit_3')}</li>
       </ul>
-      {#if ACCOUNT_ALPHA || !CONFIG.billing_service_url}
+      {#if ALPHA_RELEASE || !CONFIG.billing_service_url}
         <p>
           {$_('developer.request_license')}
           <a class="link" href={licenseRequestMailto($principalStore?.toText() ?? '')}>{CONTACT_EMAIL}</a>

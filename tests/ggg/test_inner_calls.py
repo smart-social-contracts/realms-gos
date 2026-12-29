@@ -52,6 +52,12 @@ def prove_identity():
 DECLARED = ["proposal_vote", "profile_update", "payment_account_add"]
 
 
+@pytest.fixture(autouse=True)
+def after_the_alpha(monkeypatch):
+    """The shell open to whoever holds ``shell.execute``."""
+    monkeypatch.setattr(setup, "ALPHA_RELEASE", False)
+
+
 def build():
     """The world, with carla holding the permissions of the admin group (tasks and the shell)."""
     depts = world.build()

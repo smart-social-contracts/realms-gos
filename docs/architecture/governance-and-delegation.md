@@ -513,7 +513,7 @@ them under a grant, each inner call is made **as the delegate, on behalf of the 
 meets the grant like any other delegated call. What the member's own call would do is unchanged.
 
 - **Covered.** The inner operation must be enabled and in one of the grant's groups, or the grant must name `*`. `shell`
-  and the task operations are in the `admin` group ("Run the realm"). `extension_call` is in no group: every grant by
+  and the task operations are in the `admin` group ("Run the realm"); the alpha release refuses `shell` to a delegate who does not control the canister. `extension_call` is in no group: every grant by
   groups reaches it, for as long as the grant may last, and a grant that names permissions never does. What the
   extension then calls needs its own group.
 - **Direct, or prepared.** An inner call that is direct runs at once. One that asks the member each time is prepared as
