@@ -1,11 +1,11 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n';
   import { page } from '$app/stores';
-  import { ACCOUNT_ALPHA } from '$lib/config';
+  import { ALPHA_RELEASE } from '$lib/config';
   import { roles } from '$lib/roles';
 
   $: active = (path: string) => $page.url.pathname.startsWith(path);
-  $: alpha = ACCOUNT_ALPHA && active('/my-purchases');
+  $: alpha = ALPHA_RELEASE && active('/my-purchases');
 </script>
 
 <div class="account">
@@ -14,7 +14,7 @@
       <a class="item" href="/my-purchases" class:active={active('/my-purchases')}>
         <i class="ti ti-shopping-bag" aria-hidden="true"></i>
         <span>{$_('nav.my_purchases')}</span>
-        {#if ACCOUNT_ALPHA}<span class="soon">{$_('account.coming_soon_badge')}</span>{/if}
+        {#if ALPHA_RELEASE}<span class="soon">{$_('account.coming_soon_badge')}</span>{/if}
       </a>
       <a class="item" href="/upload" class:active={active('/upload')}>
         <i class="ti ti-upload" aria-hidden="true"></i>

@@ -55,7 +55,7 @@ DECLARED = ["proposal_vote", "profile_update", "payment_account_add"]
 @pytest.fixture(autouse=True)
 def open_shell(monkeypatch):
     """The shell open to whoever holds ``shell.execute``."""
-    monkeypatch.setattr(setup, "SHELL_FOR_CONTROLLERS_ONLY", False)
+    monkeypatch.setattr(setup.constants, "ALPHA_RELEASE", False)
 
 
 def build():

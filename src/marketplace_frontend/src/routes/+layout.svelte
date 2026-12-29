@@ -8,13 +8,13 @@ import "../index.scss";
 import { bootstrapAuth, isAuthenticated, login, logout, principalStore } from "$lib/auth";
 import { invalidateActor, marketplace } from "$lib/canisters";
 import { shortPrincipal } from "$lib/format";
-import { ACCOUNT_ALPHA, TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } from "$lib/config";
+import { ALPHA_RELEASE, TEST_MODE, TEST_MODE_II_BYPASS, resolveCasalsUrlLive } from "$lib/config";
 import { CONTACT_EMAIL, CONTACT_MAILTO } from "$lib/contact";
 import { environmentBar, legalLinks, marketplaceEnvironment, type Bar } from "$lib/environment-bar";
 import EnvironmentBar from "$lib/components/EnvironmentBar.svelte";
 
-const accountHref = ACCOUNT_ALPHA ? "/developer" : "/my-purchases";
-const accountLabel = ACCOUNT_ALPHA ? "nav.developer" : "nav.my_purchases";
+const accountHref = ALPHA_RELEASE ? "/developer" : "/my-purchases";
+const accountLabel = ALPHA_RELEASE ? "nav.developer" : "nav.my_purchases";
 let casalsUrl = "";
 $: isHome = $page.url.pathname === "/";
 $: isFlush = isHome || $page.url.pathname === "/about";

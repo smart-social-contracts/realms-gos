@@ -341,7 +341,7 @@ jobs:
       - name: Build as the release does
         working-directory: src/marketplace_frontend
         run: |
-          VITE_ACCOUNT_ALPHA=true npm run build
+          VITE_ALPHA_RELEASE=true npm run build
           test -f dist/index.html
       - name: Check the build in a browser
         working-directory: src/marketplace_frontend

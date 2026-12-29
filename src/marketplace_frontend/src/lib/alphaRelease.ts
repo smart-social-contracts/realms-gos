@@ -1,10 +1,10 @@
-/** Whether My Purchases, Upload, and Developer are shown as coming soon. */
+/** Whether this is an alpha release: My Purchases, Upload, and Developer are shown as coming soon. */
 
-export function accountPagesAlpha(env: {
-	accountAlpha?: string;
+export function isAlphaRelease(env: {
+	alphaRelease?: string;
 	envName?: string;
 }): boolean {
-	const explicit = (env.accountAlpha || '').trim().toLowerCase();
+	const explicit = (env.alphaRelease || '').trim().toLowerCase();
 	if (explicit === 'true' || explicit === '1') return true;
 	if (explicit === 'false' || explicit === '0') return false;
 	const name = (env.envName || '').trim().toLowerCase();

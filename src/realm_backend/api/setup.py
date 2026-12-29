@@ -23,7 +23,6 @@ from api.proposals import root
 
 VERSION = "VERSION_PLACEHOLDER"
 RELEASE_WASM = "realm_backend.wasm.gz"  # as `realms files publish-release` stores it
-SHELL_FOR_CONTROLLERS_ONLY = True  # in the alpha release; False opens it to whoever holds shell.execute
 
 PROFILES = {
     "admin": ["all"],
@@ -1114,7 +1113,7 @@ def shell(c, args):
     plain values they leave are there for your next call. ``expr`` is one expression instead, where ``ops.<name>(args)``
     calls an operation, and the reply's ``result`` its value.
     Example: ``{"code": "for p in ggg.proposal_list(status='voting')['proposals']: print(p['title'])"}``."""
-    if SHELL_FOR_CONTROLLERS_ONLY and (chain.is_canister(c.by) or not chain.is_controller(c.by)):
+    if constants.ALPHA_RELEASE and (chain.is_canister(c.by) or not chain.is_controller(c.by)):
         raise Forbidden("only a person who controls this realm's canister can use the shell in the alpha release")
 
     def as_caller(_, kw):
