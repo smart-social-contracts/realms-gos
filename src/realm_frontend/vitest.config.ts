@@ -30,7 +30,7 @@ export default defineConfig({
 			reporter: ['text-summary'],
 			// A ratchet, not a target: the level reached when it was set, rounded down. Raise it by hand when
 			// the number grows; never lower it to let a change through.
-			thresholds: { lines: 29 }
+			thresholds: { lines: 41 }
 		}
 	}
 });

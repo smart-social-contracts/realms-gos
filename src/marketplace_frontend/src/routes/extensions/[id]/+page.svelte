@@ -165,7 +165,7 @@ function isOwner() {
         <div class="badges">
           <span class="badge" title={$_('card.installs_note')}>{$_('detail.installs', { values: { count: formatCount(item.installs) } })}</span>
           <span class="badge">{item.price_e8s ? formatPrice(item.price_e8s) : $_('card.free')}</span>
-          {#each categories(item.categories) as c (c)}
+          {#each categories(item.categories) as c}
             <span class="badge cat">{c.replace(/_/g, ' ')}</span>
           {/each}
         </div>
@@ -199,7 +199,7 @@ function isOwner() {
         {#if screenshotUrls.length > 0}
           <h3>{$_('detail.screenshots')}</h3>
           <div class="screenshot-gallery">
-            {#each screenshotUrls as url, i (url)}
+            {#each screenshotUrls as url, i}
               <button
                 type="button"
                 class="screenshot-link"
@@ -238,7 +238,7 @@ function isOwner() {
         {#if categories(item.categories).length > 0}
           <h3>{$_('detail.categories')}</h3>
           <div class="badges">
-            {#each categories(item.categories) as c (c)}
+            {#each categories(item.categories) as c}
               <span class="badge cat">{c.replace(/_/g, ' ')}</span>
             {/each}
           </div>
