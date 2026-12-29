@@ -2,7 +2,6 @@
 //   scripts/e2e_ui.sh
 // The founder signs in through the portal bridge, walks every wizard step, launches the realm and
 // lands on its public dashboard. The realm's own state is then checked through its read operations.
-import { createHash } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Actor, HttpAgent } from '@icp-sdk/core/agent';
 import {
@@ -171,12 +170,6 @@ test('a second member joins through the Terms step', { tag: '@basic' }, async ({
 				intervals: [2_000]
 			})
 			.toBeTruthy();
-		const user = member.getPrincipal().toText();
-		const accepted = await readOp(realm, 'terms_accepted', { user }, member);
-		expect(accepted.sha256, 'the realm keeps which text the member accepted').toBe(
-			createHash('sha256').update(joinText.text).digest('hex')
-		);
-		expect(Number(accepted.accepted_at)).toBeGreaterThan(0);
 		await snap(page, 'joined');
 	} finally {
 		await close();

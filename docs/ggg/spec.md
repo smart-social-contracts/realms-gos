@@ -259,9 +259,8 @@ Realms GOS also differs from the model in what it keeps:
 
 - `Event` does not yet record whether the caller acted as an agent, nor its supervisor (I-ALL-7);
 - `realm_configure` and its variants also take Realms GOS settings (`ai_assistant_enabled`, `terms`,
-  `test_mode`, `primary_color`, token and NFT canister ids), `realm_join` takes `terms_sha256`, the SHA-256 of the
-  text the person accepted on the join page, which `terms_accepted` reads with the date, `realm_info` lists the
-  `registries` that list the realm (the join page's text comes from there), and `quarter_configure` takes `sync_every`, the
+  `test_mode`, `primary_color`, token and NFT canister ids), `realm_info` lists the `registries` that
+  list the realm (the join page's text comes from there), and `quarter_configure` takes `sync_every`, the
   seconds between a quarter's catch-up syncs (an hour to a week), which `ggg.did` would carry as
   `realms_gos_` fields, and setup has `install` and `infrastructure` steps of its own
   (`realm_configure_infrastructure` is a Realms GOS operation, not GGG). They do what GGG's
@@ -496,7 +495,6 @@ of an entity gives whole, as the department and its seats with the number of the
 | `status`, `version` | — (public) | read | Thin summaries of `realm_info` |
 | `quarter_identity_request`, `quarter_identity_answer` (on a capital, for one of its quarters: make a request at an identity verifier the realm trusts, the capital being the realm's one requester, and read its answer for the quarter it was made for alone; the verifier's replies pass back unread, and the quarter keeps the identity) | `quarter.sync` (a registered quarter) | | Quarter 3's member scans a passport request the capital made, and Quarter 3 verifies her |
 | `user_picture` (the picture of `user`, a data URL, "" when the realm keeps none; a member reads their own with no permission of their own, as `ggg_user_get` answers callers about themselves) | `user.view` | read, delegable | Settings shows Alice's picture, which her card names `picture:64a3d25a` |
-| `terms_accepted` (what `user` accepted when they joined: the `sha256` of the text and `accepted_at`; a member reads their own with no permission of their own) | `user.view` | read, delegable | Alice joined in May; the registry's version 2 of the join screen has the SHA-256 kept for her |
 | `realm_image` | — (public) | read | One branding image (`logo_url` or `background_image_url`): what a quarter reads of its capital's when it changes, one a call, since two may not fit in one reply |
 | `token_catalog` | — (public) | read | The ICRC-1 ledgers this GOS ships with, not the realm's registered tokens |
 | `scale_status` | — (public) | read | Quarter populations against this GOS's auto-scale capacity |

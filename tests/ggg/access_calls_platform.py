@@ -177,7 +177,6 @@ CALLS = {
     "status": (None, {}, None),
     "version": (None, {}, None),
     "user_picture": (bobs_picture, {"user": "bob"}, "Civil Registry"),
-    "terms_accepted": (None, {"user": "bob"}, "Civil Registry"),
     "token_catalog": (None, {}, None),
     "scale_status": (None, {}, None),
     "tax_policy_view": (None, {}, "Finance"),

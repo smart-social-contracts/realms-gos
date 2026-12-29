@@ -21,6 +21,3 @@ class Member(Row):
     # with the address (MemberEmail), which the member may delete (api.email.email_set).
     email_codes = Integer(default=0)
     email_codes_day = Integer(default=0)
-    # What the member accepted when they joined, as their join page showed it: the SHA-256 of the text and the second.
-    terms_sha256 = String(default="")
-    terms_accepted_at = Integer(default=0)

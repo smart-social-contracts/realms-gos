@@ -3398,16 +3398,6 @@
     "default": "",
     "kind": "property",
     "type": "String"
-   },
-   "terms_accepted_at": {
-    "default": 0,
-    "kind": "property",
-    "type": "Integer"
-   },
-   "terms_sha256": {
-    "default": "",
-    "kind": "property",
-    "type": "String"
    }
   },
   "relationships": {},

@@ -16,9 +16,6 @@ export type Block =
 	| { kind: 'text' | 'box'; runs: Run[] };
 
 export interface JoinText {
-	/** The whole text, whose SHA-256 the realm keeps of a member who accepted it. */
-	text: string;
-	/** The same text, ready to draw. */
 	blocks: Block[];
 }
 
@@ -47,7 +44,7 @@ async function fromRegistries(): Promise<JoinText | null> {
 		try {
 			const reply = JSON.parse(await askCanister(registry, 'get_legal_text', '{"doc": "join"}'));
 			if (!reply.success) throw new Error(reply.error);
-			if (reply.version) return { text: reply.text, blocks: reply.blocks };
+			if (reply.version) return { blocks: reply.blocks };
 		} catch (e) {
 			if (!HAS_NONE.test(String((e as Error)?.message ?? e))) throw e;
 		}

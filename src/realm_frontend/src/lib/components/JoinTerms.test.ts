@@ -9,7 +9,6 @@ vi.mock('$lib/canisters', () => ({}));
 import JoinTerms from './JoinTerms.svelte';
 
 const TEXT: JoinText = {
-	text: '# Before you join\n…',
 	blocks: [
 		{ kind: 'title', text: 'Before you join' },
 		{ kind: 'heading', text: 'What stays' },

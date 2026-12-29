@@ -12,12 +12,12 @@ vi.mock('$lib/realm', () => {
 
 import { readJoinText, wordsOf } from './joinText';
 
-const BLOCKS = [
-	{ kind: 'title', text: 'Before you join' },
+const blocks = (title: string) => [
+	{ kind: 'title', text: title },
 	{ kind: 'box', runs: [{ text: 'I accept' }] },
 	{ kind: 'button', text: 'Go on' }
 ];
-const text = (words: string) => JSON.stringify({ success: true, version: 2, text: words, blocks: BLOCKS });
+const text = (title: string) => JSON.stringify({ success: true, version: 2, text: `# ${title}`, blocks: blocks(title) });
 const NONE = JSON.stringify({ success: true, version: 0, text: '', blocks: [] });
 
 /** The realm of the page, listed by `registries`, each with what it answers. */
@@ -38,9 +38,9 @@ beforeEach(() => {
 
 describe('what people accept before they join', () => {
 	it('is the text of the registry that lists the realm', async () => {
-		listedBy({ registry: text('# Before you join') });
+		listedBy({ registry: text('Before you join') });
 		const read = await readJoinText();
-		expect(read).toEqual({ text: '# Before you join', blocks: BLOCKS });
+		expect(read).toEqual({ blocks: blocks('Before you join') });
 		expect(askCanister.mock.calls).toEqual([['registry', 'get_legal_text', '{"doc": "join"}']]);
 		expect([wordsOf(read, 'title'), wordsOf(read, 'button'), wordsOf(null, 'title')]).toEqual(['Before you join', 'Go on', '']);
 	});
@@ -59,13 +59,13 @@ describe('what people accept before they join', () => {
 
 	it('is the first text there is', async () => {
 		listedBy({ none: NONE, first: text('first'), second: text('second') });
-		expect((await readJoinText())?.text).toBe('first');
+		expect(wordsOf(await readJoinText(), 'title')).toBe('first');
 	});
 
 	it("is the capital's on a quarter, which no registry lists", async () => {
 		realms.capital = {};
 		listedBy({ registry: text('capital') }, 'capital');
-		expect((await readJoinText())?.text).toBe('capital');
+		expect(wordsOf(await readJoinText(), 'title')).toBe('capital');
 	});
 
 	it('is an error, not nothing, when a registry fails, refuses or does not answer in time', async () => {

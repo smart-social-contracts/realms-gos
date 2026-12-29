@@ -21,7 +21,7 @@
   import { REALM_DEFAULT_MARK, resolveRealmMarkSrc } from '$lib/branding/realmMark';
   import { formatQuarterLabel } from '$lib/utils/quarterLabels';
   import { searchQuarters, activateMembership } from '$lib/utils/federatedMembership';
-  import { homeQuarter, pageToReturnTo, rememberQuarter, saveOnDevice, sha256Hex } from '$lib/homeQuarter';
+  import { homeQuarter, pageToReturnTo, rememberQuarter, saveOnDevice } from '$lib/homeQuarter';
   import { joinTarget, noteDirectory } from '$lib/realmQuarters';
   import { waitingForPortal } from '$lib/stores/quarterSearch';
   import QuarterSearch from '$lib/components/QuarterSearch.svelte';
@@ -633,10 +633,8 @@
       // invite code is redeemed there, or by the capital when the quarter does not hold it. The profile
       // is resolved server-side (invite code profile or codex default).
       // A known profile means a client-side test code, which is not a realm invite.
-      const termsHash = agreement && joinText ? await sha256Hex(joinText.text) : '';
       const response = await onTarget('run', 'realm_join', {
         code: inviteProfile ? '' : inviteCode,
-        ...(termsHash ? { terms_sha256: termsHash } : {}),
       });
       if (response.ok) {
         // Point the app at the quarter we just joined and remember it.

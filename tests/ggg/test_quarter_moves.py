@@ -876,26 +876,3 @@ def test_a_quarter_reports_its_codex_as_a_short_text(federation, value):
         refused = call("quarter_report", "north", population=3, codex_id=value)
         assert refused["kind"] == "invalid_argument" and "codex_id is a text" in refused["error"]
         assert ok("quarter_report", "north", population=3, codex_id="sha256:" + "a" * 64)["ok"]
-
-
-def test_a_move_carries_what_the_member_accepted_on_joining(federation):
-    _, north, south = federation
-    opened(north)
-    accepted = "ab" * 32
-    with north.here():
-        ok("realm_join", "zoe", terms_sha256=accepted)
-        at = Member["zoe"].joined_at
-    later(60)
-    with north.here():
-        ok("self_change_quarter", "zoe", quarter="south")
-    with south.here():
-        got = ok("terms_accepted", "zoe", user="zoe")
-        assert (got["sha256"], got["accepted_at"]) == (accepted, at)
-
-
-def test_someone_from_a_quarter_that_does_not_say_what_they_accepted_arrives_without(federation):
-    capital, north, south = federation
-    letting_zoe_go(capital, north)
-    with south.here():
-        ok("federation_message", "north", topic="user.arrive", body=arrival("zoe", "north", "south"))
-        assert (Member["zoe"].terms_sha256, Member["zoe"].terms_accepted_at) == ("", 0)

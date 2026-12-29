@@ -93,15 +93,12 @@ export function dropEarlierQuarter(): void {
 	if (earlierQuarter()) write(device, null);
 }
 
-/** The SHA-256 of a text in UTF-8, in hex; '' where the browser has no Web Crypto (a page that is not served securely). */
-export async function sha256Hex(text: string): Promise<string> {
+/** '' where the browser has no Web Crypto (a page that is not served securely): then nothing is saved on the device. */
+async function tagOf(principal: string): Promise<string> {
 	if (!globalThis.crypto?.subtle) return '';
-	const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
-	return [...hash].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+	const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(principal)));
+	return [...hash.slice(0, 8)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
-
-/** '' where there is no Web Crypto: then nothing is saved on the device. */
-const tagOf = async (principal: string): Promise<string> => (await sha256Hex(principal)).slice(0, 16);
 
 /** The quarter this browser remembers for this person: its id, '' when they are a member of none, null when it does not know. */
 export async function rememberedQuarter(principal: string): Promise<string | null> {
