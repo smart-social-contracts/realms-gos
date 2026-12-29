@@ -284,7 +284,6 @@ test('the release journey', async ({ browser }) => {
 						welcome: `Welcome to ${realm.name}`,
 						manifesto: 'A realm made to rehearse a release.',
 						votingWindowDays: 0,
-						rootChoice: 'vote',
 						snap
 					});
 					const dashboard = await openExtension(page, realm.realm_url, 'public_dashboard');
@@ -459,6 +458,7 @@ test('the release journey', async ({ browser }) => {
 			await onScreen(members(dashboard), 'the upgraded realm did not show its number of members');
 			await say(`It still has its ${counted(old.members!)} members`);
 			const voting = await openExtension(page, old.url!, 'voting');
+			await voting.getByLabel('Sort proposals').selectOption('oldest', SLOW);
 			const title = page.getByRole('heading', { name: old.proposal, exact: true });
 			const card = voting.locator('[data-proposal-id]', { has: title });
 			await onScreen(card, 'the upgraded realm did not keep its proposal');

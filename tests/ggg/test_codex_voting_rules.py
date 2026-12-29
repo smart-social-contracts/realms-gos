@@ -23,7 +23,7 @@ def set_up(codex=None, **changes):
     Realm["1"].require_marketplace_approval = False
     ok("setup_step", "ctl", step="install", network="ic", founder="frank")
     ok("setup_step", "frank", step="realm", name="Agora")
-    ok("department_set_policy", "frank", department="Administration", m=1, n=1)  # the root's, which the launch asks for
+    ok("department_set_policy", "frank", department="Administration", m=1, n=1)  # the founder's, over the codex's
     if codex:
         ok("codex_install", "frank", **package(codex, **changes))
 
@@ -45,7 +45,7 @@ def test_a_codex_installed_in_setup_brings_the_voting_rules_it_declares(codex):
 def test_the_founder_may_change_them_before_the_launch_and_the_launch_keeps_them():
     set_up("agora")
     ok("governance_update", "frank", voting_window=3 * DAY)  # as the wizard does after installing the codex
-    assert ok("setup_launch", "frank", empty_root=True)["status"] == "alpha"
+    assert ok("setup_launch", "frank")["status"] == "alpha"
     assert rule() == (50 * PERCENT, 20 * PERCENT, 3 * DAY)
 
 
@@ -69,7 +69,7 @@ def test_a_second_codex_in_setup_brings_its_own_rules_and_what_only_the_first_de
     assert rule() == (50 * PERCENT, 35 * PERCENT, 7 * DAY)
     ok("codex_install", "frank", **package("syntropia", governance={"voting_window_days": 3}))
     assert rule() == (50 * PERCENT, 0, 3 * DAY) and not proposals.quorum_decided()
-    assert "nobody has decided the quorum" in call("setup_launch", "frank", empty_root=True)["error"]
+    assert "nobody has decided the quorum" in call("setup_launch", "frank")["error"]
 
 
 def test_a_codex_restored_in_setup_brings_its_rules_back_and_the_founders_stand():
@@ -94,12 +94,12 @@ def test_a_codex_uninstalled_in_setup_takes_what_it_brought_and_leaves_what_the_
     ok("codex_install", "frank", **package("agora"))
     ok("codex_uninstall", "ctl")
     assert rule() == (60 * PERCENT, 0, 7 * DAY) and not proposals.quorum_decided()
-    assert "nobody has decided the quorum" in call("setup_launch", "frank", empty_root=True)["error"]
+    assert "nobody has decided the quorum" in call("setup_launch", "frank")["error"]
 
 
 def test_after_a_launch_with_the_codex_one_yes_alone_does_not_pass_a_proposal():
     set_up("agora")
-    ok("setup_launch", "frank", empty_root=True)
+    ok("setup_launch", "frank")
     alone = ok("proposal_create", "mallory", title="Housekeeping")["proposal"]
     ok("proposal_vote", "mallory", proposal=alone, choice="yes")
     heard = ok("proposal_create", "alice", title="Bike lane on Main St")["proposal"]
@@ -112,18 +112,18 @@ def test_after_a_launch_with_the_codex_one_yes_alone_does_not_pass_a_proposal():
 
 def test_a_realm_whose_quorum_nobody_has_decided_does_not_launch_until_someone_does():
     set_up()
-    out = call("setup_launch", "frank", empty_root=True)
+    out = call("setup_launch", "frank")
     assert out["kind"] == "conflict" and "nobody has decided the quorum" in out["error"], out
     assert Realm["1"].status == "setup"
     ok("governance_update", "frank", voting_quorum=10 * PERCENT)
-    assert ok("setup_launch", "frank", empty_root=True)["status"] == "alpha"
+    assert ok("setup_launch", "frank")["status"] == "alpha"
     assert proposals.NO_QUORUM not in ok("realm_monitor", "ctl")["notes"]
 
 
 def test_a_founder_who_chooses_no_quorum_launches_and_realm_monitor_notes_it_as_a_choice():
     set_up()
     ok("governance_update", "frank", voting_quorum=0)
-    assert ok("setup_launch", "frank", empty_root=True)["status"] == "alpha"
+    assert ok("setup_launch", "frank")["status"] == "alpha"
     monitor = ok("realm_monitor", "ctl")
     assert proposals.NO_QUORUM in monitor["notes"] and proposals.NO_QUORUM not in monitor["problems"]
 
@@ -131,7 +131,7 @@ def test_a_founder_who_chooses_no_quorum_launches_and_realm_monitor_notes_it_as_
 def test_a_codex_that_declares_a_quorum_of_0_launches_with_it():
     set_up("agora", governance={"voting_window_days": 7, "quorum_percent": 0, "approval_threshold": 0.5})
     assert rule()[1] == 0
-    assert ok("setup_launch", "frank", empty_root=True)["status"] == "alpha"
+    assert ok("setup_launch", "frank")["status"] == "alpha"
 
 
 @pytest.mark.parametrize("governance, refused", [
@@ -151,7 +151,7 @@ def test_a_codex_whose_voting_values_cannot_be_rules_is_not_installed(governance
 def test_a_codex_installed_after_the_launch_leaves_the_rule_as_it_is():
     set_up()
     ok("governance_update", "frank", voting_quorum=30 * PERCENT, voting_threshold=60 * PERCENT)
-    ok("setup_launch", "frank", empty_root=True)
+    ok("setup_launch", "frank")
     ok("codex_install", "ctl", **package("agora"))
     assert rule() == (60 * PERCENT, 30 * PERCENT, 7 * DAY)
 
@@ -176,7 +176,7 @@ def test_a_quarter_given_its_capitals_quorum_of_0_launches(monkeypatch):
     push(SETTINGS)  # the capital's stage, beta
     ok("governance_update", "ctl", voting_quorum=0)  # what furnish() sends from a capital whose quorum is 0
     ok("department_set_policy", "ctl", department="Administration", m=1, n=1)  # and the capital's root policy
-    assert ok("setup_launch", "ctl", empty_root=True)["status"] == "beta"
+    assert ok("setup_launch", "ctl")["status"] == "beta"
 
 
 def test_a_quarter_keeps_the_quorum_its_capital_gave_it_when_its_codex_is_installed(monkeypatch):
@@ -217,7 +217,7 @@ def test_a_rule_the_founder_set_stands_and_the_notice_says_so():
 def test_after_the_launch_the_notice_says_that_a_rule_changes_by_governance_update():
     set_up()
     ok("governance_update", "frank", voting_quorum=30 * PERCENT, voting_window=3 * DAY)
-    ok("setup_launch", "frank", empty_root=True)
+    ok("setup_launch", "frank")
     notice = ok("codex_install", "ctl", **package("agora"))["governance"]
     assert {a["key"]: a.get("note") for a in notice["applied"]} == {
         "approval_threshold": None,  # the realm's default is the 50 % the codex declares
@@ -289,7 +289,7 @@ def test_a_voting_window_that_is_no_number_a_rule_holds_is_refused_in_setup_and_
 def test_codex_status_reads_a_codex_installed_with_a_rule_no_realm_holds_and_says_it_keeps_its_own(value):
     """A codex installed already is read, never refused: codex_status leaves the value out, and the note says so."""
     set_up("agora")
-    ok("setup_launch", "frank", empty_root=True)
+    ok("setup_launch", "frank")
     installed = package("agora")["manifest"]
     row = Codex[f"{installed['id']}@{installed['version']}"]
     row.manifest = {**row.manifest, "governance": governance(voting_window_days=value, quorum_percent=value)}

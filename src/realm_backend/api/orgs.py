@@ -323,7 +323,7 @@ def bring_policies(declared):
     (``declared_policies``; the seed sets those of the ones it makes). Each is set where nobody chose that department's
     policy, and in setup also where an earlier codex did: what the founder, a vote or a capital chose stands. In setup,
     the root's policy that an earlier codex chose and this one does not declare goes back to the default, nobody's
-    choice, which the launch then asks for; another department an earlier codex made keeps the policy it came with,
+    choice; another department an earlier codex made keeps the policy it came with,
     still the codex's, so that a later codex may set its own. Returns the notes on the policies the realm keeps instead
     of the one declared."""
     in_setup, top = Realm["1"].status == "setup", root()

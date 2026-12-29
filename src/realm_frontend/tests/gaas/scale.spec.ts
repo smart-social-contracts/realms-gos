@@ -2,7 +2,7 @@
 // brings the stack up and prepares the portal (scripts/e2e_gaas_scale.py writes GAAS_JSON, with a voucher);
 // on a stack that is up, `npx playwright test -c playwright.gaas.config.ts scale.spec.ts` runs this file alone.
 // A visitor signs in on the portal and launches a realm (Alpha: credits, no payment); the founder walks the
-// setup wizard, choosing a voting window of zero (open until certain) and one officer, the founder, for the root;
+// setup wizard, choosing a voting window of zero (open until certain);
 // auto-scaling is on. The realm takes members by invitation: the founder makes a code, and members join with it
 // through the Terms until the capital is 90% full and the realm proposes its next quarter. A
 // member files a proposal through the voting form, the members vote both through, Casals builds the quarter,
@@ -345,9 +345,7 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 			name: G.realm_name
 		};
 		expect((await readOp(realm, 'status')).status).toBe('setup');
-		expect(await profilesOf(founder), 'the creator is the administrator from the start').toEqual(
-			expect.arrayContaining(['admin', 'founder'])
-		);
+		expect(await profilesOf(founder), 'the creator is the administrator from the start').toContain('admin');
 		writeFileSync(`${process.env.GAAS_JSON || '/tmp/e2e/gaas.json'}.realm.json`, JSON.stringify(realm, null, 1));
 	});
 
@@ -361,16 +359,13 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 				welcome: WELCOME,
 				manifesto: MANIFESTO,
 				votingWindowDays: 0,
-				rootChoice: 'officer',
 				snap
 			});
 		} finally {
 			await close();
 		}
 		expect((await readOp(realm, 'status')).status).not.toBe('setup');
-		const profiles = await profilesOf(founder);
-		expect(profiles, 'the creator is still the administrator once the realm has launched').toContain('admin');
-		expect(profiles, 'the launch ends the setup rights').not.toContain('founder');
+		expect(await profilesOf(founder), 'the creator is still the administrator once the realm has launched').toContain('admin');
 	});
 
 	await test.step('auto-scaling is on: a test network scales at 9 of 10', async () => {

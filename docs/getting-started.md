@@ -35,10 +35,10 @@ extensions' pages.
 To sign in, the local Internet Identity asks for a *seed index* instead of a passkey: any number, which stands for one
 person. Create the identity the first time, and sign in with the same number later.
 
-The realm's founder is the local identity, which controls the local canisters and counts for nobody in the realm's
-departments. A codex whose root department decides by one officer launches with that seat empty: only a vote of all
-members can fill it or change how it decides. To launch with an officer, name the founder, such as a test login of the
-test variant (`?ti=0`): `realms local start --codex agora --founder <principal>`. After the launch, `realms local invite`
+The realm's founder is the local identity, which controls the local canisters. To name another, such as a test login of
+the test variant (`?ti=0`): `realms local start --codex agora --founder <principal>`. A realm starts with its founder,
+who decides alone, before the launch and after it, until a codex or the realm says otherwise; the first-party codices
+put what the whole realm decides to a vote of its members. After the launch, `realms local invite`
 asks the realm, which decides by its own rules; it says so when that takes a vote.
 
 The rest of this page does it step by step, as you do when you write your own packages.
