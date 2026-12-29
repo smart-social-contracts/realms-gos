@@ -18,7 +18,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { Actor, HttpAgent } from '@icp-sdk/core/agent';
 import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { needsRootKey } from '../standalone/fixtures/realm';
-import { signIn as signInOn } from './portal';
+import { setupLink, signIn as signInOn } from './portal';
 
 interface Alpha {
 	network_url: string;
@@ -34,8 +34,7 @@ interface Alpha {
 const A: Alpha = JSON.parse(readFileSync(process.env.ALPHA_JSON || '/tmp/e2e/alpha.json', 'utf8'));
 const INVITATION_CREDITS = 50;
 const REQUEST_LINK = 'Request an invitation';
-// Tally too, until GAAS_VERSION in nightly.yml names a portal that links the Infomaniak form.
-const INVITATION_FORM = /^https:\/\/(va87xmcmgum\.infomaniak\.site|tally\.so\/)/;
+const INVITATION_FORM = /^https:\/\/va87xmcmgum\.infomaniak\.site/;
 
 let shots = 0;
 async function snap(page: Page, label: string) {
@@ -267,9 +266,7 @@ test('the activated applicant launches a realm, which costs its price in credits
 	await snap(page, 'review');
 	await launch.click();
 	await page.waitForURL(/\/my-dashboard\/deployments\?job=/, { timeout: 120_000 });
-	await expect(page.getByRole('link', { name: /Visit Realm/ })).toBeVisible({
-		timeout: 20 * 60 * 1000
-	});
+	await expect(setupLink(page)).toBeVisible({ timeout: 20 * 60 * 1000 });
 	await snap(page, 'realm-live');
 	expect(await creditsOf(applicant), 'the realm took its price').toBe(INVITATION_CREDITS - price);
 });

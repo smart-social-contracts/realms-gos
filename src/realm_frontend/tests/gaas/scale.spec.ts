@@ -16,7 +16,7 @@ import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { done } from '../standalone/fixtures/ops';
 import { exposeSigner, needsRootKey, openInPortal, readOp, type StandaloneRealm } from '../standalone/fixtures/realm';
 import { LAUNCH_TIMEOUT, launchThroughWizard } from '../standalone/fixtures/wizard';
-import { launchFromPortal } from './portal';
+import { launchFromPortal, realmLink, setupLink } from './portal';
 
 interface Gaas {
 	network_url: string;
@@ -470,18 +470,17 @@ test('a realm born in the portal grows a quarter through a realm-wide vote', asy
 	});
 });
 
-// gos-as-a-service#58: the job turns "completed", and the portal shows "Visit Realm", only once the stand is built:
+// gos-as-a-service#58: the job turns "completed", and the portal links to the realm, only once the stand is built:
 // its frontend serves. A realm of its own, with a voucher of its own, so this test runs alone too.
 test('#58: a realm is live only after its frontend has finished uploading', async ({ page }) => {
 	expect((await redeemVoucher(testIdentity(0), G.live_voucher_code)).success, 'the voucher pays for one realm').toBe(true);
 	const id = await launchFromPortal(page, G.portal_url, `${G.realm_name}-live`, snap);
-	const visitRealm = page.getByRole('link', { name: /Visit Realm/ });
 	const deadline = Date.now() + 20 * 60 * 1000;
 	for (;;) {
 		// The job and the portal first, then the frontend: a frontend that serves by now was there before.
 		const current = await job(id);
 		if (current.status === 'failed') throw new Error(`deployment failed: ${current.error}`);
-		const live = current.status === 'completed' || (await visitRealm.isVisible());
+		const live = current.status === 'completed' || (await realmLink(page).isVisible());
 		if (live) {
 			expect(await frontendServes(current.frontend_canister_id), `job ${id} is live: its frontend serves`).toBe(true);
 		}
@@ -489,7 +488,7 @@ test('#58: a realm is live only after its frontend has finished uploading', asyn
 		if (Date.now() > deadline) throw new Error(`job ${id} did not complete`);
 		await page.waitForTimeout(1_000);
 	}
-	await expect(visitRealm, 'the portal shows the completed realm').toBeVisible({ timeout: 60_000 });
+	await expect(setupLink(page), 'the portal shows the completed realm').toBeVisible({ timeout: 60_000 });
 });
 
 async function ledgerSymbol(): Promise<string> {

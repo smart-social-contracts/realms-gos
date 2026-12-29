@@ -211,11 +211,6 @@ function extensionThumbnail(ext) {
 </section>
 
 <section class="catalog" id="catalog" bind:this={catalogSection}>
-  <header class="catalog-header">
-    <h2>{$_('discover.title')}</h2>
-    <p>{$_('discover.subtitle')}</p>
-  </header>
-
 <div class="kind-tabs" role="tablist" aria-label="Listing type">
   {#each KIND_VALUES as k}
     <button
@@ -472,14 +467,6 @@ function extensionThumbnail(ext) {
     max-width: 1200px;
     margin: 0 auto;
     padding: 2.5rem 1.5rem 0;
-  }
-  .catalog-header h2 {
-    font-size: 1.35rem;
-    margin: 0 0 0.35rem;
-  }
-  .catalog-header p {
-    color: var(--text-muted);
-    margin: 0 0 1.5rem;
   }
 
   @media (max-width: 760px) {

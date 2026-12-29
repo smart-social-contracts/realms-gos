@@ -20,4 +20,5 @@ ALPHA_JSON=/tmp/e2e/alpha.json npx playwright test -c playwright.gaas.config.ts 
 ```
 
 Alpha mode stays on after the spec: run `scripts/e2e_gaas_scale.py` again before `scale.spec.ts` (it turns invitation
-mode off and test mode on; `SKIP_STACK=1 scripts/e2e_gaas.sh` does it).
+mode off and test mode on; `SKIP_STACK=1 scripts/e2e_gaas.sh` does it). It also publishes the realm's version with its
+list of packages, the only kind the portal offers, so a new stack needs it before either spec.
