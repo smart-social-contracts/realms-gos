@@ -64,7 +64,7 @@ test.describe('marketplace_frontend smoke', () => {
     // 4f603e71; the demo link now sits under Get Started.
     await expect(page.getByRole('link', { name: /Try the Demo/i })).toBeVisible();
     await expect(page.locator('.about-hero .cta.secondary, .about-hero .mark')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Request Invitation Code' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Request Invitation Code' })).toHaveAttribute('href', 'https://va87xmcmgum.infomaniak.site');
     await expect(page.getByText(/test environment/i)).toHaveCount(0);
     await expect(page.getByText(/realms gos main/i)).toHaveCount(0);
     await expect(page.locator('iframe')).toHaveCount(0);
@@ -157,6 +157,12 @@ test.describe('marketplace_frontend smoke', () => {
     await page.goto('/developer');
     await expect(page.getByRole('heading', { name: 'Developer' })).toBeVisible();
     await expect(page.getByText(/Sign in required/i)).toBeVisible();
+  });
+
+  test('the Developer Terms have a page, which holds no text of its own', async ({ page }) => {
+    await page.goto('/developer-terms');
+    await expect(page.getByRole('heading', { level: 1, name: 'Developer Terms' })).toBeVisible();
+    await expect(page.locator('article').getByText(/not been published here yet|could not be loaded/)).toBeVisible();
   });
 
   test('extension detail renders Overview/Files tabs (when listing exists)', async ({ page }) => {

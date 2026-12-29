@@ -1,7 +1,6 @@
 /**
  * The bar at the top: on every page of the demo with Privacy, Terms and Report links (CLFO requirement 1), one line on
- * staging, none on production, test and a local run. The footer links the legal pages everywhere, production's own on
- * production. Its one button hides it until the tab is closed; it must never disappear for good. The spec runs on
+ * staging, none on production, test and a local run. The footer links the site's own legal pages everywhere. Its one button hides it until the tab is closed; it must never disappear for good. The spec runs on
  * localhost and is the demo by the marker the demo's sheet writes into /canister_ids.js, unless a test says otherwise.
  */
 
@@ -41,8 +40,8 @@ test.describe('the bar at the top', () => {
       await expect(n).toBeVisible();
       await expect(n.getByText(BODY)).toBeVisible();
       await expect(n).toHaveText(/Demo ·\s+CAUTION:\s+Simulated data/);
-      await expect(n.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', 'https://demo.gos.earth/privacy');
-      await expect(n.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', 'https://demo.gos.earth/terms');
+      await expect(n.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
+      await expect(n.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
       await expect(n.getByRole('link', { name: 'Report content' })).toHaveAttribute(
         'href',
         'mailto:contact@realmsgos.org'
@@ -53,8 +52,8 @@ test.describe('the bar at the top', () => {
   test('the footer links Privacy and Terms', async ({ page }) => {
     await page.goto('/extensions');
     const footer = page.locator('.footer-card');
-    await expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', 'https://demo.gos.earth/privacy');
-    await expect(footer.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', 'https://demo.gos.earth/terms');
+    await expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
+    await expect(footer.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
   });
 
   test('hides for the visit: gone after a reload and on the next page, back in a new tab', async ({ page, context }) => {
@@ -96,7 +95,7 @@ test.describe('the bar at the top', () => {
     await expect(notice(page).getByRole('link', { name: 'Report content' })).toBeVisible();
   });
 
-  test("is not on production, whose footer links production's legal pages", async ({ page, context, baseURL }) => {
+  test("is not on production, whose footer links the legal pages", async ({ page, context, baseURL }) => {
     // The same build under production's host name and without the marker, as a deploy older than it has.
     await serveAs(context, '');
     await page.route('http://realmsgos.org/**', async (route) => {
@@ -106,9 +105,8 @@ test.describe('the bar at the top', () => {
     });
     await page.goto('http://realmsgos.org/extensions');
     const footer = page.locator('.footer-card');
-    // The links and the notice are decided in the same onMount, so once the links are there the notice is settled.
-    await expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', 'https://gos.earth/privacy');
-    await expect(footer.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', 'https://gos.earth/terms');
+    await expect(footer.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
+    await expect(footer.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
     await expect(page.locator('.environment-bar')).toHaveCount(0);
     // A font may still be on its way through the route when the test ends.
     await page.unrouteAll({ behavior: 'ignoreErrors' });

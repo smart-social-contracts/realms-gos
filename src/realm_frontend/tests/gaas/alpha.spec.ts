@@ -34,7 +34,8 @@ interface Alpha {
 const A: Alpha = JSON.parse(readFileSync(process.env.ALPHA_JSON || '/tmp/e2e/alpha.json', 'utf8'));
 const INVITATION_CREDITS = 50;
 const REQUEST_LINK = 'Request an invitation';
-const TALLY_FORM = /^https:\/\/tally\.so\//;
+// Tally too, until GAAS_VERSION in nightly.yml names a portal that links the Infomaniak form.
+const INVITATION_FORM = /^https:\/\/(va87xmcmgum\.infomaniak\.site|tally\.so\/)/;
 
 let shots = 0;
 async function snap(page: Page, label: string) {
@@ -110,7 +111,7 @@ test('/deploy-gos asks a signed-out visitor to sign in, says a code is required 
 		timeout: 60_000
 	});
 	await expect(page.getByText(/invitation code is required/)).toBeVisible();
-	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', TALLY_FORM);
+	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', INVITATION_FORM);
 	await snap(page, 'deploy-signed-out');
 });
 
@@ -121,7 +122,7 @@ test('a signed-in applicant who is not activated meets the invitation gate', asy
 		timeout: 60_000
 	});
 	await expect(page.getByRole('button', { name: 'Submit Code' })).toBeVisible();
-	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', TALLY_FORM);
+	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', INVITATION_FORM);
 	expect(await activationOf(applicant)).toBe('not_activated');
 	await snap(page, 'invitation-gate');
 });
@@ -134,7 +135,7 @@ test('the dashboard of an applicant who is not activated asks for a code, not a 
 	await expect(page.getByRole('heading', { name: 'Enter your invitation code' })).toBeVisible({
 		timeout: 60_000
 	});
-	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', TALLY_FORM);
+	await expect(page.getByRole('link', { name: REQUEST_LINK })).toHaveAttribute('href', INVITATION_FORM);
 	await expect(page.getByRole('heading', { name: 'Redeem Voucher' })).toHaveCount(0);
 	await snap(page, 'dashboard-awaiting-invitation');
 });

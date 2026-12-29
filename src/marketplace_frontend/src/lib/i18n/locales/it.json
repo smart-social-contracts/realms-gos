@@ -301,6 +301,8 @@
     "license_h": "Licenza da sviluppatore",
     "active_until": "Attiva fino al {date}",
     "paid_via": " — pagata tramite {method}",
+    "terms_first": "Per richiedere una licenza, accetta prima i termini per gli sviluppatori.",
+    "terms_failed": "Non è stato possibile caricare i termini per gli sviluppatori, quindi non puoi ancora continuare.",
     "license_grants": "Con la tua licenza puoi pubblicare annunci e richiederne l’audit.",
     "no_license": "Nessuna licenza attiva.",
     "benefit_1": "Sottoponi ad audit le tue estensioni, i tuoi codici e i tuoi assistenti",

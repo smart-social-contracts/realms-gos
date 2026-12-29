@@ -375,6 +375,7 @@ export interface _SERVICE {
   'get_codex_details' : ActorMethod<[string], CodexResult>,
   'get_extension_details' : ActorMethod<[string], ExtensionResult>,
   'get_file_registry_canister_id_q' : ActorMethod<[], string>,
+  'get_legal_text' : ActorMethod<[string], string>,
   'get_license_pricing_q' : ActorMethod<[], LicensePricingRecord>,
   'get_license_status' : ActorMethod<[], LicenseResult>,
   'get_marketplace_config' : ActorMethod<[], ConfigResult>,
@@ -454,9 +455,13 @@ export interface _SERVICE {
   >,
   'set_billing_service_principal' : ActorMethod<[string], GenericResult>,
   'set_casals_frontend_canister_id' : ActorMethod<[string], GenericResult>,
+  'set_developer_terms' : ActorMethod<[string], string>,
   'set_file_registry_canister_id' : ActorMethod<[string], GenericResult>,
+  'set_join_screen' : ActorMethod<[string], string>,
   'set_license_pricing' : ActorMethod<[bigint, bigint], GenericResult>,
+  'set_privacy' : ActorMethod<[string], string>,
   'set_purchases_enabled' : ActorMethod<[boolean], GenericResult>,
+  'set_terms' : ActorMethod<[string], string>,
   'set_verification_status' : ActorMethod<
     [string, string, string, string],
     GenericResult

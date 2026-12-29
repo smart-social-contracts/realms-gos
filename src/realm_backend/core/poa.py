@@ -27,6 +27,8 @@ OWN = {
     "realm_numbers": ("none", None, None, None),
     "user_picture": ("direct", "office", None, None),  # a member's picture, which their card names: as user_get is
     "host_registry": ("none", None, None, None),
+    "host_join_screen": ("none", None, None, None),
+    "join_screen": ("none", None, None, None),
     "budget_view": ("direct", "see", None, None),
     "contract_list": ("direct", "see", None, None),
     "tax_policy_view": ("direct", "see", None, None),
