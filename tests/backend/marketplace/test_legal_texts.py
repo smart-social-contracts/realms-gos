@@ -2,11 +2,12 @@
 the code."""
 
 import json
+import re
 
 import pytest
 
 from .conftest import MockStorage, mock_ic
-from .test_access_table import act_as, main
+from .test_access_table import MARKETPLACE, act_as, main
 
 from marketplace_backend.core.legal_texts import DOCS, MAX_BYTES, blocks
 
@@ -31,6 +32,12 @@ def read(doc="terms", **version):
     reply = json.loads(main.get_legal_text(json.dumps({"doc": doc, **version})))
     assert reply.pop("blocks") == blocks(reply["text"])
     return reply
+
+
+def test_the_texts_have_a_stable_memory_of_their_own():
+    source = (MARKETPLACE / "main.py").read_text()
+    assert re.findall(r"^(\w+) = StableBTreeMap\[.*?\]\(memory_id=(\d+)", source, re.M) == [("storage", "1"), ("legal_texts", "2")]
+    assert "\ninit_legal_texts(legal_texts)\n" in source
 
 
 def test_there_is_no_text_until_a_controller_sets_one():
