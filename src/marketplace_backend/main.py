@@ -297,6 +297,7 @@ from api.verification import (
     request_audit as request_audit_impl,
     set_verification_status as set_verification_status_impl,
 )
+from core.legal_texts import get_legal_text as get_legal_text_impl, init_legal_texts, set_legal_text
 from core.models import (
     REINDEX_RETRY_SECONDS,
     listing_indexes_ready as listing_indexes_ready_impl,
@@ -316,6 +317,9 @@ from ic_python_logging import get_logger
 storage = StableBTreeMap[str, str](memory_id=1, max_key_size=400, max_value_size=8000)
 # No heap audit log: it makes every save slower, grows without bound and is lost on upgrade
 Database.init(db_storage=storage, audit_enabled=False)
+# The legal texts a controller set (core.legal_texts).
+legal_texts = StableBTreeMap[str, str](memory_id=2, max_key_size=32, max_value_size=60_000)
+init_legal_texts(legal_texts)
 
 logger = get_logger("marketplace_backend.main")
 
@@ -1312,6 +1316,50 @@ def set_license_pricing(usd_cents: nat64, duration_seconds: nat64) -> GenericRes
         return {"Ok": "updated"} if r["success"] else {"Err": r["error"]}
     except Exception as e:
         return {"Err": str(e)}
+
+
+# ===========================================================================
+# Legal texts
+# ===========================================================================
+
+
+def _set_legal_text(doc: str, value: str) -> str:
+    try:
+        if not ic.is_controller(ic.caller()):
+            return json.dumps({"success": False, "error": "Unauthorized: controller-only"})
+        stored = set_legal_text(doc, value, int(ic.time() // 1_000_000_000))
+        logger.info(f"Legal text {doc}: version {stored['version']}")
+        return json.dumps({"success": True, **stored})
+    except Exception as e:
+        return json.dumps({"success": False, "error": str(e)})
+
+
+@update
+def set_terms(value: text) -> text:
+    """Controller only. The Terms of Use from now on, as plain text and not as JSON (core/legal_texts.py)."""
+    return _set_legal_text("terms", value)
+
+
+@update
+def set_privacy(value: text) -> text:
+    """Controller only. The Privacy Policy from now on, as plain text and not as JSON (core/legal_texts.py)."""
+    return _set_legal_text("privacy", value)
+
+
+@update
+def set_developer_terms(value: text) -> text:
+    """Controller only. What people accept before they ask for a license or publish, from now on (core/legal_texts.py)."""
+    return _set_legal_text("developer", value)
+
+
+@query
+def get_legal_text(args: text) -> text:
+    """Public. A legal text of this site: ``{"doc": "terms" | "privacy" | "developer", "version"?: n}``, the latest unless
+    given. Returns: {"success": bool, "doc", "version", "text", "blocks", "versions"} (core/legal_texts.py)."""
+    try:
+        return json.dumps({"success": True, **get_legal_text_impl(**json.loads(args))})
+    except Exception as e:
+        return json.dumps({"success": False, "error": str(e)})
 
 
 # ===========================================================================

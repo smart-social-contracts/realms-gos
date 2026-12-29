@@ -1,23 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { _ } from 'svelte-i18n';
-  import { marketplaceEnvironment } from '$lib/environment-bar';
-  import { portalPage, readLegalText, type Block, type LegalDoc } from '$lib/legal-text';
+  import { marketplace } from '$lib/canisters';
+  import { readLegalText, type Block, type LegalDoc } from '$lib/legal-text';
 
   /** Which text. It is in English only, whatever the page's language. */
   export let doc: LegalDoc;
 
   let blocks: Block[] | null = null;
   let failed = false;
-  let portal = '';
   $: title = blocks?.[0]?.kind === 'title' ? blocks[0].text : doc === 'developer' ? 'Developer Terms' : $_(`environment_bar.${doc}`);
 
   onMount(async () => {
-    portal = portalPage(marketplaceEnvironment(window.location.hostname), doc);
     try {
-      ({ blocks } = await readLegalText(doc));
+      ({ blocks } = await readLegalText(doc, marketplace.get_legal_text));
     } catch (error) {
-      console.warn(`[legal] ${doc} not read from the registry:`, error);
+      console.warn(`[legal] ${doc} not read:`, error);
       failed = true;
     }
   });
@@ -30,9 +28,7 @@
 <article class="legal-page" lang="en" aria-busy={!blocks && !failed}>
   <h1>{title}</h1>
   {#if failed}
-    <p role="alert">
-      This text could not be loaded. Please reload the page{#if portal}, or <a href={portal}>read it on the portal</a>{/if}.
-    </p>
+    <p role="alert">This text could not be loaded. Please reload the page.</p>
   {:else if !blocks}
     <p role="status">Loading…</p>
   {:else}

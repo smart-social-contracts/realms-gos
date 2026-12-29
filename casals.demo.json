@@ -13,8 +13,6 @@
         "ttl": 300
       },
       "gos_environment": "demo",
-      "$comment_realm_registry": "The realm registry of this environment's portal (gos-as-a-service): /terms and /privacy show the texts it holds.",
-      "realm_registry": "g6qb7-daaaa-aaaao-bbvza-cai",
       "marketplace_host": "demo.realmsgos.org",
       "casals_host": "casals.demo.realmsgos.org",
       "principals": {
@@ -280,7 +278,7 @@
               ],
               "content": "frontend/marketplace-assets/main",
               "files": {
-                "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"marketplace_backend\": \"$stand.backend\", \"file_registry\": \"$canister:fleet-file-registry\", \"gos_environment\": \"$env.gos_environment\", \"realm_registry_backend\": \"$env.realm_registry\"};\n"
+                "/canister_ids.js": "globalThis.__CANISTER_IDS = {\"marketplace_backend\": \"$stand.backend\", \"file_registry\": \"$canister:fleet-file-registry\", \"gos_environment\": \"$env.gos_environment\"};\n"
               },
               "health": [
                 {

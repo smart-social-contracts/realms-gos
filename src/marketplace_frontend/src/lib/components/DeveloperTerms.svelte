@@ -3,6 +3,7 @@
   import { _ } from 'svelte-i18n';
   import Spinner from '$lib/components/Spinner.svelte';
   import { principalStore } from '$lib/auth';
+  import { marketplace } from '$lib/canisters';
   import { acceptedBefore, readLegalText, rememberAccepted, type LegalText } from '$lib/legal-text';
 
   /** Whether the signed-in person accepts the current Developer Terms; also when there are none to accept. The slot shows
@@ -28,9 +29,9 @@
     failed = false;
     terms = null;
     try {
-      terms = await readLegalText('developer');
+      terms = await readLegalText('developer', marketplace.get_legal_text);
     } catch (error) {
-      console.warn('[legal] developer not read from the registry:', error);
+      console.warn('[legal] developer not read:', error);
       failed = true;
     }
   }

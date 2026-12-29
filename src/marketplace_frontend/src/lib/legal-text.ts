@@ -1,41 +1,20 @@
-import { runtimeCanisterId } from './config.ts';
-
-// The Terms of Use, the Privacy Policy and the Developer Terms. The platform's realm registry holds them, so that its operator
-// can change them without a release (gos-as-a-service, docs/OPERATIONS.md), and gives each one ready to draw: none is in the code.
+// The Terms of Use, the Privacy Policy and the Developer Terms. The marketplace's backend holds them, so that its operator can
+// change them without a release (docs/deployment), and gives each one ready to draw: none is in the code.
 export type LegalDoc = 'terms' | 'privacy' | 'developer';
 export type Run = { text: string; bold?: boolean; href?: string };
 export type Block = { kind: 'title' | 'heading'; text: string } | { kind: 'text' | 'box'; runs: Run[] };
-/** `blocks`: [] when none is published. `name`: this version and its date, as a registry set up again counts from 1 again. */
+/** `blocks`: [] when none is published. `name`: this version and its date, as a backend set up again counts from 1 again. */
 export type LegalText = { blocks: Block[]; name: string };
 
-const PORTALS: Record<string, string> = {
-	production: 'https://gos.earth',
-	staging: 'https://staging.gos.earth',
-	demo: 'https://demo.gos.earth',
-};
-
-/** The same text on the environment's portal, with its earlier versions; '' where there is none. */
-export const portalPage = (environment: string, doc: LegalDoc): string =>
-	doc !== 'developer' && PORTALS[environment] ? `${PORTALS[environment]}/${doc}` : '';
-
-async function askRegistry(args: string): Promise<string> {
-	const canisterId = runtimeCanisterId('realm_registry_backend');
-	if (!canisterId) return NONE;
-	const { Actor, HttpAgent } = await import('@icp-sdk/core/agent');
-	const agent = new HttpAgent();
-	if (/(^|\.)localhost$|^127\.0\.0\.1$/.test(window.location.hostname)) await agent.fetchRootKey();
-	const registry = Actor.createActor(
-		({ IDL }) => IDL.Service({ get_legal_text: IDL.Func([IDL.Text], [IDL.Text], ['query']) }),
-		{ agent, canisterId }
-	) as { get_legal_text: (args: string) => Promise<string> };
-	return registry.get_legal_text(args);
-}
-
-/** What no registry, or one of a release from before the texts, amounts to: nobody can have set one there. */
+/** What a backend of a release from before the texts amounts to: nobody can have set one there. */
 const NONE = '{"success": true, "blocks": [], "version": 0, "versions": []}';
 
-/** The current text. Throws when the registry does not answer, or not in time. */
-export async function readLegalText(doc: LegalDoc, ask = askRegistry, timeoutMs = 10_000): Promise<LegalText> {
+/** The current text; `ask` is the backend's `get_legal_text`. Throws when it does not answer, or not in time. */
+export async function readLegalText(
+	doc: LegalDoc,
+	ask: (args: string) => Promise<string>,
+	timeoutMs = 10_000
+): Promise<LegalText> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const late = new Promise<never>((_, reject) => {
 		timer = setTimeout(() => reject(new Error('no answer in time')), timeoutMs);

@@ -337,6 +337,39 @@ at a time, as the release before did: right, but slow, and a page can be short o
 upgrade in the middle starts the pass again. A realm of 10,000 proposals spends about 50 billion instructions on it per
 upgrade, over 50 messages.
 
+### The legal texts
+
+No legal text is in the code. A controller of `marketplace-backend` sets the three that realmsgos.org shows, at any time and
+without a release:
+
+| Method | Text | Shown |
+|---|---|---|
+| `set_terms` | Terms of Use | `/terms` |
+| `set_privacy` | Privacy Policy | `/privacy` |
+| `set_developer_terms` | Developer Terms, with the line `☐ ` to tick | `/developer-terms`; the box, before asking for a license and before publishing |
+
+Copy the text from Google Docs with Edit > Copy as Markdown and paste it, with no JSON or quotes, on `/commanders` of this
+orchestra's Casals (`casals.realmsgos.org` in production). The format, the way through the committee and how to undo a change
+are those of the platform's texts: "The legal texts" in
+[gos-as-a-service](https://github.com/smart-social-contracts/gos-as-a-service/blob/main/docs/OPERATIONS.md).
+
+gos.earth shows the Terms of Use and the Privacy Policy too, from its own copy in the platform's `realm-registry-backend`. So
+set a change of either one twice, then check from outside, with no identity, that both copies are the same:
+
+```sh
+copy() {
+  icp canister call "$1" get_legal_text "(\"{\\\"doc\\\": \\\"$2\\\"}\")" -n ic --query |
+    sed -n 's/, *\\"blocks\\":.*//; s/.*\\"text\\": *//p'
+}
+for doc in terms privacy; do
+  a=$(copy <marketplace-backend> $doc) b=$(copy <realm-registry-backend> $doc)
+  [ ${#a} -gt 9 ] && [ "$a" = "$b" ] && echo "$doc: the same" || echo "$doc: NOT the same, or not set"
+done
+```
+
+Until a text is set, its page says that it has not been published, and nobody is asked to accept anything. So upgrade the
+backend and set the texts before the page of the same release goes live.
+
 ### The token ledger
 
 The realm's treasury reads only the standard ICRC-1 transfer result, `variant { Ok : nat; Err : TransferError }`.

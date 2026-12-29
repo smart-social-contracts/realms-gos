@@ -51,6 +51,10 @@ whatever it finds.
 | set_billing_service_principal | refused | refused | refused | refused | refused | refused | refused | allowed | controller only |
 | get_license_pricing_q | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
 | set_license_pricing | refused | refused | refused | refused | refused | refused | refused | allowed | controller only |
+| set_terms | refused | refused | refused | refused | refused | refused | refused | allowed | controller only: the Terms of Use of realmsgos.org |
+| set_privacy | refused | refused | refused | refused | refused | refused | refused | allowed | controller only: its Privacy Policy |
+| set_developer_terms | refused | refused | refused | refused | refused | refused | refused | allowed | controller only: what people accept before they ask for a license or publish |
+| get_legal_text | allowed | allowed | allowed | allowed | allowed | allowed | allowed | allowed | public |
 | create_extension | refused | refused | allowed | allowed | refused | refused | refused | allowed | a licensed developer, signed in and not suspended (`publishing_refusal`), or a controller |
 | update_extension | refused | refused | refused | allowed | refused | refused | refused | allowed | the owner, or a controller |
 | delist_extension | refused | refused | refused | allowed | refused | allowed | refused | allowed | the owner, or an admin |

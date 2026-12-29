@@ -47,6 +47,7 @@ def load_main():
     test database the conftest made."""
     names = {"_cdk": sys.modules["_cdk_marketplace"], "core": importlib.import_module("marketplace_backend.core"),
              "core.models": importlib.import_module("marketplace_backend.core.models"),
+             "core.legal_texts": importlib.import_module("marketplace_backend.core.legal_texts"),
              "api": importlib.import_module("marketplace_backend.api")}
     for path in sorted((MARKETPLACE / "api").glob("*.py")):
         if path.stem != "__init__":
@@ -112,6 +113,7 @@ def listing(kind):
 
 
 def set_up(monkeypatch):
+    main.init_legal_texts(conftest._storage)
     act_as("controller")
     assert "Ok" in main.set_file_registry_canister_id(REGISTRY)
     assert "Ok" in main.set_billing_service_principal(PRINCIPALS["billing"])
@@ -168,6 +170,10 @@ CALLS = {
     "set_billing_service_principal": lambda: main.set_billing_service_principal("nfs6d-saaaa-aaaae-qkjya-cai"),
     "get_license_pricing_q": lambda: main.get_license_pricing_q(),
     "set_license_pricing": lambda: main.set_license_pricing(2500, 2592000),
+    "set_terms": lambda: main.set_terms("# Terms of Use\nBe kind."),
+    "set_privacy": lambda: main.set_privacy("# Privacy Policy\nWe keep little."),
+    "set_developer_terms": lambda: main.set_developer_terms("# Developer Terms\nBe kind.\n☐ I am kind."),
+    "get_legal_text": lambda: main.get_legal_text('{"doc": "terms"}'),
     "create_extension": lambda: main.create_extension({**listing("ext"), "extension_id": "new"}),
     "update_extension": lambda: main.update_extension({**listing("ext"), "version": "1.1.0"}),
     "delist_extension": lambda: main.delist_extension("item"),
