@@ -1328,7 +1328,7 @@ def _set_legal_text(doc: str, value: str) -> str:
         if not ic.is_controller(ic.caller()):
             return json.dumps({"success": False, "error": "Unauthorized: controller-only"})
         stored = set_legal_text(doc, value, int(ic.time() // 1_000_000_000))
-        logger.info(f"Legal text {doc}: version {stored['version']}")
+        logger.info(f"Legal text {doc}: {stored['sha256']}")
         return json.dumps({"success": True, **stored})
     except Exception as e:
         return json.dumps({"success": False, "error": str(e)})
@@ -1354,8 +1354,8 @@ def set_developer_terms(value: text) -> text:
 
 @query
 def get_legal_text(args: text) -> text:
-    """Public. A legal text of this site: ``{"doc": "terms" | "privacy" | "developer", "version"?: n}``, the latest unless
-    given. Returns: {"success": bool, "doc", "version", "text", "blocks", "versions"} (core/legal_texts.py)."""
+    """Public. A legal text of this site: ``{"doc": "terms" | "privacy" | "developer"}``.
+    Returns: {"success": bool, "doc", "text", "blocks", "changes": [{"set_at", "sha256"}]} (core/legal_texts.py)."""
     try:
         return json.dumps({"success": True, **get_legal_text_impl(**json.loads(args))})
     except Exception as e:

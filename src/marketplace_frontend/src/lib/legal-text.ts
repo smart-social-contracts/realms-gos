@@ -3,11 +3,11 @@
 export type LegalDoc = 'terms' | 'privacy' | 'developer';
 export type Run = { text: string; bold?: boolean; href?: string };
 export type Block = { kind: 'title' | 'heading'; text: string } | { kind: 'text' | 'box'; runs: Run[] };
-/** `blocks`: [] when none is published. `name`: this version and its date, as a backend set up again counts from 1 again. */
-export type LegalText = { blocks: Block[]; name: string };
+/** `blocks`: [] when none is published. `sha256`: the checksum of the text. */
+export type LegalText = { blocks: Block[]; sha256: string };
 
 /** What a backend of a release from before the texts amounts to: nobody can have set one there. */
-const NONE = '{"success": true, "blocks": [], "version": 0, "versions": []}';
+const NONE = '{"success": true, "blocks": [], "changes": []}';
 
 /** The current text; `ask` is the backend's `get_legal_text`. Throws when it does not answer, or not in time. */
 export async function readLegalText(
@@ -27,7 +27,7 @@ export async function readLegalText(
 		.finally(() => clearTimeout(timer));
 	const reply = JSON.parse(answer);
 	if (!reply.success) throw new Error(reply.error);
-	return { blocks: reply.blocks, name: `${reply.version}:${reply.versions.at(-1)}` };
+	return { blocks: reply.blocks, sha256: reply.changes.at(-1)?.sha256 ?? '' };
 }
 
 /** Each account accepts for itself: a browser may have several. */
@@ -36,7 +36,7 @@ const keyOf = (principal: string) => `developer_terms_accepted:${principal}`;
 /** Whether this account accepted these Developer Terms in this browser, or there are none to accept. */
 export function acceptedBefore(terms: LegalText, principal: string): boolean {
 	try {
-		return !terms.blocks.length || localStorage.getItem(keyOf(principal)) === terms.name;
+		return !terms.blocks.length || localStorage.getItem(keyOf(principal)) === terms.sha256;
 	} catch {
 		return false; // no storage: it asks each time
 	}
@@ -44,7 +44,7 @@ export function acceptedBefore(terms: LegalText, principal: string): boolean {
 
 export function rememberAccepted(terms: LegalText, principal: string, accepted: boolean): void {
 	try {
-		if (accepted) localStorage.setItem(keyOf(principal), terms.name);
+		if (accepted) localStorage.setItem(keyOf(principal), terms.sha256);
 		else localStorage.removeItem(keyOf(principal));
 	} catch {
 		// no storage: it asks again next time

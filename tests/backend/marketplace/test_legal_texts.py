@@ -1,6 +1,7 @@
 """The legal texts of realmsgos.org: a controller sets them, and the site reads them with ``get_legal_text``, so none is in
 the code."""
 
+import hashlib
 import json
 import re
 
@@ -28,10 +29,14 @@ def put(doc, text, second=1_798_000_000):
     return json.loads(SETTERS[doc](text))
 
 
-def read(doc="terms", **version):
-    reply = json.loads(main.get_legal_text(json.dumps({"doc": doc, **version})))
+def read(doc="terms"):
+    reply = json.loads(main.get_legal_text(json.dumps({"doc": doc})))
     assert reply.pop("blocks") == blocks(reply["text"])
     return reply
+
+
+def change(text, second=1_798_000_000):
+    return {"set_at": second, "sha256": hashlib.sha256(text.encode()).hexdigest()}
 
 
 def test_the_texts_have_a_stable_memory_of_their_own():
@@ -42,19 +47,23 @@ def test_the_texts_have_a_stable_memory_of_their_own():
 
 def test_there_is_no_text_until_a_controller_sets_one():
     for doc in DOCS:
-        assert read(doc) == {"success": True, "doc": doc, "version": 0, "text": "", "versions": []}
+        assert read(doc) == {"success": True, "doc": doc, "text": "", "changes": []}
 
 
-def test_each_text_keeps_all_its_versions_with_their_dates():
-    assert put("terms", FIRST) == {"success": True, "doc": "terms", "version": 1, "set_at": 1_798_000_000}
-    assert put("terms", "\r\n" + FIRST.replace("\n", "\r\n") + "\n\n", 1_798_000_001)["version"] == 1, "no new version"
-    assert put("terms", SECOND, 1_798_000_002)["version"] == 2
+def test_only_the_text_in_use_is_kept_with_the_date_and_checksum_of_every_change():
+    kept = MockStorage()
+    main.init_legal_texts(kept)
+    assert put("terms", FIRST) == {"success": True, "doc": "terms", **change(FIRST)}
+    assert put("terms", "\r\n" + FIRST.replace("\n", "\r\n") + "\n\n", 1_798_000_001) == {"success": True, "doc": "terms", **change(FIRST)}
+    assert put("terms", SECOND, 1_798_000_002)["sha256"] == change(SECOND)["sha256"]
     assert put("privacy", "# Privacy Policy\nWe keep little.")["doc"] == "privacy"
     assert put("developer", DEVELOPER)["doc"] == "developer"
-    assert read() == {"success": True, "doc": "terms", "version": 2, "text": SECOND, "versions": [1_798_000_000, 1_798_000_002]}
-    assert (read(version=1)["text"], read(version=0)["text"]) == (FIRST, "")
+    assert read() == {"success": True, "doc": "terms", "text": SECOND, "changes": [change(FIRST), change(SECOND, 1_798_000_002)]}
     assert read("privacy")["text"] == "# Privacy Policy\nWe keep little."
-    assert read("developer")["text"] == DEVELOPER
+    assert read("developer")["text"] == DEVELOPER and len(read("developer")["changes"]) == 1
+    keys = ("terms", "terms:0", "terms:1", "terms:2", "terms:3")
+    assert [kept.get(key) for key in keys] == [
+        SECOND, "2", f"1798000000 {change(FIRST)['sha256']}", f"1798000002 {change(SECOND)['sha256']}", None]
 
 
 @pytest.mark.parametrize("doc, text, why", [
@@ -68,7 +77,7 @@ def test_a_text_with_a_mistake_is_refused_and_the_old_one_stays(doc, text, why):
     put(doc, before)
     reply = put(doc, text)
     assert reply["success"] is False and why in reply["error"]
-    assert (read(doc)["text"], len(read(doc)["versions"])) == (before, 1)
+    assert (read(doc)["text"], len(read(doc)["changes"])) == (before, 1)
 
 
 def test_the_longest_text_is_stored_whole():
@@ -77,8 +86,7 @@ def test_the_longest_text_is_stored_whole():
     assert read("privacy")["text"] == text
 
 
-@pytest.mark.parametrize("args", ["", "[]", "{}", '{"doc": "join"}', '{"doc": "terms", "version": 2}',
-                                  '{"doc": "terms", "version": -1}', '{"doc": "terms", "version": "1"}'])
+@pytest.mark.parametrize("args", ["", "[]", "{}", '{"doc": "join"}', '{"doc": "terms", "version": 1}'])
 def test_a_text_that_is_not_there_is_an_error(args):
     put("terms", FIRST)
     reply = json.loads(main.get_legal_text(args))

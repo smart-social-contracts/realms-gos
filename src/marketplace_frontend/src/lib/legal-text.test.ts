@@ -10,11 +10,11 @@ describe('the Terms of Use, the Privacy Policy and the Developer Terms', () => {
 		const asked: string[] = [];
 		const ask = async (args: string) => {
 			asked.push(args);
-			return JSON.stringify({ success: true, version: 2, blocks: BLOCKS, versions: [5, 7] });
+			return JSON.stringify({ success: true, blocks: BLOCKS, changes: [{ set_at: 5, sha256: 'aa' }, { set_at: 7, sha256: 'bb' }] });
 		};
-		assert.deepEqual(await readLegalText('terms', ask), { blocks: BLOCKS, name: '2:7' });
+		assert.deepEqual(await readLegalText('terms', ask), { blocks: BLOCKS, sha256: 'bb' });
 		assert.deepEqual(asked, ['{"doc":"terms"}']);
-		const none = async () => '{"success": true, "version": 0, "blocks": [], "versions": []}';
+		const none = async () => '{"success": true, "blocks": [], "changes": []}';
 		assert.deepEqual((await readLegalText('privacy', none)).blocks, []);
 		const older = async () => { throw new Error("Canister abc has no query method 'get_legal_text'"); };
 		assert.deepEqual((await readLegalText('privacy', older)).blocks, []);
@@ -30,15 +30,15 @@ describe('the Terms of Use, the Privacy Policy and the Developer Terms', () => {
 		const kept = new Map<string, string>();
 		const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 		const store = (value: unknown) => Object.defineProperty(globalThis, 'localStorage', { value, configurable: true });
-		const terms = { blocks: BLOCKS as never, name: '1:5' };
+		const terms = { blocks: BLOCKS as never, sha256: 'aa' };
 		try {
 			store({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) });
 			assert.equal(acceptedBefore(terms, 'ann'), false);
-			assert.equal(acceptedBefore({ blocks: [], name: '0:undefined' }, 'ann'), true, 'nothing to accept');
+			assert.equal(acceptedBefore({ blocks: [], sha256: '' }, 'ann'), true, 'nothing to accept');
 			rememberAccepted(terms, 'ann', true);
 			assert.equal(acceptedBefore(terms, 'ann'), true);
 			assert.equal(acceptedBefore(terms, 'bob'), false, 'another account of the same browser');
-			assert.equal(acceptedBefore({ ...terms, name: '1:6' }, 'ann'), false, 'version 1 of a backend set up again');
+			assert.equal(acceptedBefore({ ...terms, sha256: 'bb' }, 'ann'), false, 'another text');
 			rememberAccepted(terms, 'ann', false);
 			assert.equal(acceptedBefore(terms, 'ann'), false);
 			store(null);
