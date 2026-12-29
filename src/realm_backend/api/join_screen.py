@@ -48,7 +48,7 @@ def join_screen(c, args):
     return legal_texts.get_legal_text("join")
 
 
-@op("realm.host")
+@op("realm.host", private=("text",))
 def host_join_screen(c, args):
     """The host's ``text`` for the join screen, at any time, as Google Docs gives it with "Copy as Markdown": a title (``# ``),
     one line to tick (``☐ ``) and optionally the button's words (``Button: ``). The quarters take it from their capital, so

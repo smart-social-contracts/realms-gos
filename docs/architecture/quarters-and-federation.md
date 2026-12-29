@@ -207,7 +207,7 @@ back to a release that has no log changes what it serves without a note, so that
 it did when the quarter last synced. Each quarter of a capital that starts again takes everything once, and the changes
 after. So does every quarter in its first sync after it starts: the cursor is presented only by a heap that has already
 synced, so an upgrade is followed by a full sync. A quarter keeps the cursor only when it has taken the whole answer; a
-sync that failed, or could not read an image, is asked for again from the old one.
+sync that failed, or could not read an image or the join screen, is asked for again from the old one.
 
 The quarter's report is cheap too. It carries the population and codex, and the **census** of the zones its members live
 in only when a member moved into or out of one since the capital last took it (and in its first sync). The capital writes

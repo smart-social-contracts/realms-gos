@@ -49,7 +49,7 @@ def test_the_realm_keeps_the_text_in_use_and_the_second_and_checksum_of_every_ch
     assert now["changes"] == [{"set_at": first["set_at"], "sha256": sha256(FIRST)},
                               {"set_at": first["set_at"] + 60, "sha256": sha256(SECOND)}]
     assert second["set_at"] == first["set_at"] + 60
-    assert FIRST not in [row.value for row in rows(LegalText)], "the old wording is not kept"
+    assert "Be kind." not in str([row.value for row in rows(LegalText)] + [(e.args, e.result) for e in rows(Event)]), "nor in the log"
     assert [e.op for e in rows(Event)].count("host_join_screen") == 2, "the audit log has each change"
 
 

@@ -376,7 +376,8 @@ backend and set the texts before the page of the same release goes live.
 **The join screen**, what people accept before they join a realm, is not here: every realm keeps its own. A controller of the
 realm's backend, such as the platform's Casals, sets it with `set_join_screen` on the realm's capital, at any time, with one
 line `☐ ` to tick, optionally a line `Button: …`, and at most 20,000 bytes. Each quarter then takes its own copy. A realm
-without one asks people to accept nothing. Anyone reads it, and the checksum and date of every change, with
+without one asks people to accept nothing. A text can be replaced, not removed: a realm that had one and joins a capital that
+has none keeps it, until one is set on the capital. Anyone reads it, and the checksum and date of every change, with
 `read("join_screen", "{}")`.
 
 ### The token ledger
