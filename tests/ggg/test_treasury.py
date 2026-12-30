@@ -681,6 +681,23 @@ def test_a_symbol_moves_to_another_ledger_only_while_nothing_is_held_or_billed_i
     assert Token["REALM"].fee == 20
 
 
+def test_the_realms_currency_moves_to_another_ledger_only_as_any_token_does():
+    setup_finance()
+    ok("token_register", "bob", symbol="ckUSDC", ledger="ckusdc-ledger")
+    for ledger in ("ckusdc-ledger", "new-ledger"):
+        fake_chain.state["replies"].update({(ledger, "icrc1_fee"): "(10 : nat)", (ledger, "icrc1_decimals"): "(8 : nat8)"})
+    fund = treasury.source_fund()
+    treasury.post(None, [("asset", "cash", 50, 0, fund), ("revenue", "fees", 0, 50, fund)], "ckUSDC")
+    was = Realm["1"].accounting_currency
+    refused = [call("realm_configure_tokens", "ctl", accounting_currency="ckUSDC", token_canister_id="new-ledger")]
+    Realm["1"].token_canister_id = "new-ledger"  # the currency alone, beside the ledger the realm has: the same move
+    refused.append(call("realm_configure_tokens", "ctl", accounting_currency="ckUSDC"))
+    assert all(not r["ok"] and "ckUSDC is held by ROOT" in r["error"] for r in refused), refused
+    assert (Realm["1"].accounting_currency, Token["ckUSDC"].ledger) == (was, "ckusdc-ledger")
+    ok("realm_configure_tokens", "ctl", accounting_currency="ckUSDC", token_canister_id="ckusdc-ledger")
+    assert (Realm["1"].accounting_currency, Token["ckUSDC"].ledger, Token["ckUSDC"].fee) == ("ckUSDC", "ckusdc-ledger", 10)
+
+
 def test_a_ledger_and_an_indexer_are_canister_ids():
     setup_finance()
     for args in ({"ledger": "not a canister"}, {"ledger": "new-ledger", "indexer": "idx: 1"}, {"ledger": 5}):

@@ -74,9 +74,14 @@ def test_the_tokens_step_registers_the_currency_so_a_codex_can_bill_a_joining_me
     billed = ok("invoice_create", "ctl", payer="alice", amount=1_000_000, items=[{"concept": "deposit",
                                                                                    "amount": 1_000_000}])
     assert Invoice[billed["invoice"]].symbol == "E2E"
-    # A later step of the same kind keeps the registry in line with the ledger, without a second entry.
+    # A later step of the same kind keeps the registry in line with the ledger, without a second entry, once nothing is
+    # billed on the ledger it leaves.
     ledger("e2e-ledger-6", fee=20_000, decimals=6)
     tokens = Token.count()
+    moved = call("realm_configure_tokens", "frank", accounting_currency_decimals=6, token_canister_id="e2e-ledger-6")
+    assert not moved["ok"] and "an invoice in E2E is pending" in moved["error"]
+    assert (Realm["1"].token_canister_id, Token["E2E"].ledger) == ("e2e-ledger", "e2e-ledger")
+    Invoice[billed["invoice"]].status = "cancelled"
     ok("realm_configure_tokens", "frank", accounting_currency_decimals=6, token_canister_id="e2e-ledger-6")
     assert (Token["E2E"].ledger, Token["E2E"].decimals, Token["E2E"].fee, Token.count()) == (
         "e2e-ledger-6", 6, 20_000, tokens)
