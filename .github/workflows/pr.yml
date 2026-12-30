@@ -47,8 +47,8 @@ env:
   REALM_PREVIOUS_MODULE: "b0bfada748b8c45003933c9dc0c56eb2a57d3bf34f79f5a00c2d859a3c42a0db"
   # The releases of this realm backend whose realms are in the field, which test_upgrade_from_releases upgrades from:
   # each one's own realm wasm. Only a published release has assets anyone can download: add a candidate's tag when it
-  # is published (v0.8.3-rc7 is a draft), and drop a release once no realm runs it.
-  REALM_RELEASES: "v0.8.2"
+  # is published (a draft has none), and drop a release once no realm runs it.
+  REALM_RELEASES: "v0.8.2 v0.8.3"
   # `icp network start` resolves the network launcher through
   # api.github.com/repos/dfinity/icp-cli-network-launcher/releases/latest. Unauthenticated that
   # is 60 requests an hour per runner IP, and it has failed the job with a bare
